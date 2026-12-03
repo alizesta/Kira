@@ -374,6 +374,14 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   }), [fa, text.unavailable]);
 
+  const copyToClipboard = useCallback(async value => {
+    const nativeCopy = window.kiraShell?.copyText;
+    if (typeof nativeCopy === "function" && nativeCopy(String(value ?? "")) === true) return;
+    const writeText = window.navigator?.clipboard?.writeText;
+    if (typeof writeText !== "function") throw new Error(fa ? "کلیپ‌بورد در میزبان در دسترس نیست." : "Clipboard access is unavailable in this host.");
+    await writeText.call(window.navigator.clipboard, String(value ?? ""));
+  }, [fa]);
+
   const loadMessages = useCallback(async (characterId, conversationId) => {
     if (!characterId || !conversationId) {
       setMessages([]);
@@ -839,7 +847,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const performMessageAction = async (action, message) => {
     if (action === "copy") {
       try {
-        await window.navigator.clipboard.writeText(message.text);
+        await copyToClipboard(message.text);
         setStatusMessage(fa ? "متن پیام کپی شد." : "Message copied.");
       } catch {
         setError(fa ? "دسترسی به کلیپ‌بورد در این میزبان در دسترس نیست." : "Clipboard access is unavailable in this host.");
@@ -1045,7 +1053,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const speaker = role === "user" ? (fa ? "شما" : "You") : (fa ? "دستیار" : "Assistant");
         lines.push(speaker + ":\n" + body);
       }
-      await window.navigator.clipboard.writeText(lines.join("\n\n"));
+      await copyToClipboard(lines.join("\n\n"));
       setStatusMessage(text.conversationCopied);
       closeConversationMenu();
     } catch (cause) {
