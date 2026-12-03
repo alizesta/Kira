@@ -360,8 +360,8 @@ class NativeLocalVoiceListener:
                     try:
                         levels = self.poll_levels()
                         self._emit("level", float(levels.get("output_level", 0.0)))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self._emit_runtime_fault(f"{type(exc).__name__}: {exc}")
                     next_level_at = now + 0.05
                 self._stop.wait(0.01)
         except BaseException as exc:
