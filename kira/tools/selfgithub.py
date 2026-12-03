@@ -15,6 +15,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import PurePosixPath
 
 from .registry import ToolError, DENIED, redact_secrets
 from .selfdiag import SENSITIVE_NAME_RX, MAX_FILE_BYTES, scrub
@@ -87,8 +88,13 @@ class SelfGitHubTools:
         }
         if data is not None:
             headers["Content-Type"] = "application/json"
+        api_url = (
+            f"https://api.github.com/{url_path}"
+            if url_path.startswith("search/")
+            else f"https://api.github.com/repos/{REPO}/{url_path}"
+        )
         req = urllib.request.Request(
-            f"https://api.github.com/repos/{REPO}/{url_path}",
+            api_url,
             data=data,
             method=verb,
             headers=headers,
@@ -452,6 +458,10 @@ class SelfGitHubTools:
         rows = []
         for item in items[:10]:
             path = str(item.get("path") or "")
+            try:
+                self._path({"path": path}, False)
+            except ToolError:
+                continue
             url = str(item.get("html_url") or "")
             snippets = item.get("text_matches") or []
             excerpt = " | ".join(str(match.get("fragment") or "")[:240] for match in snippets[:2])
