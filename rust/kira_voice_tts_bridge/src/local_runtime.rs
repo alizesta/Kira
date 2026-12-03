@@ -88,6 +88,7 @@ pub(crate) struct PyLocalVoiceRuntime {
     mic_gain: f32,
     input_level: f32,
     muted: bool,
+    poll_error_streak: u32,
     next_request_id: u64,
     pending_frames: VecDeque<PendingFrame>,
     submitted_frames: VecDeque<SubmittedFrame>,
@@ -221,6 +222,7 @@ impl PyLocalVoiceRuntime {
             mic_gain: if mic_gain.is_finite() { mic_gain.clamp(0.5, 3.0) } else { 1.0 },
             input_level: 0.0,
             muted: false,
+            poll_error_streak: 0,
             next_request_id: 1,
             pending_frames: VecDeque::new(),
             submitted_frames: VecDeque::new(),
@@ -844,9 +846,31 @@ impl PyLocalVoiceRuntime {
 
     fn poll_events(&mut self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
         let events = match catch_unwind(AssertUnwindSafe(|| self.poll_native())) {
-            Ok(Ok(events)) => events,
-            Ok(Err(error)) => return Err(map_audio_error(error)),
-            Err(_) => return Err(PyRuntimeError::new_err("native Local Voice polling panicked")),
+            Ok(Ok(events)) => {
+                self.poll_error_streak = 0;
+                events
+            }
+            Ok(Err(error)) => {
+                self.poll_error_streak = self.poll_error_streak.saturating_add(1);
+                if self.poll_error_streak == 1 || self.poll_error_streak % 100 == 0 {
+                    vec![LocalEvent::error(
+                        "runtime_poll", "runtime_poll_failed", error.to_string(), self.current_turn_epoch,
+                    )]
+                } else {
+                    Vec::new()
+                }
+            }
+            Err(_) => {
+                self.poll_error_streak = self.poll_error_streak.saturating_add(1);
+                if self.poll_error_streak == 1 || self.poll_error_streak % 100 == 0 {
+                    vec![LocalEvent::error(
+                        "runtime_poll", "runtime_poll_panicked",
+                        "native Local Voice polling panicked", self.current_turn_epoch,
+                    )]
+                } else {
+                    Vec::new()
+                }
+            }
         };
         let mut result = Vec::with_capacity(events.len());
         for event in events {
