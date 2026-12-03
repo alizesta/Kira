@@ -700,6 +700,11 @@ impl PyLocalVoiceRuntime {
         Ok(runtime)
     }
 
+    #[pyo3(signature = (
+        text, character_id, voice_id, model_id, rate_milli, volume_milli, pitch_milli,
+        length_scale_milli=1000, noise_scale_milli=667, noise_w_milli=800,
+        comma_pause_ms=180, sentence_pause_ms=320
+    ))]
     fn speak(
         &mut self,
         text: String,
@@ -709,6 +714,11 @@ impl PyLocalVoiceRuntime {
         rate_milli: u16,
         volume_milli: u16,
         pitch_milli: i16,
+        length_scale_milli: u16,
+        noise_scale_milli: u16,
+        noise_w_milli: u16,
+        comma_pause_ms: u16,
+        sentence_pause_ms: u16,
     ) -> PyResult<u64> {
         let result = catch_unwind(AssertUnwindSafe(|| -> AudioResult<u64> {
             if text.trim().is_empty() || text.len() > 32_000 {
@@ -727,7 +737,14 @@ impl PyLocalVoiceRuntime {
                 model_id: model_id.clone(),
                 rate_milli,
                 volume_milli,
-                prosody: TtsProsodySnapshot { pitch_milli, ..TtsProsodySnapshot::default() },
+                prosody: TtsProsodySnapshot {
+                    pitch_milli: pitch_milli.clamp(-550, 550),
+                    length_scale_milli: length_scale_milli.clamp(500, 1500),
+                    noise_scale_milli: noise_scale_milli.clamp(500, 900),
+                    noise_w_milli: noise_w_milli.clamp(600, 950),
+                    comma_pause_ms: comma_pause_ms.min(1500),
+                    sentence_pause_ms: sentence_pause_ms.min(2500),
+                },
             };
             profile.validate()?;
             let request = TtsRequest {
