@@ -708,7 +708,6 @@ impl PyLocalVoiceRuntime {
         output_device: String,
         sensitivity: u16,
         barge_in_enabled: bool,
-        mic_gain: f32,
         asr_threads: u8,
         asr_timeout_seconds: u64,
         tts_timeout_seconds: u64,
