@@ -683,6 +683,13 @@ function NewsPanel({
   const currentCharacter = characterId || "kira";
 
   const load = useCallback(async () => {
+    if (!["kira", "ren", "mika"].includes(currentCharacter)) {
+      setPosts([]);
+      setStatus(fa
+        ? "فید خبر فعلاً فقط برای کیرا، رن و میکا فعال است."
+        : "News feeds are currently available only for Kira, Ren and Mika.");
+      return;
+    }
     const payload = await client.call("news.list", { character_id: currentCharacter, limit: 30 });
     const source = Array.isArray(payload) ? payload
       : Array.isArray(asRecord(payload).posts) ? asRecord(payload).posts as unknown[]
@@ -697,6 +704,12 @@ function NewsPanel({
   }, [load, fa]);
 
   const refresh = async () => {
+    if (!["kira", "ren", "mika"].includes(currentCharacter)) {
+      setStatus(fa
+        ? "برای این پروفایل، فید خبری تعریف نشده است."
+        : "No news feed is configured for this profile.");
+      return;
+    }
     setBusy(true);
     setStatus("");
     try {
