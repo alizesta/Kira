@@ -525,7 +525,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 - All Voice Tasks 0–8 (including 0B, 1B, 1C, 6A; 6B only if approved) are implementation-complete and reviewed in dependency order.
 - In native mode, Rust owns real-time audio I/O and processing; Python legacy paths remain available as rollback until owner acceptance.
-- Local ASR/TTS and Gemini Live both operate through the shared runtime without competing device ownership.
+- Local ASR/TTS and Gemini Live both use Rust-owned device/runtime paths, with serialized ownership and no competing capture/playback streams.
 - Microphone stays active while Kira speaks; user can interrupt Kira without stopping capture.
 - Existing settings, character voice profiles and UI behavior are preserved.
 - Parity corpora and default-path dependency checks are recorded as PASS, FAIL, PENDING or WAIVED; no unrun parity gate is implied passed.
