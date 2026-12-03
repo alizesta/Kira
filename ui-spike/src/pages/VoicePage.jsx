@@ -39,6 +39,7 @@ const WORDS = {
     diagnostics:"وضعیت Runtime و Diagnostics", backend:"Backend", python:"Python",
     rust:"Rust", switchBackend:"تغییر Backend", copy:"کپی Diagnostics",
     native:"کامپوننت‌های Native", events:"رویدادهای Voice",
+    ezafe:"پردازش تلفظ و اضافه‌ی فارسی", loaded:"بارگذاری‌شده", notLoaded:"بارگذاری‌نشده",
     noEvents:"رویداد تازه‌ای وجود ندارد", error:"خطا", saved:"ذخیره شد",
     busy:"در حال اجرا…", unavailable:"در دسترس نیست", available:"در دسترس",
     inactive:"غیرفعال", selectBackend:"برای تغییر Backend ابتدا مکالمه، تست میکروفن و پخش صدا را متوقف کن.",
@@ -77,6 +78,7 @@ const WORDS = {
     transcript:"Recognized text", transcriptPending:"The result will appear when processing finishes.",
     diagnostics:"Runtime status and diagnostics", backend:"Backend", python:"Python",
     rust:"Rust", switchBackend:"Switch backend", copy:"Copy diagnostics",
+    ezafe:"Persian pronunciation / ezafe", loaded:"Loaded", notLoaded:"Not loaded",
     native:"Native components", events:"Voice events",
     noEvents:"No recent events", error:"Error", saved:"Saved",
     busy:"Working…", unavailable:"Unavailable", available:"Available",
@@ -549,14 +551,71 @@ export default function VoicePage() {
   };
 
   const copyDiagnostics = async () => {
-    const body = JSON.stringify({ status, settings, devices, levels }, null, 2);
+    const diagnostics = record(status?.diagnostics);
+    const performance = record(diagnostics.performance);
+    const ezafe = record(performance.ezafe);
+    const nativeComponents = record(diagnostics.native_components);
+    const asr = record(diagnostics.asr);
+    const safePayload = {
+      route: record(status?.route),
+      mode: status?.mode || "unknown",
+      capture_active: Boolean(status?.capture_active),
+      voice_session_active: Boolean(status?.voice_session_active),
+      mic_test_active: Boolean(status?.mic_test_active),
+      speaker_active: Boolean(status?.speaker_active),
+      backend: record(status?.backend),
+      engines: (Array.isArray(status?.engines) ? status.engines : []).map(item => ({
+        engine_id: item.engine_id,
+        name: item.name,
+        ready: Boolean(item.ready),
+        state: item.state,
+        error_code: item.error_code,
+        capabilities: item.capabilities
+      })),
+      devices: devices.map(item => ({
+        direction: item.direction,
+        label: deviceLabel(item),
+        available: Boolean(item.available),
+        selected: Boolean(item.selected),
+        is_default: Boolean(item.is_default)
+      })),
+      levels,
+      diagnostics: {
+        asr: {
+          engine_id: asr.engine_id,
+          model_id: asr.model_id,
+          state: asr.state,
+          ready: Boolean(asr.ready),
+          error_code: asr.error_code
+        },
+        native_components: Object.fromEntries(Object.entries(nativeComponents).map(([key,value]) => [key, {
+          enabled: Boolean(value.enabled),
+          available: Boolean(value.available),
+          effective: Boolean(value.effective),
+          source: value.source,
+          reason: value.reason
+        }])),
+        ezafe: {
+          enabled: Boolean(ezafe.enabled),
+          backend: ezafe.backend,
+          loaded: Boolean(ezafe.loaded),
+          load_failures: ezafe.load_failures,
+          retry_in_seconds: ezafe.retry_in_seconds,
+          load_ms: ezafe.load_ms,
+          inference_ms: ezafe.inference_ms,
+          inference_metrics: collectMetricRows(ezafe.inference_metrics)
+        },
+        performance: collectMetricRows(performance)
+      }
+    };
+    const body = JSON.stringify(safePayload, null, 2);
     try {
       if (typeof window.kiraShell?.copyText === "function") await window.kiraShell.copyText(body);
       else await navigator.clipboard.writeText(body);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not copy diagnostics.");
     }
-  };
+  }
 
   const selectedRoute = String(settings.voice_engine || status?.route?.route || "gemini_live");
   const activeRoute = String(status?.route?.route || selectedRoute);
@@ -578,6 +637,7 @@ export default function VoicePage() {
   const routeActive = Boolean(status?.voice_session_active || status?.capture_active);
   const micTestActive = Boolean(micTest || status?.mic_test_active);
   const metricRows = collectMetricRows(record(status?.diagnostics?.performance));
+  const ezafeState = record(status?.diagnostics?.performance?.ezafe);
   const inputLevel = clampPercent(Number(levels.input_rms || 0) * 100);
   const outputLevel = clampPercent(Number(levels.output_rms || 0) * 100);
   const globalBusy = Boolean(busy);
@@ -739,6 +799,13 @@ export default function VoicePage() {
           <span>{String(item.name || item.engine_id || "Voice engine")}</span>
           <small>{item.ready ? t.ready : String(item.state || t.unavailable)} · {String(item.error_code || item.error_message || (item.capabilities || []).join(", ") || "")}</small>
         </div>)}
+        <h3>{t.ezafe}</h3>
+        <div className="kira-voice-native-row">
+          <span>{ezafeState.backend || t.unknown}</span>
+          <small>{ezafeState.enabled ? t.active : t.inactive} · {ezafeState.loaded ? t.loaded : t.notLoaded}
+            {ezafeState.error ? " · " + String(ezafeState.error) : ""}
+          </small>
+        </div>
         <h3>{t.native}</h3>
         <h3>{t.native}</h3>
         {Object.entries(nativeComponents).map(([name,value]) => <div className="kira-voice-native-row" key={name}>
