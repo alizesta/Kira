@@ -169,6 +169,12 @@ export interface CommandPayloadMap {
   text: string;
   voice?: boolean;
   metadata?: Record<string, unknown>;
+  attachments?: Array<{
+  kind: "image" | "file" | "text";
+  name: string;
+  b64?: string;
+  text?: string;
+}>;
 };
   "chat.cancel_request": {
   request_id: string;
