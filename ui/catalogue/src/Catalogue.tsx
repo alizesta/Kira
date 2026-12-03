@@ -1,5 +1,8 @@
-import { useState, type CSSProperties } from "react";
-import { GlassButton, GlassCard, GlassField, GlassPanel, GlassTabs } from "@kira/glass";
+import { useState } from "react";
+import {
+  GlassButton, GlassCard, GlassDialog, GlassField, GlassMenu, GlassPanel, GlassProgress,
+  GlassSegmented, GlassSelect, GlassSheet, GlassSlider, GlassSwitch, GlassTabs
+} from "@kira/glass";
 import { useI18n } from "@kira/i18n";
 import { NeonIcon } from "@kira/neon-icons";
 import { paletteStyle, type CharacterId, type GlassTier } from "@kira/tokens";
@@ -9,23 +12,78 @@ const chars: CharacterId[] = ["kira", "ren", "mika"];
 
 export function Catalogue() {
   const { locale, setLocale, direction } = useI18n();
+  const fa = locale === "fa";
   const [character, setCharacter] = useState<CharacterId>("kira");
   const [tier, setTier] = useState<GlassTier>("frost");
   const [tab, setTab] = useState("panels");
-  return <main className="catalogue" data-kira-character={character} style={paletteStyle(character) as CSSProperties} dir={direction}>
+  const [enabled, setEnabled] = useState(true);
+  const [level, setLevel] = useState(68);
+  const [mode, setMode] = useState("balanced");
+  const [selection, setSelection] = useState("violet");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [progress, setProgress] = useState(64);
+
+  return <main className="catalogue" data-kira-character={character} style={paletteStyle(character)} dir={direction}>
     <header className="catalogue__header">
-      <div><span className="eyebrow">KIRA · UI FOUNDATION</span><h1>{locale === "fa" ? "کتابخانه اجزای کیرا" : "Kira component catalogue"}</h1><p>{locale === "fa" ? "مرجع دیداری توکن‌ها، شیشه و اجزای پایه" : "Visual reference for tokens, glass and primitives"}</p></div>
-      <div className="catalogue__actions"><GlassButton onClick={() => setLocale(locale === "fa" ? "en" : "fa")}>{locale === "fa" ? "English" : "فارسی"}</GlassButton></div>
+      <div><span className="eyebrow">KIRA · UI FOUNDATION</span><h1>{fa ? "کتابخانه اجزای کیرا" : "Kira component catalogue"}</h1><p>{fa ? "مرجع دیداری توکن‌ها، شیشه و اجزای پایه" : "Visual reference for tokens, glass and primitives"}</p></div>
+      <div className="catalogue__actions"><GlassButton onClick={() => setLocale(fa ? "en" : "fa")}>{fa ? "English" : "فارسی"}</GlassButton></div>
     </header>
-    <section className="catalogue__toolbar">
-      <label>{locale === "fa" ? "شخصیت" : "Character"}<select value={character} onChange={event => setCharacter(event.target.value as CharacterId)}>{chars.map(id => <option key={id} value={id}>{id}</option>)}</select></label>
-      <label>{locale === "fa" ? "رده شیشه" : "Glass tier"}<select value={tier} onChange={event => setTier(event.target.value as GlassTier)}>{tiers.map(value => <option key={value}>{value}</option>)}</select></label>
+
+    <section className="catalogue__toolbar" aria-label={fa ? "تنظیمات پیش‌نمایش" : "Preview settings"}>
+      <label>{fa ? "شخصیت" : "Character"}<select value={character} onChange={event => setCharacter(event.target.value as CharacterId)}>{chars.map(id => <option key={id} value={id}>{id}</option>)}</select></label>
+      <label>{fa ? "رده شیشه" : "Glass tier"}<select value={tier} onChange={event => setTier(event.target.value as GlassTier)}>{tiers.map(value => <option key={value}>{value}</option>)}</select></label>
+      <span className="catalogue__tier-note">{tier === "refraction" || tier === "dispersion" ? (fa ? "فعلاً با ظاهر Frost؛ اپتیک واقعی در مرحله Glisse" : "Frost fallback; optical effect awaits Glisse integration") : ""}</span>
     </section>
-    <GlassTabs label="Component groups" items={[{id:"panels",label:locale === "fa" ? "پنل‌ها" : "Panels"},{id:"controls",label:locale === "fa" ? "کنترل‌ها" : "Controls"},{id:"icons",label:locale === "fa" ? "آیکون‌ها" : "Icons"}]} value={tab} onChange={setTab} />
-    <section className="catalogue__grid">
-      {tab === "panels" && <><GlassPanel tier={tier} className="sample"><h2>GlassPanel</h2><p>{locale === "fa" ? "سطح پایه با چهار رده کیفیت" : "Base surface with four quality tiers"}</p></GlassPanel><GlassCard tier={tier} className="sample"><h2>GlassCard</h2><p>Matte glass · Neon rim</p></GlassCard></>}
-      {tab === "controls" && <GlassPanel tier={tier} className="sample"><h2>Controls</h2><div className="control-row"><GlassButton tone="accent">{locale === "fa" ? "تأیید" : "Confirm"}</GlassButton><GlassButton>{locale === "fa" ? "ثانویه" : "Secondary"}</GlassButton></div><GlassField placeholder={locale === "fa" ? "یک مقدار وارد کن..." : "Enter a value..."} /></GlassPanel>}
+
+    <GlassTabs label={fa ? "گروه اجزا" : "Component groups"} items={[
+      {id:"panels",label:fa ? "پنل‌ها" : "Surfaces"},
+      {id:"controls",label:fa ? "کنترل‌ها" : "Controls"},
+      {id:"overlays",label:fa ? "لایه‌ها" : "Overlays"},
+      {id:"icons",label:fa ? "آیکون‌ها" : "Icons"}
+    ]} value={tab} onChange={setTab} />
+
+    <section className="catalogue__grid" role="tabpanel" aria-label={tab}>
+      {tab === "panels" && <>
+        <GlassPanel tier={tier} className="sample"><h2>GlassPanel</h2><p>{fa ? "سطح پایه با چهار رده کیفیت" : "Base surface with four quality tiers"}</p></GlassPanel>
+        <GlassCard tier={tier} className="sample"><h2>GlassCard</h2><p>Matte glass · Neon rim</p></GlassCard>
+        <GlassPanel tier="flat" className="sample"><h2>Flat fallback</h2><p>{fa ? "حالت دسترس‌پذیر و کم‌هزینه" : "Accessible, low-cost fallback"}</p></GlassPanel>
+        <GlassPanel tier={tier} interactive className="sample"><h2>Interactive surface</h2><p>{fa ? "تعامل با hover و press" : "Hover and press feedback"}</p></GlassPanel>
+      </>}
+
+      {tab === "controls" && <GlassPanel tier={tier} className="sample sample--wide">
+        <h2>{fa ? "کنترل‌های فرم" : "Form controls"}</h2>
+        <div className="sample-stack">
+          <div className="control-row"><GlassButton tone="accent">{fa ? "تأیید" : "Confirm"}</GlassButton><GlassButton>{fa ? "ثانویه" : "Secondary"}</GlassButton><GlassButton tone="quiet">{fa ? "بی‌تأکید" : "Quiet"}</GlassButton><GlassButton disabled>{fa ? "غیرفعال" : "Disabled"}</GlassButton></div>
+          <GlassField aria-label={fa ? "ورودی نمونه" : "Sample input"} placeholder={fa ? "یک مقدار وارد کن..." : "Enter a value..."} />
+          <GlassSwitch checked={enabled} onChange={setEnabled} label={fa ? "فعال‌سازی قابلیت" : "Enable feature"} />
+          <GlassSlider value={level} min={0} max={100} onChange={setLevel} label={fa ? `شدت: ${level}` : `Intensity: ${level}`} />
+          <GlassSelect label={fa ? "پالت" : "Palette"} value={selection} onChange={setSelection} options={[{value:"violet",label:"Violet"},{value:"cyan",label:"Cyan"},{value:"rose",label:"Rose"}]} />
+          <div><GlassSegmented label={fa ? "حالت" : "Mode"} value={mode} onChange={setMode} options={[{value:"balanced",label:fa ? "متعادل" : "Balanced"},{value:"focus",label:fa ? "تمرکز" : "Focus"},{value:"quiet",label:fa ? "آرام" : "Quiet"}]} /></div>
+          <GlassProgress value={progress} label={fa ? "پیشرفت نمونه" : "Sample progress"} />
+          <GlassSlider value={progress} min={0} max={100} onChange={setProgress} label={fa ? "پیشرفت" : "Progress"} />
+        </div>
+      </GlassPanel>}
+
+      {tab === "overlays" && <GlassPanel tier={tier} className="sample">
+        <h2>{fa ? "لایه‌های تعاملی" : "Overlays"}</h2>
+        <div className="sample-stack">
+          <GlassButton tone="accent" onClick={() => setDialogOpen(true)}>{fa ? "باز کردن Dialog" : "Open dialog"}</GlassButton>
+          <GlassButton onClick={() => setSheetOpen(true)}>{fa ? "باز کردن Sheet" : "Open sheet"}</GlassButton>
+          <GlassMenu label={fa ? "منوی نمونه" : "Sample menu"}><button type="button" onClick={() => setProgress(25)}>{fa ? "پیشرفت ۲۵٪" : "Set progress 25%"}</button><button type="button" onClick={() => setProgress(100)}>{fa ? "پیشرفت ۱۰۰٪" : "Set progress 100%"}</button></GlassMenu>
+        </div>
+      </GlassPanel>}
+
       {tab === "icons" && <GlassPanel tier={tier} className="sample"><h2>NeonIcon</h2><div className="icon-row">{(["chat","memory","voice","settings","spark","send"] as const).map(name => <span key={name}><NeonIcon name={name} size={30} />{name}</span>)}</div></GlassPanel>}
     </section>
+
+    <GlassDialog open={dialogOpen} title={fa ? "نمونه پنجره" : "Dialog preview"} onClose={() => setDialogOpen(false)}>
+      <p>{fa ? "فوکوس داخل پنجره نگه داشته می‌شود. Escape یا کلیک بیرون آن را می‌بندد." : "Focus is trapped inside. Escape or clicking outside closes this dialog."}</p>
+      <GlassButton tone="accent" onClick={() => setDialogOpen(false)}>{fa ? "بستن" : "Close"}</GlassButton>
+    </GlassDialog>
+    <GlassSheet open={sheetOpen} title={fa ? "نمونه برگه" : "Sheet preview"} onClose={() => setSheetOpen(false)}>
+      <p>{fa ? "برگه واکنش‌گرا با پشتیبانی از صفحه‌کلید." : "Responsive sheet with keyboard support."}</p>
+      <GlassButton onClick={() => setSheetOpen(false)}>{fa ? "بستن" : "Close"}</GlassButton>
+    </GlassSheet>
   </main>;
 }
