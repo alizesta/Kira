@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "rea
 import { GlassButton, GlassField, GlassPanel, GlassSelect, GlassSlider, GlassSwitch, GlassTabs } from "@kira/glass";
 import { useI18n, type FontScale } from "@kira/i18n";
 import type { CSSProperties } from "react";
+import { DomainSettingsPanel } from "./domain-panels";
+import type { SettingsDomainClient } from "./domain-client";
 import "./settings.css";
 
 export type SettingGroup =
@@ -241,13 +243,16 @@ export interface SettingsWorkspaceProps {
   characterId?: string;
   initialGroup?: SettingGroup | "help";
   visibleGroups?: Array<SettingGroup | "help">;
+  domainClient?: SettingsDomainClient;
 }
 
 export function SettingsWorkspace({
-  client, characterId, initialGroup = "appearance", visibleGroups
+  client, characterId, initialGroup = "appearance", visibleGroups, domainClient
 }: SettingsWorkspaceProps) {
   const { locale, direction, setLocale, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale } = useI18n();
   const fa = locale === "fa";
+  const [selectedCharacterId, setSelectedCharacterId] = useState(characterId);
+  useEffect(() => setSelectedCharacterId(characterId), [characterId]);
   const [catalog, setCatalog] = useState<SettingSpec[]>([]);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [group, setGroup] = useState<SettingGroup | "help">(initialGroup);
@@ -270,9 +275,9 @@ export function SettingsWorkspace({
   }, [client]);
 
   const loadValues = useCallback(async (specs: SettingSpec[]) => {
-    const snapshot = await readSettingsInBatches(client, specs, characterId);
+    const snapshot = await readSettingsInBatches(client, specs, selectedCharacterId);
     setValues(snapshot);
-  }, [client, characterId]);
+  }, [client, selectedCharacterId]);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
@@ -289,7 +294,7 @@ export function SettingsWorkspace({
     let active = true;
     const readable = catalog.filter(spec => spec.group === group);
     setBusy(true);
-    void readSettingsInBatches(client, readable, characterId).then(snapshot => {
+    void readSettingsInBatches(client, readable, selectedCharacterId).then(snapshot => {
       if (active) {
         setValues(snapshot);
         setBusy(false);
@@ -301,7 +306,7 @@ export function SettingsWorkspace({
       }
     });
     return () => { active = false; };
-  }, [catalog, group, client, characterId]);
+  }, [catalog, group, client, selectedCharacterId]);
 
 
   useEffect(() => {
@@ -315,7 +320,7 @@ export function SettingsWorkspace({
     setBusy(true);
     setStatus("");
     try {
-      const result = await client.set(key, value, characterId);
+      const result = await client.set(key, value, selectedCharacterId);
       setValues(current => ({ ...current, [key]: value }));
       if (key === "ui_lang" && (value === "fa" || value === "en")) setLocale(value);
       const spec = catalog.find(item => item.key === key);
@@ -325,7 +330,7 @@ export function SettingsWorkspace({
     } finally {
       setBusy(false);
     }
-  }, [client, characterId, catalog, fa, setLocale]);
+  }, [client, selectedCharacterId, catalog, fa, setLocale]);
 
   const saveSecret = useCallback(async (key: string, value: string) => {
     const target = secretTarget(key);
@@ -347,7 +352,7 @@ export function SettingsWorkspace({
     setBusy(true);
     setStatus("");
     try {
-      await client.reset({ group, characterId });
+      await client.reset({ group, characterId: selectedCharacterId });
       await loadValues(catalog.filter(spec => spec.group === group));
       setStatus(fa ? "تنظیمات این بخش بازنشانی شد." : "Section settings were reset.");
     } catch (error) {
@@ -411,6 +416,9 @@ export function SettingsWorkspace({
       {loadError && <p className="kira-settings__error" role="alert">{loadError}</p>}
       {busy && <p className="kira-settings__status" role="status">{fa ? "در حال پردازش..." : "Working..."}</p>}
       {!busy && visibleSpecs.length === 0 && <p>{fa ? "تنظیمی برای این جست‌وجو پیدا نشد." : "No settings match this search."}</p>}
+      {domainClient && <DomainSettingsPanel group={group} client={domainClient}
+        characterId={selectedCharacterId} values={values} fa={fa}
+        onCharacterChange={setSelectedCharacterId} />}
       <div className="kira-settings__list">
         {visibleSpecs.map(spec => <SettingEditor key={spec.key} spec={spec}
           value={spec.sensitive ? "" : values[spec.key] ?? spec.default}
