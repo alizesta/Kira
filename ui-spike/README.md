@@ -7,11 +7,27 @@ The React/Vite workspace remains an offline bundle. Production PySide6 startup c
 - Persian RTL / English LTR toggle.
 - Flat, frost and refraction-tier controls; the actual refraction effect must be confirmed on each host.
 - Core-backed chat workspace with conversation/session commands, streamed responses, cancellation, history and a virtualized message list.
+- Conversation sidebar parity: rename, pin/unpin, complete transcript export via Core, archive and soft-delete to trash; ownership is checked against the selected character in the Bridge.
+- Journal/News sheet with Core-backed feed refresh and explicit manual region confirmation; automatic location detection is intentionally not exposed in the WebShell.
+- Kode progress/output bridge and Kira-scoped stop command; generated Kode markup is converted to text before it reaches React.
+- Game Audio status events (starting/listening/transcribing/stopped/error), Eye Mode/monitor/frame-budget/privacy controls and explicit privacy-gated screen capture.
+- Native Qt actions for System Tray hide, companion toggle, notifications and clipboard; the OS tray/menu, titlebar, DWM effects and Kode approval/project dialogs remain native host responsibilities.
+- Searchable redacted runtime console diagnostics with a clear-visible action that preserves persistent log files and issue history.
 - Core-backed Settings workspace with provider/route, character, Eye/Vision, news, skills and diagnostics/MCP domain editors; provider credentials are changed only through the dedicated secret-write command.
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
 - Production PySide6 WebShell exposes the real `UIBridgeRuntime` over QWebChannel; the standalone `qt_host.py` demo exposes a hardware-free `FakeCore` with in-memory session, conversation, message, settings and turn-action flows.
 
-Chat now uses the production QWebChannel Bridge for character/session/conversation/history/message operations and streamed response events; it does not fabricate messages or runtime metrics. Chat attachments support image, text and document files through the Core attachment manager, capped at 5 files and 50 MB combined per request. Message actions support copy, text-only turn edit/regenerate and read-aloud through Core commands; turns containing attachments cannot yet be edited or regenerated. Web-search and image-search preferences are Core-backed toggles; existing `/web` and `/img` command prefixes continue through the Core command parser. Memories and Voice remain Preview routes. Settings is now a Core-backed page in the WebShell bundle: when the production QWebChannel is present it reads and writes the canonical settings service, otherwise it displays an explicit unavailable state without mock data. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
+Chat now uses the production QWebChannel Bridge for character/session/conversation/history/message operations and streamed response events; it does not fabricate messages or runtime metrics. Chat attachments support image, text and document files through the Core attachment manager, capped at 5 files and 50 MB combined per request. Message actions support copy, text-only turn edit/regenerate and read-aloud through Core commands; turns containing attachments cannot yet be edited or regenerated. Web-search and image-search preferences are Core-backed toggles; existing `/web` and `/img` command prefixes continue through the Core command parser. Memories remains a Preview route. Voice and device/ASR/TTS/live-listening flows are reserved for Part C (Voice UI) and are not represented as working in this Task 6 chat shell. Settings is now a Core-backed page in the WebShell bundle: when the production QWebChannel is present it reads and writes the canonical settings service, otherwise it displays an explicit unavailable state without mock data. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
+
+
+## Native host boundaries and current limits
+
+- The React shell does not imitate the Windows system tray or custom titlebar. Tray menu, DWM Mica/Acrylic, frameless hit-testing and the legacy Kode project/approval dialogs remain native Qt surfaces. The WebShell exposes only explicit host actions (hide to tray, toggle companion, show notification, copy text).
+- Kode keeps its existing Core dispatch, project selection, approval and command-execution workflow. Only safe plain-text output and progress events are mirrored into the WebShell. Raw Game Audio transcripts are never emitted to the web UI; only policy-filtered listener state and bounded error messages are exposed.
+- Journal region is a user-confirmed text setting. Automatic geolocation has not been enabled in the WebShell.
+- Attachment-bearing turns still cannot be edited or regenerated. The operator can resend their text and attachments as a new message.
+- Voice page/device selection, ASR/TTS engine controls, realtime duplex listening and call controls remain in Part C; they are not claimed as migrated by Task 6.
+- Home/Chat are the existing chat entry point. Memories, Gallery and Voice Call remain the pre-existing “coming soon” placeholders until their own implementation is approved.
 
 ## Pinned direct JavaScript dependencies
 
