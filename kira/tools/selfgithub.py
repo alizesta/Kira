@@ -418,11 +418,16 @@ class SelfGitHubTools:
             method="PATCH",
         )
         verified_head = self._head()
+        advanced_after_commit = False
         if verified_head != commit_sha.lower():
-            raise ToolError("درخواست به‌روزرسانی ارسال شد اما HEAD نهایی تأیید نشد؛ وضعیت مخزن را بررسی کن.")
+            relation = self._api(f"compare/{commit_sha}...{verified_head}")
+            if not isinstance(relation, dict) or relation.get("status") not in {"ahead", "identical"}:
+                raise ToolError("HEAD نهایی تغییر کرده و حضور Commit در تاریخچهٔ new-main قابل تأیید نیست.")
+            advanced_after_commit = relation.get("status") == "ahead"
         return {
             "sha": commit_sha,
             "url": (commit or {}).get("html_url") or f"https://github.com/{REPO}/commit/{commit_sha}",
+            "advanced": advanced_after_commit,
         }
 
     def commit(self, a: dict) -> str:
