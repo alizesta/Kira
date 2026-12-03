@@ -660,4 +660,22 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     console_clear = getattr(console_log_capture, "clear_visible", None)
     if callable(console_clear):
         handlers["console.clear"] = lambda p, r: console_clear()
+
+    def stop_kode(payload, request):
+        character_id = str(payload.get("character_id") or request.character_id or "")
+        if character_id != "kira":
+            return False
+        manager = service("session_manager")
+        coding_agent = service("coding_agent")
+        code_chat = service("code_chat")
+        if manager is None or coding_agent is None or code_chat is None:
+            return False
+        session = manager.get_session(str(payload["session_id"]))
+        if session is None or str(getattr(session, "cid", "")) != "kira":
+            return False
+        stop = getattr(coding_agent, "stop_session", None)
+        return bool(stop(code_chat, session)) if callable(stop) else False
+
+    if all(service(name) is not None for name in ("session_manager", "coding_agent", "code_chat")):
+        handlers["coding.stop"] = stop_kode
     return handlers
