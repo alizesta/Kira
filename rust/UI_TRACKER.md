@@ -218,7 +218,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 4 — Chat Page (parity, then upgrade)
 
-**Status:** [~] CORE CHAT WORKSPACE IMPLEMENTED — REMAINING LEGACY CHAT ACTIONS / ATTACHMENT BRIDGE / OWNER VALIDATION PENDING.
+**Status:** [~] CORE CHAT WORKSPACE + TEXT TURN ACTIONS IMPLEMENTED — ATTACHMENT BRIDGE / OWNER VALIDATION PENDING.
 
 **Scope**
 - Rebuild the chat page to match `UI_VISUAL_SPEC.md` (columns, stat cards, chat card, composer, portrait/side cards, conversation list, character tabs, mood/emotion widgets, news panel, attachments), with streaming rendering and a virtualized list; then apply the glass/neon upgrade.
