@@ -27,9 +27,9 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 
 /* Task 3: navigation states, truthful preview pages, and static AvatarSlot. */
 .nav button { position: relative; }
-.nav button i { display: block; margin-top: 2px; color: var(--muted, #a9a7d8); font-size: 9px; font-style: normal; }
-.nav button:focus-visible { outline: 2px solid rgba(174, 137, 255, .95); outline-offset: 3px; }
-.avatar-slot { display: inline-flex; flex: 0 0 auto; overflow: hidden; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid rgba(190, 154, 255, .58); background: rgba(30, 22, 58, .8); box-shadow: 0 0 18px rgba(146, 91, 255, .22); }
+.nav button i { display: block; margin-top: 2px; color: var(--violet); font-size: 9px; font-style: normal; }
+.nav button:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
+.avatar-slot { display: inline-flex; flex: 0 0 auto; overflow: hidden; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--violet), transparent 40%); background: color-mix(in srgb, var(--violet), transparent 86%); box-shadow: 0 0 18px color-mix(in srgb, var(--violet), transparent 78%); }
 .avatar-slot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 24%; }
 .avatar-slot--small { width: 42px; height: 42px; }
 .avatar-slot--large { width: 112px; height: 112px; margin: 0 auto 12px; }
