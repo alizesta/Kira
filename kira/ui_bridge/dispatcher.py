@@ -657,4 +657,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     console_snapshot = getattr(console_log_capture, "snapshot", None)
     if callable(console_snapshot):
         handlers["console.snapshot"] = lambda p, r: console_snapshot(**p)
+    console_clear = getattr(console_log_capture, "clear_visible", None)
+    if callable(console_clear):
+        handlers["console.clear"] = lambda p, r: console_clear()
     return handlers
