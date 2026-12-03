@@ -94,12 +94,17 @@ class FakeCore:
         if not conversation_id:
             raise ValueError("conversation_id is required by FakeCore")
         turn_id = self._new_id("fake-turn")
+        attachments = list(payload.get("attachments") or ())
         self.messages.setdefault(conversation_id, []).append({
             "id": self._new_id("fake-message"),
             "role": "user",
-            "content": str(payload["text"]),
+            "content": str(payload.get("text") or ""),
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "metadata": {"turn_id": turn_id},
+            "attachments": [
+                {"name": str(item.get("name") or "attachment"), "kind": str(item.get("kind") or "file")}
+                for item in attachments if isinstance(item, Mapping)
+            ],
+            "metadata": {"turn_id": turn_id, "attachment_count": len(attachments)},
         })
         return {"accepted": True}
 
