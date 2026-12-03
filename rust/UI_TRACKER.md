@@ -505,6 +505,13 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 - H2: `switch_ui_engine` saves via `config.save_settings`; test `tests/test_ui_engine_persistence.py`. Default stays `legacy`.
 - H3: fixed syntax errors in `tests/test_websearch.py` and `tests/test_installer_scripts.py`. Focused UI/Bridge/Voice pytest run: `17 failed, 131 passed in 1.41s`. Open: bridge dispatcher (3 cases), `test_voice_stop` fixture lacks new bootstrap dependencies, source-structure assertions in voice/chat wiring tests. Full suite (per-module unittest) still has many failures, including imports of missing modules (`kira.emotion.runtime`, `director`, etc.) and a Bus error in `test_motion_manager`. Codegen check and Windows/hardware acceptance not run. GitHub Actions not triggered.
 
+### H3 follow-up (2026-12-03)
+
+- Fixed production bug: `console_log_capture` was missing from `SERVICE_FIELDS`, so passing it at bootstrap raised `AttributeError`.
+- Updated stale fixtures: `tests/window_factory.py` and three bridge dispatcher tests.
+- Focused run incl. persistence tests (with `rust/emotional_engine` installed): `QObject::~QObject: Timers cannot be stopped from another thread`.
+- Open: `test_voice_stop` window cases still use removed `MainWindow` attributes (need porting); 7 source-structure assertions in voice/chat wiring tests need behavior-level replacements. Check whether chat UI still enforces `max_attachments`.
+
 ## H1 — Reproducible frontend install and committed lockfile
 
 **Status:** [x] IMPLEMENTED 2026-12-03 — see completion report below.

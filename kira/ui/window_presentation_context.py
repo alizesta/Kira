@@ -80,6 +80,7 @@ STATE_FIELDS = frozenset({
 })
 
 SERVICE_FIELDS = frozenset({
+    "console_log_capture",
     "brain_application_service",
     "character_service",
     "chat_application_service",

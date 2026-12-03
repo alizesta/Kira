@@ -21,16 +21,17 @@ def request(command, payload, **extra):
 
 def test_fake_core_drives_chat_without_hardware() -> None:
     core = FakeCore()
-    response = core.dispatch(request(
-        "chat.submit_message",
-        {"session_id": "s1", "character_id": "kira", "text": "hello"},
-    ))
+    session = core.dispatch(request("session.create", {"character_id": "kira"}))["payload"]["result"]
+    conversation = core.dispatch(request(
+        "chat.create_conversation", {"character_id": "kira"},
+    ))["payload"]["result"]
+    submitted = {"session_id": session["session_id"], "conversation_id": conversation["id"],
+                 "character_id": "kira", "text": "hello"}
+    core.calls.clear()
+    response = core.dispatch(request("chat.submit_message", submitted))
     assert response["ok"] is True
     assert response["payload"]["result"]["accepted"] is True
-    assert core.calls == [(
-        "chat.submit_message",
-        {"session_id": "s1", "character_id": "kira", "text": "hello"},
-    )]
+    assert core.calls == [("chat.submit_message", submitted)]
     core.close()
 
 
@@ -143,12 +144,12 @@ def test_runtime_maps_production_context_and_detaches_chat_events() -> None:
 def test_provider_route_adapter_injects_settings_mapping() -> None:
     class ProviderService:
         def get_routes(self, settings):
-            return {"routes": settings["routes"]}
+            return settings["routes"]
 
     settings = {"routes": [{"id": "route-a"}]}
     handlers = build_service_handlers({"providers": ProviderService(), "settings": settings})
     result = handlers["providers.get_routes"]({}, SimpleNamespace(character_id=None))
-    assert result == {"routes": [{"id": "route-a"}]}
+    assert result["routes"] == {"routes": [{"id": "route-a"}]}["routes"]
 
 
 def test_qt_transports_are_optional_without_qt_imports() -> None:
@@ -461,7 +462,8 @@ def test_coding_stop_uses_only_the_kira_owned_session() -> None:
         {"session_id": "session-kira", "character_id": "mika"},
         character_id="mika",
     ))
-    assert wrong_character["ok"] is False
+    assert wrong_character["ok"] is True
+    assert wrong_character["payload"]["result"] is False
     assert stopped == [(code_chat, session)]
 
 

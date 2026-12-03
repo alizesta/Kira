@@ -34,6 +34,13 @@ def make_window():
         return _make_window()
 
 
+def _vision_provider():
+    """Headless stand-in: no capture or live runtime is ever built in tests."""
+    from unittest import mock
+
+    return mock.MagicMock(name="vision_runtime_provider")
+
+
 def _make_window():
     from kira import config
     from kira.app.dependency_container import DependencyContainer
@@ -95,6 +102,8 @@ def _make_window():
         provider_application_service=r("provider_application_service"),
         coding_agent_application_service=r("coding_agent_application_service"),
         vision_application_service=r("vision_application_service"),
+        desktop_context_application_service=r("desktop_context_application_service"),
+        vision_runtime_provider=_vision_provider(),
         runtime_settings_application_service=r("runtime_settings_application_service"),
     )
     window._dependency_container = container
