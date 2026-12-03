@@ -39,7 +39,7 @@ export default function SettingsPage({ lang = "en" }) {
       void settingsClient.get(["active_character_id", "ui_lang"]).then(snapshot => {
         if (active) {
           const value = snapshot.active_character_id;
-          setCharacterId(typeof value === "string" && value.trim() ? value : undefined);
+          setCharacterId(typeof value === "string" && value.trim() ? value : "kira");
           if (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en") setLocale(snapshot.ui_lang);
         }
       }).catch(() => {
