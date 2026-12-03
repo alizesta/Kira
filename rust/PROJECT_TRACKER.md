@@ -116,7 +116,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-00.5 — Reference Architecture & Design Gap Closure
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Principal Systems Architect  
 **Primary agent:** Principal Systems Architect  
 **Depends on:** KSE-00  
 **Blocks:** KSE-01  
