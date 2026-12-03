@@ -1039,11 +1039,9 @@
         "mode": {
           "type": "string",
           "enum": [
-            "balanced",
-            "quality",
-            "performance",
-            "low_latency",
-            "high_quality"
+            "economic",
+            "smart",
+            "fast"
           ]
         }
       },
