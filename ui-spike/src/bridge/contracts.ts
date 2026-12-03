@@ -63,7 +63,8 @@ export type BridgeCommand =
   "settings.catalog" |
   "settings.search" |
   "settings.reset" |
-  "settings.export";
+  "settings.export" |
+  "console.snapshot";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -370,6 +371,7 @@ export interface CommandPayloadMap {
   character_id?: string;
 };
   "settings.export": Record<string, never>;
+  "console.snapshot": unknown;
 }
 
 export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
