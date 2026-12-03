@@ -279,25 +279,35 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 **Owner:** Agent
 
-**Status:** [x] DONE — CODE IMPLEMENTATION & LEGACY SURFACE PARITY AUDIT COMPLETE; OWNER VALIDATION PENDING.
+**Status:** [x] CODE IMPLEMENTATION COMPLETE — OWNER VALIDATION / LEGACY PARITY SIGN-OFF PENDING.
 
 **Scope**
 - Dialogs/sheets, console log, code-chat host, game audio/mode UI, attachments/vision UI, tray/notifications, Journal/News and remaining surfaces found in UI Task 0.
 
 **Implementation completed (2026-12-03)**
-- Dialogs/sheets: shared @kira/glass Dialog/Sheet primitives provide focus containment/restoration, Escape and backdrop dismissal; Chat uses them for conversation actions, rename/archive/delete, attachment preview, code activity and Journal.
-- Console: Settings → Help/About reads pre-redacted logs through console.snapshot, filters by text/level and clears only the visible in-memory view through console.clear; the optional capture service fails visibly when it is not composed.
-- Code Chat: the native CodeChatHost publishes sanitized output as chat.code_output; real chat.activity events update the activity panel, and coding.stop routes to the active Kode session with ownership checks.
-- Game Mode/Audio: Eye/Vision settings use the real VisionBridgeAdapter for Eye Mode, profile, processing mode, monitor, frame budget and privacy allow rules. Game Audio remains policy-owned (Eye Mode + profile permission); the UI displays real state/errors without opening a second audio stream or exporting captured transcripts.
-- Attachments/Vision: Chat supports file selection, paste, drag/drop, preview/removal and explicit approved-window capture. The Core capture path enforces the existing privacy gate and image-size limit; the composer enforces five files / 50 MB combined. The Eye page exposes the real Vision controls.
-- Tray/notifications and Journal: the Qt shell retains native window/tray ownership and exposes tray availability, hide-to-tray, companion toggle, clipboard and native notifications. Chat shows hidden-state notifications for completed replies, Kode completion and Game Audio errors. The Journal sheet reads the Core feed and provides explicit refresh; its Mika local-region editor persists the canonical {city, country, confirmed, source, confirmed_at} object, requires explicit confirmation to enable local alerts, and refreshes Mika's feed only.
-- Dashboard actions and conversation controls: Surprise adds a local suggestion without a model call; Read latest uses the Core voice.speak command. Conversation rename, pin/unpin, transcript export, archive and soft-delete use Core-backed operations.
-- Closed the Game Audio event-contract gap: game_audio.state and game_audio.error are declared in the canonical Bridge event schema and generated Python/TypeScript contracts.
-- Cross-checked the remaining Task 0 inventory: Settings pages cover Appearance, Assistant/AI, Characters, Connections, Eye/Vision, News, Preferences, Skills and Help; native window chrome/lifecycle remain intentionally owned by the PySide6 shell.
+- **Dialogs and sheets:** added shared accessible `Dialog` / `Sheet` primitives with Escape/backdrop dismissal, focus containment and focus restoration. Chat uses them for conversation management, archive/trash confirmations, rename, attachment preview, Kode activity and Journal.
+- **Conversation management:** added Core-backed rename and pin/unpin, full user/assistant transcript export, archive and soft-delete-to-trash. Bridge verifies conversation ownership against the selected character; pin updates merge only the UI pin flag into existing metadata. Transcript export omits system events and internal metadata.
+- **Console:** Settings → Help/About reads bounded, pre-redacted lines through `console.snapshot`, supports text/level filtering and a safe `console.clear` that clears only the visible in-memory view. Persistent log files and issue history are preserved. Console capture remains optional and reports unavailable when it is not composed.
+- **Kode / code chat:** added `CodeChatHost` as a scoped native host for the existing Kode workflow. Kode remains on its original Core dispatch/project/approval path; sanitized plain-text output is mirrored as `chat.code_output`, real `kode_activity` snapshots/events update the progress panel, and `coding.stop` invokes the existing Kode stop API only for a verified Kira session. Raw Kode HTML is not injected into React.
+- **Game Mode / Game Audio:** `VisionBridgeAdapter` reads and applies real Eye Mode/profile/vision mode/monitor/frame budget/privacy allow rules. Game Audio remains controlled by Eye Mode and profile permissions. Listener state, transcribing/stopped states and bounded errors are exposed; raw game-audio transcripts are never exported to the Web UI.
+- **Attachments / Vision:** Chat supports file selection, paste, drag/drop, preview/removal and explicit approved-window capture. Composer enforces five files and 50 MB combined; Core validates payload size and stores attachments through the existing attachment manager. Screen capture requires an explicit click and uses the existing privacy gate. Editing/regenerating turns containing attachments remains explicitly blocked.
+- **Tray / notifications / native clipboard:** the Qt shell remains the owner of the actual system tray, window lifecycle, native menu, titlebar and DWM effects. WebShell exposes hide-to-tray, main-window/companion toggles, native notifications and clipboard. Return-valued QWebChannel slots are wrapped as Promises in the injected JS facade and the React callers await their results.
+- **Journal / dashboard actions:** added a Core-backed Journal sheet with explicit feed refresh and manual `news_health_region` save/confirmation. Automatic geolocation is not claimed or used. Surprise adds a clearly marked local suggestion without a model request; Read latest uses the Core `voice.speak` command.
+- **Bridge contracts:** canonical JSON schema, dispatcher and generated Python/TypeScript contracts include the chat conversation/export/stop, console, Vision and Game Audio event/command additions. Regression coverage was added for the new host, dispatcher, signal, attachment, Vision, console and conversation paths.
+- **Inventory decisions:** Appearance, Assistant/AI, Characters, Connections, Eye/Vision, News, Preferences, Skills and Help are covered by the Settings workspace. Home and Chat remain the same existing chat entry point.
 
-**Owner validation / explicit decisions**
-- Voice settings remain the separate Part C U2/U3 work; Memories and Gallery remain explicit Preview/display-only destinations, while Voice Call remains a coming-soon owner decision. No unavailable surface fabricates data or behavior.
-- Console Logs remain optional when the capture service is not injected. Owner still needs to run the UI tests/build, launch the bundled WebShell on Windows, verify real QWebChannel and fa-RTL/en-LTR behavior, and review screenshots. No tests, build, npm install, app launch or GitHub Actions were run.
+**Recorded owner decisions / remaining parity limits**
+- The actual Windows tray menu, frameless drag/resize/titlebar controls, DWM Mica/Acrylic and native window chrome remain native Qt responsibilities; React exposes only the narrow host actions listed above.
+- Kode project/folder selection and command-approval dialogs remain native Qt. Only sanitized text and progress are mirrored into the Web UI.
+- Voice page/device selection, ASR/TTS engine controls, realtime duplex listening and full Voice Call remain in Part C (Voice UI); Read latest and message-level speech are not claimed as a migrated Voice page.
+- Memories and Gallery remain explicit Preview/display-only destinations; Voice Call remains the existing coming-soon destination pending its Part C implementation.
+- Journal location is manually entered and confirmed; automatic location detection is not exposed.
+- Turns containing attachments cannot yet be edited or regenerated. Users can resend those files in a new message.
+
+**Owner validation pending**
+- Run the owner-managed UI/Bridge tests and generated-contract check, then build the offline bundle and launch the production WebShell on the reference Windows machine.
+- Verify QWebChannel Promise round-trips for tray, companion, clipboard, notifications and page navigation; verify Kode project/approval dialogs, Kode stop/output, Game Audio policy/status, privacy-gated screen capture, conversation operations, Journal refresh and persistence.
+- Review fa-RTL / en-LTR, narrow/wide and DPI screenshots, tray behavior, keyboard/focus behavior and native effects. No tests, typecheck, frontend build, npm install, app launch, Windows/Qt/hardware validation or GitHub Actions were run by the agent (UR-10).
 
 ## UI Task 7 — Accessibility, RTL/i18n & Reduced Effects
 
