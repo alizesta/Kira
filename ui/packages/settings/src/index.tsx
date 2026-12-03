@@ -58,6 +58,7 @@ const FIELD_LABELS: Record<string, [string, string]> = {
   "appearance.transparency": ["شفافیت", "Transparency"],
   "appearance.background_color": ["رنگ پس‌زمینه", "Background color"],
   window_effect: ["جلوه پنجره", "Window effect"],
+  "appearance.glass_tier": ["کیفیت شیشه", "Glass quality tier"],
   ui_high_contrast: ["کنتراست بالا", "High contrast"],
   ui_reduce_transparency: ["کاهش شفافیت", "Reduce transparency"],
   ui_reduce_motion: ["کاهش حرکت", "Reduce motion"],
@@ -160,7 +161,7 @@ function SettingEditor({
     return <div className="kira-setting-row">
       <GlassSlider value={Number(value ?? spec.default)} min={spec.min} max={spec.max}
         step={spec.type === "integer" ? 1 : 0.01} disabled={disabled}
-        label={fieldLabel(spec, fa) + ": " + String(value ?? spec.default)}
+        label={fieldLabel(spec, fa) + ": " + (draft || String(value ?? spec.default))}
         onChange={next => setDraft(String(next))} />
       <div className="kira-setting-row__actions">
         <small>{applyLabel(spec.apply_mode, fa)}</small>
