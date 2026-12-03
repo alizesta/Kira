@@ -126,12 +126,13 @@ function CharacterProfilesPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("character.update", {
+      const result = await client.call("character.update", {
         character_id: selectedId,
         name: draft.name.trim(),
         description: draft.description,
         prompt: draft.prompt
       });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core ذخیره پروفایل را نپذیرفت." : "Core rejected the profile update.");
       await load();
       setStatus(fa ? "پروفایل ذخیره شد." : "Profile saved.");
     } catch (error) {
@@ -145,7 +146,8 @@ function CharacterProfilesPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("character.set_active", { character_id: selectedId });
+      const result = await client.call("character.set_active", { character_id: selectedId });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
       onCharacterChange?.(selectedId);
       setStatus(fa ? "شخصیت فعال تغییر کرد." : "Active character changed.");
     } catch (error) {
@@ -551,9 +553,10 @@ function SkillsPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("skills.set_enabled", {
+      const result = await client.call("skills.set_enabled", {
         skill_id: skillId, enabled: value, character_id: currentCharacter
       });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core تغییر وضعیت مهارت را نپذیرفت." : "Core rejected the skill state change.");
       setEnabled(current => ({ ...current, [skillId]: value }));
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
@@ -563,7 +566,8 @@ function SkillsPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("skills.uninstall", { skill_id: skillId });
+      const result = await client.call("skills.uninstall", { skill_id: skillId });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core حذف مهارت را تأیید نکرد." : "Core did not confirm skill removal.");
       setPendingRemoval("");
       await load();
       setStatus(fa ? "مهارت حذف شد." : "Skill uninstalled.");
@@ -627,7 +631,8 @@ function NewsPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("news.refresh", { character_id: currentCharacter });
+      const result = await client.call("news.refresh", { character_id: currentCharacter });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "درخواست به‌روزرسانی خبرها رد شد." : "Core rejected the news refresh request.");
       await load();
       setStatus(fa ? "درخواست به‌روزرسانی خبرها ارسال شد." : "News refresh was requested.");
     } catch (error) { setStatus(errorMessage(error, fa)); }
