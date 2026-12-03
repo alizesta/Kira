@@ -213,3 +213,29 @@ def test_settings_service_commands_catalog_search_reset_and_safe_export() -> Non
     assert exported["ok"] is True
     assert "bridge-secret" not in str(exported["payload"]["result"])
     runtime.close()
+
+
+
+def test_settings_write_emits_metadata_only_change_event_and_detaches() -> None:
+    from copy import deepcopy
+
+    from kira.app.settings_application import SettingsApplicationService
+    from kira.settings_schema import DEFAULTS
+
+    service = SettingsApplicationService(deepcopy(DEFAULTS))
+    runtime = UIBridgeRuntime({"settings_application_service": service})
+    messages = []
+    runtime.events.subscribe(messages.append)
+
+    response = runtime.dispatcher.dispatch(request(
+        "settings.set", {"key": "appearance.glow", "value": 42}
+    ))
+    assert response["ok"] is True
+    event = messages[-1]["event"]
+    assert event["event_type"] == "settings_changed"
+    assert event["payload"] == {"key": "appearance.glow", "apply_mode": "live"}
+    assert "value" not in event["payload"]
+
+    runtime.close()
+    service.write_secret("provider_api_key", "groq", "never-in-event")
+    assert len(messages) == 1
