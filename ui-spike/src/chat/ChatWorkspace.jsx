@@ -249,6 +249,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState([]);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
   const [streamingText, setStreamingText] = useState("");
@@ -537,7 +538,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
   const addFiles = async fileList => {
     const files = Array.from(fileList || []);
-    if (!files.length) return;
+    if (!files.length || attachmentBusy) return;
+    setAttachmentBusy(true);
     try {
       if (attachments.length + files.length > MAX_ATTACHMENT_COUNT) {
         throw new Error(fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files.");
@@ -574,6 +576,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAttachmentBusy(false);
     }
   };
 
@@ -582,7 +586,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const submit = async event => {
     event?.preventDefault?.();
     const messageText = draft.trim();
-    if ((!messageText && attachments.length === 0) || busy || !activeCharacterRef.current || !activeSessionRef.current) return;
+    if ((!messageText && attachments.length === 0) || busy || attachmentBusy || !activeCharacterRef.current || !activeSessionRef.current) return;
     setError("");
     setStatusMessage("");
     let conversationId = activeConversationRef.current;
@@ -822,9 +826,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
             onDragOver={event => event.preventDefault()}
             onDrop={event => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
             <input ref={fileInputRef} className="kira-file-input" type="file" multiple accept={ATTACHMENT_ACCEPT}
-              disabled={!bridgeReady || loading || busy}
+              disabled={!bridgeReady || loading || busy || attachmentBusy}
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
-            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy}
+            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
               title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>＋</button>
             <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
               aria-pressed={webSearch} title={text.webSearch} aria-label={text.webSearch}
@@ -848,7 +852,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
                 }
               }} />
             {busy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}>■</button> :
-              <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading} title={text.send} aria-label={text.send}>➤</button>}
+              <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}>➤</button>}
           </form>
           <div className="kira-composer-footer"><span>{statusMessage || (fa ? "Enter برای ارسال · Shift + Enter برای خط جدید" : "Enter to send · Shift + Enter for a new line")}</span><span>{busy ? (fa ? "در حال پاسخ‌گویی..." : "Kira is responding...") : text.statusReady}</span></div>
         </div>
