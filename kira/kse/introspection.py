@@ -117,7 +117,7 @@ class QueryHit:
 @dataclass(frozen=True)
 class IntrospectionResult:
     query: str
-    mode: Literal["symbol", "dependency", "owner"]
+    mode: Literal["symbol", "dependency", "owner", "entry_point"]
     source_revision: str
     snapshot_id: str
     hits: tuple[QueryHit, ...]
@@ -253,15 +253,22 @@ class SelfIntrospectionService:
 
         if mode == "symbol":
             for entry in snapshot.files:
-                if term in entry.path.casefold():
+                path_match = term in entry.path.casefold()
+                symbol_matches = [symbol for symbol in entry.symbols if term in symbol.name.casefold()]
+                if path_match:
                     hits.append(QueryHit(entry.path, "tracked_file", snapshot.source_revision, entry.sha256))
-                for symbol in entry.symbols:
-                    if term in symbol.name.casefold() or term in entry.path.casefold():
-                        hits.append(QueryHit(entry.path, f"{symbol.kind}:{symbol.name}:{symbol.line}", snapshot.source_revision, entry.sha256))
-                        if len(hits) >= limit:
-                            break
+                for symbol in symbol_matches:
+                    hits.append(QueryHit(entry.path, f"{symbol.kind}:{symbol.name}:{symbol.line}", snapshot.source_revision, entry.sha256))
+                    if len(hits) >= limit:
+                        break
                 if len(hits) >= limit:
                     break
+        elif mode == "entry_point":
+            for entry in snapshot.files:
+                if entry.is_entry_point and (term in entry.path.casefold() or term in Path(entry.path).name.casefold()):
+                    hits.append(QueryHit(entry.path, "recognized_entry_point", snapshot.source_revision, entry.sha256))
+                    if len(hits) >= limit:
+                        break
         elif mode == "dependency":
             target = term.replace(".", "/").strip("/")
             for entry in snapshot.files:
@@ -285,7 +292,7 @@ class SelfIntrospectionService:
                     if len(hits) >= limit:
                         break
         else:
-            raise ValueError("mode must be symbol, dependency or owner.")
+            raise ValueError("mode must be symbol, dependency, owner or entry_point.")
 
         freshness = "UNVERIFIED" if current_revision is None else ("CURRENT" if current_revision == snapshot.source_revision else "STALE")
         return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete, freshness)
