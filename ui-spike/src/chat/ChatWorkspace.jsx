@@ -170,7 +170,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
     attachment: "پیوست (هنوز از Bridge پشتیبانی نمی‌شود)", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
-    retrying: "در حال اتصال مجدد..."
+    retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
   } : {
     welcome: "Welcome back", greeting: "Where shall we begin today?", conversations: "Conversations",
     newChat: "New chat", search: "Search conversations", composer: "Write a message to Kira...",
@@ -181,7 +181,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
     attachment: "Attachment (not available through the Bridge yet)", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
-    retrying: "Reconnecting..."
+    retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
   };
 
   const [bridgeReady, setBridgeReady] = useState(Boolean(window.kiraBridge?.dispatch));
@@ -580,6 +580,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
         <div><span className="kira-eyebrow">{text.welcome}</span><h1>{activeCharacter?.name || "Kira"}</h1><p>{text.greeting}</p></div>
         <div className="kira-chat-header-status"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
       </header>
+      <div className="kira-chat-stats" aria-label={fa ? "آمار زنده گفتگو" : "Live chat statistics"}>
+        <article><span>{text.statConversations}</span><strong>{conversations.length}</strong></article>
+        <article><span>{text.statMessages}</span><strong>{messages.length}</strong></article>
+        <article><span>{text.statState}</span><strong>{busy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</strong></article>
+      </div>
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
