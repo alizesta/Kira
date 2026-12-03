@@ -62,7 +62,21 @@ $pythonRuntime = $null
 try {
     $processPath = (Get-Process -Id $ProcessId).Path
     if ($processPath -and [IO.Path]::GetFileName($processPath) -match "^python(w)?\.exe$") {
-        $pythonOutput = & $processPath -c "import json,sys; d={'python':sys.version.split()[0]}; exec('try:\n from PySide6.QtCore import qVersion\n d[\"qt\']=qVersion()\n from PySide6.QtWebEngineCore import qWebEngineChromiumVersion\n d[\"qtWebEngineChromium\']=qWebEngineChromiumVersion()\nexcept Exception as e: d[\"qtProbeError\']=str(e)'); print(json.dumps(d))" 2>$null
+        $pythonCode = @'
+import json, sys
+result = {"python": sys.version.split()[0]}
+try:
+    import PySide6
+    from PySide6.QtCore import qVersion
+    result["pyside6"] = PySide6.__version__
+    result["qt"] = qVersion()
+    from PySide6.QtWebEngineCore import qWebEngineChromiumVersion
+    result["qtWebEngineChromium"] = qWebEngineChromiumVersion()
+except Exception as exc:
+    result["qtProbeError"] = str(exc)
+print(json.dumps(result))
+'@
+        $pythonOutput = & $processPath -c $pythonCode 2>$null
         if ($LASTEXITCODE -eq 0 -and $pythonOutput) {
             $pythonRuntime = ($pythonOutput | Out-String | ConvertFrom-Json)
         }
@@ -74,7 +88,7 @@ try {
 $webView2Path = $null
 $webView2Version = $null
 $webViewCandidates = @(
-    "$env:ProgramFiles(x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe",
+    "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe",
     "$env:ProgramFiles\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
 )
 foreach ($pattern in $webViewCandidates) {
@@ -145,7 +159,7 @@ function Get-MetricSummary {
     param([object[]]$Rows, [string]$Property)
     $values = @($Rows | ForEach-Object {
         $value = $_.$Property
-        if ($null -ne $value -and [double]::IsFinite([double]$value)) { [double]$value }
+        if ($null -ne $value -and -not [double]::IsNaN([double]$value) -and -not [double]::IsInfinity([double]$value)) { [double]$value }
     })
     if ($values.Count -eq 0) {
         return [ordered]@{ count = 0; p50 = $null; p95 = $null; p99 = $null; max = $null; mean = $null }
@@ -175,6 +189,7 @@ Write-Host "Phase: $Phase | Interval: $IntervalMilliseconds ms"
 Write-Host "Keep the target UI in the requested workload state during the capture."
 
 while ((Get-Date) -lt $endAt) {
+    Start-Sleep -Milliseconds $IntervalMilliseconds
     $sampleTime = Get-Date
     $current = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
     if (-not $current) {
@@ -207,7 +222,6 @@ while ((Get-Date) -lt $endAt) {
     $previousCpu = [double]$current.CPU
     $previousSampleTime = $sampleTime
     Write-Progress -Activity "Kira UI performance capture" -Status "$($rows.Count) samples ($Phase)" -PercentComplete ([Math]::Min(100, (($DurationSeconds - ($endAt - (Get-Date)).TotalSeconds) / $DurationSeconds) * 100))
-    Start-Sleep -Milliseconds $IntervalMilliseconds
 }
 
 Write-Progress -Activity "Kira UI performance capture" -Completed
