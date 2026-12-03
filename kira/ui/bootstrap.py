@@ -350,6 +350,8 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         ui_bridge_runtime = UIBridgeRuntime.from_application_context(
             window.presentation_context
         )
+        from .web_shell import install_web_shell
+        install_web_shell(window, ui_bridge_runtime, settings=settings)
         mark_phase("window_composed")
     except Exception:
         if "module_manager" in locals():
