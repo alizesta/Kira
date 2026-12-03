@@ -33,6 +33,19 @@ if exist "%KIRA_INSTALL_PATH_FILE%" set /p "KIRA_DATA_DIR="<"%KIRA_INSTALL_PATH_
 if not defined KIRA_DATA_DIR if exist "A:\Project KIRA\Kira Attachments" set "KIRA_DATA_DIR=A:\Project KIRA\Kira Attachments"
 if not defined KIRA_DATA_DIR set "KIRA_DATA_DIR=%LOCALAPPDATA%\Kira"
 
+rem A failed startup rollback blocks reapplying the same untrusted remote revision.
+set "KIRA_STARTUP_BLOCK_FILE=%KIRA_DATA_DIR%\startup_guard\BLOCKED.json"
+if exist "%KIRA_STARTUP_BLOCK_FILE%" (
+  echo.
+  echo [BLOCKED] A previous Kira revision failed its startup health gate and was rolled back or could not be recovered.
+  echo Review the failure record:
+  type "%KIRA_STARTUP_BLOCK_FILE%"
+  echo.
+  echo Fix or revert the failed GitHub commit first, then remove BLOCKED.json manually.
+  pause
+  exit /b 1
+)
+
 rem Disk-space guard runs before fetch, backup, stash, or checkout.
 set "KIRA_REPO_DIR=%CD%"
 powershell -NoProfile -Command "$root=[IO.Path]::GetPathRoot($env:KIRA_REPO_DIR); $drive=$root.Substring(0,1); $free=(Get-PSDrive -Name $drive -ErrorAction Stop).Free; if($free -lt 1GB){Write-Host ('[DISK] Only {0:N0} MB free on {1}; at least 1024 MB is required.' -f ($free/1MB),$root); exit 2}; Write-Host ('[DISK] {0:N0} MB free on {1}.' -f ($free/1MB),$root)"
