@@ -38,3 +38,172 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .preview-card h1 { margin: 12px 0; }
 .preview-card p { line-height: 1.8; }
 .preview-note { color: var(--muted, #a9a7d8); font-size: .92em; }
+
+
+/* UI Task 4 — production chat workspace. */
+.layout--chat {
+  grid-template-columns: 90px minmax(0, 1fr);
+  align-items: stretch;
+  min-height: calc(100vh - 142px);
+}
+.layout--chat > .nav { min-height: 620px; }
+.kira-app .top { margin-bottom: 16px; }
+.kira-language-toggle {
+  border: 1px solid color-mix(in srgb, var(--violet), transparent 58%);
+  border-radius: 12px;
+  padding: 8px 12px;
+  color: inherit;
+  background: color-mix(in srgb, var(--violet), transparent 88%);
+  cursor: pointer;
+}
+.kira-chat-workspace {
+  min-width: 0;
+  min-height: 620px;
+  display: grid;
+  grid-template-columns: minmax(205px, 245px) minmax(0, 1fr) minmax(190px, 220px);
+  gap: 14px;
+  align-items: stretch;
+}
+.kira-conversation-rail,
+.kira-chat-main,
+.kira-chat-side-rail { min-width: 0; }
+.kira-conversation-rail {
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 12px;
+  border: 1px solid color-mix(in srgb, var(--violet), transparent 78%);
+  border-radius: 22px;
+  background: rgba(17, 11, 36, .56);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  box-shadow: inset 0 1px rgba(255,255,255,.08), 0 16px 44px rgba(0,0,0,.22);
+}
+.kira-rail-heading,
+.kira-card-title,
+.kira-chat-header,
+.kira-chat-header-status,
+.kira-info-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.kira-rail-heading h2 { margin: 4px 0 0; font-size: 15px; }
+.kira-eyebrow { color: color-mix(in srgb, var(--cyan), white 12%); font-size: 9px; letter-spacing: 1.5px; }
+.kira-icon-button {
+  width: 34px; height: 34px; flex: 0 0 auto; border: 1px solid color-mix(in srgb, var(--violet), transparent 48%);
+  border-radius: 12px; color: white; background: color-mix(in srgb, var(--violet), transparent 78%);
+  font-size: 22px; cursor: pointer;
+}
+.kira-search { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--violet), transparent 76%); border-radius: 12px; background: rgba(8,6,20,.38); color: #b9a9dc; }
+.kira-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: #eeeaff; background: transparent; font-size: 10px; }
+.kira-search input::placeholder { color: #9185af; }
+.kira-conversation-list { display: flex; flex: 1; min-height: 120px; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.kira-conversation-row { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 3px; border: 1px solid transparent; border-radius: 12px; }
+.kira-conversation-row.is-active { border-color: color-mix(in srgb, var(--violet), transparent 65%); background: color-mix(in srgb, var(--violet), transparent 88%); }
+.kira-conversation-select { display: flex; flex: 1; min-width: 0; align-items: center; gap: 9px; padding: 8px 5px; border: 0; color: #e9e2ff; text-align: start; background: transparent; cursor: pointer; }
+.kira-conversation-glyph { flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 9px; color: var(--cyan); background: color-mix(in srgb, var(--cyan), transparent 90%); font-size: 18px; }
+.kira-conversation-copy { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.kira-conversation-copy strong { overflow: hidden; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.kira-conversation-copy small { color: #9185af; font-size: 8px; }
+.kira-conversation-archive { width: 25px; height: 28px; flex: 0 0 auto; border: 0; border-radius: 8px; color: #9f91c3; background: transparent; cursor: pointer; }
+.kira-conversation-archive:hover { color: white; background: color-mix(in srgb, var(--violet), transparent 82%); }
+.kira-character-picker { padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--violet), transparent 82%); }
+.kira-character-picker > span { display: block; margin-bottom: 8px; color: #9e93bb; font-size: 9px; }
+.kira-character-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.kira-character-tabs button { display: flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid transparent; border-radius: 10px; color: #b9afd0; background: transparent; cursor: pointer; }
+.kira-character-tabs button > span { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--violet), transparent 75%); font-size: 10px; }
+.kira-character-tabs button small { font-size: 8px; }
+.kira-character-tabs button.is-active { border-color: color-mix(in srgb, var(--violet), transparent 48%); color: white; background: color-mix(in srgb, var(--violet), transparent 86%); }
+.kira-chat-main { display: flex; min-height: 620px; flex-direction: column; }
+.kira-chat-header { min-height: 92px; padding: 0 5px 14px; }
+.kira-chat-header h1 { margin: 4px 0 2px; font-size: 25px; font-weight: 700; }
+.kira-chat-header p { margin: 0; color: #a69cbe; font-size: 11px; }
+.kira-chat-header-status { flex: 0 0 auto; color: #a69cbe; font-size: 9px; }
+.kira-chat-header-status > span { width: 7px; height: 7px; border-radius: 50%; background: #9d6d86; }
+.kira-chat-header-status > span.is-online { background: #70dcb2; box-shadow: 0 0 12px color-mix(in srgb, #70dcb2, transparent 25%); }
+.kira-chat-error { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid rgba(255,130,150,.3); border-radius: 12px; color: #ffdce5; background: rgba(120,30,58,.2); font-size: 10px; }
+.kira-chat-error strong { flex: 0 0 auto; }
+.kira-chat-error span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kira-chat-error button { border: 0; color: inherit; background: transparent; cursor: pointer; font-size: 18px; }
+.kira-chat-card { display: flex; flex: 1; min-height: 0; flex-direction: column; padding: 16px; border: 1px solid color-mix(in srgb, var(--violet), transparent 68%); border-radius: 22px; background: rgba(17, 11, 36, .48); backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%); box-shadow: inset 0 1px rgba(255,255,255,.08), 0 18px 48px rgba(0,0,0,.24); }
+.kira-message-viewport { flex: 1; min-height: 330px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--violet), transparent 48%) transparent; }
+.kira-message-spacer { width: 1px; pointer-events: none; }
+.kira-message { display: flex; align-items: flex-start; gap: 10px; max-width: 100%; padding: 9px 4px; }
+.kira-message--user { justify-content: flex-end; }
+.kira-message__body { min-width: 0; max-width: min(86%, 760px); }
+.kira-message__meta { display: flex; align-items: center; gap: 9px; margin: 0 4px 5px; color: #a99acb; font-size: 9px; }
+.kira-message__meta strong { color: #d8ccf8; font-weight: 600; }
+.kira-message__meta time { color: #83799f; font-size: 8px; }
+.kira-message__body p { margin: 0; padding: 11px 15px; border: 1px solid color-mix(in srgb, var(--violet), transparent 76%); border-radius: 5px 16px 16px 16px; color: #f0ebff; background: rgba(23,16,52,.78); font-size: 12px; line-height: 1.95; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kira-message--user .kira-message__body p { border-color: color-mix(in srgb, var(--cyan), transparent 78%); border-radius: 16px 5px 16px 16px; background: color-mix(in srgb, var(--violet), rgba(20,14,42,.88) 80%); }
+[dir="rtl"] .kira-message--user .kira-message__body p { border-radius: 16px 5px 16px 16px; }
+[dir="ltr"] .kira-message--user .kira-message__body p { border-radius: 5px 16px 16px 16px; }
+.kira-user-avatar { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border-radius: 50%; color: var(--cyan); background: color-mix(in srgb, var(--cyan), transparent 86%); font-size: 9px; }
+.kira-streaming-label { color: var(--cyan); }
+.kira-message--assistant .avatar-slot { width: 30px; height: 30px; margin-top: 2px; }
+.kira-message.is-streaming .kira-message__body p { border-color: color-mix(in srgb, var(--cyan), transparent 62%); }
+.kira-chat-empty { display: grid; flex: 1; min-height: 330px; align-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
+.kira-chat-empty h2 { margin: 5px 0 0; font-size: 17px; }
+.kira-chat-empty p { margin: 0; color: #9d93b9; font-size: 10px; }
+.kira-chat-empty .avatar-slot { width: 86px; height: 86px; }
+.kira-loading-orb { width: 26px; height: 26px; border: 2px solid color-mix(in srgb, var(--violet), transparent 65%); border-top-color: var(--cyan); border-radius: 50%; animation: kira-spin .8s linear infinite; }
+@keyframes kira-spin { to { transform: rotate(360deg); } }
+.kira-composer { display: flex; align-items: flex-end; gap: 8px; min-height: 58px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--violet), transparent 42%); border-radius: 22px; background: rgba(14,9,31,.88); box-shadow: 0 0 24px color-mix(in srgb, var(--violet), transparent 92%); }
+.kira-composer textarea { flex: 1; min-width: 0; max-height: 160px; min-height: 38px; resize: vertical; padding: 10px 8px; border: 0; outline: 0; color: #f0ebff; background: transparent; font: inherit; font-size: 11px; line-height: 1.7; }
+.kira-composer textarea::placeholder { color: #8d82aa; }
+.kira-composer-tool,.kira-send-button { display: grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; border: 1px solid color-mix(in srgb, var(--violet), transparent 70%); border-radius: 50%; color: #e9e0ff; background: color-mix(in srgb, var(--violet), transparent 85%); font-size: 18px; }
+.kira-composer-tool { cursor: not-allowed; opacity: .48; }
+.kira-send-button { border-color: color-mix(in srgb, var(--cyan), transparent 48%); color: white; background: color-mix(in srgb, var(--violet), transparent 38%); cursor: pointer; }
+.kira-send-button:disabled { opacity: .38; cursor: not-allowed; }
+.kira-send-button.is-stop { border-color: rgba(255,120,150,.5); background: rgba(150,45,80,.55); }
+.kira-composer-footer { display: flex; justify-content: space-between; gap: 10px; margin: 8px 4px 0; color: #7f7698; font-size: 8px; }
+.kira-chat-side-rail { display: flex; flex-direction: column; gap: 12px; }
+.kira-profile-card,.kira-info-card { padding: 16px; border: 1px solid color-mix(in srgb, var(--violet), transparent 76%); border-radius: 20px; background: rgba(18,12,39,.54); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); box-shadow: inset 0 1px rgba(255,255,255,.07); }
+.kira-profile-card { display: flex; min-height: 190px; flex-direction: column; align-items: center; text-align: center; }
+.kira-profile-card h2 { margin: 2px 0 0; font-size: 17px; }
+.kira-profile-card p { margin: 5px 0 10px; color: #9d93b9; font-size: 9px; }
+.kira-core-badge { padding: 5px 9px; border: 1px solid rgba(220,130,160,.25); border-radius: 99px; color: #cba2b2; font-size: 8px; }
+.kira-core-badge.is-online { border-color: rgba(112,220,178,.28); color: #8be0bd; }
+.kira-card-title h3 { margin: 0; font-size: 12px; }
+.kira-card-title > span { color: var(--cyan); }
+.kira-info-card > strong { display: block; margin: 13px 0; color: #e9dfff; font-size: 17px; }
+.kira-info-line { padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--violet), transparent 85%); color: #9d93b9; font-size: 9px; }
+.kira-info-line b { color: #e9dfff; font-weight: 600; }
+.kira-news-card { min-height: 120px; }
+.kira-news-item { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--violet), transparent 88%); }
+.kira-news-item strong { color: #d8ceee; font-size: 9px; line-height: 1.6; }
+.kira-news-item small,.kira-empty-hint { color: #8f86a8; font-size: 8px; }
+.kira-empty-hint { margin: 10px 0; text-align: center; }
+.kira-reload-button { min-height: 34px; border: 1px solid color-mix(in srgb, var(--violet), transparent 65%); border-radius: 11px; color: #cfc2ee; background: color-mix(in srgb, var(--violet), transparent 91%); font-size: 9px; cursor: pointer; }
+.kira-reload-button:disabled { opacity: .5; cursor: wait; }
+.kira-chat-workspace button:focus-visible,.kira-chat-workspace textarea:focus-visible,.kira-chat-workspace input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+@media (max-width: 1280px) {
+  .kira-chat-workspace { grid-template-columns: minmax(185px, 215px) minmax(0, 1fr); }
+  .kira-chat-side-rail { grid-column: 2; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .kira-news-card { grid-column: 1 / -1; }
+}
+@media (max-width: 980px) {
+  .layout--chat { grid-template-columns: 68px minmax(0,1fr); gap: 10px; }
+  .kira-chat-workspace { grid-template-columns: minmax(150px, 190px) minmax(0,1fr); gap: 10px; }
+  .kira-chat-side-rail { grid-column: 1 / -1; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .kira-profile-card { min-height: 150px; }
+}
+@media (max-width: 720px) {
+  .layout--chat { display: flex; flex-direction: column; }
+  .layout--chat > .nav { min-height: 0; width: 100%; flex-direction: row; justify-content: space-around; }
+  .layout--chat > .nav button { height: 52px; }
+  .kira-chat-workspace { display: flex; min-height: 0; flex-direction: column; }
+  .kira-conversation-rail { min-height: 0; max-height: 280px; }
+  .kira-conversation-list { min-height: 75px; max-height: 130px; }
+  .kira-character-picker { padding-top: 8px; }
+  .kira-chat-main { min-height: 540px; }
+  .kira-message-viewport { min-height: 300px; }
+  .kira-chat-side-rail { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .kira-news-card { grid-column: 1 / -1; }
+  .kira-chat-header h1 { font-size: 20px; }
+  .kira-composer-footer { flex-wrap: wrap; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .kira-conversation-rail,.kira-chat-card,.kira-profile-card,.kira-info-card { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(17,11,36,.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kira-loading-orb { animation: none; }
+}
