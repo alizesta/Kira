@@ -138,6 +138,7 @@ class IntrospectionResult:
     hits: tuple[QueryHit, ...]
     complete: bool
     freshness: Literal["CURRENT", "STALE", "UNVERIFIED"]
+    evidence_status: Literal["FOUND", "NOT_FOUND_COMPLETE", "UNAVAILABLE_INCOMPLETE"]
 
 
 class SelfIntrospectionService:
@@ -336,7 +337,8 @@ class SelfIntrospectionService:
             raise ValueError("mode must be symbol, dependency, owner, entry_point or runtime.")
 
         freshness = "UNVERIFIED" if current_revision is None else ("CURRENT" if current_revision == snapshot.source_revision else "STALE")
-        return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete, freshness)
+        evidence_status = "FOUND" if hits else ("NOT_FOUND_COMPLETE" if snapshot.complete else "UNAVAILABLE_INCOMPLETE")
+        return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete, freshness, evidence_status)
 
     def _verify_source_snapshot(self) -> None:
         env = {
