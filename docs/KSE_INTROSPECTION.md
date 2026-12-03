@@ -28,7 +28,9 @@ The index is deterministic for a fixed revision and indexed file content. The sn
 - module ownership rows from `docs/MODULE_OWNERSHIP.md`;
 - bounded scan diagnostics and a `complete` flag.
 
-Cargo workspace members and shared dependencies are indexed from `Cargo.toml`; package dependency declarations are extracted from `package.json`, `pyproject.toml` and requirements files. Runtime queries use the installer’s explicit Python 3.11/3.12 constraint, `.python-version` / `pyproject.toml`, Cargo `rust-version` / Rust toolchain files and Node `engines` / `.node-version` when present. These are declared constraints, not proof of the interpreter currently running.\n\nThe snapshot identifier hashes the revision, index version, completeness state and sorted path/hash pairs. A query returns source revision, snapshot ID, evidence path, symbol/import line where available, and file hash. Freshness is `CURRENT`, `STALE` or `UNVERIFIED`; callers must supply the current revision to distinguish the first two. Query results also carry `evidence_status`: `FOUND`, `NOT_FOUND_COMPLETE` or `UNAVAILABLE_INCOMPLETE`. The latter prevents an empty result from an incomplete scan being presented as proof of absence. Manifest declarations without a stable source line report line `0` rather than inventing a line number.
+Cargo workspace members and shared dependencies are indexed from `Cargo.toml`; package dependency declarations are extracted from `package.json`, `pyproject.toml` and requirements files. Runtime queries use the installer’s explicit Python 3.11/3.12 constraint, `.python-version` / `pyproject.toml`, Cargo `rust-version` / Rust toolchain files and Node `engines` / `.node-version` when present. These are declared constraints, not proof of the interpreter currently running.
+
+The snapshot identifier hashes the revision, index version, completeness state and sorted path/hash pairs. A query returns source revision, snapshot ID, evidence path, symbol/import line where available, and file hash. Freshness is `CURRENT`, `STALE` or `UNVERIFIED`; callers must supply the current revision to distinguish the first two. Query results also carry `evidence_status`: `FOUND`, `NOT_FOUND_COMPLETE` or `UNAVAILABLE_INCOMPLETE`. The latter prevents an empty result from an incomplete scan being presented as proof of absence. Manifest declarations without a stable source line report line `0` rather than inventing a line number.
 
 ## Privacy and resource controls
 
@@ -55,8 +57,6 @@ No hit is not proof that a behavior does not exist: unsupported languages, parse
 
 ## Remaining KSE-02 work
 
-1. Add focused fixtures and unit-test source for traversal, symlinks/junctions, excluded paths, malformed source/manifests, dirty/stale revisions, scan limits and deterministic repeat indexing.
-2. Review Python/Rust/UI import resolution and package-manifest coverage against the actual repository layout.
-3. Add explicit version/entry-point ownership queries where the indexed repository metadata supports them.
-4. Wire the service through a read-only KSE query facade only after the owner-facing capability and result contract is reviewed; do not grant file writes or process execution.
-5. Update the tracker only after static review and owner-run verification caveats are recorded.
+1. Owner-run execution of `python -m unittest tests.kse.test_introspection` on Windows, including the junction case where supported.
+2. Review regex-based Rust/UI extraction against compiler-grade parsers if the supported language surface expands; the current implementation intentionally adds no dependency.
+3. Connect the service to a read-only KSE query facade during KSE-12 integration, with no file-write or process-execution capability.
