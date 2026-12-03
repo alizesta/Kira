@@ -140,10 +140,16 @@ class FakeCore:
     def _activate_session(self, payload, _request):
         session = self.sessions.get(str(payload["session_id"]))
         if session is None or session["character_id"] != str(payload["character_id"]):
-            return {"activated": False}
+            return False
+        conversation_id = payload.get("conversation_id")
+        if conversation_id:
+            conversation = self.conversations.get(str(conversation_id))
+            if conversation is None or conversation["character_id"] != session["character_id"]:
+                return False
+            session["conversation_id"] = str(conversation_id)
         session["status"] = "active"
         self._active_character_id = session["character_id"]
-        return {"activated": True}
+        return True
 
     def _close_session(self, payload, _request):
         session = self.sessions.get(str(payload["session_id"]))
