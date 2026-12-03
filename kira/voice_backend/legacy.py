@@ -907,8 +907,8 @@ class LegacyVoiceBackend:
                     playback_queue_depth=max(0, int(supplied.get("playback_queue_depth", 0) or 0)),
                     dropped_frames=max(0, int(supplied.get("capture_drops", supplied.get("dropped_frames", 0)) or 0)),
                     underruns=max(0, int(supplied.get("playback_underruns", supplied.get("underruns", 0)) or 0)),
-                    captured_frames=max(0, int(supplied.get("captured_samples", supplied.get("captured_frames", 0)) or 0)),
-                    played_frames=max(0, int(supplied.get("played_samples", supplied.get("played_frames", 0)) or 0)),
+                    captured_frames=max(0, int(supplied.get("captured_frames", 0) or 0)),
+                    played_frames=max(0, int(supplied.get("played_frames", 0) or 0)),
                 )
         except (TypeError, ValueError, OverflowError) as exc:
             self._emit("Error", operation="poll_levels", code="levels_unavailable", message=str(exc))
