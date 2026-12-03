@@ -63,7 +63,7 @@ class SelfIntrospectionTests(unittest.TestCase):
         runtime = self.service.query("python", mode="runtime", current_revision=self.revision)
         entry = self.service.query("install.bat", mode="entry_point", current_revision=self.revision)
 
-        self.assertTrue(any(hit.path.endswith("src/behavior.py") and ":2" in hit.evidence for hit in symbol.hits))
+        self.assertTrue(any(hit.path.endswith("src/behavior.py") and ":3" in hit.evidence for hit in symbol.hits))
         self.assertTrue(any(hit.path.endswith("src/consumer.py") and "src.behavior:1" in hit.evidence for hit in dependency.hits))
         self.assertTrue(any(hit.path.endswith("docs/MODULE_OWNERSHIP.md") for hit in owner.hits))
         self.assertTrue(any(hit.path.endswith("install.bat") for hit in runtime.hits))
