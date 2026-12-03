@@ -350,7 +350,7 @@ def test_conversation_archive_is_character_scoped_and_calls_core_signature() -> 
             return []
         def archive_conversation(self, conversation_id):
             self.archived.append(conversation_id)
-            return SimpleNamespace(success=True)
+            return {"success": True}
 
     chat = ChatService()
     dispatcher = BridgeDispatcher(build_service_handlers({"chat": chat}))
