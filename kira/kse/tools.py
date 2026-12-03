@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import asdict
 from pathlib import Path
 
@@ -15,6 +16,9 @@ class SelfIntrospectionTools:
     def __init__(self, program_root: str | Path | None, github_tools=None):
         self.program_root = program_root
         self.github_tools = github_tools
+        self._lock = threading.RLock()
+        self._service: SelfIntrospectionService | None = None
+        self._revision: str | None = None
 
     def run(self, args: dict) -> str:
         if not self.program_root:
@@ -24,8 +28,12 @@ class SelfIntrospectionTools:
         limit = int(args.get("limit") or 10)
         try:
             revision = SelfIntrospectionService.read_head(self.program_root)
-            service = SelfIntrospectionService(self.program_root, revision)
-            snapshot = service.build_index()
+            with self._lock:
+                if self._service is None or self._revision != revision:
+                    self._service = SelfIntrospectionService(self.program_root, revision)
+                    self._revision = revision
+                service = self._service
+                snapshot = service.build_index()
             remote_head = None
             remote_error = None
             if self.github_tools is not None:
