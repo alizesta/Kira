@@ -1,5 +1,5 @@
 ## GitHub self-edit (2026-12-04)
-- `kira/tools/selfgithub.py`, registered in `builtin.py`; tests `tests/test_selfgithub.py`. KSE gap review is at the top of `rust/PROJECT_TRACKER.md`. Not verified against the live GitHub API.
+- `kira/tools/selfgithub.py`, registered in `builtin.py`; tests `tests/test_selfgithub.py`. KSE-00 docs done; next task is KSE-00.5. Not verified against the live GitHub API.
 
 ## Voice responsiveness and Eye Vision interaction — handoff (2026-12-02)
 - Branch: `new-main`; no new branch and no GitHub Actions workflow.

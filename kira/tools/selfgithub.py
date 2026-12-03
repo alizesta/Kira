@@ -17,7 +17,8 @@ BRANCH = "new-main"
 TOKEN_ENV = "KIRA_GITHUB_TOKEN"
 MARK = "[پنهان‌شده"
 # Kira must not change CI or the guard rails that limit her own writes.
-PROTECTED = (".github/", "kira/tools/selfgithub.py", "kira/tools/registry.py", "kira/tools/sysaccess.py", "kira/secret_store.py")
+PROTECTED = (".github/", "kira/tools/selfgithub.py", "kira/tools/registry.py", "kira/tools/sysaccess.py", "kira/tools/access.py", "kira/tools/selfdiag.py",
+             "kira/secret_store.py")
 PAGE = 11000
 
 

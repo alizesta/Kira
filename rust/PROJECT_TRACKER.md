@@ -7,17 +7,9 @@
 > **Historical workstreams:** [Voice Runtime archive](../docs/VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) · [UI archive](../docs/UI_TRACKER_ARCHIVE_2026-12-03.md)  
 > **Owner direction:** UI and Voice workstreams are closed for task sequencing and documented as historical records. Their recorded owner-only hardware/visual/runtime acceptance caveats remain valid; this declaration does not convert pending validation into a test pass.
 
-## Owner decision & gap review (2026-12-04)
+## Owner decision (2026-12-04)
 
 **Self-edit target:** Kira reads her own files, but every change is a commit to GitHub (`alizesta/Kira`, `new-main`), never a local edit. Implemented: `kira_github_read` / `kira_github_commit` (`kira/tools/selfgithub.py`); this replaces the local `kira_fix` staging tool and satisfies rule 16 (the running install is untouched until the owner runs `update_kira.bat`).
-
-**Weaknesses found in the KSE plan, and the correction:**
-1. Nothing was usable until KSE-04..06 finished. Correction: ship a thin loop first (read → diagnose → confirmed commit → owner update → logs).
-2. Twelve strictly serial tasks for a single-user app. Correction: KSE-00, 00.5 and 01 merge into one short baseline; KSE-07..10 wait until the thin loop is used for real.
-3. A custom Rust supervisor and sandbox before any self-edit. Correction: needed only for unattended or local code execution; with confirmed GitHub commits, git history and `rollback.bat` are the first recovery layer.
-4. No post-commit feedback. Next: record the commit hash, check startup health after update, and offer a revert commit on failure.
-5. Single-file exact-match commits only. Next: multi-file atomic commit and code search on GitHub.
-6. No self-knowledge index. Next: a small generated module map (KSE-02) so the model finds the right file cheaply.
 
 ---
 
@@ -112,7 +104,7 @@
 
 ## KSE-00 — Repository Baseline, Capability Inventory & Threat Model
 
-**Status:** [ ] NOT STARTED  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`docs/KSE_BASELINE.md`, `docs/KSE_THREAT_MODEL.md`; static inspection only, no Windows checks run)  
 **Primary agent:** Architecture Auditor  
 **Depends on:** None  
 **Goal:** Establish an evidence-based map of the current Kira system before designing self-management interfaces.
