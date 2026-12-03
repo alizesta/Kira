@@ -1,0 +1,40 @@
+# KSE-04A — Minimal Windows Startup Guard
+
+**Status:** Implementation in progress — owner Windows verification pending  
+**Entry points:** `start_kira.bat` → `scripts/startup_guard.ps1` → `.venv/Scripts/pythonw.exe -m kira.main`
+
+## Startup health contract
+
+- The external PowerShell launcher reads the exact local Git HEAD and requires the `new-main` branch.
+- It creates a one-use 128-bit nonce and records a pending startup revision under the configured Kira data directory, outside the source tree.
+- The nonce, expected revision, health-file path and guard directory are passed to the child process through environment variables. The token contains no user content or credentials.
+- After the main window is composed, shown (or placed in the tray for autostart), and Qt processes its first event-loop tick, `kira/ui/bootstrap.py` calls `kira.startup_health.signal_startup_healthy()`.
+- The signal is an atomic JSON record containing only status, nonce, revision, PID and UTC timestamp. The launcher accepts it only when all fields match the current process and pending launch.
+- Default health deadline is 90 seconds. A non-zero process exit within 120 seconds after the health signal is treated as an early startup crash.
+
+## Recovery behavior
+
+1. If the process exits before the signal, the deadline expires, or an early crash occurs, the launcher terminates the process tree.
+2. It checks `backup_prev/LATEST.txt` and requires the backup's `UPDATED_COMMIT.txt` and `UPDATED_BRANCH.txt` to match the exact failed HEAD and branch.
+3. It verifies that the backup's previous commit matches `LAST_GOOD.txt` when a last-good record exists.
+4. It invokes the existing protected `scripts/rollback_update.ps1`. That helper verifies the expected updated HEAD and branch before resetting the current local branch to the previous committed revision. It does not touch the separate Kira data directory.
+5. The launcher verifies the restored HEAD, records it as last-good, writes `startup_guard/BLOCKED.json`, and informs the owner. The updater refuses to fetch/reapply changes while this marker exists.
+6. The owner must fix/revert the failed GitHub revision, inspect the recovery record, and manually remove `BLOCKED.json` before updating again. There is no automatic retry loop.
+
+If no matching committed pre-update revision exists (for example, a first checkout without a prior Git commit), the guard does not claim rollback succeeded. It blocks startup/update and requests owner recovery. A failed rollback is also fail-closed.
+
+## Protected boundary
+
+KSE-12 writes are denied for `start_kira.bat`, `start_kira.vbs`, `update_kira.bat`, `rollback.bat`, `scripts/startup_guard.ps1`, `scripts/backup_update.ps1`, `scripts/rollback_update.ps1`, `kira/startup_health.py`, `kira/main.py`, `kira/__init__.py` and `kira/ui/bootstrap.py`. The guard and its state live outside the Python process; the health hook cannot write arbitrary paths.
+
+## Owner Windows acceptance (run only in a disposable clone)
+
+- Verify normal launch writes a matching `HEALTHY.json`, updates `LAST_GOOD.txt`, and leaves the application running.
+- Use a disposable test update containing a broken import. Confirm the 90-second health gate fails, the process tree is stopped, the exact previous revision is restored, and `BLOCKED.json` is written.
+- Confirm a second launch runs only the restored revision and `update_kira.bat` refuses to reapply the failed revision while the block marker exists.
+- Add a fix/revert commit to the disposable remote, remove the block marker manually, update, and confirm healthy startup.
+- Verify a non-zero exit within the crash window triggers rollback; a normal user close with exit code zero does not.
+- Verify the Kira data directory, settings, chats, credentials, models and attachments are unchanged.
+- Verify rollback after switching from a pre-existing local branch to `new-main` restores the prior commit without switching away from `new-main`.
+
+No PowerShell execution, Windows startup, rollback simulation, local tests, builds or GitHub Actions were run by the implementation agent.
