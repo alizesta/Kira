@@ -270,7 +270,7 @@ function ConnectionsPanel({
 }: Pick<DomainPanelProps, "client" | "values" | "fa">) {
   const [routes, setRoutes] = useState<RouteEntry[]>([]);
   const [providers, setProviders] = useState<ProviderEntry[]>([]);
-  const [providerDrafts, setProviderDrafts] = useState<Record<string, { label: string; baseUrl: string }>>({});
+  const [providerDrafts, setProviderDrafts] = useState<Record<string, { label: string; baseUrl: string; apiKey: string }>>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [draftModels, setDraftModels] = useState<Record<string, string>>({});
@@ -329,7 +329,7 @@ function ConnectionsPanel({
     setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => [
       provider.provider_id,
       current[provider.provider_id] ?? {
-        label: provider.label, baseUrl: provider.base_url
+        label: provider.label, baseUrl: provider.base_url, apiKey: ""
       }
     ])));
     setDraftModels(current => Object.fromEntries(normalized.map(route => [route.id, current[route.id] ?? route.model])));
@@ -421,8 +421,43 @@ function ConnectionsPanel({
       changes.label = draft.label.trim();
     }
     if (draft.baseUrl.trim() !== provider.base_url) changes.base_url = draft.baseUrl.trim();
-    if (Object.keys(changes).length === 0) return;
-    await updateProvider(provider.provider_id, changes);
+    const newApiKey = draft.apiKey.trim();
+    if (Object.keys(changes).length === 0 && !newApiKey) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      if (Object.keys(changes).length > 0) {
+        const result = await client.call("providers.update_provider", {
+          provider_id: provider.provider_id, changes
+        });
+        if (result === false || asRecord(result).success === false) {
+          throw new Error(fa ? "Core تغییرات Provider را نپذیرفت." : "Core rejected provider changes.");
+        }
+      }
+      if (newApiKey) {
+        const result = await client.call("settings.set_secret", {
+          secret_key: "provider_api_key", provider_id: provider.provider_id, value: newApiKey
+        });
+        if (result === false || asRecord(result).success === false) {
+          throw new Error(fa ? "Core ذخیره امن کلید را نپذیرفت." : "Core rejected the secure credential update.");
+        }
+      }
+      await load();
+      setProviderDrafts(current => ({
+        ...current,
+        [provider.provider_id]: {
+          ...(current[provider.provider_id] ?? { label: provider.label, baseUrl: provider.base_url, apiKey: "" }),
+          apiKey: ""
+        }
+      }));
+      setStatus(newApiKey
+        ? (fa ? "اتصال و Credential به‌صورت امن ذخیره شد." : "Provider settings and credential saved securely.")
+        : (fa ? "تنظیمات Provider ذخیره شد." : "Provider settings saved."));
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const routeOptions = routes.map(route => ({
@@ -463,14 +498,20 @@ function ConnectionsPanel({
             onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
               ...current, [provider.provider_id]: { ...draft, baseUrl: event.target.value }
             }))} />
-          {provider.kind !== "local" && <p className="kira-domain-hint">
-            {provider.has_api_key
-              ? (fa ? "کلید API ذخیره شده است؛ برای تغییر از ویرایشگر امن Credential استفاده کن." : "An API key is configured. Change it in the secure credential editor.")
-              : (fa ? "کلید API تنظیم نشده؛ از ویرایشگر امن Credential استفاده کن." : "No API key is configured. Use the secure credential editor below.")}
-          </p>}
+          {provider.kind !== "local" && <div className="kira-domain-provider__secret">
+            <GlassField type="password" autoComplete="new-password"
+              aria-label={fa ? "کلید API جدید" : "New API key"}
+              placeholder={provider.has_api_key
+                ? (fa ? "کلید ذخیره‌شده موجود است؛ خالی = بدون تغییر" : "Key configured; blank keeps it unchanged")
+                : (fa ? "کلید API" : "API key")}
+              value={draft.apiKey} disabled={busy}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
+                ...current, [provider.provider_id]: { ...draft, apiKey: event.target.value }
+              }))} />
+          </div>}
           <GlassButton disabled={busy || (
             (provider.is_builtin || draft.label.trim() === provider.label) &&
-            draft.baseUrl.trim() === provider.base_url
+            draft.baseUrl.trim() === provider.base_url && !draft.apiKey.trim()
           )} onClick={() => void saveProviderDraft(provider)}>
             {fa ? "ذخیره اتصال" : "Save provider"}
           </GlassButton>
