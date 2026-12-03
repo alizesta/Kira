@@ -106,7 +106,7 @@ function formatTime(value, locale) {
   }).format(date);
 }
 
-function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onMessageAction, text, conversationId }) {
+function VirtualMessageList({ messages, supplementalMessages = [], streamingText, locale, onNearBottom, onMessageAction, text, conversationId }) {
   const viewportRef = useRef(null);
   const previousConversationRef = useRef(conversationId);
   const heightsRef = useRef(new Map());
@@ -116,9 +116,17 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onM
   const didInitialScroll = useRef(false);
   const rendered = useMemo(() => {
     const result = messages.slice();
+    const persistedText = new Set(result.map(item => String(item.text || "").trim()).filter(Boolean));
+    for (const item of supplementalMessages) {
+      const normalized = String(item.text || "").trim();
+      if (normalized && !persistedText.has(normalized)) {
+        result.push(item);
+        persistedText.add(normalized);
+      }
+    }
     if (streamingText) result.push({ id: "__streaming__", role: "assistant", text: streamingText, createdAt: null, streaming: true });
     return result;
-  }, [messages, streamingText]);
+  }, [messages, supplementalMessages, streamingText]);
   const latestUserTurnId = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       if (messages[index]?.role === "user") return String(messages[index]?.turnId || "");
@@ -293,6 +301,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [activityStatus, setActivityStatus] = useState("");
   const [activityActive, setActivityActive] = useState(false);
   const [activitySheetOpen, setActivitySheetOpen] = useState(false);
+  const [kodeOutputs, setKodeOutputs] = useState([]);
   const [gameAudioActive, setGameAudioActive] = useState(false);
   const [gameAudioPermitted, setGameAudioPermitted] = useState(false);
   const [gameAudioError, setGameAudioError] = useState("");
@@ -521,7 +530,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const payload = event.payload || {};
         const outputText = String(payload.text || "").trim();
         if (outputText) {
-          setMessages(current => [...current, {
+          setKodeOutputs(current => [...current, {
             id: "kode-output-" + String(envelope.event?.event_id || Date.now()),
             role: "assistant",
             kind: String(payload.role || "assistant"),
@@ -1025,7 +1034,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
           {messages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+            <VirtualMessageList messages={messages} supplementalMessages={kodeOutputs} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {attachments.length > 0 && <div className="kira-pending-attachments">
             {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
               {item.kind === "image" ? <span className="kira-pending-attachment-icon">▧</span> : <span className="kira-pending-attachment-icon">📎</span>}
