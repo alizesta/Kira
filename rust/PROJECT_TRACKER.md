@@ -494,7 +494,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - First-audio latency is measured for Local TTS from request submission to output callback dequeue, and for Gemini Live from the first decoded output packet's arrival to output callback dequeue.
 - Exposed native TTS, ASR and Live metrics and raw ring samples through JSON-compatible PyO3 dictionaries. The Rust text extension now reports bounded timings for Persian normalization, TTS normalization, number expansion, speech cleanup, transcript cleanup, sentence/clause splitting, prosody, pitch PCM/WAV processing and WAV assembly/silence.
 - Added bounded Ezafe inference samples/quantiles to `persian_ezafe.status()`.
-- Added a bounded Python baseline collector for legacy Piper/Kitten synthesis, per-sentence post-processing, WAV join/silence, ffmpeg pitch processing and ASR/ASR-file inference. `LegacyVoiceBackend.diagnostics()` includes the available Python, Ezafe, Rust text, native ASR and native TTS snapshots.
+- Added a bounded Python baseline collector for legacy Piper/Kitten synthesis, per-sentence post-processing, WAV join/silence, ffmpeg pitch processing and ASR/ASR-file inference. `LegacyVoiceBackend.diagnostics()` includes the available Python, Ezafe, Rust text, native ASR/TTS, Gemini Live and unified Local runtime snapshots.
 - Added tests for fixed-window retention, percentile calculation and JSON serialization. Tests were authored but **not executed**.
 
 **Scope**
