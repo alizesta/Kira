@@ -383,6 +383,18 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (bound !== true) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
       }
       await loadMessages(characterId, selectedId);
+      try {
+        const activity = await call("chat.activity_snapshot", {}, characterId);
+        setActivityRows(Array.isArray(activity?.items) ? activity.items : []);
+        setActivityVisibleRows(Array.isArray(activity?.visible_rows) ? activity.visible_rows : []);
+        setActivityStatus(String(activity?.status || ""));
+        setActivityActive(activity?.active === true);
+      } catch {
+        setActivityRows([]);
+        setActivityVisibleRows([]);
+        setActivityStatus("");
+        setActivityActive(false);
+      }
 
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
