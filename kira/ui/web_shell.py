@@ -201,3 +201,29 @@ def install_web_shell(window, bridge_runtime, *, settings: dict[str, Any] | None
     window._web_ui_shortcuts = shortcuts
     shell.set_fallback_callback(lambda reason: rollback_web_shell(window, reason))
     return True
+
+
+def switch_ui_engine(window, engine: str, bridge_runtime=None, settings=None) -> bool:
+    """Switch between WebShell and the retained legacy surface without rebuilding Core."""
+    target = str(engine or "").strip().lower()
+    if target not in {"legacy", "web"}:
+        return False
+    active_settings = settings or window.presentation_context.services.settings
+    if target == "legacy":
+        if getattr(window, "_web_shell", None) is not None:
+            rollback_web_shell(window, "ui_engine switched to legacy")
+        active_settings["ui_engine"] = "legacy"
+        window._ui_engine_active = "legacy"
+        return True
+    if getattr(window, "_web_shell", None) is not None:
+        active_settings["ui_engine"] = "web"
+        return True
+    runtime = bridge_runtime or getattr(window, "_ui_bridge_runtime", None)
+    if runtime is None:
+        return False
+    active_settings["ui_engine"] = "web"
+    if install_web_shell(window, runtime, settings=active_settings):
+        return True
+    active_settings["ui_engine"] = "legacy"
+    window._ui_engine_active = "legacy"
+    return False
