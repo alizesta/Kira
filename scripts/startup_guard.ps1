@@ -240,7 +240,17 @@ try {
   Invoke-StartupRecovery $failureReason $head $branch.Trim()
   exit 1
 } catch {
+  $guardError = $_.Exception.Message
   Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name)
-  Show-GuardMessage ("Kira's startup guard could not verify a safe launch: " + $_.Exception.Message + [Environment]::NewLine + "No unverified update will be attempted.")
+  if ($head -and $branch -and $script:PendingFile -and (Test-Path -LiteralPath $script:PendingFile)) {
+    try {
+      if ($process -and -not $process.HasExited) { Stop-ProcessTree $process.Id }
+      Invoke-StartupRecovery ("Guard launch/monitor failure: " + $guardError) $head $branch.Trim()
+    } catch {
+      Show-GuardMessage ("Startup guard failed and recovery could not complete: " + $_.Exception.Message)
+    }
+  } else {
+    Show-GuardMessage ("Kira's startup guard could not verify a safe launch: " + $guardError + [Environment]::NewLine + "No unverified update will be attempted.")
+  }
   exit 1
 }
