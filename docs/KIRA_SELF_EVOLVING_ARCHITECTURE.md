@@ -55,6 +55,11 @@ Any failed gate leads to `ROLLBACK → REPORT`. A deployment is not successful m
 - **Recovery:** a minimal startup guard (KSE-04A) restores the last known-good revision; git revert fixes the repository. The full supervisor (KSE-04) extends the same contract.
 - **Phases and exit gates:** defined in the tracker.
 
+## 4B. Self-review and self-extension
+
+- **Proactive review (KSE-13):** budgeted idle-time review with evidence-backed findings; fixes start approval-gated and only allowlisted low-risk classes can earn unapproved commits.
+- **Capability acquisition (KSE-14):** missing ability → honest statement → owner request → plan → approved commit → update → verification. New dependencies, credentials and paid services stay owner-gated.
+
 ## 5. Agent ownership
 
 The tracker assigns a single primary agent role to each task: Architecture, Runtime/Observability, Security/Sandbox, Coding Agent, Validation, Recovery/Deployment, Repair, Update/Dependencies, Optimization, and Orchestration. Agents must claim tasks, avoid overlapping file ownership, record dependencies, and hand off concrete artifacts rather than status-only notes.

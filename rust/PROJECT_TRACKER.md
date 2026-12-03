@@ -20,6 +20,7 @@ Kira must **know herself, improve herself and update herself**. She reads her ow
 | 1. Foundation | KSE-00 → KSE-00.5 → KSE-01 (only contracts needed by phases 2–3; the rest are added with the task that uses them) | Short, agreed design |
 | 2. First usable loop | KSE-02, KSE-12 | Kira finds the right file and commits an approved change |
 | 3. Safe updates | KSE-03, KSE-04A, KSE-06 (first slice) | Bad changes are detected and reverted, even if Kira cannot start |
+| 3B. Grow on request | KSE-13, KSE-14 (approval-gated) | Kira reviews her code for hidden bugs and builds a missing ability when asked |
 | 4. Hardening | KSE-04, KSE-05, KSE-06 (full) | Local execution and validation in isolation |
 | 5. Autonomy | KSE-07 → KSE-11 | Repair, updates, optimization, unattended runs |
 
@@ -32,6 +33,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 | 1 | Baseline, threat model, decisions and phase 2–3 contracts accepted |
 | 2 | Kira locates a named behavior with evidence and commits one approved multi-file change; a protected-file edit and a stale edit are both refused |
 | 3 | A deliberately broken commit is installed, detected and rolled back without Kira starting |
+| 3B | A missing ability requested in chat is built, committed after approval, updated and demonstrated; a hidden bug is reported with evidence |
 | 4 | Escape, traversal and secret-leak drills are all refused |
 | 5 | Each autonomy tier meets its own recorded evidence threshold |
 
@@ -241,6 +243,45 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 - No commit without approval of the exact diff.
 - A multi-file change is applied entirely or not at all.
 - The owner can list and revert Kira's commits.
+
+## KSE-13 — Proactive Self-Review & Graduated Auto-Fix
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Repair Agent  
+**Depends on:** KSE-02, KSE-12, KSE-06 (first slice); KSE-07 for unapproved fixes  
+**Goal:** Find defects before they surface and fix them with growing, earned autonomy.
+
+**Agent instructions**
+1. Review code in small batches during idle time or on request, within a daily token budget; never slow the conversation.
+2. Record each finding with file, revision, evidence, failure scenario, severity and confidence; deduplicate.
+3. Stage 1: every fix needs owner approval of the diff.
+4. Stage 2: only after KSE-05, KSE-06 and KSE-07, an owner-allowlisted low-risk fix class with repeated successful evidence may commit without per-change approval, with health gate, automatic revert, report and circuit breaker.
+5. Protected files, dependencies, permissions and user data always need approval.
+
+**Acceptance criteria**
+- No finding without evidence; no unapproved commit outside an allowlisted class.
+- A failed auto-fix is reverted and its class is disabled.
+
+## KSE-14 — Capability Acquisition (self-extension)
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Engineering Agent Developer  
+**Depends on:** KSE-02, KSE-12, KSE-06 (first slice)  
+**Goal:** When Kira lacks an ability (for example image generation) and the owner asks her to add it, she builds it into her own repository.
+
+**Agent instructions**
+1. Detect and state the missing ability honestly; offer to build it. Start only on the owner's request.
+2. Search her own code first; reuse existing providers, tools and settings.
+3. Present a plan: approach, options (existing provider, free/local model), cost, hardware fit, new dependencies, keys needed.
+4. Implement as a registered tool with tests authored, documentation and capability entry; deliver as one atomic commit through KSE-12.
+5. New dependencies, network destinations, credentials or paid services need explicit approval; the owner enters keys, never Kira.
+6. After update, verify the ability with a real call; on failure revert or propose a fix (two attempts, then report).
+7. Say what cannot be built (missing model, hardware or access) instead of faking it.
+
+**Acceptance criteria**
+- The image-generation example works end to end from a chat request on the owner's machine.
+- Nothing is reported as available before a successful verification.
+- Existing abilities keep working.
 
 ## KSE-03 — Health Monitoring, Structured Diagnostics & Fault Detection
 
@@ -485,7 +526,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Status:** [ ] NOT STARTED  
 **Primary agent:** Release Captain + Owner  
-**Depends on:** KSE-00 through KSE-10, KSE-12  
+**Depends on:** KSE-00 through KSE-10, KSE-12, KSE-13, KSE-14  
 **Goal:** Verify end-to-end operation on the actual target Windows installation before enabling unattended maintenance.
 
 **Agent instructions**
