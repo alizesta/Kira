@@ -271,7 +271,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
   const loadConversations = useCallback(async (characterId, preferredId) => {
     if (!characterId) return [];
-    const result = await call("chat.list_conversations", { character_id: characterId }, characterId);
+    const result = await call("chat.list_conversations", { character_id: characterId, statuses: ["active", "closed"] }, characterId);
     const items = listOf(result);
     setConversations(items);
     const selected = items.find(item => conversationIdOf(item) === preferredId) || items[0] || null;
@@ -634,7 +634,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
     const id = conversationIdOf(item);
     if (!id || !activeCharacterRef.current) return;
     try {
-      await call("chat.archive_conversation", { conversation_id: id, character_id: activeCharacterRef.current }, activeCharacterRef.current);
+      const archived = await call("chat.archive_conversation", { conversation_id: id, character_id: activeCharacterRef.current }, activeCharacterRef.current);
+      if (archived === false || archived?.success === false) throw new Error(fa ? "بایگانی گفتگو ناموفق بود." : "Could not archive the conversation.");
       const next = conversations.filter(row => conversationIdOf(row) !== id);
       setConversations(next);
       if (activeConversationRef.current === id) {
