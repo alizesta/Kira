@@ -1,37 +1,56 @@
 """Hardware-free Core fixture for UI development and contract verification."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Mapping
+from uuid import uuid4
 
 from .dispatcher import BridgeDispatcher
 from .events import BridgeEventHub
 
 
 class FakeCore:
-    """A deterministic bridge fixture; it does not pretend to implement real services."""
+    """A deterministic in-memory Core fixture; never used by production startup."""
 
     def __init__(self) -> None:
         self.events = BridgeEventHub()
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.settings: dict[str, Any] = {"active_character_id": "kira"}
+        self.sessions: dict[str, dict[str, Any]] = {}
+        self.conversations: dict[str, dict[str, Any]] = {}
+        self.messages: dict[str, list[dict[str, Any]]] = {}
+        self._sequence = 0
+        self._active_character_id = "kira"
         self.dispatcher = BridgeDispatcher({
-            "chat.list_conversations": self._handle("chat.list_conversations", []),
-            "chat.get_messages": self._handle("chat.get_messages", []),
-            "chat.create_conversation": self._handle("chat.create_conversation", {"id": "fake-conversation"}),
-            "chat.submit_message": self._handle("chat.submit_message", {"accepted": True, "request_id": "fake-request"}),
-            "session.list": self._handle("session.list", []),
-            "character.list": self._handle("character.list", [
+            "chat.list_conversations": self._handle("chat.list_conversations", self._list_conversations),
+            "chat.get_messages": self._handle("chat.get_messages", self._get_messages),
+            "chat.create_conversation": self._handle("chat.create_conversation", self._create_conversation),
+            "chat.submit_message": self._handle("chat.submit_message", self._submit_message),
+            "chat.cancel_request": self._handle("chat.cancel_request", lambda _p, _r: {"cancelled": True}),
+            "chat.archive_conversation": self._handle("chat.archive_conversation", self._archive_conversation),
+            "chat.delete_turn_messages": self._handle("chat.delete_turn_messages", self._delete_turn_messages),
+            "session.list": self._handle("session.list", lambda _p, _r: list(self.sessions.values())),
+            "session.create": self._handle("session.create", self._create_session),
+            "session.activate": self._handle("session.activate", self._activate_session),
+            "session.close": self._handle("session.close", self._close_session),
+            "character.list": self._handle("character.list", lambda _p, _r: [
                 {"id": "kira", "name": "Kira"}, {"id": "ren", "name": "Ren"},
                 {"id": "mika", "name": "Mika"},
             ]),
-            "emotion.current": self._handle("emotion.current", {"mood": "neutral", "intensity": 0}),
+            "character.set_active": self._handle("character.set_active", self._set_active_character),
+            "emotion.current": self._handle("emotion.current", lambda p, _r: {
+                "character_id": p["character_id"], "mood": "neutral", "intensity": 0
+            }),
             "memory.list": self._handle("memory.list", []),
             "providers.get_routes": self._handle("providers.get_routes", []),
             "voice.status": self._handle("voice.status", {"ready": False, "reason": "fake backend"}),
+            "voice.speak": self._handle("voice.speak", {"accepted": True}),
             "vision.snapshot": self._handle("vision.snapshot", {"available": False, "reason": "fake backend"}),
             "game_mode.permissions": self._handle("game_mode.permissions", {"capture": False, "tools": []}),
             "skills.list": self._handle("skills.list", []),
             "news.list": self._handle("news.list", []),
-            "settings.get": self._handle("settings.get", {"values": {}}),
+            "settings.get": self._handle("settings.get", self._get_settings),
+            "settings.set": self._handle("settings.set", self._set_setting),
             "diagnostics.snapshot": self._handle("diagnostics.snapshot", {"status": "fake"}),
             "mcp.list": self._handle("mcp.list", []),
         })
@@ -39,8 +58,112 @@ class FakeCore:
     def _handle(self, command: str, result: Any):
         def handle(payload: Mapping[str, Any], request):
             self.calls.append((command, dict(payload)))
-            return result
+            return result(payload, request) if callable(result) else result
         return handle
+
+    def _new_id(self, prefix: str) -> str:
+        self._sequence += 1
+        return prefix + "-" + str(self._sequence)
+
+    def _list_conversations(self, payload, _request):
+        character_id = str(payload["character_id"])
+        return [
+            item for item in self.conversations.values()
+            if item["character_id"] == character_id and item.get("status") == "active"
+        ]
+
+    def _get_messages(self, payload, _request):
+        return list(self.messages.get(str(payload["conversation_id"]), ()))
+
+    def _create_conversation(self, payload, _request):
+        conversation_id = self._new_id("fake-conversation")
+        item = {
+            "id": conversation_id,
+            "conversation_id": conversation_id,
+            "character_id": str(payload["character_id"]),
+            "title": str(payload.get("title") or "New conversation"),
+            "status": "active",
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.conversations[conversation_id] = item
+        self.messages[conversation_id] = []
+        return item
+
+    def _submit_message(self, payload, _request):
+        conversation_id = str(payload.get("conversation_id") or "")
+        if not conversation_id:
+            raise ValueError("conversation_id is required by FakeCore")
+        turn_id = self._new_id("fake-turn")
+        self.messages.setdefault(conversation_id, []).append({
+            "id": self._new_id("fake-message"),
+            "role": "user",
+            "content": str(payload["text"]),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "metadata": {"turn_id": turn_id},
+        })
+        return {"accepted": True}
+
+    def _archive_conversation(self, payload, _request):
+        item = self.conversations.get(str(payload["conversation_id"]))
+        if item is None or item["character_id"] != str(payload["character_id"]):
+            return {"archived": False}
+        item["status"] = "archived"
+        return {"archived": True}
+
+    def _delete_turn_messages(self, payload, _request):
+        conversation_id = str(payload["conversation_id"])
+        roles = set(payload["roles"])
+        turn_id = str(payload["turn_id"])
+        rows = self.messages.get(conversation_id, [])
+        before = len(rows)
+        self.messages[conversation_id] = [
+            item for item in rows
+            if not (
+                item.get("role") in roles
+                and str((item.get("metadata") or {}).get("turn_id") or "") == turn_id
+            )
+        ]
+        return before - len(self.messages[conversation_id])
+
+    def _create_session(self, payload, _request):
+        character_id = str(payload["character_id"])
+        session_id = self._new_id("fake-session")
+        session = {
+            "session_id": session_id,
+            "character_id": character_id,
+            "conversation_id": None,
+            "status": "active",
+        }
+        self.sessions[session_id] = session
+        self._active_character_id = character_id
+        return session
+
+    def _activate_session(self, payload, _request):
+        session = self.sessions.get(str(payload["session_id"]))
+        if session is None or session["character_id"] != str(payload["character_id"]):
+            return {"activated": False}
+        session["status"] = "active"
+        self._active_character_id = session["character_id"]
+        return {"activated": True}
+
+    def _close_session(self, payload, _request):
+        session = self.sessions.get(str(payload["session_id"]))
+        if session is None or session["character_id"] != str(payload["character_id"]):
+            return {"closed": False}
+        session["status"] = "closed"
+        return {"closed": True}
+
+    def _set_active_character(self, payload, _request):
+        self._active_character_id = str(payload["character_id"])
+        self.settings["active_character_id"] = self._active_character_id
+        return {"active_character_id": self._active_character_id}
+
+    def _get_settings(self, payload, _request):
+        return {"values": {key: self.settings.get(key) for key in payload.get("keys", [])}}
+
+    def _set_setting(self, payload, _request):
+        self.settings[str(payload["key"])] = payload["value"]
+        return {"key": payload["key"], "value": payload["value"], "apply_mode": "live"}
 
     def dispatch(self, request: Mapping[str, Any]) -> dict[str, Any]:
         return self.dispatcher.dispatch(request)
