@@ -23,6 +23,8 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="kse-introspection-")
         self.root = Path(self.temp.name) / "repo"
         shutil.copytree(FIXTURE_ROOT, self.root)
+        (self.root / "malformed.py").unlink()
+        shutil.rmtree(self.root / "bad-package")
         self.git("init", "-q")
         self.git("config", "user.email", "kse-tests@example.invalid")
         self.git("config", "user.name", "KSE tests")
@@ -75,6 +77,7 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.assertTrue(any(hit.path.endswith("Cargo.toml") for hit in cargo_member.hits))
         self.assertTrue(any(hit.path.endswith("install.bat") for hit in entry.hits))
         self.assertEqual(symbol.freshness, "CURRENT")
+        self.assertEqual(symbol.evidence_status, "FOUND")
 
     def test_private_generated_and_secret_files_are_not_indexed(self) -> None:
         snapshot = self.service.build_index()
@@ -85,9 +88,16 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.assertFalse(any("/dist/" in path for path in paths))
         self.assertNotIn("fixture-secret-that-must-not-be-indexed", repr(snapshot))
 
-    def test_malformed_source_is_reported_without_aborting_snapshot(self) -> None:
-        snapshot = self.service.build_index()
-        self.assertTrue(snapshot.complete)
+    def test_malformed_source_and_manifest_mark_snapshot_incomplete(self) -> None:
+        (self.root / "malformed.py").write_text("def broken(:\\n    pass\\n", encoding="utf-8")
+        bad_package = self.root / "bad-package"
+        bad_package.mkdir()
+        (bad_package / "package.json").write_text('{"name": "broken", "dependencies": ', encoding="utf-8")
+        self.git("add", "malformed.py", "bad-package/package.json")
+        self.git("commit", "-qm", "add malformed source fixtures")
+        revision = self.git("rev-parse", "HEAD").strip()
+        snapshot = SelfIntrospectionService(self.root, revision).build_index()
+        self.assertFalse(snapshot.complete)
         self.assertTrue(any(item.startswith("PYTHON_PARSE_FAILED:malformed.py:") for item in snapshot.diagnostics))
         self.assertIn("MANIFEST_PARSE_FAILED:bad-package/package.json", snapshot.diagnostics)
 
