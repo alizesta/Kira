@@ -316,10 +316,12 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-04A — Minimal Startup Guard
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Security / Runtime Isolation Agent  
+**Status:** [~] IN PROGRESS — @Hana  
+**Primary agent:** Hana  
 **Depends on:** KSE-00, KSE-01  
 **Goal:** Recover from a bad self-commit even when Kira cannot start.
+
+**Progress (2026-12-04):** @Hana claimed the existing launcher-side guard work. Reviewing direct and indirect launch paths, known-good snapshot provenance, crash-loop/rollback state, and KSE-12 protection before making scoped changes. Owner-run Windows verification remains disabled under the current task workflow.
 
 **Agent instructions**
 1. A small launcher-side guard outside the Python application and protected from Kira's commits; extend the existing start/update/rollback scripts first.
