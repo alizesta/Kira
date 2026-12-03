@@ -40,10 +40,13 @@ function normalizeMessage(item, index) {
   const roleValue = String(item?.role || item?.speaker || item?.author || item?.type || "").toLowerCase();
   const role = roleValue.includes("user") || roleValue === "human" ? "user" : "assistant";
   const text = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
+  const metadata = item?.metadata && typeof item.metadata === "object" ? item.metadata : {};
   return {
     id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
     role,
     text: typeof text === "string" ? text : String(text ?? ""),
+    turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.request_id || ""),
+    attachmentCount: Array.isArray(item?.attachments) ? item.attachments.length : 0,
     createdAt: item?.created_at || item?.timestamp || item?.time || null
   };
 }
@@ -57,7 +60,7 @@ function formatTime(value, locale) {
   }).format(date);
 }
 
-function VirtualMessageList({ messages, streamingText, locale, onNearBottom }) {
+function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onMessageAction, text }) {
   const viewportRef = useRef(null);
   const heightsRef = useRef(new Map());
   const [viewport, setViewport] = useState({ top: 0, height: 520 });
@@ -150,6 +153,12 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom }) {
             {message.streaming && <span className="kira-streaming-label">{locale === "fa" ? "در حال نوشتن" : "Streaming"}</span>}
           </div>
           <p dir="auto">{message.text}</p>
+          {!message.streaming && <div className="kira-message-actions">
+            <button type="button" onClick={() => void onMessageAction?.("copy", message)} title={text.actionCopy} aria-label={text.actionCopy}>⧉</button>
+            {message.role === "user" && message.turnId && <button type="button" onClick={() => void onMessageAction?.("edit", message)} title={text.actionEdit} aria-label={text.actionEdit}>✎</button>}
+            {message.role === "assistant" && message.turnId && <button type="button" onClick={() => void onMessageAction?.("regenerate", message)} title={text.actionRegenerate} aria-label={text.actionRegenerate}>↻</button>}
+            {message.role === "assistant" && <button type="button" onClick={() => void onMessageAction?.("speak", message)} title={text.actionSpeak} aria-label={text.actionSpeak}>♫</button>}
+          </div>}
         </div>
         {message.role === "user" && <span className="kira-user-avatar" aria-hidden="true">●</span>}
       </article>;
@@ -170,6 +179,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
     attachment: "پیوست (هنوز از Bridge پشتیبانی نمی‌شود)", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
+    actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
   } : {
     welcome: "Welcome back", greeting: "Where shall we begin today?", conversations: "Conversations",
@@ -181,6 +191,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
     attachment: "Attachment (not available through the Bridge yet)", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
+    actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
   };
 
@@ -502,6 +513,73 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   };
 
+  const performMessageAction = async (action, message) => {
+    if (action === "copy") {
+      try {
+        await window.navigator.clipboard.writeText(message.text);
+        setStatusMessage(fa ? "متن پیام کپی شد." : "Message copied.");
+      } catch {
+        setError(fa ? "دسترسی به کلیپ‌بورد در این میزبان در دسترس نیست." : "Clipboard access is unavailable in this host.");
+      }
+      return;
+    }
+    if (action === "speak") {
+      try { await call("voice.speak", { character_id: activeCharacterRef.current, text: message.text, test: false }, activeCharacterRef.current); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+      return;
+    }
+    if (!message.turnId || busy) return;
+    const userMessage = message.role === "user" ? message : messages.find(item => item.role === "user" && item.turnId === message.turnId);
+    if (!userMessage) {
+      setError(fa ? "پیام کاربر برای این نوبت در تاریخچه پیدا نشد." : "The user message for this turn was not found.");
+      return;
+    }
+    if (userMessage.attachmentCount > 0) {
+      setError(fa ? "ویرایش یا تولید دوباره نوبت‌های دارای پیوست تا اتصال کامل پیوست‌ها غیرفعال است." : "Turns containing attachments cannot be edited or regenerated until attachment support is connected.");
+      return;
+    }
+    try {
+      const roles = action === "edit" ? ["user", "assistant"] : ["assistant"];
+      const deleted = await call("chat.delete_turn_messages", {
+        session_id: activeSessionRef.current,
+        character_id: activeCharacterRef.current,
+        conversation_id: activeConversationRef.current,
+        turn_id: message.turnId,
+        roles
+      }, activeCharacterRef.current);
+      if (Number(deleted) < 1) throw new Error(fa ? "پیام قابل جایگزینی پیدا نشد." : "No message in this turn could be replaced.");
+      await loadMessages(activeCharacterRef.current, activeConversationRef.current);
+      if (action === "edit") {
+        setDraft(userMessage.text);
+        setStatusMessage(fa ? "نوبت قبلی حذف شد؛ متن برای ویرایش در کادر پیام قرار گرفت." : "Previous turn removed; its text is ready to edit.");
+        return;
+      }
+      setBusy(true);
+      setStreamingText("");
+      streamSequence.current = 0;
+      const result = await call("chat.submit_message", {
+        session_id: activeSessionRef.current,
+        character_id: activeCharacterRef.current,
+        conversation_id: activeConversationRef.current,
+        text: userMessage.text,
+        voice: false,
+        metadata: { replace_user: true, turn_id: message.turnId }
+      }, activeCharacterRef.current);
+      const requestId = String(result?.request_id || result?.requestId || "");
+      if (requestId) {
+        setActiveRequestId(requestId);
+        requestIdRef.current = requestId;
+      } else {
+        setBusy(false);
+        await refreshActiveConversation();
+      }
+    } catch (cause) {
+      setBusy(false);
+      setError(cause instanceof Error ? cause.message : String(cause));
+      await refreshActiveConversation();
+    }
+  };
+
   const updateSearchSetting = async (key, value) => {
     try {
       await call("settings.set", { key, value });
@@ -603,7 +681,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
           {messages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} />}
+            <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} />}
           <form className="kira-composer" onSubmit={submit}>
             <button className="kira-composer-tool" type="button" disabled title={text.attachment} aria-label={text.attachment}>＋</button>
             <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
