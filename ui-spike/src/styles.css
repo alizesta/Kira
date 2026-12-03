@@ -236,3 +236,21 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-pending-attachments small { color: #9186a9; font-size: 9px; }
 .kira-message-attachments { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 2px 0; }
 .kira-message-attachments span { display: inline-flex; max-width: 100%; overflow: hidden; padding: 4px 7px; border: 1px solid color-mix(in srgb, var(--cyan), transparent 80%); border-radius: 7px; color: #b9eaf2; background: rgba(12,42,53,.35); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+
+.kira-overlay { position: fixed; z-index: 1200; inset: 0; display: grid; place-items: center; padding: 22px; background: rgba(7,5,15,.76); backdrop-filter: blur(14px); }
+.kira-dialog { width: min(560px, 100%); max-height: min(82vh, 760px); overflow: auto; outline: none; border: 1px solid rgba(170,135,225,.3); border-radius: 20px; background: linear-gradient(155deg, rgba(31,23,51,.98), rgba(13,12,25,.99)); box-shadow: 0 28px 90px rgba(0,0,0,.55), 0 0 30px rgba(150,105,220,.12); }
+.kira-dialog__header, .kira-sheet__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px 12px; border-bottom: 1px solid rgba(170,135,225,.16); }
+.kira-dialog__header h2, .kira-sheet__header h2 { margin: 0; color: #f0e9fb; font-size: 15px; }
+.kira-dialog__header p { margin: 6px 0 0; color: #a99dbb; font-size: 11px; line-height: 1.6; }
+.kira-dialog__close { flex: 0 0 auto; width: 30px; height: 30px; border: 1px solid rgba(190,170,220,.2); border-radius: 9px; color: #d8cbe9; background: rgba(255,255,255,.06); cursor: pointer; }
+.kira-dialog__body, .kira-sheet__body { padding: 16px 20px; color: #d9d0e7; font-size: 12px; line-height: 1.7; }
+.kira-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 18px; border-top: 1px solid rgba(170,135,225,.14); }
+.kira-overlay--sheet { display: flex; justify-content: flex-end; padding: 0; }
+.kira-sheet { display: flex; flex-direction: column; width: min(480px, 92vw); height: 100%; overflow: auto; outline: none; border-inline-start: 1px solid rgba(170,135,225,.28); background: linear-gradient(155deg, rgba(31,23,51,.99), rgba(13,12,25,.99)); box-shadow: -22px 0 70px rgba(0,0,0,.45); animation: kira-sheet-in .2s ease-out; }
+.kira-sheet--start { margin-inline-end: auto; margin-inline-start: 0; border-inline-start: 0; border-inline-end: 1px solid rgba(170,135,225,.28); }
+.kira-sheet__body { flex: 1; overflow: auto; }
+.kira-pending-attachment__preview { min-width: 0; overflow: hidden; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.kira-attachment-preview { display: grid; gap: 12px; }
+.kira-attachment-preview img { display: block; width: 100%; max-height: 55vh; object-fit: contain; border-radius: 12px; background: rgba(0,0,0,.25); }
+@keyframes kira-sheet-in { from { transform: translateX(24px); opacity: .6; } to { transform: translateX(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .kira-sheet { animation: none; } }
