@@ -33,6 +33,18 @@ interface RouteEntry {
   cooldown?: number;
 }
 
+interface ProviderEntry {
+  provider_id: string;
+  label: string;
+  kind: string;
+  type: string;
+  base_url: string;
+  enabled: boolean;
+  local: boolean;
+  is_builtin: boolean;
+  has_api_key: boolean;
+}
+
 const text = (value: unknown, fallback = ""): string =>
   typeof value === "string" ? value : fallback;
 
@@ -255,6 +267,8 @@ function ConnectionsPanel({
   client, values, fa
 }: Pick<DomainPanelProps, "client" | "values" | "fa">) {
   const [routes, setRoutes] = useState<RouteEntry[]>([]);
+  const [providers, setProviders] = useState<ProviderEntry[]>([]);
+  const [providerDrafts, setProviderDrafts] = useState<Record<string, { label: string; baseUrl: string; apiKey: string }>>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [draftModels, setDraftModels] = useState<Record<string, string>>({});
@@ -270,7 +284,8 @@ function ConnectionsPanel({
 
   const load = useCallback(async () => {
     const payload = await client.call("providers.get_routes");
-    const raw = Array.isArray(payload) ? payload : Array.isArray(asRecord(payload).routes) ? asRecord(payload).routes as unknown[] : [];
+    const snapshot = asRecord(payload);
+    const raw = Array.isArray(payload) ? payload : Array.isArray(snapshot.routes) ? snapshot.routes : [];
     const normalized = raw.flatMap(item => {
       const row = asRecord(item);
       const id = text(row.id);
@@ -282,7 +297,31 @@ function ConnectionsPanel({
         cooldown: typeof row.cooldown === "number" ? row.cooldown : undefined
       }];
     });
+    const providerRows = Array.isArray(snapshot.providers) ? snapshot.providers as unknown[] : [];
+    const normalizedProviders = providerRows.flatMap(item => {
+      const row = asRecord(item);
+      const providerId = text(row.provider_id);
+      if (!providerId) return [];
+      return [{
+        provider_id: providerId,
+        label: text(row.label, providerId),
+        kind: text(row.kind, "cloud"),
+        type: text(row.type),
+        base_url: text(row.base_url),
+        enabled: row.enabled !== false,
+        local: row.local === true,
+        is_builtin: row.is_builtin === true,
+        has_api_key: row.has_api_key === true
+      }];
+    });
     setRoutes(normalized);
+    setProviders(normalizedProviders);
+    setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => [
+      provider.provider_id,
+      current[provider.provider_id] ?? {
+        label: provider.label, baseUrl: provider.base_url, apiKey: ""
+      }
+    ])));
     setDraftModels(current => Object.fromEntries(normalized.map(route => [route.id, current[route.id] ?? route.model])));
   }, [client]);
 
@@ -338,6 +377,39 @@ function ConnectionsPanel({
     } finally { setBusy(false); }
   };
 
+  const updateProvider = async (providerId: string, changes: Record<string, unknown>) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("providers.update_provider", {
+        provider_id: providerId, changes
+      });
+      await load();
+      setStatus(fa ? "تنظیمات Provider ذخیره شد." : "Provider settings saved.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveProviderDraft = async (provider: ProviderEntry) => {
+    const draft = providerDrafts[provider.provider_id];
+    if (!draft) return;
+    const changes: Record<string, unknown> = {};
+    if (!provider.is_builtin && draft.label.trim() && draft.label.trim() !== provider.label) {
+      changes.label = draft.label.trim();
+    }
+    if (draft.baseUrl.trim() !== provider.base_url) changes.base_url = draft.baseUrl.trim();
+    if (draft.apiKey.trim()) changes.api_key = draft.apiKey.trim();
+    if (Object.keys(changes).length === 0) return;
+    await updateProvider(provider.provider_id, changes);
+    setProviderDrafts(current => ({
+      ...current,
+      [provider.provider_id]: { ...current[provider.provider_id], apiKey: "" }
+    }));
+  };
+
   const routeOptions = routes.map(route => ({
     value: route.id, label: route.provider + " · " + route.model
   }));
@@ -349,6 +421,53 @@ function ConnectionsPanel({
         <p>{fa ? "ترتیب و انتخاب Routeهای موجود را مدیریت کن؛ تنظیمات Provider و کلیدها در فهرست اتصال‌ها باقی می‌مانند." : "Manage existing route priority and selection. Provider settings and credentials remain in the Connections fields below."}</p>
       </div>
       <GlassButton disabled={busy} onClick={() => void load()}>{fa ? "بازخوانی" : "Refresh"}</GlassButton>
+    </div>
+    <div className="kira-domain-provider-list">
+      <h4>{fa ? "اتصال‌های Provider" : "Provider connections"}</h4>
+      {providers.map(provider => {
+        const draft = providerDrafts[provider.provider_id] ?? {
+          label: provider.label, baseUrl: provider.base_url, apiKey: ""
+        };
+        return <article className="kira-domain-provider" key={provider.provider_id}>
+          <div className="kira-domain-route__top">
+            <div>
+              <strong>{provider.label}</strong>
+              <small>{provider.provider_id} · {provider.kind}{provider.is_builtin ? " · " + (fa ? "پیش‌فرض" : "Built-in") : ""}</small>
+            </div>
+            <GlassSwitch checked={provider.enabled} disabled={busy}
+              label={fa ? "اتصال فعال" : "Enabled"}
+              onChange={enabled => void updateProvider(provider.provider_id, { enabled })} />
+          </div>
+          {!provider.is_builtin && <GlassField aria-label={fa ? "نام Provider" : "Provider label"}
+            value={draft.label} disabled={busy}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
+              ...current, [provider.provider_id]: { ...draft, label: event.target.value }
+            }))} />}
+          <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1"
+            value={draft.baseUrl} disabled={busy}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
+              ...current, [provider.provider_id]: { ...draft, baseUrl: event.target.value }
+            }))} />
+          {provider.kind !== "local" && <div className="kira-domain-provider__secret">
+            <GlassField type="password" autoComplete="new-password"
+              aria-label={fa ? "کلید API جدید" : "New API key"}
+              placeholder={provider.has_api_key
+                ? (fa ? "کلید ذخیره‌شده موجود است؛ خالی = بدون تغییر" : "Key configured; blank keeps it unchanged")
+                : (fa ? "کلید API" : "API key")}
+              value={draft.apiKey} disabled={busy}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
+                ...current, [provider.provider_id]: { ...draft, apiKey: event.target.value }
+              }))} />
+          </div>}
+          <GlassButton disabled={busy || (
+            (provider.is_builtin || draft.label.trim() === provider.label) &&
+            draft.baseUrl.trim() === provider.base_url && !draft.apiKey.trim()
+          )} onClick={() => void saveProviderDraft(provider)}>
+            {fa ? "ذخیره اتصال" : "Save provider"}
+          </GlassButton>
+        </article>;
+      })}
+      {providers.length === 0 && <p>{fa ? "اطلاعات Provider از هسته دریافت نشد." : "No provider details were returned by Core."}</p>}
     </div>
     {routeOptions.length > 0 && <>
       <div className="kira-domain-two-col">
