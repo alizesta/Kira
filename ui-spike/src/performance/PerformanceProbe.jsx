@@ -120,6 +120,11 @@ function buildReport(active, endedAt) {
     jsHeapSizeLimitBytes: performance.memory.jsHeapSizeLimit
   } : null;
   const nav = navigationSnapshot();
+  const paint = performance.getEntriesByType("paint").map(entry => ({
+    name: entry.name,
+    startTimeMs: entry.startTime,
+    durationMs: entry.duration
+  }));
 
   return {
     schema: "kira.ui.performance.v1",
