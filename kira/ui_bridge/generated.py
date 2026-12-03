@@ -38,6 +38,7 @@ class ChatSubmit_MessagePayload(TypedDict):
     text: Required[str]
     voice: NotRequired[bool]
     metadata: NotRequired[dict[str, Any]]
+    attachments: NotRequired[list[dict[str, Any]]]
 
 class ChatCancel_RequestPayload(TypedDict):
     request_id: Required[str]
