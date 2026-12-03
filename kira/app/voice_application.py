@@ -6,6 +6,7 @@ Listener and GUI scheduling as injected adapters. It imports no Qt modules.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 import re
 from typing import Any, Callable
 
@@ -183,6 +184,15 @@ class VoiceApplicationService(VoiceService):
         except Exception:
             return False
         if str(engine_id).strip().lower() != "shenava":
+            return False
+        try:
+            from .. import local_voice
+            from ..native_shenava import ShenavaNativeWorker
+            model_path, tokens_path = local_voice._resolve_shenava_model_files(_model_id)
+            host_path = ShenavaNativeWorker.resolve_host_path()
+            if not all(Path(value).is_file() for value in (model_path, tokens_path, host_path)):
+                return False
+        except Exception:
             return False
         language = str(self.settings.get("stt_language") or "fa").strip().lower()
         if language not in {"fa", "auto", ""}:
