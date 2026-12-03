@@ -199,18 +199,18 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 3 — Shell Host, Navigation & Page Registry
 
-**Status:** [~] IN PROGRESS — CORE HOST AND NAVIGATION IMPLEMENTED; OWNER BUNDLE / Qt HOST VALIDATION PENDING.
+**Status:** [x] CODE IMPLEMENTATION COMPLETE — OWNER BUNDLE / Qt HOST VALIDATION PENDING.
 
 **Scope**
 - PySide6 `WebShell` hosting the bundled UI (window frame, tray, hotkeys, optional `winfx` backdrop), `ui_engine` flag, navigation model and lazy page registry, activate/deactivate lifecycle, `AvatarSlot` with static portrait.
 
 **Implementation progress (2026-12-03)**
 - Added opt-in `ui_engine` setting (`legacy` default; `web` enables WebShell) and `KIRA_UI_ENGINE` process override. Unknown values fail closed to legacy.
-- Added PySide6 WebEngine host with the existing native title bar, production `UIBridgeRuntime` / QWebChannel object, local-bundle-only top-level navigation, and remote file-origin access disabled.
+- Added PySide6 WebEngine host with the existing native title bar, production `UIBridgeRuntime` / QWebChannel object, bundle-only navigation, and remote file-origin access disabled.
 - Existing MainWindow, tray, lifecycle controller and native window effects remain the native owner. WebShell replaces only the central surface; the legacy central widget is retained intact for rollback.
-- Added safe fallback to legacy when WebEngine is unavailable, offline bundle is missing, shell initialization fails, or the WebEngine page fails to load.
+- Added safe fallback to legacy when WebEngine is unavailable, offline bundle is missing, shell initialization fails, or the WebEngine page fails to load. Exposed `window.switch_ui_engine("legacy"|"web")` for runtime switching without rebuilding Core.
 - Legacy keyboard shortcuts are suspended in web mode and restored on rollback; WebShell supports Ctrl+1..4 navigation, Ctrl+L focus and Escape stop.
-- Added page registry with activation/deactivation lifecycle. Chat is a visual Preview until its production command wiring lands; Memories, Voice and Settings also show explicit Preview states and do not fabricate behavior.
+- Added page registry with activation/deactivation lifecycle. Chat is a read-only visual Preview until its production command wiring lands; Memories, Voice and Settings also show explicit Preview states and do not fabricate behavior. Hidden page content is unmounted and chat-side timers are stopped on deactivation.
 - Added static Kira portrait `AvatarSlot` and responsive portrait component.
 - Added source-level tests for registry activation, deactivation, unknown routes and duplicate identifiers.
 - **Owner verification pending:** build the offline frontend bundle, validate PySide6 QtWebEngine/QWebChannel, exercise rollback/tray/hotkeys/window effects, and review fa-RTL/en-LTR screenshots. Agents must not run builds, tests or the app under UR-10.
