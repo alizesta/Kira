@@ -807,7 +807,12 @@ impl PyLocalVoiceRuntime {
             Ok(Err(error)) => return Err(map_audio_error(error)),
             Err(_) => return Err(PyRuntimeError::new_err("native Local Voice level polling panicked")),
         };
-        metrics_to_dict(py, &metrics)
+        let result = metrics_to_dict(py, &metrics)?;
+        if let Ok(dict) = result.bind(py).downcast::<PyDict>() {
+            let output_level = self.device.as_ref().map(|device| device.output_level()).unwrap_or(0.0);
+            dict.set_item("output_level", output_level)?;
+        }
+        Ok(result)
     }
 
     fn metrics(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
