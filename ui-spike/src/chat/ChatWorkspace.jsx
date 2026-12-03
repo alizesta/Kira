@@ -55,6 +55,7 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom }) {
   const [viewport, setViewport] = useState({ top: 0, height: 520 });
   const [measureVersion, setMeasureVersion] = useState(0);
   const stickToBottom = useRef(true);
+  const didInitialScroll = useRef(false);
   const rendered = useMemo(() => {
     const result = messages.slice();
     if (streamingText) result.push({ id: "__streaming__", role: "assistant", text: streamingText, createdAt: null, streaming: true });
@@ -112,7 +113,10 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom }) {
 
   useEffect(() => {
     const element = viewportRef.current;
-    if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
+    if (element && (!didInitialScroll.current || stickToBottom.current)) {
+      element.scrollTop = element.scrollHeight;
+      didInitialScroll.current = true;
+    }
   }, [rendered.length, streamingText]);
 
   let start = 0;
@@ -408,6 +412,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     setLoading(true);
     setError("");
     try {
+      try { await call("character.set_active", { character_id: characterId }, characterId); } catch { /* Older Core builds may expose only the persisted active-character setting. */ }
       await call("settings.set", { key: "active_character_id", value: characterId }, characterId);
       const sessionResult = await call("session.list", {});
       const sessions = listOf(sessionResult);
@@ -540,14 +545,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
         {filteredConversations.map((item, index) => {
           const id = conversationIdOf(item);
           const title = String(item.title || item.name || item.preview || (fa ? "گفتگو" : "Conversation " + (index + 1)));
-          return <button type="button" className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")}
-            key={id || index} onClick={() => void selectConversation(item)}>
-            <span className="kira-conversation-glyph">◌</span>
-            <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
-            <span className="kira-conversation-actions" onClick={event => event.stopPropagation()}>
-              <button type="button" title={text.archived} aria-label={text.archived} onClick={event => void archiveConversation(event, item)}>⋯</button>
-            </span>
-          </button>;
+          return <div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} key={id || index}>
+            <button type="button" className="kira-conversation-select" onClick={() => void selectConversation(item)}>
+              <span className="kira-conversation-glyph">◌</span>
+              <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
+            </button>
+            <button className="kira-conversation-archive" type="button" title={text.archived} aria-label={text.archived} onClick={event => void archiveConversation(event, item)}>⋯</button>
+          </div>;
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
       </div>
