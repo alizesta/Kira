@@ -1,0 +1,603 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/workflow.schema.json",
+  "title": "KSE Workflow Contracts v1",
+  "$defs": {
+    "LifecycleState": {
+      "type": "string",
+      "enum": [
+        "OBSERVED",
+        "DIAGNOSED",
+        "PLANNED",
+        "STAGED",
+        "AWAITING_APPROVAL",
+        "VALIDATING",
+        "READY",
+        "ACTIVATING",
+        "HEALTHY",
+        "ROLLED_BACK",
+        "FAILED"
+      ]
+    },
+    "HealthSnapshot": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "snapshot_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "captured_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "overall": {
+          "type": "string",
+          "enum": [
+            "HEALTHY",
+            "DEGRADED",
+            "UNHEALTHY",
+            "UNKNOWN"
+          ]
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "component_id": {
+                "$ref": "common.schema.json#/$defs/Identifier"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "HEALTHY",
+                  "DEGRADED",
+                  "UNHEALTHY",
+                  "UNKNOWN"
+                ]
+              },
+              "reason_code": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "common.schema.json#/$defs/EvidenceRef"
+                },
+                "maxItems": 32
+              }
+            },
+            "required": [
+              "component_id",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 256
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "snapshot_id",
+        "captured_at",
+        "overall",
+        "components",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "DiagnosticFinding": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "finding_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "INFO"
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "CONFIRMED",
+            "LIKELY",
+            "HYPOTHESIS",
+            "REFUTED"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "failure_scenario": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "source_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "affected_components": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "finding_id",
+        "severity",
+        "confidence",
+        "status",
+        "summary",
+        "source_revision",
+        "evidence_refs",
+        "created_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "ChangePlan": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "plan_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "base_revision": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 64
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step_id": {
+                "$ref": "common.schema.json#/$defs/Identifier"
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "risk": {
+                "type": "string",
+                "enum": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH",
+                  "CRITICAL"
+                ]
+              },
+              "required_capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "step_id",
+              "description",
+              "risk",
+              "required_capabilities"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "affected_paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "maxItems": 256,
+          "uniqueItems": true
+        },
+        "required_approvals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "plan_id",
+        "base_revision",
+        "goal",
+        "steps",
+        "affected_paths",
+        "required_approvals",
+        "plan_sha256",
+        "created_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "PatchManifest": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "patch_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "base_revision": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 64
+        },
+        "head_revision": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 64
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "ADD",
+                  "MODIFY",
+                  "DELETE",
+                  "RENAME"
+                ]
+              },
+              "base_blob_sha": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "new_blob_sha": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "diff_sha256": {
+                "$ref": "common.schema.json#/$defs/Sha256"
+              }
+            },
+            "required": [
+              "path",
+              "operation",
+              "diff_sha256"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 512
+        },
+        "patch_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "protected_paths_touched": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "maxItems": 128
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "patch_id",
+        "base_revision",
+        "head_revision",
+        "files",
+        "patch_sha256",
+        "protected_paths_touched",
+        "created_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "ValidationReport": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "report_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "patch_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "source_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "STATIC",
+            "ISOLATED",
+            "OWNER_LOCAL",
+            "SHADOW_REPLAY"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL",
+            "BLOCKED",
+            "NOT_RUN",
+            "INCONCLUSIVE"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "check_id": {
+                "$ref": "common.schema.json#/$defs/Identifier"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "PASS",
+                  "FAIL",
+                  "BLOCKED",
+                  "NOT_RUN",
+                  "INCONCLUSIVE"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "common.schema.json#/$defs/EvidenceRef"
+                },
+                "maxItems": 32
+              }
+            },
+            "required": [
+              "check_id",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 512
+        },
+        "started_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "report_id",
+        "patch_sha256",
+        "mode",
+        "status",
+        "checks",
+        "started_at",
+        "completed_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "DeploymentRecord": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "deployment_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "candidate_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "previous_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "manifest_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "PREPARED",
+            "VERIFIED",
+            "SNAPSHOTTED",
+            "ACTIVATION_PENDING",
+            "ACTIVE_CANDIDATE",
+            "HEALTHY",
+            "ROLLBACK_PENDING",
+            "KNOWN_GOOD_ACTIVE",
+            "REPORTED"
+          ]
+        },
+        "activation_ref": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "health_report_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "started_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "deployment_id",
+        "candidate_revision",
+        "manifest_sha256",
+        "phase",
+        "started_at",
+        "updated_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "RollbackRecord": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "rollback_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "deployment_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "failed_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "restored_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reason_code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "recovery_status": {
+          "type": "string",
+          "enum": [
+            "RESTORED",
+            "PARTIAL",
+            "BLOCKED",
+            "FAILED"
+          ]
+        },
+        "user_data_modified": {
+          "const": false
+        },
+        "started_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "maxItems": 128
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "rollback_id",
+        "deployment_id",
+        "reason_code",
+        "recovery_status",
+        "user_data_modified",
+        "started_at",
+        "completed_at",
+        "evidence_refs",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
