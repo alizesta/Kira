@@ -420,8 +420,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     setLoading(true);
     setError("");
     try {
-      try { await call("character.set_active", { character_id: characterId }, characterId); } catch { /* Older Core builds may expose only the persisted active-character setting. */ }
-      await call("settings.set", { key: "active_character_id", value: characterId }, characterId);
+      await call("character.set_active", { character_id: characterId }, characterId);
       const sessionResult = await call("session.list", {});
       const sessions = listOf(sessionResult);
       let session = sessions.find(item => String(item.character_id || item.cid || "") === characterId);
