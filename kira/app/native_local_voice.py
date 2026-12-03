@@ -26,7 +26,7 @@ class NativeLocalVoiceListener:
 
     _EVENTS = frozenset({
         "heard", "partial", "interrupted", "state", "error", "note", "finished",
-        "playback_started", "playback_finished", "level",
+        "playback_started", "playback_finished", "level", "runtime_error",
     })
 
     def __init__(
@@ -313,7 +313,17 @@ class NativeLocalVoiceListener:
                     elif kind in {"error", "asr_error"}:
                         self._playback_finish_pending = True
                         code = str(event.get("code") or "native_voice_error")
-                        self._emit("error", f"[{code}] {message or 'Native Local Voice failed'}")
+                        detail = f"[{code}] {message or 'Native Local Voice failed'}"
+                        recoverable = (
+                            kind == "asr_error"
+                            or code.startswith(("asr_", "tts_", "playback_"))
+                            or code in {"pending_audio_limit", "runtime_poll_failed", "runtime_poll_panicked"}
+                        )
+                        if recoverable:
+                            self._emit("runtime_error", detail)
+                            self._emit("note", detail)
+                        else:
+                            self._emit("error", detail)
                     elif kind == "device_lost":
                         self._playback_finish_pending = True
                         self._emit("error", f"[device_lost] {message or 'Audio device disconnected'}")
