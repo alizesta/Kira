@@ -1,0 +1,199 @@
+"""Opt-in PySide6 WebEngine shell with a safe legacy-UI rollback path."""
+from __future__ import annotations
+import logging, os
+from pathlib import Path
+from typing import Any
+from PySide6.QtCore import QObject, QUrl, Signal, Slot, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+from .page_registry import PageRegistry
+try:
+    from PySide6.QtWebChannel import QWebChannel
+    from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+except ImportError:
+    QWebChannel = QWebEnginePage = QWebEngineSettings = QWebEngineView = None
+WEB_ENGINE_AVAILABLE = QWebEngineView is not None
+_LOG = logging.getLogger("kira.ui.web_shell")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_BUNDLE = _REPO_ROOT / "ui-spike" / "dist" / "index.html"
+
+def requested_ui_engine(settings: dict[str, Any] | None = None) -> str:
+    override = str(os.environ.get("KIRA_UI_ENGINE") or "").strip().lower()
+    configured = override or str((settings or {}).get("ui_engine", "legacy")).strip().lower()
+    return configured if configured in {"legacy", "web"} else "legacy"
+
+class KiraShellApi(QObject):
+    pageChanged = Signal(str)
+    pageLifecycleChanged = Signal(str, bool)
+    def __init__(self, registry: PageRegistry, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._registry = registry
+    @Slot(str, result=bool)
+    def navigate(self, page_id: str) -> bool:
+        if not self._registry.activate(page_id):
+            return False
+        self.pageChanged.emit(page_id)
+        return True
+    @Slot(str, bool)
+    def notifyPageLifecycle(self, page_id: str, active: bool) -> None:
+        if active:
+            self._registry.activate(page_id)
+        else:
+            self._registry.deactivate(page_id)
+        self.pageLifecycleChanged.emit(page_id, bool(active))
+
+if WEB_ENGINE_AVAILABLE:
+    class _LocalBundlePage(QWebEnginePage):
+        def __init__(self, bundle_root: Path, parent=None) -> None:
+            super().__init__(parent)
+            self._bundle_root = bundle_root.resolve()
+        def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
+            if not is_main_frame or url.scheme() == "qrc" or url.toString() == "about:blank":
+                return True
+            if not url.isLocalFile():
+                return False
+            try:
+                Path(url.toLocalFile()).resolve().relative_to(self._bundle_root)
+                return True
+            except (OSError, ValueError):
+                return False
+
+    class WebShell(QWidget):
+        def __init__(self, window, bridge_runtime, bundle_index: Path = _DEFAULT_BUNDLE) -> None:
+            super().__init__(window)
+            self._closed = False
+            self._fallback_callback = None
+            self._bundle_index = Path(bundle_index).resolve()
+            self.page_registry = PageRegistry()
+            root = QVBoxLayout(self)
+            root.setContentsMargins(0, 0, 0, 0)
+            root.setSpacing(0)
+            from .custom_window_frame import create_custom_title_bar
+            root.addWidget(create_custom_title_bar(window, self))
+            self.view = QWebEngineView(self)
+            self.page = _LocalBundlePage(self._bundle_index.parent, self.view)
+            self.view.setPage(self.page)
+            web_settings = self.view.settings()
+            web_settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
+            web_settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
+            self.channel = QWebChannel(self.page)
+            self.kira_bridge = bridge_runtime.create_qwebchannel_object(self.view)
+            self.shell_api = KiraShellApi(self.page_registry, self.view)
+            self.channel.registerObject("kiraBridge", self.kira_bridge)
+            self.channel.registerObject("kiraShell", self.shell_api)
+            self.page.setWebChannel(self.channel)
+            self.view.loadFinished.connect(self._on_load_finished)
+            root.addWidget(self.view, 1)
+            self.view.load(QUrl.fromLocalFile(str(self._bundle_index)))
+        def set_fallback_callback(self, callback) -> None:
+            self._fallback_callback = callback
+        def _on_load_finished(self, ok: bool) -> None:
+            if self._closed:
+                return
+            if not ok:
+                if callable(self._fallback_callback):
+                    self._fallback_callback("The bundled WebShell page failed to load")
+                return
+            script = """
+            (() => { const tag = document.createElement('script'); tag.src = 'qrc:///qtwebchannel/qwebchannel.js';
+              tag.onload = () => new QWebChannel(qt.webChannelTransport, channel => {
+                window.kiraBridge = channel.objects.kiraBridge;
+                window.kiraShell = channel.objects.kiraShell;
+                window.kiraBridge.eventReceived.connect(raw => {
+                  try { window.dispatchEvent(new CustomEvent('kira-bridge-event', {detail: JSON.parse(raw)})); } catch (_) {}
+                });
+                window.dispatchEvent(new Event('kira-qt-bridge-ready'));
+              });
+              document.head.appendChild(tag);
+            })();
+            """
+            self.page.runJavaScript(script)
+        def close(self) -> None:
+            if self._closed:
+                return
+            self._closed = True
+            self.view.stop()
+            self.kira_bridge.close()
+            self.channel.deregisterObject(self.kira_bridge)
+            self.channel.deregisterObject(self.shell_api)
+            self.channel.deleteLater()
+else:
+    class WebShell:
+        def __init__(self, *args, **kwargs) -> None:
+            raise RuntimeError("PySide6 QtWebEngine is not installed")
+
+def _set_shortcuts_enabled(shortcuts, enabled: bool) -> None:
+    for shortcut in shortcuts or ():
+        try:
+            shortcut.setEnabled(bool(enabled))
+        except RuntimeError:
+            pass
+
+def rollback_web_shell(window, reason: str = "WebShell rollback requested") -> bool:
+    shell = getattr(window, "_web_shell", None)
+    legacy = getattr(window, "_legacy_central_widget", None)
+    if shell is None or legacy is None:
+        return False
+    current = window.takeCentralWidget()
+    if current is not None:
+        current.setParent(None)
+    shell.close()
+    shell.deleteLater()
+    window.setCentralWidget(legacy)
+    window._legacy_central_widget = None
+    window._web_shell = None
+    window._ui_engine_active = "legacy"
+    _set_shortcuts_enabled(getattr(window, "_legacy_ui_shortcuts", ()), True)
+    for shortcut in getattr(window, "_web_ui_shortcuts", ()):
+        shortcut.setEnabled(False)
+    _LOG.warning("WebShell rolled back to legacy UI: %s", reason)
+    return True
+
+def install_web_shell(window, bridge_runtime, *, settings: dict[str, Any] | None = None) -> bool:
+    if requested_ui_engine(settings) != "web":
+        window._ui_engine_active = "legacy"
+        return False
+    if not WEB_ENGINE_AVAILABLE:
+        _LOG.warning("ui_engine=web requested but PySide6 QtWebEngine is unavailable; using legacy UI")
+        window._ui_engine_active = "legacy"
+        return False
+    if not _DEFAULT_BUNDLE.is_file():
+        _LOG.warning("ui_engine=web requested but %s is missing; using legacy UI", _DEFAULT_BUNDLE)
+        window._ui_engine_active = "legacy"
+        return False
+    legacy = window.takeCentralWidget()
+    if legacy is None:
+        _LOG.error("Cannot install WebShell: legacy central widget is missing")
+        window._ui_engine_active = "legacy"
+        return False
+    try:
+        shell = WebShell(window, bridge_runtime)
+    except Exception:
+        window.setCentralWidget(legacy)
+        _LOG.exception("Could not initialize WebShell; keeping legacy UI")
+        window._ui_engine_active = "legacy"
+        return False
+    window._legacy_central_widget = legacy
+    window._web_shell = shell
+    window.setCentralWidget(shell)
+    window._ui_engine_active = "web"
+    _set_shortcuts_enabled(getattr(window, "_legacy_ui_shortcuts", ()), False)
+    shortcuts = []
+    for index, page_id in enumerate(("chat", "memories", "voice", "settings"), start=1):
+        shortcut = QShortcut(QKeySequence(f"Ctrl+{index}"), window)
+        shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        shortcut.activated.connect(lambda target=page_id: shell.shell_api.navigate(target))
+        shortcuts.append(shortcut)
+    focus = QShortcut(QKeySequence("Ctrl+L"), window)
+    focus.setContext(Qt.ShortcutContext.WindowShortcut)
+    focus.activated.connect(lambda: shell.page.runJavaScript("document.querySelector('input,textarea,[contenteditable=true]')?.focus()"))
+    shortcuts.append(focus)
+    stop = QShortcut(QKeySequence("Esc"), window)
+    stop.setContext(Qt.ShortcutContext.WindowShortcut)
+    stop.activated.connect(lambda: window.presentation_context.views.gen_stop_btn.click()
+        if window.presentation_context.views.gen_stop_btn.isEnabled() else None)
+    shortcuts.append(stop)
+    window._web_ui_shortcuts = shortcuts
+    shell.set_fallback_callback(lambda reason: rollback_web_shell(window, reason))
+    return True
