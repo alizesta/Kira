@@ -434,5 +434,20 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             details={"phases": phases, "memory_samples": memory_samples},
         )
 
+        # The external launcher accepts this only after the window is composed
+        # and Qt has processed its first event-loop tick.
+        if os.environ.get("KIRA_STARTUP_HEALTH_FILE"):
+            try:
+                from ..startup_health import signal_startup_healthy
+
+                if not signal_startup_healthy():
+                    logging.getLogger("kira.bootstrap").warning(
+                        "Launcher startup-health acknowledgement could not be written."
+                    )
+            except Exception:  # noqa: BLE001 - the external guard will time out and recover
+                logging.getLogger("kira.bootstrap").exception(
+                    "Launcher startup-health acknowledgement failed."
+                )
+
     QTimer.singleShot(0, record_interactive_startup)
     sys.exit(app.exec())
