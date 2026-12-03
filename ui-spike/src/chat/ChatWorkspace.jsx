@@ -531,11 +531,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActivityRows(Array.isArray(activity?.items) ? activity.items : []);
         setActivityVisibleRows(Array.isArray(activity?.visible_rows) ? activity.visible_rows : []);
         setActivityStatus(String(activity?.status || ""));
-        setActivityActive(activity?.active === true);
+        activityWasActiveRef.current = activity?.active === true;
+        setActivityActive(activityWasActiveRef.current);
       } catch {
         setActivityRows([]);
         setActivityVisibleRows([]);
         setActivityStatus("");
+        activityWasActiveRef.current = false;
         setActivityActive(false);
       }
       try {
