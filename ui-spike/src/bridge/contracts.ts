@@ -80,7 +80,8 @@ export type BridgeCommand =
   "chat.get_turn_attachments" |
   "console.clear" |
   "coding.stop" |
-  "chat.update_conversation";
+  "chat.update_conversation" |
+  "chat.export_transcript";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -428,6 +429,10 @@ export interface CommandPayloadMap {
   character_id: string;
   title?: string;
   pinned?: boolean;
+};
+  "chat.export_transcript": {
+  conversation_id: string;
+  character_id: string;
 };
 }
 
