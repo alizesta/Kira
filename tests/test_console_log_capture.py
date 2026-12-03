@@ -181,5 +181,29 @@ class ConsoleLogCaptureTests(unittest.TestCase):
             capture.restore()
 
 
+    def test_clear_visible_keeps_persisted_log_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log_dir = Path(temporary)
+            capture = ConsoleLogCapture(log_directory=log_dir)
+            output = QPlainTextEdit()
+            capture.attach(output)
+            try:
+                capture.write_line("visible clear marker", source="test")
+                self.app.processEvents()
+                self.assertTrue(capture.flush_file())
+                persisted = list(log_dir.glob("runtime-*.log"))
+                self.assertTrue(persisted)
+
+                result = capture.clear_visible()
+
+                self.assertTrue(result["cleared"])
+                self.assertTrue(result["persistent_logs_preserved"])
+                self.assertEqual(output.toPlainText(), "")
+                self.assertEqual(capture.snapshot()["lines"], [])
+                self.assertIn("visible clear marker", persisted[0].read_text(encoding="utf-8"))
+            finally:
+                capture.restore()
+
+
 if __name__ == "__main__":
     unittest.main()
