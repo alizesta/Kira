@@ -61,7 +61,7 @@ KSE باید الگوهای موفق را اقتباس کند، نه اینکه 
 - **محیط‌های اجرای ایزوله:** Worktree موقت برای هر Task و پروفایل‌های Windows متناسب با سطح تهدید. ابزارها فقط از مسیر ACI و Capability تأییدشده قابل‌دسترسی‌اند.
 - **صفحهٔ شواهد پایدار:** Event Journal، Audit، Metadata ایندکس مخزن، سوابق Repair، آثار Validation/Replay و Deployment Journal. از Persistence فعلی در صورت تناسب استفاده شود و Metadata عملیاتی KSE از حافظهٔ کاراکتر و محتوای کاربر جدا بماند.
 
-مدل یک برنامه‌ریز غیرقابل‌اعتماد است، نه مرجع اختیار. Policy Engine تصمیم قطعی می‌گیرد؛ ACI تنها مسیر دسترسی به ابزارهاست؛ Supervisor مرز نهایی اعمال امنیت و بازیابی است.
+مدل یک برنامه‌ریز غیرقابل‌اعتماد است، نه مرجع اختیار. ارزیاب Policy یک ماژول کوچک و قطعی Python است؛ Rust Supervisor در مرز OS/Process، Grant محدود و معتبر را مستقلاً بررسی می‌کند. ACI تنها مسیر ابزارهاست و Supervisor مرز نهایی اعمال امنیت و بازیابی است؛ بنابراین دو Policy Engine کامل و تکراری ساخته نمی‌شود.
 
 ### رابط استاندارد ایجنت و کامپیوتر (ACI)
 
@@ -71,9 +71,9 @@ Shell خام، دسترسی دلخواه به فایل‌سیستم و ارث‌
 
 ### Event Journal و سازگاری تراکنشی
 
-Envelope رویداد شامل Event ID، Aggregate ID، Sequence در سطح Aggregate، نوع و نسخهٔ Schema، Producer، Timestamp، Correlation ID، Causation ID، برچسب حساسیت و ارجاع Payload است. رویدادها Append-only هستند؛ اصلاح با رویداد جبرانی انجام می‌شود، نه تغییر خاموش تاریخچه. Retention، رمزنگاری در حالت سکون در صورت پشتیبانی، Redaction، کنترل دسترسی، Export و سیاست حذف/نگه‌داری مشخص شود.
+Envelope نسخه‌دار فقط برای رویدادهای پایدار گردش‌کار/ممیزی KSE استفاده می‌شود (Approval، Policy Decision، فراخوانی ابزار ممتاز، فاز Deployment و نتیجهٔ Recovery)، نه برای تمام رویدادهای UI، Voice یا برنامه. Envelope شامل Event ID، Aggregate ID، Sequence در موارد نیازمند ترتیب، نوع/نسخهٔ Schema، Producer، Timestamp، Correlation/Causation ID، برچسب حساسیت و ارجاع Payload است. Log ساختاریافتهٔ فعلی مرجع Diagnostics می‌ماند؛ Metric موقت از Dispatcher محدود درون‌فرایندی عبور می‌کند. رویدادها Append-only و Redacted هستند.
 
-تغییر State و رویداد متناظر باید با Transactional Outbox یا روش معادلِ آزموده‌شده در برابر Crash به‌صورت سازگار ثبت شوند. Consumerها باید Idempotent باشند، Duplicate را تحمل و Gap در Sequence را تشخیص دهند. Replay به‌صورت پیش‌فرض قطعی و بدون Side Effect است؛ اثر خارجی فقط با Adapter شبیه‌سازی‌شده یا حالت Replay غیرفعال مجاز است. قطعی Event Store یا Backpressure نباید حلقهٔ اصلی مکالمهٔ Kira را متوقف کند؛ اگر ثبت ممیزی لازم در دسترس نباشد، Write، Repair و Deployment باید Fail-Closed شوند.
+State مرجع در Service مالک خود باقی می‌ماند. اگر State و Audit در یک Store مربوط به KSE هستند، یک Transaction کافی است؛ Outbox فقط برای تحویل اتمیک بین Storeهای جدا لازم می‌شود. Consumerها Idempotent هستند و Duplicate/Gap را تشخیص می‌دهند. Replay پیش‌فرض بدون Side Effect است. از دست‌رفتن Telemetry می‌تواند کیفیت مشاهده‌پذیری را کاهش دهد اما نباید مکالمهٔ عادی را متوقف کند؛ Action ممتاز که به مجوز/ممیزی پایدار نیاز دارد در صورت عدم ثبت ایمن Fail-Closed می‌شود.
 
 ### Policy Engine قطعی و تأییدها
 
@@ -102,6 +102,40 @@ Envelope رویداد شامل Event ID، Aggregate ID، Sequence در سطح Ag
 ### سطوح خودمختاری و افت امن سرویس
 
 حالت پیش‌فرض Tier 0/1 (مشاهده/پیشنهاد) است. Tier 2 امکان Stage ایزوله با تأیید مالک را می‌دهد. Tier 3 فقط تعمیرهای کم‌ریسک، برگشت‌پذیر و Allowlist‌شده را مجاز می‌کند. Tier 4 فقط پس از پذیرش Windows برای Supervisor، Sandbox، Activation تراکنشی و Rollback اجازهٔ اتوماسیون Deployment می‌دهد. ارتقا برای هر Capability جدا، صریح و برگشت‌پذیر است؛ کلید عمومی‌ای که Policy را دور بزند وجود ندارد. اگر Event Store، Policy Engine، Supervisor یا Sandbox لازم در دسترس نباشد، Write/Deployment متوقف و Diagnostics فقط‌خواندنیِ امن حفظ می‌شود.
+
+## ۵-الف. شکل بهینهٔ استقرار — Modular Monolith با مرزهای اعتماد ایزوله
+
+**تصمیم معماری:** KSE باید از نظر عملیاتی کوچک بماند. هر جزء منطقی را به Service یا Process جدا تبدیل نکنید. اجزا را با مرز کد و مرز اعتماد تفکیک کنید؛ فقط وقتی Process جدا بسازید که واقعاً ایزوله‌سازی یا بازیابی مستقل ایجاد کند.
+
+### توپولوژی Runtime
+- **برنامهٔ Python فعلی Kira:** صفحهٔ هوشمندی، Repository Indexer، Planner، گردش‌کار Repair، Orchestrator، ارزیاب قطعی Policy و ACI Dispatcher به‌صورت Packageهای ماژولار در Process فعلی اجرا شوند. ماژول‌ها Typed و مستقل از نظر تست‌پذیری باشند؛ برنامهٔ دوم Kira یا نسخهٔ تکراری Provider/Settings/Logging نسازید.
+- **یک Rust Recovery Supervisor مستقل:** یک Process جدا با API بسیار محدود. ساخت/توقف Worker، اعمال نهایی Capability، فعال‌سازی Deployment و Rollback را بر عهده دارد. منطق LLM، زمان‌بندی، تحلیل مخزن یا Policy سطح برنامه در آن قرار نمی‌گیرد.
+- **Worker ایزولهٔ درخواستی:** فقط برای Job تأییدشده و محدود اجرا شود؛ در صورت حفظ مرز ایزوله‌سازی چند فرمان مرتبط همان Job را Batch کند و سپس خاتمه یابد. Worker ممتاز و عمومی دائمی نسازید.
+- **بدون Control Plane توزیع‌شدهٔ اجباری:** برای نسخهٔ دسکتاپ Windows در فاز اول نیازی به Kubernetes، Message Broker، Service Mesh، Redis، Kafka یا Scheduler دائمی نیست.
+
+### راهبرد Persistence و Event
+- Storeهای فعلی Kira و مرز مالکیتشان حفظ شوند. وضعیت عملیاتی KSE وارد حافظهٔ کاراکتر، تاریخچهٔ چت یا Store حقایق/شواهد نشود.
+- KSE-00 باید Transaction، Backup، هم‌زمانی و Migration واقعی را بررسی کند. اگر Storage فعلی نتواند جدول‌های KSE را ایمن میزبانی کند، یک SQLite مستقل برای Metadata عملیاتی KSE ترجیح دارد؛ برای هر Subsystem دیتابیس جدا نسازید.
+- کل برنامه را Event-Sourced نکنید. State عادی در Service مالک خودش باقی بماند. فقط Checkpoint گردش‌کار KSE، Approval، Policy Decision، فراخوانی ابزار حساس، فازهای Deployment و نتیجهٔ Recovery پایدار ثبت شوند.
+- برای Telemetry موقت از Dispatcher محدود درون‌فرایندی استفاده کنید. فقط رویدادهای نیازمند ماندگاری/ممیزی وارد Journal شوند. Logهای ساختاریافتهٔ فعلی، Log تشخیصی اصلی باقی بمانند؛ به‌جای ساخت پلتفرم Logging موازی، آن‌ها را با Trace/Run ID مرتبط کنید.
+- Transactional Outbox فقط وقتی لازم است که تغییر State و رویداد پایدار باید اتمیک باشند. در غیر این صورت یک Transaction در Store مربوط به KSE کافی است. Outbox را به Subsystemهای نامرتبط Kira تحمیل نکنید.
+
+### قواعد مرز و کارایی
+- ACI یک Facade درون‌فرایندی Typed برای ابزارهای Python است، نه RPC Server. فقط تماس با Worker ایزوله یا Rust Supervisor از مرز Process عبور می‌کند.
+- عملیات مرتبط فایل/Process را در قالب یک Job دسته‌بندی کنید تا IPC کمتر شود؛ اما مجوز، محدودیت و Audit هر Action حفظ شود.
+- IPC مربوط به Supervisor محدود، محلی و احراز هویت‌شده باشد. پس از تأیید امکان ACL و Packaging در KSE-00، Windows Named Pipe محافظت‌شده با ACL گزینهٔ ترجیحی است؛ برای یک مرز، چند روش IPC نسازید.
+- در شروع فقط یک Task نویسنده برای هر Repository مجاز باشد. تحلیل Read-only موازی فقط وقتی مجاز است که State نیمه‌کارهٔ Stage را نبیند.
+- Index، Embedding و Repository Map دادهٔ مشتق‌شده و قابل‌بازسازی‌اند، نه مرجع حقیقت. Revision/Hash منبع ثبت و در صورت عدم تطابق Invalidate شود؛ Vector DB جدا فقط با اثبات نیاز مقیاس/کیفیت اضافه شود.
+- Trace Context مشترک بین Python، Worker و Rust استفاده شود. Metricها در حافظه یا Telemetry فعلی بمانند مگر اینکه نیاز ماندگاری مشخصی وجود داشته باشد.
+
+### بودجهٔ پیچیدگی و موارد خارج از دامنه
+- هدف توپولوژی اولیه: Process فعلی Kira + یک Rust Supervisor مستقل + صفر یا یک Worker درخواستی برای هر Job اجرایی فعال.
+- هیچ Database، Broker، Vector DB، Container Runtime یا Cloud Control Plane خارجی اجباری نیست.
+- Scheduler، Settings، Logging، Model Gateway، Permission Engine یا Repository Index تکراری ممنوع است.
+- در پیاده‌سازی اول Microservice، CQRS/Event Sourcing کامل، بازارچهٔ Plugin یا هم‌زمانی چند Agent هدف نیست.
+- هر Process، Store، Dependency یا Service جدید باید نیاز امنیتی/گلوگاه مستند، سود اندازه‌گیری‌شده، مالک عملیاتی، برنامهٔ Packaging ویندوز و مسیر Rollback داشته باشد.
+
+این توپولوژی هدف بهینه‌سازی است، نه مجوز تضعیف ایزوله‌سازی. مرز Supervisor و Worker حتی وقتی بقیهٔ KSE درون‌فرایندی است حفظ می‌شود.
 
 ## ۶. تقسیم مسئولیت زبان‌ها و Runtime
 
