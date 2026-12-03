@@ -476,7 +476,7 @@ function ConnectionsPanel({
       <h4>{fa ? "اتصال‌های Provider" : "Provider connections"}</h4>
       {providers.map(provider => {
         const draft = providerDrafts[provider.provider_id] ?? {
-          label: provider.label, baseUrl: provider.base_url
+          label: provider.label, baseUrl: provider.base_url, apiKey: ""
         };
         return <article className="kira-domain-provider" key={provider.provider_id}>
           <div className="kira-domain-route__top">
@@ -493,11 +493,11 @@ function ConnectionsPanel({
             onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
               ...current, [provider.provider_id]: { ...draft, label: event.target.value }
             }))} />}
-          <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1"
+          {provider.type !== "cloudflare" && <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1"
             value={draft.baseUrl} disabled={busy}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
               ...current, [provider.provider_id]: { ...draft, baseUrl: event.target.value }
-            }))} />
+            }))} />}
           {provider.kind !== "local" && <div className="kira-domain-provider__secret">
             <GlassField type="password" autoComplete="new-password"
               aria-label={fa ? "کلید API جدید" : "New API key"}
