@@ -31,7 +31,13 @@ function unwrap<T>(response: unknown): T {
     if (envelope.ok === false) {
       throw new Error(envelope.error?.message || envelope.error?.code || "Settings request failed.");
     }
-    if ("payload" in envelope) return envelope.payload as T;
+    if ("payload" in envelope) {
+      const payload = envelope.payload;
+      if (payload && typeof payload === "object" && "result" in payload) {
+        return (payload as { result: T }).result;
+      }
+      return payload as T;
+    }
   }
   return response as T;
 }
