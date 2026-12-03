@@ -323,13 +323,21 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
  
 ## UI Task 8 — Performance & Windows Acceptance
 
-**Status:** [ ] BLOCKED — AFTER UI TASKS 4, 5, 6 AND 7
+**Status:** [~] IN PROGRESS — @Hana; MEASUREMENT HARNESS / OWNER WINDOWS RUN PENDING.
+
+**Dependencies:** UI Tasks 4, 5, 6 and 7 have code implementations recorded. Tasks 4 and 5 still require their separate owner runtime/persistence acceptance; this task does not waive those gates.
 
 **Scope**
 - Owner-run measurements on the reference machine: startup, idle CPU/GPU (visible and hidden), frame time (scroll/typing/page switch), streaming chat, memory, DPI 100/125/150 %, each glass tier and flat, long-session soak.
 
+**Implementation plan**
+- Add an opt-in in-app browser performance recorder (startup/navigation metadata, frame intervals, long tasks, typing/scroll/page-switch and streaming event-to-frame timings) with downloadable JSON output.
+- Add an owner-run Windows process sampler for CPU, working set/private bytes, process age and per-process GPU engine utilization, plus OS/display/DPI/driver metadata.
+- Document a repeatable workload matrix for legacy-vs-web, visibility, glass tiers, DPI and soak runs. No measurement result is accepted until captured on the owner machine.
+
 **Acceptance criteria**
-- Results with environment and workload recorded; targets not reported as achieved without measurements (rule 15).
+- Results with environment, host versions, tool versions, sampling interval and workload recorded; targets not reported as achieved without measurements (rule 15).
+- Owner-run validation is pending. Agents must not run the app, build, tests or CI (UR-10 / PROJECT_TRACKER rule 6).
 
 ## UI Task 9 — Cutover & Legacy Retirement
 
