@@ -210,7 +210,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Existing MainWindow, tray, lifecycle controller and native window effects remain the native owner. WebShell replaces only the central surface; the legacy central widget is retained intact for rollback.
 - Added safe fallback to legacy when WebEngine is unavailable, offline bundle is missing, shell initialization fails, or the WebEngine page fails to load.
 - Legacy keyboard shortcuts are suspended in web mode and restored on rollback; WebShell supports Ctrl+1..4 navigation, Ctrl+L focus and Escape stop.
-- Added page registry with activation/deactivation lifecycle. Chat is the only ready page; Memories, Voice and Settings show explicit Preview states and do not fabricate behavior.
+- Added page registry with activation/deactivation lifecycle. Chat is a visual Preview until its production command wiring lands; Memories, Voice and Settings also show explicit Preview states and do not fabricate behavior.
 - Added static Kira portrait `AvatarSlot` and responsive portrait component.
 - Added source-level tests for registry activation, deactivation, unknown routes and duplicate identifiers.
 - **Owner verification pending:** build the offline frontend bundle, validate PySide6 QtWebEngine/QWebChannel, exercise rollback/tray/hotkeys/window effects, and review fa-RTL/en-LTR screenshots. Agents must not run builds, tests or the app under UR-10.
