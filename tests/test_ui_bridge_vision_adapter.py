@@ -106,6 +106,7 @@ def _adapter():
         state=SimpleNamespace(
             _game_mode_enabled=False,
             _game_mode_profile="competitive_safe",
+            sessions={"kira": SimpleNamespace(session_id="kira-session-1")},
         ),
         adapters=SimpleNamespace(
             game_audio_listener=SimpleNamespace(isRunning=lambda: True)
@@ -202,6 +203,10 @@ def test_game_audio_listener_state_and_error_are_published_without_transcript_te
     assert "game_audio.error" in event_types
     state_payload = received[-2]["event"]["payload"]
     error_payload = received[-1]["event"]["payload"]
+    assert received[-2]["event"]["character_id"] == "kira"
+    assert received[-2]["event"]["session_id"] == "kira-session-1"
+    assert received[-1]["event"]["character_id"] == "kira"
+    assert received[-1]["event"]["session_id"] == "kira-session-1"
     assert state_payload["status"] == "transcribing"
     assert state_payload["permitted"] is True
     assert error_payload["status"] == "error"
