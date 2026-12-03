@@ -1,7 +1,7 @@
 # KSE Reference Architecture & Design Decisions
 
 **Status:** Architecture baseline — implementation not implied  
-**Reviewed:** 2026-12-03  
+**Reviewed:** 2026-12-04  
 **Target branch:** new-main  
 **Canonical architecture:** [KSE architecture](KIRA_SELF_EVOLVING_ARCHITECTURE.md) · [Persian](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md)  
 **Execution plan:** [Project tracker](../rust/PROJECT_TRACKER.md), especially KSE-00.5 and KSE-01
@@ -218,3 +218,106 @@ Do not introduce an additional process, database, broker, dependency or daemon u
 
 Security boundaries are not optimization targets: the independent supervisor and isolated worker cannot be collapsed into the editable Python process merely to reduce complexity.
 
+
+
+
+## 14. Repository-grounded component ownership
+
+The KSE-00 baseline identifies the following existing integration points. This is a source-inspection map, not proof of runtime behavior on Windows.
+
+| Existing owner | KSE integration | Constraint |
+|---|---|---|
+| `kira/main.py`, `kira/ui/bootstrap.py`, `kira/app/module_manager.py` | Lifecycle integration | KSE modules start/stop through existing application lifecycle; no second Kira app |
+| `kira/config.py`, `settings_store.py`, `secret_store.py` (DPAPI) | Configuration and secret references | Never copy secret values into model context or KSE event payloads |
+| `runtime_logging.py`, `kira_log_reader.py`, `dependency_health.py` | Diagnostics and health evidence | Reuse structured logs; add correlation metadata rather than a parallel log system |
+| `kira/tools/registry.py`, `sysaccess.py`, `access.py` | Existing tool and access boundary | Adapt to typed ACI; verify all external content is marked untrusted |
+| `tools/selfdiag.py`, `kira_log_reader.py` | Self-introspection | Read-only, bounded, revision-bound index |
+| `kira/tools/selfgithub.py` | GitHub self-edit | Fixed repo/branch, exact diff approval, stale-head rejection |
+| `update_kira.bat`, `rollback.bat`, PowerShell scripts | Update and recovery | Preserve current owner-driven update path until supervisor tasks prove safe replacement |
+| Character-scoped memory/emotion services | Character data | KSE operational state must not be stored in character memory; preserve character_id isolation |
+
+No target file should be edited solely from this table: the implementation task must re-fetch the current branch and verify the live symbol/file owner before changing it.
+
+## 15. Detailed ACI request and result contract
+
+A request is bound to a registered tool and an explicit scope. The minimum conceptual envelope is:
+
+```text
+ToolRequest {
+  schema_version, request_id, tool_id, tool_version,
+  actor_id, arguments, resource_scope,
+  capability_ref, policy_decision_id,
+  deadline, idempotency_key,
+  correlation_id, causation_id
+}
+ToolResult {
+  schema_version, request_id, status, error_code,
+  safe_message, output_ref, evidence_refs,
+  started_at, completed_at, correlation_id
+}
+```
+
+Tool descriptors additionally declare input/output schema references, side-effect class, timeout ceiling, output ceiling, resource budget, cancellation semantics, idempotency class, audit class and sensitivity. Do not serialize secret values in either envelope. Stable result statuses are `SUCCEEDED`, `PARTIAL`, `DENIED`, `INVALID_REQUEST`, `TIMED_OUT`, `CANCELLED`, `CONFLICT`, `UNAVAILABLE`, `FAILED`, and `UNKNOWN_OUTCOME`.
+
+Invocation order is fixed: validate schema → canonicalize resource → evaluate current policy → obtain exact-scope approval if required → issue bounded grant → execute → redact/limit result → persist required audit outcome. A changed plan or patch hash invalidates its approval. Retries require idempotency or a durable idempotency key.
+
+## 16. Durable event, repair and deployment data
+
+Event envelope minimum: `event_id, aggregate_type, aggregate_id, sequence, event_type, schema_version, producer, occurred_at, correlation_id, causation_id, sensitivity, payload_ref, idempotency_key`.
+
+Only approvals, policy decisions, privileged tool intent/outcome, KSE workflow checkpoints, deployment phases and recovery outcomes are durable by default. Existing logs remain diagnostic. If an action's pre-action authorization/audit cannot be persisted, the protected action is denied. If its post-action outcome cannot be persisted, record `UNKNOWN_OUTCOME` when storage recovers and reconcile with the supervisor before retry.
+
+Repair records are versioned and include fault signature, component/source revision/platform, evidence references, reproduction, confidence and calibration basis, preconditions, permitted action, patch hash, validation and regression references, rollback result, provenance, approval state and expiry. Lifecycle is `CANDIDATE → EVIDENCE_BACKED → OWNER_APPROVED/ALLOWLISTED → DEPRECATED/REVOKED`. One successful fix never grants autonomous authority.
+
+Deployment journal phases are monotonic and persisted before transitions: `PREPARED → VERIFIED → SNAPSHOTTED → ACTIVATION_PENDING → ACTIVE_CANDIDATE → HEALTHY`; failure/uncertainty enters `ROLLBACK_PENDING → KNOWN_GOOD_ACTIVE → REPORTED`. Keep user data outside immutable version directories. The supervisor reconciles interrupted transitions after reboot; ambiguous state never counts as healthy.
+
+## 17. Reference review outcomes and source notes
+
+Review date: 2026-12-04. The review distinguishes architectural patterns from security evidence.
+
+| Reference | Review finding | KSE decision |
+|---|---|---|
+| OpenHands SDK and its design/architecture docs | Typed composable agent/tool/workspace packages; application and agent server boundaries; optional local versus remote workspace modes | Adapt composability and separation; no mandatory Agent Server or distributed stack for a single-user desktop |
+| SWE-agent / SWE-ReX | Agent reasoning can be separated from a replaceable execution interface and shell-session infrastructure | Adapt ACI/executor boundary; Windows isolation and security guarantees must be independently validated |
+| Aider | Repository maps improve context selection; Git integration supports inspectable and reversible changes | Adopt revision-pinned symbol/dependency map and exact Git diff workflow; keep owner approval mandatory |
+| AutoMaxFix | One ticket at a time, constrained patch contract, originating-signal verification and explicit report/rollback | Adapt conservative repair lifecycle; do not claim a test passed when owner verification was not run |
+| RepairAgent | Research pattern for evidence-guided fault localization and patch iteration | Adapt only as workflow inspiration; research results do not certify production safety |
+
+Primary review URLs:
+- https://github.com/OpenHands/software-agent-sdk
+- https://github.com/OpenHands/docs/blob/main/sdk/arch/design.mdx
+- https://github.com/SWE-agent/SWE-agent
+- https://github.com/SWE-agent/SWE-ReX
+- https://github.com/Aider-AI/aider
+- https://github.com/Noumenon-ai/AutoMaxFix
+- https://github.com/amazon-science/patchwork
+
+## 18. Explicit non-goals and complexity ceilings
+
+Initial topology: existing Kira Python process + one independent Rust Recovery Supervisor + zero or one on-demand worker per active execution job.
+
+Not required for the first Windows desktop implementation:
+- microservices, Kubernetes, service mesh or cloud control plane;
+- mandatory Redis, Kafka, RabbitMQ or other message broker;
+- full application event sourcing or CQRS;
+- a vector database or embedding service before measured retrieval need;
+- a second scheduler, provider gateway, settings system, permission engine or logging platform;
+- one database per KSE subsystem or a permanent privileged worker.
+
+Use existing persistence where its isolation, transactions, migration and backup semantics are adequate. If they are not, evaluate at most one dedicated KSE operational store; do not assume SQLite or a transactional outbox before inspecting the actual guarantees. A transactional outbox is justified only for an atomic cross-store handoff.
+
+Any new process, store, dependency, daemon or external service requires a decision record containing measured need/security boundary, expected benefit, license and version, Windows packaging/permissions, failure/rollback plan and owner approval. Never reduce the supervisor or worker isolation boundary merely to optimize IPC.
+
+## 19. Owner decisions and validation limits
+
+Unresolved and intentionally not guessed:
+1. Target Windows edition and availability of Windows Sandbox/Hyper-V.
+2. Actual AppContainer compatibility of Kira's intended worker workload.
+3. Transaction, backup, migration and ACL guarantees of the existing stores.
+4. Feasibility and ACL configuration of a local authenticated named pipe for supervisor IPC.
+5. Approved cloud-model data classes and permitted diagnostic/code excerpts.
+6. Exact provider/update egress allowlist and secret-lease requirements.
+7. Health-check thresholds and recovery time budgets on the owner's machine.
+8. Whether any Tier 3 repair autonomy is ever enabled; default is disabled.
+
+No Windows ACL, sandbox escape resistance, named-pipe security, power-loss safety, supervisor startup or deployment behavior is claimed as tested. These require owner-run Windows verification and adversarial/fault-injection acceptance.
