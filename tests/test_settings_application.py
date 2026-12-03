@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 
 import pytest
 
@@ -10,7 +11,6 @@ from kira.settings_store import SettingsStoreError
 
 
 def _settings():
-    from copy import deepcopy
     return deepcopy(DEFAULTS)
 
 
@@ -20,8 +20,8 @@ def test_catalog_is_derived_from_canonical_schema_and_marks_sensitive_values():
 
     assert catalog["appearance.glow"]["group"] == "appearance"
     assert catalog["temperature"]["max"] == 2.0
-    assert catalog["providers.{provider_id}.api_key"]["sensitive"] is True
-    assert catalog["providers.{provider_id}.api_key"]["default"] == ""
+    assert catalog["providers.groq.api_key"]["sensitive"] is True
+    assert catalog["providers.groq.api_key"]["default"] == ""
     assert catalog["character_notes"]["scope"] == "character"
 
 
