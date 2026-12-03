@@ -444,6 +444,8 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
 
     def provider_routes_snapshot(payload, request):
         provider_service = service("providers")
+        if provider_service is None:
+            raise _Unavailable("feature_unavailable", "Provider routing is not connected.")
         settings = services.get("settings", {})
         routes = provider_service.get_routes(settings)
         raw_providers = settings.get("providers", {}) if isinstance(settings, Mapping) else {}
