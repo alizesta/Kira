@@ -14,6 +14,8 @@ from ..config import DATA_DIR
 
 _log = logging.getLogger(__name__)
 _VALID_CHARACTERS = frozenset({"kira", "ren", "mika"})
+# Bounded wait for a warm-up already in flight, so the first chat turns do not silently lose memory.
+_WARMUP_WAIT_SECONDS = 2.0
 
 
 class MemoryServiceAdapter:
@@ -147,6 +149,19 @@ class MemoryServiceAdapter:
         character_id = self._character(character_id)
         with self._lock:
             return character_id in self._engines
+
+    def _wait_until_ready(self, character_id: str, timeout: float = _WARMUP_WAIT_SECONDS) -> bool:
+        """Wait briefly for an in-flight warm-up; give up early if none is running or the service stops."""
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while True:
+            with self._lock:
+                if character_id in self._engines:
+                    return True
+                if self._stopping or character_id not in self._warmup_workers:
+                    return False
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
 
     def warm_up(self, character_id: str) -> None:
         character_id = self._character(character_id)
@@ -308,8 +323,12 @@ class MemoryServiceAdapter:
             character_id = self._character(character_id)
             if not self.is_ready(character_id):
                 self.warm_up(character_id)
-                _log.warning("Native memory for %s is still initializing; omitting memory block for this turn", character_id)
-                return ""
+                if not self._wait_until_ready(character_id):
+                    _log.warning(
+                        "Native memory for %s did not finish initializing within %.1fs; omitting memory block for this turn",
+                        character_id, _WARMUP_WAIT_SECONDS,
+                    )
+                    return ""
             payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
             config, settings = self._embedding_config(character_id)
             query_vector_json = None
@@ -504,7 +523,8 @@ class MemoryServiceAdapter:
         character_id = self._character(character_id)
         if not self.is_ready(character_id):
             self.warm_up(character_id)
-            return []
+            if not self._wait_until_ready(character_id):
+                return []
         config, settings = self._embedding_config(character_id)
         vector_json = None
         if config is not None:
