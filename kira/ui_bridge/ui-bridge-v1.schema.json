@@ -1603,6 +1603,11 @@
         "turn_id"
       ],
       "additionalProperties": false
+    },
+    "console.clear": {
+      "description": "Clear only the visible console view without deleting persisted logs or issue history.",
+      "properties": {},
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
