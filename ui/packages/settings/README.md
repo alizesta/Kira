@@ -4,24 +4,21 @@ The reusable Settings UI for the web shell. It consumes typed metadata from the 
 
 ## Host integration
 
-The host must pass an invoker that forwards a typed command through the active bridge transport and returns the full command response:
+The Qt WebChannel shell exposes a callback-based dispatch method. Use the provided adapter rather than inventing an invoke method:
 
 \`\`\`tsx
-import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
+import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import { AppearanceSettingsPage } from "@kira/settings";
 import "@kira/settings/styles.css";
 
-const settingsClient = createSettingsBridgeClient(
-  (command, payload, characterId) =>
-    kiraBridge.invoke(command, payload, characterId)
-);
+const settingsClient = createQWebChannelSettingsClient(window.kiraBridge);
 
 <AppearanceSettingsPage client={settingsClient} characterId={activeCharacterId} />
 \`\`\`
 
-The invoke call above is the host adapter contract, not a global API. The Shell is responsible for connecting it to QWebChannel and preserving the bridge request envelope, including character_id.
+Memoize the Settings client in the host component so page effects do not reload when the parent re-renders. For a different transport, use createSettingsBridgeClient with an invoker that resolves to the complete versioned bridge response.
 
-The bridge adapter unwraps the dispatcher's payload.result, propagates bridge errors, and keeps secret updates on settings.set_secret. Never pass raw provider keys into ordinary settings.set calls.
+The Qt adapter sends the canonical request envelope, includes character_id when supplied, parses the callback's JSON response and unwraps the dispatcher's payload.result. Bridge errors are propagated. Secret updates always use settings.set_secret; never pass raw provider keys into ordinary settings.set calls.
 
 ## Pages
 
@@ -29,4 +26,4 @@ The package exports separate page components for Appearance, Assistant/AI, Chara
 
 The generic editor currently supports booleans, declared-choice fields, bounded numeric settings, and strings. Structured arrays/objects remain read-only until their domain-specific UI is implemented. Character-scoped settings require a valid characterId.
 
-The package does not claim that the future Shell is connected yet. Page registration, production QWebChannel invocation, owner RTL screenshots, and owner-run typecheck/build remain pending.
+The package does not claim that the future Shell is connected yet. Page registration in the production bundle, owner RTL screenshots, and owner-run typecheck/build remain pending.
