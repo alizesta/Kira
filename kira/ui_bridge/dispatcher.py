@@ -320,18 +320,41 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
             roles=p["roles"],
         ))
     add("chat.create_conversation", "chat", "create_conversation")
-    def conversation_is_owned(payload, statuses):
+    def owned_conversation_record(payload, statuses):
         chat = service("chat")
         if chat is None:
-            return False
+            return None
         records = chat.list_conversations(
             character_id=payload["character_id"], statuses=statuses
         )
-        return any(
-            isinstance(item, Mapping)
+        return next((
+            item for item in records
+            if isinstance(item, Mapping)
             and str(item.get("id") or item.get("conversation_id") or "") == str(payload["conversation_id"])
-            for item in records
-        )
+            and str(item.get("character_id") or "") == str(payload["character_id"])
+        ), None)
+
+    def conversation_is_owned(payload, statuses):
+        return owned_conversation_record(payload, statuses) is not None
+
+    def update_conversation(payload, _request):
+        record = owned_conversation_record(payload, ("active", "closed"))
+        if record is None:
+            return False
+        changes = {}
+        if "title" in payload:
+            title = " ".join(str(payload["title"] or "").split())
+            if not title or len(title) > 120:
+                return False
+            changes["title"] = title
+        if "pinned" in payload:
+            metadata = record.get("metadata")
+            metadata = dict(metadata) if isinstance(metadata, Mapping) else {}
+            metadata["_ui_pinned"] = bool(payload["pinned"])
+            changes["metadata"] = metadata
+        if not changes:
+            return False
+        return bool(service("chat").update_conversation(payload["conversation_id"], **changes))
 
     def archive_conversation(payload, _request):
         if not conversation_is_owned(payload, ("active", "closed")):
@@ -349,6 +372,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
         return service("chat").trash_conversation(payload["conversation_id"])
 
     if service("chat") is not None:
+        handlers["chat.update_conversation"] = update_conversation
         handlers["chat.archive_conversation"] = archive_conversation
         handlers["chat.restore_conversation"] = restore_conversation
         handlers["chat.trash_conversation"] = trash_conversation
