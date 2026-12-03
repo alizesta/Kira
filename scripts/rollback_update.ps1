@@ -23,7 +23,11 @@ try {
   if ($previousHead) {
     $currentBranch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
     if ($LASTEXITCODE -ne 0) { throw 'Git unavailable; source revision cannot be restored safely.' }
-    if ($currentBranch -ne $previousBranch) { throw "Current branch '$currentBranch' differs from backed-up '$previousBranch'." }
+    if ($expectedCurrentBranch) {
+      if ($currentBranch -ne $expectedCurrentBranch) { throw "Current branch '$currentBranch' differs from the recorded update branch '$expectedCurrentBranch'." }
+    } elseif ($currentBranch -ne $previousBranch) {
+      throw "Current branch '$currentBranch' differs from backed-up '$previousBranch' and no update branch was recorded."
+    }
     $currentHead=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
     if ($LASTEXITCODE -ne 0) { throw 'Could not read current Git revision.' }
     if ($expectedCurrentHead) {
