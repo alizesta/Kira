@@ -29,7 +29,7 @@ Chat now uses the production QWebChannel Bridge for character/session/conversati
 - Kode keeps its existing Core dispatch, project selection, approval and command-execution workflow. Only safe plain-text output and progress events are mirrored into the WebShell. Raw Game Audio transcripts are never emitted to the web UI; only policy-filtered listener state and bounded error messages are exposed.
 - Journal region is a user-confirmed text setting. Automatic geolocation has not been enabled in the WebShell.
 - Attachment-bearing turns can be edited/regenerated while the original scoped request payload remains in bounded process memory. After application restart or payload expiry, the original turn stays intact and the user must reattach.
-- The Voice page is Core-backed: Local/Gemini Live route handoff uses the existing desktop controller; device selection, mic test/levels, ASR model install/cancel, WAV transcription, TTS test, settings and runtime diagnostics use the typed Voice facade. The optional Rust Local selector is idle-only and keeps Python as rollback.
+- The Voice page is Core-backed: Local/Gemini Live route handoff uses the existing desktop controller; device selection, mic test/levels, ASR model install/cancel, WAV transcription, TTS test, settings, Persian Ezafe status, runtime telemetry and scoped diagnostics export use the typed Voice facade. The optional Rust Local selector is idle-only and keeps Python as rollback.
 - Home/Chat are the existing chat entry point. Memories, Gallery and Voice Call remain the pre-existing “coming soon” placeholders until their own implementation is approved.
 
 ## Pinned direct JavaScript dependencies
@@ -84,4 +84,6 @@ Do not infer results from browser-only rendering. Record both hosts independentl
 - No performance result has been collected by the agent. Use paired, identical legacy/Web UI workloads and retain raw JSON/CSV/environment files. GPU engine sums are per-process engine metrics, not whole-adapter utilization.
 
 
-The Voice page delegates all device lifecycle work to the existing VoiceApplicationService. Native Local mode is opt-in through `voice_native_components.local_voice`, is refused when Shenava/Piper compatibility gates fail, and can be switched back to Python while the subsystem is idle. WAV transcription accepts only RIFF/WAVE files up to 10 MiB, uses a temporary file and removes it after processing. Windows audio, route handoff, model install, parity and latency acceptance remain owner-run.
+The Voice page delegates all device lifecycle work to the existing VoiceApplicationService. Native Local mode is opt-in through `voice_native_components.local_voice`, is refused when Shenava/Piper compatibility gates fail, and can be switched back to Python while the subsystem is idle. WAV transcription accepts only RIFF/WAVE files up to 10 MiB, uses a temporary file and removes it after processing. Diagnostics export excludes settings, transcripts, audio payloads and local model/cache paths. Windows audio, route handoff, model install, parity and latency acceptance remain owner-run.
+
+The legacy Qt UI remains the rollback target until UI Task 8 measurements and explicit owner cutover acceptance pass. The existing WebShell loader/failure fallback is reversible; destructive legacy retirement is deliberately not activated by the implementation agent.

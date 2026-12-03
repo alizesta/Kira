@@ -291,7 +291,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
   - The `console.snapshot` response now independently caps issue details at `min(requested_limit, 200)` and reports total/truncation metadata; Help/About displays the number shown versus the total.
 - **Kode / code chat:** added `CodeChatHost` as a scoped native host for the existing Kode workflow. Kode remains on its original Core dispatch/project/approval path; sanitized plain-text output is mirrored as `chat.code_output`, real `kode_activity` snapshots/events update the progress panel, and `coding.stop` invokes the existing Kode stop API only for a verified Kira session. Raw Kode HTML is not injected into React.
 - **Game Mode / Game Audio:** `VisionBridgeAdapter` reads and applies real Eye Mode/profile/vision mode/monitor/frame budget/privacy allow rules. Game Audio remains controlled by Eye Mode and profile permissions. Listener state, transcribing/stopped states and bounded errors are exposed; raw game-audio transcripts are never exported to the Web UI. Game Audio lifecycle events are explicitly scoped to Kira and its active session so they cannot update another character's UI; regression coverage asserts both ownership fields.
-- **Attachments / Vision:** Chat supports file selection, paste, drag/drop, preview/removal and explicit approved-window capture. Composer enforces five files and 50 MB combined; Core validates payload size and stores attachments through the existing attachment manager. Screen capture requires an explicit click and uses the existing privacy gate. Editing/regenerating turns containing attachments remains explicitly blocked.
+- **Attachments / Vision:** Chat supports file selection, paste, drag/drop, preview/removal and explicit approved-window capture. Composer enforces five files and 50 MB combined; Core validates payload size and stores attachments through the existing attachment manager. Screen capture requires an explicit click and uses the existing privacy gate. Attachment edit/regenerate is implemented in UI Task 4 while the scoped original request payload remains available in bounded process memory; after restart/expiry, the action fails safely before deletion and asks the user to reattach.
 - **Tray / notifications / native clipboard:** the Qt shell remains the owner of the actual system tray, window lifecycle, native menu, titlebar and DWM effects. WebShell exposes hide-to-tray, main-window/companion toggles, native notifications and clipboard. Return-valued QWebChannel slots are wrapped as Promises in the injected JS facade and the React callers await their results.
 - **Journal / dashboard actions:** added a Core-backed Journal sheet with explicit feed refresh and manual `news_health_region` save/confirmation. Automatic geolocation is not claimed or used. Surprise adds a clearly marked local suggestion without a model request; Read latest uses the Core `voice.speak` command.
 - **Bridge contracts:** canonical JSON schema, dispatcher and generated Python/TypeScript contracts include the chat conversation/export/stop, console, Vision and Game Audio event/command additions. Regression coverage was added for the native shell API (`tests/test_kira_shell_api.py`), Kode host, dispatcher ownership/transcript/stop paths, Qt signal lifecycle, attachment transport, Vision/Game Audio and console clear behavior.
@@ -300,10 +300,10 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 **Recorded owner decisions / remaining parity limits**
 - The actual Windows tray menu, frameless drag/resize/titlebar controls, DWM Mica/Acrylic and native window chrome remain native Qt responsibilities; React exposes only the narrow host actions listed above. The WebEngine bundle also denies local-page access to arbitrary `file://` URLs; sibling bundle assets and the Qt `qrc` WebChannel bootstrap remain the only intended local resources.
 - Kode project/folder selection and command-approval dialogs remain native Qt. Only sanitized text and progress are mirrored into the Web UI.
-- Voice page/device selection, ASR/TTS engine controls, realtime duplex listening and full Voice Call remain in Part C (Voice UI); Read latest and message-level speech are not claimed as a migrated Voice page.
+- Part C U2/U3 now provide the Core-backed Voice settings page, device selection, ASR/TTS controls and Local/Gemini Live runtime controls through the shared facade. Full Voice Call/video remains a separate coming-soon surface; Read latest and message-level speech remain chat-level actions.
 - Memories and Gallery remain explicit Preview/display-only destinations; Voice Call remains the existing coming-soon destination pending its Part C implementation.
 - Journal location is manually entered and confirmed; automatic location detection is not exposed.
-- Turns containing attachments cannot yet be edited or regenerated. Users can resend those files in a new message.
+- Attachment-bearing turns can be edited/regenerated only while the original request payload remains in bounded process memory; after restart or expiry, the original turn is preserved and the user must reattach.
 
 **Owner validation pending**
 - Run the owner-managed UI/Bridge tests and generated-contract check, then build the offline bundle and launch the production WebShell on the reference Windows machine.
@@ -361,7 +361,14 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 9 — Cutover & Legacy Retirement
 
-**Status:** [ ] BLOCKED — AFTER UI TASK 8 AND OWNER APPROVAL
+**Status:** [~] REVERSIBLE CUTOVER PATH PRESENT — DEFAULT WEB SWITCH / LEGACY RETIREMENT OWNER-GATED.
+
+**Current implementation boundary (2026-12-03)**
+- The existing ui_engine=web setting / KIRA_UI_ENGINE=web launch override, bundled WebShell loader, load-failure fallback to legacy Qt and reversible selection provide the non-destructive rollout path.
+- The production default remains owner-controlled. The Qt widget UI, theme/controller modules and rollback path are intentionally retained until UI Task 8 reference-Windows measurements, Tasks 4/5 persistence/runtime acceptance, call-site verification and explicit owner cutover approval are recorded.
+- No Qt code has been deleted and no default engine switch is claimed. The final destructive retirement cannot be completed safely before those gates pass.
+
+
 
 **Scope**
 - Make `web` the default `ui_engine`, remove the legacy Qt widget UI and its theme code only after call-site verification, decide on the optional Tauri shell from measurements.
@@ -401,7 +408,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## Voice UI Task U1 — Voice Facade & Settings Contract (Python only)
 
-**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTS / HARDWARE ACCEPTANCE / UI BRIDGE ADOPTION PENDING.
+**Status:** [x] CODE + WEB BRIDGE ADOPTION COMPLETE — OWNER TESTS / HARDWARE ACCEPTANCE PENDING.
 
 **Depends on:** Voice Task 1. Independent of the UI rewrite; it becomes the **voice domain of the Bridge**.
 
@@ -419,6 +426,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 - Added deterministic `NativeFlagResolver`: environment override → persisted `voice_native_components` → legacy settings → disabled default. Native availability probes now report a reason; ASR, TTS, text processing and Gemini Live call-sites use the resolver.
 - Added `voice_settings_map.py` for every field in the prior `collect_voice_settings` implementation and all requested additional Voice settings. Legacy fallbacks and TTS routing are preserved; `character_tts_profiles` is excluded from generic updates.
 - Exposed the facade from `VoiceApplicationService`, passed optional shell-owned backend ports through the composition factory, and made service disposal wait for listeners before releasing facade signal connections.
+- The production UIBridgeRuntime now binds this facade through the backend-neutral Python/Rust router; the Web Voice page consumes its typed settings, devices, events, levels and diagnostics API.
 - Added `FakeVoiceBackend` and owner-run tests: `test_native_voice_flags.py`, `test_voice_settings_map.py`, `test_voice_backend_legacy.py`, and `test_voice_backend_fake.py`.
 - Static source/delimiter review completed. No tests, builds, Qt app or hardware checks were run; those remain owner-run acceptance.
 
@@ -430,7 +438,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## Voice UI Task U2 — Voice Page (on the new UI)
 
-**Status:** [ ] BLOCKED — AFTER U1 AND UI TASKS 2 AND 5
+**Status:** [x] CODE IMPLEMENTATION COMPLETE — OWNER TEST / WINDOWS / RTL ACCEPTANCE PENDING.
 
 **Scope**
 - **Conversation:** route (Local / Gemini Live), start/stop, state badge with active route and fallback reason.
@@ -441,15 +449,40 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 - **Diagnostics & native components:** runtime state, per-component table (Python / Rust / unavailable + reason) with toggles bound to `native_flags`, last typed errors, "Copy diagnostics" (JSON from `diagnostics()`).
 - Capability-gated sections (no placeholder widgets); dead legacy code is left behind with the legacy UI (UI Task 9), after call-site verification.
 
+**Implementation (2026-12-03, Hana)**
+- Added the bilingual production ui-spike/src/pages/VoicePage.jsx; exposed it as an available lazy-loaded page in the React and Qt page registries and fixed the Vite alias for the shared Settings domain client.
+- Connected route selection and stop to the existing desktop RuntimeController and VoiceApplicationService; Local/Gemini Live handoff refuses to overlap an active route, mic test or TTS playback and never constructs another Listener/device owner.
+- Connected microphone/speaker enumeration and selection, live input/output levels, hot-plug refresh, microphone test, current route/fallback reason, selected engine states and runtime readiness to the typed Bridge.
+- Added ASR engine/model catalogue, persisted engine/model settings, cancellable background model installation and WAV-file transcription. The Bridge accepts only RIFF/WAVE files up to 10 MiB, uses a temporary file and deletes it after inference.
+- Added TTS backend/rate/volume controls and a Core-backed speech test; Gemini Live provider/model/voice, Local fallback, proactive-audio and existing Voice switches are persisted through the Settings service. Character-specific TTS profiles remain outside the generic settings payload.
+- Added explicit Persian Ezafe backend/load/error status, native-component availability, runtime performance metrics and a bounded Voice event feed. Microphone/speaker meters poll at 25 Hz only while capture, a route, mic test or playback is active and stop while the page is hidden.
+- Diagnostics export is scoped to runtime/device/engine/metric fields; it omits settings, transcripts, local model/cache paths and raw audio. Added regression coverage with the Rust backend tests; tests were authored but not run.
+
+**Owner validation pending**
+- Build/launch the offline bundle and verify QWebChannel commands on Windows; exercise Local/Gemini Live start/stop/fallback, device selection and hot-plug, mic test, ASR install/cancel and WAV transcription, TTS output, settings persistence and native backend state.
+- Review Persian RTL / English LTR, keyboard/screen-reader behavior, 100/110/125/150% scaling, responsive layouts and actual meter/telemetry behavior. No build, tests, app launch or GitHub Actions were run per UR-10.
+
 **Acceptance criteria**
 - All current voice controls work and persist; status text comes from typed status; engine/model changes do not stop listening unless the backend requires a reload and the UI says when a change applies; owner visual check in fa-RTL and en-LTR.
 
 ## Voice UI Task U3 — Rust Backend Integration for the Page
 
-**Status:** [ ] BLOCKED — AFTER U2 AND VOICE TASK 7
+**Status:** [x] CODE IMPLEMENTATION COMPLETE — OWNER WINDOWS BUILD / PARITY / HARDWARE ACCEPTANCE PENDING.
 
 **Scope**
 - `RustVoiceBackend` over the Voice Task 7 PyO3 facade (`drain_events`, `poll_levels`, versioned `update_settings`, diagnostics export); live meters (visible only), device status and hot-plug events, route/fallback reasons, engine hosting status, typed errors; telemetry panel (P50/P95/P99, queue depth/age, underruns, first-audio and barge-in latency — only what the runtime reports); Python ⇄ Rust path switch with confirmation and rollback until owner acceptance.
+
+**Implementation (2026-12-03, Hana)**
+- Added kira/voice_backend/rust.py as a backend-neutral router implementing the existing Voice facade surface. It delegates to the shared LegacyVoiceBackend contracts and VoiceApplicationService lifecycle; it does not create CPAL, PortAudio, Qt or a second microphone/speaker owner.
+- The Python/Rust Local backend selector is idle-only. Rust activation checks extension availability, Shenava engine/model readiness, Persian/automatic STT, Piper compatibility and per-character profile compatibility; environment overrides remain authoritative.
+- Persists voice_native_components.local_voice through the canonical Settings service, rolls back if the application service rejects activation, and keeps Python available as the explicit rollback path.
+- Wired the UIBridgeRuntime to the same router for the Web page and typed Bridge commands. Local/Gemini Live switching delegates to the existing Qt RuntimeController so its single-device ownership and shutdown policy remain authoritative.
+- Exposes native-component state, selected/effective backend, engine readiness and available P50/P95/P99/queue/latency telemetry. Active meter sampling is bounded to 25 Hz and stops when hidden or idle.
+- Added tests for model/extension readiness, environment overrides, idle-only backend switches, facade delegation, event publishing and VoiceApplicationService lifecycle. Tests were authored but not run.
+
+**Owner verification pending**
+- Build/import the Rust PyO3 extensions on Windows x64/MSVC; verify Shenava/Piper model readiness and Local capture/playback; exercise Local/Gemini Live handoff, mic test exclusion, TTS playback exclusion, Rust/Python rollback, fault recovery, transcript/parity and hardware telemetry.
+- No tests, builds, hardware probes, benchmarks or app launches were run by the agent per UR-10 / PROJECT_TRACKER rule 6. The Python fallback has not been retired.
 
 **Acceptance criteria**
 - Switching backends never opens competing device streams (rule 12); the page stays responsive during injected engine timeout/panic; meters stop when hidden; diagnostics export contains no API keys or personal text.
