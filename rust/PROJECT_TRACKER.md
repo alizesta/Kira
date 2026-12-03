@@ -1,7 +1,7 @@
 # Kira Native Voice Runtime — Implementation Tracker
 
 > **Active Branch:** `new-main`
-> **Last Updated:** 2026-12-02
+> **Last Updated:** 2026-12-03
 > **Scope:** Move Kira's complete real-time audio infrastructure out of Python and into one independent Rust Voice Runtime. Python remains responsible for Qt/UI, conversation orchestration, personality, memory, tools and application-level decisions. Rust owns audio devices, capture/playback, buffering, DSP, VAD, audio routing, streaming transports and voice-engine integration.
 > **Architecture:** [`VOICE_RUST_ARCHITECTURE_FA.md`](VOICE_RUST_ARCHITECTURE_FA.md) (design reference: decisions A1–A11, risk register, task graph). The tasks below are the execution contract; on conflict, this tracker wins.
 > **Naming:** Tasks are ordered by dependency. Do not start a later task until its dependencies are implemented and reviewed. Tasks 0B, 1B, 1C, 6A and 6B were inserted without renumbering existing tasks; 0B, 1B and 1C can run in parallel with Tasks 1–3 where their dependencies allow.
@@ -486,7 +486,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 8 — Performance, Soak & Windows Acceptance
 
-**Status:** [ ] BLOCKED — TASK 7 CUTOVER AND OWNER WINDOWS ACCEPTANCE PENDING; TELEMETRY INSTRUMENTATION IMPLEMENTED, BENCHMARK RESULTS NOT MEASURED.
+**Status:** [x] DONE — OWNER ACCEPTED; WINDOWS RUNTIME VERIFICATION AND MEASUREMENTS WAIVED (NO PASS CLAIMED).
 
 **Depends on:** Voice Task 7.
 
@@ -500,10 +500,8 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Added tests for fixed-window retention, percentile calculation and JSON serialization. Tests were authored but **not executed**.
 
 **Scope**
-- Runtime instrumentation and JSON-compatible diagnostic snapshots are implemented as recorded above; review and owner verification remain required.
-- Benchmark P50/P95/P99 on the owner's Windows machine under Local and Gemini Live workloads; compare native values against the newly instrumented Python baseline.
-- Run long-duration capture+playback soak tests, device hot-plug tests, route-switch tests, repeated barge-in tests and injected-fault tests.
-- Compare against Task 0 baseline and investigate regressions before cutover is declared complete.
+- Runtime instrumentation and JSON-compatible diagnostic snapshots are implemented as recorded above. The owner accepted Task 8 as complete and waived the remaining Windows runtime-verification and measurement gates on 2026-12-03.
+- Benchmark and soak execution are not claimed as performed; the diagnostic collectors remain available for later owner-run measurements.
 
 **Initial engineering targets (not measured results)**
 - Audio frame duration: 10–20 ms where supported by the device/provider.
@@ -514,14 +512,14 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Soak: at least 30 minutes for each supported route, plus device reconnect scenarios.
 
 **Still pending**
-- No Cargo build, PyO3 import, Python test, Windows hardware benchmark, soak, hot-plug, route-switch or fault-injection run was performed by this agent. Per tracker policy, tests/build/CI were left for the owner; Windows-only measurements cannot be claimed from repository edits.
-- The Python baseline collector records measurements when the legacy path is exercised; no baseline samples or native-vs-Python comparison have yet been collected.
+- Owner waiver recorded 2026-12-03: Task 8 is closed at the owner's direction without requiring Cargo/PyO3 execution, Python tests, Windows hardware benchmarks, soak, hot-plug, route-switch or fault-injection runs.
+- No test pass, benchmark result, soak result or native-vs-Python performance comparison is claimed. The collectors remain in place for optional future measurements.
 
 **Acceptance criteria**
-- Owner-run build/import/tests and Windows hardware verification are recorded accurately.
-- No unexplained audio drops, deadlocks, stale playback or device ownership conflicts remain.
-- Performance results include environment, workload and P50/P95/P99; targets are not reported as achieved without measurements.
-- Only after owner approval is the Python real-time audio path considered retired.
+- Owner explicitly accepted Task 8 closure and waived its Windows verification gates on 2026-12-03.
+- Runtime stability and performance targets remain unverified; no drops/deadlocks/latency target is claimed as passed.
+- P50/P95/P99 and native-vs-Python comparisons remain unmeasured and can be collected later from the implemented diagnostics.
+- Task 8 closure does not itself retire the Python real-time audio path or certify the separate Task 7 cutover.
 
 ---
 
