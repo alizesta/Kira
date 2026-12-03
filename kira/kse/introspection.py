@@ -76,6 +76,14 @@ class ImportRef:
 
 
 @dataclass(frozen=True)
+class RuntimeRef:
+    runtime: str
+    version: str
+    source: str
+    line: int
+
+
+@dataclass(frozen=True)
 class IndexedFile:
     path: str
     sha256: str
@@ -84,6 +92,7 @@ class IndexedFile:
     symbols: tuple[SymbolRef, ...] = ()
     imports: tuple[ImportRef, ...] = ()
     is_entry_point: bool = False
+    runtime_versions: tuple[RuntimeRef, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -240,7 +249,7 @@ class SelfIntrospectionService:
         return snapshot
 
     def query(
-        self, query: str, *, mode: Literal["symbol", "dependency", "owner"] = "symbol",
+        self, query: str, *, mode: Literal["symbol", "dependency", "owner", "entry_point"] = "symbol",
         limit: int = 25, current_revision: str | None = None,
     ) -> IntrospectionResult:
         snapshot = self._snapshot or self.build_index()
@@ -526,6 +535,6 @@ class SelfIntrospectionService:
 
 
 __all__ = [
-    "ImportRef", "IndexSnapshot", "IndexedFile", "IntrospectionError", "IntrospectionResult",
+    "ImportRef", "IndexSnapshot", "IndexedFile", "IntrospectionError", "IntrospectionResult", "RuntimeRef",
     "OwnershipRef", "QueryHit", "SelfIntrospectionService", "SymbolRef",
 ]
