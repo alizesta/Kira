@@ -1,0 +1,53 @@
+@import url("./reset.css");
+
+:root {
+  color-scheme: dark;
+  --kira-canvas: oklch(13% 0.025 285);
+  --kira-surface: oklch(20% 0.035 285 / 76%);
+  --kira-surface-raised: oklch(24% 0.04 285 / 88%);
+  --kira-text: oklch(96% 0.012 285);
+  --kira-text-muted: oklch(75% 0.025 285);
+  --kira-border: oklch(82% 0.06 285 / 18%);
+  --kira-success: oklch(78% 0.14 155);
+  --kira-warning: oklch(82% 0.15 85);
+  --kira-danger: oklch(70% 0.19 25);
+  --kira-accent: oklch(76% 0.19 292);
+  --kira-accent-strong: oklch(68% 0.22 292);
+  --kira-accent-soft: oklch(84% 0.12 292);
+  --kira-secondary: oklch(82% 0.13 205);
+  --kira-glow: oklch(72% 0.2 292 / 34%);
+  --kira-radius-sm: .625rem;
+  --kira-radius-md: 1rem;
+  --kira-radius-lg: 1.5rem;
+  --kira-radius-pill: 999px;
+  --kira-space-1: .25rem;
+  --kira-space-2: .5rem;
+  --kira-space-3: .75rem;
+  --kira-space-4: 1rem;
+  --kira-space-6: 1.5rem;
+  --kira-space-8: 2rem;
+  --kira-motion-fast: 120ms;
+  --kira-motion-normal: 200ms;
+  --kira-motion-slow: 320ms;
+  --kira-motion-ease: cubic-bezier(.2,.8,.2,1);
+  --kira-font-body: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  --kira-font-mono: "Cascadia Code", "Consolas", monospace;
+  font-family: var(--kira-font-body);
+  color: var(--kira-text);
+  background: var(--kira-canvas);
+}
+
+[data-kira-character="kira"] { --kira-accent: oklch(76% .19 292); --kira-accent-strong: oklch(68% .22 292); --kira-accent-soft: oklch(84% .12 292); --kira-secondary: oklch(82% .13 205); --kira-glow: oklch(72% .2 292 / 34%); }
+[data-kira-character="ren"] { --kira-accent: oklch(73% .16 25); --kira-accent-strong: oklch(64% .19 25); --kira-accent-soft: oklch(83% .1 25); --kira-secondary: oklch(78% .14 55); --kira-glow: oklch(70% .18 25 / 32%); }
+[data-kira-character="mika"] { --kira-accent: oklch(78% .16 350); --kira-accent-strong: oklch(69% .2 350); --kira-accent-soft: oklch(86% .1 350); --kira-secondary: oklch(82% .13 205); --kira-glow: oklch(75% .18 350 / 32%); }
+
+* { box-sizing: border-box; }
+html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
+body { min-height: 100vh; background: var(--kira-canvas); }
+button, input, select, textarea { font: inherit; }
+:focus-visible { outline: 2px solid var(--kira-secondary); outline-offset: 3px; }
+::selection { color: var(--kira-text); background: var(--kira-accent-strong); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
