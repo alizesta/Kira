@@ -617,4 +617,8 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     diagnostics = services.get("diagnostics")
     if callable(diagnostics):
         handlers["diagnostics.snapshot"] = lambda p, r: redact_secrets(diagnostics())
+    console_log_capture = services.get("console_log_capture")
+    console_snapshot = getattr(console_log_capture, "snapshot", None)
+    if callable(console_snapshot):
+        handlers["console.snapshot"] = lambda p, r: console_snapshot(**p)
     return handlers
