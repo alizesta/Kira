@@ -214,6 +214,7 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onM
         <div className="kira-message__body">
           <div className="kira-message__meta">
             <strong>{message.role === "user" ? (locale === "fa" ? "شما" : "You") : "Kira"}</strong>
+            {message.kind && message.kind !== "assistant" && <span className={"kira-message-kind kira-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : (locale === "fa" ? "پیام سیستم" : "System")}</span>}
             {message.createdAt && <time>{formatTime(message.createdAt, locale)}</time>}
             {message.streaming && <span className="kira-streaming-label">{locale === "fa" ? "در حال نوشتن" : "Streaming"}</span>}
           </div>
@@ -514,6 +515,19 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActivityVisibleRows(Array.isArray(payload.visible_rows) ? payload.visible_rows : []);
         setActivityStatus(String(payload.status || ""));
         setActivityActive(payload.active === true);
+      }
+      if (type === "chat.code_output") {
+        const payload = event.payload || {};
+        const outputText = String(payload.text || "").trim();
+        if (outputText) {
+          setMessages(current => [...current, {
+            id: "kode-output-" + String(envelope.event?.event_id || Date.now()),
+            role: "assistant",
+            kind: String(payload.role || "assistant"),
+            text: outputText,
+            createdAt: envelope.event?.timestamp || null
+          }]);
+        }
       }
       if (type === "game_audio.state" || type === "game_audio.error") {
         const payload = event.payload || {};
