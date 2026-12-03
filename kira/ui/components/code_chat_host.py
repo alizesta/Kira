@@ -6,6 +6,11 @@ and routes each name to the state, view or controller that owns it today.
 """
 from __future__ import annotations
 
+from html.parser import HTMLParser
+
+from PySide6.QtCore import QObject, Signal
+
+
 _STATE = frozenset({"sessions", "cur", "front", "_closing"})
 _VIEWS = frozenset({"status", "gen_stop_btn", "kode_activity"})
 _SESSION = frozenset({"busy", "_voice_next"})
@@ -21,8 +26,40 @@ _CONTROLLERS = {
 }
 
 
-class CodeChatHost:
+class _PlainTextExtractor(HTMLParser):
+    """Convert Kode's locally generated rich output into safe plain text."""
+
+    _BLOCKS = {"address", "article", "blockquote", "br", "div", "h1", "h2", "h3",
+               "h4", "hr", "li", "ol", "p", "pre", "section", "table", "tr", "ul"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag.lower() in self._BLOCKS and self.parts and not self.parts[-1].endswith("\n"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() in self._BLOCKS and self.parts and not self.parts[-1].endswith("\n"):
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+    def text(self) -> str:
+        value = "".join(self.parts)
+        lines = [line.rstrip() for line in value.splitlines()]
+        return "\n".join(lines).strip()
+
+
+class CodeChatHost(QObject):
+    """Expose the legacy Kode workflow to approved controllers and the WebShell event hub."""
+
+    web_output = Signal(str, str)
+
     def __init__(self, context, widget_parent) -> None:
+        super().__init__(widget_parent)
         object.__setattr__(self, "_context", context)
         object.__setattr__(self, "_widget_parent", widget_parent)
 
@@ -38,6 +75,24 @@ class CodeChatHost:
     def tool_agent(self):
         # Kode must use the same command guard as the regular chat path.
         return self._context.services.tool_agent
+
+    def add_chat(self, kind: str, text: str):
+        result = self._context.require_peer("session").add_chat(kind, text)
+        # The incoming user turn is already rendered optimistically by ChatWorkspace.
+        if str(kind) != "user":
+            self.web_output.emit(str(kind), str(text or ""))
+        return result
+
+    def publish_code_output(self, kind: str, markup: str) -> None:
+        parser = _PlainTextExtractor()
+        try:
+            parser.feed(str(markup or ""))
+            parser.close()
+            rendered = parser.text()
+        except (ValueError, AssertionError):
+            rendered = str(markup or "")[:12000]
+        if rendered:
+            self.web_output.emit(str(kind), rendered[:12000])
 
     def __getattr__(self, name: str):
         ctx = self._context
