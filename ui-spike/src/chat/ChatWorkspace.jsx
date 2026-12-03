@@ -525,10 +525,16 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const type = event.event_type;
       if (type === "chat.activity") {
         const payload = event.payload || {};
+        const nextActive = payload.active === true;
+        const wasActive = activityWasActiveRef.current;
+        activityWasActiveRef.current = nextActive;
         setActivityRows(Array.isArray(payload.items) ? payload.items : []);
         setActivityVisibleRows(Array.isArray(payload.visible_rows) ? payload.visible_rows : []);
         setActivityStatus(String(payload.status || ""));
-        setActivityActive(payload.active === true);
+        setActivityActive(nextActive);
+        if (wasActive && !nextActive && document.hidden) {
+          window.kiraShell?.showNotification?.(text.activity, String(payload.status || text.statusReady));
+        }
       }
       if (type === "chat.code_output") {
         const payload = event.payload || {};
@@ -558,6 +564,12 @@ export default function ChatWorkspace({ locale = "fa" }) {
       if (type === "message_saved" || type === "history_loaded") void refreshActiveConversation();
       if (type === "request_completed" || type === "request_failed" || type === "request_cancelled") {
         if (event.request_id && requestIdRef.current && event.request_id !== requestIdRef.current) return;
+        if (document.hidden && !activityWasActiveRef.current && type !== "request_cancelled") {
+          window.kiraShell?.showNotification?.(
+            type === "request_failed" ? text.error : "Kira",
+            type === "request_failed" ? String(event.payload?.message || text.error) : (fa ? "پاسخ آماده است." : "A response is ready.")
+          );
+        }
         setBusy(false);
         setActiveRequestId("");
         requestIdRef.current = "";
@@ -1041,7 +1053,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
-          {messages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
+          {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={messages} supplementalMessages={kodeOutputs} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {attachments.length > 0 && <div className="kira-pending-attachments">
             {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
