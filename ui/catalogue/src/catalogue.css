@@ -25,3 +25,24 @@
 .sample-stack > button { justify-self: start; }
 .kira-glass-menu__content button { display: block; width: 100%; padding: .55rem; border: 0; color: var(--kira-text); text-align: start; background: transparent; cursor: pointer; }
 .kira-glass-menu__content button:hover { background: var(--kira-accent-strong); }
+
+.catalogue__a11y {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .8rem 1.1rem;
+  min-width: min(100%, 48rem);
+  margin: .25rem 0 0;
+  padding: .8rem 1rem;
+  border: 1px solid var(--kira-border);
+  border-radius: var(--kira-radius-lg);
+  background: var(--kira-surface);
+}
+.catalogue__a11y legend { padding-inline: .4rem; color: var(--kira-accent-soft); }
+.catalogue__a11y .kira-glass-switch,
+.catalogue__a11y .kira-glass-select { font-size: .9rem; }
+.catalogue__a11y .kira-glass-select { flex-wrap: wrap; }
+.catalogue__grid[role="tabpanel"]:focus-visible { outline: 2px solid var(--kira-secondary); outline-offset: 4px; }
+@media (max-width: 760px) {
+  .catalogue__a11y { align-items: flex-start; flex-direction: column; }
+}
