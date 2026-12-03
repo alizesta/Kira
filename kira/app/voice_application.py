@@ -414,7 +414,7 @@ class VoiceApplicationService(VoiceService):
         self._stream_cloud_mode = False
         native_listener = self._active_native_local_listener()
         if native_listener is not None:
-            return native_listener.speak(text, character_id=cid, emotion=emotion, rate=rate)
+            return native_listener.speak(text, character_id=cid, emotion=emotion, rate=rate, pitch=pitch)
         return self.tts_bridge.speak(
             text, cid, emotion=emotion, rate=rate, pitch=pitch, cache=cache
         )
