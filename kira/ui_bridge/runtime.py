@@ -77,7 +77,7 @@ class UIBridgeRuntime:
             "coding_agent": getattr(services, "coding_agent_application_service", None),
             "tool_agent": getattr(services, "tool_agent", None),
             "console_log_capture": getattr(services, "console_log_capture", None),
-            "code_activity": getattr(getattr(context, "views", None), "code_chat", None),
+            "code_activity": getattr(getattr(context, "views", None), "kode_activity", None),
         }
         for optional in (
             "settings_keys", "settings_reader", "settings_writer",
@@ -101,27 +101,37 @@ class UIBridgeRuntime:
         runtime = cls(bindings, event_sources=sources)
         if vision_adapter is not None:
             vision_adapter.bind_event_hub(runtime.events)
-        code_activity = getattr(getattr(context, "views", None), "code_chat", None)
+        code_activity = getattr(getattr(context, "views", None), "kode_activity", None)
         if code_activity is not None and callable(getattr(code_activity, "items", None)):
             def publish_code_activity() -> None:
                 state = getattr(context, "state", None)
-                rows = code_activity.items()
-                visible_rows = code_activity.visible_rows()
+                sessions = getattr(state, "sessions", {}) if state is not None else {}
+                kira_session = sessions.get("kira") if isinstance(sessions, Mapping) else None
                 runtime.events.publish(
                     "chat.activity",
-                    {
-                        "active": bool(code_activity.active),
-                        "status": str(code_activity.status_text or ""),
-                        "items": [{"text": str(text), "state": str(status)} for text, status in rows],
-                        "visible_rows": [{"text": str(text), "state": str(status)} for text, status in visible_rows],
-                    },
-                    character_id=getattr(state, "active_character_id", None) or getattr(state, "_active_character_id", None),
-                    session_id=getattr(state, "active_session_id", None) or getattr(state, "_active_session_id", None),
-                    request_id=getattr(state, "active_request_id", None) or getattr(state, "_active_request_id", None),
+                    code_activity.snapshot(),
+                    character_id="kira",
+                    session_id=getattr(kira_session, "session_id", None),
                 )
 
             runtime.events.attach_signal(code_activity, "changed", publish_code_activity)
             publish_code_activity()
+
+        code_chat = getattr(getattr(context, "views", None), "code_chat", None)
+        code_chat_host = getattr(code_chat, "win", None)
+        if code_chat_host is not None and hasattr(code_chat_host, "web_output"):
+            def publish_code_output(role: str, output_text: str) -> None:
+                sessions = getattr(getattr(context, "state", None), "sessions", {})
+                kira_session = sessions.get("kira") if isinstance(sessions, Mapping) else None
+                runtime.events.publish(
+                    "chat.code_output",
+                    {"role": str(role), "text": str(output_text)[:12000]},
+                    character_id="kira",
+                    session_id=getattr(kira_session, "session_id", None),
+                )
+
+            runtime.events.attach_signal(code_chat_host, "web_output", publish_code_output)
+
         return runtime
 
     def create_qwebchannel_object(self, parent=None) -> QWebChannelBridge:
