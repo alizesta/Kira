@@ -87,7 +87,9 @@ def _group_for(key: str) -> str:
         return "news"
     if lowered.startswith(("tools_", "agent_", "mcp_", "brain_")) or lowered == "active_modes":
         return "skills"
-    if lowered.startswith("character_") or lowered == "active_character_id":
+    if lowered == "active_character_id":
+        return "preferences"
+    if lowered.startswith("character_"):
         return "characters"
     if lowered.startswith(("voice_", "local_voice_", "gemini_live_", "gemini_tts_", "tts_", "stt_", "mic_", "wake_", "barge_", "stream_speech", "speak_replies", "output_device", "input_device")):
         return "voice"
