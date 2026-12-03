@@ -245,3 +245,33 @@ def test_settings_write_emits_metadata_only_change_event_and_detaches() -> None:
     runtime.close()
     service.write_secret("provider_api_key", "groq", "never-in-event")
     assert len(messages) == 1
+
+
+def test_chat_turn_delete_adapter_uses_scoped_turn_arguments() -> None:
+    class ChatService:
+        def delete_turn_messages(self, session_id, *, character_id, conversation_id, turn_id, roles):
+            return {
+                "session_id": session_id,
+                "character_id": character_id,
+                "conversation_id": conversation_id,
+                "turn_id": turn_id,
+                "roles": list(roles),
+                "deleted": len(roles),
+            }
+
+    handlers = build_service_handlers({"chat": ChatService()})
+    dispatcher = BridgeDispatcher(handlers)
+    response = dispatcher.dispatch(request(
+        "chat.delete_turn_messages",
+        {
+            "session_id": "session-1",
+            "character_id": "kira",
+            "conversation_id": "conversation-1",
+            "turn_id": "turn-1",
+            "roles": ["assistant"],
+        },
+        character_id="kira",
+    ))
+    assert response["ok"] is True
+    assert response["payload"]["result"]["deleted"] == 1
+    assert response["payload"]["result"]["turn_id"] == "turn-1"
