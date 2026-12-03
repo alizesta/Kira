@@ -283,6 +283,14 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     add("chat.cancel_request", "chat", "cancel_request")
     add("chat.list_conversations", "chat", "list_conversations")
     add("chat.get_messages", "chat", "get_messages")
+    add("chat.delete_turn_messages", "chat", "delete_turn_messages",
+        lambda fn, p, r: fn(
+            p["session_id"],
+            character_id=p["character_id"],
+            conversation_id=p["conversation_id"],
+            turn_id=p["turn_id"],
+            roles=p["roles"],
+        ))
     add("chat.create_conversation", "chat", "create_conversation")
     add("chat.archive_conversation", "chat", "archive_conversation")
     add("chat.restore_conversation", "chat", "restore_conversation")
