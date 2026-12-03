@@ -19,7 +19,7 @@ GEMINI_LIVE_MODELS = (
 
 # Gemini 3.1 Live Preview does not accept ProactivityConfig in its session setup.
 GEMINI_LIVE_MODELS_WITHOUT_PROACTIVE_AUDIO = frozenset({"gemini-3.1-flash-live-preview"})
-SETTINGS_SCHEMA_VERSION = 9
+SETTINGS_SCHEMA_VERSION = 10
 
 DEFAULTS = {
     "settings_version": SETTINGS_SCHEMA_VERSION,
@@ -97,6 +97,10 @@ DEFAULTS = {
     "mic_sensitivity": 100,               # 50-200 %: lower = ignores more room noise
     "barge_in": True,                     # talking over Kira stops her (headphones give the best result)
     "ui_lang": "en",
+    "ui_high_contrast": False,
+    "ui_reduce_transparency": False,
+    "ui_reduce_motion": False,
+    "ui_font_scale": 100,
     "ui_engine": "legacy",              # safe default; "web" opts into the bundled WebShell
     "window_effect": "acrylic",          # Windows 11: acrylic | mica | off (ignored elsewhere)
     "click_reactions": True,
@@ -173,6 +177,7 @@ SETTING_CHOICES = {
     "web_depth": frozenset({"basic", "advanced"}),
     "eye_mode_profile": frozenset({"competitive_safe", "story"}),
     "ui_lang": frozenset({"en", "fa"}),
+    "ui_font_scale": frozenset({100, 110, 125, 150}),
     "ui_engine": frozenset({"legacy", "web"}),
     "window_effect": frozenset({"acrylic", "mica", "off"}),
     "embedding_backend": frozenset({"off", "ollama", "provider"}),
@@ -184,6 +189,7 @@ SETTING_CHOICES = {
     "agent_planning": frozenset({"auto", "off"}),
 }
 SETTING_RANGES = {
+    "ui_font_scale": (100, 150),
     "temperature": (0.0, 2.0),
     "voice_volume": (0.0, 1.0),
     "voice_rate": (-30, 30),
