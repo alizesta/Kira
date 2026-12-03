@@ -42,9 +42,66 @@ class KiraShellApi(QObject):
     pageChanged = Signal(str)
     pageLifecycleChanged = Signal(str, bool)
 
-    def __init__(self, registry: PageRegistry, parent: QObject | None = None) -> None:
+    def __init__(self, registry: PageRegistry, window, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._registry = registry
+        self._window = window
+
+    def _context(self):
+        return getattr(self._window, "presentation_context", None)
+
+    @Slot(result=bool)
+    def hasSystemTray(self) -> bool:
+        context = self._context()
+        tray = getattr(getattr(context, "views", None), "tray", None)
+        try:
+            return bool(tray is not None and tray.isVisible())
+        except RuntimeError:
+            return False
+
+    @Slot(result=bool)
+    def hideToTray(self) -> bool:
+        if not self.hasSystemTray():
+            return False
+        try:
+            self._context().controllers.require("lifecycle").hide_to_tray()
+            return not self._window.isVisible()
+        except (AttributeError, RuntimeError, KeyError):
+            return False
+
+    @Slot(result=bool)
+    def toggleMainWindow(self) -> bool:
+        try:
+            self._context().controllers.require("lifecycle").toggle_main_window()
+            return True
+        except (AttributeError, RuntimeError, KeyError):
+            return False
+
+    @Slot(result=bool)
+    def toggleCompanion(self) -> bool:
+        try:
+            self._context().controllers.require("runtime").toggle_companion()
+            return True
+        except (AttributeError, RuntimeError, KeyError):
+            return False
+
+    @Slot(str, str, result=bool)
+    def showNotification(self, title: str, message: str) -> bool:
+        context = self._context()
+        tray = getattr(getattr(context, "views", None), "tray", None)
+        if tray is None:
+            return False
+        safe_title = str(title or "Kira")[:64]
+        safe_message = str(message or "")[:512]
+        if not safe_message:
+            return False
+        try:
+            if not tray.isVisible():
+                return False
+            tray.showMessage(safe_title, safe_message)
+            return True
+        except RuntimeError:
+            return False
 
     @Slot(str, result=bool)
     def navigate(self, page_id: str) -> bool:
@@ -120,7 +177,7 @@ if WEB_ENGINE_AVAILABLE:
 
             self.channel = QWebChannel(self.page)
             self.kira_bridge = bridge_runtime.create_qwebchannel_object(self.view)
-            self.shell_api = KiraShellApi(self.page_registry, self.view)
+            self.shell_api = KiraShellApi(self.page_registry, window, self.view)
             self.channel.registerObject("kiraBridge", self.kira_bridge)
             self.channel.registerObject("kiraShell", self.shell_api)
             self.page.setWebChannel(self.channel)
