@@ -110,11 +110,12 @@ fn selected_endpoint(selection: &str, input: bool) -> AudioResult<Option<kira_vo
 }
 
 fn map_audio_error(error: AudioError) -> PyErr {
+    let message = error.to_string();
     match error {
         AudioError::InvalidConfiguration(_) | AudioError::InvalidBuffer(_) |
         AudioError::UnsupportedFormat(_) | AudioError::InvalidState(_) =>
-            PyValueError::new_err(error.to_string()),
-        _ => PyRuntimeError::new_err(error.to_string()),
+            PyValueError::new_err(message),
+        _ => PyRuntimeError::new_err(message),
     }
 }
 
@@ -443,6 +444,17 @@ impl PyLocalVoiceRuntime {
                         continue;
                     }
                     let expected_frames = frames.iter().map(AudioFrame::frame_count).sum::<usize>();
+                    let incoming_bytes = frames.iter().fold(0usize, |total, frame| {
+                        total.saturating_add(frame.buffer.valid_samples().saturating_mul(4))
+                    });
+                    if self.pending_bytes().saturating_add(incoming_bytes) > MAX_PENDING_FRAME_BYTES {
+                        self.requests.remove(&request_id);
+                        events.push(LocalEvent::error(
+                            "tts_queue", "pending_audio_limit",
+                            "Native TTS pending audio exceeded its 64 MiB bound", turn_epoch,
+                        ));
+                        continue;
+                    }
                     if let Some(state) = self.requests.get_mut(&request_id) {
                         state.expected_frames = expected_frames;
                     } else {
@@ -467,11 +479,14 @@ impl PyLocalVoiceRuntime {
                     events.push(item);
                 }
                 TtsEvent::SynthesisCancelled { request_id, turn_epoch } => {
-                    if let Some(state) = self.requests.get_mut(&request_id) {
+                    let remove = if let Some(state) = self.requests.get_mut(&request_id) {
                         state.cancelled = true;
-                        if state.reclaimed_frames >= state.submitted_frames {
-                            self.requests.remove(&request_id);
-                        }
+                        state.reclaimed_frames >= state.submitted_frames
+                    } else {
+                        false
+                    };
+                    if remove {
+                        self.requests.remove(&request_id);
                     }
                     let mut item = LocalEvent::new("synthesis_cancelled", turn_epoch);
                     item.request_id = Some(request_id);
@@ -602,6 +617,9 @@ impl PyLocalVoiceRuntime {
             }
         }
         self.pending_frames.retain(|frame| frame.turn_epoch == next);
+        self.requests.retain(|_, state| {
+            !(state.cancelled && state.reclaimed_frames >= state.submitted_frames)
+        });
         Ok(next)
     }
 
