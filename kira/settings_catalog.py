@@ -68,7 +68,11 @@ class SettingSpec:
 
 def _is_sensitive(key: str) -> bool:
     parts = key.casefold().split(".")
-    return any(part in _SECRET_PARTS or part.endswith("_api_key") for part in parts)
+    return any(
+        part in _SECRET_PARTS
+        or part.endswith(("_api_key", "_token", "_secret", "_password"))
+        for part in parts
+    )
 
 
 def _group_for(key: str) -> str:
