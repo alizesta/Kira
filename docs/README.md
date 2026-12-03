@@ -71,6 +71,8 @@ The English document is the source; the Persian document is its translation.
 
 ## English-only engineering references
 
+- [KSE Reference Architecture & Design Decisions](KSE_REFERENCE_ARCHITECTURE.md) — reference-project comparison, trust boundaries, contracts and safety decisions.
+
 These documents were originally written in English and currently have no dedicated Persian counterpart. They are preserved unchanged; Persian translations remain outstanding.
 
 - [Application Feature Lifecycle](APPLICATION_FEATURE_LIFECYCLE.md)
