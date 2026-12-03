@@ -290,6 +290,11 @@ def test_fake_core_drives_chat_workspace_session_and_history_flow() -> None:
     session_id = session["payload"]["result"]["session_id"]
     conversation = core.dispatch(request("chat.create_conversation", {"character_id": "kira"}))
     conversation_id = conversation["payload"]["result"]["id"]
+    activated = core.dispatch(request("session.activate", {
+        "session_id": session_id, "character_id": "kira", "conversation_id": conversation_id
+    }))
+    assert activated["payload"]["result"] is True
+    assert core.sessions[session_id]["conversation_id"] == conversation_id
     submitted = core.dispatch(request("chat.submit_message", {
         "session_id": session_id,
         "character_id": "kira",
@@ -302,3 +307,35 @@ def test_fake_core_drives_chat_workspace_session_and_history_flow() -> None:
     assert submitted["ok"] is True
     assert history["payload"]["result"][0]["content"] == "hello from the UI"
     core.close()
+
+
+def test_session_activation_binds_only_a_character_owned_conversation() -> None:
+    session = SimpleNamespace(session_id="session-1", cid="kira", conversation_id=None)
+
+    class SessionService:
+        def list_sessions(self):
+            return (session,)
+        def activate_session(self, session_id):
+            return session_id == session.session_id
+
+    class ChatService:
+        def list_conversations(self, *, character_id):
+            if character_id == "kira":
+                return [{"id": "conversation-kira"}]
+            return [{"id": "conversation-other"}]
+
+    dispatcher = BridgeDispatcher(build_service_handlers({
+        "sessions": SessionService(), "chat": ChatService()
+    }))
+    accepted = dispatcher.dispatch(request("session.activate", {
+        "session_id": "session-1", "character_id": "kira",
+        "conversation_id": "conversation-kira"
+    }))
+    rejected = dispatcher.dispatch(request("session.activate", {
+        "session_id": "session-1", "character_id": "kira",
+        "conversation_id": "conversation-other"
+    }))
+    assert accepted["payload"]["result"] is True
+    assert session.conversation_id == "conversation-kira"
+    assert rejected["payload"]["result"] is False
+    assert session.conversation_id == "conversation-kira"
