@@ -19,6 +19,7 @@ _COMPONENT_ENV = {
     "voice_text": "KIRA_VOICE_TEXT_RUST",
     "gemini_live_audio": "KIRA_GEMINI_LIVE_RUST",
     "gemini_live_transport": "KIRA_GEMINI_LIVE_TRANSPORT_RUST",
+    "local_voice": "KIRA_VOICE_LOCAL_RUST",
 }
 
 _COMPONENT_ALIASES = {
@@ -27,6 +28,7 @@ _COMPONENT_ALIASES = {
     "text": "voice_text",
     "gemini_audio": "gemini_live_audio",
     "gemini_transport": "gemini_live_transport",
+    "local_full_duplex": "local_voice",
 }
 
 _TRUE = frozenset({"1", "true", "yes", "on", "enabled"})
@@ -98,6 +100,10 @@ def _probe_voice_text() -> tuple[bool, str]:
     return True, ""
 
 
+def _probe_local_voice() -> tuple[bool, str]:
+    return _extension_available("kira_voice_tts_bridge", "LocalVoiceRuntime")
+
+
 def _probe_live_audio() -> tuple[bool, str]:
     return _extension_available("kira_voice_live_bridge", "LiveAudioRuntime")
 
@@ -112,6 +118,7 @@ _DEFAULT_PROBES: dict[str, Callable[[], tuple[bool, str]]] = {
     "voice_text": _probe_voice_text,
     "gemini_live_audio": _probe_live_audio,
     "gemini_live_transport": _probe_live_transport,
+    "local_voice": _probe_local_voice,
 }
 
 
@@ -119,6 +126,7 @@ _LEGACY_SETTINGS = {
     "asr": (("local_voice_asr_runtime",), frozenset({"rust", "native"})),
     "tts": (("local_voice_tts_runtime",), frozenset({"rust", "native"})),
     "voice_text": (("voice_text_rust_enabled",), frozenset({"1", "true", "yes", "on"})),
+    "local_voice": (("local_voice_runtime",), frozenset({"rust", "native"})),
 }
 
 
