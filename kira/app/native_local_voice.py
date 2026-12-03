@@ -52,6 +52,7 @@ class NativeLocalVoiceListener:
         self._runtime: Any = None
         self._runtime_lock = threading.RLock()
         self._runtime_error: BaseException | None = None
+        self._last_runtime_fault_at = 0.0
         self._muted = False
         self._stream_splitter: StreamSplitter | None = None
         self._stream_consumed = ""
@@ -127,6 +128,15 @@ class NativeLocalVoiceListener:
             relay.event.emit(event, tuple(args))
             return
         self._deliver(event, *args)
+
+    def _emit_runtime_fault(self, message: str) -> None:
+        now = time.monotonic()
+        if now - self._last_runtime_fault_at < 5.0:
+            return
+        self._last_runtime_fault_at = now
+        detail = f"Recoverable Rust Local Voice runtime fault: {message}"
+        self._emit("runtime_error", detail)
+        self._emit("note", detail)
 
     def _is_hallucination(self, text: str) -> bool:
         native = call_rust("is_hallucination", str(text or ""), settings=self.settings)
@@ -275,9 +285,14 @@ class NativeLocalVoiceListener:
             self._emit("state", "listening")
             next_level_at = 0.0
             while not self._stop.is_set():
-                with self._runtime_lock:
-                    current = self._runtime
-                    events = current.poll_events() if current is not None else ()
+                try:
+                    with self._runtime_lock:
+                        current = self._runtime
+                        events = current.poll_events() if current is not None else ()
+                except Exception as exc:
+                    self._emit_runtime_fault(f"{type(exc).__name__}: {exc}")
+                    self._stop.wait(0.05)
+                    continue
                 for event in events or ():
                     if not isinstance(event, dict):
                         continue
@@ -327,9 +342,13 @@ class NativeLocalVoiceListener:
                     elif kind == "device_lost":
                         self._playback_finish_pending = True
                         self._emit("error", f"[device_lost] {message or 'Audio device disconnected'}")
-                with self._runtime_lock:
-                    active_runtime = self._runtime
-                    still_speaking = bool(active_runtime is not None and active_runtime.is_speaking())
+                try:
+                    with self._runtime_lock:
+                        active_runtime = self._runtime
+                        still_speaking = bool(active_runtime is not None and active_runtime.is_speaking())
+                except Exception as exc:
+                    self._emit_runtime_fault(f"{type(exc).__name__}: {exc}")
+                    still_speaking = self._playback_active
                 if self._playback_finish_pending and not still_speaking:
                     self._playback_finish_pending = False
                     if self._playback_active:
@@ -405,10 +424,13 @@ class NativeLocalVoiceListener:
 
     def set_muted(self, muted: bool) -> None:
         self._muted = bool(muted)
-        with self._runtime_lock:
-            runtime = self._runtime
-            if runtime is not None:
-                runtime.set_muted(self._muted)
+        try:
+            with self._runtime_lock:
+                runtime = self._runtime
+                if runtime is not None:
+                    runtime.set_muted(self._muted)
+        except Exception as exc:
+            self._emit_runtime_fault(f"{type(exc).__name__}: {exc}")
 
     def begin_speaking(self) -> None:
         self.kira_speaking = True
@@ -418,18 +440,26 @@ class NativeLocalVoiceListener:
         self.kira_speaking = False
 
     def interrupt(self) -> bool:
-        with self._runtime_lock:
-            runtime = self._runtime
-            if runtime is None:
-                return False
-            runtime.interrupt()
-            self._playback_finish_pending = True
-            return True
+        try:
+            with self._runtime_lock:
+                runtime = self._runtime
+                if runtime is None:
+                    return False
+                runtime.interrupt()
+                self._playback_finish_pending = True
+                return True
+        except Exception as exc:
+            self._emit_runtime_fault(f"{type(exc).__name__}: {exc}")
+            return False
 
     def is_speaking(self) -> bool:
-        with self._runtime_lock:
-            runtime = self._runtime
-            return bool(runtime is not None and runtime.is_speaking())
+        try:
+            with self._runtime_lock:
+                runtime = self._runtime
+                return bool(runtime is not None and runtime.is_speaking())
+        except Exception as exc:
+            self._emit_runtime_fault(f"{type(exc).__name__}: {exc}")
+            return False
 
     def poll_levels(self) -> dict[str, Any]:
         with self._runtime_lock:
