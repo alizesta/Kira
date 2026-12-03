@@ -910,32 +910,55 @@ function HelpDiagnosticsPanel({
 }: Pick<DomainPanelProps, "client" | "fa">) {
   const [snapshot, setSnapshot] = useState<unknown>(null);
   const [mcpSnapshot, setMcpSnapshot] = useState<unknown>(null);
+  const [consoleSnapshot, setConsoleSnapshot] = useState<unknown>(null);
+  const [consoleQuery, setConsoleQuery] = useState("");
+  const [consoleLevel, setConsoleLevel] = useState("all");
   const [busy, setBusy] = useState(false);
+  const [consoleBusy, setConsoleBusy] = useState(false);
   const [status, setStatus] = useState("");
+
+  const refreshConsole = async () => {
+    setConsoleBusy(true);
+    setStatus("");
+    try {
+      setConsoleSnapshot(await client.call("console.snapshot", {
+        limit: 500, query: consoleQuery, level: consoleLevel
+      }));
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setConsoleBusy(false); }
+  };
+
   const refresh = async () => {
     setBusy(true);
     setStatus("");
-    const [diagnostics, mcp] = await Promise.allSettled([
+    const [diagnostics, mcp, consoleResult] = await Promise.allSettled([
       client.call("diagnostics.snapshot"),
-      client.call("mcp.list")
+      client.call("mcp.list"),
+      client.call("console.snapshot", { limit: 500, query: consoleQuery, level: consoleLevel })
     ]);
     if (diagnostics.status === "fulfilled") setSnapshot(diagnostics.value);
     if (mcp.status === "fulfilled") setMcpSnapshot(mcp.value);
-    const failures = [diagnostics, mcp].filter(result => result.status === "rejected");
+    if (consoleResult.status === "fulfilled") setConsoleSnapshot(consoleResult.value);
+    const failures = [diagnostics, mcp, consoleResult].filter(result => result.status === "rejected");
     if (failures.length) {
-      const reason = failures[0].status === "rejected" ? failures[0].reason : null;
-      setStatus(errorMessage(reason, fa));
+      const first = failures[0];
+      setStatus(first.status === "rejected" ? errorMessage(first.reason, fa) : "");
     } else {
-      setStatus(fa ? "اطلاعات عیب‌یابی و فهرست MCP بارگذاری شد." : "Diagnostics and MCP registry loaded.");
+      setStatus(fa ? "اطلاعات عیب‌یابی، MCP و لاگ‌ها بارگذاری شد." : "Diagnostics, MCP registry and console logs loaded.");
     }
     setBusy(false);
   };
+
+  const consoleData = asRecord(consoleSnapshot);
+  const consoleLines = Array.isArray(consoleData.lines) ? consoleData.lines.map(line => String(line)) : [];
+  const consoleIssues = Array.isArray(consoleData.issues) ? consoleData.issues : [];
+
   return <GlassPanel className="kira-domain-panel">
     <div className="kira-domain-heading">
       <div><h3>{fa ? "اطلاعات و عیب‌یابی" : "About & diagnostics"}</h3>
-        <p>{fa ? "اطلاعات تشخیصی و رجیستری MCP فقط با درخواست صریح از Core خوانده می‌شوند." : "Diagnostic metadata and the MCP registry are read from Core only on explicit request."}</p>
+        <p>{fa ? "وضعیت Runtime، رجیستری MCP و لاگ‌های ازپیش‌پاک‌سازی‌شده فقط با درخواست صریح از Core خوانده می‌شوند." : "Runtime metadata, the MCP registry and pre-redacted console logs are read from Core only on explicit request."}</p>
       </div>
-      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "دریافت اطلاعات" : "Load diagnostics"}</GlassButton>
+      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "دریافت همه اطلاعات" : "Load all diagnostics"}</GlassButton>
     </div>
     {snapshot !== null && <>
       <h4>{fa ? "وضعیت Runtime" : "Runtime diagnostics"}</h4>
@@ -945,6 +968,37 @@ function HelpDiagnosticsPanel({
       <h4>{fa ? "رجیستری MCP" : "MCP registry"}</h4>
       <pre className="kira-domain-json">{JSON.stringify(mcpSnapshot, null, 2)}</pre>
     </>}
+    <div className="kira-domain-console">
+      <div className="kira-domain-heading">
+        <div><h4>{fa ? "لاگ کنسول" : "Console log"}</h4>
+          <small>{fa ? String(consoleData.total ?? 0) + " خط مطابق فیلتر از " + String(consoleData.available ?? 0) + " خط" : String(consoleData.total ?? 0) + " matching of " + String(consoleData.available ?? 0) + " available lines"}</small>
+        </div>
+        <GlassButton disabled={consoleBusy} onClick={() => void refreshConsole()}>{fa ? "فیلتر و بازخوانی" : "Filter & refresh"}</GlassButton>
+      </div>
+      <div className="kira-domain-two-col">
+        <label className="kira-domain-field">
+          <span>{fa ? "جست‌وجوی لاگ" : "Search logs"}</span>
+          <GlassField value={consoleQuery} disabled={consoleBusy} onChange={event => setConsoleQuery(event.target.value)}
+            placeholder={fa ? "متن یا کد خطا" : "Text or error code"} />
+        </label>
+        <label className="kira-domain-field">
+          <span>{fa ? "سطح" : "Level"}</span>
+          <GlassSelect value={consoleLevel} disabled={consoleBusy} onChange={setConsoleLevel} options={[
+            { value: "all", label: fa ? "همه" : "All" }, { value: "debug", label: "Debug" },
+            { value: "info", label: "Info" }, { value: "warning", label: "Warning" },
+            { value: "error", label: "Error" }, { value: "critical", label: "Critical" },
+            { value: "fatal", label: "Fatal" }
+          ]} />
+        </label>
+      </div>
+      {consoleLines.length > 0
+        ? <pre className="kira-domain-json kira-domain-console__lines">{consoleLines.join("\n")}</pre>
+        : <p className="kira-domain-empty">{fa ? "لاگی بارگذاری نشده یا نتیجه‌ای با این فیلتر وجود ندارد." : "No logs loaded or no lines match this filter."}</p>}
+      {consoleIssues.length > 0 && <details className="kira-domain-console__issues">
+        <summary>{fa ? "موارد تشخیصی (" + consoleIssues.length + ")" : "Diagnostic issues (" + consoleIssues.length + ")"}</summary>
+        <pre className="kira-domain-json">{JSON.stringify(consoleIssues, null, 2)}</pre>
+      </details>}
+    </div>
     {status && <p className="kira-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
