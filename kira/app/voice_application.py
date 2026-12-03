@@ -13,7 +13,8 @@ from ..core.interfaces.voice_service import VoiceService
 from ..asr_manager import ASRManager
 from ..core.interfaces.voice_ports import SpeakerPort, VoiceListenerPort
 from ..tts_bridge import LocalSpeakerBackend, TTSBridge
-from ..voice_backend.native_flags import set_native_settings_provider
+from ..voice_backend.native_flags import resolve_native_flag, set_native_settings_provider
+from .native_local_voice import NativeLocalVoiceListener
 
 
 WAKE_RE = re.compile(
@@ -170,6 +171,31 @@ class VoiceApplicationService(VoiceService):
             # A worker can be released between its completion notification and a caller action.
             return False
 
+    def _native_local_voice_enabled(self) -> bool:
+        """Enable the unified Rust owner only when its required engines/profiles are compatible."""
+        if not resolve_native_flag("local_voice", self.settings).effective:
+            return False
+        try:
+            engine_id, _model_id = self.asr_manager.select(self.settings)
+        except Exception:
+            return False
+        if str(engine_id).strip().lower() != "shenava":
+            return False
+        profiles = self.settings.get("character_tts_profiles")
+        if isinstance(profiles, dict):
+            for profile in profiles.values():
+                if isinstance(profile, dict):
+                    engine = str(profile.get("engine") or self.tts_bridge.default_engine).strip().lower()
+                    if engine != "piper":
+                        return False
+        return self.tts_bridge.default_engine == "piper"
+
+    def _active_native_local_listener(self):
+        for listener in (self.listener, self.stopping_listener):
+            if isinstance(listener, NativeLocalVoiceListener) and listener.is_running():
+                return listener
+        return None
+
     def start_recording(self) -> None:
         """Start one listener; defer replacement until the prior listener worker has fully exited."""
         if self._disposed:
@@ -184,7 +210,11 @@ class VoiceApplicationService(VoiceService):
         if previous is not None:
             self.stopping_listener = None
         self.restart_after_stop = False
-        listener = self.listener_factory()
+        listener = (
+            NativeLocalVoiceListener(self.settings, self.asr_manager)
+            if self._native_local_voice_enabled()
+            else self.listener_factory()
+        )
         listener.subscribe("heard", self.on_heard)
         if callable(self.on_partial):
             listener.subscribe("partial", self.on_partial)
@@ -365,6 +395,9 @@ class VoiceApplicationService(VoiceService):
         cid = character_id or settings.get("active_character_id") or "kira"
         self._stream_cloud_text = ""
         self._stream_cloud_mode = False
+        native_listener = self._active_native_local_listener()
+        if native_listener is not None:
+            return native_listener.speak(text, character_id=cid, emotion=emotion, rate=rate)
         return self.tts_bridge.speak(
             text, cid, emotion=emotion, rate=rate, pitch=pitch, cache=cache
         )
@@ -372,10 +405,19 @@ class VoiceApplicationService(VoiceService):
     def stop_speaking(self) -> None:
         self._stream_cloud_text = ""
         self._stream_cloud_mode = False
+        native_listener = self._active_native_local_listener()
+        if native_listener is not None:
+            native_listener.interrupt()
+            return
         self.speaker.stop()
 
     def release_output_for_live_route(self) -> None:
-        """Cancel local speech and release any native output stream before Live opens devices."""
+        """Release the unified Local device owner before Gemini Live opens the same endpoints."""
+        native_listener = self._active_native_local_listener()
+        if native_listener is not None:
+            self.stop_recording()
+            if not native_listener.wait_for_shutdown(8.0):
+                raise RuntimeError("Rust Local Voice did not release its audio devices for Gemini Live")
         self.stop_speaking()
         close_native = getattr(self.speaker, "_close_native_tts", None)
         if callable(close_native):
@@ -391,6 +433,11 @@ class VoiceApplicationService(VoiceService):
         self._stream_cloud_mode = engine not in ("piper", "kitten")
         self._stream_cloud_text = ""
         self._stream_emotion = None
+        native_listener = self._active_native_local_listener()
+        self._stream_native_mode = native_listener is not None
+        if self._stream_native_mode:
+            native_listener.stream_reset(cid)
+            return
         if self._stream_cloud_mode:
             self.speaker.stop()
             return
@@ -402,6 +449,11 @@ class VoiceApplicationService(VoiceService):
     def stream_text(self, text: str, final: bool = False, *, character_id: str | None = None) -> None:
         cid = str(character_id or self._stream_character_id or "kira").strip().lower()
         self._stream_character_id = cid
+        if getattr(self, "_stream_native_mode", False):
+            native_listener = self._active_native_local_listener()
+            if native_listener is not None:
+                native_listener.stream_text(text, final=final, character_id=cid, emotion=self._stream_emotion)
+            return
         if self._stream_cloud_mode:
             # Cloud backends without a streaming contract receive the final accumulated
             # text once, never every growing partial snapshot.
@@ -413,6 +465,12 @@ class VoiceApplicationService(VoiceService):
             self.speaker.stream_text(text, final=final)
 
     def stream_end(self) -> None:
+        if getattr(self, "_stream_native_mode", False):
+            native_listener = self._active_native_local_listener()
+            self._stream_native_mode = False
+            if native_listener is not None:
+                native_listener.stream_end(emotion=self._stream_emotion)
+            return
         if self._stream_cloud_mode:
             text = self._stream_cloud_text
             character_id = self._stream_character_id
@@ -431,6 +489,9 @@ class VoiceApplicationService(VoiceService):
         self.speaker.play_file(path)
 
     def is_speaking(self) -> bool:
+        native_listener = self._active_native_local_listener()
+        if native_listener is not None:
+            return native_listener.is_speaking()
         return bool(self.speaker.is_speaking())
 
     def begin_speaking(self) -> None:
@@ -445,7 +506,7 @@ class VoiceApplicationService(VoiceService):
 
     def unmute_if_idle(self) -> None:
         listener = self.listener
-        if listener is not None and not self.speaker.is_speaking():
+        if listener is not None and not self.is_speaking():
             listener.set_muted(False)
 
     def stop_all(self) -> None:
