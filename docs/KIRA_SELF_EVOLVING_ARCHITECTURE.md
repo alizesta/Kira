@@ -1,0 +1,66 @@
+# Kira Self-Evolving Engine (KSE)
+
+**Status:** Planned — no KSE production implementation is claimed by this document.  
+**Active task tracker:** [`../rust/PROJECT_TRACKER.md`](../rust/PROJECT_TRACKER.md)  
+**Historical workstreams:** [Voice Runtime tracker archive](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) · [UI tracker archive](UI_TRACKER_ARCHIVE_2026-12-03.md)
+
+## 1. Objective
+
+KSE is the controlled self-maintenance and self-evolution subsystem for Kira. It will let Kira inspect its own installation, diagnose faults, prepare code changes, repair supported defects, update approved components, optimize measurable behavior, and recover from failed deployments.
+
+KSE is an engineering capability, not a claim that a language model can autonomously improve its own underlying intelligence or rewrite model weights. Model quality remains bounded by the selected model, available compute, data, and evaluation quality.
+
+## 2. Required capabilities
+
+- **Self-introspection:** inventory source modules, entry points, runtime services, dependencies, configuration schemas and ownership boundaries.
+- **Self-monitoring:** collect structured health signals, logs, resource metrics, component readiness and crash/restart history.
+- **Self-diagnosis:** connect symptoms to evidence and produce reproducible fault reports with confidence and uncertainty.
+- **Self-editing:** prepare scoped patches in an isolated worktree or staging copy; never edit the live installation in place.
+- **Self-repair:** apply allowlisted repairs, validate them, deploy transactionally and roll back on failure.
+- **Self-update:** verify signed release metadata, pinned dependencies and compatibility before updating; retain a known-good version.
+- **Self-reconstruction:** restore missing or corrupted managed files from a verified release or backup; never reconstruct secrets or user data from guesses.
+- **Self-improvement:** optimize only measured bottlenecks and retain before/after benchmarks and regression evidence.
+- **Autonomous orchestration:** schedule bounded maintenance cycles, persist progress and resume interrupted work without duplicating side effects.
+
+## 3. Safety and ownership model
+
+KSE must not have unrestricted authority over the host. Its permissions are capability-based, least-privilege and auditable.
+
+1. The owner remains the final authority for destructive actions, new external permissions, credential access, network exposure, data deletion, system-wide installation, and changes to safety policy.
+2. A small Recovery Supervisor must run independently of the editable Kira application process. It owns health checks, deployment activation, rollback and recovery; the self-editing agent cannot replace or disable it.
+3. All source edits occur in a disposable worktree/staging directory. The running installation is immutable until a validated deployment is activated.
+4. Every change has a plan, file allowlist, patch, provenance, validation report and rollback point.
+5. No secrets, tokens, private conversation data or personal files are sent to a model unless the owner explicitly authorizes that data flow.
+6. Shell access is an allowlisted tool with timeouts, working-directory restrictions, environment filtering and command audit logs. No arbitrary elevated shell.
+7. Network updates use trusted origins, signature/hash verification, pinned versions and explicit compatibility checks.
+8. The agent cannot modify owner authorization, audit retention, recovery assets or the immutable supervisor policy.
+9. On uncertainty, repeated failure, data migration, or a low-confidence diagnosis, stop and request owner approval rather than guessing.
+10. No self-replication, persistence outside the installation, privilege escalation, disabling security controls, or concealment of activity.
+
+## 4. Deployment lifecycle
+
+`OBSERVE → DIAGNOSE → PLAN → STAGE → REVIEW → VALIDATE → ACTIVATE → HEALTH-CHECK → COMMIT`
+
+Any failed gate leads to `ROLLBACK → REPORT`. A deployment is not successful merely because files were written or a process started. The previous known-good version remains available until post-activation health checks pass.
+
+## 5. Agent ownership
+
+The tracker assigns a single primary agent role to each task: Architecture, Runtime/Observability, Security/Sandbox, Coding Agent, Validation, Recovery/Deployment, Repair, Update/Dependencies, Optimization, and Orchestration. Agents must claim tasks, avoid overlapping file ownership, record dependencies, and hand off concrete artifacts rather than status-only notes.
+
+## 6. Definition of done
+
+KSE is complete only when:
+- each capability has an implemented, documented interface and explicit permission boundary;
+- changes are staged, reproducible, auditable and reversible;
+- failure injection proves recovery and rollback paths;
+- tests cover positive, negative, timeout, interruption and corrupted-state cases;
+- owner-run Windows acceptance confirms real process, filesystem, update and recovery behavior;
+- no unverified performance or reliability claims are made.
+
+## 7. Explicit non-goals
+
+- Unsupervised modification of model weights or claims of recursive intelligence improvement.
+- Unrestricted control of Windows, administrator privileges or external accounts.
+- Automatic deletion of user data, credentials, backups or audit records.
+- Replacing the existing Python/Rust/UI/Voice architecture with a parallel application.
+- Treating authored tests, static inspection or a successful patch write as proof of runtime success.
