@@ -289,7 +289,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 7 — Accessibility, RTL/i18n & Reduced Effects
 
-**Status:** [~] IN PROGRESS — @Hana; COMPONENT-LEVEL ACCESSIBILITY FOUNDATION IMPLEMENTED, AUDIT / OWNER REVIEW PENDING
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER ACCESSIBILITY / RTL / VISUAL VALIDATION PENDING — @Hana
 
 **Scope**
 - Reduced transparency/motion, high-contrast tokens, contrast enforcement, keyboard navigation and focus ring, font scaling, RTL audit.
@@ -297,18 +297,17 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 **Acceptance criteria**
 - Every control keyboard-reachable with a visible focus ring; reduced transparency equals flat surfaces with equal readability; owner RTL/LTR review.
 
-**Implementation progress (2026-12-03, Hana)**
+**Implementation (2026-12-03, Hana)**
+- Added an in-shell accessibility disclosure for high contrast, reduced transparency, reduced motion and 100/110/125/150% text scale. These are live preview controls; persistence remains with UI Task 5.
+- Applied explicit and OS reduced-transparency modes to chat/navigation surfaces; added explicit/system high-contrast styling and Windows forced-colors fallback, with stronger borders and focus indicators.
+- Converted fixed-pixel chat typography to rem so the I18nProvider root font scale affects the actual chat UI. Document `lang`/`dir`, root scale and accessibility attributes remain synchronized with locale/preferences.
+- Hardened both chat Overlay and Glass modal focus handling: hidden/inert/aria-hidden elements are excluded, summary and contenteditable controls are included, Tab/focusin remain inside the modal, Escape closes it, and focus returns only to a still-connected element.
+- Added localized fa/en close labels, explicit accessible names for chat search/composer/dismiss controls, selected-state semantics for character selection, and a live status region. Sheet shadow/entry motion now follows RTL inline direction.
+- Existing direction-aware tab navigation, unique tab IDs, semantic progress values and global reduced-motion handling remain in place. No dependencies were added.
 
-- Added explicit high-contrast tokens and component overrides: opaque surfaces, stronger borders, readable text and 3px keyboard focus indicators.
-- Added an explicit reduced-transparency preference that removes backdrop filters, Glisse lens layers and glass shadows; the system `prefers-reduced-transparency` path remains supported.
-- Extended `I18nProvider` with opt-in `highContrast`, `reduceTransparency` and bounded `fontScale` (100/110/125/150). It synchronizes document-level `lang`, `dir` and root font size so portals and browser controls inherit the correct locale and scale, then restores previous document settings on cleanup.
-- Made tab keyboard navigation direction-aware in RTL and LTR, and made tab IDs unique across multiple tab groups.
-- Extended `I18nProvider` with live context state and setters for high contrast, reduced transparency, reduced motion and bounded text scaling. It applies locale/direction and accessibility attributes to the document root (including portal descendants), applies the root font scale, and restores prior document attributes/styles on cleanup.
-- Added catalogue controls to toggle all accessibility preferences and preview 100/110/125/150% text scaling in both Persian RTL and English LTR. These are preview controls; persistence belongs to the Settings Framework task.
-- Added an explicit reduced-motion preference independent of OS settings, while retaining `prefers-reduced-motion`; reduced-transparency now switches to an opaque surface and removes blur, lens layers, decorative overlays and shadows for both explicit and OS preferences.
-- Added semantic high-contrast accent/surface tokens and stronger states for tabs, segmented controls, switches, sliders, progress and focus indicators. Corrected the system `prefers-contrast: more` selector so OS high-contrast preferences apply when the user has not explicitly enabled the app's high-contrast mode.
-- Strengthened tab semantics with unique/stable IDs, orientation and tab-panel relationships. Dialog/Sheet focus handling now skips hidden/aria-hidden targets, includes summary/contenteditable controls, restores focus only to connected elements, and uses localized close labels. Progress exposes an `aria-valuetext` percentage.
-- Static review only: full page keyboard/screen-reader audit, measured contrast verification, font-scale overflow review, owner fa/en screenshots and Windows host review remain pending. No tests/build/app launch were run (owner-managed verification rule).
+**Owner validation pending**
+- Full keyboard and screen-reader audit across every page; measured contrast checks; 100/110/125/150% overflow/reflow review; Persian RTL / English LTR screenshots; Windows WebEngine and forced-colors verification.
+- Static source review only. No tests, typecheck, frontend build, npm install, app launch or GitHub Actions were run, per UR-10.
  
 ## UI Task 8 — Performance & Windows Acceptance
 
