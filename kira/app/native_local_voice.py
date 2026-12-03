@@ -44,6 +44,10 @@ class NativeLocalVoiceListener:
         self._stream_splitter: StreamSplitter | None = None
         self._stream_consumed = ""
         self._stream_character_id = "kira"
+        self.engine_name = "Shenava · Rust Local Runtime"
+        self.via = "local:shenava-rust-runtime"
+        self.kira_level = 0.0
+        self.kira_speaking = False
         self._playback_active = False
         self._playback_finish_pending = False
 
@@ -227,6 +231,10 @@ class NativeLocalVoiceListener:
         thread = self._thread
         return bool(thread is not None and thread.is_alive())
 
+    def isRunning(self) -> bool:
+        """Qt-compatible lifecycle probe used by the existing window controller."""
+        return self.is_running()
+
     def wait_for_shutdown(self, timeout: float = 5.0) -> bool:
         thread = self._thread
         if thread is None:
@@ -252,11 +260,11 @@ class NativeLocalVoiceListener:
                 runtime.set_muted(self._muted)
 
     def begin_speaking(self) -> None:
+        self.kira_speaking = True
         # Rust detects playback directly from the shared device owner's output queue.
-        return None
 
     def end_speaking(self) -> None:
-        return None
+        self.kira_speaking = False
 
     def interrupt(self) -> bool:
         with self._runtime_lock:
