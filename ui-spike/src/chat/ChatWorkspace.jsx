@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AvatarSlot, portraitFor } from "../components/AvatarSlot.jsx";
-import { StatCards, Playlist, Quote } from "./Extras.jsx";
+import { createPortal } from "react-dom";
+import { MoodCard, Quote } from "./Extras.jsx";
+import { Icon } from "../components/Icon.jsx";
+import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
 
 function unwrap(raw) {
@@ -333,6 +336,16 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [find, setFind] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [sideSlot, setSideSlot] = useState(null);
+  useEffect(() => { setSideSlot(document.getElementById("kira-side-conversations")); }, []);
+  useEffect(() => {
+    const keys = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); setFindOpen(true); }
+      if (event.key === "Escape") { setEmojiOpen(false); setFindOpen(false); setFind(""); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, []);
   const [mood, setMood] = useState(null);
   const [news, setNews] = useState([]);
   const [newsRegion, setNewsRegion] = useState({ city: "", country: "", confirmed: false, source: "", confirmed_at: "" });
@@ -1314,7 +1327,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   return <section className={"kira-chat-workspace" + (historyOpen ? " is-history-open" : "")} dir="ltr">
-    <aside className="kira-conversation-rail" dir={fa ? "rtl" : "ltr"}>
+    {sideSlot && createPortal(<aside className="kira-conversation-rail" dir={fa ? "rtl" : "ltr"}>
       <div className="kira-rail-heading">
         <div><span className="kira-eyebrow">KIRA · CHAT</span><h2>{text.conversations}</h2></div>
         <button className="kira-icon-button" type="button" disabled={isBusy || loading} onClick={createConversation} title={text.newChat} aria-label={text.newChat}>＋</button>
@@ -1347,48 +1360,23 @@ export default function ChatWorkspace({ locale = "fa" }) {
           </button>)}
         </div>
       </div>
-    </aside>
+    </aside>, sideSlot)}
 
     <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
       <header className="kira-chat-header">
         <div><h1>{greetingTitle} ♡</h1><p>{text.greeting}</p></div>
-        <div className="kira-chat-header-actions">
-          <button type="button" className="kira-header-native-action" title={fa ? "موسیقی" : "Music"} aria-label={fa ? "موسیقی" : "Music"} onClick={() => window.dispatchEvent(new Event("kira-open-music"))}>♫</button>
-          <button type="button" className="kira-header-native-action" title={fa ? "حالت شب" : "Night dim"} aria-label={fa ? "حالت شب" : "Night dim"} onClick={() => document.body.classList.toggle("kira-dim")}>☾</button>
-          <button type="button" className={"kira-header-native-action" + (newsItems.length ? " has-dot" : "")} title={text.journalTitle} aria-label={text.journalTitle} onClick={() => setNewsSheetOpen(true)}>🔔</button>
-          <button type="button" className="kira-header-native-action" title={text.conversations} aria-label={text.conversations}
-            aria-pressed={historyOpen} onClick={() => setHistoryOpen(open => !open)}>☰</button>
-          <div className="kira-chat-header-status" role="status" aria-live="polite"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
-          <button type="button" className="kira-header-native-action" title={text.companion} aria-label={text.companion}
-            onClick={async () => {
-              try {
-                const ok = await callShell("toggleCompanion");
-                if (!ok) setError(text.companionFailed);
-              } catch {
-                setError(text.companionFailed);
-              }
-            }}>☺</button>
-          <button type="button" className="kira-header-native-action" title={text.tray} aria-label={text.tray}
-            disabled={!trayAvailable} onClick={async () => {
-              try {
-                const ok = await callShell("hideToTray");
-                if (!ok) setError(text.trayUnavailable);
-              } catch {
-                setError(text.trayUnavailable);
-              }
-            }}>⌄</button>
-        </div>
       </header>
-      <StatCards fa={fa} total={messages.length} moodName={moodName} />
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
           <div className="kira-chat-toolbar">
             <span className="kira-today">{fa ? "امروز" : "Today"}</span>
-            {findOpen && <input autoFocus value={find} onChange={event => setFind(event.target.value)} placeholder={fa ? "جستجو در پیام‌ها" : "Search messages"} />}
-            <button type="button" title={fa ? "جستجو" : "Search"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}>⌕</button>
-            <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}>≡{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
+            {findOpen && <input autoFocus value={find} onChange={event => setFind(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { setFindOpen(false); setFind(""); } }} placeholder={fa ? "جستجو در پیام‌ها" : "Search messages"} />}
+            <button type="button" title={text.companion} aria-label={text.companion} onClick={() => void callShell("toggleCompanion").catch(() => setError(text.companionFailed))}><Icon name="person" /></button>
+            <span className="kira-ready">✦ {isBusy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</span>
+            <button type="button" title={(fa ? "جستجو" : "Search") + " (Ctrl+F)"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}><Icon name="search" /></button>
+            <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
           </div>
           {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={messages.filter(item => (!roleFilter || item.role === roleFilter) && String(item.text || "").toLowerCase().includes(find.trim().toLowerCase()))} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
@@ -1410,17 +1398,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
               disabled={!bridgeReady || loading || isBusy || attachmentBusy}
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
-              title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>📎</button>
-            <button className="kira-composer-tool" type="button" title={text.surprise} aria-label={text.surprise} disabled={loading} onClick={addSurprise}>✦</button>
-            <button className="kira-composer-tool" type="button" title="Emoji" aria-label="Emoji" onClick={() => setEmojiOpen(open => !open)}>☺</button>
+              title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>＋</button>
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || isBusy || attachmentBusy || !activeSessionRef.current}
-              title={text.captureScreen} aria-label={text.captureScreen} onClick={() => void captureScreen()}>▣</button>
-            <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
-              aria-pressed={webSearch} title={text.webSearch} aria-label={text.webSearch}
-              onClick={() => void updateSearchSetting("web_search", !webSearch)}>⌕</button>
-            <button className={"kira-composer-tool kira-search-toggle" + (imageSearch ? " is-on" : "")} type="button"
-              aria-pressed={imageSearch} title={text.imageSearch} aria-label={text.imageSearch}
-              onClick={() => void updateSearchSetting("image_search", !imageSearch)}>▧</button>
+              title={text.captureScreen} aria-label={text.captureScreen} onClick={() => void captureScreen()}><Icon name="eye" /></button>
             <textarea aria-label={text.composer} value={draft} rows={1} disabled={!bridgeReady || loading || isBusy}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
@@ -1436,10 +1416,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
                   void addFiles(pastedFiles);
                 }
               }} />
+            <button className="kira-composer-tool" type="button" title="Emoji" aria-label="Emoji" onClick={() => setEmojiOpen(open => !open)}><Icon name="smile" /></button>
             {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}>■</button> :
-              <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}>➤</button>}
+              <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
           </form>
-          <div className="kira-composer-footer"><span>{statusMessage || (fa ? "Enter برای ارسال · Shift + Enter برای خط جدید" : "Enter to send · Shift + Enter for a new line")}</span><span>{isBusy ? (activityActive ? (fa ? "Kode در حال اجراست..." : "Kode is running...") : (fa ? "در حال پاسخ‌گویی..." : "Kira is responding...")) : text.statusReady}</span></div>
+          {statusMessage && <div className="kira-composer-footer"><span>{statusMessage}</span></div>}
         </div>
       }
     </main>
@@ -1457,57 +1438,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
           <button type="button" disabled={loading} onClick={addSurprise}>🎁 {fa ? "سورپرایز" : "Surprise"}</button>
         </div>
       </section>
-      <Playlist fa={fa} />
+      <MoodCard fa={fa} moodName={moodName} />
       <Quote fa={fa} />
-      <section className="kira-info-card kira-old-mood">
-        <div className="kira-card-title"><h3>{text.mood}</h3><span>✧</span></div>
-        <strong>{String(moodLabel)}</strong>
-        <div className="kira-info-line"><span>{text.focus}</span><b>{focusValue === undefined || focusValue === null ? "—" : String(focusValue)}</b></div>
-      </section>
-      <section className="kira-info-card kira-activity-card">
-        <div className="kira-card-title">
-          <h3>{text.activity}</h3>
-          <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{text.activityOpen}</button>
-        </div>
-        <strong>{activityStatus || (activityActive ? text.responding : text.activityEmpty)}</strong>
-        {activityVisibleRows.length > 0
-          ? activityVisibleRows.map((row, index) => <div className="kira-activity-row" key={index}>
-              <span>{row.state === "done" ? "✓" : row.state === "failed" ? "✗" : row.state === "stopped" ? "!" : "◌"}</span>
-              <small>{String(row.text || "")}</small>
-            </div>)
-          : <p className="kira-empty-hint">{text.activityEmpty}</p>}
-      </section>
-      <section className="kira-info-card kira-game-audio-card">
-        <div className="kira-card-title">
-          <h3>{text.gameAudio}</h3>
-          <button type="button" className="kira-activity-open" disabled={loading}
-            onClick={() => void call("vision.get_state", {}, activeCharacterId).then(vision => {
-              setGameAudioActive(vision?.game_audio_active === true);
-              setGameAudioPermitted(vision?.game_audio_permitted === true);
-              setGameAudioStatus(String(vision?.game_audio_status || "inactive"));
-              setGameAudioError("");
-            }).catch(cause => setGameAudioError(cause instanceof Error ? cause.message : String(cause)))}>
-            {text.refreshVision}
-          </button>
-        </div>
-        <strong>{gameAudioActive
-          ? gameAudioStatus === "starting" ? text.gameAudioStarting : gameAudioStatus === "transcribing" ? text.gameAudioTranscribing : text.gameAudioRunning
-          : gameAudioPermitted ? text.gameAudioAllowed : text.gameAudioBlocked}</strong>
-        <p className="kira-empty-hint">{gameAudioPermitted
-          ? (fa ? "شنود فقط هنگام فعال بودن Eye Mode و با مجوز پروفایل انجام می‌شود." : "Loopback starts only while Eye Mode is active and the profile grants permission.")
-          : (fa ? "پروفایل فعلی اجازه دریافت صدای بازی را نمی‌دهد." : "The current Game Mode profile does not permit game-audio capture.")}</p>
-        {gameAudioError && <p className="kira-game-audio-error" role="status">{gameAudioError}</p>}
-      </section>
-      <section className="kira-info-card kira-news-card">
-        <div className="kira-card-title"><h3>{text.news}</h3>
-          <button type="button" className="kira-activity-open" onClick={() => setNewsSheetOpen(true)}>{text.journalOpen}</button>
-        </div>
-        {newsItems.length ? newsItems.map((item, index) => <div className="kira-news-item" key={item.id || item.url || index}>
-          <strong>{String(item.title || item.headline || item.name || "")}</strong>
-          {item.source && <small>{String(item.source)}</small>}
-        </div>) : <p className="kira-empty-hint">{text.unavailableData}</p>}
-      </section>
-      <button className="kira-reload-button" type="button" disabled={loading} onClick={() => void loadWorkspace()}>{loading ? text.loading : text.retry}</button>
+      {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
     <Dialog open={Boolean(conversationMenuTarget)} title={text.conversationOptions}
       dir={fa ? "rtl" : "ltr"} onClose={closeConversationMenu}>

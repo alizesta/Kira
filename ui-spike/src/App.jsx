@@ -5,6 +5,7 @@ import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { GlassSwitch, GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
+import { Icon } from "./components/Icon.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
@@ -89,52 +90,20 @@ function AppContent() {
 
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
-    <header className="top">
-      <div className="top-actions">
-        <span className="live" />
-        {labels.core}
-        <details className="kira-accessibility-menu">
-          <summary>{fa ? "دسترس‌پذیری" : "Accessibility"}</summary>
-          <div className="kira-accessibility-menu__panel">
-            <GlassSwitch checked={highContrast} onChange={setHighContrast}
-              label={fa ? "کنتراست بالا" : "High contrast"} />
-            <GlassSwitch checked={reduceTransparency} onChange={setReduceTransparency}
-              label={fa ? "کاهش شفافیت" : "Reduce transparency"} />
-            <GlassSwitch checked={reduceMotion} onChange={setReduceMotion}
-              label={fa ? "کاهش حرکت" : "Reduce motion"} />
-            <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)}
-              options={fontScaleOptions} onChange={value => {
-                const scale = Number(value);
-                if (scale === 100 || scale === 110 || scale === 125 || scale === 150) setFontScale(scale);
-              }} />
-          </div>
-        </details>
-        <button className="kira-language-toggle" type="button" onClick={() => setLocale(fa ? "en" : "fa")}>
-          {labels.language}: {fa ? "FA" : "EN"}
-        </button>
-      </div>
-    </header>
-
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
-        <div className="kira-side-brand"><span>🐱</span><strong>KIRA ✦</strong><small>{labels.subtitle}</small></div>
-        {[["home", "⌂", fa ? "خانه" : "Home"], ["chat", "✉", labels.chat], ["voice", "✆", labels.voice], ["memories", "♡", labels.memories], ["gallery", "▧", fa ? "گالری" : "Gallery"]].map(([id, icon, label]) =>
-          <button key={id} type="button" className={activePage === id ? "selected" : ""} aria-current={activePage === id ? "page" : undefined} onClick={() => navigate(id)}>
-            <span>{icon}</span><small>{label}</small>
+        <div className="kira-side-brand"><strong>🐱 KIRA ✦</strong><small>Your AI Companion</small></div>
+        {[["home", "Home", "خانه"], ["chat", "Chat", "گفت‌وگو"], ["voice", "Voice Call", "تماس صوتی"], ["memories", "Memories", "حافظه‌ها"], ["gallery", "Gallery", "گالری"], ["journal", "Journal", "ژورنال"], ["settings", "Settings", "تنظیمات"]].map(([id, en, faLabel]) =>
+          <button key={id} type="button" className={activePage === id ? "selected" : ""} aria-current={activePage === id ? "page" : undefined}
+            onClick={() => { if (id !== "journal") return navigate(id); navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-journal")), 60); }}>
+            <Icon name={id} /><small dir="auto">{fa ? faLabel : en}</small>
           </button>)}
-        <button type="button" onClick={() => { navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-journal")), 60); }}>
-          <span>▤</span><small>{fa ? "ژورنال" : "Journal"}</small>
-        </button>
-        <button type="button" className={activePage === "settings" ? "selected" : ""} aria-current={activePage === "settings" ? "page" : undefined} onClick={() => navigate("settings")}>
-          <span>⚙</span><small>{labels.settings}</small>
-        </button>
-        <div className="kira-side-card"><AvatarSlot size="small" label="Kira" /><div><strong>Kira</strong><small>● {fa ? "آنلاین" : "Online"}</small></div>
-          <p>{fa ? "همیشه کنارتم، برای هر چی که لازم داری." : "I'm always here, for whatever you need."} ♡</p></div>
+        <div id="kira-side-conversations" />
         <div className="kira-side-people">
           <h4>{fa ? "افراد" : "Quick People"}</h4>
-          {["Ren", "Mika"].map(name => <button key={name} type="button"
+          {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button"
             onClick={() => { navigate("chat"); window.dispatchEvent(new CustomEvent("kira-select-character", { detail: { id: name.toLowerCase() } })); }}>
-            <AvatarSlot size="small" label={name} /><small>{name} {name === "Ren" ? "🔥" : "🌸"}</small>
+            <AvatarSlot size="small" label={name} /><small>{name}<em>● {fa ? "آنلاین" : "Online"}</em></small>
           </button>)}
         </div>
       </GlassSurface>
@@ -142,7 +111,15 @@ function AppContent() {
       {activePage === "chat" || activePage === "home" ? <ChatWorkspace locale={locale} /> :
         activePage === "memories" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><MemoriesPage lang={locale} /></Suspense> :
         activePage === "gallery" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><GalleryPage lang={locale} /></Suspense> :
-        activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><SettingsPage lang={locale} /></Suspense> :
+        activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><div className="kira-settings-wrap">
+          <div className="kira-ui-prefs">
+            <GlassSegmented label={fa ? "زبان" : "Language"} value={locale} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} onChange={setLocale} />
+            <GlassSwitch checked={highContrast} onChange={setHighContrast} label={fa ? "کنتراست بالا" : "High contrast"} />
+            <GlassSwitch checked={reduceTransparency} onChange={setReduceTransparency} label={fa ? "کاهش شفافیت" : "Reduce transparency"} />
+            <GlassSwitch checked={reduceMotion} onChange={setReduceMotion} label={fa ? "کاهش حرکت" : "Reduce motion"} />
+            <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} options={fontScaleOptions} onChange={value => setFontScale(Number(value))} />
+          </div>
+          <SettingsPage lang={locale} /></div></Suspense> :
         activePage === "voice" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><VoicePage /></Suspense> :
         <Suspense fallback={<div className="preview-page">Loading…</div>}><PreviewPage page={PAGE_REGISTRY[activePage]} lang={locale} /></Suspense>}
     </div>
