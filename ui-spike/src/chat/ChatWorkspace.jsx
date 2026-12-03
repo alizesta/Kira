@@ -106,8 +106,9 @@ function formatTime(value, locale) {
   }).format(date);
 }
 
-function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onMessageAction, text }) {
+function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onMessageAction, text, conversationId }) {
   const viewportRef = useRef(null);
+  const previousConversationRef = useRef(conversationId);
   const heightsRef = useRef(new Map());
   const [viewport, setViewport] = useState({ top: 0, height: 520 });
   const [measureVersion, setMeasureVersion] = useState(0);
@@ -118,6 +119,24 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onM
     if (streamingText) result.push({ id: "__streaming__", role: "assistant", text: streamingText, createdAt: null, streaming: true });
     return result;
   }, [messages, streamingText]);
+  const latestUserTurnId = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index]?.role === "user") return String(messages[index]?.turnId || "");
+    }
+    return "";
+  }, [messages]);
+
+  useEffect(() => {
+    if (previousConversationRef.current === conversationId) return;
+    previousConversationRef.current = conversationId;
+    heightsRef.current.clear();
+    didInitialScroll.current = false;
+    stickToBottom.current = true;
+    const element = viewportRef.current;
+    if (element) element.scrollTop = 0;
+    setViewport(current => ({ top: 0, height: current.height }));
+    setMeasureVersion(version => version + 1);
+  }, [conversationId]);
 
   const offsets = useMemo(() => {
     const values = [0];
@@ -174,7 +193,7 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onM
       element.scrollTop = element.scrollHeight;
       didInitialScroll.current = true;
     }
-  }, [rendered.length, streamingText]);
+  }, [rendered.length, streamingText, conversationId]);
 
   let start = 0;
   while (start < rendered.length && offsets[start + 1] < viewport.top) start += 1;
@@ -204,8 +223,10 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onM
           </div> : message.attachmentCount > 0 ? <div className="kira-message-attachments"><span>📎 {message.attachmentCount} {text.attachment}</span></div> : null}
           {!message.streaming && <div className="kira-message-actions">
             <button type="button" onClick={() => void onMessageAction?.("copy", message)} title={text.actionCopy} aria-label={text.actionCopy}>⧉</button>
-            {message.role === "user" && message.turnId && <button type="button" onClick={() => void onMessageAction?.("edit", message)} title={text.actionEdit} aria-label={text.actionEdit}>✎</button>}
-            {message.role === "assistant" && message.turnId && <button type="button" onClick={() => void onMessageAction?.("regenerate", message)} title={text.actionRegenerate} aria-label={text.actionRegenerate}>↻</button>}
+            {message.role === "user" && message.turnId && message.turnId === latestUserTurnId &&
+              <button type="button" onClick={() => void onMessageAction?.("edit", message)} title={text.actionEdit} aria-label={text.actionEdit}>✎</button>}
+            {message.role === "assistant" && message.turnId && message.turnId === latestUserTurnId &&
+              <button type="button" onClick={() => void onMessageAction?.("regenerate", message)} title={text.actionRegenerate} aria-label={text.actionRegenerate}>↻</button>}
             {message.role === "assistant" && <button type="button" onClick={() => void onMessageAction?.("speak", message)} title={text.actionSpeak} aria-label={text.actionSpeak}>♫</button>}
           </div>}
         </div>
@@ -915,7 +936,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const activeCharacter = characters.find(item => item.id === activeCharacterId);
   const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
   const focusValue = mood?.focus ?? mood?.focus_score ?? mood?.intensity;
-  const newsItems = news.slice(0, 3);
+  const newsItems = news.slice(0, 6);
 
   return <section className="kira-chat-workspace" dir={fa ? "rtl" : "ltr"}>
     <aside className="kira-conversation-rail">
@@ -980,7 +1001,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
           {messages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} />}
+            <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {attachments.length > 0 && <div className="kira-pending-attachments">
             {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
               {item.kind === "image" ? <span className="kira-pending-attachment-icon">▧</span> : <span className="kira-pending-attachment-icon">📎</span>}
