@@ -555,7 +555,11 @@ export function SettingsWorkspace({
     const normalized = query.trim().toLocaleLowerCase();
     return catalog.filter(spec => {
       const providerManaged = group === "connections" && /^providers\\.[^.]+\\.(enabled|base_url)$/.test(spec.key);
-      if (spec.group !== group || providerManaged) return false;
+      const visionManaged = group === "eye" && new Set([
+        "desktop_vision_enabled", "eye_mode_profile", "vision_mode", "desktop_vision_monitor_id",
+        "eye_live_min_interval_seconds", "eye_live_max_frames_per_minute"
+      ]).has(spec.key);
+      if (spec.group !== group || providerManaged || visionManaged) return false;
       return !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized);
     });
   }, [catalog, group, query, fa]);
