@@ -91,10 +91,6 @@ class SettingsStore:
 
         return unsubscribe
 
-    @property
-    def settings(self) -> MutableMapping[str, Any]:
-        return self._settings
-
     def catalog(self) -> list[dict[str, Any]]:
         return [spec.to_public_dict() for spec in SETTING_SPECS]
 
