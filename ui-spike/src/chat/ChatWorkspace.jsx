@@ -41,12 +41,14 @@ function normalizeMessage(item, index) {
   const role = roleValue.includes("user") || roleValue === "human" ? "user" : "assistant";
   const text = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
   const metadata = item?.metadata && typeof item.metadata === "object" ? item.metadata : {};
+  const attachments = Array.isArray(item?.attachments) ? item.attachments :
+    Array.isArray(metadata.attachments) ? metadata.attachments : [];
   return {
     id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
     role,
     text: typeof text === "string" ? text : String(text ?? ""),
     turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.request_id || ""),
-    attachmentCount: Array.isArray(item?.attachments) ? item.attachments.length : 0,
+    attachmentCount: attachments.length || Number(metadata.attachment_count || 0) || (metadata.has_attachments ? 1 : 0),
     createdAt: item?.created_at || item?.timestamp || item?.time || null
   };
 }
