@@ -49,7 +49,7 @@ if WEB_ENGINE_AVAILABLE:
             super().__init__(parent)
             self._bundle_root = bundle_root.resolve()
         def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
-            if not is_main_frame or url.scheme() == "qrc" or url.toString() == "about:blank":
+            if url.scheme() == "qrc" or url.toString() == "about:blank":
                 return True
             if not url.isLocalFile():
                 return False
@@ -100,6 +100,9 @@ if WEB_ENGINE_AVAILABLE:
               tag.onload = () => new QWebChannel(qt.webChannelTransport, channel => {
                 window.kiraBridge = channel.objects.kiraBridge;
                 window.kiraShell = channel.objects.kiraShell;
+                window.kiraShell.pageChanged.connect(pageId => window.dispatchEvent(
+                  new CustomEvent("kira-shell-navigate", {detail: {pageId}})
+                ));
                 window.kiraBridge.eventReceived.connect(raw => {
                   try { window.dispatchEvent(new CustomEvent('kira-bridge-event', {detail: JSON.parse(raw)})); } catch (_) {}
                 });
@@ -192,7 +195,8 @@ def install_web_shell(window, bridge_runtime, *, settings: dict[str, Any] | None
     stop = QShortcut(QKeySequence("Esc"), window)
     stop.setContext(Qt.ShortcutContext.WindowShortcut)
     stop.activated.connect(lambda: window.presentation_context.views.gen_stop_btn.click()
-        if window.presentation_context.views.gen_stop_btn.isEnabled() else None)
+        if window.presentation_context.views.gen_stop_btn.isVisible()
+        and window.presentation_context.views.gen_stop_btn.isEnabled() else None)
     shortcuts.append(stop)
     window._web_ui_shortcuts = shortcuts
     shell.set_fallback_callback(lambda reason: rollback_web_shell(window, reason))
