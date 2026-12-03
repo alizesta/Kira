@@ -18,11 +18,13 @@ class FakeCore:
         self.sessions: dict[str, dict[str, Any]] = {}
         self.conversations: dict[str, dict[str, Any]] = {}
         self.messages: dict[str, list[dict[str, Any]]] = {}
+        self.turn_attachments: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
         self._sequence = 0
         self._active_character_id = "kira"
         self.dispatcher = BridgeDispatcher({
             "chat.list_conversations": self._handle("chat.list_conversations", self._list_conversations),
             "chat.get_messages": self._handle("chat.get_messages", self._get_messages),
+            "chat.get_turn_attachments": self._handle("chat.get_turn_attachments", self._get_turn_attachments),
             "chat.create_conversation": self._handle("chat.create_conversation", self._create_conversation),
             "chat.submit_message": self._handle("chat.submit_message", self._submit_message),
             "chat.cancel_request": self._handle("chat.cancel_request", lambda _p, _r: {"cancelled": True}),
@@ -93,20 +95,71 @@ class FakeCore:
         conversation_id = str(payload.get("conversation_id") or "")
         if not conversation_id:
             raise ValueError("conversation_id is required by FakeCore")
-        turn_id = self._new_id("fake-turn")
-        attachments = list(payload.get("attachments") or ())
+        session_id = str(payload.get("session_id") or "")
+        character_id = str(payload.get("character_id") or "")
+        session = self.sessions.get(session_id)
+        conversation = self.conversations.get(conversation_id)
+        if (
+            session is None or session.get("character_id") != character_id
+            or conversation is None or conversation.get("character_id") != character_id
+        ):
+            raise ValueError("FakeCore rejected a conversation/session ownership mismatch")
+        metadata = payload.get("metadata") if isinstance(payload.get("metadata"), Mapping) else {}
+        turn_id = str(metadata.get("turn_id") or self._new_id("fake-turn"))
+        attachments = [
+            dict(item) for item in (payload.get("attachments") or ())
+            if isinstance(item, Mapping)
+        ]
+        safe_attachments = [
+            {"name": str(item.get("name") or "attachment"), "kind": str(item.get("kind") or "file")}
+            for item in attachments
+        ]
+        self.turn_attachments[(session_id, conversation_id, turn_id)] = attachments
         self.messages.setdefault(conversation_id, []).append({
             "id": self._new_id("fake-message"),
             "role": "user",
             "content": str(payload.get("text") or ""),
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "attachments": [
-                {"name": str(item.get("name") or "attachment"), "kind": str(item.get("kind") or "file")}
-                for item in attachments if isinstance(item, Mapping)
-            ],
-            "metadata": {"turn_id": turn_id, "attachment_count": len(attachments)},
+            "attachments": safe_attachments,
+            "metadata": {
+                "turn_id": turn_id,
+                "request_id": turn_id,
+                "session_id": session_id,
+                "character_id": character_id,
+                "original_text": str(payload.get("text") or ""),
+                "attachments": safe_attachments,
+                "attachment_count": len(attachments),
+            },
         })
-        return {"accepted": True}
+        return {"accepted": True, "request_id": turn_id}
+
+    def _get_turn_attachments(self, payload, _request):
+        session_id = str(payload["session_id"])
+        character_id = str(payload["character_id"])
+        conversation_id = str(payload["conversation_id"])
+        turn_id = str(payload["turn_id"])
+        session = self.sessions.get(session_id)
+        conversation = self.conversations.get(conversation_id)
+        if (
+            session is None or session.get("character_id") != character_id
+            or session.get("conversation_id") != conversation_id
+            or conversation is None or conversation.get("character_id") != character_id
+        ):
+            raise ValueError("The selected turn is not owned by this FakeCore session.")
+        latest_user = next(
+            (
+                item for item in reversed(self.messages.get(conversation_id, []))
+                if item.get("role") == "user"
+            ),
+            None,
+        )
+        latest_metadata = latest_user.get("metadata", {}) if isinstance(latest_user, Mapping) else {}
+        if str(latest_metadata.get("turn_id") or "") != turn_id:
+            raise ValueError("Only the latest user turn can be edited or regenerated.")
+        return [
+            dict(item)
+            for item in self.turn_attachments.get((session_id, conversation_id, turn_id), [])
+        ]
 
     def _archive_conversation(self, payload, _request):
         item = self.conversations.get(str(payload["conversation_id"]))
@@ -128,6 +181,10 @@ class FakeCore:
                 and str((item.get("metadata") or {}).get("turn_id") or "") == turn_id
             )
         ]
+        if "user" in roles:
+            for key in tuple(self.turn_attachments):
+                if key[1] == conversation_id and key[2] == turn_id:
+                    self.turn_attachments.pop(key, None)
         return before - len(self.messages[conversation_id])
 
     def _create_session(self, payload, _request):
