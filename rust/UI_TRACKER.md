@@ -320,7 +320,6 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Every control keyboard-reachable with a visible focus ring; reduced transparency equals flat surfaces with equal readability; owner RTL/LTR review.
 
 **Implementation (2026-12-03, Hana)**
-- Owner code-review decision (2026-12-03): No further coding is required for this task; the implemented measurement tooling is approved. This approval covers implementation only and does not mark any performance target or final Windows acceptance as passed.
 - Added an in-shell accessibility disclosure for high contrast, reduced transparency, reduced motion and 100/110/125/150% text scale. These are live preview controls; persistence remains with UI Task 5.
 - Applied explicit and OS reduced-transparency modes to chat/navigation surfaces; added explicit/system high-contrast styling and Windows forced-colors fallback, with stronger borders and focus indicators.
 - Converted fixed-pixel chat typography to rem so the I18nProvider root font scale affects the actual chat UI. Document `lang`/`dir`, root scale and accessibility attributes remain synchronized with locale/preferences.
@@ -342,6 +341,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Owner-run measurements on the reference machine: startup, idle CPU/GPU (visible and hidden), frame time (scroll/typing/page switch), streaming chat, memory, DPI 100/125/150 %, each glass tier and flat, long-session soak.
 
 **Implementation (2026-12-03, Hana)**
+- Owner code-review decision (2026-12-03): No further coding is required for this task; the implemented measurement tooling is approved. This approval covers implementation only and does not mark any performance target or final Windows acceptance as passed.
 - Added an opt-in Performance control to the Web UI. The capture panel closes during recording and can be reopened with Ctrl+Alt+Shift+P.
 - Browser report records animation-frame intervals and P50/P95/P99/max, nominal 16.7/33.3 ms frame-budget counts, Long Task and Event Timing durations when supported, typing/scroll/navigation event-to-frame latency, real Core stream chunk count/rate and chunk-to-frame latency, visibility transitions, navigation/paint timing, JS heap when exposed, viewport, devicePixelRatio, locale/direction, glass tier and reduced-effect state. It does not capture chat text or attachments.
 - Added a measurement-only Flat / Frost / Glisse Refraction tier switch. Flat uses opaque surfaces, Frost uses blur-only surfaces, and Refraction uses the Glisse Glass adapter over the explicitly marked local backdrop; owner must visually confirm refraction rather than infer it from the selector.
