@@ -53,6 +53,12 @@ class UIBridgeRuntime:
         services = getattr(context, "services", None)
         if services is None:
             raise TypeError("application context must expose services")
+        controllers = getattr(context, "controllers", None)
+        vision_adapter = (
+            VisionBridgeAdapter(context)
+            if callable(getattr(controllers, "require", None))
+            else None
+        )
         bindings = {
             "chat": getattr(services, "chat_application_service", None),
             "sessions": getattr(services, "session_application_service", None),
@@ -62,7 +68,7 @@ class UIBridgeRuntime:
             "providers": getattr(services, "provider_application_service", None),
             "voice": getattr(services, "voice_application_service", None),
             "vision": getattr(services, "vision_application_service", None),
-            "vision_adapter": VisionBridgeAdapter(context),
+            "vision_adapter": vision_adapter,
             "game_mode": getattr(services, "game_mode_application_service", None),
             "skills": getattr(services, "shared_skills_application_service", None),
             "news": getattr(services, "news_feed_service", None),
