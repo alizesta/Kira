@@ -25,6 +25,7 @@ class UIBridgeRuntime:
         self.events = BridgeEventHub()
         self.dispatcher = BridgeDispatcher(build_service_handlers(services))
         self._transports: list[Any] = []
+        self._service_unsubscribes: list[Any] = []
         self._closed = False
         for source in event_sources:
             self.events.attach(source)
@@ -74,7 +75,17 @@ class UIBridgeRuntime:
             })
         publisher = getattr(services, "chat_event_publisher", None)
         sources = (publisher,) if publisher is not None else ()
-        return cls(bindings, event_sources=sources)
+        runtime = cls(bindings, event_sources=sources)
+        if settings_service is not None:
+            unsubscribe = settings_service.subscribe_changes(
+                lambda key, character_id, apply_mode: runtime.events.publish(
+                    "settings_changed",
+                    {"key": key, "apply_mode": apply_mode},
+                    character_id=character_id,
+                )
+            )
+            runtime._service_unsubscribes.append(unsubscribe)
+        return runtime
 
     def create_qwebchannel_object(self, parent=None) -> QWebChannelBridge:
         if self._closed:
@@ -107,5 +118,11 @@ class UIBridgeRuntime:
             except Exception:
                 pass
         self._transports.clear()
+        for unsubscribe in reversed(self._service_unsubscribes):
+            try:
+                unsubscribe()
+            except Exception:
+                pass
+        self._service_unsubscribes.clear()
         self.events.close()
         self.dispatcher.close()
