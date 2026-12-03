@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QUrl, Qt, Signal, Slot
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from .page_registry import PageRegistry
@@ -83,6 +83,20 @@ class KiraShellApi(QObject):
             self._context().controllers.require("runtime").toggle_companion()
             return True
         except (AttributeError, RuntimeError, KeyError):
+            return False
+
+    @Slot(str, result=bool)
+    def copyText(self, value: str) -> bool:
+        text = str(value or "")
+        if not text or len(text) > 4_000_000:
+            return False
+        try:
+            clipboard = QGuiApplication.clipboard()
+            if clipboard is None:
+                return False
+            clipboard.setText(text)
+            return True
+        except RuntimeError:
             return False
 
     @Slot(str, str, result=bool)
