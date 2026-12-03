@@ -48,6 +48,61 @@ KSE نباید اختیار نامحدود روی سیستم‌عامل داشت
 ترکر برای هر تسک یک نقش اصلی تعیین می‌کند: معماری، Runtime و پایش، امنیت و Sandbox، عامل کدنویسی، اعتبارسنجی، بازیابی و استقرار، تعمیر، به‌روزرسانی و وابستگی‌ها، بهینه‌سازی و هماهنگ‌سازی. هر ایجنت باید تسک را Claim کند، از تداخل مالکیت فایل‌ها جلوگیری کند، وابستگی‌ها را ثبت کند و خروجی فنی واقعی تحویل دهد.
 
 
+## ۶-الف. معماری مرجع و صفحهٔ کنترل مشترک
+
+KSE باید الگوهای موفق را اقتباس کند، نه اینکه یک محصول کامل را کپی کند. OpenHands الگوی جداسازی Runtime ایجنت از زمان‌بندی و چرخهٔ عمر Workspace را ارائه می‌دهد؛ SWE-agent/SWE-ReX جداسازی استدلال از اجرای ایزوله و ACI محدود را نشان می‌دهد؛ Aider برای نقشهٔ مبتنی بر شواهد مخزن و تغییرات Gitمحور مرجع است؛ AutoMaxFix/RepairAgent الگوی تشخیص قابل‌بازتولید، Patch محدود و اعتبارسنجی هدفمند را ارائه می‌کنند. این پروژه‌ها مرجع طراحی‌اند، نه اثبات امنیت مناسب برای Kira یا Windows. تصمیم‌های دقیق adopt/adapt/reject در docs/KSE_REFERENCE_ARCHITECTURE.md ثبت می‌شوند.
+
+### معماری منطقی و مالکیت اجزا
+
+- **یکپارچه‌سازی برنامه (Kira/Python فعلی):** درخواست‌های کاربر، تنظیمات و ذخیره‌سازی فعلی، Logging موجود، Adapterهای مدل و سرویس‌های برنامه با آگاهی از Character.
+- **صفحهٔ هوشمندی (Python):** شناخت مخزن، حلقهٔ ایجنت، آماده‌سازی Context، برنامه‌ریزی تغییر، تفسیر Diagnostics، برنامه‌ریزی تعمیر، ارزیابی و هماهنگ‌سازی نگهداری. این لایه اختیار مستقیم و ممتاز روی میزبان ندارد.
+- **صفحهٔ کنترل (قراردادهای Python + Policy قطعی):** Registry ابزارهای ACI، گردش‌کار تأیید، Capability Grant، Budget، وضعیت Task و تصمیم سیاست. استدلال مدل حق تغییر Policy یا ساخت Grant ندارد.
+- **صفحهٔ اجرا و بازیابی (هستهٔ مورداعتماد Rust در صورت توجیه):** Recovery Supervisor مستقل، IPC محلی احراز هویت‌شده، اعمال Capability، چرخهٔ عمر Process ایزوله، فعال‌سازی و Rollback. Supervisor خارج از محدودهٔ اعتماد برنامهٔ قابل‌ویرایش است.
+- **محیط‌های اجرای ایزوله:** Worktree موقت برای هر Task و پروفایل‌های Windows متناسب با سطح تهدید. ابزارها فقط از مسیر ACI و Capability تأییدشده قابل‌دسترسی‌اند.
+- **صفحهٔ شواهد پایدار:** Event Journal، Audit، Metadata ایندکس مخزن، سوابق Repair، آثار Validation/Replay و Deployment Journal. از Persistence فعلی در صورت تناسب استفاده شود و Metadata عملیاتی KSE از حافظهٔ کاراکتر و محتوای کاربر جدا بماند.
+
+مدل یک برنامه‌ریز غیرقابل‌اعتماد است، نه مرجع اختیار. Policy Engine تصمیم قطعی می‌گیرد؛ ACI تنها مسیر دسترسی به ابزارهاست؛ Supervisor مرز نهایی اعمال امنیت و بازیابی است.
+
+### رابط استاندارد ایجنت و کامپیوتر (ACI)
+
+هر ابزار باید Schema نسخه‌دار داشته باشد: شناسه و نسخهٔ ابزار، Schema ورودی/خروجی، Capability لازم، محدودهٔ منبع، نوع اثر جانبی، Timeout، سقف خروجی، رفتار Idempotency و طبقه‌بندی ممیزی. هر فراخوانی باید Schema و مسیر/آرگومان Canonical‌شده را اعتبارسنجی کند، تصمیم Policy معتبر و Grant منقضی‌نشده بگیرد، محدودهٔ پوشهٔ کاری/فایل/Process/شبکه/منابع را اعمال کند، Deadline و لغو و خروجی محدود داشته باشد، نتیجهٔ Typed شامل موفق/ناموفق/ناقص/Timeout/Denied همراه Correlation ID برگرداند و Audit/Event پالایش‌شده تولید کند.
+
+Shell خام، دسترسی دلخواه به فایل‌سیستم و ارث‌بری ضمنی Credential در اختیار مدل قرار نمی‌گیرد. ابزار مرکب باید تمام اثرات جانبی خود را اعلام کند. Retry فقط برای عملیات Idempotent یا با کلید Idempotency پایدار مجاز است.
+
+### Event Journal و سازگاری تراکنشی
+
+Envelope رویداد شامل Event ID، Aggregate ID، Sequence در سطح Aggregate، نوع و نسخهٔ Schema، Producer، Timestamp، Correlation ID، Causation ID، برچسب حساسیت و ارجاع Payload است. رویدادها Append-only هستند؛ اصلاح با رویداد جبرانی انجام می‌شود، نه تغییر خاموش تاریخچه. Retention، رمزنگاری در حالت سکون در صورت پشتیبانی، Redaction، کنترل دسترسی، Export و سیاست حذف/نگه‌داری مشخص شود.
+
+تغییر State و رویداد متناظر باید با Transactional Outbox یا روش معادلِ آزموده‌شده در برابر Crash به‌صورت سازگار ثبت شوند. Consumerها باید Idempotent باشند، Duplicate را تحمل و Gap در Sequence را تشخیص دهند. Replay به‌صورت پیش‌فرض قطعی و بدون Side Effect است؛ اثر خارجی فقط با Adapter شبیه‌سازی‌شده یا حالت Replay غیرفعال مجاز است. قطعی Event Store یا Backpressure نباید حلقهٔ اصلی مکالمهٔ Kira را متوقف کند؛ اگر ثبت ممیزی لازم در دسترس نباشد، Write، Repair و Deployment باید Fail-Closed شوند.
+
+### Policy Engine قطعی و تأییدها
+
+ارزیابی Policy مستقل از خروجی LLM است و دقیقاً یکی از DENY، ALLOW یا REQUIRE_APPROVAL را همراه نسخهٔ Policy، شناسهٔ Ruleها، Scope، Limit، Expiry و Decision ID برمی‌گرداند. Deny اولویت دارد. نبود Policy، Action ناشناخته، آرگومان خراب، Grant منقضی یا خرابی Policy Engine به معنی Deny است. Grant به Actor/Agent، Action، Resource، Path/Destination، Limit، Purpose و Expiry متصل است. تأییدها یک‌بارمصرف یا محدودند و به Hash همان Plan/Patch متصل می‌شوند؛ با تغییر Plan باطل می‌شوند. مدل نمی‌تواند Action خودش را تأیید یا Grant را گسترش دهد.
+
+### پایگاه دانش تعمیر
+
+دانش تعمیر به شکل Record نسخه‌دار ذخیره می‌شود، نه حافظهٔ متنی آزاد مدل. هر Record شامل Fault Signature، Component/Version/Platform، شواهد تشخیص، Confidence و Calibration، Preconditions، Action مجاز، Patch Hash، شواهد Validation/Replay، نتیجهٔ Rollback، منشأ، وضعیت تأیید و Expiry است. چرخهٔ عمر: CANDIDATE → EVIDENCE_BACKED → OWNER_APPROVED/ALLOWLISTED → DEPRECATED/REVOKED. یک تعمیر موفق برای ارتقای Rule کافی نیست. شکست تکراری، Regression، تغییر محیط یا لغو منشأ باید Rule را غیرفعال کند. خطاهای ناشناخته فقط گزارش می‌شوند.
+
+### Sandbox ویندوز و مرز شبکه/Secret
+
+ایزوله‌سازی بر اساس ریسک انتخاب می‌شود:
+- برای ابزار محدود کم‌ریسک، Worker غیرمدیر اختصاصی، Restricted Token، ریشهٔ Stage با ACL مجزا، Job Object برای محدودیت CPU/Memory/Process/Time، کنترل Handleهای ارث‌رسیده، پاک‌سازی Environment و Network Deny-by-default استفاده شود.
+- برای Process غیرقابل‌اعتماد، در صورت سازگاری Workload و تأیید Capability Profile، AppContainer ترجیح دارد.
+- اجرای کد یا Dependency پرریسک به Windows Sandbox/Hyper-V موقت یا مرز قوی‌تر معادل نیاز دارد. Restricted Token یا Job Object به‌تنهایی Sandbox امنیتی کامل نیست.
+- هرگز به Isolation ضعیف‌تر به‌صورت خاموش Fallback نکنید. اگر پروفایل لازم موجود نیست، عملیات را مسدود یا برای جایگزین کم‌ریسکِ مستند تأیید مالک را درخواست کنید.
+
+خروجی شبکه به‌صورت پیش‌فرض مسدود است. Broker باید Allowlist مقصد، Port و Protocol، اعتبارسنجی TLS، سیاست Redirect و کنترل DNS/IP را اعمال کند؛ Proxy دلخواه یا Credential محیطی مجاز نیست. Secret Broker جداگانه فقط پس از تأیید مالک Lease کوتاه‌عمر و محدود به Audience/Resource صادر می‌کند. Secret نباید وارد Prompt، Command Line، Event Payload، Patch Context یا Log عادی شود؛ پالایش در مبدأ و مقصد انجام شود.
+
+### Deployment تراکنشی، بازیابی Crash و ارزیابی
+
+دایرکتوری‌های نسخهٔ برنامه Immutable و از مسیر دادهٔ کاربر جدا باشند. پیش از Activation، Hash/Signature نسخه، فضای دیسک، سازگاری، Backup و مقصد Rollback بررسی شود؛ Deployment Journal با فازهای ترتیبی و پایدار ثبت شود. از Atomic Activation Pointer/Switch سازگار با Windows و ترتیب Flush پایدار استفاده شود. Supervisor مستقل هنگام Boot/Restart وضعیت‌های ناقص Journal را تطبیق دهد و فقط انتقال اثبات‌شدهٔ امن را کامل کند؛ در غیر این صورت به نسخهٔ سالم برگردد. Commit فقط پس از Health Check محدود انجام شود؛ Rollback هرگز دادهٔ کاربر را بازنویسی نمی‌کند. رفتار قطع برق باید روی فایل‌سیستم هدف با Fault Injection بررسی شود.
+
+پیش از افزایش Autonomy، مجموعهٔ Golden Incident با تشخیص/عمل مورد انتظار، Adapterهای Replay قطعی، نمونه‌های Prompt Injection، خروجی خراب ابزار، سناریوهای Fault Injection و معیارهای Regression نگه‌داری شود. سیاست تشخیص/تعمیر جدید ابتدا در Shadow/Report-only اجرا شود. Precision، Recall در صورت وجود Label، نرخ False Repair، Rollback، تکرار خطا و زمان تشخیص/بازیابی اندازه‌گیری شوند. Autonomy برای هر Capability و کلاس تعمیر جداگانه و پس از بررسی شواهد توسط مالک فعال می‌شود.
+
+### سطوح خودمختاری و افت امن سرویس
+
+حالت پیش‌فرض Tier 0/1 (مشاهده/پیشنهاد) است. Tier 2 امکان Stage ایزوله با تأیید مالک را می‌دهد. Tier 3 فقط تعمیرهای کم‌ریسک، برگشت‌پذیر و Allowlist‌شده را مجاز می‌کند. Tier 4 فقط پس از پذیرش Windows برای Supervisor، Sandbox، Activation تراکنشی و Rollback اجازهٔ اتوماسیون Deployment می‌دهد. ارتقا برای هر Capability جدا، صریح و برگشت‌پذیر است؛ کلید عمومی‌ای که Policy را دور بزند وجود ندارد. اگر Event Store، Policy Engine، Supervisor یا Sandbox لازم در دسترس نباشد، Write/Deployment متوقف و Diagnostics فقط‌خواندنیِ امن حفظ می‌شود.
+
 ## ۶. تقسیم مسئولیت زبان‌ها و Runtime
 
 خط‌مشی معماری تأییدشده، **معماری ترکیبی Python + Rust** است؛ نه بازنویسی کامل پروژه.
