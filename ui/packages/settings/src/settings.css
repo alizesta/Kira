@@ -141,6 +141,7 @@
 }
 .kira-domain-heading h3,
 .kira-domain-create h4 { margin: 0 0 .35rem; }
+.kira-domain-create h5 { margin: 0; font-size: .95rem; }
 .kira-domain-heading p,
 .kira-domain-route small,
 .kira-domain-skill small,
