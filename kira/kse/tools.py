@@ -25,8 +25,8 @@ class SelfIntrospectionTools:
             raise ToolError("مسیر نصب Kira برای خودشناسی مشخص نشده است.")
         query = str(args.get("query") or "").strip()
         mode = str(args.get("mode") or "symbol")
-        limit = int(args.get("limit") or 10)
         try:
+            limit = int(args.get("limit") or 10)
             revision = SelfIntrospectionService.read_head(self.program_root)
             with self._lock:
                 if self._service is None or self._revision != revision:
