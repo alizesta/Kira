@@ -10,6 +10,9 @@ import time
 from typing import Any, Callable
 
 from ..speech_split import StreamSplitter, strip_think
+from ..speech_fixes import SpeechFixes
+from ..speech_text import clean_transcript, grace_for, is_hallucination, merge_text
+from ..voice_text_bridge import call_rust
 from ..voice_prosody import resolve_prosody
 
 
@@ -45,6 +48,19 @@ class NativeLocalVoiceListener:
         self._stream_splitter: StreamSplitter | None = None
         self._stream_consumed = ""
         self._stream_character_id = "kira"
+        self.language = None if str(settings.get("stt_language") or "fa").strip().lower() in {"", "auto"} else str(settings.get("stt_language") or "fa")
+        self.fixes = SpeechFixes()
+        self._turn_hold = None
+        try:
+            from kira_voice_asr_bridge import TurnHoldBuffer
+            self._turn_hold = TurnHoldBuffer(40)
+        except (ImportError, OSError, TypeError):
+            self._turn_hold = None
+        self._pending = ""
+        self._pending_until = 0.0
+        self._pending_since = 0.0
+        self._partial_last_text = ""
+        self._speech_active = False
         self.engine_name = "Shenava · Rust Local Runtime"
         self.via = "local:shenava-rust-runtime"
         self.kira_level = 0.0
@@ -103,6 +119,76 @@ class NativeLocalVoiceListener:
             relay.event.emit(event, tuple(args))
             return
         self._deliver(event, *args)
+
+    @staticmethod
+    def _is_hallucination(self, text: str) -> bool:
+        native = call_rust("is_hallucination", str(text or ""), settings=self.settings)
+        return bool(native) if native is not None else is_hallucination(text)
+
+    def _clean_speech_transcript(self, text: str) -> str:
+        native = call_rust("clean_transcript", str(text or ""), self.language, settings=self.settings)
+        if native is None:
+            return clean_transcript(text, self.language, self.fixes)
+        cleaned = self.fixes.apply(native) if native else ""
+        return "" if cleaned and self._is_hallucination(cleaned) else cleaned
+
+    def _emit_partial(self, text: str) -> None:
+        value = str(text or "").strip()
+        if value == self._partial_last_text:
+            return
+        self._partial_last_text = value
+        self._emit("partial", value)
+
+    def _accept_asr_text(self, text: str) -> None:
+        value = str(text or "").strip()
+        if not value or self._is_hallucination(value):
+            return
+        self.fixes.refresh()
+        cleaned = self._clean_speech_transcript(value)
+        if not cleaned:
+            return
+        if self._turn_hold is not None:
+            self._pending = self._turn_hold.push_segment(cleaned)
+        else:
+            merged = call_rust("merge_text", self._pending, cleaned, settings=self.settings)
+            self._pending = str(merged) if merged is not None else merge_text(self._pending, cleaned)
+            now = time.monotonic()
+            grace = call_rust("grace_for", self._pending, settings=self.settings)
+            self._pending_until = now + (float(grace) if grace is not None else grace_for(self._pending))
+            self._pending_since = self._pending_since or now
+        self._emit_partial(self._pending)
+
+    def _flush_pending(self, force: bool = False) -> None:
+        if self._speech_active:
+            return
+        if self._turn_hold is not None:
+            self._pending = self._turn_hold.pending()
+            if not self._pending:
+                return
+            if force:
+                completed = self._turn_hold.flush()
+            else:
+                if not self._turn_hold.is_due():
+                    return
+                completed = self._turn_hold.take_due()
+            if not completed:
+                return
+            pending = completed
+        else:
+            pending = self._pending
+            if not pending:
+                return
+            now = time.monotonic()
+            if not force and now < self._pending_until and now - self._pending_since < 40.0:
+                return
+        self.fixes.refresh()
+        final_text = self._clean_speech_transcript(pending)
+        self._pending, self._pending_since, self._pending_until = "", 0.0, 0.0
+        if len(final_text) > 1:
+            self._emit_partial("")
+            self._emit("heard", final_text)
+        else:
+            self._emit_partial("")
 
     @staticmethod
     def _bounded_int(value: Any, default: int, low: int, high: int) -> int:
@@ -183,17 +269,17 @@ class NativeLocalVoiceListener:
                     kind = str(event.get("type") or "").strip().lower()
                     message = str(event.get("message") or "")
                     if kind == "transcript_final":
-                        transcript = str(event.get("text") or "").strip()
-                        if transcript:
-                            self._emit("heard", transcript)
+                        self._accept_asr_text(str(event.get("text") or ""))
                         self._emit("state", "listening")
                     elif kind == "transcript_partial":
                         transcript = str(event.get("text") or "").strip()
                         if transcript:
                             self._emit("partial", transcript)
                     elif kind == "speech_started":
+                        self._speech_active = True
                         self._emit("state", "hearing")
                     elif kind == "speech_ended":
+                        self._speech_active = False
                         self._emit("state", "transcribing")
                     elif kind == "playback_interrupted":
                         self._emit("interrupted")
@@ -220,6 +306,7 @@ class NativeLocalVoiceListener:
                     if self._playback_active:
                         self._playback_active = False
                         self._emit("playback_finished")
+                self._flush_pending()
                 now = time.monotonic()
                 if now >= next_level_at:
                     try:
