@@ -807,7 +807,6 @@ export default function VoicePage() {
           </small>
         </div>
         <h3>{t.native}</h3>
-        <h3>{t.native}</h3>
         {Object.entries(nativeComponents).map(([name,value]) => <div className="kira-voice-native-row" key={name}>
           <span>{name}</span><small>{value.effective ? t.active : (value.available ? t.inactive : t.unavailable)} · {String(value.reason || value.source || "")}</small>
         </div>)}
@@ -815,7 +814,6 @@ export default function VoicePage() {
         {metricRows.length ? metricRows.map(item => <div className="kira-voice-native-row" key={item.key}>
           <span>{item.key}</span><small>{item.value}</small>
         </div>) : <small>{fa ? "هنوز نمونه‌ی اندازه‌گیری‌شده‌ای از Runtime دریافت نشده است." : "No runtime metric samples have been reported yet."}</small>}
-        <GlassButton disabled={globalBusy} onClick={() => void copyDiagnostics()}>{t.copy}</GlassButton>
         <GlassButton disabled={globalBusy} onClick={() => void copyDiagnostics()}>{t.copy}</GlassButton>
         <p className="kira-voice-note">{t.profileNote}</p>
       </GlassPanel>
