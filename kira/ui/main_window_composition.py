@@ -512,7 +512,7 @@ def initialize_main_window(
     self.controllers.require("session").reg(self.views.save_btn.setText, "save")
     if console_log_capture is not None:
         self.views.tab_keys.append("tab_logs")
-    install_window_shortcuts(                                            # shortcuts are children of the window, nothing else to keep
+    window._legacy_ui_shortcuts = install_window_shortcuts(              # WebShell can suspend and restore these bindings
         window,
         go_tab=lambda i: self.controllers.require("session").go_tab(i),
         focus_input=lambda: self.views.input.setFocus(),
