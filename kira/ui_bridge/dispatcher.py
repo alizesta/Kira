@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -208,6 +209,10 @@ def _json_safe(value: Any) -> Any:
         return value
     if isinstance(value, Path):
         return "[LOCAL_PATH]"
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise TypeError("naive datetimes are not valid bridge responses")
+        return value.astimezone(timezone.utc).isoformat()
     if hasattr(value, "to_dict") and callable(value.to_dict):
         return _json_safe(value.to_dict())
     if hasattr(value, "__dataclass_fields__"):

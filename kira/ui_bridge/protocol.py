@@ -153,6 +153,8 @@ class EventEnvelope:
             raise BridgeProtocolError("unsupported protocol version")
         if not isinstance(self.payload, Mapping):
             raise BridgeProtocolError("event payload must be an object")
+        if not isinstance(self.timestamp, str):
+            raise BridgeProtocolError("event timestamp must be ISO-8601")
         try:
             parsed = datetime.fromisoformat(self.timestamp.replace("Z", "+00:00"))
         except (TypeError, ValueError) as exc:
