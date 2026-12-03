@@ -90,7 +90,7 @@ class SelfIntrospectionTests(unittest.TestCase):
         self_revision = self.revision
         facade = SelfIntrospectionTools(self.root, GitHubStub())
         output = facade.run({"query": "BehaviorEngine", "mode": "symbol", "limit": 5})
-        payload = json.loads(output.split("\\n", 1)[1])
+        payload = json.loads(output.split("\n", 1)[1])
         self.assertEqual(payload["freshness"], "CURRENT")
         self.assertEqual(payload["evidence_status"], "FOUND")
         self.assertTrue(payload["hits"])
