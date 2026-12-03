@@ -106,6 +106,8 @@ class CommandResponse:
         _identifier(self.request_id, "request_id")
         if self.protocol_version != PROTOCOL_VERSION:
             raise BridgeProtocolError("unsupported protocol version")
+        if not isinstance(self.ok, bool):
+            raise BridgeProtocolError("response ok must be a boolean")
         if self.ok and self.error is not None:
             raise BridgeProtocolError("successful response cannot contain an error")
         if not self.ok and self.error is None:
