@@ -359,6 +359,11 @@ class NativeLocalVoiceListener:
         """Qt-compatible lifecycle probe used by the existing window controller."""
         return self.is_running()
 
+    @property
+    def raw_listener(self):
+        """Match the UI adapter's finished-callback contract."""
+        return self
+
     def wait_for_shutdown(self, timeout: float = 5.0) -> bool:
         thread = self._thread
         if thread is None:
