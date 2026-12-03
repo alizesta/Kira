@@ -15,7 +15,7 @@ KSE is an engineering capability, not a claim that a language model can autonomo
 - **Self-introspection:** inventory source modules, entry points, runtime services, dependencies, configuration schemas and ownership boundaries.
 - **Self-monitoring:** collect structured health signals, logs, resource metrics, component readiness and crash/restart history.
 - **Self-diagnosis:** connect symptoms to evidence and produce reproducible fault reports with confidence and uncertainty.
-- **Self-editing:** prepare scoped patches in an isolated worktree or staging copy; never edit the live installation in place.
+- **Self-editing:** read her own code and deliver every change as an owner-approved commit to `alizesta/Kira` `new-main`; never edit local source or the live installation.
 - **Self-repair:** apply allowlisted repairs, validate them, deploy transactionally and roll back on failure.
 - **Self-update:** verify signed release metadata, pinned dependencies and compatibility before updating; retain a known-good version.
 - **Self-reconstruction:** restore missing or corrupted managed files from a verified release or backup; never reconstruct secrets or user data from guesses.
@@ -28,7 +28,7 @@ KSE must not have unrestricted authority over the host. Its permissions are capa
 
 1. The owner remains the final authority for destructive actions, new external permissions, credential access, network exposure, data deletion, system-wide installation, and changes to safety policy.
 2. A small Recovery Supervisor must run independently of the editable Kira application process. It owns health checks, deployment activation, rollback and recovery; the self-editing agent cannot replace or disable it.
-3. All source edits occur in a disposable worktree/staging directory. The running installation is immutable until a validated deployment is activated.
+3. All source changes are delivered through GitHub commits. A disposable worktree may prepare or validate them. The installation changes only by updating from GitHub.
 4. Every change has a plan, file allowlist, patch, provenance, validation report and rollback point.
 5. No secrets, tokens, private conversation data or personal files are sent to a model unless the owner explicitly authorizes that data flow.
 6. Shell access is an allowlisted tool with timeouts, working-directory restrictions, environment filtering and command audit logs. No arbitrary elevated shell.
@@ -39,9 +39,21 @@ KSE must not have unrestricted authority over the host. Its permissions are capa
 
 ## 4. Deployment lifecycle
 
-`OBSERVE → DIAGNOSE → PLAN → STAGE → REVIEW → VALIDATE → ACTIVATE → HEALTH-CHECK → COMMIT`
+`OBSERVE → DIAGNOSE → PLAN → REVIEW (full diff) → VALIDATE → COMMIT TO GITHUB → UPDATE → HEALTH-CHECK → KEEP | REVERT`
+
+Validation before commit is static until isolated execution (KSE-04) exists.
 
 Any failed gate leads to `ROLLBACK → REPORT`. A deployment is not successful merely because files were written or a process started. The previous known-good version remains available until post-activation health checks pass.
+
+## 4A. GitHub self-connection and self-knowledge
+
+- **Single delivery path:** Python ACI tools → policy → owner approval bound to the exact diff → atomic commit (no force push, no new branches, `[skip ci]`).
+- **Credential:** fine-grained token for this repository only; never visible to the model, logs or child processes.
+- **Concurrency:** every commit is based on a known head; a moved head means re-read, re-plan, re-approve.
+- **Protected set:** CI, authorization, secrets, self-edit guard and startup guard cannot be changed by Kira.
+- **Self-knowledge:** a module/symbol index tied to a revision (KSE-02); Kira states whether the installed revision matches `new-main`.
+- **Recovery:** a minimal startup guard (KSE-04A) restores the last known-good revision; git revert fixes the repository. The full supervisor (KSE-04) extends the same contract.
+- **Phases and exit gates:** defined in the tracker.
 
 ## 5. Agent ownership
 

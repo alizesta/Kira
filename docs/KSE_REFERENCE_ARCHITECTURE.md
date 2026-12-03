@@ -20,6 +20,8 @@ The central design rule is separation of **reasoning, authorization, execution a
 
 The model is never a security principal and cannot authorize its own actions.
 
+**Delivery decision (2026-12-04):** self-changes reach the installation only as owner-approved commits to `new-main` followed by an update; a minimal startup guard (KSE-04A) precedes the full supervisor. This overrides local staging/activation wording below.
+
 ## 2. Reference project comparison
 
 | Project | Relevant architecture | Adopt | Adapt / reject |

@@ -19,11 +19,32 @@ Kira must **know herself, improve herself and update herself**. She reads her ow
 |---|---|---|
 | 1. Foundation | KSE-00 → KSE-00.5 → KSE-01 (only contracts needed by phases 2–3; the rest are added with the task that uses them) | Short, agreed design |
 | 2. First usable loop | KSE-02, KSE-12 | Kira finds the right file and commits an approved change |
-| 3. Safe updates | KSE-03, KSE-06 | Bad changes are detected and reverted |
-| 4. Hardening | KSE-04, KSE-05 | Local execution and validation in isolation |
+| 3. Safe updates | KSE-03, KSE-04A, KSE-06 (first slice) | Bad changes are detected and reverted, even if Kira cannot start |
+| 4. Hardening | KSE-04, KSE-05, KSE-06 (full) | Local execution and validation in isolation |
 | 5. Autonomy | KSE-07 → KSE-11 | Repair, updates, optimization, unattended runs |
 
 Until KSE-04 is done, Kira never executes code she wrote; she only commits it after owner approval.
+
+### Phase exit gates
+
+| Phase | Passes only when the owner has seen |
+|---|---|
+| 1 | Baseline, threat model, decisions and phase 2–3 contracts accepted |
+| 2 | Kira locates a named behavior with evidence and commits one approved multi-file change; a protected-file edit and a stale edit are both refused |
+| 3 | A deliberately broken commit is installed, detected and rolled back without Kira starting |
+| 4 | Escape, traversal and secret-leak drills are all refused |
+| 5 | Each autonomy tier meets its own recorded evidence threshold |
+
+### Failure behavior of the core loop
+
+| Failure | Required result |
+|---|---|
+| GitHub offline or token invalid | No change; plan kept; owner told the reason |
+| `new-main` moved (another agent) | Reject, re-read, re-plan, ask approval again |
+| Owner denies or does not answer | Nothing is committed |
+| Update fails | Previous revision stays installed |
+| New revision fails to start | KSE-04A restores last known-good; revert commit offered |
+| Same fault after two attempts | Stop and report |
 
 ---
 
@@ -247,6 +268,23 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 - Diagnostics can be exported with secrets and private content redacted.
 - Resource metrics report unavailable when the platform does not provide them.
 
+## KSE-04A — Minimal Startup Guard
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Security / Runtime Isolation Agent  
+**Depends on:** KSE-00, KSE-01  
+**Goal:** Recover from a bad self-commit even when Kira cannot start.
+
+**Agent instructions**
+1. A small launcher-side guard outside the Python application and protected from Kira's commits; extend the existing start/update/rollback scripts first.
+2. Record the last known-good revision; require a startup health signal within a bounded time.
+3. On missing signal or crash loop, restore known-good without touching user data, then stop retrying and inform the owner.
+4. KSE-04 later grows this into the full Rust supervisor with the same contract.
+
+**Acceptance criteria**
+- A revision with a broken import is rolled back automatically.
+- The guard cannot be modified through KSE-12.
+
 ## KSE-04 — Independent Recovery Supervisor & Safe Execution Sandbox
 
 **Status:** [ ] NOT STARTED  
@@ -309,7 +347,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Status:** [ ] NOT STARTED  
 **Primary agent:** Release / Validation Agent  
-**Depends on:** KSE-03, KSE-12 (first slice); KSE-04, KSE-05 (full task)  
+**Depends on:** KSE-03, KSE-04A, KSE-12 (first slice); KSE-04, KSE-05 (full task)  
 **Goal:** Prove a candidate change is safe enough to activate and recover reliably.
 
 **First slice (phase 3, before KSE-04/05):** record the commit before update, run a startup health check after update, and on failure restore the previous revision and offer a revert commit. Supervisor-based activation follows in phase 4.
@@ -367,6 +405,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Primary agent:** Update / Supply-Chain Agent  
 **Depends on:** KSE-04, KSE-06  
 **Goal:** Update Kira and approved dependencies safely and reproducibly.
+
+**Scope:** external releases, dependencies and models. Installing Kira's own approved commits is already covered by phase 3.
 
 **Agent instructions**
 1. Inspect existing release/version metadata and update scripts; integrate rather than duplicate them.
@@ -499,7 +539,7 @@ Promotion is explicit, capability-specific and reversible. A global autonomous-m
 
 ### Required end-to-end operation
 
-Observe → correlate evidence → diagnose → propose plan → persist policy decision/approval and action intent → execute through ACI in isolation → validate → stage deployment → supervisor activation → health gate → commit or rollback → persist outcome/recovery record → report.
+Observe → correlate evidence → diagnose → plan → persist approval and action intent → validate (isolated, from phase 4) → commit to `new-main` through ACI → update the installed copy → health gate → keep or revert → persist outcome → report.
 
 Only state transitions with external side effects, approvals, privileged actions or deployment/recovery need durable checkpoints. Other telemetry may be dropped with a degraded-health signal. Missing durable audit blocks the protected action; it does not stop normal read-only conversation.
 
