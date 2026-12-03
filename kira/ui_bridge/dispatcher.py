@@ -292,9 +292,38 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
             roles=p["roles"],
         ))
     add("chat.create_conversation", "chat", "create_conversation")
-    add("chat.archive_conversation", "chat", "archive_conversation")
-    add("chat.restore_conversation", "chat", "restore_conversation")
-    add("chat.trash_conversation", "chat", "trash_conversation")
+    def conversation_is_owned(payload, statuses):
+        chat = service("chat")
+        if chat is None:
+            return False
+        records = chat.list_conversations(
+            character_id=payload["character_id"], statuses=statuses
+        )
+        return any(
+            isinstance(item, Mapping)
+            and str(item.get("id") or item.get("conversation_id") or "") == str(payload["conversation_id"])
+            for item in records
+        )
+
+    def archive_conversation(payload, _request):
+        if not conversation_is_owned(payload, ("active", "closed")):
+            return False
+        return service("chat").archive_conversation(payload["conversation_id"])
+
+    def restore_conversation(payload, _request):
+        if not conversation_is_owned(payload, ("archived",)):
+            return False
+        return service("chat").restore_conversation(payload["conversation_id"])
+
+    def trash_conversation(payload, _request):
+        if not conversation_is_owned(payload, ("active", "closed", "archived")):
+            return False
+        return service("chat").trash_conversation(payload["conversation_id"])
+
+    if service("chat") is not None:
+        handlers["chat.archive_conversation"] = archive_conversation
+        handlers["chat.restore_conversation"] = restore_conversation
+        handlers["chat.trash_conversation"] = trash_conversation
 
     # Session lifecycle and character profiles.
     def session_dto(session):
