@@ -156,7 +156,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 1 — KiraBridge (Core API) & Transports
 
-**Status:** [x] CODE IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING; G0 OWNER-WAIVED FOR SEQUENCING.
+**Status:** [x] CODE COMPLETE — OWNER VERIFICATION / HOST ACCEPTANCE PENDING; OWNER CONFIRMED COMPLETE FOR TASK SEQUENCING (2026-12-03).
 
 **Scope**
 - Single typed schema → generated TS types + Python models; commands, events, streams; error model (`code`, `recoverable`); versioning.
@@ -180,7 +180,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 2 — Frontend Foundation & Design System
 
-**Status:** [~] CODE IMPLEMENTATION COMPLETE — OWNER INSTALL / HOST VALIDATION / VISUAL ACCEPTANCE PENDING
+**Status:** [x] CODE COMPLETE — OWNER INSTALL / HOST VALIDATION / VISUAL ACCEPTANCE PENDING; OWNER CONFIRMED COMPLETE FOR TASK SEQUENCING (2026-12-03)
 
 **Scope**
 - Repo layout for the UI workspace and toolchain (record all packages with licences); token system with per-character palettes; `@kira/glass`; components L3; custom neon icon set; i18n (fa/en) with RTL via logical properties; component catalogue for owner visual review.
@@ -219,7 +219,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 5 — Settings Framework & Pages
 
-**Status:** [ ] BLOCKED — AFTER UI TASKS 1 AND 2
+**Status:** [~] IN PROGRESS — @Hana; SETTINGS CATALOG / STORE FOUNDATION
 
 **Scope**
 - `SettingSpec`/store/migrations/search/apply-mode/reset/export in Core and UI; migrate pages one per change: Appearance (glass mode and tier, glow, reduce transparency/motion), Assistant/AI, Characters, Connections (providers), Eye/Vision, News, Preferences, Skills, Help. **Voice** follows Part C.
