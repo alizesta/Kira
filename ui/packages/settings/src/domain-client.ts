@@ -3,7 +3,7 @@ export type DomainCommand =
   | "character.delete" | "character.set_active"
   | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route"
   | "providers.set_failover" | "providers.update_route" | "providers.update_provider"
-  | "vision.set_mode"
+  | "vision.set_mode" | "game_mode.permissions"
   | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
   | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot";
 
