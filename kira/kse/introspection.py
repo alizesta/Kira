@@ -250,7 +250,7 @@ class SelfIntrospectionService:
         return snapshot
 
     def query(
-        self, query: str, *, mode: Literal["symbol", "dependency", "owner", "entry_point"] = "symbol",
+        self, query: str, *, mode: Literal["symbol", "dependency", "owner", "entry_point", "runtime"] = "symbol",
         limit: int = 25, current_revision: str | None = None,
     ) -> IntrospectionResult:
         snapshot = self._snapshot or self.build_index()
@@ -279,6 +279,16 @@ class SelfIntrospectionService:
                     hits.append(QueryHit(entry.path, "recognized_entry_point", snapshot.source_revision, entry.sha256))
                     if len(hits) >= limit:
                         break
+        elif mode == "runtime":
+            for entry in snapshot.files:
+                for runtime in entry.runtime_versions:
+                    if term in runtime.runtime.casefold() or term in runtime.version.casefold():
+                        evidence = "{}:{}:line:{}".format(runtime.runtime, runtime.version, runtime.line)
+                        hits.append(QueryHit(entry.path, evidence, snapshot.source_revision, entry.sha256))
+                        if len(hits) >= limit:
+                            break
+                if len(hits) >= limit:
+                    break
         elif mode == "dependency":
             target = term.replace(".", "/").strip("/")
             for entry in snapshot.files:
@@ -302,7 +312,7 @@ class SelfIntrospectionService:
                     if len(hits) >= limit:
                         break
         else:
-            raise ValueError("mode must be symbol, dependency, owner or entry_point.")
+            raise ValueError("mode must be symbol, dependency, owner, entry_point or runtime.")
 
         freshness = "UNVERIFIED" if current_revision is None else ("CURRENT" if current_revision == snapshot.source_revision else "STALE")
         return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete, freshness)
@@ -560,10 +570,15 @@ class SelfIntrospectionService:
         if name.endswith(".toml"):
             data = tomllib.loads(text)
             if name == "cargo.toml":
-                deps = set((data.get("dependencies") or {}).keys())
-                deps.update((data.get("dev-dependencies") or {}).keys())
+                deps: set[str] = set()
+                for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                    deps.update((data.get(section) or {}).keys())
                 for target in (data.get("target") or {}).values():
-                    deps.update((target.get("dependencies") or {}).keys())
+                    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                        deps.update((target.get(section) or {}).keys())
+                workspace = data.get("workspace") or {}
+                deps.update((workspace.get("dependencies") or {}).keys())
+                deps.update("workspace-member:" + str(member) for member in workspace.get("members", []))
                 package = data.get("package") or {}
                 if package.get("name"):
                     deps.add(str(package["name"]))
