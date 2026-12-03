@@ -553,9 +553,11 @@ export function SettingsWorkspace({
 
   const visibleSpecs = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
-    return catalog.filter(spec => spec.group === group && (
-      !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized)
-    ));
+    return catalog.filter(spec => {
+      const providerManaged = group === "connections" && /^providers\\.[^.]+\\.(enabled|base_url)$/.test(spec.key);
+      if (spec.group !== group || providerManaged) return false;
+      return !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized);
+    });
   }, [catalog, group, query, fa]);
 
   useEffect(() => {
