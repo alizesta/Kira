@@ -6,6 +6,7 @@ import { GlassSwitch, GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
+import PerformanceProbe from "./performance/PerformanceProbe.jsx";
 
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
@@ -77,7 +78,7 @@ function AppContent() {
   };
 
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
-    <div className="backdrop"><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
+    <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <header className="top">
       <div className="brand">
         <b className="logo">✧</b>
