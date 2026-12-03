@@ -394,7 +394,7 @@ class ConsoleLogCapture(QObject):
         except (TypeError, ValueError):
             bounded_limit = 500
         widget = self._widget
-        rendered = widget.toPlainText() if widget is not None else "\\n".join(self._backlog)
+        rendered = widget.toPlainText() if widget is not None else "\n".join(self._backlog)
         lines = rendered.splitlines()
         normalized_query = str(query or "").strip().casefold()[:256]
         normalized_level = str(level or "all").strip().casefold()
