@@ -77,6 +77,7 @@ class IndexedFile:
     kind: str
     symbols: tuple[SymbolRef, ...] = ()
     imports: tuple[str, ...] = ()
+    is_entry_point: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,7 @@ class IntrospectionResult:
     snapshot_id: str
     hits: tuple[QueryHit, ...]
     complete: bool
+    freshness: Literal["CURRENT", "STALE", "UNVERIFIED"]
 
 
 class SelfIntrospectionService:
@@ -211,8 +213,9 @@ class SelfIntrospectionService:
         indexed.sort(key=lambda item: item.path)
         ownership.sort(key=lambda item: (item.task, item.module, item.line))
         manifest = "\n".join(f"{item.path}\0{item.sha256}" for item in indexed)
+        state = "complete" if complete else "incomplete"
         snapshot_id = hashlib.sha256(
-            f"{INDEX_VERSION}\0{self.source_revision}\0{manifest}".encode("utf-8")
+            f"{INDEX_VERSION}\0{self.source_revision}\0{state}\0{manifest}".encode("utf-8")
         ).hexdigest()
         snapshot = IndexSnapshot(
             snapshot_id=snapshot_id,
@@ -228,7 +231,10 @@ class SelfIntrospectionService:
         self._snapshot = snapshot
         return snapshot
 
-    def query(self, query: str, *, mode: Literal["symbol", "dependency", "owner"] = "symbol", limit: int = 25) -> IntrospectionResult:
+    def query(
+        self, query: str, *, mode: Literal["symbol", "dependency", "owner"] = "symbol",
+        limit: int = 25, current_revision: str | None = None,
+    ) -> IntrospectionResult:
         snapshot = self._snapshot or self.build_index()
         term = str(query or "").strip().casefold()
         if len(term) < 2:
@@ -239,6 +245,8 @@ class SelfIntrospectionService:
 
         if mode == "symbol":
             for entry in snapshot.files:
+                if term in entry.path.casefold():
+                    hits.append(QueryHit(entry.path, "tracked_file", snapshot.source_revision, entry.sha256))
                 for symbol in entry.symbols:
                     if term in symbol.name.casefold() or term in entry.path.casefold():
                         hits.append(QueryHit(entry.path, f"{symbol.kind}:{symbol.name}:{symbol.line}", snapshot.source_revision, entry.sha256))
@@ -265,7 +273,8 @@ class SelfIntrospectionService:
         else:
             raise ValueError("mode must be symbol, dependency or owner.")
 
-        return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete)
+        freshness = "UNVERIFIED" if current_revision is None else ("CURRENT" if current_revision == snapshot.source_revision else "STALE")
+        return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete, freshness)
 
     def _tracked_paths(self) -> list[str]:
         env = {
@@ -383,7 +392,17 @@ class SelfIntrospectionService:
             kind=kind,
             symbols=tuple(sorted(set(symbols), key=lambda s: (s.name.casefold(), s.line, s.kind))),
             imports=tuple(sorted(set(imports), key=str.casefold)),
+            is_entry_point=self._is_entry_point(rel),
         ), diagnostics, ownership
+
+    @staticmethod
+    def _is_entry_point(rel: str) -> bool:
+        name = Path(rel).name.casefold()
+        return name in {
+            "main.py", "__main__.py", "main.rs", "lib.rs", "index.ts",
+            "index.tsx", "index.js", "index.jsx", "start_kira.bat",
+            "install.bat", "update_kira.bat",
+        } or name.startswith(("vite.config.", "webpack.config."))
 
     @staticmethod
     def _file_kind(rel: str) -> str:
