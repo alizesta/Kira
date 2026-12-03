@@ -174,7 +174,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 2 — Frontend Foundation & Design System
 
-**Status:** [ ] BLOCKED — AFTER UI TASK G0
+**Status:** [~] IN PROGRESS — OWNER AUTHORIZED FOUNDATION WORK; G0 HOST ACCEPTANCE STILL PENDING
 
 **Scope**
 - Repo layout for the UI workspace and toolchain (record all packages with licences); token system with per-character palettes; `@kira/glass`; components L3; custom neon icon set; i18n (fa/en) with RTL via logical properties; component catalogue for owner visual review.
