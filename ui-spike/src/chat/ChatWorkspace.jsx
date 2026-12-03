@@ -1,0 +1,616 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AvatarSlot } from "../components/AvatarSlot.jsx";
+
+function unwrap(raw) {
+  let response = raw;
+  if (typeof response === "string") {
+    try { response = JSON.parse(response); }
+    catch { throw new Error("پاسخ Bridge معتبر نیست."); }
+  }
+  if (!response || typeof response !== "object") throw new Error("پاسخ Bridge خالی است.");
+  if (response.ok === false) throw new Error(response.error?.message || response.error?.code || "درخواست ناموفق بود.");
+  return response.payload && Object.prototype.hasOwnProperty.call(response.payload, "result")
+    ? response.payload.result : response.payload;
+}
+
+function listOf(value) {
+  if (Array.isArray(value)) return value;
+  if (value && Array.isArray(value.items)) return value.items;
+  if (value && Array.isArray(value.results)) return value.results;
+  return [];
+}
+
+function characterIdOf(item) {
+  return String(item?.character_id || item?.id || item?.cid || "");
+}
+
+function conversationIdOf(item) {
+  return String(item?.conversation_id || item?.id || item?.uuid || "");
+}
+
+function normalizeMessage(item, index) {
+  const roleValue = String(item?.role || item?.speaker || item?.author || item?.type || "").toLowerCase();
+  const role = roleValue.includes("user") || roleValue === "human" ? "user" : "assistant";
+  const text = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
+  return {
+    id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
+    role,
+    text: typeof text === "string" ? text : String(text ?? ""),
+    createdAt: item?.created_at || item?.timestamp || item?.time || null
+  };
+}
+
+function formatTime(value, locale) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-US", {
+    hour: "2-digit", minute: "2-digit"
+  }).format(date);
+}
+
+function VirtualMessageList({ messages, streamingText, locale, onNearBottom }) {
+  const viewportRef = useRef(null);
+  const heightsRef = useRef(new Map());
+  const [viewport, setViewport] = useState({ top: 0, height: 520 });
+  const [measureVersion, setMeasureVersion] = useState(0);
+  const stickToBottom = useRef(true);
+  const rendered = useMemo(() => {
+    const result = messages.slice();
+    if (streamingText) result.push({ id: "__streaming__", role: "assistant", text: streamingText, createdAt: null, streaming: true });
+    return result;
+  }, [messages, streamingText]);
+
+  const offsets = useMemo(() => {
+    const values = [0];
+    for (let i = 0; i < rendered.length; i += 1) {
+      values.push(values[i] + (heightsRef.current.get(rendered[i].id) || 124));
+    }
+    return values;
+  }, [rendered, measureVersion]);
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return undefined;
+    const update = () => {
+      const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+      stickToBottom.current = distance < 150;
+      setViewport({ top: element.scrollTop, height: element.clientHeight });
+      onNearBottom?.(stickToBottom.current);
+    };
+    update();
+    element.addEventListener("scroll", update, { passive: true });
+    const resize = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    if (resize) resize.observe(element);
+    return () => {
+      element.removeEventListener("scroll", update);
+      resize?.disconnect();
+    };
+  }, [onNearBottom]);
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(entries => {
+      let changed = false;
+      for (const entry of entries) {
+        const node = entry.target;
+        const index = Number(node.getAttribute("data-virtual-index"));
+        const item = rendered[index];
+        if (!item) continue;
+        const height = Math.ceil(entry.contentRect.height);
+        if (height > 0 && heightsRef.current.get(item.id) !== height) {
+          heightsRef.current.set(item.id, height);
+          changed = true;
+        }
+      }
+      if (changed) setMeasureVersion(version => version + 1);
+    });
+    element.querySelectorAll("[data-virtual-index]").forEach(node => observer.observe(node));
+    return () => observer.disconnect();
+  }, [rendered, offsets]);
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
+  }, [rendered.length, streamingText]);
+
+  let start = 0;
+  while (start < rendered.length && offsets[start + 1] < viewport.top) start += 1;
+  const overscan = 5;
+  start = Math.max(0, start - overscan);
+  let end = start;
+  const edge = viewport.top + viewport.height;
+  while (end < rendered.length && offsets[end] < edge) end += 1;
+  end = Math.min(rendered.length, end + overscan);
+
+  return <div className="kira-message-viewport" ref={viewportRef} role="log" aria-live="polite" aria-relevant="additions text">
+    <div className="kira-message-spacer" style={{ height: offsets[start] || 0 }} />
+    {rendered.slice(start, end).map((message, localIndex) => {
+      const index = start + localIndex;
+      return <article className={"kira-message kira-message--" + message.role + (message.streaming ? " is-streaming" : "")}
+        key={message.id} data-virtual-index={index}>
+        {message.role === "assistant" && <AvatarSlot size="small" label="Kira" />}
+        <div className="kira-message__body">
+          <div className="kira-message__meta">
+            <strong>{message.role === "user" ? (locale === "fa" ? "شما" : "You") : "Kira"}</strong>
+            {message.createdAt && <time>{formatTime(message.createdAt, locale)}</time>}
+            {message.streaming && <span className="kira-streaming-label">{locale === "fa" ? "در حال نوشتن" : "Streaming"}</span>}
+          </div>
+          <p dir="auto">{message.text}</p>
+        </div>
+        {message.role === "user" && <span className="kira-user-avatar" aria-hidden="true">●</span>}
+      </article>;
+    })}
+    <div className="kira-message-spacer" style={{ height: Math.max(0, offsets[rendered.length] - offsets[end]) }} />
+  </div>;
+}
+
+export default function ChatWorkspace({ locale = "fa" }) {
+  const fa = locale === "fa";
+  const text = fa ? {
+    welcome: "خوش برگشتی", greeting: "امروز از کجا شروع کنیم؟", conversations: "گفتگوها",
+    newChat: "گفتگوی تازه", search: "جستجوی گفتگوها", composer: "پیامت را برای کیرا بنویس...",
+    send: "ارسال", stop: "توقف", noMessages: "هنوز پیامی در این گفتگو نیست.",
+    noConversation: "برای شروع، یک گفتگوی تازه بساز.", unavailable: "اتصال به هسته کیرا برقرار نیست.",
+    loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
+    news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
+    disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
+    attachment: "پیوست (هنوز از Bridge پشتیبانی نمی‌شود)", today: "امروز", error: "خطا",
+    chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
+    retrying: "در حال اتصال مجدد..."
+  } : {
+    welcome: "Welcome back", greeting: "Where shall we begin today?", conversations: "Conversations",
+    newChat: "New chat", search: "Search conversations", composer: "Write a message to Kira...",
+    send: "Send", stop: "Stop", noMessages: "There are no messages in this conversation yet.",
+    noConversation: "Create a new conversation to get started.", unavailable: "Kira Core is not connected.",
+    loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
+    news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
+    disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
+    attachment: "Attachment (not available through the Bridge yet)", today: "Today", error: "Error",
+    chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
+    retrying: "Reconnecting..."
+  };
+
+  const [bridgeReady, setBridgeReady] = useState(Boolean(window.kiraBridge?.dispatch));
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [characters, setCharacters] = useState([]);
+  const [activeCharacterId, setActiveCharacterId] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [conversations, setConversations] = useState([]);
+  const [activeConversationId, setActiveConversationId] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [mood, setMood] = useState(null);
+  const [news, setNews] = useState([]);
+  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [activeRequestId, setActiveRequestId] = useState("");
+  const [streamingText, setStreamingText] = useState("");
+  const [statusMessage, setStatusMessage] = useState("");
+  const requestSequence = useRef(0);
+  const streamSequence = useRef(0);
+  const activeCharacterRef = useRef("");
+  const activeSessionRef = useRef("");
+  const activeConversationRef = useRef("");
+  const requestIdRef = useRef("");
+
+  const call = useCallback((command, payload = {}, characterId) => new Promise((resolve, reject) => {
+    const bridge = window.kiraBridge;
+    if (!bridge || typeof bridge.dispatch !== "function") {
+      reject(new Error(text.unavailable));
+      return;
+    }
+    requestSequence.current += 1;
+    const request = {
+      protocol_version: 1,
+      request_id: "chat-" + Date.now().toString(36) + "-" + requestSequence.current.toString(36),
+      command,
+      ...(characterId ? { character_id: characterId } : {}),
+      payload
+    };
+    let settled = false;
+    const timeout = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(fa ? "پاسخ هسته بیش از حد طول کشید." : "Core response timed out."));
+    }, 30000);
+    try {
+      bridge.dispatch(JSON.stringify(request), raw => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        try { resolve(unwrap(raw)); }
+        catch (cause) { reject(cause); }
+      });
+    } catch (cause) {
+      settled = true;
+      window.clearTimeout(timeout);
+      reject(cause);
+    }
+  }), [fa, text.unavailable]);
+
+  const loadMessages = useCallback(async (characterId, conversationId) => {
+    if (!characterId || !conversationId) {
+      setMessages([]);
+      return;
+    }
+    const result = await call("chat.get_messages", {
+      character_id: characterId, conversation_id: conversationId, limit: 2000
+    }, characterId);
+    setMessages(listOf(result).map(normalizeMessage));
+  }, [call]);
+
+  const loadConversations = useCallback(async (characterId, preferredId) => {
+    if (!characterId) return [];
+    const result = await call("chat.list_conversations", { character_id: characterId }, characterId);
+    const items = listOf(result);
+    setConversations(items);
+    const selected = items.find(item => conversationIdOf(item) === preferredId) || items[0] || null;
+    const selectedId = selected ? conversationIdOf(selected) : "";
+    setActiveConversationId(selectedId);
+    activeConversationRef.current = selectedId;
+    await loadMessages(characterId, selectedId);
+    return items;
+  }, [call, loadMessages]);
+
+  const loadWorkspace = useCallback(async () => {
+    if (!window.kiraBridge?.dispatch) return;
+    setLoading(true);
+    setError("");
+    try {
+      const [settingsResult, characterResult, sessionResult] = await Promise.all([
+        call("settings.get", { keys: ["active_character_id"] }),
+        call("character.list", {}),
+        call("session.list", {})
+      ]);
+      const settings = settingsResult?.values || settingsResult || {};
+      const availableCharacters = listOf(characterResult).map(item => ({
+        ...item, id: characterIdOf(item), name: String(item?.name || item?.display_name || characterIdOf(item))
+      })).filter(item => item.id);
+      setCharacters(availableCharacters);
+      const preferred = String(settings.active_character_id || "");
+      const chosen = availableCharacters.find(item => item.id === preferred) ||
+        availableCharacters.find(item => item.id === "kira") || availableCharacters[0];
+      if (!chosen) throw new Error(fa ? "هیچ شخصیتی از هسته دریافت نشد." : "Core returned no characters.");
+      const characterId = chosen.id;
+      setActiveCharacterId(characterId);
+      activeCharacterRef.current = characterId;
+
+      const sessions = listOf(sessionResult);
+      let session = sessions.find(item => String(item.character_id || item.cid || "") === characterId);
+      if (!session || !session.session_id) {
+        session = await call("session.create", { character_id: characterId }, characterId);
+      } else {
+        await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
+      }
+      const nextSessionId = String(session?.session_id || "");
+      if (!nextSessionId) throw new Error(fa ? "نشست فعال دریافت نشد." : "No active session was returned.");
+      setSessionId(nextSessionId);
+      activeSessionRef.current = nextSessionId;
+
+      const conversationsResult = await call("chat.list_conversations", { character_id: characterId }, characterId);
+      const conversationItems = listOf(conversationsResult);
+      setConversations(conversationItems);
+      const preferredConversation = String(session?.conversation_id || "");
+      const selected = conversationItems.find(item => conversationIdOf(item) === preferredConversation) || conversationItems[0] || null;
+      const selectedId = selected ? conversationIdOf(selected) : "";
+      setActiveConversationId(selectedId);
+      activeConversationRef.current = selectedId;
+      await loadMessages(characterId, selectedId);
+
+      try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
+      catch { setMood(null); }
+      try { setNews(listOf(await call("news.list", {}))); }
+      catch { setNews([]); }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [call, fa, loadMessages]);
+
+  useEffect(() => {
+    const ready = () => setBridgeReady(Boolean(window.kiraBridge?.dispatch));
+    window.addEventListener("kira-qt-bridge-ready", ready);
+    ready();
+    return () => window.removeEventListener("kira-qt-bridge-ready", ready);
+  }, []);
+
+  useEffect(() => {
+    if (bridgeReady) void loadWorkspace();
+  }, [bridgeReady, loadWorkspace]);
+
+  const refreshActiveConversation = useCallback(async () => {
+    if (activeCharacterRef.current && activeConversationRef.current) {
+      try { await loadMessages(activeCharacterRef.current, activeConversationRef.current); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    }
+  }, [loadMessages]);
+
+  useEffect(() => {
+    const bridge = window.kiraBridge;
+    if (!bridge?.eventReceived?.connect) return undefined;
+    const onEvent = raw => {
+      let envelope;
+      try { envelope = typeof raw === "string" ? JSON.parse(raw) : raw; }
+      catch { return; }
+      if (envelope?.kind === "stream") {
+        const stream = envelope.stream || {};
+        if (stream.request_id && requestIdRef.current && stream.request_id !== requestIdRef.current) return;
+        if (Number(stream.sequence || 0) <= streamSequence.current) return;
+        streamSequence.current = Number(stream.sequence || 0);
+        if (stream.chunk) setStreamingText(value => value + stream.chunk);
+        if (stream.done) {
+          setBusy(false);
+          setActiveRequestId("");
+          requestIdRef.current = "";
+          setStreamingText("");
+          void refreshActiveConversation();
+        }
+        return;
+      }
+      if (envelope?.kind !== "event") return;
+      const event = envelope.event || {};
+      const eventCharacter = event.character_id || event.payload?.character_id;
+      if (eventCharacter && activeCharacterRef.current && eventCharacter !== activeCharacterRef.current) return;
+      const type = event.event_type;
+      if (type === "request_started" || type === "request_submitted") setBusy(true);
+      if (type === "message_saved" || type === "history_loaded") void refreshActiveConversation();
+      if (type === "request_completed" || type === "request_failed" || type === "request_cancelled") {
+        if (event.request_id && requestIdRef.current && event.request_id !== requestIdRef.current) return;
+        setBusy(false);
+        setActiveRequestId("");
+        requestIdRef.current = "";
+        setStreamingText("");
+        if (type === "request_failed") setError(event.payload?.message || (fa ? "پاسخ‌دهی با خطا متوقف شد." : "The request failed."));
+        void refreshActiveConversation();
+      }
+    };
+    bridge.eventReceived.connect(onEvent);
+    return () => {
+      try { bridge.eventReceived.disconnect(onEvent); } catch { /* Qt may already be shutting down. */ }
+    };
+  }, [fa, refreshActiveConversation]);
+
+  const selectConversation = async item => {
+    const id = conversationIdOf(item);
+    if (!id || id === activeConversationRef.current) return;
+    setActiveConversationId(id);
+    activeConversationRef.current = id;
+    setMessages([]);
+    setError("");
+    try { await loadMessages(activeCharacterRef.current, id); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+  };
+
+  const createConversation = async () => {
+    if (!activeCharacterRef.current) return;
+    setError("");
+    try {
+      const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
+      const id = conversationIdOf(created);
+      if (!id) throw new Error(fa ? "شناسه گفتگوی تازه دریافت نشد." : "Core did not return a conversation id.");
+      const item = { ...created, id, title: created.title || (fa ? "گفتگوی تازه" : "New conversation") };
+      setConversations(current => [item, ...current.filter(row => conversationIdOf(row) !== id)]);
+      setActiveConversationId(id);
+      activeConversationRef.current = id;
+      setMessages([]);
+      setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const changeCharacter = async characterId => {
+    if (!characterId || characterId === activeCharacterRef.current) return;
+    setLoading(true);
+    setError("");
+    try {
+      await call("settings.set", { key: "active_character_id", value: characterId }, characterId);
+      const sessionResult = await call("session.list", {});
+      const sessions = listOf(sessionResult);
+      let session = sessions.find(item => String(item.character_id || item.cid || "") === characterId);
+      if (!session || !session.session_id) session = await call("session.create", { character_id: characterId }, characterId);
+      else await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
+      const nextSessionId = String(session?.session_id || "");
+      if (!nextSessionId) throw new Error(fa ? "نشست شخصیت فعال نشد." : "Could not activate the character session.");
+      setActiveCharacterId(characterId);
+      activeCharacterRef.current = characterId;
+      setSessionId(nextSessionId);
+      activeSessionRef.current = nextSessionId;
+      const result = await call("chat.list_conversations", { character_id: characterId }, characterId);
+      const items = listOf(result);
+      setConversations(items);
+      const selected = items[0] || null;
+      const id = selected ? conversationIdOf(selected) : "";
+      setActiveConversationId(id);
+      activeConversationRef.current = id;
+      await loadMessages(characterId, id);
+      try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
+      catch { setMood(null); }
+      setStreamingText("");
+      setBusy(false);
+      setActiveRequestId("");
+      requestIdRef.current = "";
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submit = async event => {
+    event?.preventDefault?.();
+    const messageText = draft.trim();
+    if (!messageText || busy || !activeCharacterRef.current || !activeSessionRef.current) return;
+    setError("");
+    setStatusMessage("");
+    let conversationId = activeConversationRef.current;
+    try {
+      if (!conversationId) {
+        const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
+        conversationId = conversationIdOf(created);
+        if (!conversationId) throw new Error(fa ? "ساخت گفتگو ناموفق بود." : "Could not create a conversation.");
+        const item = { ...created, id: conversationId, title: messageText.slice(0, 48) };
+        setConversations(current => [item, ...current]);
+        setActiveConversationId(conversationId);
+        activeConversationRef.current = conversationId;
+      }
+      const optimistic = { id: "pending-" + Date.now(), role: "user", text: messageText, createdAt: null, pending: true };
+      setMessages(current => [...current, optimistic]);
+      setDraft("");
+      setBusy(true);
+      setStreamingText("");
+      streamSequence.current = 0;
+      const result = await call("chat.submit_message", {
+        session_id: activeSessionRef.current,
+        character_id: activeCharacterRef.current,
+        conversation_id: conversationId,
+        text: messageText,
+        voice: false
+      }, activeCharacterRef.current);
+      const requestId = String(result?.request_id || result?.requestId || "");
+      if (requestId) {
+        setActiveRequestId(requestId);
+        requestIdRef.current = requestId;
+      } else {
+        setBusy(false);
+        await refreshActiveConversation();
+      }
+    } catch (cause) {
+      setBusy(false);
+      setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const cancel = async () => {
+    const id = activeRequestId || requestIdRef.current;
+    if (!id) return;
+    try {
+      await call("chat.cancel_request", { request_id: id, partial_status: "cancelled" }, activeCharacterRef.current);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const archiveConversation = async (event, item) => {
+    event.stopPropagation();
+    const id = conversationIdOf(item);
+    if (!id || !activeCharacterRef.current) return;
+    try {
+      await call("chat.archive_conversation", { conversation_id: id, character_id: activeCharacterRef.current }, activeCharacterRef.current);
+      const next = conversations.filter(row => conversationIdOf(row) !== id);
+      setConversations(next);
+      if (activeConversationRef.current === id) {
+        const selected = next[0] || null;
+        const nextId = selected ? conversationIdOf(selected) : "";
+        setActiveConversationId(nextId);
+        activeConversationRef.current = nextId;
+        await loadMessages(activeCharacterRef.current, nextId);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const filteredConversations = useMemo(() => conversations.filter(item => {
+    const title = String(item.title || item.name || item.preview || "");
+    return title.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+  }), [conversations, query]);
+
+  const activeCharacter = characters.find(item => item.id === activeCharacterId);
+  const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
+  const focusValue = mood?.focus ?? mood?.focus_score ?? mood?.intensity;
+  const newsItems = news.slice(0, 3);
+
+  return <section className="kira-chat-workspace" dir={fa ? "rtl" : "ltr"}>
+    <aside className="kira-conversation-rail">
+      <div className="kira-rail-heading">
+        <div><span className="kira-eyebrow">KIRA · CHAT</span><h2>{text.conversations}</h2></div>
+        <button className="kira-icon-button" type="button" onClick={createConversation} title={text.newChat} aria-label={text.newChat}>＋</button>
+      </div>
+      <label className="kira-search">
+        <span aria-hidden="true">⌕</span>
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder={text.search} />
+      </label>
+      <div className="kira-conversation-list">
+        {filteredConversations.map((item, index) => {
+          const id = conversationIdOf(item);
+          const title = String(item.title || item.name || item.preview || (fa ? "گفتگو" : "Conversation " + (index + 1)));
+          return <button type="button" className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")}
+            key={id || index} onClick={() => void selectConversation(item)}>
+            <span className="kira-conversation-glyph">◌</span>
+            <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
+            <span className="kira-conversation-actions" onClick={event => event.stopPropagation()}>
+              <button type="button" title={text.archived} aria-label={text.archived} onClick={event => void archiveConversation(event, item)}>⋯</button>
+            </span>
+          </button>;
+        })}
+        {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
+      </div>
+      <div className="kira-character-picker">
+        <span>{text.chooseCharacter}</span>
+        <div className="kira-character-tabs">
+          {characters.map(character => <button type="button" key={character.id}
+            className={character.id === activeCharacterId ? "is-active" : ""}
+            onClick={() => void changeCharacter(character.id)} title={character.name}>
+            <span>{character.name.slice(0, 1).toUpperCase()}</span><small>{character.name}</small>
+          </button>)}
+        </div>
+      </div>
+    </aside>
+
+    <main className="kira-chat-main">
+      <header className="kira-chat-header">
+        <div><span className="kira-eyebrow">{text.welcome}</span><h1>{activeCharacter?.name || "Kira"}</h1><p>{text.greeting}</p></div>
+        <div className="kira-chat-header-status"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
+      </header>
+      {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" onClick={() => setError("")}>×</button></div>}
+      {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
+        loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
+        <div className="kira-chat-card">
+          {messages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
+            <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} />}
+          <form className="kira-composer" onSubmit={submit}>
+            <button className="kira-composer-tool" type="button" disabled title={text.attachment} aria-label={text.attachment}>＋</button>
+            <textarea value={draft} rows={1} disabled={!bridgeReady || loading || busy}
+              placeholder={text.composer} onChange={event => setDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void submit(event);
+                }
+              }} />
+            {busy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}>■</button> :
+              <button className="kira-send-button" type="submit" disabled={!draft.trim() || !bridgeReady || loading} title={text.send} aria-label={text.send}>➤</button>}
+          </form>
+          <div className="kira-composer-footer"><span>{statusMessage || (fa ? "Enter برای ارسال · Shift + Enter برای خط جدید" : "Enter to send · Shift + Enter for a new line")}</span><span>{busy ? (fa ? "در حال پاسخ‌گویی..." : "Kira is responding...") : text.statusReady}</span></div>
+        </div>
+      }
+    </main>
+
+    <aside className="kira-chat-side-rail">
+      <section className="kira-profile-card">
+        <AvatarSlot size="large" label={activeCharacter?.name || "Kira"} />
+        <h2>{activeCharacter?.name || "Kira"}</h2><p>{text.profile}</p>
+        <span className={"kira-core-badge" + (bridgeReady ? " is-online" : "")}>{bridgeReady ? text.connected : text.disconnected}</span>
+      </section>
+      <section className="kira-info-card">
+        <div className="kira-card-title"><h3>{text.mood}</h3><span>✧</span></div>
+        <strong>{String(moodLabel)}</strong>
+        <div className="kira-info-line"><span>{text.focus}</span><b>{focusValue === undefined || focusValue === null ? "—" : String(focusValue)}</b></div>
+      </section>
+      <section className="kira-info-card kira-news-card">
+        <div className="kira-card-title"><h3>{text.news}</h3><span>◈</span></div>
+        {newsItems.length ? newsItems.map((item, index) => <div className="kira-news-item" key={item.id || item.url || index}>
+          <strong>{String(item.title || item.headline || item.name || "")}</strong>
+          {item.source && <small>{String(item.source)}</small>}
+        </div>) : <p className="kira-empty-hint">{text.unavailableData}</p>}
+      </section>
+      <button className="kira-reload-button" type="button" disabled={loading} onClick={() => void loadWorkspace()}>{loading ? text.loading : text.retry}</button>
+    </aside>
+  </section>;
+}
