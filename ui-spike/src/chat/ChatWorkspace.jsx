@@ -635,7 +635,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     if (!id || !activeCharacterRef.current) return;
     try {
       const archived = await call("chat.archive_conversation", { conversation_id: id, character_id: activeCharacterRef.current }, activeCharacterRef.current);
-      if (archived === false || archived?.success === false) throw new Error(fa ? "بایگانی گفتگو ناموفق بود." : "Could not archive the conversation.");
+      if (archived === false || archived?.success === false || archived?.archived === false) throw new Error(fa ? "بایگانی گفتگو ناموفق بود." : "Could not archive the conversation.");
       const next = conversations.filter(row => conversationIdOf(row) !== id);
       setConversations(next);
       if (activeConversationRef.current === id) {
