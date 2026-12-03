@@ -499,9 +499,15 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 **Verification-rule exception:** For these three handoff items only, the owner authorizes the assigned agent to run local dependency installation, lockfile generation, frontend build/typecheck, focused Python tests and the local full test suite when the available environment supports them. **Do not trigger GitHub Actions** as part of this work; preserve the repository's Actions quota. Hardware-dependent Voice tests, real Windows/WebEngine behavior, DPI/performance measurements and visual acceptance must remain explicitly pending unless they are actually run on the target Windows machine.
 
+## Completion report (2026-12-03, Linux, Python 3.13.18, Node 22.23.5, npm 10.9.9)
+
+- H1: lockfiles `ui-spike/package-lock.json` (production root) and `ui/package-lock.json` (typecheck workspace). `npm ci` in both; `npm run build` in `ui-spike` (output `ui-spike/dist`) and `ui`; `npm run typecheck` in `ui`: all pass. Fixed literal `\n` and double-escaped regexes, and TS errors in settings panels. Vite warns that the main chunk exceeds 500 kB.
+- H2: `switch_ui_engine` saves via `config.save_settings`; test `tests/test_ui_engine_persistence.py`. Default stays `legacy`.
+- H3: fixed syntax errors in `tests/test_websearch.py` and `tests/test_installer_scripts.py`. Focused UI/Bridge/Voice pytest run: `17 failed, 131 passed in 1.41s`. Open: bridge dispatcher (3 cases), `test_voice_stop` fixture lacks new bootstrap dependencies, source-structure assertions in voice/chat wiring tests. Full suite (per-module unittest) still has many failures, including imports of missing modules (`kira.emotion.runtime`, `director`, etc.) and a Bus error in `test_motion_manager`. Codegen check and Windows/hardware acceptance not run. GitHub Actions not triggered.
+
 ## H1 — Reproducible frontend install and committed lockfile
 
-**Status:** [ ] NOT STARTED — SENIOR-AGENT HANDOFF.
+**Status:** [x] IMPLEMENTED 2026-12-03 — see completion report below.
 
 **Observed baseline (new-main, HEAD `577f673f4f65cb06b8237cb84d2846e430ab3159`):** `ui-spike/package.json` and `ui/package.json` pin direct dependency versions, but the recursive repository tree contains no `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml` or `yarn.lock`. `ui-spike/README.md` identifies `ui-spike` as the production WebShell bundle entry and documents `npm install` followed by `npm run build` there. The spike imports shared `ui/` packages through the Vite aliases in `ui-spike/vite.config.js`.
 
@@ -519,7 +525,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## H2 — Safe Web UI cutover readiness (keep rollback)
 
-**Status:** [ ] NOT STARTED — SENIOR-AGENT HANDOFF; DESTRUCTIVE RETIREMENT REMAINS OWNER-GATED.
+**Status:** [ ] PARTIAL — runtime switch now persists; full call-site/inventory audit and owner gates pending.
 
 **Observed baseline**
 - `kira/settings_schema.py` still defaults `ui_engine` to `legacy`.
@@ -542,7 +548,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## H3 — UI/Voice regression validation and failure triage
 
-**Status:** [ ] NOT STARTED — SENIOR-AGENT HANDOFF; TARGET-WINDOWS ACCEPTANCE STILL SEPARATE.
+**Status:** [ ] PARTIAL — failures remain; see completion report below.
 
 **Known failing baseline**
 - The latest inspected workflow run was `47063536395` (`Build Kira Update`), on commit `2051d3e45a08b8e8fe014d083a9f90e974c2911f` of `new-main` — older than the tracker baseline above. Both `portable-regression` and `windows-full-suite` failed; `package-and-release` was skipped.

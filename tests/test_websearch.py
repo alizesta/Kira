@@ -554,7 +554,7 @@ class GeminiQuotaBackoffTests(unittest.TestCase):
 class ImageSearchQuerySafetyTests(unittest.TestCase):
     def test_failed_image_description_never_falls_back_to_raw_user_text(self):
         images = [{"b64": "encoded", "mime": "image/png"}]
-        with mock.patch.object(ws, "gemini_image_search", side_effect=ws.SearchError("model unavailable")), \\
+        with mock.patch.object(ws, "gemini_image_search", side_effect=ws.SearchError("model unavailable")), \
                 mock.patch.object(ws, "research") as research:
             with self.assertRaises(ws.SearchError) as ctx:
                 ws.image_research(

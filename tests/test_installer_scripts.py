@@ -144,11 +144,6 @@ class InstallerScriptTests(unittest.TestCase):
         self.assertIn("Native tool-calling smoke test passed", model_setup)
         self.assertNotIn('set "PKGS=Pillow ', self.installer)
 
-
-if __name__ == "__main__":
-    unittest.main()
-, self.updater)
-
     def test_installer_keeps_ollama_setup_separate_from_python_dependency_groups(self):
         self.assertIn('"%VENV_PY%" -m kira.setup_manager --interactive', self.installer)
         self.assertNotIn("Ollama.Ollama", self.installer)

@@ -24,6 +24,8 @@ except ImportError:  # The legacy desktop UI must remain usable without QtWebEng
 
 
 WEB_ENGINE_AVAILABLE = QWebEngineView is not None
+from ..config import save_settings
+
 _LOG = logging.getLogger("kira.ui.web_shell")
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_BUNDLE = _REPO_ROOT / "ui-spike" / "dist" / "index.html"
@@ -374,7 +376,7 @@ def install_web_shell(
     return True
 
 
-def switch_ui_engine(
+def _switch_ui_engine(
     window,
     engine: str,
     bridge_runtime=None,
@@ -408,3 +410,22 @@ def switch_ui_engine(
     active_settings["ui_engine"] = "legacy"
     window._ui_engine_active = "legacy"
     return False
+
+
+def switch_ui_engine(
+    window,
+    engine: str,
+    bridge_runtime=None,
+    settings: dict[str, Any] | None = None,
+) -> bool:
+    """Switch surfaces and persist the resulting choice so it survives a restart."""
+    if str(engine or "").strip().lower() not in {"legacy", "web"}:
+        return False
+    active = settings if settings is not None else window.presentation_context.services.settings
+    switched = _switch_ui_engine(window, engine, bridge_runtime, active)
+    try:
+        save_settings(active)
+    except Exception:
+        _LOG.exception("Could not persist ui_engine selection")
+        return False
+    return switched

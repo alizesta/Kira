@@ -42,3 +42,6 @@ kira_fixes/
 
 # Local pre-update rollback snapshots
 backup_prev/
+
+# Node
+node_modules/

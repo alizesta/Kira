@@ -478,7 +478,7 @@ function ConnectionsPanel({
   const createProvider = async () => {
     const label = providerCreate.label.trim();
     const baseUrl = providerCreate.baseUrl.trim();
-    if (!label || !/^https?:\\/\\/\\S+$/i.test(baseUrl)) {
+    if (!label || !/^https?:\/\/\S+$/i.test(baseUrl)) {
       setStatus(fa ? "نام و آدرس معتبر Provider را وارد کن." : "Enter a provider name and a valid HTTP(S) URL.");
       return;
     }
@@ -600,7 +600,7 @@ function ConnectionsPanel({
           placeholder={fa ? "کلید API (اختیاری؛ امن ذخیره می‌شود)" : "API key (optional; stored securely)"}
           value={providerCreate.apiKey} disabled={busy}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, apiKey: event.target.value }))} />}
-        <GlassButton disabled={busy || !providerCreate.label.trim() || !/^https?:\\/\\/\\S+$/i.test(providerCreate.baseUrl.trim())}
+        <GlassButton disabled={busy || !providerCreate.label.trim() || !/^https?:\/\/\S+$/i.test(providerCreate.baseUrl.trim())}
           onClick={() => void createProvider()}>{fa ? "ساخت اتصال" : "Create provider"}</GlassButton>
       </div>
       {providers.map(provider => {
@@ -687,7 +687,7 @@ function ConnectionsPanel({
       {routes.map(route => <article className="kira-domain-route" key={route.id}>
         <div className="kira-domain-route__top">
           <div><strong>{route.provider}</strong><small>{route.id}</small></div>
-          <GlassSwitch checked={route.enabled} disabled={busy}
+          <GlassSwitch checked={Boolean(route.enabled)} disabled={busy}
             label={fa ? "فعال" : "Enabled"}
             onChange={enabled => void update(route.id, { enabled })} />
         </div>
@@ -922,7 +922,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
 
   useEffect(() => { void refresh().catch(error => setStatus(errorMessage(error, fa))); }, [refresh]);
 
-  const apply = async (command: Parameters<DomainSettingsClient["call"]>[0], payload: Dict, success: string) => {
+  const apply = async (command: Parameters<SettingsDomainClient["call"]>[0], payload: Dict, success: string) => {
     setBusy(true);
     setStatus("");
     try {
@@ -1010,17 +1010,17 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">
         <span>{fa ? "پروفایل Eye Mode" : "Eye Mode profile"}</span>
-        <GlassSelect value={String(state.profile || "competitive_safe")} options={profileOptions} disabled={busy}
+        <GlassSelect label={fa ? "پروفایل Eye Mode" : "Eye Mode profile"} value={String(state.profile || "competitive_safe")} options={profileOptions} disabled={busy}
           onChange={profile => void apply("vision.set_profile", { profile }, fa ? "پروفایل Eye Mode ذخیره شد." : "Eye Mode profile saved.")} />
       </label>
       <label className="kira-domain-field">
         <span>{fa ? "حالت پردازش Vision" : "Vision processing mode"}</span>
-        <GlassSelect value={String(state.vision_mode || "smart")} options={modeOptions} disabled={busy}
+        <GlassSelect label={fa ? "حالت پردازش Vision" : "Vision processing mode"} value={String(state.vision_mode || "smart")} options={modeOptions} disabled={busy}
           onChange={mode => void apply("vision.set_mode", { mode }, fa ? "حالت پردازش Vision ذخیره شد." : "Vision processing mode saved.")} />
       </label>
       <label className="kira-domain-field">
         <span>{fa ? "مانیتور" : "Monitor"}</span>
-        <GlassSelect value={String(state.monitor_id || "")} options={monitorOptions} disabled={busy}
+        <GlassSelect label={fa ? "مانیتور" : "Monitor"} value={String(state.monitor_id || "")} options={monitorOptions} disabled={busy}
           onChange={monitor_id => void apply("vision.set_monitor", { monitor_id }, fa ? "مانیتور انتخاب شد." : "Monitor selected.")} />
       </label>
     </div>
@@ -1042,7 +1042,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">
         <span>{fa ? "نوع قانون مجازسازی" : "Allow rule type"}</span>
-        <GlassSelect value={allowKind} options={[
+        <GlassSelect label={fa ? "نوع قانون مجازسازی" : "Allow rule type"} value={allowKind} options={[
           { value: "exe", label: "Executable" }, { value: "title", label: fa ? "عنوان پنجره" : "Window title" },
           { value: "path", label: fa ? "مسیر" : "Path" }
         ]} disabled={busy} onChange={setAllowKind} />
@@ -1115,7 +1115,7 @@ function HelpDiagnosticsPanel({
     try {
       const result = asRecord(await client.call("console.clear"));
       if (result.cleared !== true) throw new Error(fa ? "پاک‌سازی نمای کنسول تأیید نشد." : "Core did not confirm the console view was cleared.");
-      setConsoleSnapshot(current => ({
+      setConsoleSnapshot((current: unknown) => ({
         ...asRecord(current), lines: [], total: 0, available: 0, limit: 500
       }));
       setStatus(fa ? "نمای کنسول پاک شد؛ فایل‌های لاگ و سوابق خطا حفظ شدند." : "Visible console cleared; persisted logs and issue history were preserved.");
@@ -1156,7 +1156,7 @@ function HelpDiagnosticsPanel({
         </label>
         <label className="kira-domain-field">
           <span>{fa ? "سطح" : "Level"}</span>
-          <GlassSelect value={consoleLevel} disabled={consoleBusy} onChange={setConsoleLevel} options={[
+          <GlassSelect label={fa ? "سطح" : "Level"} value={consoleLevel} disabled={consoleBusy} onChange={setConsoleLevel} options={[
             { value: "all", label: fa ? "همه" : "All" }, { value: "debug", label: "Debug" },
             { value: "info", label: "Info" }, { value: "warning", label: "Warning" },
             { value: "error", label: "Error" }, { value: "critical", label: "Critical" },

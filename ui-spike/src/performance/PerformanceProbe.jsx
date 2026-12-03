@@ -161,7 +161,8 @@ function buildReport(active, endedAt) {
       thresholdsNote: "16.7ms and 33.3ms are nominal 60Hz frame-budget markers, not refresh-rate detection."
     },
     interactionToNextFrameMs: latency,
-    longTasksMs: summarize(active.longTasks),\n    eventTimingMs: summarize(active.eventTimings),
+    longTasksMs: summarize(active.longTasks),
+    eventTimingMs: summarize(active.eventTimings),
     streaming: {
       chunks: active.streamChunks,
       spanMs: streamSpanMs,
@@ -298,7 +299,8 @@ function makeRecorder(phase, notes, glassTier) {
 function stopRecorder(active) {
   if (!active) return null;
   cancelAnimationFrame(active.rafId);
-  if (active.observer) active.observer.disconnect();\n  if (active.eventObserver) active.eventObserver.disconnect();
+  if (active.observer) active.observer.disconnect();
+  if (active.eventObserver) active.eventObserver.disconnect();
   for (const remove of active.listeners) remove();
   return buildReport(active, new Date().toISOString());
 }
