@@ -177,9 +177,19 @@ class ProviderApplicationService:
         return route_model.add_ollama_models(settings, names)
 
     def update_provider(self, settings: dict[str, Any], provider_id: str, **changes):
-        return route_model.update_provider(
+        # The Bridge exposes provider enablement alongside editable metadata,
+        # while route_model.update_provider intentionally handles metadata only.
+        enabled = changes.pop("enabled", None)
+        changed = route_model.update_provider(
             settings, provider_id, capabilities=self.detected_capabilities, **changes
         )
+        if enabled is not None:
+            providers = settings.get("providers", {})
+            current = providers.get(provider_id, {}) if isinstance(providers, dict) else {}
+            if isinstance(current, dict) and bool(current.get("enabled", True)) != bool(enabled):
+                api_manager.set_api_enabled(settings, provider_id, bool(enabled))
+                changed.append("enabled")
+        return changed
 
     def add_provider(
         self,
