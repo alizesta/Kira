@@ -62,6 +62,15 @@ class UIBridgeRuntime:
             value = getattr(services, optional, None)
             if value is not None:
                 bindings[optional] = value
+
+        settings_service = getattr(services, "settings_application_service", None)
+        if settings_service is not None:
+            bindings.update({
+                "settings_keys": settings_service.settings_keys,
+                "settings_reader": settings_service.read,
+                "settings_writer": settings_service.write,
+                "secret_writer": settings_service.write_secret,
+            })
         publisher = getattr(services, "chat_event_publisher", None)
         sources = (publisher,) if publisher is not None else ()
         return cls(bindings, event_sources=sources)
