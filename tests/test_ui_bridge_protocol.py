@@ -46,7 +46,7 @@ def test_response_and_event_payloads_redact_credentials() -> None:
     assert event.payload["ready"] is True
 
 
-def test_stream_chunks_require_monotonicity_compatible_sequence_values() -> None:
+def test_stream_chunks_require_non_negative_integer_sequence() -> None:
     assert StreamChunk("stream-1", 0, "hello").sequence == 0
     with pytest.raises(BridgeProtocolError):
         StreamChunk("stream-1", -1, "hello")
