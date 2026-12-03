@@ -79,7 +79,8 @@ export type BridgeCommand =
   "chat.activity_snapshot" |
   "chat.get_turn_attachments" |
   "console.clear" |
-  "coding.stop";
+  "coding.stop" |
+  "chat.update_conversation";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -422,6 +423,12 @@ export interface CommandPayloadMap {
 };
   "console.clear": unknown;
   "coding.stop": unknown;
+  "chat.update_conversation": {
+  conversation_id: string;
+  character_id: string;
+  title?: string;
+  pinned?: boolean;
+};
 }
 
 export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
