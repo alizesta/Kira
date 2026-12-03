@@ -297,7 +297,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - **Inventory decisions:** Appearance, Assistant/AI, Characters, Connections, Eye/Vision, News, Preferences, Skills and Help are covered by the Settings workspace. Home and Chat remain the same existing chat entry point.
 
 **Recorded owner decisions / remaining parity limits**
-- The actual Windows tray menu, frameless drag/resize/titlebar controls, DWM Mica/Acrylic and native window chrome remain native Qt responsibilities; React exposes only the narrow host actions listed above.
+- The actual Windows tray menu, frameless drag/resize/titlebar controls, DWM Mica/Acrylic and native window chrome remain native Qt responsibilities; React exposes only the narrow host actions listed above. The WebEngine bundle also denies local-page access to arbitrary `file://` URLs; sibling bundle assets and the Qt `qrc` WebChannel bootstrap remain the only intended local resources.
 - Kode project/folder selection and command-approval dialogs remain native Qt. Only sanitized text and progress are mirrored into the Web UI.
 - Voice page/device selection, ASR/TTS engine controls, realtime duplex listening and full Voice Call remain in Part C (Voice UI); Read latest and message-level speech are not claimed as a migrated Voice page.
 - Memories and Gallery remain explicit Preview/display-only destinations; Voice Call remains the existing coming-soon destination pending its Part C implementation.
