@@ -215,7 +215,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
-    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -227,7 +227,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
-    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -249,6 +249,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState([]);
+  const [attachmentPreview, setAttachmentPreview] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState("");
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
@@ -585,6 +587,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   const removeAttachment = id => setAttachments(current => current.filter(item => item.id !== id));
+  const closeAttachmentSheet = useCallback(() => setAttachmentPreview(null), []);
+  const closeArchiveDialog = useCallback(() => setArchiveTarget(""), []);
 
   const captureScreen = async () => {
     if (busy || attachmentBusy || !activeCharacterRef.current) return;
@@ -759,9 +763,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   };
 
-  const archiveConversation = async (event, item) => {
-    event.stopPropagation();
-    const id = conversationIdOf(item);
+  const archiveConversation = async id => {
     if (!id || !activeCharacterRef.current) return;
     try {
       const archived = await call("chat.archive_conversation", { conversation_id: id, character_id: activeCharacterRef.current }, activeCharacterRef.current);
@@ -779,6 +781,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         }
         await loadMessages(activeCharacterRef.current, nextId);
       }
+      closeArchiveDialog();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -813,7 +816,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
               <span className="kira-conversation-glyph">◌</span>
               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
             </button>
-            <button className="kira-conversation-archive" type="button" title={text.archived} aria-label={text.archived} onClick={event => void archiveConversation(event, item)}>⋯</button>
+            <button className="kira-conversation-archive" type="button" title={text.archived} aria-label={text.archived} onClick={event => { event.stopPropagation(); setArchiveTarget(conversationIdOf(item)); }}>⋯</button>
           </div>;
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
@@ -849,7 +852,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
           {attachments.length > 0 && <div className="kira-pending-attachments">
             {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
               {item.kind === "image" ? <span className="kira-pending-attachment-icon">▧</span> : <span className="kira-pending-attachment-icon">📎</span>}
-              <span title={item.name}>{item.name}</span>
+              <button type="button" className="kira-pending-attachment__preview" title={text.previewAttachment}
+                onClick={() => setAttachmentPreview(item)}>{item.name}</button>
               <button type="button" onClick={() => removeAttachment(item.id)} title={text.removeAttachment} aria-label={text.removeAttachment}>×</button>
             </div>)}
             <small>{text.attachmentLimit}</small>
@@ -913,5 +917,28 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </section>
       <button className="kira-reload-button" type="button" disabled={loading} onClick={() => void loadWorkspace()}>{loading ? text.loading : text.retry}</button>
     </aside>
+    <Dialog open={Boolean(archiveTarget)} title={text.archiveConfirmTitle} description={text.archiveConfirmBody}
+      dir={fa ? "rtl" : "ltr"} onClose={closeArchiveDialog}
+      actions={<>
+        <button type="button" className="kira-dialog-action" onClick={closeArchiveDialog}>{text.cancel}</button>
+        <button type="button" className="kira-dialog-action is-primary" onClick={() => void archiveConversation(archiveTarget)}>{text.confirmArchive}</button>
+      </>}>
+      <p>{conversations.find(item => conversationIdOf(item) === archiveTarget)?.title || text.conversation}</p>
+    </Dialog>
+    <Sheet open={Boolean(attachmentPreview)} title={attachmentPreview?.name || text.previewAttachment}
+      dir={fa ? "rtl" : "ltr"} onClose={closeAttachmentSheet}
+      actions={attachmentPreview ? <>
+        <button type="button" className="kira-dialog-action" onClick={closeAttachmentSheet}>{text.cancel}</button>
+        <button type="button" className="kira-dialog-action is-danger" onClick={() => {
+          removeAttachment(attachmentPreview.id); closeAttachmentSheet();
+        }}>{text.removeAttachment}</button>
+      </> : null}>
+      {attachmentPreview && <div className="kira-attachment-preview">
+        {attachmentPreview.kind === "image" && attachmentPreview.b64
+          ? <img src={"data:" + (attachmentPreview.mime || "image/jpeg") + ";base64," + attachmentPreview.b64} alt={attachmentPreview.name} />
+          : <p>{attachmentPreview.name}</p>}
+        <small>{(attachmentPreview.size / (1024 * 1024)).toFixed(2)} MB</small>
+      </div>}
+    </Sheet>
   </section>;
 }
