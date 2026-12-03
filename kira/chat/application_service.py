@@ -1001,7 +1001,7 @@ class ChatApplicationService:
                     raise ValueError("Stored attachment exceeds the supported size limit.")
                 item["b64"] = encoded
                 item["size"] = len(raw)
-                extension = Path(name).suffix.lower()
+                extension = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
                 item["mime"] = (
                     self._attachment_manager.IMAGE_MIMES.get(extension)
                     or self._attachment_manager.DOCUMENT_MIMES.get(extension)
