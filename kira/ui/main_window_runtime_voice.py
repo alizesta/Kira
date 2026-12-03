@@ -172,7 +172,11 @@ class RuntimeVoiceMixin:
         page = getattr(self.context.views, "voice_page", None)
         if page is None:
             raise RuntimeError("The desktop Voice controls have not been composed.")
-        backend = self.context.services.voice_application_service.backend
+        voice_service = self.context.services.voice_application_service
+        speaking = getattr(voice_service, "is_speaking", None)
+        if callable(speaking) and speaking():
+            raise RuntimeError("Wait until speech playback has finished before starting a Voice route.")
+        backend = voice_service.backend
         mic_test = getattr(backend, "_mic_test_listener", None)
         is_running = getattr(mic_test, "isRunning", None)
         if not callable(is_running):

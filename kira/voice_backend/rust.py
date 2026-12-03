@@ -112,7 +112,7 @@ class RustVoiceBackend:
         "speak", "speak_test", "stream_reset", "stream_text", "stream_end",
         "set_character_profile", "settings_snapshot", "apply_settings_snapshot",
         "play_file", "transcribe_file", "start_mic_test", "stop_mic_test",
-        "interrupt", "drain_events", "poll_levels", "diagnostics", "dispose",
+        "interrupt", "drain_events", "poll_levels", "diagnostics", "dispose", "publish_event",
         "start_capture", "stop_capture", "run_controller_command",
     })
 

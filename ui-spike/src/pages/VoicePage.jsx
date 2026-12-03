@@ -295,7 +295,7 @@ export default function VoicePage() {
   // 25 Hz device meters only while capture or mic testing is active.
   // The in-flight guard prevents queued QWebChannel calls on a slow device.
   useEffect(() => {
-    const active = Boolean(status?.capture_active || status?.voice_session_active || micTest || status?.mic_test_active);
+    const active = Boolean(status?.capture_active || status?.voice_session_active || status?.speaker_active || micTest || status?.mic_test_active);
     if (!clientReady || !active) {
       setLevels({});
       return undefined;
@@ -323,7 +323,7 @@ export default function VoicePage() {
 
   // Refresh typed route and diagnostics snapshots while a Voice route is active.
   useEffect(() => {
-    const active = Boolean(status?.capture_active || status?.voice_session_active || micTest || status?.mic_test_active);
+    const active = Boolean(status?.capture_active || status?.voice_session_active || status?.speaker_active || micTest || status?.mic_test_active);
     if (!clientReady || !active) return undefined;
     let running = true;
     let inFlight = false;
@@ -490,6 +490,7 @@ export default function VoicePage() {
         test: true
       });
       if (result === false) throw new Error("Voice test could not be started.");
+      await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "TTS test failed.");
     } finally {
@@ -618,7 +619,7 @@ export default function VoicePage() {
         </div>
         {status?.route?.reason && <small>{t.routeReason}: {String(status.route.reason)}</small>}
         <div className="kira-voice-actions">
-          <GlassButton tone="accent" disabled={globalBusy || routeActive || micTestActive} onClick={() => void setRoute(selectedRoute)}>{t.start}</GlassButton>
+          <GlassButton tone="accent" disabled={globalBusy || routeActive || micTestActive || status?.speaker_active} onClick={() => void setRoute(selectedRoute)}>{t.start}</GlassButton>
           <GlassButton tone="quiet" disabled={globalBusy || !routeActive} onClick={() => void stopRoute()}>{t.stop}</GlassButton>
         </div>
       </GlassPanel>

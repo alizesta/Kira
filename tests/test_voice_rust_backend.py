@@ -97,5 +97,10 @@ class RustVoiceBackendTests(unittest.TestCase):
         self.assertEqual(manager.start(), "started-by-service")
         self.assertEqual(manager.stop(), "stopped-by-service")
 
+    def test_voice_event_publisher_is_delegated_to_shared_facade(self):
+        manager, service, _writes = self.make_manager()
+        service.backend.publish_event = lambda event_type, **details: (event_type, details)
+        self.assertEqual(manager.publish_event("Probe", count=2), ("Probe", {"count": 2}))
+
 if __name__ == "__main__":
     unittest.main()
