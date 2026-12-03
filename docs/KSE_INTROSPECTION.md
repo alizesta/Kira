@@ -24,11 +24,11 @@ The index is deterministic for a fixed revision and indexed file content. The sn
 - source revision and index version;
 - per-file SHA-256, relative path, size and source category;
 - parsed Python symbols/imports, Rust public symbols/imports, TypeScript/JavaScript exports/imports;
-- package manifest dependency names and recognized entry-point markers;
+- package manifest dependency names, recognized entry-point markers and declared Python/Rust/Node runtime constraints where repository manifests state them;
 - module ownership rows from `docs/MODULE_OWNERSHIP.md`;
 - bounded scan diagnostics and a `complete` flag.
 
-The snapshot identifier hashes the revision, index version, completeness state and sorted path/hash pairs. A query returns source revision, snapshot ID, evidence path, symbol/import line where available, and file hash. Freshness is `CURRENT`, `STALE` or `UNVERIFIED`; callers must supply the current revision to distinguish the first two.
+Cargo workspace members and shared dependencies are indexed from `Cargo.toml`; package dependency declarations are extracted from `package.json`, `pyproject.toml` and requirements files. Runtime queries use the installer’s explicit Python 3.11/3.12 constraint, `.python-version` / `pyproject.toml`, Cargo `rust-version` / Rust toolchain files and Node `engines` / `.node-version` when present. These are declared constraints, not proof of the interpreter currently running.\n\nThe snapshot identifier hashes the revision, index version, completeness state and sorted path/hash pairs. A query returns source revision, snapshot ID, evidence path, symbol/import line where available, and file hash. Freshness is `CURRENT`, `STALE` or `UNVERIFIED`; callers must supply the current revision to distinguish the first two.
 
 ## Privacy and resource controls
 
@@ -48,6 +48,8 @@ The snapshot identifier hashes the revision, index version, completeness state a
 | `symbol` | Find symbol names and source paths | Path, symbol kind/name/line, revision and file hash |
 | `dependency` | Find files importing a module/crate/package | Import name and source line (manifest entries use line 0) |
 | `owner` | Find module ownership records | Ownership table row, source line, revision and file hash |
+| `entry_point` | Find recognized application/package entry points | Path, marker, revision and file hash |
+| `runtime` | Find declared runtime versions/constraints | Runtime, version constraint, manifest path/line, revision and file hash |
 
 No hit is not proof that a behavior does not exist: unsupported languages, parse failures, excluded paths and incomplete snapshots must be reported as limitations. A snapshot with `complete=false` must never be presented as exhaustive.
 
