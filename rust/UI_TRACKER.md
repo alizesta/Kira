@@ -168,11 +168,13 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 **Implementation progress (2026-12-03)**
 - Canonical schema, generated Python/TypeScript contracts, schema validation, command allowlist, error envelope, event and stream hub, fake Core, secret redaction, local-path suppression, QWebChannel transport and authenticated localhost WebSocket transport are implemented.
-- Production bootstrap now constructs `UIBridgeRuntime` from the initialized `WindowPresentationContext`, retains it on the window, and closes it during application shutdown. No network listener is started implicitly.
-- Corrected production service binding: session listing/activation/closing use the actual `SessionManager`; session creation uses the actual `SessionApplicationService`. The shared `ChatEventPublisher` is attached from the real presentation service graph and detached on shutdown.
+- Production bootstrap constructs `UIBridgeRuntime` from the initialized `WindowPresentationContext`, retains it on the window, and closes it during application shutdown. No network listener is started implicitly.
+- Verified session adapter against `SessionApplicationService`: it provides `list_sessions`, `create_active_session`, `activate_session` and `close_session`; runtime binds that service (not the lower-level manager).
+- Corrected provider route adapters to pass the real settings mapping required by `ProviderApplicationService` methods.
+- The shared `ChatEventPublisher` is attached from the real presentation service graph and detached on shutdown.
 - The runtime exposes `create_qwebchannel_object()` for the WebShell to register on its `QWebChannel`; actual registration against a `QWebEnginePage` remains part of WebShell integration because that page is not yet present in the current application composition.
 - Settings/news/MCP/diagnostics remain explicitly unavailable unless their dedicated safe service adapters are provided; no fake backing services are exposed.
-- Added regression coverage for production session-service mapping and lifecycle event subscription.
+- Added regression coverage for production runtime wiring, provider adapter settings injection, and lifecycle event subscription.
 - **Owner verification pending:** run `python -m kira.ui_bridge.codegen --check`, the UI bridge tests, and owner-machine Qt transport validation. Agents must not run builds, tests or the app under UR-10.
 - No tests, builds, app launch, npm install or GitHub Actions were run.
 

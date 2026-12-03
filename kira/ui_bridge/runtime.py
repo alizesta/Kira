@@ -42,8 +42,7 @@ class UIBridgeRuntime:
             raise TypeError("application context must expose services")
         bindings = {
             "chat": getattr(services, "chat_application_service", None),
-            "sessions": getattr(services, "session_manager", None),
-            "session_application": getattr(services, "session_application_service", None),
+            "sessions": getattr(services, "session_application_service", None),
             "characters": getattr(services, "character_service", None),
             "mood": getattr(services, "mood_service", None),
             "memory": getattr(services, "memory_service", None),

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from kira.ui_bridge.dispatcher import BridgeDispatcher
+from kira.ui_bridge.dispatcher import BridgeDispatcher, build_service_handlers
 from kira.ui_bridge.events import BridgeEventHub
 from kira.ui_bridge.runtime import UIBridgeRuntime
 from kira.ui_bridge.fake_core import FakeCore
@@ -120,7 +120,6 @@ def test_runtime_maps_production_context_and_detaches_chat_events() -> None:
     services = SimpleNamespace(
         chat_application_service=object(),
         session_application_service=object(),
-        session_manager=object(),
         character_service=object(),
         mood_service=object(),
         memory_service=object(),
@@ -139,6 +138,17 @@ def test_runtime_maps_production_context_and_detaches_chat_events() -> None:
     assert publisher.callbacks
     runtime.close()
     assert publisher.callbacks == {}
+
+
+def test_provider_route_adapter_injects_settings_mapping() -> None:
+    class ProviderService:
+        def get_routes(self, settings):
+            return {"routes": settings["routes"]}
+
+    settings = {"routes": [{"id": "route-a"}]}
+    handlers = build_service_handlers({"providers": ProviderService(), "settings": settings})
+    result = handlers["providers.get_routes"]({}, SimpleNamespace(character_id=None))
+    assert result == {"routes": [{"id": "route-a"}]}
 
 
 def test_qt_transports_are_optional_without_qt_imports() -> None:
