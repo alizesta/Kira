@@ -183,16 +183,16 @@ class SelfIntrospectionService:
         complete = True
 
         for rel in tracked:
-            if len(indexed) >= self.max_files:
-                diagnostics.append("MAX_FILES_REACHED")
-                complete = False
-                break
             if time.monotonic() - started > self.timeout_seconds:
                 diagnostics.append("SCAN_DEADLINE_EXCEEDED")
                 complete = False
                 break
             if not self._allowed_path(rel):
                 continue
+            if len(indexed) >= self.max_files:
+                diagnostics.append("MAX_FILES_REACHED")
+                complete = False
+                break
             try:
                 path = self._safe_file(rel)
                 size = path.stat().st_size
@@ -209,11 +209,20 @@ class SelfIntrospectionService:
                 complete = False
                 break
             try:
-                raw = path.read_bytes()
+                with path.open("rb") as stream:
+                    raw = stream.read(self.max_file_bytes + 1)
             except OSError:
                 diagnostics.append(f"READ_FAILED:{rel}")
                 complete = False
                 continue
+            if len(raw) > self.max_file_bytes:
+                diagnostics.append(f"FILE_TOO_LARGE:{rel}")
+                complete = False
+                continue
+            if total_bytes + len(raw) > self.max_total_bytes:
+                diagnostics.append("MAX_TOTAL_BYTES_REACHED")
+                complete = False
+                break
             total_bytes += len(raw)
             digest = hashlib.sha256(raw).hexdigest()
             cached = previous.get(rel)
@@ -447,8 +456,8 @@ class SelfIntrospectionService:
                         symbols.append(SymbolRef(node.name, type(node).__name__.lower(), node.lineno))
                     elif isinstance(node, ast.Import):
                         imports.extend(ImportRef(alias.name, node.lineno) for alias in node.names)
-                    elif isinstance(node, ast.ImportFrom) and node.module:
-                        imports.append(ImportRef("." * node.level + node.module, node.lineno))
+                    elif isinstance(node, ast.ImportFrom):
+                        imports.append(ImportRef("." * node.level + (node.module or ""), node.lineno))
         elif suffix == ".rs":
             symbols.extend(SymbolRef(match.group(2), match.group(1), text.count("\n", 0, match.start()) + 1) for match in RUST_SYMBOL.finditer(text))
             imports.extend(ImportRef(match.group(1).strip(), text.count("\n", 0, match.start()) + 1) for match in RUST_IMPORT.finditer(text))
