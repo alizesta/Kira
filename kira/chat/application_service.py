@@ -357,6 +357,7 @@ class ChatApplicationService:
     ) -> tuple[str, ...]:
         """Move legacy UI payloads into managed storage before request dispatch."""
         ids: list[str] = []
+        total_bytes = 0
         try:
             for index, item in enumerate(attachments or ()):
                 if not isinstance(item, Mapping):
@@ -369,6 +370,12 @@ class ChatApplicationService:
                     if len(encoded) > max_encoded:
                         raise ValueError("image attachment exceeds size limit")
                     raw = base64.b64decode(encoded, validate=True)
+                elif kind == "file":
+                    encoded = str(item.get("b64") or "")
+                    max_encoded = 4 * ((self._attachment_manager.max_file_bytes + 2) // 3)
+                    if len(encoded) > max_encoded:
+                        raise ValueError("file attachment exceeds size limit")
+                    raw = base64.b64decode(encoded, validate=True)
                 elif kind == "text":
                     text_content = str(item.get("text") or "")
                     if len(text_content) > self._attachment_manager.max_file_bytes:
@@ -376,6 +383,9 @@ class ChatApplicationService:
                     raw = text_content.encode("utf-8")
                 else:
                     raise ValueError("unsupported attachment payload kind")
+                total_bytes += len(raw)
+                if total_bytes > self._attachment_manager.max_file_bytes:
+                    raise ValueError("combined attachments exceed request size limit")
                 record = self._attachment_manager.add_attachment(
                     raw, filename=filename, session_id=session_id,
                     message_id=request_id,
