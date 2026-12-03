@@ -202,6 +202,13 @@ class VoiceApplicationService(VoiceService):
                 return listener
         return None
 
+    def _sync_native_listener_settings(self, listener=None):
+        target = listener or self._active_native_local_listener()
+        if target is None:
+            return
+        values = getattr(self.speaker, "settings", None)
+        target.settings = values if isinstance(values, dict) else self.settings
+
     def start_recording(self) -> None:
         """Start one listener; defer replacement until the prior listener worker has fully exited."""
         if self._disposed:
@@ -283,6 +290,9 @@ class VoiceApplicationService(VoiceService):
         # Keep the shared application settings object intact; the Speaker receives
         # a per-character snapshot so rate/volume overrides never leak globally.
         self.speaker.settings = effective
+        native_listener = self._active_native_local_listener()
+        if native_listener is not None:
+            native_listener.settings = effective
         return effective
 
     @property
@@ -417,6 +427,7 @@ class VoiceApplicationService(VoiceService):
         self._stream_cloud_mode = False
         native_listener = self._active_native_local_listener()
         if native_listener is not None:
+            self._sync_native_listener_settings(native_listener)
             return native_listener.speak(text, character_id=cid, emotion=emotion, rate=rate, pitch=pitch)
         return self.tts_bridge.speak(
             text, cid, emotion=emotion, rate=rate, pitch=pitch, cache=cache
@@ -456,6 +467,7 @@ class VoiceApplicationService(VoiceService):
         native_listener = self._active_native_local_listener()
         self._stream_native_mode = native_listener is not None
         if self._stream_native_mode:
+            self._sync_native_listener_settings(native_listener)
             native_listener.stream_reset(cid)
             return
         if self._stream_cloud_mode:
