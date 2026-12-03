@@ -118,6 +118,10 @@ class SelfGitHubTools:
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             raise ToolError("ارتباط با گیت‌هاب برقرار نشد یا پاسخ آن معتبر نبود.") from exc
 
+    def head(self) -> str:
+        """Return the verified current new-main commit SHA; never expose the token."""
+        return self._head()
+
     def _head(self) -> str:
         data = self._api(f"git/ref/heads/{BRANCH}")
         sha = ((data or {}).get("object") or {}).get("sha")
