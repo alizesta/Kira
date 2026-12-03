@@ -1,0 +1,608 @@
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import {
+  GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
+} from "@kira/glass";
+import type { SettingGroup } from "./index";
+import type { SettingsDomainClient } from "./domain-client";
+
+type Dict = Record<string, unknown>;
+
+interface DomainPanelProps {
+  group: SettingGroup | "help";
+  client: SettingsDomainClient;
+  characterId?: string;
+  values: Dict;
+  fa: boolean;
+  onCharacterChange?: (characterId: string) => void;
+}
+
+interface CharacterProfile {
+  id: string;
+  name: string;
+  description?: string;
+  prompt?: string;
+  [key: string]: unknown;
+}
+
+interface RouteEntry {
+  id: string;
+  provider: string;
+  model: string;
+  enabled?: boolean;
+  timeout?: number;
+  cooldown?: number;
+}
+
+const text = (value: unknown, fallback = ""): string =>
+  typeof value === "string" ? value : fallback;
+
+const asRecord = (value: unknown): Dict =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Dict : {};
+
+function errorMessage(error: unknown, fa: boolean): string {
+  return error instanceof Error ? error.message : fa ? "درخواست ناموفق بود." : "Request failed.";
+}
+
+function TextArea({
+  value, label, disabled, rows = 3, onChange
+}: {
+  value: string; label: string; disabled?: boolean; rows?: number;
+  onChange: (value: string) => void;
+}) {
+  return <label className="kira-domain-field">
+    <span>{label}</span>
+    <textarea rows={rows} value={value} disabled={disabled}
+      onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)} />
+  </label>;
+}
+
+function CharacterProfilesPanel({
+  client, characterId, fa, onCharacterChange
+}: Omit<DomainPanelProps, "group" | "values">) {
+  const [profiles, setProfiles] = useState<CharacterProfile[]>([]);
+  const [selectedId, setSelectedId] = useState(characterId || "kira");
+  const [draft, setDraft] = useState({ name: "", description: "", prompt: "" });
+  const [createDraft, setCreateDraft] = useState({ name: "", description: "", prompt: "" });
+  const [creating, setCreating] = useState(false);
+  const [deletePending, setDeletePending] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const current = profiles.find(profile => profile.id === selectedId);
+  const locked = selectedId === "kira";
+
+  useEffect(() => setSelectedId(characterId || "kira"), [characterId]);
+
+  const load = useCallback(async () => {
+    const payload = await client.call("character.list");
+    const source = Array.isArray(payload)
+      ? payload
+      : Object.entries(asRecord(payload)).map(([id, value]) => ({ id, ...asRecord(value) }));
+    const normalized = source.flatMap(item => {
+      const row = asRecord(item);
+      const id = text(row.id);
+      if (!id) return [];
+      return [{
+        ...row,
+        id,
+        name: text(row.name, id),
+        description: text(row.description),
+        prompt: text(row.prompt, text(row.system_prompt))
+      } as CharacterProfile];
+    });
+    setProfiles(normalized);
+  }, [client]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
+    return () => { active = false; };
+  }, [load, fa]);
+
+  useEffect(() => {
+    if (!current) return;
+    setDraft({
+      name: current.name,
+      description: text(current.description),
+      prompt: text(current.prompt)
+    });
+    setDeletePending(false);
+  }, [current]);
+
+  const save = async () => {
+    if (!draft.name.trim() || !current) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("character.update", {
+        character_id: selectedId,
+        name: draft.name.trim(),
+        description: draft.description,
+        prompt: draft.prompt
+      });
+      await load();
+      setStatus(fa ? "پروفایل ذخیره شد." : "Profile saved.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activate = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("character.set_active", { character_id: selectedId });
+      onCharacterChange?.(selectedId);
+      setStatus(fa ? "شخصیت فعال تغییر کرد." : "Active character changed.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const create = async () => {
+    if (!createDraft.name.trim()) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const created = asRecord(await client.call("character.create", {
+        name: createDraft.name.trim(),
+        description: createDraft.description,
+        prompt: createDraft.prompt
+      }));
+      await load();
+      const id = text(created.id);
+      if (id) {
+        setSelectedId(id);
+        onCharacterChange?.(id);
+      }
+      setCreateDraft({ name: "", description: "", prompt: "" });
+      setCreating(false);
+      setStatus(fa ? "شخصیت ساخته شد." : "Character created.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("character.delete", { character_id: selectedId });
+      await load();
+      setSelectedId("kira");
+      onCharacterChange?.("kira");
+      setDeletePending(false);
+      setStatus(fa ? "شخصیت حذف شد." : "Character deleted.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const options = useMemo(
+    () => profiles.map(profile => ({ value: profile.id, label: profile.name + " · " + profile.id })),
+    [profiles]
+  );
+
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "مدیریت پروفایل شخصیت‌ها" : "Character profiles"}</h3>
+        <p>{fa ? "پروفایل هر شخصیت جدا نگه داشته می‌شود؛ تنظیمات وابسته به شخصیت با انتخاب فعال همگام می‌شوند." : "Each profile stays independent; character-scoped settings follow the active selection."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => setCreating(value => !value)}>
+        {creating ? (fa ? "لغو ساخت" : "Cancel") : (fa ? "شخصیت جدید" : "New character")}
+      </GlassButton>
+    </div>
+    {profiles.length > 0 && <GlassSelect
+      label={fa ? "انتخاب پروفایل" : "Select profile"}
+      value={selectedId} options={options} disabled={busy}
+      onChange={next => { setSelectedId(next); setDeletePending(false); }}
+    />}
+    {current && <>
+      <div className="kira-domain-form">
+        <GlassField aria-label={fa ? "نام شخصیت" : "Character name"} value={draft.name}
+          disabled={busy || locked}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => setDraft(value => ({ ...value, name: event.target.value }))} />
+        <TextArea label={fa ? "توضیحات" : "Description"} value={draft.description} disabled={busy || locked}
+          onChange={value => setDraft(currentDraft => ({ ...currentDraft, description: value }))} />
+        <TextArea label={fa ? "دستورالعمل شخصیت" : "Character prompt"} value={draft.prompt}
+          rows={5} disabled={busy || locked}
+          onChange={value => setDraft(currentDraft => ({ ...currentDraft, prompt: value }))} />
+      </div>
+      {locked && <p className="kira-domain-hint">{fa ? "هویت اصلی کیرا توسط هسته محافظت می‌شود." : "Kira's core identity is protected by the Core."}</p>}
+      <div className="kira-domain-actions">
+        <GlassButton disabled={busy || locked || !draft.name.trim()} onClick={() => void save()}>
+          {fa ? "ذخیره پروفایل" : "Save profile"}
+        </GlassButton>
+        <GlassButton disabled={busy} onClick={() => void activate()}>
+          {fa ? "فعال‌کردن شخصیت" : "Set active"}
+        </GlassButton>
+        {!locked && (deletePending
+          ? <><GlassButton disabled={busy} onClick={() => void remove()}>{fa ? "تأیید حذف" : "Confirm delete"}</GlassButton>
+              <GlassButton disabled={busy} onClick={() => setDeletePending(false)}>{fa ? "انصراف" : "Keep"}</GlassButton></>
+          : <GlassButton disabled={busy} onClick={() => setDeletePending(true)}>{fa ? "حذف..." : "Delete…"}</GlassButton>)}
+      </div>
+    </>}
+    {creating && <div className="kira-domain-create">
+      <h4>{fa ? "پروفایل تازه" : "New profile"}</h4>
+      <GlassField aria-label={fa ? "نام شخصیت جدید" : "New character name"}
+        value={createDraft.name} disabled={busy}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => setCreateDraft(value => ({ ...value, name: event.target.value }))} />
+      <TextArea label={fa ? "توضیحات" : "Description"} value={createDraft.description} disabled={busy}
+        onChange={value => setCreateDraft(currentDraft => ({ ...currentDraft, description: value }))} />
+      <TextArea label={fa ? "دستورالعمل" : "Prompt"} value={createDraft.prompt} disabled={busy} rows={5}
+        onChange={value => setCreateDraft(currentDraft => ({ ...currentDraft, prompt: value }))} />
+      <GlassButton disabled={busy || !createDraft.name.trim()} onClick={() => void create()}>
+        {fa ? "ساخت شخصیت" : "Create character"}
+      </GlassButton>
+    </div>}
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
+function ConnectionsPanel({
+  client, values, fa
+}: Pick<DomainPanelProps, "client" | "values" | "fa">) {
+  const [routes, setRoutes] = useState<RouteEntry[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [draftModels, setDraftModels] = useState<Record<string, string>>({});
+  const [defaultId, setDefaultId] = useState(text(values.default_route_id));
+  const [manualId, setManualId] = useState(text(values.manual_route_id));
+  const [failover, setFailover] = useState(values.failover_enabled !== false);
+
+  useEffect(() => {
+    setDefaultId(text(values.default_route_id));
+    setManualId(text(values.manual_route_id));
+    setFailover(values.failover_enabled !== false);
+  }, [values.default_route_id, values.manual_route_id, values.failover_enabled]);
+
+  const load = useCallback(async () => {
+    const payload = await client.call("providers.get_routes");
+    const raw = Array.isArray(payload) ? payload : Array.isArray(asRecord(payload).routes) ? asRecord(payload).routes as unknown[] : [];
+    const normalized = raw.flatMap(item => {
+      const row = asRecord(item);
+      const id = text(row.id);
+      if (!id) return [];
+      return [{
+        id, provider: text(row.provider, "unknown"), model: text(row.model),
+        enabled: row.enabled !== false,
+        timeout: typeof row.timeout === "number" ? row.timeout : undefined,
+        cooldown: typeof row.cooldown === "number" ? row.cooldown : undefined
+      }];
+    });
+    setRoutes(normalized);
+    setDraftModels(current => Object.fromEntries(normalized.map(route => [route.id, current[route.id] ?? route.model])));
+  }, [client]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
+    return () => { active = false; };
+  }, [load, fa]);
+
+  const update = async (routeId: string, changes: Record<string, unknown>) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("providers.update_route", { route_id: routeId, changes });
+      await load();
+      setStatus(fa ? "Route به‌روزرسانی شد." : "Route updated.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setDefault = async (routeId: string) => {
+    setBusy(true);
+    try {
+      await client.call("providers.set_default_route", { route_id: routeId });
+      setDefaultId(routeId);
+      setStatus(fa ? "Route پیش‌فرض ذخیره شد." : "Default route saved.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+
+  const setManual = async (routeId: string) => {
+    setBusy(true);
+    try {
+      await client.call("providers.set_manual_route", { route_id: routeId });
+      setManualId(routeId);
+      setStatus(fa ? "انتخاب دستی ذخیره شد." : "Manual route saved.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+
+  const setFailoverValue = async (enabled: boolean) => {
+    setFailover(enabled);
+    setBusy(true);
+    try {
+      await client.call("providers.set_failover", { enabled });
+      setStatus(fa ? "تنظیم Failover ذخیره شد." : "Failover preference saved.");
+    } catch (error) {
+      setFailover(!enabled);
+      setStatus(errorMessage(error, fa));
+    } finally { setBusy(false); }
+  };
+
+  const routeOptions = routes.map(route => ({
+    value: route.id, label: route.provider + " · " + route.model
+  }));
+
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "مدیریت Routeها" : "Route management"}</h3>
+        <p>{fa ? "ترتیب و انتخاب Routeهای موجود را مدیریت کن؛ تنظیمات Provider و کلیدها در فهرست اتصال‌ها باقی می‌مانند." : "Manage existing route priority and selection. Provider settings and credentials remain in the Connections fields below."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => void load()}>{fa ? "بازخوانی" : "Refresh"}</GlassButton>
+    </div>
+    {routeOptions.length > 0 && <>
+      <div className="kira-domain-two-col">
+        <GlassSelect label={fa ? "Route پیش‌فرض" : "Default route"}
+          value={defaultId} options={routeOptions} disabled={busy}
+          onChange={next => void setDefault(next)} />
+        <GlassSelect label={fa ? "انتخاب دستی" : "Manual route"}
+          value={manualId || "__auto"} options={[{ value: "__auto", label: fa ? "خودکار" : "Automatic" }, ...routeOptions]}
+          disabled={busy} onChange={next => void setManual(next === "__auto" ? "" : next)} />
+      </div>
+    </>}
+    <GlassSwitch checked={failover} disabled={busy}
+      label={fa ? "رفتن به Route بعدی هنگام خطا" : "Fail over to the next route on errors"}
+      onChange={value => void setFailoverValue(value)} />
+    <div className="kira-domain-route-list">
+      {routes.map(route => <article className="kira-domain-route" key={route.id}>
+        <div className="kira-domain-route__top">
+          <div><strong>{route.provider}</strong><small>{route.id}</small></div>
+          <GlassSwitch checked={route.enabled} disabled={busy}
+            label={fa ? "فعال" : "Enabled"}
+            onChange={enabled => void update(route.id, { enabled })} />
+        </div>
+        <GlassField aria-label={fa ? "شناسه مدل" : "Model ID"} value={draftModels[route.id] ?? route.model}
+          disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setDraftModels(current => ({ ...current, [route.id]: event.target.value }))} />
+        <div className="kira-domain-actions">
+          <GlassButton disabled={busy || !String(draftModels[route.id] || "").trim() || draftModels[route.id] === route.model}
+            onClick={() => void update(route.id, { model: String(draftModels[route.id] || "").trim() })}>
+            {fa ? "ذخیره مدل" : "Save model"}
+          </GlassButton>
+          <GlassButton disabled={busy} onClick={() => void setDefault(route.id)}>
+            {fa ? "پیش‌فرض" : "Make default"}
+          </GlassButton>
+        </div>
+      </article>)}
+      {routes.length === 0 && <p>{fa ? "Route فعالی در کاتالوگ دریافت نشد." : "No routes were returned by Core."}</p>}
+    </div>
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
+function SkillsPanel({
+  client, characterId, fa
+}: Pick<DomainPanelProps, "client" | "characterId" | "fa">) {
+  const [skills, setSkills] = useState<Dict[]>([]);
+  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState("");
+  const [status, setStatus] = useState("");
+  const currentCharacter = characterId || "kira";
+
+  const load = useCallback(async () => {
+    const payload = await client.call("skills.list");
+    const source = Array.isArray(payload) ? payload : [];
+    const normalized = source.map(asRecord).filter(item => Boolean(text(item.skill_id) || text(item.id)));
+    const flags = await Promise.all(normalized.map(async item => {
+      const id = text(item.skill_id, text(item.id));
+      const result = await client.call("skills.is_enabled", { skill_id: id, character_id: currentCharacter });
+      return [id, result === true] as const;
+    }));
+    setSkills(normalized);
+    setEnabled(Object.fromEntries(flags));
+  }, [client, currentCharacter]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
+    return () => { active = false; };
+  }, [load, fa]);
+
+  const toggle = async (skillId: string, value: boolean) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("skills.set_enabled", {
+        skill_id: skillId, enabled: value, character_id: currentCharacter
+      });
+      setEnabled(current => ({ ...current, [skillId]: value }));
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+
+  const uninstall = async (skillId: string) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("skills.uninstall", { skill_id: skillId });
+      setPendingRemoval("");
+      await load();
+      setStatus(fa ? "مهارت حذف شد." : "Skill uninstalled.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "کتابخانه مهارت‌ها" : "Skills library"}</h3>
+        <p>{fa ? "فعال‌سازی هر مهارت برای شخصیت انتخاب‌شده مستقل است. حذف، مهارت را از کتابخانه مشترک پاک می‌کند." : "Enablement is per character. Uninstall removes the skill from the shared library."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => void load()}>{fa ? "بازخوانی" : "Refresh"}</GlassButton>
+    </div>
+    {skills.map(item => {
+      const id = text(item.skill_id, text(item.id));
+      const name = text(item.name, id);
+      return <article className="kira-domain-skill" key={id}>
+        <div><strong>{name}</strong><small>{id}{text(item.version) ? " · v" + text(item.version) : ""}</small>
+          {text(item.description) && <p>{text(item.description)}</p>}</div>
+        <div className="kira-domain-skill__actions">
+          <GlassSwitch checked={Boolean(enabled[id])} disabled={busy}
+            label={fa ? "فعال برای این شخصیت" : "Enabled for this character"}
+            onChange={value => void toggle(id, value)} />
+          {pendingRemoval === id
+            ? <><GlassButton disabled={busy} onClick={() => void uninstall(id)}>{fa ? "تأیید حذف" : "Confirm uninstall"}</GlassButton>
+                <GlassButton disabled={busy} onClick={() => setPendingRemoval("")}>{fa ? "انصراف" : "Cancel"}</GlassButton></>
+            : <GlassButton disabled={busy} onClick={() => setPendingRemoval(id)}>{fa ? "حذف..." : "Uninstall…"}</GlassButton>}
+        </div>
+      </article>;
+    })}
+    {skills.length === 0 && <p>{fa ? "مهارتی در کتابخانه پیدا نشد." : "No installed skills were found."}</p>}
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
+function NewsPanel({
+  client, characterId, fa
+}: Pick<DomainPanelProps, "client" | "characterId" | "fa">) {
+  const [posts, setPosts] = useState<Dict[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const currentCharacter = characterId || "kira";
+
+  const load = useCallback(async () => {
+    const payload = await client.call("news.list", { character_id: currentCharacter, limit: 30 });
+    const source = Array.isArray(payload) ? payload
+      : Array.isArray(asRecord(payload).posts) ? asRecord(payload).posts as unknown[]
+      : Array.isArray(asRecord(payload).items) ? asRecord(payload).items as unknown[] : [];
+    setPosts(source.map(asRecord));
+  }, [client, currentCharacter]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
+    return () => { active = false; };
+  }, [load, fa]);
+
+  const refresh = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("news.refresh", { character_id: currentCharacter });
+      await load();
+      setStatus(fa ? "درخواست به‌روزرسانی خبرها ارسال شد." : "News refresh was requested.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "فید خبری شخصیت" : "Character news feed"}</h3>
+        <p>{fa ? "نمایش خبرهای ذخیره‌شده و به‌روزرسانی فقط با درخواست صریح انجام می‌شود." : "Displays saved feed items. Refresh is always an explicit user action."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "به‌روزرسانی خبرها" : "Refresh news"}</GlassButton>
+    </div>
+    <div className="kira-domain-news-list">
+      {posts.map((post, index) => {
+        const title = text(post.title, text(post.headline, text(post.name, fa ? "بدون عنوان" : "Untitled")));
+        const summary = text(post.summary, text(post.caption, text(post.description, text(post.content))));
+        const source = text(post.source, text(post.publisher));
+        const date = text(post.published_at, text(post.created_at));
+        return <article className="kira-domain-news" key={text(post.id, title + "-" + index)}>
+          <strong>{title}</strong>
+          {summary && <p>{summary}</p>}
+          <small>{[source, date].filter(Boolean).join(" · ")}</small>
+        </article>;
+      })}
+      {posts.length === 0 && <p>{fa ? "هنوز خبری برای این شخصیت ثبت نشده است." : "No saved news items for this character."}</p>}
+    </div>
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
+function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
+  const [mode, setMode] = useState("balanced");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const options = [
+    { value: "balanced", label: fa ? "متعادل" : "Balanced" },
+    { value: "quality", label: fa ? "کیفیت" : "Quality" },
+    { value: "performance", label: fa ? "کارایی" : "Performance" },
+    { value: "low_latency", label: fa ? "تأخیر کم" : "Low latency" },
+    { value: "high_quality", label: fa ? "کیفیت بالا" : "High quality" }
+  ];
+  const apply = async (next: string) => {
+    setMode(next);
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("vision.set_mode", { mode: next });
+      setStatus(fa ? "حالت بینایی اعمال شد." : "Vision mode applied.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div><h3>{fa ? "پروفایل پردازش Vision" : "Vision processing profile"}</h3>
+        <p>{fa ? "این گزینه مسیر پردازش را در سرویس Vision تغییر می‌دهد؛ مجوزهای مشاهده صفحه جداگانه کنترل می‌شوند." : "Changes the Vision service processing mode. Screen-capture permissions remain separately controlled."}</p>
+      </div>
+    </div>
+    <GlassSelect label={fa ? "حالت پردازش" : "Processing mode"}
+      value={mode} options={options} disabled={busy} onChange={next => void apply(next)} />
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
+function HelpDiagnosticsPanel({
+  client, fa
+}: Pick<DomainPanelProps, "client" | "fa">) {
+  const [snapshot, setSnapshot] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const refresh = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      setSnapshot(await client.call("diagnostics.snapshot"));
+      setStatus(fa ? "اطلاعات عیب‌یابی بارگذاری شد." : "Diagnostics loaded.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div><h3>{fa ? "اطلاعات و عیب‌یابی" : "About & diagnostics"}</h3>
+        <p>{fa ? "اطلاعات تشخیصی فقط با درخواست تو از Core خوانده می‌شود." : "Diagnostic metadata is read from Core only when requested."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "دریافت اطلاعات" : "Load diagnostics"}</GlassButton>
+    </div>
+    {snapshot !== null && <pre className="kira-domain-json">{JSON.stringify(snapshot, null, 2)}</pre>}
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
+export function DomainSettingsPanel(props: DomainPanelProps) {
+  switch (props.group) {
+    case "characters":
+      return <CharacterProfilesPanel client={props.client} characterId={props.characterId} fa={props.fa} onCharacterChange={props.onCharacterChange} />;
+    case "connections":
+      return <ConnectionsPanel client={props.client} values={props.values} fa={props.fa} />;
+    case "eye":
+      return <VisionPanel client={props.client} fa={props.fa} />;
+    case "news":
+      return <NewsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
+    case "skills":
+      return <SkillsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
+    case "help":
+      return <HelpDiagnosticsPanel client={props.client} fa={props.fa} />;
+    default:
+      return null;
+  }
+}
