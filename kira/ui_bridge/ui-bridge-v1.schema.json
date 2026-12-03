@@ -363,7 +363,7 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 100000
         },
         "voice": {
@@ -1569,6 +1569,39 @@
     "chat.activity_snapshot": {
       "description": "Return the current real KodeActivityPanel progress state.",
       "properties": {},
+      "additionalProperties": false
+    },
+    "chat.get_turn_attachments": {
+      "description": "Return in-memory attachment payloads for the latest user turn owned by this session so it can be edited or regenerated.",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "turn_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id",
+        "conversation_id",
+        "turn_id"
+      ],
       "additionalProperties": false
     }
   },
