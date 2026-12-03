@@ -262,9 +262,19 @@ impl PyLocalVoiceRuntime {
         device.begin_playback_turn(next);
         device.diagnostics_handle().mark_barge_in_started();
         self.vad.advance_turn_epoch(next);
+        let old_epoch = self.current_turn_epoch;
         self.current_turn_epoch = next;
         self.capture_tail.clear();
         self.tail_epoch = Some(next);
+        for state in self.requests.values_mut() {
+            if state.turn_epoch == old_epoch {
+                state.cancelled = true;
+            }
+        }
+        self.pending_frames.retain(|frame| frame.turn_epoch == next);
+        self.requests.retain(|_, state| {
+            !(state.cancelled && state.reclaimed_frames >= state.submitted_frames)
+        });
         self.start_asr_turn(next)?;
         events.push(LocalEvent::new("playback_interrupted", next));
         Ok(next)
@@ -564,8 +574,18 @@ impl PyLocalVoiceRuntime {
             let frame_count = pending.frame.frame_count();
             match device.try_submit_tts_frame_at(pending.frame, started_at) {
                 Ok(()) => {
+                    let mut announce_start = false;
                     if let Some(state) = self.requests.get_mut(&pending.request_id) {
                         state.submitted_frames = state.submitted_frames.saturating_add(frame_count);
+                        if !state.started && !state.cancelled {
+                            state.started = true;
+                            announce_start = true;
+                        }
+                    }
+                    if announce_start {
+                        let mut item = LocalEvent::new("playback_started", pending.turn_epoch);
+                        item.request_id = Some(pending.request_id);
+                        events.push(item);
                     }
                     self.submitted_frames.push_back(SubmittedFrame {
                         request_id: pending.request_id,
@@ -599,26 +619,16 @@ impl PyLocalVoiceRuntime {
         device.reclaim_playback(&mut reclaimed);
         for _buffer in reclaimed {
             let Some(meta) = self.submitted_frames.pop_front() else { break; };
-            let mut started = false;
             let mut finished = false;
             let mut remove = false;
             if let Some(state) = self.requests.get_mut(&meta.request_id) {
                 if state.turn_epoch == meta.turn_epoch {
                     state.reclaimed_frames = state.reclaimed_frames.saturating_add(meta.frame_count);
-                    started = !state.started && !state.cancelled;
-                    if started {
-                        state.started = true;
-                    }
                     finished = !state.cancelled
                         && state.expected_frames > 0
                         && state.reclaimed_frames >= state.expected_frames;
                     remove = state.cancelled && state.reclaimed_frames >= state.submitted_frames;
                 }
-            }
-            if started {
-                let mut item = LocalEvent::new("playback_started", meta.turn_epoch);
-                item.request_id = Some(meta.request_id);
-                events.push(item);
             }
             if finished {
                 let mut item = LocalEvent::new("playback_finished", meta.turn_epoch);
@@ -709,7 +719,7 @@ impl PyLocalVoiceRuntime {
     #[new]
     #[pyo3(signature = (
         asr_host_path, asr_model_path, asr_tokens_path, python_path, project_root, temp_dir,
-        input_device="", output_device="", sensitivity=100, barge_in_enabled=true,
+        input_device=String::new(), output_device=String::new(), sensitivity=100, barge_in_enabled=true,
         asr_threads=4, asr_timeout_seconds=30, tts_timeout_seconds=120, initial_turn_epoch=1,
         mic_gain_milli=1000
     ))]

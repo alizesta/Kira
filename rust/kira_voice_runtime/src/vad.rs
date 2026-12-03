@@ -664,7 +664,7 @@ impl VadSegmenter {
             self.silence += 1;
         }
         let voiced_ms = self.voiced as u64 * self.config.block_samples as u64 * 1_000 / u64::from(self.config.sample_rate_hz);
-        let end_ms = 420 + if voiced_ms < 1_000 { 100 } else { 0 };
+        let end_ms: u64 = 420 + if voiced_ms < 1_000 { 100 } else { 0 };
         let silence_blocks = ((u64::from(end_ms) * u64::from(self.config.sample_rate_hz)) / 1_000
             / self.config.block_samples as u64) as usize;
         let max_blocks = (u64::from(self.config.max_segment_ms) * u64::from(self.config.sample_rate_hz)
@@ -735,15 +735,16 @@ impl VadEngine for VadSegmenter {
             return Ok(VadResult::Silence);
         }
 
-        match self.feed(samples, self.playback_speaking, self.playback_level)? {
-            Some(SpeechEvent::Started { barge_in: true }) => {
+        let event_kind = self.feed(samples, self.playback_speaking, self.playback_level)?.map(|event| event.kind());
+        match event_kind {
+            Some(SpeechEventKind::BargeIn) => {
                 Ok(VadResult::SpeechBargeIn { sample_index: frame.metadata.first_sample_index })
             }
-            Some(SpeechEvent::Started { barge_in: false }) => {
+            Some(SpeechEventKind::Started) => {
                 Ok(VadResult::SpeechStarted { sample_index: frame.metadata.first_sample_index })
             }
-            Some(SpeechEvent::Segment { .. }) => Ok(VadResult::SpeechEnded { sample_index: frame_end }),
-            Some(SpeechEvent::RejectedNoise) => Ok(VadResult::Silence),
+            Some(SpeechEventKind::Segment) => Ok(VadResult::SpeechEnded { sample_index: frame_end }),
+            Some(SpeechEventKind::RejectedNoise) => Ok(VadResult::Silence),
             None if self.is_speaking() => Ok(VadResult::SpeechOngoing),
             None => Ok(VadResult::Silence),
         }
@@ -861,7 +862,7 @@ mod tests {
 
         for index in 12..14 {
             let tone = tone_block(0.1, (index - 12) * 512);
-            let frame = runtime_frame(&tone, index * 512);
+            let frame = runtime_frame(&tone, (index * 512) as u64);
             assert_eq!(VadEngine::process(&mut vad, &frame).expect("onset"), VadResult::Silence);
         }
         // A missing 512-sample block invalidates the partial onset.
@@ -873,7 +874,7 @@ mod tests {
         // The next two contiguous blocks complete the fresh three-block onset.
         for index in 16..18 {
             let tone = tone_block(0.1, (index - 15) * 512);
-            let frame = runtime_frame(&tone, index * 512);
+            let frame = runtime_frame(&tone, (index * 512) as u64);
             let result = VadEngine::process(&mut vad, &frame).expect("fresh onset");
             if index == 17 {
                 assert!(matches!(result, VadResult::SpeechStarted { .. }));

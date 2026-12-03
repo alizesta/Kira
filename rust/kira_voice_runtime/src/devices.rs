@@ -208,6 +208,9 @@ impl CaptureReceiver {
 
 struct QueuedPlaybackBuffer {
     buffer: AudioBuffer,
+    /// Turn epoch active when the buffer was submitted; lets the output
+    /// callback flush only genuinely stale audio after an epoch change.
+    epoch: u64,
     enqueued_at: Instant,
     request_started_at: Option<Instant>,
 }
@@ -247,6 +250,7 @@ impl PlaybackSender {
         }
         let entry = QueuedPlaybackBuffer {
             buffer,
+            epoch: self.turn_epoch.load(Ordering::Acquire),
             enqueued_at: Instant::now(),
             request_started_at,
         };
@@ -516,6 +520,10 @@ impl AudioDeviceRuntime {
             Err(buffer) => Err((AudioError::QueueFull, AudioFrame { spec, metadata, buffer })),
         }
     }
+    /// Reclaim playback buffers the output callback has finished with or flushed.
+    pub fn reclaim_playback(&mut self, destination: &mut Vec<AudioBuffer>) -> usize {
+        self.playback.reclaim_into(destination)
+    }
     pub fn submit_tts_frame(&mut self, frame: AudioFrame) -> AudioResult<()> {
         self.try_submit_tts_frame(frame).map_err(|(error, _frame)| error)
     }
@@ -559,6 +567,17 @@ impl AudioDeviceRuntime {
     /// Drop both streams on a worker thread before opening replacement endpoints.
     pub fn stop(self) { drop(self.input_stream); drop(self.output_stream); }
 }
+
+// SAFETY: cpal's `Stream` is marked !Send/!Sync only for cross-platform
+// portability. After opening, the runtimes never call into the stream; they
+// only drop it (the WASAPI stream talks to its own audio thread through a
+// channel). Every `&self` method on both runtimes touches atomics only, so
+// sharing references across threads is sound. All queue endpoints are still
+// used exclusively through `&mut self`.
+unsafe impl Send for AudioDeviceRuntime {}
+unsafe impl Sync for AudioDeviceRuntime {}
+unsafe impl Send for AudioPlaybackRuntime {}
+unsafe impl Sync for AudioPlaybackRuntime {}
 
 pub struct DeviceMonitor { last_poll: Instant, snapshot: Vec<DeviceDescriptor> }
 impl DeviceMonitor {
@@ -712,7 +731,7 @@ fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetric
                 }
                 publish_capture(buffer, data.len(), spec, &mut sample_clock, &callback_epoch, &mut producer, &callback_metrics);
             },
-            move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+            move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.input_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::U16 => device.build_input_stream::<u16, _, _>(&config,
             move |data, _| {
                 let _timing = CallbackTimer::new(&callback_metrics.capture_callback_ns);
@@ -871,7 +890,7 @@ fn render_f32(
 ) {
     let active = epoch.load(Ordering::Acquire);
     if active != *seen_epoch {
-        return_stale(current, queue, returned, offset, metrics);
+        return_stale(current, queue, returned, offset, metrics, active);
         *seen_epoch = active;
         data.fill(0.0);
         metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
@@ -899,7 +918,7 @@ fn render_i16(
 ) {
     let active = epoch.load(Ordering::Acquire);
     if active != *seen_epoch {
-        return_stale(current, queue, returned, offset, metrics);
+        return_stale(current, queue, returned, offset, metrics, active);
         *seen_epoch = active;
         data.fill(0);
         metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
@@ -930,7 +949,7 @@ fn render_u16(
 ) {
     let active = epoch.load(Ordering::Acquire);
     if active != *seen_epoch {
-        return_stale(current, queue, returned, offset, metrics);
+        return_stale(current, queue, returned, offset, metrics, active);
         *seen_epoch = active;
         data.fill(32768);
         metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
@@ -998,10 +1017,21 @@ fn next_sample(
 fn return_stale(
     current: &mut Option<QueuedPlaybackBuffer>, queue: &mut SpscConsumer<QueuedPlaybackBuffer>,
     returned: &mut SpscProducer<AudioBuffer>, offset: &mut usize, metrics: &SharedMetrics,
+    active_epoch: u64,
 ) {
-    return_buffer(current, returned, metrics);
-    *offset = 0;
-    while let Some(entry) = queue.try_pop() {
+    if current.as_ref().is_some_and(|entry| entry.epoch != active_epoch) {
+        return_buffer(current, returned, metrics);
+        *offset = 0;
+    }
+    // FIFO order: stale entries precede any buffer already submitted for the
+    // new epoch, so stop at the first current-epoch entry and keep it.
+    while current.is_none() {
+        let Some(entry) = queue.try_pop() else { break; };
+        if entry.epoch == active_epoch {
+            *offset = 0;
+            *current = Some(entry);
+            break;
+        }
         if let Err(buffer) = returned.try_push(entry.buffer) {
             std::mem::forget(buffer);
             metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
@@ -1120,7 +1150,7 @@ mod tests {
         let spec = crate::AudioSpec::new(16000, 1, SampleFormat::F32).expect("audio spec");
         let mut buffer = AudioBuffer::new(SampleFormat::F32, 8);
         buffer.f32_capacity_mut().expect("F32 buffer")[..4].copy_from_slice(&[0.1, 0.2, 0.3, 0.4]);
-        let (mut producer, mut consumer) = SpscQueue::<AudioFrame>::new(2).expect("frame queue");
+        let (mut producer, mut consumer) = SpscQueue::new::<AudioFrame>(2).expect("frame queue");
         let mut clock = SampleClock::new();
         let epoch = AtomicU64::new(42);
         let metrics = SharedMetrics::default();
@@ -1160,7 +1190,8 @@ mod tests {
         let mut buffer = AudioBuffer::new(SampleFormat::F32, 8);
         buffer.f32_capacity_mut().expect("F32 buffer")[..4].copy_from_slice(&[0.1, 0.2, 0.3, 0.4]);
         buffer.set_valid_samples(4).expect("valid sample count");
-        input.try_push(buffer).expect("queue has room");
+        let entry = QueuedPlaybackBuffer { buffer, epoch: 0, enqueued_at: Instant::now(), request_started_at: None };
+        assert!(input.try_push(entry).is_ok());
         let mut current = None;
         let mut offset = 0;
         let metrics = SharedMetrics::default();

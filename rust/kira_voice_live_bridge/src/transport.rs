@@ -135,11 +135,11 @@ impl GeminiLiveTransport {
         let worker = thread::Builder::new()
             .name("kira-gemini-live-transport".to_owned())
             .spawn(move || {
-                let runtime = tokio::runtime::Builder::new_multi_thread()
+                let executor = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
                     .enable_all()
                     .build();
-                match runtime {
+                match executor {
                     Ok(runtime_executor) => {
                         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             runtime_executor.block_on(run_transport(

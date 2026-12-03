@@ -1,3 +1,5 @@
+#![cfg(feature = "python-extension")]
+
 mod local_runtime;
 
 use kira_voice_runtime::{
@@ -69,7 +71,7 @@ struct PyTtsRuntime {
 #[pymethods]
 impl PyTtsRuntime {
     #[new]
-    #[pyo3(signature = (python_path, project_root, temp_dir, output_device="", initial_turn_epoch=1, synthesis_timeout_seconds=120))]
+    #[pyo3(signature = (python_path, project_root, temp_dir, output_device=String::new(), initial_turn_epoch=1, synthesis_timeout_seconds=120))]
     fn new(
         py: Python<'_>,
         python_path: String,
@@ -155,7 +157,7 @@ impl PyTtsRuntime {
 
     #[pyo3(signature = (
         request_id, turn_epoch, sentence_index, character_id, text,
-        voice_id="", model_id="", rate_milli=1000, volume_milli=1000,
+        voice_id=String::new(), model_id=String::new(), rate_milli=1000, volume_milli=1000,
         pitch_milli=0, length_scale_milli=1000, noise_scale_milli=667,
         noise_w_milli=800, comma_pause_ms=180, sentence_pause_ms=320
     ))]
@@ -490,6 +492,7 @@ impl PyTtsRuntime {
                 .map(|state| state.request_started_at);
             match device.try_submit_tts_frame_at(pending.frame, request_started_at) {
                 Ok(()) => {
+                    let mut announce_start = false;
                     if let Some(state) = self.requests.get_mut(&pending.request_id) {
                         if state.start_frame.is_none() {
                             if device.playback.outstanding() == 1 {
@@ -499,11 +502,18 @@ impl PyTtsRuntime {
                         }
                         state.submitted_frames = state.submitted_frames.saturating_add(frame_count);
                         self.scheduled_frame_cursor = self.scheduled_frame_cursor.saturating_add(frame_count as u64);
-                        self.submitted_frames.push_back(SubmittedFrame {
-                            request_id: pending.request_id,
-                            turn_epoch: pending.turn_epoch,
-                            frame_count,
-                        });
+                        announce_start = !state.cancelled && !self.playback_active
+                            && pending.turn_epoch == self.active_turn_epoch;
+                    }
+                    // Every device buffer needs metadata, or reclaim attribution drifts.
+                    self.submitted_frames.push_back(SubmittedFrame {
+                        request_id: pending.request_id,
+                        turn_epoch: pending.turn_epoch,
+                        frame_count,
+                    });
+                    if announce_start {
+                        self.playback_active = true;
+                        push_event(py, events, "playback_started", pending.request_id, pending.turn_epoch, None)?;
                     }
                 }
                 Err((AudioError::QueueFull, frame)) => {
@@ -549,18 +559,12 @@ impl PyTtsRuntime {
             let frame_count = meta.frame_count;
             let mut completed = false;
             let mut cancelled_complete = false;
-            let mut started = false;
             if let Some(state) = self.requests.get_mut(&meta.request_id) {
                 if state.turn_epoch == meta.turn_epoch {
                     state.reclaimed_frames = state.reclaimed_frames.saturating_add(frame_count);
-                    started = !state.cancelled && !self.playback_active && meta.turn_epoch == self.active_turn_epoch;
                     completed = !state.cancelled && state.reclaimed_frames >= state.expected_frames;
                     cancelled_complete = state.cancelled && state.reclaimed_frames >= state.submitted_frames;
                 }
-            }
-            if started {
-                push_event(py, events, "playback_started", meta.request_id, meta.turn_epoch, None)?;
-                self.playback_active = true;
             }
             if completed {
                 push_event(py, events, "playback_finished", meta.request_id, meta.turn_epoch, None)?;

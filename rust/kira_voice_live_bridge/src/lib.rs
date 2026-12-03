@@ -626,7 +626,7 @@ struct PyLiveAudioRuntime {
 #[pymethods]
 impl PyLiveAudioRuntime {
     #[new]
-    #[pyo3(signature = (input_device="", output_device="", mic_gain=1.0, output_gain=0.9, initial_turn_epoch=1))]
+    #[pyo3(signature = (input_device=String::new(), output_device=String::new(), mic_gain=1.0, output_gain=0.9, initial_turn_epoch=1))]
     fn new(
         py: Python<'_>,
         input_device: String,
@@ -667,7 +667,7 @@ impl PyLiveAudioRuntime {
     fn submit_output_packet(&self, payload: Vec<u8>) -> PyResult<()> {
         self.runtime.as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
-            .submit_output_packet(payload)
+            .submit_output_packet(&payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
@@ -812,7 +812,7 @@ struct PyGeminiLiveTransport {
 #[pymethods]
 impl PyGeminiLiveTransport {
     #[new]
-    #[pyo3(signature = (api_key, setup_json, input_device="", output_device="", mic_gain=1.0, output_gain=0.9))]
+    #[pyo3(signature = (api_key, setup_json, input_device=String::new(), output_device=String::new(), mic_gain=1.0, output_gain=0.9))]
     fn new(
         py: Python<'_>,
         api_key: String,
@@ -884,7 +884,7 @@ mod tests {
             shared.push_output(packet);
         }
         assert_eq!(shared.output_drops.load(Ordering::Relaxed), 1);
-        assert_eq!(shared.pop_output().map(|(_, packet)| packet[0]), Some(1));
+        assert_eq!(shared.pop_output().map(|(_, packet, _)| packet[0]), Some(1));
     }
 
     #[test]
@@ -893,7 +893,7 @@ mod tests {
         let shared = Shared::new(Arc::clone(&epoch));
         assert!(shared.push_output_at_epoch([7i16; OUTPUT_PACKET_SAMPLES], 3));
         epoch.store(4, Ordering::Release);
-        let (packet_epoch, packet) = shared.pop_output().expect("queued packet");
+        let (packet_epoch, packet, _) = shared.pop_output().expect("queued packet");
         assert_eq!(packet_epoch, 3);
         assert_eq!(packet[0], 7);
         assert_eq!(epoch.load(Ordering::Acquire), 4);

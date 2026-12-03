@@ -22,7 +22,7 @@ const TECH_TERMS:&[(&str,&str)]=&[
 fn technical_term_patterns()->&'static Vec<(Regex,&'static str)> {
  static PATTERNS:OnceLock<Vec<(Regex,&'static str)>>=OnceLock::new();
  PATTERNS.get_or_init(||TECH_TERMS.iter().filter_map(|(term,spoken)|{
-  Regex::new(&format!(r"(?i){}",Regex::escape(term))).ok().map(|rx|(rx,*spoken))
+  Regex::new(&format!(r"(?i){}",regex::escape(term))).ok().map(|rx|(rx,*spoken))
  }).collect())
 }
 fn replace_chars(input:&str,tts:bool)->String {

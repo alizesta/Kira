@@ -522,7 +522,7 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
                     job.token.cancel();
                     break Err(AudioError::Cancelled { turn_epoch: job.request.turn_epoch }.to_string());
                 }
-                Err(error) if attempts < shared.config.max_retries && !job.token.is_cancelled() => {
+                Err(_error) if attempts < shared.config.max_retries && !job.token.is_cancelled() => {
                     attempts = attempts.saturating_add(1);
                     let mut state = lock_state(&shared);
                     state.metrics.retried = state.metrics.retried.saturating_add(1);

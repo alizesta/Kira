@@ -91,10 +91,20 @@ enum WorkerCommand {
     Shutdown,
 }
 
+/// `Receiver` is `Send` but not `Sync`. The engine only touches it through
+/// `&mut self`, so exclusive access is already guaranteed; this wrapper lets
+/// the engine live inside a PyO3 `#[pyclass]`, which requires `Sync`.
+struct SyncReceiver<T>(Receiver<T>);
+impl<T> SyncReceiver<T> {
+    fn get(&mut self) -> &mut Receiver<T> { &mut self.0 }
+}
+// SAFETY: the inner receiver is only reachable through `get(&mut self)`.
+unsafe impl<T: Send> Sync for SyncReceiver<T> {}
+
 pub struct SherpaAsrEngine {
     commands: SyncSender<WorkerCommand>,
     cancellations: SyncSender<u64>,
-    events: Receiver<RuntimeEvent>,
+    events: SyncReceiver<RuntimeEvent>,
     worker: Option<JoinHandle<()>>,
     active_turn: Option<u64>,
     samples: Vec<f32>,
@@ -111,7 +121,7 @@ impl SherpaAsrEngine {
                 TrySendError::Full(_) => AudioError::QueueFull,
                 TrySendError::Disconnected(_) => AudioError::EngineFailure("ASR worker has stopped".to_owned()),
             })?;
-        match self.events.recv_timeout(READY_TIMEOUT + Duration::from_secs(5)) {
+        match self.events.get().recv_timeout(READY_TIMEOUT + Duration::from_secs(5)) {
             Ok(RuntimeEvent::AsrReady) => Ok(()),
             Ok(RuntimeEvent::AsrError { code, message, .. }) => {
                 Err(AudioError::EngineFailure(format!("{code}: {message}")))
@@ -143,7 +153,7 @@ impl SherpaAsrEngine {
         Ok(Self {
             commands: command_tx,
             cancellations: cancel_tx,
-            events: event_rx,
+            events: SyncReceiver(event_rx),
             worker: Some(worker),
             active_turn: None,
             samples: Vec::with_capacity(MAX_SAMPLE_COUNT),
@@ -242,7 +252,7 @@ impl crate::AsrEngine for SherpaAsrEngine {
     fn drain_events(&mut self) -> AudioResult<Vec<RuntimeEvent>> {
         let mut drained = Vec::new();
         loop {
-            match self.events.try_recv() {
+            match self.events.get().try_recv() {
                 Ok(event) => drained.push(event),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
