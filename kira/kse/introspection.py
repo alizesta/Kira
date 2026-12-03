@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import time
 import tomllib
@@ -33,6 +34,9 @@ SKIP_DIRS = frozenset({
 PRIVATE_DIRS = frozenset({
     "data", "storage", "logs", "attachments", "backups", "backup_prev",
     "models", "downloads", "cache", "caches", "secrets", "credentials",
+    "memory", "memories", "persona", "personas", "profile", "profiles",
+    "session", "sessions", "conversation", "conversations", "user_data",
+    "userdata", "user-data", "private", "snapshots", "exports",
     ".ssh", ".aws", ".azure", ".kube", ".docker", ".config",
 })
 SENSITIVE_NAME = re.compile(
@@ -412,13 +416,23 @@ class SelfIntrospectionService:
             return bool(SPECIAL_TEXT.match(name))
         return suffix in ALLOWED_SUFFIXES
 
+    @staticmethod
+    def _is_link_or_junction(path: Path) -> bool:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        if callable(is_junction) and is_junction():
+            return True
+        attributes = getattr(path.lstat(), "st_file_attributes", 0)
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        return bool(reparse_flag and attributes & reparse_flag)
     def _safe_file(self, rel: str) -> Path:
         current = self.root
         for part in PurePosixPath(rel.replace("\\", "/")).parts:
             current = current / part
             try:
-                if current.is_symlink():
-                    raise IntrospectionError("Symbolic links are not indexed.")
+                if self._is_link_or_junction(current):
+                    raise IntrospectionError("Symbolic links and junctions are not indexed.")
             except OSError as exc:
                 raise IntrospectionError("Unable to inspect path components.") from exc
         resolved = current.resolve(strict=True)
