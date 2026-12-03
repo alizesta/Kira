@@ -79,10 +79,10 @@ function normalizeMessage(item, index) {
     id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
     role,
     text: typeof text === "string" ? text : String(text ?? ""),
-    turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.request_id || ""),
+    turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.turnId || item?.request_id || ""),
     attachments: normalizedAttachments,
-    attachmentCount: normalizedAttachments.length || Number(metadata.attachment_count || 0) || (metadata.has_attachments ? 1 : 0),
-    createdAt: item?.created_at || item?.timestamp || item?.time || null
+    attachmentCount: normalizedAttachments.length || Number(metadata.attachment_count || item?.attachmentCount || 0) || (metadata.has_attachments ? 1 : 0),
+    createdAt: item?.created_at || item?.timestamp || item?.time || item?.createdAt || null
   };
 }
 
