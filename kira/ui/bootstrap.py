@@ -289,6 +289,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
                 DATA_DIR,
                 post_generator=news_post_generator,
             )
+            news_feed_service.start()
         except Exception as exc:  # noqa: BLE001 - news is optional and must not block chat startup
             logging.getLogger("kira.bootstrap").warning(
                 "Character news feed is unavailable: %s", type(exc).__name__
