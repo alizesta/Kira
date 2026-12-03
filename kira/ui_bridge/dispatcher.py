@@ -592,7 +592,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
 
     # Voice facade. UI receives typed status/events, never backend internals.
     voice_service = service("voice")
-    voice = getattr(voice_service, "backend", voice_service)
+    voice = services.get("voice_backend") or getattr(voice_service, "backend", voice_service)
     if voice is not None:
         voice_route_controller = services.get("voice_route_controller")
         voice_runtime_manager = services.get("voice_runtime_manager")

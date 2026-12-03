@@ -122,6 +122,7 @@ class UIBridgeRuntime:
                 settings_writer=getattr(settings_service, "write", None),
                 route_controller=runtime_controller,
             )
+            bindings["voice_backend"] = bindings["voice_runtime_manager"]
         publisher = getattr(services, "chat_event_publisher", None)
         sources = (publisher,) if publisher is not None else ()
         runtime = cls(bindings, event_sources=sources)

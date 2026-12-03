@@ -103,6 +103,37 @@ class RustVoiceBackend:
                     raise RuntimeError("Character '" + str(character_id) + "' uses a non-Piper voice profile; switch it to Piper first.")
         candidate["local_voice_asr_model"] = str(model_id)
 
+    # Stable VoiceBackend-compatible facade. NativeLocalVoiceListener owns
+    # CPAL/WASAPI when enabled; this adapter never opens another device stream.
+    _FACADE_ATTRIBUTES = frozenset({
+        "settings", "route_setter", "native_flags", "_mic_test_listener",
+        "route_state", "record_route_state", "list_devices", "select_devices",
+        "engine_catalog", "engine_status", "set_route", "update_settings",
+        "speak", "speak_test", "stream_reset", "stream_text", "stream_end",
+        "set_character_profile", "settings_snapshot", "apply_settings_snapshot",
+        "play_file", "transcribe_file", "start_mic_test", "stop_mic_test",
+        "interrupt", "drain_events", "poll_levels", "diagnostics", "dispose",
+        "start_capture", "stop_capture", "run_controller_command",
+    })
+
+    def __getattr__(self, name: str) -> Any:
+        if name in self._FACADE_ATTRIBUTES or name.startswith("_mic_test_"):
+            backend = object.__getattribute__(self, "backend")
+            return getattr(backend, name)
+        raise AttributeError(name)
+
+    def start(self) -> Any:
+        return self.voice_service.start()
+
+    def stop(self) -> Any:
+        return self.voice_service.stop()
+
+    def release_output_for_live_route(self) -> Any:
+        method = getattr(self.voice_service, "release_output_for_live_route", None)
+        if not callable(method):
+            raise RuntimeError("Voice output release is unavailable.")
+        return method()
+
     def status(self) -> dict[str, Any]:
         resolver = getattr(self.backend, "native_flags", None)
         resolve = getattr(resolver, "resolve", None)
