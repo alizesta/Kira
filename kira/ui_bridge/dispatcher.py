@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from urllib.parse import urlsplit, urlunsplit
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -441,8 +442,56 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
                 changes[core_name] = changes.pop(external_name)
         return changes
 
-    add("providers.get_routes", "providers", "get_routes",
-        lambda fn, p, r: fn(services.get("settings", {})))
+    def provider_routes_snapshot(payload, request):
+        provider_service = service("providers")
+        settings = services.get("settings", {})
+        routes = provider_service.get_routes(settings)
+        raw_providers = settings.get("providers", {}) if isinstance(settings, Mapping) else {}
+        builtin_ids = set(getattr(provider_service, "BUILTIN", {}) or {})
+        providers = []
+        if isinstance(raw_providers, Mapping):
+            for provider_id, raw_config in raw_providers.items():
+                if not isinstance(raw_config, Mapping):
+                    continue
+                config = dict(raw_config)
+                raw_url = str(config.get("base_url") or "").strip()
+                safe_url = ""
+                if raw_url:
+                    try:
+                        parts = urlsplit(raw_url)
+                        hostname = parts.hostname or ""
+                        if ":" in hostname and not hostname.startswith("["):
+                            hostname = "[" + hostname + "]"
+                        port = parts.port
+                        authority = hostname + ((":" + str(port)) if port else "")
+                        if parts.scheme in {"http", "https"} and authority:
+                            safe_url = urlunsplit((parts.scheme, authority, parts.path, "", ""))
+                    except ValueError:
+                        safe_url = ""
+                provider_label = getattr(provider_service, "provider_label", None)
+                provider_kind = getattr(provider_service, "provider_kind", None)
+                label = provider_label(str(provider_id), config) if callable(provider_label) else str(config.get("label") or provider_id)
+                kind = provider_kind(str(provider_id), config) if callable(provider_kind) else ("local" if config.get("local") else "cloud")
+                providers.append({
+                    "provider_id": str(provider_id),
+                    "label": str(label),
+                    "kind": str(kind),
+                    "type": str(config.get("type") or ""),
+                    "base_url": safe_url,
+                    "enabled": bool(config.get("enabled", True)),
+                    "local": bool(config.get("local", False)),
+                    "is_builtin": str(provider_id) in builtin_ids,
+                    "has_api_key": bool(str(config.get("api_key") or "").strip()),
+                })
+        return {
+            "routes": routes,
+            "providers": providers,
+            "default_route_id": str(settings.get("default_route_id") or ""),
+            "manual_route_id": str(settings.get("manual_route_id") or ""),
+            "failover_enabled": bool(settings.get("failover_enabled", True)),
+        }
+
+    handlers["providers.get_routes"] = provider_routes_snapshot
     for command, name in (
         ("providers.set_default_route", "set_default_route"),
         ("providers.set_manual_route", "set_manual_route"),
