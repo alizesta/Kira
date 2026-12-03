@@ -1471,6 +1471,100 @@
         "route_id"
       ],
       "additionalProperties": false
+    },
+    "vision.get_state": {
+      "description": "Read Eye Mode, monitor, frame budget and Game Audio state.",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "vision.set_eye_enabled": {
+      "description": "Explicitly enable or disable Eye Mode and its capture/audio policy.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "vision.set_profile": {
+      "description": "Persist and apply the selected Eye Mode profile.",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": [
+            "competitive_safe",
+            "story"
+          ]
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "vision.set_monitor": {
+      "description": "Select a desktop monitor or automatic foreground-window monitor.",
+      "properties": {
+        "monitor_id": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "monitor_id"
+      ],
+      "additionalProperties": false
+    },
+    "vision.set_budget": {
+      "description": "Persist the bounded live Vision frame budget.",
+      "properties": {
+        "interval_seconds": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 60
+        },
+        "frames_per_minute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "interval_seconds",
+        "frames_per_minute"
+      ],
+      "additionalProperties": false
+    },
+    "vision.allow_window": {
+      "description": "Add a user-approved desktop capture privacy allow rule.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "exe",
+            "title",
+            "path"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "vision.capture_attachment": {
+      "description": "Capture an explicitly requested foreground-window image through the privacy gate.",
+      "properties": {},
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
