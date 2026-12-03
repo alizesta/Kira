@@ -346,7 +346,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Added a measurement-only Flat / Frost / Glisse Refraction tier switch. Flat uses opaque surfaces, Frost uses blur-only surfaces, and Refraction uses the Glisse Glass adapter over the explicitly marked local backdrop; owner must visually confirm refraction rather than infer it from the selector.
 - Added `ui-spike/Measure-WindowsHost.ps1` to sample aggregated UI process-tree CPU, working set/private bytes, threads/handles, process age, member PIDs and GPU Engine counters (including QtWebEngine/WebView2 descendants); environment JSON captures Windows build, CPU/RAM, GPU/driver, system DPI, Python/PySide6/Qt/QtWebEngine when available, WebView2/Node and PowerShell versions. The script outputs raw CSV, environment metadata and P50/P95/P99 summary JSON. GPU engine sums are explicitly not whole-adapter utilization.
 - Added `docs/UI_PERFORMANCE_PROTOCOL.md` with matched workload matrix for startup, idle visible/hidden, scroll, typing, navigation, real streaming, Flat/Frost/Refraction, 100/125/150% DPI, legacy-vs-web and 30-minute soak. It includes a results ledger that remains OWNER PENDING.
-- No new dependency was added.
+- No new dependency was added. The source audit covers the capture paths; no measured performance figures have been supplied or recorded.
 
 **Owner measurements / acceptance pending**
 - Run on the reference Windows machine with environment and workload details; retain browser JSON, Windows CSV, environment JSON and summary JSON for every run.
