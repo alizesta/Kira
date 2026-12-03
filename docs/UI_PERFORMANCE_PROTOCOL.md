@@ -42,8 +42,8 @@ Then run a capture against that PID. Example for a 120-second visible-idle sampl
 
     powershell -ExecutionPolicy Bypass -File .\ui-spike\Measure-WindowsHost.ps1 -ProcessId 1234 -Phase idle-visible -DurationSeconds 120 -IntervalMilliseconds 1000
 
-Replace 1234 with the actual PID. The script writes three local files under ui-performance-results:
-- CSV: per-sample process CPU, working set, private bytes, threads, handles, process age and per-process GPU-engine utilization;
+Replace 1234 with the actual PID. The sampler follows descendants of the root PID using the Windows process parent/child inventory, so separate QtWebEngine renderer/GPU and WebView2 subprocesses are included while they remain parented to the selected UI process. The script writes three local files under ui-performance-results:
+- CSV: per-sample aggregated UI-process-tree CPU, working set, private bytes, threads, handles, process age, member PIDs and GPU-engine utilization;
 - environment JSON: OS/build, CPU/RAM, GPU/driver, system DPI, executable, Python/PySide6/Qt/QtWebEngine versions when the target is Python, WebView2 and Node versions when found, plus tool/sampling metadata;
 - summary JSON: P50/P95/P99/max/mean CPU, working set, private bytes and GPU-engine sum.
 
