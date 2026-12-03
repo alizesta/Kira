@@ -168,7 +168,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
-    attachment: "پیوست (هنوز از Bridge پشتیبانی نمی‌شود)", today: "امروز", error: "خطا",
+    attachment: "پیوست (هنوز از Bridge پشتیبانی نمی‌شود)", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
   } : {
@@ -179,7 +179,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
-    attachment: "Attachment (not available through the Bridge yet)", today: "Today", error: "Error",
+    attachment: "Attachment (not available through the Bridge yet)", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
   };
@@ -195,6 +195,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [messages, setMessages] = useState([]);
   const [mood, setMood] = useState(null);
   const [news, setNews] = useState([]);
+  const [webSearch, setWebSearch] = useState(false);
+  const [imageSearch, setImageSearch] = useState(false);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -273,11 +275,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
     setError("");
     try {
       const [settingsResult, characterResult, sessionResult] = await Promise.all([
-        call("settings.get", { keys: ["active_character_id"] }),
+        call("settings.get", { keys: ["active_character_id", "web_search", "image_search"] }),
         call("character.list", {}),
         call("session.list", {})
       ]);
       const settings = settingsResult?.values || settingsResult || {};
+      setWebSearch(Boolean(settings.web_search));
+      setImageSearch(Boolean(settings.image_search));
       const availableCharacters = listOf(characterResult).map(item => ({
         ...item, id: characterIdOf(item), name: String(item?.name || item?.display_name || characterIdOf(item))
       })).filter(item => item.id);
@@ -498,6 +502,16 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   };
 
+  const updateSearchSetting = async (key, value) => {
+    try {
+      await call("settings.set", { key, value });
+      if (key === "web_search") setWebSearch(Boolean(value));
+      if (key === "image_search") setImageSearch(Boolean(value));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
   const cancel = async () => {
     const id = activeRequestId || requestIdRef.current;
     if (!id) return;
@@ -592,6 +606,12 @@ export default function ChatWorkspace({ locale = "fa" }) {
             <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} />}
           <form className="kira-composer" onSubmit={submit}>
             <button className="kira-composer-tool" type="button" disabled title={text.attachment} aria-label={text.attachment}>＋</button>
+            <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
+              aria-pressed={webSearch} title={text.webSearch} aria-label={text.webSearch}
+              onClick={() => void updateSearchSetting("web_search", !webSearch)}>⌕</button>
+            <button className={"kira-composer-tool kira-search-toggle" + (imageSearch ? " is-on" : "")} type="button"
+              aria-pressed={imageSearch} title={text.imageSearch} aria-label={text.imageSearch}
+              onClick={() => void updateSearchSetting("image_search", !imageSearch)}>▧</button>
             <textarea value={draft} rows={1} disabled={!bridgeReady || loading || busy}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
