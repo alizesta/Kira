@@ -7,11 +7,9 @@ The reusable Settings UI for Kira's bundled WebShell. It consumes the canonical 
 The Qt WebChannel shell exposes a callback-based `dispatch(rawRequest, callback)` method. Use the provided adapters rather than inventing an invoke method:
 
 ```tsx
-import {
-  SettingsWorkspace,
-  createQWebChannelSettingsClient,
-  createQWebChannelDomainClient
-} from "@kira/settings";
+import { SettingsWorkspace } from "@kira/settings";
+import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
+import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
 import "@kira/settings/styles.css";
 
 const settingsClient = createQWebChannelSettingsClient(window.kiraBridge);
