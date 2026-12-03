@@ -5,6 +5,7 @@ from typing import Any, Mapping
 
 from .dispatcher import BridgeDispatcher, build_service_handlers
 from .events import BridgeEventHub
+from .vision_adapter import VisionBridgeAdapter
 from .transports import (
     LoopbackWebSocketBridge,
     QWebChannelBridge,
@@ -61,11 +62,15 @@ class UIBridgeRuntime:
             "providers": getattr(services, "provider_application_service", None),
             "voice": getattr(services, "voice_application_service", None),
             "vision": getattr(services, "vision_application_service", None),
+            "vision_adapter": VisionBridgeAdapter(context),
             "game_mode": getattr(services, "game_mode_application_service", None),
             "skills": getattr(services, "shared_skills_application_service", None),
             "news": getattr(services, "news_feed_service", None),
             "mcp_registry": getattr(services, "mcp_registry", None),
             "settings": getattr(services, "settings", {}),
+            "coding_agent": getattr(services, "coding_agent_application_service", None),
+            "tool_agent": getattr(services, "tool_agent", None),
+            "console_log_capture": getattr(services, "console_log_capture", None),
         }
         for optional in (
             "settings_keys", "settings_reader", "settings_writer",
