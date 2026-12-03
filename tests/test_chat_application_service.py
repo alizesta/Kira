@@ -101,6 +101,25 @@ class FakePersistence:
         self.messages.append((role, content, character_id, options))
         return self.result
 
+    def recent_message_records(self, limit=2000, character_id=None, conversation_id=None):
+        rows = [
+            (index, role, character, options)
+            for index, (role, _content, character, options) in enumerate(self.messages, start=1)
+            if character_id is None or character == character_id
+            if conversation_id is None or options.get("conversation_id") == conversation_id
+        ]
+        rows = rows[-max(0, int(limit)):]
+        return [
+            {
+                "id": index,
+                "role": role,
+                "character_id": character,
+                "conversation_id": options.get("conversation_id"),
+                "metadata": dict(options.get("metadata") or {}),
+            }
+            for index, role, character, options in rows
+        ]
+
     def delete_turn_messages(self, turn_id, *, character_id, conversation_id, roles):
         self.deleted_turns.append((turn_id, character_id, conversation_id, tuple(roles)))
         return len(tuple(roles))
@@ -177,6 +196,44 @@ class ChatApplicationServiceTests(unittest.TestCase):
             finally:
                 service.dispose()
                 manager.close()
+
+    def test_latest_turn_attachment_payloads_are_scoped_and_restorable_after_cleanup(self):
+        submission = self.service.submit_message(
+            "runtime-kira",
+            "review the attached note",
+            [{"name": "note.txt", "kind": "text", "text": "source body"}],
+            conversation_id="kira-conversation",
+            character_id="kira",
+        )
+        self.assertTrue(self.service.persist_message(
+            "runtime-kira",
+            "user",
+            "review the attached note\n\n[فایل ضمیمه: note.txt]\nsource body",
+            request_id=submission.request.request_id,
+        ).ok)
+        self.assertTrue(self.service.complete_local_request(submission.request.request_id))
+
+        restored = self.service.get_turn_attachments(
+            "runtime-kira",
+            character_id="kira",
+            conversation_id="kira-conversation",
+            turn_id=submission.request.request_id,
+        )
+        self.assertEqual(restored[0]["name"], "note.txt")
+        self.assertEqual(restored[0]["kind"], "text")
+        self.assertEqual(restored[0]["text"], "source body")
+        metadata = self.persistence.messages[0][3]["metadata"]
+        self.assertEqual(metadata["original_text"], "review the attached note")
+        self.assertEqual(metadata["attachments"], [{"name": "note.txt", "kind": "text"}])
+        self.assertNotIn("source body", str(metadata))
+
+        with self.assertRaisesRegex(ValueError, "does not belong"):
+            self.service.get_turn_attachments(
+                "runtime-ren",
+                character_id="kira",
+                conversation_id="kira-conversation",
+                turn_id=submission.request.request_id,
+            )
 
     def test_request_attachments_use_managed_storage_and_are_cleaned_at_terminal(self):
         image = base64.b64encode(
