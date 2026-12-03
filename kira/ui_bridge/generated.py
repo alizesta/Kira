@@ -11,7 +11,7 @@ EventName = Literal['request_submitted', 'request_started', 'request_completed',
 
 class ChatList_ConversationsPayload(TypedDict):
     character_id: Required[str]
-    statuses: NotRequired[list[Literal["active", "archived", "trashed", "closed"]]]
+    statuses: NotRequired[list[Literal['active', 'archived', 'trashed', 'closed']]]
 
 class ChatGet_MessagesPayload(TypedDict):
     character_id: Required[str]
@@ -24,7 +24,7 @@ class ChatDelete_Turn_MessagesPayload(TypedDict):
     character_id: Required[str]
     conversation_id: Required[str]
     turn_id: Required[str]
-    roles: Required[list[Literal["user", "assistant"]]]
+    roles: Required[list[Literal['user', 'assistant']]]
 
 class ChatCreate_ConversationPayload(TypedDict):
     character_id: Required[str]
@@ -42,7 +42,7 @@ class ChatSubmit_MessagePayload(TypedDict):
 
 class ChatCancel_RequestPayload(TypedDict):
     request_id: Required[str]
-    partial_status: NotRequired[Literal["cancelled", "interrupted"]]
+    partial_status: NotRequired[Literal['cancelled', 'interrupted']]
 
 class ChatArchive_ConversationPayload(TypedDict):
     conversation_id: Required[str]
@@ -153,10 +153,10 @@ class VoiceStatusPayload(TypedDict):
     pass
 
 class VoiceCommandPayload(TypedDict):
-    operation: Required[Literal["start", "stop", "start_capture", "stop_capture", "release_output_for_live_route", "interrupt", "start_mic_test", "stop_mic_test", "set_route", "stop_primary", "select_devices", "set_backend"]]
-    route: NotRequired[Literal["local", "gemini_live"]]
+    operation: Required[Literal['start', 'stop', 'start_capture', 'stop_capture', 'release_output_for_live_route', 'interrupt', 'start_mic_test', 'stop_mic_test', 'set_route', 'stop_primary', 'select_devices', 'set_backend']]
+    route: NotRequired[Literal['local', 'gemini_live']]
     reason: NotRequired[str]
-    backend: NotRequired[Literal["python", "rust"]]
+    backend: NotRequired[Literal['python', 'rust']]
     input_device: NotRequired[dict[str, Any]]
     output_device: NotRequired[dict[str, Any]]
 
@@ -175,7 +175,7 @@ class VisionSnapshotPayload(TypedDict):
     session_id: NotRequired[str]
 
 class VisionSet_ModePayload(TypedDict):
-    mode: Required[Literal["economic", "smart", "fast"]]
+    mode: Required[Literal['economic', 'smart', 'fast']]
 
 class VisionCancel_SessionPayload(TypedDict):
     session_id: Required[str]
@@ -214,7 +214,7 @@ class SettingsSetPayload(TypedDict):
     character_id: NotRequired[str]
 
 class SettingsSet_SecretPayload(TypedDict):
-    secret_key: Required[Literal["tavily_api_key", "provider_api_key"]]
+    secret_key: Required[Literal['tavily_api_key', 'provider_api_key']]
     provider_id: NotRequired[str]
     value: Required[str]
 
@@ -249,7 +249,7 @@ class SettingsExportPayload(TypedDict):
 class ConsoleSnapshotPayload(TypedDict):
     limit: NotRequired[int]
     query: NotRequired[str]
-    level: NotRequired[Literal["all", "debug", "info", "warning", "error", "critical", "fatal"]]
+    level: NotRequired[Literal['all', 'debug', 'info', 'warning', 'error', 'critical', 'fatal']]
 
 class ProvidersAdd_ProviderPayload(TypedDict):
     label: Required[str]
@@ -275,7 +275,7 @@ class VisionSet_Eye_EnabledPayload(TypedDict):
     enabled: Required[bool]
 
 class VisionSet_ProfilePayload(TypedDict):
-    profile: Required[Literal["competitive_safe", "story"]]
+    profile: Required[Literal['competitive_safe', 'story']]
 
 class VisionSet_MonitorPayload(TypedDict):
     monitor_id: Required[str]
@@ -285,7 +285,7 @@ class VisionSet_BudgetPayload(TypedDict):
     frames_per_minute: Required[int]
 
 class VisionAllow_WindowPayload(TypedDict):
-    kind: Required[Literal["exe", "title", "path"]]
+    kind: Required[Literal['exe', 'title', 'path']]
     value: Required[str]
 
 class VisionCapture_AttachmentPayload(TypedDict):
@@ -318,7 +318,7 @@ class ChatExport_TranscriptPayload(TypedDict):
     character_id: Required[str]
 
 class VoiceDevicesPayload(TypedDict):
-    direction: NotRequired[Literal["input", "output"]]
+    direction: NotRequired[Literal['input', 'output']]
 
 class VoiceLevelsPayload(TypedDict):
     pass
