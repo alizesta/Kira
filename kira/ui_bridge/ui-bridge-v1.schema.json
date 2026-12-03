@@ -1627,6 +1627,35 @@
         "character_id"
       ],
       "additionalProperties": false
+    },
+    "chat.update_conversation": {
+      "description": "Update the title or UI pinned flag for a conversation owned by the supplied character.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "character_id"
+      ],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
