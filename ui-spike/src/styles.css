@@ -220,3 +220,9 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 
 .kira-composer-tool.kira-search-toggle { cursor: pointer; font-size: 16px; }
 .kira-composer-tool.kira-search-toggle.is-on { border-color: color-mix(in srgb, var(--cyan), transparent 38%); color: white; background: color-mix(in srgb, var(--cyan), transparent 84%); box-shadow: 0 0 14px color-mix(in srgb, var(--cyan), transparent 82%); }
+
+.kira-message-actions { display: flex; align-items: center; gap: 4px; min-height: 22px; margin: 4px 3px 0; opacity: .62; transition: opacity .16s ease; }
+.kira-message:hover .kira-message-actions,.kira-message:focus-within .kira-message-actions { opacity: 1; }
+.kira-message-actions button { width: 24px; height: 22px; border: 1px solid transparent; border-radius: 7px; color: #a99acb; background: transparent; font-size: 11px; cursor: pointer; }
+.kira-message-actions button:hover { border-color: color-mix(in srgb, var(--violet), transparent 72%); color: white; background: color-mix(in srgb, var(--violet), transparent 88%); }
+@media (prefers-reduced-motion: reduce) { .kira-message-actions { transition: none; } }
