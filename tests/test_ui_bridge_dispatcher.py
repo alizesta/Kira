@@ -339,3 +339,27 @@ def test_session_activation_binds_only_a_character_owned_conversation() -> None:
     assert session.conversation_id == "conversation-kira"
     assert rejected["payload"]["result"] is False
     assert session.conversation_id == "conversation-kira"
+
+
+def test_conversation_archive_is_character_scoped_and_calls_core_signature() -> None:
+    class ChatService:
+        archived = []
+        def list_conversations(self, character_id=None, *, statuses=None):
+            if character_id == "kira":
+                return [{"id": "conversation-kira", "status": "active"}]
+            return []
+        def archive_conversation(self, conversation_id):
+            self.archived.append(conversation_id)
+            return SimpleNamespace(success=True)
+
+    chat = ChatService()
+    dispatcher = BridgeDispatcher(build_service_handlers({"chat": chat}))
+    accepted = dispatcher.dispatch(request("chat.archive_conversation", {
+        "character_id": "kira", "conversation_id": "conversation-kira"
+    }))
+    rejected = dispatcher.dispatch(request("chat.archive_conversation", {
+        "character_id": "mika", "conversation_id": "conversation-kira"
+    }))
+    assert accepted["payload"]["result"]["success"] is True
+    assert rejected["payload"]["result"] is False
+    assert chat.archived == ["conversation-kira"]
