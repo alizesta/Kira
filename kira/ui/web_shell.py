@@ -180,9 +180,11 @@ if WEB_ENGINE_AVAILABLE:
             self.view.setPage(self.page)
 
             web_settings = self.view.settings()
+            # The bundle loads its own sibling assets without granting the page
+            # read access to arbitrary file:// URLs elsewhere on the machine.
             web_settings.setAttribute(
                 QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls,
-                True,
+                False,
             )
             web_settings.setAttribute(
                 QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls,
