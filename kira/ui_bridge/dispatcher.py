@@ -272,6 +272,24 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
         if callback is not None:
             handlers[command] = callback
 
+    def persist_settings_after_mutation():
+        settings_service = services.get("settings_application_service")
+        persist = getattr(settings_service, "persist_external_mutation", None)
+        if callable(persist):
+            persist()
+
+    def add_mutation(command, domain, name, transform=None):
+        callback = method(domain, name, transform=transform)
+        if callback is None:
+            return
+
+        def invoke(payload, request):
+            result = callback(payload, request)
+            persist_settings_after_mutation()
+            return result
+
+        handlers[command] = invoke
+
     # Chat and durable conversation history.
     add("chat.submit_message", "chat", "submit_message",
         lambda fn, p, r: fn(
@@ -383,13 +401,13 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     add("character.list", "characters", "all_profiles",
         lambda fn, p, r: fn(services.get("settings", {})))
     add("character.get", "characters", "all_profiles", lambda fn, p, r: fn(services.get("settings", {})).get(p["character_id"]))
-    add("character.create", "characters", "create_profile",
+    add_mutation("character.create", "characters", "create_profile",
         lambda fn, p, r: fn(services.get("settings", {}), p["name"], p.get("description", ""), p.get("prompt", "")))
-    add("character.update", "characters", "update_profile",
+    add_mutation("character.update", "characters", "update_profile",
         lambda fn, p, r: fn(services.get("settings", {}), p["character_id"], name=p["name"], description=p.get("description", ""), prompt=p.get("prompt", "")))
-    add("character.delete", "characters", "delete_profile",
+    add_mutation("character.delete", "characters", "delete_profile",
         lambda fn, p, r: fn(services.get("settings", {}), p["character_id"]))
-    add("character.set_active", "characters", "set_active",
+    add_mutation("character.set_active", "characters", "set_active",
         lambda fn, p, r: fn(services.get("settings", {}), p["character_id"]))
 
     # Character-scoped emotion state.
@@ -423,20 +441,21 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
                 changes[core_name] = changes.pop(external_name)
         return changes
 
+    add("providers.get_routes", "providers", "get_routes",
+        lambda fn, p, r: fn(services.get("settings", {})))
     for command, name in (
-        ("providers.get_routes", "get_routes"),
         ("providers.set_default_route", "set_default_route"),
         ("providers.set_manual_route", "set_manual_route"),
         ("providers.set_failover", "set_failover"),
     ):
-        add(command, "providers", name,
+        add_mutation(command, "providers", name,
             lambda fn, p, r: fn(services.get("settings", {}), **p))
 
-    add("providers.update_route", "providers", "update_route",
+    add_mutation("providers.update_route", "providers", "update_route",
         lambda fn, p, r: fn(
             services.get("settings", {}), p["route_id"], **route_changes(p["changes"])
         ))
-    add("providers.update_provider", "providers", "update_provider",
+    add_mutation("providers.update_provider", "providers", "update_provider",
         lambda fn, p, r: fn(
             services.get("settings", {}), p["provider_id"], **p["changes"]
         ))
@@ -489,13 +508,21 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
         handlers["skills.is_enabled"] = lambda p, r: p["skill_id"] in skills_service.enabled_for(
             services.get("settings", {}), p["character_id"]
         )
-        handlers["skills.set_enabled"] = lambda p, r: skills_service.set_enabled(
-            services.get("settings", {}), p["skill_id"], p["enabled"],
-            character_id=p.get("character_id") or r.character_id,
-        )
-        handlers["skills.uninstall"] = lambda p, r: skills_service.uninstall(
-            p["skill_id"], services.get("settings", {})
-        )
+        def set_skill_enabled(payload, request):
+            result = skills_service.set_enabled(
+                services.get("settings", {}), payload["skill_id"], payload["enabled"],
+                character_id=payload.get("character_id") or request.character_id,
+            )
+            persist_settings_after_mutation()
+            return result
+
+        def uninstall_skill(payload, request):
+            result = skills_service.uninstall(payload["skill_id"], services.get("settings", {}))
+            persist_settings_after_mutation()
+            return result
+
+        handlers["skills.set_enabled"] = set_skill_enabled
+        handlers["skills.uninstall"] = uninstall_skill
     add("mcp.list", "mcp_registry", "snapshot")
 
     # News refresh is explicit; listing never performs network access.
