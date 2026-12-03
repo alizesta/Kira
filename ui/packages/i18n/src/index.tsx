@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type Locale = "fa" | "en";
 const messages = {
@@ -18,15 +18,29 @@ type MessageKey = keyof typeof messages.en;
 interface I18nValue { locale: Locale; direction: "rtl" | "ltr"; setLocale: (locale: Locale) => void; t: (key: MessageKey) => string }
 const I18nContext = createContext<I18nValue | null>(null);
 
-export function I18nProvider({ children, initialLocale = "fa" }: { children: ReactNode; initialLocale?: Locale }) {
+export type FontScale = 100 | 110 | 125 | 150;
+
+export function I18nProvider({ children, initialLocale = "fa", highContrast = false, reduceTransparency = false, fontScale = 100 }: { children: ReactNode; initialLocale?: Locale; highContrast?: boolean; reduceTransparency?: boolean; fontScale?: FontScale }) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = { lang: root.getAttribute("lang"), dir: root.getAttribute("dir"), fontSize: root.style.fontSize };
+    root.lang = locale;
+    root.dir = locale === "fa" ? "rtl" : "ltr";
+    root.style.fontSize = `${fontScale}%`;
+    return () => {
+      if (previous.lang === null) root.removeAttribute("lang"); else root.setAttribute("lang", previous.lang);
+      if (previous.dir === null) root.removeAttribute("dir"); else root.setAttribute("dir", previous.dir);
+      root.style.fontSize = previous.fontSize;
+    };
+  }, [locale, fontScale]);
   const value = useMemo<I18nValue>(() => ({
     locale,
     direction: locale === "fa" ? "rtl" : "ltr",
     setLocale,
     t: key => messages[locale][key]
   }), [locale]);
-  return <I18nContext.Provider value={value}><div lang={locale} dir={value.direction} data-kira-locale={locale}>{children}</div></I18nContext.Provider>;
+  return <I18nContext.Provider value={value}><div lang={locale} dir={value.direction} data-kira-locale={locale} data-kira-contrast={highContrast ? "high" : "normal"} data-kira-reduce-transparency={reduceTransparency ? "true" : "false"}>{children}</div></I18nContext.Provider>;
 }
 
 export function useI18n(): I18nValue {
