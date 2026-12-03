@@ -313,6 +313,11 @@ class QtSpeakerAdapter:
     def __init__(self, speaker):
         self._speaker = speaker
 
+    def __getattr__(self, name):
+        # Forward Qt lifecycle signals and read-only diagnostics while keeping
+        # the application-facing contract independent from the concrete Speaker.
+        return getattr(self._speaker, name)
+
     @property
     def settings(self):
         return self._speaker.settings
