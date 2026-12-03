@@ -181,7 +181,7 @@ class CharacterIdIsolationTests(unittest.TestCase):
     def test_character_id_normalization_does_not_alias_invalid_ids(self):
         self.assertEqual(mood._safe_character_id("Ren"), "ren")
         self.assertEqual(mood._safe_character_id(None), "kira")
-        for invalid in ("re/n", "ren!", "ren/mika", "x" * 81, "ren name"):
+        for invalid in ("", "   ", "re/n", "ren!", "ren/mika", "x" * 81, "ren name"):
             with self.subTest(invalid=invalid):
                 with self.assertRaises(ValueError):
                     mood._safe_character_id(invalid)
