@@ -12,12 +12,81 @@ class VisionBridgeAdapter:
     def __init__(self, presentation_context: Any) -> None:
         self._context = presentation_context
         self._controller = presentation_context.controllers.require("attachments_vision")
+        self._event_hub = None
+        self._audio_listener = None
+        self._audio_unsubscribes: list[Any] = []
 
     @staticmethod
     def _read(value: Any, name: str, default: Any = None) -> Any:
         if isinstance(value, Mapping):
             return value.get(name, default)
         return getattr(value, name, default)
+
+    def bind_event_hub(self, event_hub: Any) -> None:
+        """Publish the real Game Audio listener lifecycle without exporting captured audio."""
+        self._event_hub = event_hub
+        self._sync_game_audio_listener()
+
+    def _detach_audio_signals(self) -> None:
+        for unsubscribe in self._audio_unsubscribes:
+            try:
+                unsubscribe()
+            except Exception:
+                pass
+        self._audio_unsubscribes.clear()
+
+    def _publish_audio_state(self, *, active: bool | None = None, error: str | None = None) -> None:
+        hub = self._event_hub
+        if hub is None:
+            return
+        context = self._context
+        profile = str(getattr(context.state, "_game_mode_profile", "") or "")
+        permissions = context.services.game_mode_application_service.permissions(profile)
+        self._sync_game_audio_listener()
+        listener = getattr(context.adapters, "game_audio_listener", None)
+        is_running = getattr(listener, "isRunning", None)
+        actual_active = bool(is_running()) if callable(is_running) else False
+        payload = {
+            "active": actual_active if active is None else bool(active),
+            "eye_mode_enabled": bool(getattr(context.state, "_game_mode_enabled", False)),
+            "profile": profile,
+            "permitted": bool(permissions.get("game_audio_loopback", False)),
+        }
+        if error:
+            payload["error"] = str(error)[:512]
+            hub.publish("game_audio.error", payload)
+        else:
+            hub.publish("game_audio.state", payload)
+
+    def _sync_game_audio_listener(self) -> None:
+        listener = getattr(self._context.adapters, "game_audio_listener", None)
+        if listener is self._audio_listener:
+            return
+        self._detach_audio_signals()
+        self._audio_listener = listener
+        if listener is None:
+            self._publish_audio_state(active=False)
+            return
+        hub = self._event_hub
+        if hub is not None:
+            def on_error(message: str) -> None:
+                self._publish_audio_state(error=message)
+
+            def on_finished() -> None:
+                self._publish_audio_state(active=False)
+
+            for signal_name, callback in (
+                ("error", on_error),
+                ("finished", on_finished),
+            ):
+                try:
+                    self._audio_unsubscribes.append(
+                        hub.attach_signal(listener, signal_name, callback)
+                    )
+                except (TypeError, RuntimeError):
+                    continue
+        self._publish_audio_state()
+
 
     def snapshot(self) -> dict[str, Any]:
         context = self._context
@@ -54,15 +123,18 @@ class VisionBridgeAdapter:
             "frames_per_minute": int(frames_per_minute),
             "permissions": dict(permissions) if isinstance(permissions, Mapping) else {},
             "game_audio_active": game_audio_active,
+            "game_audio_permitted": bool(self._read(permissions, "game_audio_loopback", False)),
             "monitors": monitors,
         }
 
     def set_eye_enabled(self, enabled: bool) -> dict[str, Any]:
         self._controller.set_game_mode(bool(enabled))
+        self._sync_game_audio_listener()
         return self.snapshot()
 
     def set_profile(self, profile: str) -> dict[str, Any]:
         self._controller.set_eye_mode_profile(str(profile))
+        self._sync_game_audio_listener()
         return self.snapshot()
 
     def set_mode(self, mode: str) -> dict[str, Any]:
