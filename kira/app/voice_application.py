@@ -220,6 +220,46 @@ class VoiceApplicationService(VoiceService):
         values = getattr(self.speaker, "settings", None)
         target.settings = values if isinstance(values, dict) else self.settings
 
+    def _publish_voice_event(self, event_type: str, **details: Any) -> None:
+        backend = getattr(self, "backend", None)
+        publish = getattr(backend, "publish_event", None)
+        if callable(publish):
+            try:
+                publish(event_type, **details)
+            except Exception:
+                pass
+
+    def _on_listener_heard(self, text: str) -> None:
+        value = str(text or "")
+        self._publish_voice_event("TranscriptFinal", turn_epoch=0, role="user", text=value)
+        self.on_heard(value)
+
+    def _on_listener_partial(self, text: str) -> None:
+        value = str(text or "")
+        self._publish_voice_event("TranscriptPartial", turn_epoch=0, text=value)
+        if callable(self.on_partial):
+            self.on_partial(value)
+
+    def _on_listener_interrupted(self) -> None:
+        self._publish_voice_event("PlaybackInterrupted", turn_epoch=0, source="microphone_barge_in")
+        self.on_interrupted()
+
+    def _on_listener_state(self, state: str) -> None:
+        self._publish_voice_event("ListenerState", state=str(state or ""))
+        self.on_state(str(state or ""))
+
+    def _on_listener_error(self, message: str) -> None:
+        value = str(message or "")
+        self._publish_voice_event(
+            "Error", operation="listener", code="listener_error", message=value
+        )
+        self.on_error(value)
+
+    def _on_listener_note(self, message: str) -> None:
+        value = str(message or "")
+        self._publish_voice_event("Note", operation="listener", message=value)
+        self.on_note(value)
+
     def start_recording(self) -> None:
         """Start one listener; defer replacement until the prior listener worker has fully exited."""
         if self._disposed:
@@ -250,13 +290,13 @@ class VoiceApplicationService(VoiceService):
                 emit = getattr(signal, "emit", None)
                 if callable(emit):
                     listener.subscribe(event_name, emit)
-        listener.subscribe("heard", self.on_heard)
+        listener.subscribe("heard", self._on_listener_heard)
         if callable(self.on_partial):
-            listener.subscribe("partial", self.on_partial)
-        listener.subscribe("interrupted", self.on_interrupted)
-        listener.subscribe("state", self.on_state)
-        listener.subscribe("error", self.on_error)
-        listener.subscribe("note", self.on_note)
+            listener.subscribe("partial", self._on_listener_partial)
+        listener.subscribe("interrupted", self._on_listener_interrupted)
+        listener.subscribe("state", self._on_listener_state)
+        listener.subscribe("error", self._on_listener_error)
+        listener.subscribe("note", self._on_listener_note)
         listener.subscribe("finished", lambda current=listener: self._listener_finished(current))
         self.listener = listener
         try:
@@ -288,6 +328,10 @@ class VoiceApplicationService(VoiceService):
             self.stopping_listener = None
         restart_requested = self.restart_after_stop
         self.restart_after_stop = False
+        self._publish_voice_event(
+            "ListenerFinished", was_current=bool(was_current),
+            restart_requested=bool(restart_requested),
+        )
         self.on_finished(listener, was_current, restart_requested)
 
     def apply_character_settings(self, settings: dict[str, Any], overrides=None):
