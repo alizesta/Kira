@@ -237,6 +237,10 @@ class SettingsStore:
         value = _read_path(self._settings, key, "")
         return isinstance(value, str) and bool(value)
 
+    def persist_external_mutation(self) -> None:
+        """Persist Core service mutations made against this same canonical settings mapping."""
+        self._persist()
+
     def _persist(self) -> None:
         if self._save is not None:
             self._save(dict(self._settings))
