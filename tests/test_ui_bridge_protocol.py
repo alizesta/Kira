@@ -18,6 +18,8 @@ def test_command_request_has_version_and_character_scope() -> None:
     assert request.protocol_version == PROTOCOL_VERSION
     assert request.character_id == "mika"
     assert request.request_id
+    protected = CommandRequest("provider.update", {"api_key": "must-not-cross"})
+    assert protected.payload["api_key"] == "[REDACTED]"
 
 
 def test_protocol_rejects_unknown_versions_and_non_json_values() -> None:
