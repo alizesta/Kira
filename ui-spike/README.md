@@ -7,6 +7,7 @@ The React/Vite workspace remains an offline bundle. Production PySide6 startup c
 - Persian RTL / English LTR toggle.
 - Flat, frost and refraction-tier controls; the actual refraction effect must be confirmed on each host.
 - Core-backed chat workspace with conversation/session commands, streamed responses, cancellation, history and a virtualized message list.
+- Core-backed Settings workspace with provider/route, character, Eye/Vision, news, skills and diagnostics/MCP domain editors; provider credentials are changed only through the dedicated secret-write command.
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
 - Production PySide6 WebShell exposes the real `UIBridgeRuntime` over QWebChannel; the standalone `qt_host.py` demo exposes a hardware-free `FakeCore` with in-memory session, conversation, message, settings and turn-action flows.
 
