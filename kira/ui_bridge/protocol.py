@@ -91,7 +91,7 @@ class CommandRequest:
         _identifier(self.character_id, "character_id", required=False)
         if self.protocol_version != PROTOCOL_VERSION:
             raise BridgeProtocolError("unsupported protocol version")
-        object.__setattr__(self, "payload", _json_value(self.payload))
+        object.__setattr__(self, "payload", _json_value(redact_secrets(self.payload)))
 
 
 @dataclass(frozen=True, slots=True)
