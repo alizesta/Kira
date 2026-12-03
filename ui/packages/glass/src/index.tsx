@@ -33,8 +33,9 @@ export function GlassField({ className = "", ...props }: InputHTMLAttributes<HTM
 }
 
 export interface GlassTabItem { id: string; label: string; disabled?: boolean }
-export function GlassTabs({ items, value, onChange, label, panelId }: { items: GlassTabItem[]; value: string; onChange: (id: string) => void; label: string; panelId?: string }) {
-  const tabPrefix = useId();
+export function GlassTabs({ items, value, onChange, label, panelId, idPrefix }: { items: GlassTabItem[]; value: string; onChange: (id: string) => void; label: string; panelId?: string; idPrefix?: string }) {
+  const generatedPrefix = useId();
+  const tabPrefix = idPrefix ?? generatedPrefix;
   return <div className="kira-glass-tabs" role="tablist" aria-label={label} aria-orientation="horizontal">
     {items.map(item => <button key={item.id} id={`${tabPrefix}-tab-${item.id}`} data-tab-id={item.id}
       type="button" role="tab" aria-selected={value === item.id} aria-controls={panelId}
