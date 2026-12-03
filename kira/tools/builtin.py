@@ -127,13 +127,13 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("old", "string", "exact current text (must occur once)"), Param("new", "string", "replacement text"),
                        Param("content", "string", "full text, only for a NEW file"),
                        Param("message", "string", "short commit message", True)),
-                      SENSITIVE, ("selfdiag",), confirm_summary=github.summary, precheck=github.precheck, backend="python"))
+                      SENSITIVE, ("selfdiag",), confirm_summary=github.summary, precheck=github.precheck, backend="python", max_chars=24000))
     reg.register(Tool("kira_github_batch_commit", "prepare up to ten source-file changes and publish them in ONE atomic GitHub commit after approval of the complete diff",
                       github.commit_batch,
                       (Param("files", "array", "array of {path, old, new} updates or {path, content} new files; maximum ten files", True),
                        Param("message", "string", "short commit message", True)),
                       SENSITIVE, ("selfdiag",), confirm_summary=github.summary_batch, precheck=github.precheck_batch,
-                      backend="python", max_chars=2000))
+                      backend="python", max_chars=24000))
     reg.register(Tool("kira_github_revert", "prepare a conflict-checked revert of one Kira-authored commit on new-main; owner approves the full reverse diff",
                       github.revert,
                       (Param("commit", "string", "full or abbreviated SHA of a Kira-authored commit", True),),
