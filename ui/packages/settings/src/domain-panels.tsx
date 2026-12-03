@@ -954,7 +954,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const saveBudget = () => {
     const interval = Number(intervalDraft);
     const frames = Number(framesDraft);
-    if (!Number.isFinite(interval) || interval < 0.5 || interval > 60 ||
+    if (!Number.isFinite(interval) || interval < 1 || interval > 60 ||
         !Number.isInteger(frames) || frames < 1 || frames > 60) {
       setStatus(fa ? "مقادیر Frame Budget معتبر نیستند." : "Frame budget values are invalid.");
       return;
