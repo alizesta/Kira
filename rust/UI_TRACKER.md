@@ -133,7 +133,9 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task G0 — Platform Spike & Decision Gate
 
-**Status:** [~] IN PROGRESS — ISOLATED PROTOTYPE SCAFFOLD READY; OWNER MEASUREMENTS PENDING.
+**Status:** [x] OWNER WAIVED FOR TASK SEQUENCING — PROTOTYPE SCAFFOLD READY; HOST MEASUREMENTS STILL UNVERIFIED.
+
+**Owner direction (2026-12-03):** Treat G0 as complete for sequencing UI Task 1. This waiver does not claim that reference-machine rendering, performance, RTL/BiDi or host measurements passed.
 
 **Scope**
 - Minimal prototype (owner-run): React + Vite page with the chat background and 6–10 glass surfaces (card, composer pill, nav rail, buttons), `@kira/glass` prototype derived from the glisse technique, neon rim/glow, matte grain, tiers, hosted in (a) PySide6 `QWebEngineView` and (b) a Tauri/WebView2 window.
@@ -154,7 +156,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 1 — KiraBridge (Core API) & Transports
 
-**Status:** [ ] BLOCKED — AFTER UI TASKS 0 AND G0 (Voice UI Task U1 may proceed earlier; it becomes the voice domain)
+**Status:** [~] IN PROGRESS — @Assistant; G0 OWNER-WAIVED FOR SEQUENCING (HOST MEASUREMENTS PENDING).
 
 **Scope**
 - Single typed schema → generated TS types + Python models; commands, events, streams; error model (`code`, `recoverable`); versioning.
