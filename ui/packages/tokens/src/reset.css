@@ -1,0 +1,3 @@
+/* Minimal reset: visual values are owned by the token layer. */
+*, *::before, *::after { box-sizing: border-box; }
+button { color: inherit; }
