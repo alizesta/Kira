@@ -198,8 +198,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-02 — Self-Introspection & Repository Intelligence
 
-**Status:** [~] IN PROGRESS — @Repository Intelligence Agent
-**Progress (2026-12-04):** Initial implementation added in `kira/kse/introspection.py` with a read-only Git-tracked-file index, exact clean-HEAD binding checked before and after scanning, per-file SHA-256, bounded scan budgets, path/secret/private-data exclusions, Python AST symbols/imports with line evidence, Rust and UI export/import extraction, package manifest metadata, module ownership rows, entry-point markers/query and revision freshness. `docs/KSE_INTROSPECTION.md` records the contract and limitations. The service is not yet registered in the model tool catalog. Focused security fixtures/tests, deeper import resolution, explicit runtime-version queries, integration and owner verification remain.  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/introspection.py`, `docs/KSE_INTROSPECTION.md`, `tests/kse/test_introspection.py`, `tests/fixtures/kse_introspection/`; static source review only; tests/builds/Windows checks not run)
+**Progress (2026-12-04):** Implemented a read-only Git-tracked metadata index with clean exact-HEAD checks before/after scanning, per-file SHA-256, bounded file/count/byte/time limits, symlink/junction/path-escape rejection, private/secret/cache exclusions, incremental hash reuse with preserved parse diagnostics, Python AST and Rust/UI symbol/import extraction, Cargo workspace/package dependencies, module ownership, recognized entry points, and declared Python/Rust/Node runtime queries. Results include source revision, snapshot ID, file hash, freshness and explicit evidence status (`FOUND`, `NOT_FOUND_COMPLETE`, `UNAVAILABLE_INCOMPLETE`). Added unit-test source and fixtures for deterministic indexing, evidence queries, secrets/private paths, malformed source/manifests, dirty/stale revisions, traversal, symlinks/junctions and scan budgets. `docs/KSE_INTROSPECTION.md` documents limits; model-tool integration is deferred to KSE-12. Owner verification remains pending.  
 **Primary agent:** Repository Intelligence Agent  
 **Depends on:** KSE-01  
 **Goal:** Let Kira understand its own code and installed components using deterministic evidence.
@@ -225,7 +225,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-12 — GitHub Self-Connection & Approved Commits
 
-**Status:** [~] PARTIAL — initial `kira_github_read` / `kira_github_commit` exist in `kira/tools/selfgithub.py`; not verified against the live API  
+**Status:** [~] IN PROGRESS — @GitHub Self-Connection Agent (existing read/single-file commit path under review; live API verification pending)  
 **Primary agent:** Engineering Agent Developer  
 **Depends on:** KSE-01, KSE-02  
 **Goal:** Kira reads herself and changes herself only through her GitHub repository.
