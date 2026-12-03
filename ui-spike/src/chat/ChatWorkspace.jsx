@@ -818,7 +818,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
             </div>)}
             <small>{text.attachmentLimit}</small>
           </div>}
-          <form className="kira-composer" onSubmit={submit}>
+          <form className="kira-composer" onSubmit={submit}
+            onDragOver={event => event.preventDefault()}
+            onDrop={event => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
             <input ref={fileInputRef} className="kira-file-input" type="file" multiple accept={ATTACHMENT_ACCEPT}
               disabled={!bridgeReady || loading || busy}
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
@@ -836,6 +838,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   void submit(event);
+                }
+              }}
+              onPaste={event => {
+                const pastedFiles = event.clipboardData?.files;
+                if (pastedFiles?.length) {
+                  event.preventDefault();
+                  void addFiles(pastedFiles);
                 }
               }} />
             {busy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}>■</button> :
