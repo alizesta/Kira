@@ -320,6 +320,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Every control keyboard-reachable with a visible focus ring; reduced transparency equals flat surfaces with equal readability; owner RTL/LTR review.
 
 **Implementation (2026-12-03, Hana)**
+- Owner code-review decision (2026-12-03): No further coding is required for this task; the implemented measurement tooling is approved. This approval covers implementation only and does not mark any performance target or final Windows acceptance as passed.
 - Added an in-shell accessibility disclosure for high contrast, reduced transparency, reduced motion and 100/110/125/150% text scale. These are live preview controls; persistence remains with UI Task 5.
 - Applied explicit and OS reduced-transparency modes to chat/navigation surfaces; added explicit/system high-contrast styling and Windows forced-colors fallback, with stronger borders and focus indicators.
 - Converted fixed-pixel chat typography to rem so the I18nProvider root font scale affects the actual chat UI. Document `lang`/`dir`, root scale and accessibility attributes remain synchronized with locale/preferences.
@@ -333,7 +334,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
  
 ## UI Task 8 — Performance & Windows Acceptance
 
-**Status:** [~] MEASUREMENT TOOLING IMPLEMENTED — OWNER WINDOWS MEASUREMENTS / ACCEPTANCE PENDING — @Hana.
+**Status:** [~] CODE IMPLEMENTATION APPROVED BY OWNER — WINDOWS MEASUREMENTS / FINAL PERFORMANCE ACCEPTANCE PENDING — @Hana.
 
 **Dependencies:** UI Tasks 4, 5, 6 and 7 have code implementations recorded. Tasks 4 and 5 still require their separate owner runtime/persistence acceptance; this task does not waive those gates.
 
