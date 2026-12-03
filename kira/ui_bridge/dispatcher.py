@@ -321,7 +321,22 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
         )
         if target is None or getattr(target, "cid", None) != payload["character_id"]:
             return False
-        return manager.activate_session(payload["session_id"])
+        if not manager.activate_session(payload["session_id"]):
+            return False
+        conversation_id = payload.get("conversation_id")
+        if conversation_id:
+            chat = service("chat")
+            if chat is None:
+                return False
+            conversations = chat.list_conversations(character_id=payload["character_id"])
+            valid_ids = {
+                str(item.get("id") or item.get("conversation_id") or "")
+                for item in conversations if isinstance(item, Mapping)
+            }
+            if str(conversation_id) not in valid_ids:
+                return False
+            target.conversation_id = str(conversation_id)
+        return True
     if service("sessions") is not None:
         handlers["session.activate"] = activate_session
     def close_session(payload, request):
