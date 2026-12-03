@@ -477,7 +477,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
                     "provider_id": str(provider_id),
                     "label": str(label),
                     "kind": str(kind),
-                    "type": str(config.get("type") or ""),
+                    "type": route_model.provider_type(str(provider_id), config),
                     "base_url": safe_url,
                     "enabled": bool(config.get("enabled", True)),
                     "local": bool(config.get("local", False)),
