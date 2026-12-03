@@ -72,6 +72,24 @@ class SettingsStore:
         self._settings = settings
         self._save = save
         self._on_changed = on_changed
+        self._change_listeners: list[Callable[[str, str | None, str], Any]] = []
+
+    def subscribe_changes(
+        self,
+        callback: Callable[[str, str | None, str], Any],
+    ) -> Callable[[], None]:
+        """Subscribe to metadata-only setting changes; return an idempotent detach."""
+        if not callable(callback):
+            raise TypeError("settings change callback must be callable")
+        self._change_listeners.append(callback)
+
+        def unsubscribe() -> None:
+            try:
+                self._change_listeners.remove(callback)
+            except ValueError:
+                return
+
+        return unsubscribe
 
     @property
     def settings(self) -> MutableMapping[str, Any]:
@@ -228,5 +246,10 @@ class SettingsStore:
             self._save(dict(self._settings))
 
     def _notify(self, key: str, character_id: str | None, apply_mode: str) -> None:
-        if self._on_changed is not None:
-            self._on_changed(key, character_id, apply_mode)
+        callbacks = ([self._on_changed] if self._on_changed is not None else []) + list(self._change_listeners)
+        for callback in callbacks:
+            try:
+                callback(key, character_id, apply_mode)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("Settings change listener failed")
