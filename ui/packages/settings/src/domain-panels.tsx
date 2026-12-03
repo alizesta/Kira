@@ -274,6 +274,7 @@ function ConnectionsPanel({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [draftModels, setDraftModels] = useState<Record<string, string>>({});
+  const [routeLimits, setRouteLimits] = useState<Record<string, { timeout: string; cooldown: string }>>({});
   const [defaultId, setDefaultId] = useState(text(values.default_route_id));
   const [manualId, setManualId] = useState(text(values.manual_route_id));
   const [failover, setFailover] = useState(values.failover_enabled !== false);
@@ -317,6 +318,13 @@ function ConnectionsPanel({
       }];
     });
     setRoutes(normalized);
+    setRouteLimits(current => Object.fromEntries(normalized.map(route => [
+      route.id,
+      current[route.id] ?? {
+        timeout: String(route.timeout ?? 30),
+        cooldown: String(route.cooldown ?? 45)
+      }
+    ])));
     setProviders(normalizedProviders);
     setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => [
       provider.provider_id,
@@ -504,6 +512,24 @@ function ConnectionsPanel({
         </div>
         <GlassField aria-label={fa ? "شناسه مدل" : "Model ID"} value={draftModels[route.id] ?? route.model}
           disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setDraftModels(current => ({ ...current, [route.id]: event.target.value }))} />
+        <div className="kira-domain-two-col">
+          <label className="kira-setting-row__label">
+            <span>{fa ? "مهلت پاسخ (ثانیه)" : "Timeout (seconds)"}</span>
+            <GlassField type="number" min={5} max={600} step={1}
+              value={routeLimits[route.id]?.timeout ?? String(route.timeout ?? 30)}
+              disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setRouteLimits(current => ({
+                ...current, [route.id]: { ...(current[route.id] ?? { timeout: "30", cooldown: "45" }), timeout: event.target.value }
+              }))} />
+          </label>
+          <label className="kira-setting-row__label">
+            <span>{fa ? "زمان بازیابی (ثانیه)" : "Cooldown (seconds)"}</span>
+            <GlassField type="number" min={0} max={3600} step={1}
+              value={routeLimits[route.id]?.cooldown ?? String(route.cooldown ?? 45)}
+              disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setRouteLimits(current => ({
+                ...current, [route.id]: { ...(current[route.id] ?? { timeout: "30", cooldown: "45" }), cooldown: event.target.value }
+              }))} />
+          </label>
+        </div>
         <div className="kira-domain-actions">
           <GlassButton disabled={busy || !String(draftModels[route.id] || "").trim() || draftModels[route.id] === route.model}
             onClick={() => void update(route.id, { model: String(draftModels[route.id] || "").trim() })}>
@@ -511,6 +537,19 @@ function ConnectionsPanel({
           </GlassButton>
           <GlassButton disabled={busy} onClick={() => void setDefault(route.id)}>
             {fa ? "پیش‌فرض" : "Make default"}
+          </GlassButton>
+          <GlassButton disabled={busy ||
+            !Number.isFinite(Number(routeLimits[route.id]?.timeout)) ||
+            Number(routeLimits[route.id]?.timeout) < 5 || Number(routeLimits[route.id]?.timeout) > 600 ||
+            !Number.isInteger(Number(routeLimits[route.id]?.cooldown)) ||
+            Number(routeLimits[route.id]?.cooldown) < 0 || Number(routeLimits[route.id]?.cooldown) > 3600 ||
+            (Number(routeLimits[route.id]?.timeout) === Number(route.timeout ?? 30) &&
+             Number(routeLimits[route.id]?.cooldown) === Number(route.cooldown ?? 45))}
+            onClick={() => void update(route.id, {
+              timeout_seconds: Number(routeLimits[route.id].timeout),
+              cooldown_seconds: Number(routeLimits[route.id].cooldown)
+            })}>
+            {fa ? "ذخیره محدودیت‌ها" : "Save limits"}
           </GlassButton>
         </div>
       </article>)}
