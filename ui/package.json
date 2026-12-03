@@ -1,0 +1,18 @@
+{
+  "name": "@kira/ui-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["packages/*", "catalogue"],
+  "scripts": {
+    "dev": "npm run dev --workspace @kira/component-catalogue",
+    "build": "npm run build --workspace @kira/component-catalogue",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "@vitejs/plugin-react": "6.3.1"
+  }
+}
