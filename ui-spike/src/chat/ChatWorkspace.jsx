@@ -215,7 +215,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
-    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -227,7 +227,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
-    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -251,6 +251,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [attachments, setAttachments] = useState([]);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState("");
+  const [activityRows, setActivityRows] = useState([]);
+  const [activityVisibleRows, setActivityVisibleRows] = useState([]);
+  const [activityStatus, setActivityStatus] = useState("");
+  const [activityActive, setActivityActive] = useState(false);
+  const [activitySheetOpen, setActivitySheetOpen] = useState(false);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
@@ -435,6 +440,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const eventCharacter = event.character_id || event.payload?.character_id;
       if (eventCharacter && activeCharacterRef.current && eventCharacter !== activeCharacterRef.current) return;
       const type = event.event_type;
+      if (type === "chat.activity") {
+        const payload = event.payload || {};
+        setActivityRows(Array.isArray(payload.items) ? payload.items : []);
+        setActivityVisibleRows(Array.isArray(payload.visible_rows) ? payload.visible_rows : []);
+        setActivityStatus(String(payload.status || ""));
+        setActivityActive(payload.active === true);
+      }
       if (type === "request_started" || type === "request_submitted") setBusy(true);
       if (type === "message_saved" || type === "history_loaded") void refreshActiveConversation();
       if (type === "request_completed" || type === "request_failed" || type === "request_cancelled") {
@@ -589,6 +601,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const removeAttachment = id => setAttachments(current => current.filter(item => item.id !== id));
   const closeAttachmentSheet = useCallback(() => setAttachmentPreview(null), []);
   const closeArchiveDialog = useCallback(() => setArchiveTarget(""), []);
+  const closeActivitySheet = useCallback(() => setActivitySheetOpen(false), []);
 
   const captureScreen = async () => {
     if (busy || attachmentBusy || !activeCharacterRef.current) return;
@@ -908,6 +921,19 @@ export default function ChatWorkspace({ locale = "fa" }) {
         <strong>{String(moodLabel)}</strong>
         <div className="kira-info-line"><span>{text.focus}</span><b>{focusValue === undefined || focusValue === null ? "—" : String(focusValue)}</b></div>
       </section>
+      <section className="kira-info-card kira-activity-card">
+        <div className="kira-card-title">
+          <h3>{text.activity}</h3>
+          <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{text.activityOpen}</button>
+        </div>
+        <strong>{activityStatus || (activityActive ? text.responding : text.activityEmpty)}</strong>
+        {activityVisibleRows.length > 0
+          ? activityVisibleRows.map((row, index) => <div className="kira-activity-row" key={index}>
+              <span>{row.state === "done" ? "✓" : row.state === "failed" ? "✗" : row.state === "stopped" ? "!" : "◌"}</span>
+              <small>{String(row.text || "")}</small>
+            </div>)
+          : <p className="kira-empty-hint">{text.activityEmpty}</p>}
+      </section>
       <section className="kira-info-card kira-news-card">
         <div className="kira-card-title"><h3>{text.news}</h3><span>◈</span></div>
         {newsItems.length ? newsItems.map((item, index) => <div className="kira-news-item" key={item.id || item.url || index}>
@@ -925,6 +951,15 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </>}>
       <p>{conversations.find(item => conversationIdOf(item) === archiveTarget)?.title || text.conversation}</p>
     </Dialog>
+    <Sheet open={activitySheetOpen} title={text.activityTitle} dir={fa ? "rtl" : "ltr"}
+      onClose={closeActivitySheet} actions={<button type="button" className="kira-dialog-action" onClick={closeActivitySheet}>{text.cancel}</button>}>
+      {activityRows.length > 0 ? <div className="kira-code-activity-list">
+        {activityRows.map((row, index) => <div className="kira-activity-row" key={index}>
+          <span>{row.state === "done" ? "✓" : row.state === "failed" ? "✗" : row.state === "stopped" ? "!" : "◌"}</span>
+          <small>{String(row.text || "")}</small>
+        </div>)}
+      </div> : <p className="kira-domain-empty">{text.activityEmpty}</p>}
+    </Sheet>
     <Sheet open={Boolean(attachmentPreview)} title={attachmentPreview?.name || text.previewAttachment}
       dir={fa ? "rtl" : "ltr"} onClose={closeAttachmentSheet}
       actions={attachmentPreview ? <>
