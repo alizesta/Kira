@@ -10,7 +10,7 @@ This workspace is isolated from production. It does not alter Kira startup, runt
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
 - QWebChannel `kiraBridge` endpoint backed by `FakeCore`, exposing the same versioned command/event contract without hardware or production services.
 
-The sample reply is local fixture text. The host exposes a hardware-free `FakeCore` through `window.kiraBridge` so the transport contract can be exercised. It is not connected to production chat, provider, memory, or voice services; the Tauri shell is not connected yet.
+The sample reply is local fixture text. The standalone spike still uses local fixture content. Production PySide6 startup can opt into `ui_engine=web` (or `KIRA_UI_ENGINE=web`) to load the built offline bundle through `kira/ui/web_shell.py`, with the production QWebChannel bridge. Chat is the only ready page; other registered destinations explicitly render Preview states.
 
 ## Pinned direct JavaScript dependencies
 
@@ -40,7 +40,7 @@ In this directory:
 
 For Tauri/WebView2, after the frontend install, run:
     npm run tauri dev
-The Tauri scaffold is intentionally not wired into the production app. The QWebChannel bridge in this spike uses `FakeCore`; production service composition remains a separate integration step.
+The Tauri scaffold is intentionally not wired into the production app. The standalone `qt_host.py` remains a FakeCore demonstration; the production host is composed by application bootstrap and binds the real `UIBridgeRuntime`.
 
 ## Measurements to record in docs/UI_PLATFORM_DECISION.md
 1. Confirm live refraction over the marked backdrop in each host; frost-only is not a pass.
