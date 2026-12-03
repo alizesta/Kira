@@ -510,6 +510,27 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
             services.get("settings", {}), p["provider_id"], **p["changes"]
         ))
 
+    add_mutation("providers.add_provider", "providers", "add_provider",
+        lambda fn, p, r: fn(
+            services.get("settings", {}),
+            p["label"],
+            p["base_url"],
+            api_key="",
+            local=p.get("local", False),
+            first_model=p.get("first_model", ""),
+        ))
+    add_mutation("providers.remove_provider", "providers", "remove_provider",
+        lambda fn, p, r: fn(services.get("settings", {}), p["provider_id"]))
+    add_mutation("providers.add_route", "providers", "add_route",
+        lambda fn, p, r: fn(
+            services.get("settings", {}),
+            p["provider_id"],
+            p["model"],
+            enabled=p.get("enabled", True),
+        ))
+    add_mutation("providers.remove_route", "providers", "remove_route",
+        lambda fn, p, r: fn(services.get("settings", {}), p["route_id"]))
+
     # Voice facade. UI receives typed status/events, never backend internals.
     voice_service = service("voice")
     voice = getattr(voice_service, "backend", voice_service)
