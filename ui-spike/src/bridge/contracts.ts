@@ -64,7 +64,18 @@ export type BridgeCommand =
   "settings.search" |
   "settings.reset" |
   "settings.export" |
-  "console.snapshot";
+  "console.snapshot" |
+  "providers.add_provider" |
+  "providers.remove_provider" |
+  "providers.add_route" |
+  "providers.remove_route" |
+  "vision.get_state" |
+  "vision.set_eye_enabled" |
+  "vision.set_profile" |
+  "vision.set_monitor" |
+  "vision.set_budget" |
+  "vision.allow_window" |
+  "vision.capture_attachment";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -372,6 +383,30 @@ export interface CommandPayloadMap {
 };
   "settings.export": Record<string, never>;
   "console.snapshot": unknown;
+  "providers.add_provider": {
+  label: string;
+  base_url: string;
+  local?: boolean;
+  first_model?: string;
+};
+  "providers.remove_provider": {
+  provider_id: string;
+};
+  "providers.add_route": {
+  provider_id: string;
+  model: string;
+  enabled?: boolean;
+};
+  "providers.remove_route": {
+  route_id: string;
+};
+  "vision.get_state": unknown;
+  "vision.set_eye_enabled": unknown;
+  "vision.set_profile": unknown;
+  "vision.set_monitor": unknown;
+  "vision.set_budget": unknown;
+  "vision.allow_window": unknown;
+  "vision.capture_attachment": unknown;
 }
 
 export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
