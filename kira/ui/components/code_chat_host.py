@@ -60,8 +60,10 @@ class CodeChatHost(QObject):
 
     def __init__(self, context, widget_parent) -> None:
         super().__init__(widget_parent)
-        object.__setattr__(self, "_context", context)
-        object.__setattr__(self, "_widget_parent", widget_parent)
+        # QObject's wrapped instance rejects object.__setattr__. Store these private
+        # Python-side references directly, bypassing the legacy proxy __setattr__.
+        self.__dict__["_context"] = context
+        self.__dict__["_widget_parent"] = widget_parent
 
     @property
     def widget(self):
