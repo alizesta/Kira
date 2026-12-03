@@ -851,18 +851,38 @@ class ChatApplicationService:
             or request_id
             or ""
         ).strip()
+        attachment_metadata = []
+        original_text = None
+        if request_state is not None and role == "user":
+            original_text = str(request_state.request.text or "")
+            for item in request_state.request.attachments:
+                if not isinstance(item, Mapping):
+                    continue
+                attachment_metadata.append({
+                    "name": str(item.get("name") or "attachment"),
+                    "kind": str(item.get("kind") or "file"),
+                })
+        persisted_metadata = {
+            **dict(metadata or {}),
+            "session_id": owner,
+            "character_id": character_owner,
+            **({"request_id": request_id} if request_id else {}),
+            **({"turn_id": turn_id} if turn_id else {}),
+        }
+        if request_state is not None and role == "user":
+            # Keep only safe display metadata in history. Attachment bytes remain
+            # in the bounded in-memory request history and are never written to SQLite.
+            persisted_metadata.update({
+                "original_text": original_text,
+                "attachments": attachment_metadata,
+                "attachment_count": len(attachment_metadata),
+            })
         try:
             ok = self._persistence.add_message(
                 role, content, character_owner,
                 conversation_id=conversation_id,
                 status=status,
-                metadata={
-                    **dict(metadata or {}),
-                    "session_id": owner,
-                    "character_id": character_owner,
-                    **({"request_id": request_id} if request_id else {}),
-                    **({"turn_id": turn_id} if turn_id else {}),
-                },
+                metadata=persisted_metadata,
             )
             if ok:
                 self._publish_event(
@@ -893,6 +913,118 @@ class ChatApplicationService:
                 error=error, persistence_ok=False,
             ))
             return PersistenceOutcome(False, error)
+
+    def get_turn_attachments(
+        self,
+        session_id: str,
+        *,
+        character_id: str,
+        conversation_id: str,
+        turn_id: str,
+    ) -> list[dict[str, Any]]:
+        """Return validated original attachment payloads for the latest persisted user turn.
+
+        Payload bytes stay in the bounded, process-local request history; only file
+        names/kinds/count and the original user text are stored in chat metadata.
+        """
+        owner = str(session_id or "").strip()
+        character = str(character_id or "").strip()
+        conversation = str(conversation_id or "").strip()
+        turn = str(turn_id or "").strip()
+        if not owner or not character or not conversation or not turn:
+            raise ValueError("session_id, character_id, conversation_id and turn_id are required")
+
+        records = self._history.recent_message_records(
+            limit=5000, character_id=character, conversation_id=conversation,
+        )
+        latest_user = next(
+            (item for item in reversed(records) if str(item.get("role") or "") == "user"),
+            None,
+        )
+        if latest_user is None:
+            raise ValueError("The user message for this turn is no longer available.")
+        latest_metadata = latest_user.get("metadata")
+        latest_metadata = latest_metadata if isinstance(latest_metadata, Mapping) else {}
+        latest_turn = str(latest_metadata.get("turn_id") or latest_metadata.get("request_id") or "")
+        if latest_turn != turn:
+            raise ValueError("Only the latest user turn can be edited or regenerated.")
+        persisted_session = str(latest_metadata.get("session_id") or "")
+        if persisted_session and persisted_session != owner:
+            raise ValueError("The selected turn does not belong to this session.")
+
+        selected = None
+        for request_id in reversed(self._requests):
+            state = self._requests[request_id]
+            request = state.request
+            request_turn = str(request.metadata.get("turn_id") or request.request_id)
+            if (
+                request_turn == turn
+                and request.session_id == owner
+                and request.character_id == character
+                and request.conversation_id == conversation
+            ):
+                selected = state
+                break
+
+        if selected is None:
+            if int(latest_metadata.get("attachment_count") or 0) > 0:
+                raise RuntimeError(
+                    "The original attachment data is no longer available in this app session. "
+                    "Resend the files in a new message."
+                )
+            return []
+        if selected.status not in (
+            RequestStatus.COMPLETED, RequestStatus.FAILED, RequestStatus.CANCELLED,
+        ):
+            raise RuntimeError("Wait for the current response to finish before replacing this turn.")
+
+        restored: list[dict[str, Any]] = []
+        total_bytes = 0
+        for index, raw_item in enumerate(selected.request.attachments):
+            if not isinstance(raw_item, Mapping):
+                raise ValueError("Stored attachment metadata is invalid.")
+            kind = str(raw_item.get("kind") or "")
+            name = self._attachment_manager._safe_name(
+                str(raw_item.get("name") or f"attachment-{index + 1}")
+            )
+            item: dict[str, Any] = {"kind": kind, "name": name}
+            if kind in ("image", "file"):
+                encoded = str(raw_item.get("b64") or "")
+                if not encoded:
+                    raise RuntimeError("The original attachment payload is unavailable.")
+                raw = base64.b64decode(encoded, validate=True)
+                maximum = (
+                    self._attachment_manager.max_image_bytes
+                    if kind == "image" else self._attachment_manager.max_file_bytes
+                )
+                if len(raw) > maximum:
+                    raise ValueError("Stored attachment exceeds the supported size limit.")
+                item["b64"] = encoded
+                item["size"] = len(raw)
+                extension = Path(name).suffix.lower()
+                item["mime"] = (
+                    self._attachment_manager.IMAGE_MIMES.get(extension)
+                    or self._attachment_manager.DOCUMENT_MIMES.get(extension)
+                    or "application/octet-stream"
+                )
+                total_bytes += len(raw)
+            elif kind == "text":
+                text_content = str(raw_item.get("text") or "")
+                raw_size = len(text_content.encode("utf-8"))
+                if raw_size > self._attachment_manager.max_file_bytes:
+                    raise ValueError("Stored text attachment exceeds the supported size limit.")
+                item["text"] = text_content
+                item["size"] = raw_size
+                item["mime"] = "text/plain"
+                total_bytes += raw_size
+            else:
+                raise ValueError("Stored attachment kind is not supported.")
+            if total_bytes > self._attachment_manager.max_file_bytes:
+                raise ValueError("Combined attachments exceed the request size limit.")
+            restored.append(item)
+        if len(restored) > self._attachment_manager.max_files:
+            raise ValueError("Stored attachment count exceeds the supported limit.")
+        return restored
 
     def delete_turn_messages(
         self,
