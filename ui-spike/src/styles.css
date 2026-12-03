@@ -485,3 +485,37 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
   }
   .app :focus-visible { outline: 2px solid Highlight !important; outline-offset: 3px; }
 }
+
+
+/* System-level reduced transparency mirrors the in-app preference. */
+@media (prefers-reduced-transparency: reduce) {
+  .app .glass-surface,
+  .kira-chat-workspace .kira-conversation-rail,
+  .kira-chat-workspace .kira-chat-card,
+  .kira-chat-workspace .kira-profile-card,
+  .kira-chat-workspace .kira-info-card,
+  .kira-chat-workspace .kira-composer,
+  .kira-chat-workspace .kira-pending-attachment,
+  .kira-chat-workspace .kira-chat-stats article,
+  .kira-overlay,
+  .kira-dialog,
+  .kira-sheet {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+  .app .glass-surface,
+  .kira-chat-workspace .kira-conversation-rail,
+  .kira-chat-workspace .kira-chat-card,
+  .kira-chat-workspace .kira-profile-card,
+  .kira-chat-workspace .kira-info-card,
+  .kira-chat-workspace .kira-composer,
+  .kira-chat-workspace .kira-pending-attachment,
+  .kira-chat-workspace .kira-chat-stats article,
+  .kira-chat-workspace .kira-message__body p,
+  .kira-dialog,
+  .kira-sheet {
+    background: #171326 !important;
+  }
+  .app .backdrop .orb { filter: none; }
+}
