@@ -205,3 +205,82 @@ Next implementation work should:
 5. Add contract version and migration compatibility checks to the owner-run validation set.
 
 Static review only. No tests, builds, CI, Windows execution, IPC, sandbox, database transaction or deployment checks were run.
+
+
+## 10. Repair and update sequences
+
+Repair remains approval-gated until the later repair/autonomy tasks. A repair record is evidence, not executable authority.
+
+```mermaid
+sequenceDiagram
+  participant D as Diagnostics
+  participant P as Repair planner
+  participant G as Policy engine
+  participant O as Owner
+  participant A as ACI
+  participant W as Isolated worker
+  participant J as KSE journal
+  D->>P: Finding + revision-bound evidence
+  P->>P: Match candidate repair; check preconditions
+  P->>G: Proposed action + exact patch plan hash
+  G-->>P: DENY / REQUIRE_APPROVAL
+  P->>O: Full diff, scope, evidence and rollback impact
+  O-->>G: Approval bound to plan hash
+  G->>G: Re-evaluate grant, expiry and resource limits
+  G-->>A: Bounded capability grant
+  A->>J: Persist decision and action intent
+  J-->>A: Durable receipt
+  A->>W: Execute staged repair under selected profile
+  W-->>A: Patch/evidence result
+  A->>J: Persist outcome and repair record
+  A-->>D: Validation evidence; no implicit promotion
+```
+
+```mermaid
+sequenceDiagram
+  participant U as Update planner
+  participant R as Repository source
+  participant G as Policy engine
+  participant O as Owner
+  participant A as ACI
+  participant S as Rust Supervisor
+  participant J as Deployment journal
+  U->>R: Read current revision and signed/hashed manifest
+  R-->>U: Candidate metadata + immutable revision
+  U->>G: Update plan, destination and requested capabilities
+  G-->>U: DENY / REQUIRE_APPROVAL
+  U->>O: Exact revision, diff, dependencies and impact
+  O-->>G: Approval bound to manifest hash
+  G->>G: Re-evaluate current head, scope, expiry and policy
+  G-->>A: Bounded deployment grant
+  A->>J: Persist intent and previous known-good revision
+  J-->>A: Durable receipt
+  A->>S: Stage, verify, snapshot and request activation
+  S->>J: Record monotonic deployment phases
+  S->>S: Health gate and recovery reconciliation
+  S-->>A: HEALTHY or ROLLED_BACK with evidence
+  A->>J: Persist final outcome
+```
+
+## 11. Module ownership and compatibility
+
+| Contract / responsibility | Current or planned owner | Compatibility boundary |
+|---|---|---|
+| Legacy tool descriptors and invocation | `kira/tools/registry.py` | Keep existing `READ/ACTION/SENSITIVE` behavior unchanged; a future ACI adapter maps only explicitly reviewed tools |
+| GitHub self-edit delivery | `kira/tools/selfgithub.py` | Existing fixed repository/branch and exact-file SHA preconditions remain; KSE policy must not bypass owner confirmation |
+| KSE planning and diagnostics | `kira/kse/` (new, Python) | Typed in-process objects; no new process or IPC |
+| KSE policy and approval records | KSE Python policy layer (future implementation) | Must not infer KSE grants from legacy tool access levels |
+| Existing application settings | Existing settings service and current persisted format | No migration or rewrite in KSE-01; KSE configuration is additive and separately versioned when introduced |
+| Structured diagnostics | Existing structured logging/diagnostic services | Reuse current logs as evidence references; do not duplicate log storage or copy secret-bearing message bodies |
+| Worker isolation and deployment | Rust Recovery Supervisor (future task) | Only versioned, bounded IPC contracts cross the process boundary |
+| Secret access | Existing DPAPI-backed secret store plus a narrow broker (future task) | Only opaque references and lease metadata cross contract boundaries; secret values remain at authorized sinks |
+
+### Compatibility and migration rules
+
+- KSE-01 introduces definitions only. It does not rewrite current settings, logs, tool descriptors, GitHub integration, user data or Rust IPC.
+- Existing tool levels are not aliases for capabilities. A later adapter must use an explicit reviewed mapping and preserve confirmation behavior.
+- Existing settings remain readable and writable by their current owners. KSE-specific settings, if later needed, use a separate versioned namespace and an additive migration with backup/rollback; no migration is performed here.
+- Existing logs remain the diagnostic source. KSE stores only lifecycle checkpoints, approvals, privileged-action audit, deployment and recovery transitions; evidence references point back to logs.
+- Python TypedDict declarations in `kira/kse/models.py` are static typing aids only. The JSON Schemas remain canonical. Neither typed annotations nor successful schema loading authorize an operation or replace instance validation.
+- The schema loader uses only the Python standard library. A Draft 2020-12 validator may be integrated later only after dependency/license/version review and an explicit task decision.
+- v1 readers reject unknown security-sensitive fields. Additive optional fields require an explicit v1 compatibility review; breaking semantic or type changes require a new major schema directory and migration path.
