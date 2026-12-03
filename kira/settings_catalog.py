@@ -67,7 +67,7 @@ class SettingSpec:
 
 
 def _is_sensitive(key: str) -> bool:
-    parts = key.casefold().replace("{provider_id}", "provider_id").split(".")
+    parts = key.casefold().split(".")
     return any(part in _SECRET_PARTS or part.endswith("_api_key") for part in parts)
 
 
@@ -129,12 +129,11 @@ def _make_spec(
     *,
     scope: SettingScope = "global",
     value_type: str | None = None,
-    choices: tuple[Any, ...] | None = None,
 ) -> SettingSpec:
     group = _group_for(key)
     sensitive = _is_sensitive(key)
     minimum, maximum = SETTING_RANGES.get(key, (None, None))
-    choice_values = choices if choices is not None else tuple(sorted(SETTING_CHOICES.get(key, ()), key=str))
+    choices = tuple(sorted(SETTING_CHOICES.get(key, ()), key=str))
     return SettingSpec(
         key=key,
         value_type=value_type or _value_type(default),
@@ -142,7 +141,7 @@ def _make_spec(
         scope=scope,
         minimum=minimum,
         maximum=maximum,
-        choices=choice_values,
+        choices=choices,
         label_key=f"settings.{key.replace('.', '_')}.label",
         help_key=f"settings.{key.replace('.', '_')}.help",
         group=group,
@@ -166,7 +165,7 @@ def _walk_fixed_mapping(prefix: str, value: dict[str, Any]) -> list[SettingSpec]
 
 
 def build_setting_specs() -> tuple[SettingSpec, ...]:
-    """Build stable metadata for scalar/fixed settings and extensible provider templates."""
+    """Build stable metadata for canonical settings and each built-in provider."""
     specs: list[SettingSpec] = []
     for key, default in DEFAULTS.items():
         if key == "settings_version" or key in _RUNTIME_ONLY_KEYS:
@@ -178,17 +177,21 @@ def build_setting_specs() -> tuple[SettingSpec, ...]:
             ))
             continue
         if key == "providers" and isinstance(default, dict):
-            for provider_config in default.values():
+            for provider_id, provider_config in default.items():
                 if isinstance(provider_config, dict):
                     specs.extend(_walk_fixed_mapping(
-                        "providers.{provider_id}", provider_config
+                        f"providers.{provider_id}", provider_config
                     ))
             continue
         if isinstance(default, dict) and default:
             specs.extend(_walk_fixed_mapping(key, default))
         else:
             specs.append(_make_spec(key, default))
-    return tuple(specs)
+    # Preserve declaration order while preventing accidental duplicate paths.
+    unique: dict[str, SettingSpec] = {}
+    for spec in specs:
+        unique[spec.key] = spec
+    return tuple(unique.values())
 
 
 SETTING_SPECS = build_setting_specs()
@@ -198,21 +201,11 @@ SENSITIVE_SETTING_KEYS = frozenset(spec.key for spec in SETTING_SPECS if spec.se
 
 
 def resolve_setting_spec(key: str) -> tuple[SettingSpec, str] | None:
-    """Resolve an exact setting path or a concrete provider path to its template."""
+    """Resolve only registered setting paths; custom providers remain route-managed."""
     if not isinstance(key, str) or not key or len(key) > 256:
         return None
-    exact = SETTING_SPEC_BY_KEY.get(key)
-    if exact is not None:
-        return exact, key
-    for spec in SETTING_SPECS:
-        if "{provider_id}" not in spec.key:
-            continue
-        prefix, suffix = spec.key.split("{provider_id}", 1)
-        if key.startswith(prefix) and key.endswith(suffix):
-            provider_id = key[len(prefix):len(key) - len(suffix)] if suffix else key[len(prefix):]
-            if provider_id and "." not in provider_id and "/" not in provider_id:
-                return spec, key
-    return None
+    spec = SETTING_SPEC_BY_KEY.get(key)
+    return (spec, key) if spec is not None else None
 
 
 def exportable_settings(settings: dict[str, Any]) -> dict[str, Any]:
