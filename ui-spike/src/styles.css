@@ -267,3 +267,14 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-activity-row > span { flex: 0 0 14px; color: var(--cyan); font-size: 11px; }
 .kira-activity-row small { color: #b8aecb; font-size: 9px; line-height: 1.6; overflow-wrap: anywhere; }
 .kira-code-activity-list { display: grid; gap: 2px; }
+
+.kira-chat-header-actions { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 8px; }
+.kira-header-native-action { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid color-mix(in srgb, var(--violet), transparent 55%); border-radius: 10px; color: #d8ccf8; background: color-mix(in srgb, var(--violet), transparent 88%); font-size: 15px; cursor: pointer; }
+.kira-header-native-action:hover:not(:disabled) { border-color: color-mix(in srgb, var(--cyan), transparent 48%); color: white; box-shadow: 0 0 12px color-mix(in srgb, var(--cyan), transparent 88%); }
+.kira-header-native-action:disabled { opacity: .35; cursor: not-allowed; }
+.kira-game-audio-card > strong { display: block; margin: 10px 0 6px; color: #e9dfff; font-size: 11px; }
+.kira-game-audio-error { margin: 8px 0 0; padding: 7px 8px; border: 1px solid rgba(255,120,150,.25); border-radius: 8px; color: #ffd2dc; background: rgba(130,30,58,.16); font-size: 9px; line-height: 1.6; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .kira-chat-header-actions { gap: 5px; }
+  .kira-header-native-action { width: 27px; height: 27px; }
+}
