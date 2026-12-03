@@ -16,7 +16,8 @@
         "ACTIVATING",
         "HEALTHY",
         "ROLLED_BACK",
-        "FAILED"
+        "FAILED",
+        "CANCELLED"
       ]
     },
     "HealthSnapshot": {
