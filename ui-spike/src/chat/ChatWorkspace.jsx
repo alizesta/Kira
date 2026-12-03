@@ -15,9 +15,17 @@ function unwrap(raw) {
 
 function listOf(value) {
   if (Array.isArray(value)) return value;
-  if (value && Array.isArray(value.items)) return value.items;
-  if (value && Array.isArray(value.results)) return value.results;
-  return [];
+  if (!value || typeof value !== "object") return [];
+  for (const key of ["items", "results", "messages", "conversations", "characters", "sessions", "news"]) {
+    if (Array.isArray(value[key])) return value[key];
+  }
+  if (["id", "character_id", "session_id", "conversation_id", "message_id"].some(key => value[key] !== undefined)) {
+    return [value];
+  }
+  return Object.entries(value).map(([id, item]) => {
+    if (item && typeof item === "object" && !Array.isArray(item)) return { id, ...item };
+    return { id, name: String(item ?? id) };
+  });
 }
 
 function characterIdOf(item) {
