@@ -4,6 +4,7 @@ import { PAGE_REGISTRY, resolvePage } from "./navigation/pageRegistry.js";
 import { Button, Switch } from "glisse";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { I18nProvider, useI18n } from "@kira/i18n";
+import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 
@@ -19,6 +20,24 @@ function AppContent() {
  const [bridgeStats,setBridgeStats]=useState(""), [bridgeReady,setBridgeReady]=useState(false), [activePage,setActivePage]=useState("chat");
  const t=words[lang], rtl=lang==="fa";
  useEffect(()=>{const ready=()=>{setBridgeReady(Boolean(window.kiraBridge));window.kiraShell?.notifyPageLifecycle(activePage,true);};window.addEventListener("kira-qt-bridge-ready",ready);ready();return()=>{window.removeEventListener("kira-qt-bridge-ready",ready);};},[activePage]);
+
+ useEffect(() => {
+  let active = true;
+  const loadSavedLocale = () => {
+   const bridge = window.kiraBridge;
+   if (!bridge || typeof bridge.dispatch !== "function") return;
+   const client = createQWebChannelSettingsClient(bridge);
+   void client.get(["ui_lang"]).then(snapshot => {
+    if (active && (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en")) setLocale(snapshot.ui_lang);
+   }).catch(() => {});
+  };
+  window.addEventListener("kira-qt-bridge-ready", loadSavedLocale);
+  loadSavedLocale();
+  return () => {
+   active = false;
+   window.removeEventListener("kira-qt-bridge-ready", loadSavedLocale);
+  };
+ }, [setLocale]);
  useEffect(()=>{const nativeNavigate=e=>{const pageId=e.detail?.pageId;if(resolvePage(pageId))setActivePage(pageId);};window.addEventListener("kira-shell-navigate",nativeNavigate);window.dispatchEvent(new CustomEvent("kira-page-activated",{detail:{pageId:activePage}}));window.kiraShell?.notifyPageLifecycle(activePage,true);return()=>{window.removeEventListener("kira-shell-navigate",nativeNavigate);window.dispatchEvent(new CustomEvent("kira-page-deactivated",{detail:{pageId:activePage}}));window.kiraShell?.notifyPageLifecycle(activePage,false);};},[activePage]);
  const navigate=pageId=>{if(!resolvePage(pageId))return;setActivePage(pageId);window.kiraShell?.navigate(pageId);};
  const benchmarkBridge=async()=>{const bridge=window.kiraBridge;if(!bridge?.dispatch)return;const samples=[];for(let i=0;i<500;i++){const start=performance.now();await new Promise(resolve=>bridge.dispatch(JSON.stringify({protocol_version:1,request_id:`bridge-bench-${i}`,command:"__benchmark__",payload:{}}),()=>{samples.push(performance.now()-start);resolve();}));}samples.sort((x,y)=>x-y);const median=(samples[249]+samples[250])/2;const p95=samples[Math.ceil(samples.length*.95)-1];setBridgeStats(`median ${median.toFixed(2)} ms · P95 ${p95.toFixed(2)} ms · n=500`);};
