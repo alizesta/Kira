@@ -1107,6 +1107,7 @@ function HelpDiagnosticsPanel({
   const consoleData = asRecord(consoleSnapshot);
   const consoleLines = Array.isArray(consoleData.lines) ? consoleData.lines.map(line => String(line)) : [];
   const consoleIssues = Array.isArray(consoleData.issues) ? consoleData.issues : [];
+  const consoleIssuesTotal = Number(consoleData.issues_total ?? consoleIssues.length);
 
   const clearConsole = async () => {
     setConsoleBusy(true);
@@ -1167,7 +1168,9 @@ function HelpDiagnosticsPanel({
         ? <pre className="kira-domain-json kira-domain-console__lines">{consoleLines.join("\n")}</pre>
         : <p className="kira-domain-empty">{fa ? "لاگی بارگذاری نشده یا نتیجه‌ای با این فیلتر وجود ندارد." : "No logs loaded or no lines match this filter."}</p>}
       {consoleIssues.length > 0 && <details className="kira-domain-console__issues">
-        <summary>{fa ? "موارد تشخیصی (" + consoleIssues.length + ")" : "Diagnostic issues (" + consoleIssues.length + ")"}</summary>
+        <summary>{fa
+          ? "موارد تشخیصی (نمایش " + consoleIssues.length + " از " + consoleIssuesTotal + ")"
+          : "Diagnostic issues (showing " + consoleIssues.length + " of " + consoleIssuesTotal + ")"}</summary>
         <pre className="kira-domain-json">{JSON.stringify(consoleIssues, null, 2)}</pre>
       </details>}
     </div>
