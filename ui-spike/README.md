@@ -1,6 +1,6 @@
 # Kira UI platform spike
 
-This workspace is isolated from production. It does not alter Kira startup, runtime requirements, settings, or the legacy Qt UI.
+The React/Vite workspace remains an offline bundle. Production PySide6 startup can opt into it through the guarded WebShell; the legacy Qt window remains the owner of tray, lifecycle and native effects.
 
 ## Included
 - React + Vite page with 8 Glisse-backed glass surfaces.
@@ -10,7 +10,7 @@ This workspace is isolated from production. It does not alter Kira startup, runt
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
 - QWebChannel `kiraBridge` endpoint backed by `FakeCore`, exposing the same versioned command/event contract without hardware or production services.
 
-The sample reply is local fixture text. The standalone spike still uses local fixture content. Production PySide6 startup can opt into `ui_engine=web` (or `KIRA_UI_ENGINE=web`) to load the built offline bundle through `kira/ui/web_shell.py`, with the production QWebChannel bridge. Chat is the only ready page; other registered destinations explicitly render Preview states.
+The Chat surface is currently a read-only visual Preview; it does not send messages or display fabricated runtime metrics. Memories, Voice and Settings are also Preview routes until their production page work is completed. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
 
 ## Pinned direct JavaScript dependencies
 
@@ -36,6 +36,8 @@ Tauri 2.13.0 and tauri-build 2.8.0 use Apache-2.0 OR MIT. No production dependen
 In this directory:
     npm install
     npm run build
+
+To opt into the production WebShell, set `ui_engine` to `web` in the Kira settings file or set `KIRA_UI_ENGINE=web` before launching Kira. Set it to `legacy` (or remove the environment override) to use the legacy UI. The production host loads `ui-spike/dist/index.html` and uses the real application bridge. For the standalone FakeCore host only, run:
     python qt_host.py
 
 For Tauri/WebView2, after the frontend install, run:
