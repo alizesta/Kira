@@ -376,3 +376,20 @@ def test_provider_api_key_is_rejected_by_general_provider_update_command() -> No
     }))
     assert response["ok"] is False
     assert response["error"]["code"] == "invalid_request"
+
+
+def test_code_activity_snapshot_is_exposed_as_a_read_only_bridge_command() -> None:
+    class Activity:
+        def snapshot(self):
+            return {
+                "active": True,
+                "status": "Running a tool",
+                "items": [{"text": "Tool call", "state": "active"}],
+                "visible_rows": [{"text": "Tool call", "state": "active"}],
+            }
+
+    dispatcher = BridgeDispatcher(build_service_handlers({"code_activity": Activity()}))
+    response = dispatcher.dispatch(request("chat.activity_snapshot", {}))
+    assert response["ok"] is True
+    assert response["payload"]["result"]["active"] is True
+    assert response["payload"]["result"]["items"][0]["text"] == "Tool call"
