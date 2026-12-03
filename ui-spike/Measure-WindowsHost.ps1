@@ -136,7 +136,7 @@ function Get-TargetProcessGroup {
         $process = Get-Process -Id $id -ErrorAction SilentlyContinue
         if ($process) { $group += $process }
     }
-    return ,$group
+    return $group
 }
 
 function Read-ProcessGpuUsage {
@@ -192,9 +192,9 @@ function Get-MetricSummary {
     }
     return [ordered]@{
         count = $values.Count
-        p50 = Get-Percentile -Values $values -Fraction 0.50
-        p95 = Get-Percentile -Values $values -Fraction 0.95
-        p99 = Get-Percentile -Values $values -Fraction 0.99
+        p50 = (Get-Percentile -Values $values -Fraction 0.50)
+        p95 = (Get-Percentile -Values $values -Fraction 0.95)
+        p99 = (Get-Percentile -Values $values -Fraction 0.99)
         max = [Math]::Round([double](($values | Measure-Object -Maximum).Maximum), 3)
         mean = [Math]::Round([double](($values | Measure-Object -Average).Average), 3)
     }
@@ -206,6 +206,7 @@ $initialGroup = @(Get-TargetProcessGroup -RootProcessId $ProcessId)
 $previousCpuByPid = @{}
 foreach ($process in $initialGroup) {
     $previousCpuByPid[[string]$process.Id] = [double]$process.CPU
+    $seenProcessInfo[[string]$process.Id] = [ordered]@{ id = $process.Id; name = $process.ProcessName; executable = $process.Path }
 }
 $previousSampleTime = Get-Date
 $startTime = $previousSampleTime
@@ -214,6 +215,7 @@ $rows = [System.Collections.Generic.List[object]]::new()
 $gpuCounterAvailable = $true
 $gpuCounterError = $null
 $lastProcessTree = $initialGroup
+$seenProcessInfo = @{}
 
 Write-Host "Sampling process tree rooted at PID $ProcessId ($($initial.ProcessName)) for $DurationSeconds seconds."
 Write-Host "Phase: $Phase | Interval: $IntervalMilliseconds ms"
@@ -234,6 +236,7 @@ while ((Get-Date) -lt $endAt) {
     $currentCpuByPid = @{}
     foreach ($process in $currentGroup) {
         $pidKey = [string]$process.Id
+        $seenProcessInfo[$pidKey] = [ordered]@{ id = $process.Id; name = $process.ProcessName; executable = $process.Path }
         $cpuNow = [double]$process.CPU
         if ($previousCpuByPid.ContainsKey($pidKey)) {
             $cpuDelta += [Math]::Max(0, ($cpuNow - [double]$previousCpuByPid[$pidKey]))
@@ -286,14 +289,12 @@ $metadata = [ordered]@{
     capturedAt = (Get-Date).ToString("o")
     phase = $Phase
     process = [ordered]@{
-        id = $ProcessId
+        rootId = $ProcessId
         name = $initial.ProcessName
         executable = $initial.Path
         startTime = $processStart.ToString("o")
         ageAtCaptureEndSeconds = [Math]::Round(((Get-Date) - $processStart).TotalSeconds, 1)
-        includedDescendants = @($lastProcessTree | ForEach-Object {
-            [ordered]@{ id = $_.Id; name = $_.ProcessName; executable = $_.Path }
-        })
+        processTree = @($seenProcessInfo.Values | Sort-Object id)
     }
     workload = [ordered]@{
         durationRequestedSeconds = $DurationSeconds
@@ -320,7 +321,7 @@ $metadata = [ordered]@{
     gpuCounter = [ordered]@{
         available = $gpuCounterAvailable
         error = $gpuCounterError
-        note = "GPU Engine utilization is summed across engines for the selected PID; totals can exceed 100% and are not whole-adapter utilization."
+        note = "GPU Engine utilization is summed across engines for the selected UI process tree; totals can exceed 100% and are not whole-adapter utilization."
     }
     tool = [ordered]@{
         powershellVersion = $PSVersionTable.PSVersion.ToString()
@@ -333,13 +334,13 @@ $metadata | ConvertTo-Json -Depth 8 | Set-Content -Path $metadataPath -Encoding 
 $summary = [ordered]@{
     schema = "kira.ui.windows-summary.v1"
     phase = $Phase
-    processId = $ProcessId
+    rootProcessId = $ProcessId
     sampleCount = $rows.Count
     cpuPercentOfTotalMachine = (Get-MetricSummary -Rows $rows.ToArray() -Property "cpuPercentOfTotalMachine")
     workingSetMB = (Get-MetricSummary -Rows $rows.ToArray() -Property "workingSetMB")
     privateBytesMB = (Get-MetricSummary -Rows $rows.ToArray() -Property "privateBytesMB")
     gpuEnginePercentSummed = (Get-MetricSummary -Rows $rows.ToArray() -Property "gpuEnginePercentSummed")
-    note = "GPU values are per-process engine sums, not overall adapter utilization."
+    note = "GPU values are sums across the selected UI process tree, not overall adapter utilization."
     csv = [System.IO.Path]::GetFileName($csvPath)
     environment = [System.IO.Path]::GetFileName($metadataPath)
 }
