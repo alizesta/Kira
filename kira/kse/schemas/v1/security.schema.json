@@ -331,7 +331,23 @@
         },
         "error_code": {
           "type": "string",
-          "maxLength": 128
+          "enum": [
+            "INVALID_SCHEMA",
+            "UNKNOWN_TOOL",
+            "POLICY_DENIED",
+            "APPROVAL_REQUIRED",
+            "APPROVAL_STALE",
+            "GRANT_EXPIRED",
+            "RESOURCE_OUT_OF_SCOPE",
+            "DEADLINE_EXCEEDED",
+            "CANCELLED",
+            "REVISION_CONFLICT",
+            "AUDIT_UNAVAILABLE",
+            "UNKNOWN_OUTCOME",
+            "SANDBOX_UNAVAILABLE",
+            "SECRET_LEASE_INVALID",
+            "INTERNAL_FAILURE"
+          ]
         },
         "safe_message": {
           "type": "string",
