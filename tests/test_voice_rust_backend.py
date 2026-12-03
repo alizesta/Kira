@@ -85,5 +85,17 @@ class RustVoiceBackendTests(unittest.TestCase):
         service.listener = Running()
         with self.assertRaises(RuntimeError): manager.set_mode("python")
 
+    def test_voice_facade_operations_delegate_to_the_shared_backend(self):
+        manager, service, _writes = self.make_manager()
+        service.backend.list_devices = lambda direction=None: [{"direction": direction}]
+        self.assertEqual(manager.list_devices("input"), [{"direction": "input"}])
+
+    def test_voice_lifecycle_stays_owned_by_voice_application_service(self):
+        manager, service, _writes = self.make_manager()
+        service.start = lambda: "started-by-service"
+        service.stop = lambda: "stopped-by-service"
+        self.assertEqual(manager.start(), "started-by-service")
+        self.assertEqual(manager.stop(), "stopped-by-service")
+
 if __name__ == "__main__":
     unittest.main()

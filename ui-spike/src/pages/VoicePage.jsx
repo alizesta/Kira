@@ -280,12 +280,6 @@ export default function VoicePage() {
         if (active) setError(cause instanceof Error ? cause.message : t.bridgeError);
       }
 
-      const current = record(status);
-      if (current.capture_active || current.voice_session_active || micTest) {
-        try {
-          setLevels(record(await call("voice.levels")));
-        } catch (_) {}
-      }
     };
     const pollTimer = window.setInterval(() => { void pollVoice(); }, 700);
     const deviceTimer = window.setInterval(() => {
@@ -297,6 +291,59 @@ export default function VoicePage() {
       window.clearInterval(deviceTimer);
     };
   }, [clientReady, call, status, micTest, load, refreshDevices, t.bridgeError]);
+
+  // 25 Hz device meters only while capture or mic testing is active.
+  // The in-flight guard prevents queued QWebChannel calls on a slow device.
+  useEffect(() => {
+    const active = Boolean(status?.capture_active || status?.voice_session_active || micTest || status?.mic_test_active);
+    if (!clientReady || !active) {
+      setLevels({});
+      return undefined;
+    }
+    let running = true;
+    let inFlight = false;
+    const sample = async () => {
+      if (!running || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        setLevels(record(await call("voice.levels")));
+      } catch (_) {
+        // Meter errors do not interrupt the audio session.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => { void sample(); }, 40);
+    void sample();
+    return () => {
+      running = false;
+      window.clearInterval(timer);
+    };
+  }, [clientReady, call, status?.capture_active, status?.voice_session_active, status?.mic_test_active, micTest]);
+
+  // Refresh typed route and diagnostics snapshots while a Voice route is active.
+  useEffect(() => {
+    const active = Boolean(status?.capture_active || status?.voice_session_active || micTest || status?.mic_test_active);
+    if (!clientReady || !active) return undefined;
+    let running = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (!running || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        setStatus(record(await call("voice.status")));
+      } catch (_) {
+        // Keep the last authoritative snapshot; manual refresh remains available.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => { void refresh(); }, 1500);
+    return () => {
+      running = false;
+      window.clearInterval(timer);
+    };
+  }, [clientReady, call, status?.capture_active, status?.voice_session_active, status?.mic_test_active, micTest]);
 
   const save = useCallback(async (key, value) => {
     setBusy(key);
