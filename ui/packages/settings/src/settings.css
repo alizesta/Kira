@@ -319,3 +319,5 @@
 .kira-domain-console__lines { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .kira-domain-console__issues { color: var(--kira-muted); font-size: 11px; }
 .kira-domain-console__issues summary { cursor: pointer; padding: 6px 0; }
+
+.kira-domain-console__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
