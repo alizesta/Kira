@@ -100,6 +100,18 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                       READ, ("selfdiag",), max_chars=14000))
 
     github = SelfGitHubTools()
+    from ..kse.tools import SelfIntrospectionTools
+    introspection = SelfIntrospectionTools(policy.program_root, github)
+    reg.register(Tool(
+        "kira_self_introspect",
+        "READ-ONLY query Kira's installed repository index by symbol, dependency, owner, entry point or declared runtime; includes revision and evidence status",
+        introspection.run,
+        (Param("query", "string", "behavior, symbol, module, package or runtime name", True),
+         Param("mode", "string", "symbol | dependency | owner | entry_point | runtime", False, "symbol",
+               ("symbol", "dependency", "owner", "entry_point", "runtime")),
+         Param("limit", "integer", "maximum evidence hits (1-100)", False, 10)),
+        READ, ("selfdiag",), backend="python", max_chars=12000,
+    ))
     reg.register(Tool("kira_github_read", "read one of Kira's own source files as it is on GitHub (do this before editing)", github.read,
                       (Param("path", "string", "repo file, e.g. kira/websearch.py", True),
                        Param("start", "integer", "character offset to continue from", False, 0)),
