@@ -43,7 +43,7 @@ class VisionBridgeAdapter:
         return {
             "eye_mode_enabled": bool(getattr(context.state, "_game_mode_enabled", False)),
             "profile": profile,
-            "vision_mode": str(settings.get("vision_mode") or "balanced"),
+            "vision_mode": str(settings.get("vision_mode") or "smart"),
             "monitor_id": str(
                 self._read(privacy, "selected_monitor_id", None)
                 or settings.get("desktop_vision_monitor_id")
