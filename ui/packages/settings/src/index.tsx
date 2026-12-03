@@ -189,6 +189,24 @@ function SettingEditor({
     </div>;
   }
 
+  if (spec.type === "integer" || spec.type === "number") {
+    return <div className="kira-setting-row">
+      <label className="kira-setting-row__label">
+        <strong>{fieldLabel(spec, fa)}</strong>
+        <GlassField type="number" step={spec.type === "integer" ? 1 : "any"}
+          min={spec.min ?? undefined} max={spec.max ?? undefined}
+          value={draft} disabled={disabled} aria-label={fieldLabel(spec, fa)}
+          onChange={event => setDraft(event.target.value)}
+          onBlur={() => {
+            const parsed = parseValue(spec, draft);
+            if (draft.trim() && Number.isFinite(Number(parsed)) && parsed !== value) void onSave(parsed);
+          }}
+          onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+      </label>
+      <small>{applyLabel(spec.apply_mode, fa)}</small>
+    </div>;
+  }
+
   if (spec.type === "string") {
     return <div className="kira-setting-row">
       <label className="kira-setting-row__label">
@@ -219,7 +237,7 @@ export interface SettingsWorkspaceProps {
 export function SettingsWorkspace({
   client, characterId, initialGroup = "appearance", visibleGroups
 }: SettingsWorkspaceProps) {
-  const { locale, direction, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale } = useI18n();
+  const { locale, direction, setLocale, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale } = useI18n();
   const fa = locale === "fa";
   const [catalog, setCatalog] = useState<SettingSpec[]>([]);
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -290,6 +308,7 @@ export function SettingsWorkspace({
     try {
       const result = await client.set(key, value, characterId);
       setValues(current => ({ ...current, [key]: value }));
+      if (key === "ui_lang" && (value === "fa" || value === "en")) setLocale(value);
       const spec = catalog.find(item => item.key === key);
       setStatus((spec ? fieldLabel(spec, fa) : key) + " · " + applyLabel(result.apply_mode ?? "live", fa));
     } catch (error) {
@@ -297,7 +316,7 @@ export function SettingsWorkspace({
     } finally {
       setBusy(false);
     }
-  }, [client, characterId, catalog, fa]);
+  }, [client, characterId, catalog, fa, setLocale]);
 
   const saveSecret = useCallback(async (key: string, value: string) => {
     const target = secretTarget(key);
