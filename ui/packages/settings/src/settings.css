@@ -294,3 +294,22 @@
     flex-direction: column;
   }
 }
+
+
+.kira-domain-provider-list {
+  display: grid;
+  gap: .7rem;
+  min-width: 0;
+}
+.kira-domain-provider-list > h4 { margin: .25rem 0; }
+.kira-domain-provider {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  padding: .85rem;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
+  border-radius: .8rem;
+  background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 78%, transparent);
+}
+.kira-domain-provider__secret { min-width: 0; }
+.kira-domain-provider__secret .kira-glass-field { width: 100%; }
