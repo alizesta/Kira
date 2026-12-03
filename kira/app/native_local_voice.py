@@ -21,7 +21,10 @@ class NativeLocalVoiceListener:
     them to the application callbacks.
     """
 
-    _EVENTS = frozenset({"heard", "partial", "interrupted", "state", "error", "note", "finished"})
+    _EVENTS = frozenset({
+        "heard", "partial", "interrupted", "state", "error", "note", "finished",
+        "playback_started", "playback_finished", "level",
+    })
 
     def __init__(self, settings: dict[str, Any], asr_manager: Any) -> None:
         if not isinstance(settings, dict):
@@ -158,11 +161,20 @@ class NativeLocalVoiceListener:
                         self._emit("state", "transcribing")
                     elif kind == "playback_interrupted":
                         self._emit("interrupted")
+                    elif kind == "playback_started":
+                        self._emit("playback_started")
+                    elif kind == "playback_finished":
+                        self._emit("playback_finished")
                     elif kind in {"error", "asr_error"}:
                         code = str(event.get("code") or "native_voice_error")
                         self._emit("error", f"[{code}] {message or 'Native Local Voice failed'}")
                     elif kind == "device_lost":
                         self._emit("error", f"[device_lost] {message or 'Audio device disconnected'}")
+                try:
+                    levels = self.poll_levels()
+                    self._emit("level", float(levels.get("output_level", 0.0)))
+                except Exception:
+                    pass
                 self._stop.wait(0.01)
         except BaseException as exc:
             self._runtime_error = exc
@@ -234,6 +246,16 @@ class NativeLocalVoiceListener:
         with self._runtime_lock:
             runtime = self._runtime
             return bool(runtime is not None and runtime.is_speaking())
+
+    def poll_levels(self) -> dict[str, Any]:
+        with self._runtime_lock:
+            runtime = self._runtime
+            return dict(runtime.poll_levels()) if runtime is not None else {}
+
+    def metrics(self) -> dict[str, Any]:
+        with self._runtime_lock:
+            runtime = self._runtime
+            return dict(runtime.metrics()) if runtime is not None else {}
 
     def _profile(self, character_id: str) -> tuple[str | None, str | None]:
         profiles = self.settings.get("character_tts_profiles")
