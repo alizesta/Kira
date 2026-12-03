@@ -302,6 +302,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [activeRequestId, setActiveRequestId] = useState("");
   const [streamingText, setStreamingText] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
+  const isBusy = busy || activityActive;
   const requestSequence = useRef(0);
   const streamSequence = useRef(0);
   const fileInputRef = useRef(null);
@@ -696,7 +697,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const closeActivitySheet = useCallback(() => setActivitySheetOpen(false), []);
 
   const captureScreen = async () => {
-    if (busy || attachmentBusy || !activeCharacterRef.current) return;
+    if (isBusy || attachmentBusy || !activeCharacterRef.current) return;
     setAttachmentBusy(true);
     setError("");
     try {
@@ -727,7 +728,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const submit = async event => {
     event?.preventDefault?.();
     const messageText = draft.trim();
-    if ((!messageText && attachments.length === 0) || busy || attachmentBusy || !activeCharacterRef.current || !activeSessionRef.current) return;
+    if ((!messageText && attachments.length === 0) || isBusy || attachmentBusy || !activeCharacterRef.current || !activeSessionRef.current) return;
     setError("");
     setStatusMessage("");
     let conversationId = activeConversationRef.current;
@@ -799,7 +800,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
       return;
     }
-    if (!message.turnId || busy) return;
+    if (!message.turnId || isBusy) return;
     const userMessage = message.role === "user" ? message : messages.find(item => item.role === "user" && item.turnId === message.turnId);
     if (!userMessage) {
       setError(fa ? "پیام کاربر برای این نوبت در تاریخچه پیدا نشد." : "The user message for this turn was not found.");
@@ -909,9 +910,18 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   const cancel = async () => {
-    const id = activeRequestId || requestIdRef.current;
-    if (!id) return;
     try {
+      if (activityActive && activeCharacterRef.current === "kira" && activeSessionRef.current) {
+        const stopped = await call("coding.stop", {
+          session_id: activeSessionRef.current,
+          character_id: "kira"
+        }, "kira");
+        if (stopped !== true) throw new Error(fa ? "Kode عملیات فعالی برای توقف نداشت." : "Kode did not confirm an active operation to stop.");
+        setStatusMessage(fa ? "درخواست توقف Kode ارسال شد." : "Kode stop requested.");
+        return;
+      }
+      const id = activeRequestId || requestIdRef.current;
+      if (!id) return;
       await call("chat.cancel_request", { request_id: id, partial_status: "cancelled" }, activeCharacterRef.current);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -1008,7 +1018,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       <div className="kira-chat-stats" aria-label={fa ? "آمار زنده گفتگو" : "Live chat statistics"}>
         <article><span>{text.statConversations}</span><strong>{conversations.length}</strong></article>
         <article><span>{text.statMessages}</span><strong>{messages.length}</strong></article>
-        <article><span>{text.statState}</span><strong>{busy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</strong></article>
+        <article><span>{text.statState}</span><strong>{isBusy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</strong></article>
       </div>
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
@@ -1029,11 +1039,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
             onDragOver={event => event.preventDefault()}
             onDrop={event => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
             <input ref={fileInputRef} className="kira-file-input" type="file" multiple accept={ATTACHMENT_ACCEPT}
-              disabled={!bridgeReady || loading || busy || attachmentBusy}
+              disabled={!bridgeReady || loading || isBusy || attachmentBusy}
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
               title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>＋</button>
-            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy || !activeSessionRef.current}
+            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || isBusy || attachmentBusy || !activeSessionRef.current}
               title={text.captureScreen} aria-label={text.captureScreen} onClick={() => void captureScreen()}>▣</button>
             <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
               aria-pressed={webSearch} title={text.webSearch} aria-label={text.webSearch}
@@ -1041,7 +1051,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
             <button className={"kira-composer-tool kira-search-toggle" + (imageSearch ? " is-on" : "")} type="button"
               aria-pressed={imageSearch} title={text.imageSearch} aria-label={text.imageSearch}
               onClick={() => void updateSearchSetting("image_search", !imageSearch)}>▧</button>
-            <textarea value={draft} rows={1} disabled={!bridgeReady || loading || busy}
+            <textarea value={draft} rows={1} disabled={!bridgeReady || loading || isBusy}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -1056,10 +1066,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
                   void addFiles(pastedFiles);
                 }
               }} />
-            {busy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}>■</button> :
+            {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}>■</button> :
               <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}>➤</button>}
           </form>
-          <div className="kira-composer-footer"><span>{statusMessage || (fa ? "Enter برای ارسال · Shift + Enter برای خط جدید" : "Enter to send · Shift + Enter for a new line")}</span><span>{busy ? (fa ? "در حال پاسخ‌گویی..." : "Kira is responding...") : text.statusReady}</span></div>
+          <div className="kira-composer-footer"><span>{statusMessage || (fa ? "Enter برای ارسال · Shift + Enter برای خط جدید" : "Enter to send · Shift + Enter for a new line")}</span><span>{isBusy ? (activityActive ? (fa ? "Kode در حال اجراست..." : "Kode is running...") : (fa ? "در حال پاسخ‌گویی..." : "Kira is responding...")) : text.statusReady}</span></div>
         </div>
       }
     </main>
