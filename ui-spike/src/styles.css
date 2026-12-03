@@ -207,3 +207,13 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 @media (prefers-reduced-motion: reduce) {
   .kira-loading-orb { animation: none; }
 }
+
+.kira-chat-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; margin: 0 0 12px; }
+.kira-chat-stats article { display: flex; min-width: 0; min-height: 58px; flex-direction: column; justify-content: center; gap: 5px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--violet), transparent 80%); border-radius: 14px; background: rgba(22,15,45,.42); }
+.kira-chat-stats article span { overflow: hidden; color: #9c91b8; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.kira-chat-stats article strong { overflow: hidden; color: #e9e0ff; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) {
+  .kira-chat-stats { gap: 6px; }
+  .kira-chat-stats article { min-height: 50px; padding: 7px; }
+  .kira-chat-stats article strong { font-size: 10px; }
+}
