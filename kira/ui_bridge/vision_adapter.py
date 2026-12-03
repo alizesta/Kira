@@ -36,6 +36,17 @@ class VisionBridgeAdapter:
                 pass
         self._audio_unsubscribes.clear()
 
+    def _event_scope(self) -> dict[str, str]:
+        """Scope Game Audio lifecycle events to Kira's session, never other characters."""
+        state = getattr(self._context, "state", None)
+        sessions = getattr(state, "sessions", None)
+        session = sessions.get("kira") if isinstance(sessions, Mapping) else None
+        session_id = str(getattr(session, "session_id", "") or "")
+        scope = {"character_id": "kira"}
+        if session_id:
+            scope["session_id"] = session_id
+        return scope
+
     def _publish_audio_state(self, *, active: bool | None = None, error: str | None = None) -> None:
         hub = self._event_hub
         if hub is None:
@@ -58,9 +69,9 @@ class VisionBridgeAdapter:
             payload["error"] = str(error)[:512]
             self._audio_status = "error"
             payload["status"] = self._audio_status
-            hub.publish("game_audio.error", payload)
+            hub.publish("game_audio.error", payload, **self._event_scope())
         else:
-            hub.publish("game_audio.state", payload)
+            hub.publish("game_audio.state", payload, **self._event_scope())
 
     def _sync_game_audio_listener(self) -> None:
         listener = getattr(self._context.adapters, "game_audio_listener", None)
