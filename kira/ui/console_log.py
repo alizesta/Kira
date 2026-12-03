@@ -387,6 +387,37 @@ class ConsoleLogCapture(QObject):
             widget.appendPlainText(line)
         self._backlog.clear()
 
+    def snapshot(self, *, limit: int = 500, query: str = "", level: str = "all") -> dict:
+        """Return a bounded, already-redacted tail for the WebShell console viewer."""
+        try:
+            bounded_limit = max(1, min(int(limit), 1000))
+        except (TypeError, ValueError):
+            bounded_limit = 500
+        widget = self._widget
+        rendered = widget.toPlainText() if widget is not None else "\\n".join(self._backlog)
+        lines = rendered.splitlines()
+        normalized_query = str(query or "").strip().casefold()[:256]
+        normalized_level = str(level or "all").strip().casefold()
+        if normalized_level not in {"all", "debug", "info", "warning", "error", "critical", "fatal"}:
+            normalized_level = "all"
+        filtered = []
+        for line in lines:
+            upper = line.upper()
+            if normalized_query and normalized_query not in line.casefold():
+                continue
+            if normalized_level != "all":
+                token = "WARN" if normalized_level == "warning" else normalized_level.upper()
+                if token not in upper:
+                    continue
+            filtered.append(line)
+        return {
+            "lines": filtered[-bounded_limit:],
+            "total": len(filtered),
+            "available": len(lines),
+            "limit": bounded_limit,
+            "issues": self._issue_registry.snapshot(),
+        }
+
     def write_line(self, line: str, *, source: str = "runtime",
                    recorded_at: datetime | None = None, persist: bool = True):
         rendered = self._writer.write_line(
