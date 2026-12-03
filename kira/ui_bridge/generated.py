@@ -64,6 +64,7 @@ class SessionCreatePayload(TypedDict):
 class SessionActivatePayload(TypedDict):
     session_id: Required[str]
     character_id: Required[str]
+    conversation_id: NotRequired[str]
 
 class SessionClosePayload(TypedDict):
     session_id: Required[str]
