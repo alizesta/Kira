@@ -65,6 +65,7 @@ class UIBridgeRuntime:
 
         settings_service = getattr(services, "settings_application_service", None)
         if settings_service is not None:
+            bindings["settings_application_service"] = settings_service
             bindings.update({
                 "settings_keys": settings_service.settings_keys,
                 "settings_reader": settings_service.read,
