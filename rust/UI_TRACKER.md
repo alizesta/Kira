@@ -239,30 +239,30 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 5 — Settings Framework & Pages
 
-**Status:** [~] IN PROGRESS — @Hana; CORE SETTINGS SERVICE + WEB SHELL SETTINGS ROUTE IMPLEMENTED; DOMAIN-SPECIFIC EDITORS / OWNER VALIDATION PENDING.
+**Owner:** Agent (UI work; not Hana)
+
+**Status:** [~] DOMAIN EDITORS IMPLEMENTED — OWNER PERSISTENCE / BUILD / SCREENSHOT VALIDATION PENDING.
 
 **Scope**
 - `SettingSpec`/store/migrations/search/apply-mode/reset/export in Core and UI; migrate pages one per change: Appearance (glass mode and tier, glow, reduce transparency/motion), Assistant/AI, Characters, Connections (providers), Eye/Vision, News, Preferences, Skills, Help. **Voice** follows Part C.
 
-**Implementation progress (2026-12-03, Hana)**
-
-- Added `kira/settings_catalog.py`: derives typed `SettingSpec` metadata from the canonical `settings_schema.DEFAULTS`, choices and ranges. Includes group, scope, sensitivity and `live | next_use | restart` apply-mode metadata; provider settings are registered by their concrete provider IDs.
-- Added `kira/settings_store.py` and `SettingsApplicationService`: catalog/search/read/write, type/range/choice validation, per-character settings isolation by `character_id`, separate secret writes, section/key reset, safe export and metadata-only change subscriptions. Mutable Core settings are not exposed through the service facade.
-- Composed the service into `WindowPresentationContext` using the existing settings mapping and `save_settings` persistence path; no second settings file or parallel defaults store was introduced.
-- Extended the versioned UI Bridge schema with `settings.catalog`, `settings.search`, `settings.reset` and `settings.export`; regenerated and source-compared the Python and TypeScript contracts against the canonical schema. Existing `settings.get`, `settings.set` and `settings.set_secret` now use the new service bindings.
-- Added metadata-only `settings_changed` event forwarding with teardown on bridge shutdown. Changed values and credentials are not included in the event payload.
-- Added schema v9→v10 migration for accessibility preferences; added persisted `appearance.glass_tier` choices (`flat`, `frost`, `refraction`, `dispersion`). Existing unknown user settings remain in the shared settings mapping when known settings are updated.
-- Added `@kira/settings`: searchable bilingual group workspace, glass controls for booleans/enums/numbers/strings, safe password-only credential editing, group reset and credential-redacted JSON export. Added Qt WebChannel callback adapter using the actual `dispatch(raw_request, callback)` contract.
-- Exported registerable page components for Appearance, Assistant/AI, Characters, Connections, Eye/Vision, News, Preferences, Skills and Help/About. Voice is intentionally kept in Part C. Added package integration notes and scalar-read batching to stay below the bridge request limit.
-- Registered Settings in the actual `ui-spike` WebShell bundle: Vite aliases the production `@kira/*` packages, the Settings navigation route lazy-loads `SettingsPage`, and it uses the real Qt `dispatch(raw_request, callback)` bridge adapter. Without Core it shows an explicit unavailable state, not mock settings. The Python page registry now marks Settings as available; Memories and Voice remain Preview.
-- Loads token/Glass styles into the WebShell bundle and initializes the app locale from the persisted `ui_lang` setting. Settings supports both fa-RTL and en-LTR, persists language changes, and displays `active_character_id` as read-only metadata.
-- Added owner-run regression coverage in `tests/test_settings_application.py`, `tests/test_ui_bridge_dispatcher.py` and `tests/test_config.py` for validation, character isolation, secret-safe export, migration, reset, Bridge commands and event teardown.
+**Implementation progress (2026-12-03, Agent takeover)**
+- Retained the existing Core `SettingSpec` catalog/store/application service, per-character isolation, schema migration, secure secret write path, metadata-only settings events, safe export and group reset.
+- Completed the reusable bilingual settings workspace with scalar, enum, range, string, array and structured-object editors; fixed character-resource newline parsing and kept credentials out of ordinary reads/exports.
+- Provider/route domain editor supports route model/enabled changes, default/manual selection and failover. Provider `enabled`, `base_url` and `label` edits now go through `providers.update_provider`; other catalogued provider fields use the settings service, and API keys use the secret-only path.
+- Character profile editor supports list/create/update/delete/activate and now checks Core mutation results before reporting success.
+- Eye/Vision panel shows the persisted Eye Mode profile and desktop-capture setting, reads actual Core capture permissions, and applies a runtime processing mode only after explicit selection (no fabricated default mode).
+- News panel reads/refreshes the selected character's feed; feed enablement, refresh interval and health region remain editable through the typed settings controls.
+- Skills registry supports per-character enablement and shared-library uninstall with mutation-result checks.
+- Help/About now actually renders the diagnostics panel; it reads both the diagnostics snapshot and MCP registry on explicit user request.
+- Provider, route, character, vision, news, skills and diagnostics operations use existing allowlisted Bridge commands. No new dependency was added.
+- No tests, typecheck, frontend build, npm install, app launch, Windows/Qt validation or GitHub Actions were run, per UR-10.
 
 **Still remaining before Task 5 can be marked DONE**
-- Build and launch the owner bundle, verify the real QWebChannel Settings route, and review owner Persian RTL / English LTR screenshots; the code is wired but not runtime-validated.
-- Replace the remaining read-only array/object editors with domain-aware controls: provider/route management, character profile management, vision/eye controls, news configuration, skills registry and diagnostics/help metadata. The current reusable page fully edits scalar values and secrets only.
-- Verify persistence round-trips for the full legacy settings inventory, confirm each existing page's settings mapping and apply behavior, and perform owner Persian RTL / English LTR review.
-- Run owner-managed tests, bridge codegen check, typecheck/build and Windows QWebChannel/WebEngine validation. Per UR-10, agents have **not** run tests, builds, npm install, app launch or GitHub Actions.
+- Owner-run persistence round-trips for the complete legacy settings inventory, including provider configuration, character-scoped values, secrets and reset/export redaction.
+- Build and launch the owner bundle; verify real QWebChannel commands, apply modes, route/provider mutations and Windows persistence.
+- Review owner Persian RTL / English LTR screenshots and responsive behavior.
+- Run owner-managed tests, Bridge codegen check, typecheck/build and Windows QWebChannel/WebEngine validation. Per UR-10, agents have **not** run tests, builds, npm install, app launch or GitHub Actions.
 
 ## UI Task 6 — Remaining Surfaces
 
