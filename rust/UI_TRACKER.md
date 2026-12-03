@@ -218,7 +218,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 4 — Chat Page (parity, then upgrade)
 
-**Status:** [~] CORE CHAT WORKSPACE + TEXT TURN ACTIONS IMPLEMENTED — ATTACHMENT BRIDGE / OWNER VALIDATION PENDING.
+**Status:** [~] CORE CHAT WORKSPACE + ATTACHMENT TRANSPORT IMPLEMENTED — OWNER VALIDATION PENDING.
 
 **Scope**
 - Rebuild the chat page to match `UI_VISUAL_SPEC.md` (columns, stat cards, chat card, composer, portrait/side cards, conversation list, character tabs, mood/emotion widgets, news panel, attachments), with streaming rendering and a virtualized list; then apply the glass/neon upgrade.
@@ -231,7 +231,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Added the responsive three-column chat surface: conversation rail/search, Kira chat card/composer, character tabs, portrait, live conversation/message/session-state cards, emotion status and Core-backed news panel. Web-search and image-search toggles read/write the existing settings through the Bridge. Glass styling uses the existing palette tokens and respects reduced-transparency/motion preferences.
 - Changed both JS and Python page registries so Chat is an available Core-backed page; updated the registry regression expectation. Extended the in-memory FakeCore with session, conversation, message, settings and turn-action operations so the workspace can be contract-driven without hardware.
 - No new dependency was added. No tests, typecheck, frontend build, npm install, app launch, Qt host validation or GitHub Actions were run, in accordance with UR-10.
-- **Known remaining parity gaps:** the current v1 Bridge schema does not declare an attachment payload (although the dispatcher has an optional internal `attachments` read), so the attachment control is explicitly disabled rather than sending unsupported data. Message actions now support copy/edit/regenerate/read-aloud for text-only turns. Editing or regenerating turns with attachments is blocked explicitly until attachment payload transport is implemented. Web-search and image-search settings toggles are wired; `/web` and `/img` command prefixes remain available through the existing Core command parser. Missing functionality is not represented as working.
+- **Known remaining parity gaps:** editing/regenerating turns that contain attachments remains disabled; users can resend those files in a new message. Message actions support copy/edit/regenerate/read-aloud for text-only turns. Web-search and image-search settings toggles are wired; `/web` and `/img` command prefixes remain available through the existing Core command parser. Missing functionality is not represented as working.
 - **Owner validation pending:** install/build and launch the offline bundle; verify actual QWebChannel requests/events, submit/stop/history/archive/character switching, fa-RTL/en-LTR and narrow/wide layouts; supply the required side-by-side screenshots and scroll/typing measurements. The source visual spec still has no owner screenshot set.
 
 **Acceptance criteria**
