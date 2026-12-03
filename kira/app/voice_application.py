@@ -184,6 +184,9 @@ class VoiceApplicationService(VoiceService):
             return False
         if str(engine_id).strip().lower() != "shenava":
             return False
+        language = str(self.settings.get("stt_language") or "fa").strip().lower()
+        if language not in {"fa", "auto", ""}:
+            return False
         profiles = self.settings.get("character_tts_profiles")
         if isinstance(profiles, dict):
             for profile in profiles.values():
