@@ -199,13 +199,22 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 3 — Shell Host, Navigation & Page Registry
 
-**Status:** [ ] BLOCKED — AFTER UI TASKS 1 AND 2
+**Status:** [~] IN PROGRESS — CORE HOST AND NAVIGATION IMPLEMENTED; OWNER BUNDLE / Qt HOST VALIDATION PENDING.
 
 **Scope**
 - PySide6 `WebShell` hosting the bundled UI (window frame, tray, hotkeys, optional `winfx` backdrop), `ui_engine` flag, navigation model and lazy page registry, activate/deactivate lifecycle, `AvatarSlot` with static portrait.
 
-**Acceptance criteria**
-- Switching `ui_engine` rolls back to the legacy UI; hidden pages are idle; unavailable features appear as `preview`, not faked.
+**Implementation progress (2026-12-03)**
+- Added opt-in `ui_engine` setting (`legacy` default; `web` enables WebShell) and `KIRA_UI_ENGINE` process override. Unknown values fail closed to legacy.
+- Added PySide6 WebEngine host with the existing native title bar, production `UIBridgeRuntime` / QWebChannel object, local-bundle-only top-level navigation, and remote file-origin access disabled.
+- Existing MainWindow, tray, lifecycle controller and native window effects remain the native owner. WebShell replaces only the central surface; the legacy central widget is retained intact for rollback.
+- Added safe fallback to legacy when WebEngine is unavailable, offline bundle is missing, shell initialization fails, or the WebEngine page fails to load.
+- Legacy keyboard shortcuts are suspended in web mode and restored on rollback; WebShell supports Ctrl+1..4 navigation, Ctrl+L focus and Escape stop.
+- Added page registry with activation/deactivation lifecycle. Chat is the only ready page; Memories, Voice and Settings show explicit Preview states and do not fabricate behavior.
+- Added static Kira portrait `AvatarSlot` and responsive portrait component.
+- Added source-level tests for registry activation, deactivation, unknown routes and duplicate identifiers.
+- **Owner verification pending:** build the offline frontend bundle, validate PySide6 QtWebEngine/QWebChannel, exercise rollback/tray/hotkeys/window effects, and review fa-RTL/en-LTR screenshots. Agents must not run builds, tests or the app under UR-10.
+- No tests, frontend build, app launch, npm install or GitHub Actions were run.
 
 ## UI Task 4 — Chat Page (parity, then upgrade)
 
