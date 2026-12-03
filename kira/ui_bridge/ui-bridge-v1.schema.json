@@ -1235,6 +1235,59 @@
         "character_id"
       ],
       "additionalProperties": false
+    },
+    "settings.catalog": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "settings.search": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "settings.reset": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "settings.export": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
@@ -1273,7 +1326,7 @@
     "attachments": "Deferred to the separate attachment-transfer contract; arbitrary filesystem paths and base64 blobs are not accepted by chat commands.",
     "mcp": "Only read-only registry snapshots are exposed. Tool execution remains behind ToolAgent permissions and confirmation policy.",
     "news": "News listing never performs network refresh; refresh is an explicit command.",
-    "settings": "Reads are allowlisted and recursively redacted. Secret writes use settings.set_secret and never echo submitted values.",
+    "settings": "Reads are allowlisted and recursively redacted. Secret writes use settings.set_secret and never echo submitted values. Catalog/search metadata is non-secret; reset is limited to registered setting keys/groups; export omits credentials and process-local observations.",
     "diagnostics": "Only an injected diagnostics provider may expose snapshots; raw logs, prompts and credentials are not bridged."
   }
 }
