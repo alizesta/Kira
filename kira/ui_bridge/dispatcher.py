@@ -6,8 +6,13 @@ their real application service is injected.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
+import os
+import tempfile
+import threading
 from urllib.parse import urlsplit, urlunsplit
 from datetime import datetime, timezone
 from pathlib import Path
@@ -589,18 +594,228 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     voice_service = service("voice")
     voice = getattr(voice_service, "backend", voice_service)
     if voice is not None:
-        handlers["voice.status"] = lambda p, r: {
-            "route": _json_safe(voice.route_state()),
-            "engines": _json_safe(voice.engine_catalog()),
-            "diagnostics": redact_secrets(voice.diagnostics()),
-        }
+        voice_route_controller = services.get("voice_route_controller")
+        voice_runtime_manager = services.get("voice_runtime_manager")
+        settings_writer = services.get("settings_writer")
+        allowed_settings = frozenset(str(key) for key in (services.get("settings_keys") or ()))
+        voice_task_lock = threading.Lock()
+        voice_task_state: dict[str, Any] = {"kind": "", "cancel_event": None}
+
+        def voice_status(payload, request):
+            listener = getattr(voice_service, "listener", None)
+            is_running = getattr(voice_service, "_is_running", None)
+            capture_active = bool(is_running(listener)) if callable(is_running) else False
+            session_active = bool(getattr(voice_route_controller, "_voice_session_requested", False))
+            mode = str(getattr(voice_route_controller, "_voice_mode", "idle") or "idle")
+            speaking_method = getattr(voice_service, "is_speaking", None)
+            return {
+                "route": _json_safe(voice.route_state()),
+                "engines": _json_safe(voice.engine_catalog()),
+                "diagnostics": redact_secrets(voice.diagnostics()),
+                "capture_active": capture_active,
+                "voice_session_active": session_active,
+                "mode": mode,
+                "speaker_active": bool(speaking_method()) if callable(speaking_method) else False,
+                "character_id": str(services.get("settings", {}).get("active_character_id") or "kira"),
+                "backend": _json_safe(voice_runtime_manager.status()) if voice_runtime_manager is not None else {
+                    "selected": "python", "available": False, "effective": False,
+                    "active": False, "reason": "Native backend selector is unavailable."
+                },
+            }
+        handlers["voice.status"] = voice_status
+        handlers["voice.devices"] = lambda p, r: _json_safe(voice.list_devices(p.get("direction")))
+        handlers["voice.levels"] = lambda p, r: _json_safe(voice.poll_levels())
+        handlers["voice.events"] = lambda p, r: _json_safe(voice.drain_events(p.get("limit", 32)))
+        handlers["voice.settings_snapshot"] = lambda p, r: voice.settings_snapshot()
+
+        def update_voice_settings(payload, request):
+            values = payload["values"]
+            if not isinstance(values, Mapping) or not values:
+                raise ValueError("Voice settings update must contain at least one key.")
+            if "character_tts_profiles" in values:
+                raise ValueError("Character TTS profiles must use their dedicated character settings flow.")
+            if not callable(settings_writer):
+                raise _Unavailable("settings_unavailable", "The persistent Settings service is unavailable.")
+            if any(key not in allowed_settings for key in values):
+                raise ValueError("One or more Voice settings are not registered for the UI.")
+            written = []
+            for key, value in values.items():
+                settings_writer(str(key), value, None)
+                written.append(str(key))
+            voice.update_settings(dict(values))
+            return {"written": written, "snapshot": _json_safe(voice.settings_snapshot())}
+        handlers["voice.update_settings"] = update_voice_settings
+
+        def voice_model_catalog(payload, request):
+            manager = getattr(voice_service, "asr_manager", None)
+            if manager is None:
+                raise _Unavailable("asr_unavailable", "The ASR model manager is unavailable.")
+            return [
+                {
+                    "id": str(item.get("id") or ""),
+                    "label": str(item.get("label") or item.get("name") or item.get("id") or ""),
+                    "default_model": str(item.get("default_model") or ""),
+                    "capabilities": [str(value) for value in item.get("capabilities") or ()],
+                    "models": [
+                        {"id": str(model.get("id") or ""),
+                         "label": str(model.get("label") or model.get("id") or ""),
+                         "size_mb": model.get("size_mb")}
+                        for model in item.get("models") or () if isinstance(model, Mapping)
+                    ],
+                }
+                for item in manager.catalog(services.get("settings", {}))
+                if isinstance(item, Mapping)
+            ]
+        handlers["voice.model_catalog"] = voice_model_catalog
+
+        def start_voice_model_install(payload, request):
+            manager = getattr(voice_service, "asr_manager", None)
+            if manager is None or not callable(getattr(manager, "install_selected", None)):
+                raise _Unavailable("asr_unavailable", "The ASR model manager is unavailable.")
+            if not callable(settings_writer):
+                raise _Unavailable("settings_unavailable", "The persistent Settings service is unavailable.")
+            if bool(getattr(voice_route_controller, "_voice_session_requested", False)):
+                raise ValueError("Stop the active voice session before installing an ASR model.")
+            speaking_method = getattr(voice_service, "is_speaking", None)
+            if callable(speaking_method) and speaking_method():
+                raise ValueError("Wait until speech playback has finished before installing an ASR model.")
+            engine_id = str(payload["engine_id"]).strip().casefold()
+            model_id = str(payload["model_id"]).strip()
+            catalog = manager.catalog(services.get("settings", {}))
+            entry = next((item for item in catalog if str(item.get("id") or "").casefold() == engine_id), None)
+            if entry is None:
+                raise ValueError("The selected ASR engine is not registered.")
+            models = entry.get("models") or []
+            model_ids = {str(item.get("id") or "") for item in models if isinstance(item, Mapping)}
+            default_model = str(entry.get("default_model") or "")
+            if model_ids and model_id not in model_ids:
+                raise ValueError("The selected ASR model is not available for this engine.")
+            if not model_id or (not model_ids and model_id != default_model):
+                raise ValueError("The selected ASR model is invalid.")
+            with voice_task_lock:
+                if voice_task_state["kind"]:
+                    raise _Unavailable("voice_task_busy", "Another Voice file/model task is already running.")
+                cancel_event = threading.Event()
+                voice_task_state["kind"] = "install"
+                voice_task_state["cancel_event"] = cancel_event
+            try:
+                settings_writer("local_voice_asr_backend", engine_id, None)
+                settings_writer("local_voice_asr_model", model_id, None)
+                voice.update_settings({"local_voice_asr_backend": engine_id, "local_voice_asr_model": model_id})
+            except Exception:
+                with voice_task_lock:
+                    voice_task_state["kind"] = ""
+                    voice_task_state["cancel_event"] = None
+                raise
+            voice.publish_event("ModelInstallStarted", engine_id=engine_id, model_id=model_id)
+            def install_worker():
+                try:
+                    manager.install_selected(services.get("settings", {}), cancel_event=cancel_event)
+                    state = manager.discover(services.get("settings", {}))
+                    voice.publish_event("ModelInstallCompleted", engine_id=engine_id, model_id=model_id,
+                                        ready=bool(state.get("ready")), cancelled=cancel_event.is_set())
+                except Exception as exc:
+                    voice.publish_event("ModelInstallFailed", engine_id=engine_id, model_id=model_id,
+                                        cancelled=cancel_event.is_set(),
+                                        error_code=str(getattr(exc, "code", "") or "model_install_failed"),
+                                        message="ASR model installation failed (" + type(exc).__name__ + ").")
+                finally:
+                    with voice_task_lock:
+                        voice_task_state["kind"] = ""
+                        voice_task_state["cancel_event"] = None
+            threading.Thread(target=install_worker, name="KiraVoiceModelInstall", daemon=True).start()
+            return {"accepted": True, "engine_id": engine_id, "model_id": model_id}
+        handlers["voice.install_model"] = start_voice_model_install
+
+        def cancel_voice_model_install(payload, request):
+            with voice_task_lock:
+                if voice_task_state["kind"] != "install" or voice_task_state["cancel_event"] is None:
+                    return {"cancelled": False}
+                voice_task_state["cancel_event"].set()
+            return {"cancelled": True}
+        handlers["voice.cancel_model_install"] = cancel_voice_model_install
+
+        def transcribe_voice_file(payload, request):
+            filename = Path(str(payload["filename"])).name
+            if not filename or not filename.casefold().endswith(".wav"):
+                raise ValueError("Only WAV files are supported.")
+            encoded = payload["audio_b64"]
+            if len(encoded) > 14_000_000:
+                raise ValueError("WAV file exceeds the 10 MiB limit.")
+            try:
+                audio = base64.b64decode(encoded, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError("WAV upload encoding is invalid.") from exc
+            if len(audio) > 10 * 1024 * 1024 or len(audio) < 44 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+                raise ValueError("Uploaded audio is not a valid WAV file within the 10 MiB limit.")
+            with voice_task_lock:
+                if voice_task_state["kind"]:
+                    raise _Unavailable("voice_task_busy", "Another Voice file/model task is already running.")
+                voice_task_state["kind"] = "transcribe"
+                voice_task_state["cancel_event"] = None
+            def transcribe_worker():
+                temporary_path = None
+                try:
+                    with tempfile.NamedTemporaryFile(prefix="kira-voice-", suffix=".wav", delete=False) as handle:
+                        temporary_path = handle.name
+                        handle.write(audio)
+                    transcript = str(voice.transcribe_file(temporary_path) or "")
+                    voice.publish_event("FileTranscriptionCompleted", filename=filename, transcript=transcript[:12000])
+                except Exception as exc:
+                    voice.publish_event("FileTranscriptionFailed", filename=filename,
+                                        error_code=str(getattr(exc, "code", "") or "transcription_failed"),
+                                        message="WAV transcription failed (" + type(exc).__name__ + ").")
+                finally:
+                    if temporary_path:
+                        try:
+                            os.unlink(temporary_path)
+                        except OSError:
+                            pass
+                    with voice_task_lock:
+                        voice_task_state["kind"] = ""
+                        voice_task_state["cancel_event"] = None
+            threading.Thread(target=transcribe_worker, name="KiraVoiceFileTranscription", daemon=True).start()
+            return {"accepted": True, "filename": filename, "size_bytes": len(audio)}
+        handlers["voice.transcribe_file"] = transcribe_voice_file
+
         def voice_command(payload, request):
             operation = payload["operation"]
+            if operation == "set_route":
+                route = str(payload.get("route") or "").strip().casefold()
+                if route not in {"local", "gemini_live"}:
+                    raise ValueError("A valid Local or Gemini Live route is required.")
+                controller = voice_route_controller
+                if controller is None or not callable(getattr(controller, "set_voice_route", None)):
+                    raise _Unavailable("voice_route_unavailable", "The desktop voice route controller is unavailable.")
+                state = voice.set_route(route, str(payload.get("reason") or "selected from Web Voice page"))
+                if callable(settings_writer):
+                    settings_writer("voice_engine", str(state.route), None)
+                return _json_safe(state)
+            if operation == "stop_primary":
+                controller = voice_route_controller
+                if controller is None or not callable(getattr(controller, "stop_voice_route", None)):
+                    raise _Unavailable("voice_route_unavailable", "The desktop voice route controller is unavailable.")
+                return controller.stop_voice_route()
+            if operation == "select_devices":
+                input_device, output_device = payload.get("input_device"), payload.get("output_device")
+                if input_device is None and output_device is None:
+                    raise ValueError("Select at least one audio endpoint.")
+                devices = voice.select_devices(input_device=input_device, output_device=output_device)
+                if callable(settings_writer):
+                    if input_device is not None:
+                        settings_writer("mic_device", str(voice.settings.get("mic_device") or ""), None)
+                    if output_device is not None:
+                        settings_writer("output_device", str(voice.settings.get("output_device") or ""), None)
+                return _json_safe(devices)
+            if operation == "set_backend":
+                if voice_runtime_manager is None:
+                    raise _Unavailable("voice_backend_unavailable", "The native Voice backend selector is unavailable.")
+                return voice_runtime_manager.set_mode(payload.get("backend"))
             actions = {
                 "start": getattr(voice_service, "start", None),
                 "stop": getattr(voice_service, "stop", None),
-                "start_capture": getattr(voice_service, "start_recording", None),
-                "stop_capture": getattr(voice_service, "stop_recording", None),
+                "start_capture": getattr(voice, "start_capture", None),
+                "stop_capture": getattr(voice, "stop_capture", None),
                 "release_output_for_live_route": getattr(voice_service, "release_output_for_live_route", None),
                 "interrupt": getattr(voice_service, "stop_speaking", None),
                 "start_mic_test": getattr(voice, "start_mic_test", None),
@@ -611,8 +826,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
                 raise _Unavailable("feature_unavailable", "This voice operation is not supported.")
             return action()
         handlers["voice.command"] = voice_command
-        handlers["voice.settings_snapshot"] = lambda p, r: voice.settings_snapshot()
-        handlers["voice.update_settings"] = lambda p, r: voice.update_settings(p["values"])
+
         def voice_speak(payload, request):
             character_id = payload.get("character_id") or request.character_id
             if payload.get("test"):

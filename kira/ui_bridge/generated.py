@@ -4,14 +4,14 @@ from __future__ import annotations
 from typing import Any, Literal, NotRequired, Required, TypedDict
 
 PROTOCOL_VERSION = 1
-COMMAND_NAMES = frozenset(('chat.list_conversations', 'chat.get_messages', 'chat.delete_turn_messages', 'chat.create_conversation', 'chat.submit_message', 'chat.cancel_request', 'chat.archive_conversation', 'chat.restore_conversation', 'chat.trash_conversation', 'session.list', 'session.create', 'session.activate', 'session.close', 'character.list', 'character.get', 'character.create', 'character.update', 'character.delete', 'emotion.set_traits', 'emotion.activate_character', 'emotion.user_message', 'emotion.model_user_states', 'memory.list', 'memory.add_note', 'memory.update_item', 'memory.delete_item', 'memory.forget_all', 'memory.forget_conversation', 'providers.get_routes', 'providers.set_default_route', 'providers.set_manual_route', 'providers.set_failover', 'providers.update_route', 'providers.update_provider', 'voice.status', 'voice.command', 'voice.settings_snapshot', 'voice.update_settings', 'voice.speak', 'vision.snapshot', 'vision.set_mode', 'vision.cancel_session', 'game_mode.permissions', 'skills.list', 'skills.is_enabled', 'skills.set_enabled', 'skills.uninstall', 'news.list', 'news.refresh', 'settings.get', 'settings.set', 'settings.set_secret', 'diagnostics.snapshot', 'mcp.list', 'character.set_active', 'emotion.current', 'settings.catalog', 'settings.search', 'settings.reset', 'settings.export', 'console.snapshot', 'providers.add_provider', 'providers.remove_provider', 'providers.add_route', 'providers.remove_route', 'vision.get_state', 'vision.set_eye_enabled', 'vision.set_profile', 'vision.set_monitor', 'vision.set_budget', 'vision.allow_window', 'vision.capture_attachment', 'chat.activity_snapshot', 'chat.get_turn_attachments', 'console.clear', 'coding.stop', 'chat.update_conversation', 'chat.export_transcript',))
+COMMAND_NAMES = frozenset(('chat.list_conversations', 'chat.get_messages', 'chat.delete_turn_messages', 'chat.create_conversation', 'chat.submit_message', 'chat.cancel_request', 'chat.archive_conversation', 'chat.restore_conversation', 'chat.trash_conversation', 'session.list', 'session.create', 'session.activate', 'session.close', 'character.list', 'character.get', 'character.create', 'character.update', 'character.delete', 'emotion.set_traits', 'emotion.activate_character', 'emotion.user_message', 'emotion.model_user_states', 'memory.list', 'memory.add_note', 'memory.update_item', 'memory.delete_item', 'memory.forget_all', 'memory.forget_conversation', 'providers.get_routes', 'providers.set_default_route', 'providers.set_manual_route', 'providers.set_failover', 'providers.update_route', 'providers.update_provider', 'voice.status', 'voice.command', 'voice.settings_snapshot', 'voice.update_settings', 'voice.speak', 'vision.snapshot', 'vision.set_mode', 'vision.cancel_session', 'game_mode.permissions', 'skills.list', 'skills.is_enabled', 'skills.set_enabled', 'skills.uninstall', 'news.list', 'news.refresh', 'settings.get', 'settings.set', 'settings.set_secret', 'diagnostics.snapshot', 'mcp.list', 'character.set_active', 'emotion.current', 'settings.catalog', 'settings.search', 'settings.reset', 'settings.export', 'console.snapshot', 'providers.add_provider', 'providers.remove_provider', 'providers.add_route', 'providers.remove_route', 'vision.get_state', 'vision.set_eye_enabled', 'vision.set_profile', 'vision.set_monitor', 'vision.set_budget', 'vision.allow_window', 'vision.capture_attachment', 'chat.activity_snapshot', 'chat.get_turn_attachments', 'console.clear', 'coding.stop', 'chat.update_conversation', 'chat.export_transcript', 'voice.devices', 'voice.levels', 'voice.events', 'voice.model_catalog', 'voice.install_model', 'voice.cancel_model_install', 'voice.transcribe_file',))
 EVENT_TYPES = frozenset(('request_submitted', 'request_started', 'request_completed', 'request_failed', 'request_cancelled', 'stream_started', 'stream_chunk_received', 'stream_completed', 'stream_interrupted', 'session_created', 'session_activated', 'session_deactivated', 'session_closed', 'session_failed', 'message_saved', 'history_loaded', 'persistence_failed', 'command_dispatch_started', 'command_dispatch_completed', 'command_dispatch_failed', 'conversation_archived', 'conversation_restored', 'conversation_trashed', 'conversation_restored_from_trash', 'conversation_permanently_deleted', 'conversation_metadata_updated', 'bridge_error', 'voice_event', 'vision_event', 'settings_changed', 'chat.activity', 'chat.code_output', 'game_audio.state', 'game_audio.error',))
-CommandName = Literal['chat.list_conversations', 'chat.get_messages', 'chat.delete_turn_messages', 'chat.create_conversation', 'chat.submit_message', 'chat.cancel_request', 'chat.archive_conversation', 'chat.restore_conversation', 'chat.trash_conversation', 'session.list', 'session.create', 'session.activate', 'session.close', 'character.list', 'character.get', 'character.create', 'character.update', 'character.delete', 'emotion.set_traits', 'emotion.activate_character', 'emotion.user_message', 'emotion.model_user_states', 'memory.list', 'memory.add_note', 'memory.update_item', 'memory.delete_item', 'memory.forget_all', 'memory.forget_conversation', 'providers.get_routes', 'providers.set_default_route', 'providers.set_manual_route', 'providers.set_failover', 'providers.update_route', 'providers.update_provider', 'voice.status', 'voice.command', 'voice.settings_snapshot', 'voice.update_settings', 'voice.speak', 'vision.snapshot', 'vision.set_mode', 'vision.cancel_session', 'game_mode.permissions', 'skills.list', 'skills.is_enabled', 'skills.set_enabled', 'skills.uninstall', 'news.list', 'news.refresh', 'settings.get', 'settings.set', 'settings.set_secret', 'diagnostics.snapshot', 'mcp.list', 'character.set_active', 'emotion.current', 'settings.catalog', 'settings.search', 'settings.reset', 'settings.export', 'console.snapshot', 'providers.add_provider', 'providers.remove_provider', 'providers.add_route', 'providers.remove_route', 'vision.get_state', 'vision.set_eye_enabled', 'vision.set_profile', 'vision.set_monitor', 'vision.set_budget', 'vision.allow_window', 'vision.capture_attachment', 'chat.activity_snapshot', 'chat.get_turn_attachments', 'console.clear', 'coding.stop', 'chat.update_conversation', 'chat.export_transcript']
+CommandName = Literal['chat.list_conversations', 'chat.get_messages', 'chat.delete_turn_messages', 'chat.create_conversation', 'chat.submit_message', 'chat.cancel_request', 'chat.archive_conversation', 'chat.restore_conversation', 'chat.trash_conversation', 'session.list', 'session.create', 'session.activate', 'session.close', 'character.list', 'character.get', 'character.create', 'character.update', 'character.delete', 'emotion.set_traits', 'emotion.activate_character', 'emotion.user_message', 'emotion.model_user_states', 'memory.list', 'memory.add_note', 'memory.update_item', 'memory.delete_item', 'memory.forget_all', 'memory.forget_conversation', 'providers.get_routes', 'providers.set_default_route', 'providers.set_manual_route', 'providers.set_failover', 'providers.update_route', 'providers.update_provider', 'voice.status', 'voice.command', 'voice.settings_snapshot', 'voice.update_settings', 'voice.speak', 'vision.snapshot', 'vision.set_mode', 'vision.cancel_session', 'game_mode.permissions', 'skills.list', 'skills.is_enabled', 'skills.set_enabled', 'skills.uninstall', 'news.list', 'news.refresh', 'settings.get', 'settings.set', 'settings.set_secret', 'diagnostics.snapshot', 'mcp.list', 'character.set_active', 'emotion.current', 'settings.catalog', 'settings.search', 'settings.reset', 'settings.export', 'console.snapshot', 'providers.add_provider', 'providers.remove_provider', 'providers.add_route', 'providers.remove_route', 'vision.get_state', 'vision.set_eye_enabled', 'vision.set_profile', 'vision.set_monitor', 'vision.set_budget', 'vision.allow_window', 'vision.capture_attachment', 'chat.activity_snapshot', 'chat.get_turn_attachments', 'console.clear', 'coding.stop', 'chat.update_conversation', 'chat.export_transcript', 'voice.devices', 'voice.levels', 'voice.events', 'voice.model_catalog', 'voice.install_model', 'voice.cancel_model_install', 'voice.transcribe_file']
 EventName = Literal['request_submitted', 'request_started', 'request_completed', 'request_failed', 'request_cancelled', 'stream_started', 'stream_chunk_received', 'stream_completed', 'stream_interrupted', 'session_created', 'session_activated', 'session_deactivated', 'session_closed', 'session_failed', 'message_saved', 'history_loaded', 'persistence_failed', 'command_dispatch_started', 'command_dispatch_completed', 'command_dispatch_failed', 'conversation_archived', 'conversation_restored', 'conversation_trashed', 'conversation_restored_from_trash', 'conversation_permanently_deleted', 'conversation_metadata_updated', 'bridge_error', 'voice_event', 'vision_event', 'settings_changed', 'chat.activity', 'chat.code_output', 'game_audio.state', 'game_audio.error']
 
 class ChatList_ConversationsPayload(TypedDict):
     character_id: Required[str]
-    statuses: NotRequired[list[Literal['active', 'archived', 'trashed', 'closed']]]
+    statuses: NotRequired[list[Literal["active", "archived", "trashed", "closed"]]]
 
 class ChatGet_MessagesPayload(TypedDict):
     character_id: Required[str]
@@ -24,7 +24,7 @@ class ChatDelete_Turn_MessagesPayload(TypedDict):
     character_id: Required[str]
     conversation_id: Required[str]
     turn_id: Required[str]
-    roles: Required[list[Literal['user', 'assistant']]]
+    roles: Required[list[Literal["user", "assistant"]]]
 
 class ChatCreate_ConversationPayload(TypedDict):
     character_id: Required[str]
@@ -42,7 +42,7 @@ class ChatSubmit_MessagePayload(TypedDict):
 
 class ChatCancel_RequestPayload(TypedDict):
     request_id: Required[str]
-    partial_status: NotRequired[Literal['cancelled', 'interrupted']]
+    partial_status: NotRequired[Literal["cancelled", "interrupted"]]
 
 class ChatArchive_ConversationPayload(TypedDict):
     conversation_id: Required[str]
@@ -153,7 +153,12 @@ class VoiceStatusPayload(TypedDict):
     pass
 
 class VoiceCommandPayload(TypedDict):
-    operation: Required[Literal['start', 'stop', 'start_capture', 'stop_capture', 'release_output_for_live_route', 'interrupt', 'start_mic_test', 'stop_mic_test']]
+    operation: Required[Literal["start", "stop", "start_capture", "stop_capture", "release_output_for_live_route", "interrupt", "start_mic_test", "stop_mic_test", "set_route", "stop_primary", "select_devices", "set_backend"]]
+    route: NotRequired[Literal["local", "gemini_live"]]
+    reason: NotRequired[str]
+    backend: NotRequired[Literal["python", "rust"]]
+    input_device: NotRequired[dict[str, Any]]
+    output_device: NotRequired[dict[str, Any]]
 
 class VoiceSettings_SnapshotPayload(TypedDict):
     pass
@@ -170,7 +175,7 @@ class VisionSnapshotPayload(TypedDict):
     session_id: NotRequired[str]
 
 class VisionSet_ModePayload(TypedDict):
-    mode: Required[Literal['economic', 'smart', 'fast']]
+    mode: Required[Literal["economic", "smart", "fast"]]
 
 class VisionCancel_SessionPayload(TypedDict):
     session_id: Required[str]
@@ -209,7 +214,7 @@ class SettingsSetPayload(TypedDict):
     character_id: NotRequired[str]
 
 class SettingsSet_SecretPayload(TypedDict):
-    secret_key: Required[Literal['tavily_api_key', 'provider_api_key']]
+    secret_key: Required[Literal["tavily_api_key", "provider_api_key"]]
     provider_id: NotRequired[str]
     value: Required[str]
 
@@ -244,7 +249,7 @@ class SettingsExportPayload(TypedDict):
 class ConsoleSnapshotPayload(TypedDict):
     limit: NotRequired[int]
     query: NotRequired[str]
-    level: NotRequired[Literal['all', 'debug', 'info', 'warning', 'error', 'critical', 'fatal']]
+    level: NotRequired[Literal["all", "debug", "info", "warning", "error", "critical", "fatal"]]
 
 class ProvidersAdd_ProviderPayload(TypedDict):
     label: Required[str]
@@ -270,7 +275,7 @@ class VisionSet_Eye_EnabledPayload(TypedDict):
     enabled: Required[bool]
 
 class VisionSet_ProfilePayload(TypedDict):
-    profile: Required[Literal['competitive_safe', 'story']]
+    profile: Required[Literal["competitive_safe", "story"]]
 
 class VisionSet_MonitorPayload(TypedDict):
     monitor_id: Required[str]
@@ -280,7 +285,7 @@ class VisionSet_BudgetPayload(TypedDict):
     frames_per_minute: Required[int]
 
 class VisionAllow_WindowPayload(TypedDict):
-    kind: Required[Literal['exe', 'title', 'path']]
+    kind: Required[Literal["exe", "title", "path"]]
     value: Required[str]
 
 class VisionCapture_AttachmentPayload(TypedDict):
@@ -311,6 +316,29 @@ class ChatUpdate_ConversationPayload(TypedDict):
 class ChatExport_TranscriptPayload(TypedDict):
     conversation_id: Required[str]
     character_id: Required[str]
+
+class VoiceDevicesPayload(TypedDict):
+    direction: NotRequired[Literal["input", "output"]]
+
+class VoiceLevelsPayload(TypedDict):
+    pass
+
+class VoiceEventsPayload(TypedDict):
+    limit: NotRequired[int]
+
+class VoiceModel_CatalogPayload(TypedDict):
+    pass
+
+class VoiceInstall_ModelPayload(TypedDict):
+    engine_id: Required[str]
+    model_id: Required[str]
+
+class VoiceCancel_Model_InstallPayload(TypedDict):
+    pass
+
+class VoiceTranscribe_FilePayload(TypedDict):
+    filename: Required[str]
+    audio_b64: Required[str]
 
 COMMAND_PAYLOAD_MODELS: dict[str, type[TypedDict]] = {
     'chat.list_conversations': ChatList_ConversationsPayload,
@@ -391,4 +419,11 @@ COMMAND_PAYLOAD_MODELS: dict[str, type[TypedDict]] = {
     'coding.stop': CodingStopPayload,
     'chat.update_conversation': ChatUpdate_ConversationPayload,
     'chat.export_transcript': ChatExport_TranscriptPayload,
+    'voice.devices': VoiceDevicesPayload,
+    'voice.levels': VoiceLevelsPayload,
+    'voice.events': VoiceEventsPayload,
+    'voice.model_catalog': VoiceModel_CatalogPayload,
+    'voice.install_model': VoiceInstall_ModelPayload,
+    'voice.cancel_model_install': VoiceCancel_Model_InstallPayload,
+    'voice.transcribe_file': VoiceTranscribe_FilePayload,
 }

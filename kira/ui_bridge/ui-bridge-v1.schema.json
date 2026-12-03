@@ -1000,8 +1000,76 @@
             "release_output_for_live_route",
             "interrupt",
             "start_mic_test",
-            "stop_mic_test"
+            "stop_mic_test",
+            "set_route",
+            "stop_primary",
+            "select_devices",
+            "set_backend"
           ]
+        },
+        "route": {
+          "type": "string",
+          "enum": [
+            "local",
+            "gemini_live"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "python",
+            "rust"
+          ]
+        },
+        "input_device": {
+          "type": "object",
+          "properties": {
+            "host_api": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "output_device": {
+          "type": "object",
+          "properties": {
+            "host_api": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -1675,6 +1743,90 @@
       "required": [
         "conversation_id",
         "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "voice.devices": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": [
+            "input",
+            "output"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "voice.levels": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "voice.events": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "voice.model_catalog": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "voice.install_model": {
+      "type": "object",
+      "properties": {
+        "engine_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "model_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "engine_id",
+        "model_id"
+      ],
+      "additionalProperties": false
+    },
+    "voice.cancel_model_install": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "voice.transcribe_file": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "audio_b64": {
+          "type": "string",
+          "minLength": 60,
+          "maxLength": 14000000
+        }
+      },
+      "required": [
+        "filename",
+        "audio_b64"
       ],
       "additionalProperties": false
     }

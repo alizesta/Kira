@@ -81,7 +81,14 @@ export type BridgeCommand =
   "console.clear" |
   "coding.stop" |
   "chat.update_conversation" |
-  "chat.export_transcript";
+  "chat.export_transcript" |
+  "voice.devices" |
+  "voice.levels" |
+  "voice.events" |
+  "voice.model_catalog" |
+  "voice.install_model" |
+  "voice.cancel_model_install" |
+  "voice.transcribe_file";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -316,7 +323,20 @@ export interface CommandPayloadMap {
 };
   "voice.status": Record<string, never>;
   "voice.command": {
-  operation: "start" | "stop" | "start_capture" | "stop_capture" | "release_output_for_live_route" | "interrupt" | "start_mic_test" | "stop_mic_test";
+  operation: "start" | "stop" | "start_capture" | "stop_capture" | "release_output_for_live_route" | "interrupt" | "start_mic_test" | "stop_mic_test" | "set_route" | "stop_primary" | "select_devices" | "set_backend";
+  route?: "local" | "gemini_live";
+  reason?: string;
+  backend?: "python" | "rust";
+  input_device?: {
+  host_api?: string;
+  name: string;
+  index?: number;
+};
+  output_device?: {
+  host_api?: string;
+  name: string;
+  index?: number;
+};
 };
   "voice.settings_snapshot": Record<string, never>;
   "voice.update_settings": {
@@ -435,6 +455,23 @@ export interface CommandPayloadMap {
   "chat.export_transcript": {
   conversation_id: string;
   character_id: string;
+};
+  "voice.devices": {
+  direction?: "input" | "output";
+};
+  "voice.levels": Record<string, never>;
+  "voice.events": {
+  limit?: number;
+};
+  "voice.model_catalog": Record<string, never>;
+  "voice.install_model": {
+  engine_id: string;
+  model_id: string;
+};
+  "voice.cancel_model_install": Record<string, never>;
+  "voice.transcribe_file": {
+  filename: string;
+  audio_b64: string;
 };
 }
 
