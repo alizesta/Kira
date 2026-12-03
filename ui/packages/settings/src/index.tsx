@@ -64,6 +64,7 @@ const FIELD_LABELS: Record<string, [string, string]> = {
   ui_reduce_transparency: ["کاهش شفافیت", "Reduce transparency"],
   ui_reduce_motion: ["کاهش حرکت", "Reduce motion"],
   ui_font_scale: ["اندازه متن", "Text scale"],
+  active_character_id: ["شخصیت فعال", "Active character"],
   temperature: ["خلاقیت پاسخ", "Response temperature"],
   assistant_name: ["نام دستیار", "Assistant name"],
   model: ["مدل پیش‌فرض", "Default model"],
@@ -137,6 +138,14 @@ function SettingEditor({
   const [draft, setDraft] = useState(String(value ?? ""));
   const [secretDraft, setSecretDraft] = useState("");
   useEffect(() => setDraft(String(value ?? "")), [value]);
+
+  if (spec.key === "active_character_id") {
+    return <div className="kira-setting-row">
+      <strong>{fieldLabel(spec, fa)}</strong>
+      <code>{String(value ?? spec.default)}</code>
+      <small>{fa ? "این مقدار فقط از انتخابگر شخصیت تغییر می‌کند." : "This value is controlled by the character selector."}</small>
+    </div>;
+  }
 
   if (spec.sensitive) {
     return <div className="kira-setting-row">
