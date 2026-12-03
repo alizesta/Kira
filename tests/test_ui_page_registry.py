@@ -3,7 +3,7 @@ from kira.ui.page_registry import PageDefinition, PageRegistry
 def test_registry_starts_without_eager_page_activation():
     registry=PageRegistry()
     assert registry.active_page is None
-    assert registry.get("chat").preview is True
+    assert registry.get("chat").preview is False
     assert registry.get("memories").preview is True
     assert registry.get("settings").preview is False
 
