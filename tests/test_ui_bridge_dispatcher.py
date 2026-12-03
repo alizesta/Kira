@@ -426,3 +426,40 @@ def test_console_snapshot_command_uses_bounded_console_service() -> None:
     assert response["ok"] is True
     assert response["payload"]["result"]["limit"] == 50
     assert response["payload"]["result"]["lines"] == ["[ERROR] matching line"]
+
+
+def test_coding_stop_uses_only_the_kira_owned_session() -> None:
+    session = SimpleNamespace(session_id="session-kira", cid="kira")
+    stopped = []
+
+    class SessionManager:
+        def get_session(self, session_id):
+            return session if session_id == session.session_id else None
+
+    class CodingAgent:
+        def stop_session(self, code_chat, target_session):
+            stopped.append((code_chat, target_session))
+            return True
+
+    code_chat = object()
+    dispatcher = BridgeDispatcher(build_service_handlers({
+        "session_manager": SessionManager(),
+        "coding_agent": CodingAgent(),
+        "code_chat": code_chat,
+    }))
+    response = dispatcher.dispatch(request(
+        "coding.stop",
+        {"session_id": "session-kira", "character_id": "kira"},
+        character_id="kira",
+    ))
+    assert response["ok"] is True
+    assert response["payload"]["result"] is True
+    assert stopped == [(code_chat, session)]
+
+    wrong_character = dispatcher.dispatch(request(
+        "coding.stop",
+        {"session_id": "session-kira", "character_id": "mika"},
+        character_id="mika",
+    ))
+    assert wrong_character["ok"] is False
+    assert stopped == [(code_chat, session)]
