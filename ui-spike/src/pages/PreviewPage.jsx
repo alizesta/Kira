@@ -1,0 +1,4 @@
+import React from "react";
+import { GlassSurface } from "../glass/GlassSurface.jsx";
+const copy={fa:{preview:"پیش‌نمایش",unavailable:"این بخش هنوز به قابلیت‌های اصلی Kira متصل نشده است.",note:"تا زمان تکمیل پیاده‌سازی، این صفحه فقط وضعیت قابلیت را نشان می‌دهد؛ هیچ داده یا عملکردی شبیه‌سازی نمی‌شود."},en:{preview:"Preview",unavailable:"This section is not connected to Kira's production capabilities yet.",note:"Until implementation is complete, this page only describes availability. It does not simulate data or behavior."}};
+export default function PreviewPage({page,lang}){const t=copy[lang]??copy.en;const title=page?.label?.[lang]??page?.label?.en??"Preview";return <section className="preview-page" aria-live="polite"><GlassSurface className="preview-card"><small>{t.preview}</small><h1>{title}</h1><p>{t.unavailable}</p><p className="preview-note">{t.note}</p></GlassSurface></section>;}
