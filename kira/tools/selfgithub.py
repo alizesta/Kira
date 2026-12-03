@@ -138,6 +138,8 @@ class SelfGitHubTools:
         if any(part in ("", ".", "..") for part in parts):
             raise ToolError("مسیر مطلق یا دارای traversal مجاز نیست.", DENIED)
         lower_parts = [part.casefold() for part in parts]
+        if ".git" in lower_parts:
+            raise ToolError("مسیر داخلی Git قابل دسترسی نیست.", DENIED)
         if any(part in PRIVATE_DIRS for part in lower_parts[:-1]):
             raise ToolError("مسیرهای دادهٔ کاربر، حافظه، لاگ، Cache و اطلاعات خصوصی قابل دسترسی نیستند.", DENIED)
         if any(SENSITIVE_NAME_RX.search(part) for part in parts):
