@@ -840,10 +840,6 @@ class ChatApplicationServiceTests(unittest.TestCase):
         self.assertFalse(any(name.startswith(("PySide", "kira.oldmain")) for name in imports))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_request_file_attachments_are_decoded_and_managed(self):
         encoded = base64.b64encode(b"print('from managed file')\n").decode("ascii")
         with tempfile.TemporaryDirectory() as temp:
@@ -890,3 +886,7 @@ if __name__ == "__main__":
             self.assertEqual(manager.list_attachments(session_id="kira"), [])
             service.dispose()
             manager.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
