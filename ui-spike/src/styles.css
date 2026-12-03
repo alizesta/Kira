@@ -323,3 +323,13 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-conversation-rename-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cyan), transparent 86%); }
 .kira-conversation-menu button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .kira-conversation-menu button:disabled { opacity: .42; cursor: not-allowed; }
+
+.kira-journal-panel { display: grid; gap: 14px; }
+.kira-journal-region-hint { margin: 0; color: #a99dbb; font-size: 10px; line-height: 1.7; }
+.kira-journal-region-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.kira-journal-region-actions small { color: #8f86a8; font-size: 9px; }
+.kira-journal-list { display: grid; gap: 9px; }
+.kira-journal-item { display: grid; gap: 7px; padding: 12px; border: 1px solid color-mix(in srgb, var(--violet), transparent 78%); border-radius: 12px; background: rgba(22,15,45,.48); }
+.kira-journal-item strong { color: #e9e0ff; font-size: 11px; line-height: 1.7; }
+.kira-journal-item p { margin: 0; color: #b6abc9; font-size: 10px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kira-journal-item small { color: #9186a8; font-size: 8px; }
