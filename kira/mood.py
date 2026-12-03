@@ -53,7 +53,7 @@ def _safe_character_id(character_id) -> str:
     Sanitizing arbitrary input (for example ``re/n`` -> ``ren``) can silently
     route one character into another character's persistent emotion namespace.
     """
-    owner = str(character_id or "kira").strip().lower() or "kira"
+    owner = "kira" if character_id is None else str(character_id).strip().lower()
     if not re.fullmatch(r"[a-z0-9_-]{1,80}", owner):
         raise ValueError("character_id must be 1–80 lowercase ASCII letters, digits, '_' or '-'.")
     return owner
