@@ -30,7 +30,12 @@ class _Context:
 
 def test_kode_host_forwards_safe_plain_output_to_webshell() -> None:
     context = _Context()
-    host = CodeChatHost(context, QObject())
+    parent = QObject()
+    host = CodeChatHost(context, parent)
+    assert host.widget is parent
+    assert host.settings is context.services.settings
+    host.cur = "active-session"
+    assert context.state.cur == "active-session"
     received = []
     host.web_output.connect(lambda role, text: received.append((role, text)))
 
