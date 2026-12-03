@@ -181,6 +181,9 @@ function VirtualMessageList({ messages, streamingText, locale, onNearBottom, onM
             {message.streaming && <span className="kira-streaming-label">{locale === "fa" ? "در حال نوشتن" : "Streaming"}</span>}
           </div>
           <p dir="auto">{message.text}</p>
+          {message.attachments?.length > 0 ? <div className="kira-message-attachments">
+            {message.attachments.map((attachment, attachmentIndex) => <span key={attachment.name + attachmentIndex}>📎 {attachment.name}</span>)}
+          </div> : message.attachmentCount > 0 ? <div className="kira-message-attachments"><span>📎 {message.attachmentCount} {text.attachment}</span></div> : null}
           {!message.streaming && <div className="kira-message-actions">
             <button type="button" onClick={() => void onMessageAction?.("copy", message)} title={text.actionCopy} aria-label={text.actionCopy}>⧉</button>
             {message.role === "user" && message.turnId && <button type="button" onClick={() => void onMessageAction?.("edit", message)} title={text.actionEdit} aria-label={text.actionEdit}>✎</button>}
@@ -645,7 +648,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       return;
     }
     if (userMessage.attachmentCount > 0) {
-      setError(fa ? "ویرایش یا تولید دوباره نوبت‌های دارای پیوست تا اتصال کامل پیوست‌ها غیرفعال است." : "Turns containing attachments cannot be edited or regenerated until attachment support is connected.");
+      setError(fa ? "ویرایش یا تولید دوباره نوبت‌های دارای پیوست در حال حاضر پشتیبانی نمی‌شود؛ متن و فایل‌ها را در پیام تازه دوباره ارسال کن." : "Editing or regenerating turns with attachments is not supported; resend the text and files as a new message.");
       return;
     }
     try {
