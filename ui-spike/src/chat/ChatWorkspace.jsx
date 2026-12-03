@@ -269,7 +269,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
-    surprise: "غافلگیرم کن", surpriseLocal: "پیشنهاد محلی · بدون درخواست مدل", voiceLast: "خواندن آخرین پاسخ"
+    surprise: "غافلگیرم کن", surpriseLocal: "پیشنهاد محلی · بدون درخواست مدل", voiceLast: "خواندن آخرین پاسخ",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
   } : {
     welcome: "Welcome back", greeting: "Where shall we begin today?", conversations: "Conversations",
@@ -292,7 +292,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
-    surprise: "Surprise me", surpriseLocal: "Local suggestion · no model request", voiceLast: "Read latest answer"
+    surprise: "Surprise me", surpriseLocal: "Local suggestion · no model request", voiceLast: "Read latest answer",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
   };
 
