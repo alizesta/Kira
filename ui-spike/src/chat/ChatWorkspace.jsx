@@ -331,7 +331,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const selectedId = selected ? conversationIdOf(selected) : "";
       setActiveConversationId(selectedId);
       activeConversationRef.current = selectedId;
-      if (selectedId) await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: selectedId }, characterId);
+      if (selectedId) {
+        const bound = await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: selectedId }, characterId);
+        if (bound !== true) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
+      }
       await loadMessages(characterId, selectedId);
 
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
@@ -476,7 +479,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const id = selected ? conversationIdOf(selected) : "";
       setActiveConversationId(id);
       activeConversationRef.current = id;
-      if (id) await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: id }, characterId);
+      if (id) {
+        const bound = await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: id }, characterId);
+        if (bound !== true) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
+      }
       await loadMessages(characterId, id);
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
@@ -636,7 +642,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const nextId = selected ? conversationIdOf(selected) : "";
         setActiveConversationId(nextId);
         activeConversationRef.current = nextId;
-        if (nextId) await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
+        if (nextId) {
+          const bound = await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
+          if (bound !== true) throw new Error(fa ? "گفتگوی بعدی فعال نشد." : "Could not activate the next conversation.");
+        }
         await loadMessages(activeCharacterRef.current, nextId);
       }
     } catch (cause) {
