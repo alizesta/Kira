@@ -9,29 +9,29 @@ EVENT_TYPES = frozenset(('request_submitted', 'request_started', 'request_comple
 CommandName = Literal['chat.list_conversations', 'chat.get_messages', 'chat.delete_turn_messages', 'chat.create_conversation', 'chat.submit_message', 'chat.cancel_request', 'chat.archive_conversation', 'chat.restore_conversation', 'chat.trash_conversation', 'session.list', 'session.create', 'session.activate', 'session.close', 'character.list', 'character.get', 'character.create', 'character.update', 'character.delete', 'emotion.set_traits', 'emotion.activate_character', 'emotion.user_message', 'emotion.model_user_states', 'memory.list', 'memory.add_note', 'memory.update_item', 'memory.delete_item', 'memory.forget_all', 'memory.forget_conversation', 'providers.get_routes', 'providers.set_default_route', 'providers.set_manual_route', 'providers.set_failover', 'providers.update_route', 'providers.update_provider', 'voice.status', 'voice.command', 'voice.settings_snapshot', 'voice.update_settings', 'voice.speak', 'vision.snapshot', 'vision.set_mode', 'vision.cancel_session', 'game_mode.permissions', 'skills.list', 'skills.is_enabled', 'skills.set_enabled', 'skills.uninstall', 'news.list', 'news.refresh', 'settings.get', 'settings.set', 'settings.set_secret', 'diagnostics.snapshot', 'mcp.list', 'character.set_active', 'emotion.current', 'settings.catalog', 'settings.search', 'settings.reset', 'settings.export']
 EventName = Literal['request_submitted', 'request_started', 'request_completed', 'request_failed', 'request_cancelled', 'stream_started', 'stream_chunk_received', 'stream_completed', 'stream_interrupted', 'session_created', 'session_activated', 'session_deactivated', 'session_closed', 'session_failed', 'message_saved', 'history_loaded', 'persistence_failed', 'command_dispatch_started', 'command_dispatch_completed', 'command_dispatch_failed', 'conversation_archived', 'conversation_restored', 'conversation_trashed', 'conversation_restored_from_trash', 'conversation_permanently_deleted', 'conversation_metadata_updated', 'bridge_error', 'voice_event', 'vision_event', 'settings_changed']
 
-class CHatLIstConversationsPayload(TypedDict):
+class ChatList_ConversationsPayload(TypedDict):
     character_id: Required[str]
     statuses: NotRequired[list[Literal['active', 'archived', 'trashed', 'closed']]]
 
-class CHatGEtMessagesPayload(TypedDict):
+class ChatGet_MessagesPayload(TypedDict):
     character_id: Required[str]
     conversation_id: Required[str]
     limit: NotRequired[int]
     after_id: NotRequired[int]
 
-class CHatDEleteTurnMessagesPayload(TypedDict):
+class ChatDelete_Turn_MessagesPayload(TypedDict):
     session_id: Required[str]
     character_id: Required[str]
     conversation_id: Required[str]
     turn_id: Required[str]
     roles: Required[list[Literal['user', 'assistant']]]
 
-class CHatCReateConversationPayload(TypedDict):
+class ChatCreate_ConversationPayload(TypedDict):
     character_id: Required[str]
     title: NotRequired[str]
     metadata: NotRequired[dict[str, Any]]
 
-class CHatSUbmitMessagePayload(TypedDict):
+class ChatSubmit_MessagePayload(TypedDict):
     session_id: Required[str]
     character_id: Required[str]
     conversation_id: NotRequired[str]
@@ -39,265 +39,265 @@ class CHatSUbmitMessagePayload(TypedDict):
     voice: NotRequired[bool]
     metadata: NotRequired[dict[str, Any]]
 
-class CHatCAncelRequestPayload(TypedDict):
+class ChatCancel_RequestPayload(TypedDict):
     request_id: Required[str]
     partial_status: NotRequired[Literal['cancelled', 'interrupted']]
 
-class CHatARchiveConversationPayload(TypedDict):
+class ChatArchive_ConversationPayload(TypedDict):
     conversation_id: Required[str]
     character_id: Required[str]
 
-class CHatREstoreConversationPayload(TypedDict):
+class ChatRestore_ConversationPayload(TypedDict):
     conversation_id: Required[str]
     character_id: Required[str]
 
-class CHatTRashConversationPayload(TypedDict):
+class ChatTrash_ConversationPayload(TypedDict):
     conversation_id: Required[str]
     character_id: Required[str]
 
-class SEssionLIstPayload(TypedDict):
+class SessionListPayload(TypedDict):
     pass
 
-class SEssionCReatePayload(TypedDict):
+class SessionCreatePayload(TypedDict):
     character_id: Required[str]
 
-class SEssionACtivatePayload(TypedDict):
+class SessionActivatePayload(TypedDict):
     session_id: Required[str]
     character_id: Required[str]
 
-class SEssionCLosePayload(TypedDict):
+class SessionClosePayload(TypedDict):
     session_id: Required[str]
     character_id: Required[str]
 
-class CHaracterLIstPayload(TypedDict):
+class CharacterListPayload(TypedDict):
     pass
 
-class CHaracterGEtPayload(TypedDict):
+class CharacterGetPayload(TypedDict):
     character_id: Required[str]
 
-class CHaracterCReatePayload(TypedDict):
+class CharacterCreatePayload(TypedDict):
     name: Required[str]
     description: NotRequired[str]
     prompt: NotRequired[str]
 
-class CHaracterUPdatePayload(TypedDict):
+class CharacterUpdatePayload(TypedDict):
     character_id: Required[str]
     name: NotRequired[str]
     description: NotRequired[str]
     prompt: NotRequired[str]
 
-class CHaracterDEletePayload(TypedDict):
+class CharacterDeletePayload(TypedDict):
     character_id: Required[str]
 
-class EMotionSEtTraitsPayload(TypedDict):
+class EmotionSet_TraitsPayload(TypedDict):
     character_id: Required[str]
     traits: Required[dict[str, Any]]
 
-class EMotionACtivateCharacterPayload(TypedDict):
+class EmotionActivate_CharacterPayload(TypedDict):
     character_id: Required[str]
     traits: NotRequired[dict[str, Any]]
 
-class EMotionUSerMessagePayload(TypedDict):
+class EmotionUser_MessagePayload(TypedDict):
     character_id: Required[str]
     text: Required[str]
 
-class EMotionMOdelUserStatesPayload(TypedDict):
+class EmotionModel_User_StatesPayload(TypedDict):
     character_id: Required[str]
     states: Required[list[str]]
 
-class MEmoryLIstPayload(TypedDict):
+class MemoryListPayload(TypedDict):
     character_id: Required[str]
 
-class MEmoryADdNotePayload(TypedDict):
+class MemoryAdd_NotePayload(TypedDict):
     character_id: Required[str]
     text: Required[str]
 
-class MEmoryUPdateItemPayload(TypedDict):
+class MemoryUpdate_ItemPayload(TypedDict):
     character_id: Required[str]
     item_id: Required[str]
     text: Required[str]
 
-class MEmoryDEleteItemPayload(TypedDict):
+class MemoryDelete_ItemPayload(TypedDict):
     character_id: Required[str]
     item_id: Required[str]
 
-class MEmoryFOrgetAllPayload(TypedDict):
+class MemoryForget_AllPayload(TypedDict):
     character_id: Required[str]
 
-class MEmoryFOrgetConversationPayload(TypedDict):
+class MemoryForget_ConversationPayload(TypedDict):
     character_id: Required[str]
 
-class PRovidersGEtRoutesPayload(TypedDict):
+class ProvidersGet_RoutesPayload(TypedDict):
     pass
 
-class PRovidersSEtDefaultRoutePayload(TypedDict):
+class ProvidersSet_Default_RoutePayload(TypedDict):
     route_id: Required[str]
 
-class PRovidersSEtManualRoutePayload(TypedDict):
+class ProvidersSet_Manual_RoutePayload(TypedDict):
     route_id: Required[str]
 
-class PRovidersSEtFailoverPayload(TypedDict):
+class ProvidersSet_FailoverPayload(TypedDict):
     enabled: Required[bool]
 
-class PRovidersUPdateRoutePayload(TypedDict):
+class ProvidersUpdate_RoutePayload(TypedDict):
     route_id: Required[str]
     changes: Required[dict[str, Any]]
 
-class PRovidersUPdateProviderPayload(TypedDict):
+class ProvidersUpdate_ProviderPayload(TypedDict):
     provider_id: Required[str]
     changes: Required[dict[str, Any]]
 
-class VOiceSTatusPayload(TypedDict):
+class VoiceStatusPayload(TypedDict):
     pass
 
-class VOiceCOmmandPayload(TypedDict):
+class VoiceCommandPayload(TypedDict):
     operation: Required[Literal['start', 'stop', 'start_capture', 'stop_capture', 'release_output_for_live_route', 'interrupt', 'start_mic_test', 'stop_mic_test']]
 
-class VOiceSEttingsSnapshotPayload(TypedDict):
+class VoiceSettings_SnapshotPayload(TypedDict):
     pass
 
-class VOiceUPdateSettingsPayload(TypedDict):
+class VoiceUpdate_SettingsPayload(TypedDict):
     values: Required[dict[str, Any]]
 
-class VOiceSPeakPayload(TypedDict):
+class VoiceSpeakPayload(TypedDict):
     character_id: Required[str]
     text: Required[str]
     test: NotRequired[bool]
 
-class VIsionSNapshotPayload(TypedDict):
+class VisionSnapshotPayload(TypedDict):
     session_id: NotRequired[str]
 
-class VIsionSEtModePayload(TypedDict):
+class VisionSet_ModePayload(TypedDict):
     mode: Required[Literal['balanced', 'quality', 'performance', 'low_latency', 'high_quality']]
 
-class VIsionCAncelSessionPayload(TypedDict):
+class VisionCancel_SessionPayload(TypedDict):
     session_id: Required[str]
 
-class GAmeModePErmissionsPayload(TypedDict):
+class Game_ModePermissionsPayload(TypedDict):
     profile: Required[str]
 
-class SKillsLIstPayload(TypedDict):
+class SkillsListPayload(TypedDict):
     pass
 
-class SKillsISEnabledPayload(TypedDict):
+class SkillsIs_EnabledPayload(TypedDict):
     skill_id: Required[str]
     character_id: Required[str]
 
-class SKillsSEtEnabledPayload(TypedDict):
+class SkillsSet_EnabledPayload(TypedDict):
     skill_id: Required[str]
     enabled: Required[bool]
     character_id: NotRequired[str]
 
-class SKillsUNinstallPayload(TypedDict):
+class SkillsUninstallPayload(TypedDict):
     skill_id: Required[str]
 
-class NEwsLIstPayload(TypedDict):
+class NewsListPayload(TypedDict):
     character_id: Required[str]
     limit: NotRequired[int]
 
-class NEwsREfreshPayload(TypedDict):
+class NewsRefreshPayload(TypedDict):
     character_id: Required[str]
 
-class SEttingsGEtPayload(TypedDict):
+class SettingsGetPayload(TypedDict):
     keys: Required[list[str]]
 
-class SEttingsSEtPayload(TypedDict):
+class SettingsSetPayload(TypedDict):
     key: Required[str]
     value: Required[Any]
     character_id: NotRequired[str]
 
-class SEttingsSEtSecretPayload(TypedDict):
+class SettingsSet_SecretPayload(TypedDict):
     secret_key: Required[Literal['tavily_api_key', 'provider_api_key']]
     provider_id: NotRequired[str]
     value: Required[str]
 
-class DIagnosticsSNapshotPayload(TypedDict):
+class DiagnosticsSnapshotPayload(TypedDict):
     pass
 
-class MCpLIstPayload(TypedDict):
+class McpListPayload(TypedDict):
     pass
 
-class CHaracterSEtActivePayload(TypedDict):
+class CharacterSet_ActivePayload(TypedDict):
     character_id: Required[str]
 
-class EMotionCUrrentPayload(TypedDict):
+class EmotionCurrentPayload(TypedDict):
     character_id: Required[str]
     query: NotRequired[str]
 
-class SEttingsCAtalogPayload(TypedDict):
+class SettingsCatalogPayload(TypedDict):
     pass
 
-class SEttingsSEarchPayload(TypedDict):
+class SettingsSearchPayload(TypedDict):
     query: Required[str]
     limit: NotRequired[int]
 
-class SEttingsREsetPayload(TypedDict):
+class SettingsResetPayload(TypedDict):
     key: NotRequired[str]
     group: NotRequired[str]
     character_id: NotRequired[str]
 
-class SEttingsEXportPayload(TypedDict):
+class SettingsExportPayload(TypedDict):
     pass
 
 COMMAND_PAYLOAD_MODELS: dict[str, type[TypedDict]] = {
-    'chat.list_conversations': CHatLIstConversationsPayload,
-    'chat.get_messages': CHatGEtMessagesPayload,
-    'chat.delete_turn_messages': CHatDEleteTurnMessagesPayload,
-    'chat.create_conversation': CHatCReateConversationPayload,
-    'chat.submit_message': CHatSUbmitMessagePayload,
-    'chat.cancel_request': CHatCAncelRequestPayload,
-    'chat.archive_conversation': CHatARchiveConversationPayload,
-    'chat.restore_conversation': CHatREstoreConversationPayload,
-    'chat.trash_conversation': CHatTRashConversationPayload,
-    'session.list': SEssionLIstPayload,
-    'session.create': SEssionCReatePayload,
-    'session.activate': SEssionACtivatePayload,
-    'session.close': SEssionCLosePayload,
-    'character.list': CHaracterLIstPayload,
-    'character.get': CHaracterGEtPayload,
-    'character.create': CHaracterCReatePayload,
-    'character.update': CHaracterUPdatePayload,
-    'character.delete': CHaracterDEletePayload,
-    'emotion.set_traits': EMotionSEtTraitsPayload,
-    'emotion.activate_character': EMotionACtivateCharacterPayload,
-    'emotion.user_message': EMotionUSerMessagePayload,
-    'emotion.model_user_states': EMotionMOdelUserStatesPayload,
-    'memory.list': MEmoryLIstPayload,
-    'memory.add_note': MEmoryADdNotePayload,
-    'memory.update_item': MEmoryUPdateItemPayload,
-    'memory.delete_item': MEmoryDEleteItemPayload,
-    'memory.forget_all': MEmoryFOrgetAllPayload,
-    'memory.forget_conversation': MEmoryFOrgetConversationPayload,
-    'providers.get_routes': PRovidersGEtRoutesPayload,
-    'providers.set_default_route': PRovidersSEtDefaultRoutePayload,
-    'providers.set_manual_route': PRovidersSEtManualRoutePayload,
-    'providers.set_failover': PRovidersSEtFailoverPayload,
-    'providers.update_route': PRovidersUPdateRoutePayload,
-    'providers.update_provider': PRovidersUPdateProviderPayload,
-    'voice.status': VOiceSTatusPayload,
-    'voice.command': VOiceCOmmandPayload,
-    'voice.settings_snapshot': VOiceSEttingsSnapshotPayload,
-    'voice.update_settings': VOiceUPdateSettingsPayload,
-    'voice.speak': VOiceSPeakPayload,
-    'vision.snapshot': VIsionSNapshotPayload,
-    'vision.set_mode': VIsionSEtModePayload,
-    'vision.cancel_session': VIsionCAncelSessionPayload,
-    'game_mode.permissions': GAmeModePErmissionsPayload,
-    'skills.list': SKillsLIstPayload,
-    'skills.is_enabled': SKillsISEnabledPayload,
-    'skills.set_enabled': SKillsSEtEnabledPayload,
-    'skills.uninstall': SKillsUNinstallPayload,
-    'news.list': NEwsLIstPayload,
-    'news.refresh': NEwsREfreshPayload,
-    'settings.get': SEttingsGEtPayload,
-    'settings.set': SEttingsSEtPayload,
-    'settings.set_secret': SEttingsSEtSecretPayload,
-    'diagnostics.snapshot': DIagnosticsSNapshotPayload,
-    'mcp.list': MCpLIstPayload,
-    'character.set_active': CHaracterSEtActivePayload,
-    'emotion.current': EMotionCUrrentPayload,
-    'settings.catalog': SEttingsCAtalogPayload,
-    'settings.search': SEttingsSEarchPayload,
-    'settings.reset': SEttingsREsetPayload,
-    'settings.export': SEttingsEXportPayload,
+    'chat.list_conversations': ChatList_ConversationsPayload,
+    'chat.get_messages': ChatGet_MessagesPayload,
+    'chat.delete_turn_messages': ChatDelete_Turn_MessagesPayload,
+    'chat.create_conversation': ChatCreate_ConversationPayload,
+    'chat.submit_message': ChatSubmit_MessagePayload,
+    'chat.cancel_request': ChatCancel_RequestPayload,
+    'chat.archive_conversation': ChatArchive_ConversationPayload,
+    'chat.restore_conversation': ChatRestore_ConversationPayload,
+    'chat.trash_conversation': ChatTrash_ConversationPayload,
+    'session.list': SessionListPayload,
+    'session.create': SessionCreatePayload,
+    'session.activate': SessionActivatePayload,
+    'session.close': SessionClosePayload,
+    'character.list': CharacterListPayload,
+    'character.get': CharacterGetPayload,
+    'character.create': CharacterCreatePayload,
+    'character.update': CharacterUpdatePayload,
+    'character.delete': CharacterDeletePayload,
+    'emotion.set_traits': EmotionSet_TraitsPayload,
+    'emotion.activate_character': EmotionActivate_CharacterPayload,
+    'emotion.user_message': EmotionUser_MessagePayload,
+    'emotion.model_user_states': EmotionModel_User_StatesPayload,
+    'memory.list': MemoryListPayload,
+    'memory.add_note': MemoryAdd_NotePayload,
+    'memory.update_item': MemoryUpdate_ItemPayload,
+    'memory.delete_item': MemoryDelete_ItemPayload,
+    'memory.forget_all': MemoryForget_AllPayload,
+    'memory.forget_conversation': MemoryForget_ConversationPayload,
+    'providers.get_routes': ProvidersGet_RoutesPayload,
+    'providers.set_default_route': ProvidersSet_Default_RoutePayload,
+    'providers.set_manual_route': ProvidersSet_Manual_RoutePayload,
+    'providers.set_failover': ProvidersSet_FailoverPayload,
+    'providers.update_route': ProvidersUpdate_RoutePayload,
+    'providers.update_provider': ProvidersUpdate_ProviderPayload,
+    'voice.status': VoiceStatusPayload,
+    'voice.command': VoiceCommandPayload,
+    'voice.settings_snapshot': VoiceSettings_SnapshotPayload,
+    'voice.update_settings': VoiceUpdate_SettingsPayload,
+    'voice.speak': VoiceSpeakPayload,
+    'vision.snapshot': VisionSnapshotPayload,
+    'vision.set_mode': VisionSet_ModePayload,
+    'vision.cancel_session': VisionCancel_SessionPayload,
+    'game_mode.permissions': Game_ModePermissionsPayload,
+    'skills.list': SkillsListPayload,
+    'skills.is_enabled': SkillsIs_EnabledPayload,
+    'skills.set_enabled': SkillsSet_EnabledPayload,
+    'skills.uninstall': SkillsUninstallPayload,
+    'news.list': NewsListPayload,
+    'news.refresh': NewsRefreshPayload,
+    'settings.get': SettingsGetPayload,
+    'settings.set': SettingsSetPayload,
+    'settings.set_secret': SettingsSet_SecretPayload,
+    'diagnostics.snapshot': DiagnosticsSnapshotPayload,
+    'mcp.list': McpListPayload,
+    'character.set_active': CharacterSet_ActivePayload,
+    'emotion.current': EmotionCurrentPayload,
+    'settings.catalog': SettingsCatalogPayload,
+    'settings.search': SettingsSearchPayload,
+    'settings.reset': SettingsResetPayload,
+    'settings.export': SettingsExportPayload,
 }
