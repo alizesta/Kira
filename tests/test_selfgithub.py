@@ -34,7 +34,7 @@ class FakeGitHub:
         method = req.method
         url = urllib.parse.urlsplit(req.full_url)
         body = json.loads(req.data.decode("utf-8")) if req.data else None
-        self.requests.append((method, url.path, body))
+        self.requests.append((method, url.path + ("?" + url.query if url.query else ""), body))
         path = url.path
 
         if path.endswith("/git/ref/heads/new-main") and method == "GET":
