@@ -10,7 +10,7 @@ The React/Vite workspace remains an offline bundle. Production PySide6 startup c
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
 - Production PySide6 WebShell exposes the real `UIBridgeRuntime` over QWebChannel; the standalone `qt_host.py` demo continues to expose a hardware-free `FakeCore`.
 
-The Chat surface is currently a read-only visual Preview; it does not send messages or display fabricated runtime metrics. Memories, Voice and Settings are also Preview routes until their production page work is completed. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
+The Chat surface is currently a read-only visual Preview; it does not send messages or display fabricated runtime metrics. Memories and Voice remain Preview routes. Settings is now a Core-backed page in the WebShell bundle: when the production QWebChannel is present it reads and writes the canonical settings service, otherwise it displays an explicit unavailable state without mock data. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
 
 ## Pinned direct JavaScript dependencies
 
