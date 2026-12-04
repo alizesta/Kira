@@ -62,7 +62,7 @@ class AndroidPcDiscovery(context: Context) {
                     override fun onServiceResolved(resolved: NsdServiceInfo?) {
                         synchronized(resolving) { resolving.remove(key) }
                         val host = resolved?.host ?: return
-                        if (!isPrivateLanAddress(host)) return
+                        if (!PcDiscoveryAddressPolicy.isAllowed(host)) return
                         val attributes = resolved.attributes
                         val protocol = attributes["protocol"]?.toString(Charsets.UTF_8).orEmpty()
                         val pairing = attributes["pairing_required"]?.toString(Charsets.UTF_8)
@@ -106,15 +106,17 @@ class AndroidPcDiscovery(context: Context) {
         synchronized(resolving) { resolving.clear() }
     }
 
-    private fun isPrivateLanAddress(address: InetAddress): Boolean =
-        !address.isAnyLocalAddress &&
-            !address.isLoopbackAddress &&
-            !address.isMulticastAddress &&
-            (address.isSiteLocalAddress || address.isLinkLocalAddress)
-
     private companion object {
         const val SERVICE_TYPE = "_kira-pc._tcp."
         const val SUPPORTED_PROTOCOL = "1"
         const val MAX_SERVICE_NAME_CHARS = 80
     }
+}
+
+internal object PcDiscoveryAddressPolicy {
+    fun isAllowed(address: InetAddress): Boolean =
+        !address.isAnyLocalAddress &&
+            !address.isLoopbackAddress &&
+            !address.isMulticastAddress &&
+            (address.isSiteLocalAddress || address.isLinkLocalAddress)
 }
