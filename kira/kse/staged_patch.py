@@ -165,7 +165,7 @@ class StagedPatchService:
         if self._is_relative_to(source_root, stage_root):
             raise StagedPatchError("Repository root must not be inside the staging worktree.")
         marker = stage_root / ".git"
-        if marker.is_symlink() or not (marker.is_file() or marker.is_dir()):
+        if self._is_link_or_junction(marker) or not (marker.is_file() or marker.is_dir()):
             raise StagedPatchError("A caller-provisioned Git worktree is required.")
         if marker.is_dir() and not (marker / "HEAD").is_file():
             raise StagedPatchError("Git metadata marker is malformed.")
@@ -307,8 +307,8 @@ class StagedPatchService:
         artifact_root = patch_root / patch_id
         try:
             for directory in (metadata_root, patch_root):
-                if directory.is_symlink():
-                    raise StagedPatchError("Staging metadata path must not contain symbolic links.")
+                if StagedPatchService._is_link_or_junction(directory):
+                    raise StagedPatchError("Staging metadata path must not contain links or junctions.")
                 if directory.exists() and not directory.is_dir():
                     raise StagedPatchError("Staging metadata path is not a directory.")
                 directory.mkdir(mode=0o700, exist_ok=True)
@@ -349,8 +349,8 @@ class StagedPatchService:
         manifest = artifact.manifest
         patch_path = Path(artifact.export_path)
         manifest_path = Path(artifact.manifest_path)
-        if patch_path.is_symlink() or manifest_path.is_symlink():
-            raise StagedPatchError("Patch artifact paths must not be symbolic links.")
+        if self._is_link_or_junction(patch_path) or self._is_link_or_junction(manifest_path):
+            raise StagedPatchError("Patch artifact paths must not be links or junctions.")
         try:
             resolved_patch = patch_path.resolve(strict=True)
             resolved_manifest = manifest_path.resolve(strict=True)
@@ -430,8 +430,12 @@ class StagedPatchService:
     def _trusted_directory(value: str | Path, label: str) -> Path:
         candidate = Path(value).expanduser()
         try:
-            if candidate.is_symlink():
-                raise StagedPatchError(f"{label} root must not be a symbolic link.")
+            absolute = candidate.absolute()
+            current = Path(absolute.anchor)
+            for part in absolute.parts[1:]:
+                current = current / part
+                if StagedPatchService._is_link_or_junction(current):
+                    raise StagedPatchError(f"{label} root must not contain links or junctions.")
             resolved = candidate.resolve(strict=True)
         except OSError as exc:
             raise StagedPatchError(f"{label} root is unavailable.") from exc
@@ -441,7 +445,13 @@ class StagedPatchService:
 
     @staticmethod
     def _safe_path(value: str) -> str:
-        if not isinstance(value, str) or not value or len(value.encode("utf-8")) > _MAX_PATH_BYTES:
+        if not isinstance(value, str) or not value:
+            raise StagedPatchError("Patch path is empty or exceeds the path limit.")
+        try:
+            encoded_path = value.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise StagedPatchError("Patch path is not valid UTF-8.") from exc
+        if len(encoded_path) > _MAX_PATH_BYTES:
             raise StagedPatchError("Patch path is empty or exceeds the path limit.")
         if value.startswith("/") or "\\" in value or ":" in value or any(ord(ch) < 32 for ch in value):
             raise StagedPatchError("Patch path must be a safe repository-relative POSIX path.")
@@ -460,8 +470,8 @@ class StagedPatchService:
         current = root
         for part in PurePosixPath(relative).parts:
             current = current / part
-            if current.is_symlink():
-                raise StagedPatchError("Symbolic links are not allowed in patch paths.")
+            if StagedPatchService._is_link_or_junction(current):
+                raise StagedPatchError("Links and junctions are not allowed in patch paths.")
             if current.exists() and not current.is_dir() and current != candidate:
                 raise StagedPatchError("A parent path component is not a directory.")
         if candidate.exists() and not candidate.is_file():
@@ -475,6 +485,20 @@ class StagedPatchService:
         return candidate
 
     @staticmethod
+    def _is_link_or_junction(path: Path) -> bool:
+        try:
+            if path.is_symlink():
+                return True
+            is_junction = getattr(path, "is_junction", None)
+            if callable(is_junction) and is_junction():
+                return True
+            attributes = getattr(path.lstat(), "st_file_attributes", 0)
+            reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+            return bool(reparse_flag and attributes & reparse_flag)
+        except OSError as exc:
+            raise StagedPatchError("Unable to inspect a path component safely.") from exc
+
+    @staticmethod
     def _assert_no_links(root: Path, target: Path) -> None:
         try:
             relative = target.relative_to(root)
@@ -483,8 +507,8 @@ class StagedPatchService:
         current = root
         for part in relative.parts:
             current = current / part
-            if current.is_symlink():
-                raise StagedPatchError("Staging path contains a symbolic link.")
+            if StagedPatchService._is_link_or_junction(current):
+                raise StagedPatchError("Staging path contains a link or junction.")
 
     @staticmethod
     def _write_new_file(path: Path, content: bytes) -> None:
