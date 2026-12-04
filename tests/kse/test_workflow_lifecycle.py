@@ -156,7 +156,7 @@ class AuditLifecycleTests(unittest.TestCase):
         artifact = self.make_artifact()
         workflow.attach_patch(artifact)
         workflow.owner_diff_handoff(artifact)
-        reopened = self.make_workflow(cleanup)
+        reopened = self.make_workflow(StagedPatchService())
         handoff = reopened.owner_handoff_paths()
         self.assertEqual(handoff["patch_sha256"], artifact.patch_sha256)
         self.assertEqual(Path(handoff["diff_path"]).read_text(encoding="utf-8"), "diff")
