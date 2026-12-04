@@ -334,11 +334,9 @@ impl DeploymentJournal {
                 })
             }
             DeploymentPhase::Reported => {
-                let known_good = self.last_known_good.clone().ok_or(
-                    SupervisorError::IntegrityFailure(
-                        "deployment journal has no durable known-good revision",
-                    ),
-                )?;
+                let Some(known_good) = self.last_known_good.clone() else {
+                    return Ok(DeploymentRecovery::Empty);
+                };
                 write_active_pointer(pointer_path, &known_good)?;
                 Ok(DeploymentRecovery::KeptKnownGood {
                     bundle_id: known_good.bundle_id,
