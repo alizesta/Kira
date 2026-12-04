@@ -18,7 +18,7 @@ _AUTH_SCHEME = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*")
 _KNOWN_TOKEN = re.compile(
     r"(?i)\b(?:"
     r"sk-[A-Za-z0-9_-]{12,}|"
-    r"gh[pousr]-[A-Za-z0-9_-]{12,}|"
+    r"gh[pousr][_-][A-Za-z0-9_-]{12,}|"
     r"github_pat_[A-Za-z0-9_]{12,}|"
     r"glpat-[A-Za-z0-9_-]{12,}|"
     r"npm_[A-Za-z0-9_-]{20,}|"

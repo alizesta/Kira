@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .redaction import redact_sensitive_text
 from .staged_patch import StagedPatchArtifact, StagedPatchError, StagedPatchService
 
 _MAX_EVENT_BYTES = 64 * 1024
@@ -32,17 +33,6 @@ _SECRET_KEY_RE = re.compile(
     r"access[\s_-]?key|private[\s_-]?key|signing[\s_-]?key|ssh[\s_-]?key|"
     r"encryption[\s_-]?key|client[\s_-]?secret|refresh[\s_-]?token|"
     r"credential|cookie|session[\s_-]?id)"
-)
-_SECRET_VALUE_RE = re.compile(
-    r"(?i)(?:"
-    r"\b(?:bearer\s+[A-Za-z0-9._~+/-]+=*|"
-    r"(?:sk|ghp|gho|ghs|ghr|ghu|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{12,}|"
-    r"AIza[0-9A-Za-z_-]{20,}|"
-    r"(?:AKIA|ASIA)[A-Z0-9]{16}|"
-    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|"
-    r"(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*[^\s,;]+)"
-    r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
-    r")"
 )
 _LIFECYCLE_STATES = frozenset({
     "CREATED", "RUNNING", "PAUSED", "CANCEL_REQUESTED",
@@ -702,7 +692,7 @@ def _redact(value: Any, *, key: str = "", depth: int = 0) -> Any:
             return [visit(child, "", item_depth + 1) for child in list(item)[:64]]
         if isinstance(item, str):
             safe = item[:2048]
-            return _SECRET_VALUE_RE.sub("[REDACTED]", safe)
+            return redact_sensitive_text(safe)
         if item is None or isinstance(item, (bool, int, float)):
             return item
         return "[UNSUPPORTED_VALUE]"
@@ -725,7 +715,7 @@ def _safe_label(value: str | None) -> str | None:
         return None
     if not isinstance(value, str):
         raise WorkflowLifecycleError("Audit metadata labels must be strings.")
-    safe = _SECRET_VALUE_RE.sub("[REDACTED]", value[:128])
+    safe = redact_sensitive_text(value[:128])
     if not safe.strip():
         return None
     return safe

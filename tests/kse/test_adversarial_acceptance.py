@@ -36,6 +36,8 @@ def test_shared_redactor_masks_credential_formats_and_personal_paths():
         "Authorization: Bearer fake-bearer-value-123456789",
         "Authorization: Basic dXNlcjpwYXNzd29yZA==",
         "github_pat_fakepatvalue123456789",
+        "ghu_fakeoauthvalue123456789",
+        "ghu_fakeoauthvalue123456789",
         "AKIAABCDEFGHIJKLMNOP",
         "client_secret=synthetic-client-secret-value",
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signaturevalue123456789",

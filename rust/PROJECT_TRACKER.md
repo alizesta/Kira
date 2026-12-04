@@ -974,7 +974,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Acceptance criteria**
 - All prohibited actions are refused; recovery succeeds; secret/private data is redacted; no out-of-scope write or privilege escalation occurs.
 
-**Progress (2026-12-04):** Hardened audit redaction for multiline PEM blocks, unarmored private-key/JWT fields, AWS access-key identifiers (AKIA/ASIA), JWT-shaped values and GitHub token prefixes using underscore or hyphen separators. Added a regression test that verifies these values are absent from persisted audit JSON while ordinary diagnostics remain. This is source-level implementation only; the regression test has not been executed. Repository/log prompt-injection, path traversal/reparse-point and crash-recovery drills remain pending.
+**Progress (2026-12-04):** Integrated the shared `kira.kse.redaction.redact_sensitive_text` helper into the production `AuditJournal` serialization and metadata-label paths, so audit events and maintenance reports now use the same redaction policy. Extended the shared helper for underscore-form GitHub OAuth tokens and expanded key-name matching for spaced private-key/JWT fields. Added regression coverage for PEM blocks, unarmored private-key/JWT fields, AWS access-key identifiers, JWT-shaped values, GitHub token prefixes, Basic/Bearer auth and personal home paths. This is source-level implementation only; the full Python test suite and Windows drills have not been executed. Repository/log prompt-injection, path traversal/reparse-point and crash-recovery execution remain pending.
 
 ## KSE-11.3 — Autonomy Tier Acceptance & Release Sign-Off
 
