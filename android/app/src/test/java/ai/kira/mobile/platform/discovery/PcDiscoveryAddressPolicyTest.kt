@@ -7,6 +7,13 @@ import org.junit.Test
 
 class PcDiscoveryAddressPolicyTest {
     @Test
+    fun acceptsOnlyWellFormedSha256Fingerprints() {
+        assertTrue(PcDiscoveryAddressPolicy.isValidFingerprint("a".repeat(64)))
+        assertFalse(PcDiscoveryAddressPolicy.isValidFingerprint("a".repeat(63)))
+        assertFalse(PcDiscoveryAddressPolicy.isValidFingerprint("g".repeat(64)))
+    }
+
+    @Test
     fun acceptsOnlyPrivateOrLinkLocalAddresses() {
         assertTrue(PcDiscoveryAddressPolicy.isAllowed(InetAddress.getByName("192.168.1.20")))
         assertTrue(PcDiscoveryAddressPolicy.isAllowed(InetAddress.getByName("10.0.0.5")))
