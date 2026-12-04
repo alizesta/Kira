@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, create_engine, select
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, and_, create_engine, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from starlette.concurrency import run_in_threadpool
@@ -196,6 +196,47 @@ def _b64(data: bytes) -> str:
 
 def _unb64(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+
+def _encode_history_cursor(kind: str, account_id: str, scope: str, timestamp: datetime, row_id: str) -> str:
+    """Create an opaque, account- and resource-bound keyset cursor."""
+    payload = json.dumps({
+        "v": 1,
+        "kind": kind,
+        "account_id": account_id,
+        "scope": scope,
+        "timestamp": timestamp.isoformat(),
+        "id": row_id,
+    }, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    encoded = _b64(payload)
+    signature = _b64(hmac.new(_token_secret(), encoded.encode("ascii"), hashlib.sha256).digest())
+    return encoded + "." + signature
+
+
+def _decode_history_cursor(cursor: str, kind: str, account_id: str, scope: str) -> tuple[datetime, str]:
+    """Validate cursor integrity and bind it to the authenticated account/resource."""
+    if not cursor or len(cursor) > 1024 or cursor.count(".") != 1:
+        raise HTTPException(status_code=422, detail="Invalid history cursor.")
+    encoded, supplied_signature = cursor.split(".", 1)
+    expected_signature = _b64(hmac.new(_token_secret(), encoded.encode("ascii", "strict"), hashlib.sha256).digest())
+    if not hmac.compare_digest(supplied_signature, expected_signature):
+        raise HTTPException(status_code=422, detail="Invalid history cursor.")
+    try:
+        payload = json.loads(_unb64(encoded))
+        if not isinstance(payload, dict) or set(payload) != {"v", "kind", "account_id", "scope", "timestamp", "id"}:
+            raise ValueError("invalid cursor fields")
+        if payload["v"] != 1 or payload["kind"] != kind or payload["account_id"] != account_id or payload["scope"] != scope:
+            raise ValueError("cursor scope mismatch")
+        timestamp = datetime.fromisoformat(payload["timestamp"])
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        else:
+            timestamp = timestamp.astimezone(timezone.utc)
+        row_id = str(uuid.UUID(payload["id"]))
+        return timestamp, row_id
+    except (ValueError, TypeError, KeyError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid history cursor.") from exc
 
 
 def _hash_password(password: str) -> str:
@@ -513,18 +554,36 @@ def delete_provider_credential(provider_id: str, account: Account = Depends(curr
 @app.get("/v1/conversations")
 def list_conversations(
     character_id: str | None = None,
+    cursor: str | None = None,
+    limit: int = 100,
     account: Account = Depends(current_account),
     db: Session = Depends(get_db),
 ):
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 200.")
+    if character_id is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", character_id):
+        raise HTTPException(status_code=422, detail="Invalid character identifier.")
     query = select(Conversation).where(Conversation.account_id == account.id)
     if character_id:
         query = query.where(Conversation.character_id == character_id)
-    rows = db.scalars(query.order_by(Conversation.updated_at.desc()).limit(200)).all()
+    if cursor:
+        timestamp, row_id = _decode_history_cursor(cursor, "conversations", account.id, character_id or "*")
+        query = query.where(or_(
+            Conversation.updated_at < timestamp,
+            and_(Conversation.updated_at == timestamp, Conversation.id < row_id),
+        ))
+    rows = db.scalars(query.order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(limit + 1)).all()
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    next_cursor = None
+    if has_more and page:
+        last = page[-1]
+        next_cursor = _encode_history_cursor("conversations", account.id, character_id or "*", last.updated_at, last.id)
     return {"items": [
         {"id": row.id, "character_id": row.character_id, "title": row.title,
          "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat()}
-        for row in rows
-    ]}
+        for row in page
+    ], "next_cursor": next_cursor, "has_more": has_more}
 
 
 @app.post("/v1/conversations", status_code=201)
@@ -541,18 +600,43 @@ def create_conversation(payload: ConversationRequest, account: Account = Depends
 
 
 @app.get("/v1/conversations/{conversation_id}/messages")
-def list_messages(conversation_id: str, account: Account = Depends(current_account), db: Session = Depends(get_db)):
-    conversation = db.get(Conversation, conversation_id)
+def list_messages(
+    conversation_id: str,
+    cursor: str | None = None,
+    limit: int = 250,
+    account: Account = Depends(current_account),
+    db: Session = Depends(get_db),
+):
+    if limit < 1 or limit > 500:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 500.")
+    try:
+        conversation_uuid = str(uuid.UUID(conversation_id))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid conversation identifier.") from exc
+    conversation = db.get(Conversation, conversation_uuid)
     if conversation is None or conversation.account_id != account.id:
         raise HTTPException(status_code=404, detail="Conversation not found.")
-    rows = db.scalars(select(Message).where(
-        Message.account_id == account.id, Message.conversation_id == conversation_id
-    ).order_by(Message.created_at.asc()).limit(5000)).all()
+    query = select(Message).where(
+        Message.account_id == account.id, Message.conversation_id == conversation_uuid
+    )
+    if cursor:
+        timestamp, row_id = _decode_history_cursor(cursor, "messages", account.id, conversation_uuid)
+        query = query.where(or_(
+            Message.created_at > timestamp,
+            and_(Message.created_at == timestamp, Message.id > row_id),
+        ))
+    rows = db.scalars(query.order_by(Message.created_at.asc(), Message.id.asc()).limit(limit + 1)).all()
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    next_cursor = None
+    if has_more and page:
+        last = page[-1]
+        next_cursor = _encode_history_cursor("messages", account.id, conversation_uuid, last.created_at, last.id)
     return {"items": [
         {"id": row.id, "role": row.role, "content": row.content, "route": row.route,
          "created_at": row.created_at.isoformat()}
-        for row in rows
-    ]}
+        for row in page
+    ], "next_cursor": next_cursor, "has_more": has_more}
 
 
 def _normalize_character_profile(character_id: str, profile: dict) -> dict:
