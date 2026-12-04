@@ -1,7 +1,7 @@
 use crate::{
     audit::AuditJournal,
     ipc::{
-        read_frame, read_frame_with_deadline, verify_client_hello, write_frame,
+        read_frame, read_frame_with_deadline, verify_client_hello,
         write_frame_with_deadline, AuthenticatedMessage, AuthenticatedSession, ClientHello,
         IoDeadlineControl, LaunchSecret, ServerHello,
     },
