@@ -6,8 +6,7 @@ import ai.kira.mobile.domain.model.CoreAccountSettings
 import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.repository.CoreAccountDataRepository
 import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
-import ai.kira.mobile.data.remote.CoreFailureKind
-import ai.kira.mobile.data.remote.CoreTransportException
+import ai.kira.mobile.domain.repository.CoreAccountRevisionConflictException
 
 enum class AccountSettingsSyncState { UP_TO_DATE, UPDATED_FROM_CORE, LOCAL_SAVED, CONFLICT, REMOTE_STALE }
 
@@ -60,8 +59,7 @@ class CoreAccountSettingsSyncCoordinator(
                 return AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, newest?.revision ?: saved.revision)
             }
             AccountSettingsSyncResult(AccountSettingsSyncState.LOCAL_SAVED, saved.revision)
-        } catch (error: CoreTransportException) {
-            if (error.kind != CoreFailureKind.CONFLICT) throw error
+        } catch (error: CoreAccountRevisionConflictException) {
             val authoritative = remote.getSettings()
             if (error.currentRevision != null && authoritative.revision != error.currentRevision) {
                 throw IllegalStateException("Core settings conflict revision did not match the authoritative read.")
