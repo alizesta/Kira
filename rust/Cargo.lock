@@ -1061,9 +1061,9 @@ dependencies = [
 name = "kse-supervisor"
 version = "0.1.0"
 dependencies = [
- "serde",
- "serde_json",
  "hmac",
+ "serde_json",
+ "serde",
  "sha2 0.11.3",
  "zeroize",
 ]
