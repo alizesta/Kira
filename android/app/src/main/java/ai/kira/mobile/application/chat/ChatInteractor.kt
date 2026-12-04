@@ -120,7 +120,7 @@ class ChatInteractor(
                 characterId = characterId,
                 conversationId = conversation.conversationId,
                 sessionId = conversation.sessionId,
-                systemInstruction = profile.systemInstruction,
+                systemInstruction = context.systemInstruction,
                 history = context.history,
                 maxOutputTokens = context.maxOutputTokens
             )
