@@ -289,7 +289,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 val data = container.coreAccountDataRepository(coreBaseUrl)
                 val account = data.accountProfile()
                 val page = data.conversations(character.value, limit = MAX_CONNECTED_CONVERSATION_PAGE_SIZE)
-                val latest = page.items.maxByOrNull { it.updatedAt }
+                val latest = page.items.maxByOrNull { it.createdAt }
                 if (latest != null) {
                     connectedConversationId = latest.id
                     val history = data.messages(latest.id, limit = MAX_CONNECTED_MESSAGE_PAGE_SIZE)
