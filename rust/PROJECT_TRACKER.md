@@ -823,8 +823,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Verification and limits:** 18 focused regression tests are authored but not executed. The JSON Schema passed syntax parsing only. Python imports, tests, type checks, package resolution, lock regeneration, license audit, vulnerability/CVE lookup, Windows disk preflight, download/install, KSE-06 staging and runtime integration were not run. License/security fields intentionally remain `UNVERIFIED`/`NOT_ASSESSED` until trusted metadata/advisory adapters are integrated. The `provenance_verified` and `allowlisted` inputs are trusted caller assertions, not cryptographic verification in this module; KSE-08.3 must connect them to KSE-08.1 and owner-controlled policy sources before execution.
 ## KSE-08.3 — Staged Update, Offline Behavior & Activation
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
+**Primary agent:** @Hana  
 **Depends on:** KSE-08.1, KSE-08.2, KSE-04, KSE-06  
 **Goal:** Stage trusted updates through KSE-06 transactional deployment. Define offline/no-network behavior, retry limits and safe interruption. Record artifact hashes, versions, source/provenance and activation result. Recovery downgrade is permitted only with explicit owner approval.
 
