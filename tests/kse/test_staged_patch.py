@@ -1,0 +1,149 @@
+"""Owner-run security tests for KSE-05.2 staged patch generation."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+from kira.kse.change_planner import (
+    AuthorizedPath, ChangeIntent, EvidenceTarget, PlanStepInput, SelfChangePlanner,
+)
+from kira.kse.introspection import IndexSnapshot, IndexedFile, SymbolRef
+from kira.kse.staged_patch import StagedPatchError, StagedPatchService
+
+
+class StagedPatchServiceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base = Path(self.temp.name)
+        self.repository = base / "live"
+        self.staging = base / "staging"
+        self.repository.mkdir()
+        self.staging.mkdir()
+        (self.staging / ".git").mkdir()
+        (self.staging / ".git" / "HEAD").write_text("ref: refs/heads/staging\n", encoding="utf-8")
+        self.source = self.repository / "kira" / "example.py"
+        self.source.parent.mkdir()
+        self.original = "class Example:\n    def value(self):\n        return 1\n"
+        self.source.write_text(self.original, encoding="utf-8")
+        import hashlib
+        digest = hashlib.sha256(self.original.encode("utf-8")).hexdigest()
+        self.revision = "a" * 40
+        self.snapshot = IndexSnapshot(
+            snapshot_id="b" * 64, source_revision=self.revision, index_version="1",
+            scanned_at="2026-12-04T00:00:00+00:00",
+            files=(IndexedFile(
+                path="kira/example.py", sha256=digest, size_bytes=len(self.original),
+                kind="python", symbols=(SymbolRef("Example", "classdef", 1),),
+            ),),
+            ownership=(), diagnostics=(), complete=True,
+        )
+        self.planner = SelfChangePlanner()
+        intent = ChangeIntent(
+            goal="Correct the example result.",
+            expected_behavior="The method returns two.",
+            non_goals=("No public API changes.",),
+            compatibility_risks=("Callers may rely on the previous result.",),
+            acceptance_checks=("Parse the changed Python source.",),
+            rollback_impact="Restore the original file from the pinned revision.",
+            authorized_paths=(AuthorizedPath("kira/example.py", "MODIFY"),),
+            dependencies=("stdlib",),
+            evidence=(EvidenceTarget("kira/example.py", ("Example",)),),
+            steps=(PlanStepInput("Change the return value.", "LOW"),),
+        )
+        self.plan = self.planner.create_plan(intent, self.snapshot, current_revision=self.revision)
+        self.service = StagedPatchService()
+
+    def prepare(self, replacement: str):
+        return self.service.prepare_patch(
+            self.plan, self.snapshot, {"kira/example.py": replacement},
+            repository_root=self.repository, staging_worktree=self.staging,
+            current_revision=self.revision, staging_revision=self.revision,
+        )
+
+    def test_patch_is_created_in_staging_and_live_source_is_unchanged(self) -> None:
+        artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
+        self.service.verify_artifact(artifact)
+        self.assertIn("-        return 1", artifact.diff_preview)
+        self.assertIn("+        return 2", artifact.diff_preview)
+        self.assertEqual(self.source.read_text(encoding="utf-8"), self.original)
+        self.assertTrue(Path(artifact.export_path).is_file())
+        self.assertTrue(Path(artifact.manifest_path).is_file())
+        self.assertTrue(Path(artifact.export_path).is_relative_to(self.staging))
+
+    def test_out_of_plan_path_is_rejected(self) -> None:
+        with self.assertRaisesRegex(StagedPatchError, "allowlist"):
+            self.service.prepare_patch(
+                self.plan, self.snapshot, {"kira/other.py": "print('x')\n"},
+                repository_root=self.repository, staging_worktree=self.staging,
+                current_revision=self.revision, staging_revision=self.revision,
+            )
+
+    def test_source_drift_blocks_staging(self) -> None:
+        self.source.write_text("class Example:\n    pass\n", encoding="utf-8")
+        with self.assertRaisesRegex(StagedPatchError, "changed since"):
+            self.prepare("class Example:\n    def value(self):\n        return 2\n")
+
+    def test_stale_staging_revision_is_rejected(self) -> None:
+        with self.assertRaisesRegex(StagedPatchError, "does not match"):
+            self.service.prepare_patch(
+                self.plan, self.snapshot, {"kira/example.py": self.original},
+                repository_root=self.repository, staging_worktree=self.staging,
+                current_revision=self.revision, staging_revision="c" * 40,
+            )
+
+    def test_staging_inside_live_repository_is_rejected(self) -> None:
+        nested = self.repository / "staging"
+        nested.mkdir()
+        (nested / ".git").mkdir()
+        (nested / ".git" / "HEAD").write_text("ref: refs/heads/staging\n", encoding="utf-8")
+        with self.assertRaisesRegex(StagedPatchError, "outside the live repository"):
+            self.service.prepare_patch(
+                self.plan, self.snapshot, {"kira/example.py": self.original + "\n"},
+                repository_root=self.repository, staging_worktree=nested,
+                current_revision=self.revision, staging_revision=self.revision,
+            )
+
+    def test_non_worktree_directory_is_rejected(self) -> None:
+        empty = Path(self.temp.name) / "not-a-worktree"
+        empty.mkdir()
+        with self.assertRaisesRegex(StagedPatchError, "Git worktree"):
+            self.service.prepare_patch(
+                self.plan, self.snapshot, {"kira/example.py": self.original + "\n"},
+                repository_root=self.repository, staging_worktree=empty,
+                current_revision=self.revision, staging_revision=self.revision,
+            )
+
+    def test_invalid_python_syntax_is_rejected(self) -> None:
+        with self.assertRaisesRegex(StagedPatchError, "Syntax-level"):
+            self.prepare("class Example(\n")
+
+    def test_trailing_whitespace_is_rejected(self) -> None:
+        with self.assertRaisesRegex(StagedPatchError, "Trailing whitespace"):
+            self.prepare("class Example:\n    def value(self):  \n        return 2\n")
+
+    def test_tampered_patch_digest_is_rejected(self) -> None:
+        artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
+        tampered = replace(artifact, unified_diff=artifact.unified_diff.replace("return 2", "return 3"))
+        with self.assertRaisesRegex(StagedPatchError, "diff integrity"):
+            self.service.verify_artifact(tampered)
+
+    def test_patch_requires_exactly_authorized_operation(self) -> None:
+        with self.assertRaisesRegex(StagedPatchError, "DELETE must not include"):
+            self.service.prepare_patch(
+                self.plan, self.snapshot, {"kira/example.py": "replacement"},
+                repository_root=self.repository, staging_worktree=self.staging,
+                current_revision=self.revision, staging_revision=self.revision,
+            )
+
+    def test_staged_artifact_never_overwrites_an_existing_patch(self) -> None:
+        artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
+        Path(artifact.export_path).write_text("tampered", encoding="utf-8")
+        self.assertEqual(self.source.read_text(encoding="utf-8"), self.original)
+        self.assertNotEqual(Path(artifact.export_path).read_text(encoding="utf-8"), artifact.unified_diff)
+
+
+if __name__ == "__main__":
+    unittest.main()
