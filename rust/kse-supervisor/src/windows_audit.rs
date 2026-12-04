@@ -404,6 +404,20 @@ mod tests {
     }
 
     #[test]
+    fn protected_audit_directory_dacl_is_minimal_and_non_inheriting() {
+        let sid = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
+        assert_eq!(
+            protected_audit_directory_sddl(sid),
+            "D:P(A;;RC;;;OW)(A;;0x001200A3;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
+        );
+        assert!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0000_0002 != 0); // FILE_ADD_FILE
+        assert!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0000_0020 != 0); // FILE_TRAVERSE
+        assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0004_0000, 0); // no WRITE_DAC
+        assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0008_0000, 0); // no WRITE_OWNER
+        assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0001_0000, 0); // no DELETE
+    }
+
+    #[test]
     fn service_sid_validation_rejects_sddl_injection() {
         assert!(validate_service_sid("S-1-5-80-123-456-789-101-112").is_ok());
         assert!(validate_service_sid("S-1-5-21-1-2-3-1001").is_err());
