@@ -375,6 +375,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 append(selected.text)
             }
         }.trim()
+        if (selected != null && text.length > MAX_DOCUMENT_MESSAGE_CHARS) {
+            errorText = "متن پیام همراه سند باید حداکثر ۱۲ هزار نویسه باشد؛ متن را کوتاه‌تر کن یا سند کوچک‌تری انتخاب کن."
+            return
+        }
         if (text.isEmpty() || sending || identity == null || !modeLoaded) return
         if (executionMode == MobileExecutionMode.CONNECTED && !coreConnectivity) {
             errorText = "حالت Connected انتخاب شده اما Core در دسترس نیست؛ برای تغییر مسیر، حالت Device را خودت در تنظیمات انتخاب کن."
@@ -1399,6 +1403,7 @@ private fun formatVoiceDuration(milliseconds: Long): String {
 
 private const val MAX_VISIBLE_MODELS = 20
 private const val MAX_DOCUMENT_PREVIEW_CHARS = 600
+private const val MAX_DOCUMENT_MESSAGE_CHARS = 12_000
 private const val MAX_CONNECTED_CONVERSATION_PAGE_SIZE = 200
 private const val MAX_CONNECTED_MESSAGE_PAGE_SIZE = 250
 private val ACCEPTED_DOCUMENT_MIME_TYPES = arrayOf("text/plain", "text/markdown", "text/csv", "application/json")
