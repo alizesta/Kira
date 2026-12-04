@@ -7,8 +7,9 @@
 
 use crate::{
     ipc::{
-        read_frame, sign_client_message, verify_server_hello, verify_server_message, write_frame,
-        AuthenticatedMessage, ClientHello, LaunchSecret, ServerHello,
+        read_frame_with_deadline, sign_client_message, verify_server_hello, verify_server_message,
+        write_frame_with_deadline, AuthenticatedMessage, ClientHello, IoDeadlineControl,
+        LaunchSecret, ServerHello,
     },
     Result, SupervisorError,
 };
@@ -17,6 +18,7 @@ use std::{
     io::{self, Read, Write},
     mem::size_of,
     ptr::null_mut,
+    time::{Duration, Instant},
 };
 use zeroize::Zeroize;
 use windows_sys::Win32::{
@@ -53,6 +55,7 @@ const PIPE_BUFFER_BYTES: u32 = 4_096;
 const PIPE_DEFAULT_TIMEOUT_MS: u32 = 1_000;
 const PIPE_CONNECT_TIMEOUT_MS: u32 = 10_000;
 const PIPE_IO_TIMEOUT_MS: u32 = 10_000;
+const PIPE_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 const BCRYPT_USE_SYSTEM_PREFERRED_RNG_FLAG: u32 = 0x0000_0002;
 // Explicit read/write data and metadata rights. GENERIC_WRITE expands to
 // FILE_APPEND_DATA == FILE_CREATE_PIPE_INSTANCE for named pipes.
@@ -113,13 +116,16 @@ impl AuthenticatedPipeClient {
     pub fn connect(pipe_name: &str, expected_server_pid: u32) -> Result<Self> {
         let mut stream = connect_expected_server(pipe_name, expected_server_pid)?;
         let secret = generate_launch_secret()?;
-        secret.write_to(&mut stream)?;
+        stream.set_io_deadline(Some(Instant::now() + PIPE_FRAME_TIMEOUT));
+        let secret_write = secret.write_to(&mut stream);
+        stream.set_io_deadline(None);
+        secret_write?;
 
         let nonce = system_random_bytes::<32>()?;
         let hello = ClientHello::new(&secret, nonce)?;
-        write_frame(&mut stream, &hello)?;
+        write_frame_with_deadline(&mut stream, &hello, PIPE_FRAME_TIMEOUT)?;
 
-        let server_hello: ServerHello = read_frame(&mut stream)?
+        let server_hello: ServerHello = read_frame_with_deadline(&mut stream, PIPE_FRAME_TIMEOUT)?
             .ok_or(SupervisorError::InvalidProtocol("supervisor closed before server hello"))?;
         verify_server_hello(&secret, &hello.nonce, &server_hello)?;
 
@@ -145,14 +151,15 @@ impl AuthenticatedPipeClient {
             operation,
             payload,
         )?;
-        write_frame(&mut self.stream, &request)?;
+        write_frame_with_deadline(&mut self.stream, &request, PIPE_FRAME_TIMEOUT)?;
         self.next_request_sequence = self
             .next_request_sequence
             .checked_add(1)
             .ok_or(SupervisorError::SequenceViolation)?;
 
-        let response: AuthenticatedMessage = read_frame(&mut self.stream)?
-            .ok_or(SupervisorError::InvalidProtocol("supervisor closed before response"))?;
+        let response: AuthenticatedMessage =
+            read_frame_with_deadline(&mut self.stream, PIPE_FRAME_TIMEOUT)?
+                .ok_or(SupervisorError::InvalidProtocol("supervisor closed before response"))?;
         verify_server_message(&self.secret, &response)?;
         if response.sequence != self.next_response_sequence
             || response.request_id != request_id
@@ -212,7 +219,7 @@ pub fn connect_expected_server(
         return Err(SupervisorError::AuthenticationFailed);
     }
 
-    Ok(OverlappedPipeStream { handle: handle_guard })
+    Ok(OverlappedPipeStream { handle: handle_guard, io_deadline: None })
 }
 
 /// Create a private, single-instance pipe and accept only the designated client.
@@ -330,17 +337,40 @@ fn connect_pipe_with_timeout(
 
 pub struct OverlappedPipeStream {
     handle: OwnedPipeHandle,
+    io_deadline: Option<Instant>,
+}
+
+impl OverlappedPipeStream {
+    fn current_timeout_ms(&self) -> u32 {
+        let Some(deadline) = self.io_deadline else {
+            return PIPE_IO_TIMEOUT_MS;
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return 0;
+        }
+        remaining
+            .as_millis()
+            .max(1)
+            .min(u128::from(PIPE_IO_TIMEOUT_MS)) as u32
+    }
+}
+
+impl IoDeadlineControl for OverlappedPipeStream {
+    fn set_io_deadline(&mut self, deadline: Option<Instant>) {
+        self.io_deadline = deadline;
+    }
 }
 
 impl Read for OverlappedPipeStream {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        read_overlapped(self.handle.0, buffer, PIPE_IO_TIMEOUT_MS)
+        read_overlapped(self.handle.0, buffer, self.current_timeout_ms())
     }
 }
 
 impl Write for OverlappedPipeStream {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        write_overlapped(self.handle.0, buffer, PIPE_IO_TIMEOUT_MS)
+        write_overlapped(self.handle.0, buffer, self.current_timeout_ms())
     }
 
     fn flush(&mut self) -> io::Result<()> {
