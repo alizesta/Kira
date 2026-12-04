@@ -22,7 +22,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONObject
 import java.io.EOFException
 import java.net.ConnectException
@@ -186,7 +186,7 @@ class OkHttpProviderTransport(
                             "inline_data",
                             JSONObject()
                                 .put("mime_type", attachment.mimeType)
-                                .put("data", Base64.encodeToString(attachment.bytes, Base64.NO_WRAP))
+                                .put("data", Base64.getEncoder().encodeToString(attachment.bytes))
                         )
                     )
                 }
