@@ -186,6 +186,23 @@ pub fn validate_relative_path(raw: &str) -> Result<String> {
     {
         return Err(SupervisorError::UnsafePath);
     }
+    for part in raw.split('/') {
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part.ends_with('.')
+            || part.ends_with(' ')
+            || part.chars().any(|character| {
+                character <= '\u{001f}'
+                    || character == '\u{007f}'
+                    || matches!(character, '<' | '>' | '"' | '|' | '?' | '*')
+            })
+            || is_reserved_windows_device_component(part)
+        {
+            return Err(SupervisorError::UnsafePath);
+        }
+    }
+
     let path = Path::new(raw);
     for component in path.components() {
         match component {
@@ -193,10 +210,19 @@ pub fn validate_relative_path(raw: &str) -> Result<String> {
             _ => return Err(SupervisorError::UnsafePath),
         }
     }
-    if raw.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
-        return Err(SupervisorError::UnsafePath);
-    }
     Ok(raw.to_owned())
+}
+
+fn is_reserved_windows_device_component(component: &str) -> bool {
+    let stem = component.split('.').next().unwrap_or_default();
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || matches!(
+            upper.as_str(),
+            "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+                | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+                | "COM¹" | "COM²" | "COM³" | "LPT¹" | "LPT²" | "LPT³"
+        )
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
@@ -320,6 +346,25 @@ mod tests {
         assert!(validate_relative_path("C:/outside").is_err());
         assert!(validate_relative_path("/outside").is_err());
         assert!(validate_relative_path("safe/file.txt").is_ok());
+    }
+
+    #[test]
+    fn windows_reserved_names_and_ambiguous_components_are_rejected() {
+        for path in [
+            "CON",
+            "con.txt",
+            "NUL.log",
+            "COM1",
+            "lpt9.csv",
+            "safe/trailing.",
+            "safe/trailing ",
+            "safe/bad<name>.txt",
+            "safe/question?.txt",
+        ] {
+            assert!(validate_relative_path(path).is_err(), "path should be rejected: {path}");
+        }
+        assert!(validate_relative_path("conifer/file.txt").is_ok());
+        assert!(validate_relative_path("COM10/file.txt").is_ok());
     }
 
     #[test]
