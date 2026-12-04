@@ -300,14 +300,14 @@ CAPABILITY_MAX_TIERS = MappingProxyType({
     "diagnostics.inspect": AutonomyTier.RECOMMEND,
     "repository.stage_write": AutonomyTier.OWNER_APPROVED_STAGING,
     "update.download_approved": AutonomyTier.OWNER_APPROVED_STAGING,
+    "recovery.execute": AutonomyTier.OWNER_APPROVED_STAGING,
     "repair.generated_cache": AutonomyTier.APPROVED_AUTO_REPAIR,
     "repair.derived_index": AutonomyTier.APPROVED_AUTO_REPAIR,
     "repair.cache_metadata": AutonomyTier.APPROVED_AUTO_REPAIR,
     "repair.stateless_worker": AutonomyTier.APPROVED_AUTO_REPAIR,
     "process.execute_bounded": AutonomyTier.DEPLOYMENT_AUTOMATION,
     "deployment.activate": AutonomyTier.DEPLOYMENT_AUTOMATION,
-    "recovery.execute": AutonomyTier.DEPLOYMENT_AUTOMATION,
-    # These require a separately designed per-operation broker and never inherit
+    # Network and secrets require a separately designed per-operation broker and never inherit
     # an autonomy grant from the KSE-11 tier decision.
     "network.egress": AutonomyTier.OBSERVE,
     "secret.lease": AutonomyTier.OBSERVE,
@@ -327,13 +327,14 @@ TIER4_PREREQUISITES = MappingProxyType({
     "deployment.activate": frozenset({
         "KSE-04", "KSE-04A", "KSE-06", "KSE-08.1", "KSE-08.3", "KSE-10", "KSE-12",
     }),
-    "recovery.execute": frozenset({
-        "KSE-04", "KSE-06", "KSE-10",
-    }),
 })
 
 TIER3_PREREQUISITES = frozenset({"KSE-04", "KSE-06", "KSE-07", "KSE-10"})
-TIER2_CAPABILITIES = frozenset({"repository.stage_write", "update.download_approved"})
+TIER2_CAPABILITIES = frozenset({
+    "repository.stage_write",
+    "update.download_approved",
+    "recovery.execute",
+})
 
 
 class AutonomyAcceptancePolicy:
@@ -347,6 +348,7 @@ class AutonomyAcceptancePolicy:
         *,
         current_revision: str,
         current_artifact_sha256: str,
+        current_environment_sha256: str | None = None,
         approval: OwnerApproval | None = None,
         acceptance: AcceptanceBundle | None = None,
         evidence_verifier: AcceptanceEvidenceVerifier | None = None,
@@ -415,6 +417,14 @@ class AutonomyAcceptancePolicy:
             return self._decision(request, DecisionStatus.DENIED, "ACCEPTANCE_REVISION_MISMATCH")
         if acceptance.artifact_sha256 != request.artifact_sha256:
             return self._decision(request, DecisionStatus.DENIED, "ACCEPTANCE_ARTIFACT_MISMATCH")
+        if current_environment_sha256 is None:
+            return self._decision(request, DecisionStatus.BLOCKED, "CURRENT_WINDOWS_ENVIRONMENT_NOT_ATTESTED", acceptance=acceptance)
+        try:
+            _digest(current_environment_sha256, "current_environment_sha256")
+        except ValueError:
+            return self._decision(request, DecisionStatus.DENIED, "INVALID_CURRENT_ENVIRONMENT_IDENTITY", acceptance=acceptance)
+        if current_environment_sha256 != acceptance.environment_sha256:
+            return self._decision(request, DecisionStatus.DENIED, "WINDOWS_ENVIRONMENT_MISMATCH", acceptance=acceptance)
         if evidence_verifier is None:
             return self._decision(request, DecisionStatus.BLOCKED, "TRUSTED_EVIDENCE_VERIFIER_UNAVAILABLE")
 
