@@ -102,9 +102,12 @@ pub fn accept_expected_client(
     let full_name = format!(r"\\.\pipe\{pipe_name}");
     let wide_name: Vec<u16> = full_name.encode_utf16().chain(std::iter::once(0)).collect();
 
-    // The SID is restricted to ASCII digits and hyphens before interpolation,
-    // so it cannot inject additional SDDL ACEs or alter the DACL structure.
-    let sddl = format!("D:P(A;;GRGW;;;{expected_client_sid})(A;;GA;;;SY)");
+    // Do not use SDDL GW / FILE_GENERIC_WRITE for a pipe client:
+    // FILE_APPEND_DATA (0x4) aliases FILE_CREATE_PIPE_INSTANCE for named pipes.
+    // 0x0012019B grants READ_CONTROL, SYNCHRONIZE, read/write data, EA and
+    // attributes while deliberately excluding FILE_CREATE_PIPE_INSTANCE,
+    // WRITE_DAC and WRITE_OWNER.
+    let sddl = pipe_security_descriptor_sddl(expected_client_sid);
     let wide_sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
 
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
@@ -172,6 +175,10 @@ pub fn accept_expected_client(
     let raw_handle = handle_guard.release();
     // SAFETY: the successful CreateNamedPipeW handle is now owned by File.
     Ok(unsafe { File::from_raw_handle(raw_handle as RawHandle) })
+}
+
+fn pipe_security_descriptor_sddl(client_sid: &str) -> String {
+    format!("D:P(A;;0x0012019B;;;{client_sid})(A;;GA;;;SY)")
 }
 
 fn validate_pipe_name(value: &str) -> Result<()> {
@@ -243,6 +250,17 @@ mod tests {
         assert!(validate_pipe_name("kse-short").is_err());
         assert!(validate_pipe_name("kse-0123456789abcdef0123456789abcdeg").is_err());
         assert!(validate_pipe_name(r"kse-0123456789abcdef0123456789abcdef\\evil").is_err());
+    }
+
+    #[test]
+    fn pipe_dacl_excludes_pipe_instance_creation_and_acl_mutation() {
+        let sddl = pipe_security_descriptor_sddl("S-1-5-21-100-200-300-1001");
+        assert_eq!(
+            sddl,
+            "D:P(A;;0x0012019B;;;S-1-5-21-100-200-300-1001)(A;;GA;;;SY)"
+        );
+        assert!(!sddl.contains("GRGW"));
+        assert!(!sddl.contains("0x0012019F"));
     }
 
     #[test]
