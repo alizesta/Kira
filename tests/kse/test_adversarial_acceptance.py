@@ -37,7 +37,6 @@ def test_shared_redactor_masks_credential_formats_and_personal_paths():
         "Authorization: Basic dXNlcjpwYXNzd29yZA==",
         "github_pat_fakepatvalue123456789",
         "ghu_fakeoauthvalue123456789",
-        "ghu_fakeoauthvalue123456789",
         "AKIAABCDEFGHIJKLMNOP",
         "client_secret=synthetic-client-secret-value",
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signaturevalue123456789",
@@ -73,7 +72,10 @@ def test_audit_export_redacts_nested_secrets_and_home_paths(tmp_path):
         source_revision=REVISION,
         details={
             "client_secret": "synthetic-secret-value",
-            "message": "Bearer synthetic-bearer-123456789 at a synthetic endpoint",
+            "message": (
+                "Bearer synthetic-bearer-123456789 at "
+                r"C:\\Users\\synthetic-user\\AppData\\Local\\Kira\\logs\\private.log"
+            ),
             "nested": {"private_key": "synthetic-private-key"},
             "safe_diagnostic": "the supervisor rejected an invalid request",
         },
@@ -87,6 +89,8 @@ def test_audit_export_redacts_nested_secrets_and_home_paths(tmp_path):
     ):
         assert secret not in exported
     assert "[REDACTED]" in exported
+    assert "[PRIVATE_PATH]" in exported
+    assert r"C:\\Users\\synthetic-user" not in exported
     assert "the supervisor rejected an invalid request" in exported
 
 
