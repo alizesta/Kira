@@ -81,15 +81,15 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 1 — Contract foundation and typed boundaries (HNS-010–HNS-024)
 
-- [ ] **HNS-010 — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
+- [~] **HNS-010 — IN PROGRESS (@Claude; identities and Run types added; owner verification pending) — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
 - [ ] **HNS-013 — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
 - [ ] **HNS-018 — Adapter, profile and facade protocols (merges 018–020).**
 - [ ] **HNS-021 — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
 
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
 
-- [ ] **HNS-025 — Specify the Run state transition graph.** Define legal transitions including approval pause, cancellation, expiry, safe-stop and uncertain outcome.
-- [ ] **HNS-026 — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates.
+- [~] **HNS-025 — IN PROGRESS (@Claude; transition graph in state_machine.py) — Specify the Run state transition graph.** Define legal transitions including approval pause, cancellation, expiry, safe-stop and uncertain outcome.
+- [~] **HNS-026 — IN PROGRESS (@Claude; validator and tests added) — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates.
 - [ ] **HNS-027 — Implement single HarnessRuntime shell.** Create the only top-level runtime entry and lifecycle owner under `kira/harness/runtime.py`.
 - [ ] **HNS-028 — Implement bounded model/action loop.** Add one model→proposal→policy→execution→result loop with explicit turn/invocation caps; profiles cannot recurse.
 - [ ] **HNS-029 — Implement Run admission.** Validate input, identities, profile, budgets and policy version before a Run becomes active.
@@ -248,7 +248,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 12 — Harness quality and Jarvis capabilities (HNS-172–HNS-183)
 
 - [~] **HNS-172 — IN PROGRESS (@Claude; tests/harness_eval, baseline run pending) — Real-task eval set.** 20–30 fixed everyday scenarios with success, latency and token scores; rerun after each major change.
-- [ ] **HNS-173 — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
+- [~] **HNS-173 — IN PROGRESS (@Claude; tool results traced in ToolRegistry; model/run correlation pending) — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
 - [ ] **HNS-174 — Latency budget and fast path.** Simple chat and Gemini Live skip unneeded planning/persistence; no speed regression.
 - [ ] **HNS-175 — Verify-after-action loop.** Check each action's postcondition; bounded retry or honest failure.
 - [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.

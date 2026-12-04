@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from ..request_trace import trace
+
 READ, ACTION, SENSITIVE = 1, 2, 3
 LEVEL_NAMES = {READ: "read", ACTION: "action", SENSITIVE: "sensitive"}
 
@@ -337,6 +339,7 @@ class ToolRegistry:
             res = ToolResult(tool.name, status, clip(redact_secrets(text), tool.max_chars), a if a is not None else {}, tool.level,
                              int((time.monotonic() - started) * 1000), summary)
             acc.record(tool, pol, res, confirmed, why[0])
+            trace("tool_result", tool=tool.name, status=status, ms=res.ms, confirmed=bool(confirmed), gate=why[0])
             return res
 
         try:
