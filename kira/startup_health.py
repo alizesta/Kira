@@ -43,6 +43,7 @@ def signal_startup_healthy() -> bool:
     if not _NONCE_RE.fullmatch(nonce) or not _REVISION_RE.fullmatch(revision):
         return False
 
+    temporary: Path | None = None
     try:
         guard_candidate = Path(guard_value).expanduser()
         if _is_link_or_reparse(guard_candidate):
@@ -69,6 +70,11 @@ def signal_startup_healthy() -> bool:
         os.replace(temporary, target)
         return True
     except (OSError, ValueError):
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
         return False
 
 

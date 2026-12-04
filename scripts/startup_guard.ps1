@@ -249,17 +249,23 @@ try {
   }
 
   if ($healthy) {
-    [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
     Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
     Write-GuardLog "STARTUP HEALTHY: revision $head; process $($process.Id)."
-    $healthyAt = Get-Date
-    $process.WaitForExit()
+    # LAST_GOOD is recorded only after the crash window: recording it earlier
+    # makes recovery see the crashing revision as known-good and refuse rollback.
+    $exitedInWindow = $process.WaitForExit($CrashWindowSeconds * 1000)
+    if (-not $exitedInWindow) {
+      [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+      $process.WaitForExit()
+    }
     $process.Refresh()
-    $runtime = ((Get-Date) - $healthyAt).TotalSeconds
-    if ($process.ExitCode -ne 0 -and $runtime -le $CrashWindowSeconds) {
+    if ($exitedInWindow -and $process.ExitCode -ne 0) {
       $failureReason = "Kira exited with code $($process.ExitCode) within the $CrashWindowSeconds-second startup crash window."
     } else {
+      if ($exitedInWindow) {
+        [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+      }
       if ($process.ExitCode -ne 0) {
         Write-GuardLog "Application exited with code $($process.ExitCode) after the startup crash window; no automatic rollback."
       } else {
@@ -269,7 +275,8 @@ try {
     }
   }
 
-  Stop-ProcessTree $process.Id
+  # Never taskkill an exited PID: Windows may already have reused it.
+  if (-not $process.HasExited) { Stop-ProcessTree $process.Id }
   Invoke-StartupRecovery $failureReason $head $branch.Trim()
   exit 1
 } catch {
