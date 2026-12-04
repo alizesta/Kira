@@ -301,13 +301,33 @@ impl WindowsDeploymentStore {
     pub fn mark_candidate_healthy(
         &self,
         journal: &mut DeploymentJournal,
+        pointer_path: &Path,
         verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<()> {
-        let _verified_again = self.verify_candidate(
+        self.report_candidate_healthy(
+            journal,
+            pointer_path,
             verified.bundle_id(),
             verified.source_commit(),
-        )?;
-        journal.mark_candidate_healthy(verified)
+        )
+    }
+
+    pub fn report_candidate_healthy(
+        &self,
+        journal: &mut DeploymentJournal,
+        pointer_path: &Path,
+        bundle_id: &str,
+        source_commit: &str,
+    ) -> Result<()> {
+        if read_active_pointer(pointer_path)?
+            != Some((bundle_id.to_owned(), source_commit.to_owned()))
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "health report does not match the currently active candidate",
+            ));
+        }
+        let verified = self.verify_candidate(bundle_id, source_commit)?;
+        journal.mark_candidate_healthy(&verified)
     }
 
     pub fn rollback_to_last_known_good(
