@@ -167,6 +167,7 @@ def _approval(proposal) -> dict[str, str]:
         "approval_id": "approval:fix-stage-1",
         "purpose": "FIX_STAGE",
         "proposal_id": proposal.proposal_id,
+        "proposal_sha256": proposal.proposal_sha256,
         "plan_sha256": proposal.plan.plan_sha256,
         "source_revision": proposal.source_revision,
         "correlation_id": proposal.correlation_id,
@@ -224,7 +225,14 @@ class FixProposalServiceTests(unittest.TestCase):
             **self.assessment.__dict__,
             "severity": "HIGH",
         })
-        proposal = self.create(assessment=high)
+        high_report = ReviewValidationReport(**{
+            **self.report.__dict__,
+            "assessments": (high,),
+        })
+        proposal = self.service.create_proposal(
+            high_report, high, _intent(), self.snapshot,
+            current_revision=REVISION,
+        )
         self.assertEqual(proposal.status, "REPORT_ONLY")
         self.assertIn("SEVERITY_REQUIRES_MANUAL_REVIEW", proposal.reason_codes)
 
@@ -285,6 +293,21 @@ class FixProposalServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(FixProposalError, "not bound"):
             self.service.stage_approved_proposal(
                 proposal, approval, {"kira/sample.py": "def value():\n    return 2\n"},
+                snapshot=self.snapshot,
+                repository_root="unused",
+                staging_worktree="unused",
+                current_revision=REVISION,
+                staging_revision=REVISION,
+            )
+        self.assertEqual(self.approval_verifier.calls, 0)
+
+    def test_approval_bound_to_different_proposal_digest_is_rejected(self) -> None:
+        proposal = self.create()
+        approval = _approval(proposal)
+        approval["proposal_sha256"] = "e" * 64
+        with self.assertRaisesRegex(FixProposalError, "not bound"):
+            self.service.stage_approved_proposal(
+                proposal, approval, {"kira/sample.py": "def value():\\n    return 2\\n"},
                 snapshot=self.snapshot,
                 repository_root="unused",
                 staging_worktree="unused",
