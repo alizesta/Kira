@@ -617,11 +617,8 @@ def recover_migration_record(audit_journal, migration_id: str) -> MigrationRecor
             continue
         if event_type != f"MIGRATION.{record.state.value}":
             raise ValueError("migration audit event type does not match its checkpoint state.")
-        if (
-            getattr(event, "correlation_id", None) != record.correlation_id
-            or getattr(event, "source_revision", None) != record.plan.source_revision
-        ):
-            raise ValueError("migration audit event is not bound to its checkpoint identity.")
+        if getattr(event, "source_revision", None) != record.plan.source_revision:
+            raise ValueError("migration audit event is not bound to the checkpoint source revision.")
 
         if latest is None:
             if record.state is not MigrationState.BACKUP_REQUIRED:
@@ -854,11 +851,27 @@ def persist_migration_record(record: MigrationRecord, audit_journal):
         raise TypeError("record must be a MigrationRecord.")
     _validate_record_invariants(record)
     append = getattr(audit_journal, "append", None)
-    if not callable(append):
-        raise TypeError("audit_journal must expose append().")
+    events = getattr(audit_journal, "events", None)
+    if not callable(append) or not callable(events):
+        raise TypeError("audit_journal must expose append() and verified events().")
+
+    # KSE-05.3 journals are scoped to one workflow correlation ID. Reuse that
+    # workflow identity when appending a migration checkpoint; the migration's
+    # own correlation ID remains inside the hash-chained checkpoint payload.
+    existing_events = events()
+    if existing_events:
+        workflow_correlation = getattr(existing_events[-1], "correlation_id", None)
+        workflow_revision = getattr(existing_events[-1], "source_revision", None)
+        if workflow_revision != record.plan.source_revision:
+            raise ValueError("migration source revision differs from its workflow audit journal.")
+        if not isinstance(workflow_correlation, str) or not workflow_correlation:
+            raise ValueError("workflow audit journal has no valid correlation identity.")
+    else:
+        workflow_correlation = record.correlation_id
+
     return append(
         event_type=f"MIGRATION.{record.state.value}",
-        correlation_id=record.correlation_id,
+        correlation_id=workflow_correlation,
         source_revision=record.plan.source_revision,
         details={"migration_record": record.to_dict()},
     )
