@@ -383,6 +383,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Progress (2026-12-04, @ChatGPT):** Normalized the direct dependency list and imports after the HMAC refactor. The only direct addition is `hmac = 0.13.0`; its package and all transitive dependencies were already present in `rust/Cargo.lock`, so no package was newly resolved. The locked dependency manifest is pinned exactly at 0.13.0 and the license is MIT OR Apache-2.0. No cargo metadata/check or tests were run.
 
+**Progress (2026-12-04, @ChatGPT):** Reworked `write_frame` to serialize through a bounded writer, stopping at the 1 MiB maximum before the transport is written. Oversized JSON now returns `FrameTooLarge` with no partial frame prefix emitted; receive allocation was already bounded by the same ceiling. Added one focused Rust test source for oversized serialization. Ten new focused Rust tests are now authored during this handoff; none were run. Updated the IPC documentation. This bounds serialization memory, not the memory already occupied by a caller-provided payload value.
+
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
 **Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
