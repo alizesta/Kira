@@ -59,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ai.kira.mobile.application.KiraContainer
+import ai.kira.mobile.application.CoreConnectedServices
+import androidx.compose.material3.Checkbox
 import ai.kira.mobile.domain.model.CharacterCatalog
 import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.LocalIdentity
@@ -163,19 +165,60 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     ) { granted ->
         if (granted) voiceController.start() else voiceController.permissionDenied()
     }
-    var conversation by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<ConversationSummary?>(null) }
-    var messages by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(emptyList<ChatMessageRecord>()) }
-    var input by rememberSaveable(identity?.accountId?.value, identity?.deviceId?.value, characterId) { mutableStateOf("") }
-    var draftResponse by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf("") }
-    var sending by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(false) }
-    var loadingHistory by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(true) }
-    var lastRoute by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf("") }
-    var errorText by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
+
+    var executionMode by remember(identity?.accountId, identity?.deviceId) {
+        mutableStateOf(MobileExecutionMode.DEVICE)
+    }
+    var coreBaseUrl by remember(identity?.accountId, identity?.deviceId) { mutableStateOf("") }
+    var modeLoaded by remember(identity?.accountId, identity?.deviceId) { mutableStateOf(false) }
+    var coreConnectivity by remember(identity?.accountId, identity?.deviceId) { mutableStateOf(false) }
+    var coreConnectionStatus by remember(identity?.accountId, identity?.deviceId) { mutableStateOf("در حال بررسی حالت اجرا…") }
+    var coreSyncStatus by remember(identity?.accountId, identity?.deviceId) { mutableStateOf("هنوز همگام‌سازی انجام نشده است.") }
+    var coreRouteSnapshot by remember(identity?.accountId, identity?.deviceId) { mutableStateOf("[]") }
+    var connectedConversationId by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
+    var connectedMessages by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(emptyList<ConnectedUiMessage>()) }
+    var historyWarning by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
+
+    var conversation by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<ConversationSummary?>(null) }
+    var messages by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf(emptyList<ChatMessageRecord>()) }
+    var input by rememberSaveable(identity?.accountId?.value, identity?.deviceId?.value, characterId, executionMode.storageValue) { mutableStateOf("") }
+    var draftResponse by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf("") }
+    var sending by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf(false) }
+    var loadingHistory by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf(true) }
+    var lastRoute by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf("") }
+    var errorText by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<String?>(null) }
 
     DisposableEffect(voiceController, voiceOutputController) {
         onDispose {
             voiceController.stop()
             voiceOutputController.stop()
+        }
+    }
+
+    LaunchedEffect(identity) {
+        val current = identity
+        if (current == null) {
+            modeLoaded = true
+            return@LaunchedEffect
+        }
+        modeLoaded = false
+        try {
+            val saved = withContext(Dispatchers.IO) {
+                container.localPreferencesRepository.get(current.accountId, current.deviceId, CORE_BASE_URL_KEY).orEmpty() to
+                    container.localPreferencesRepository.get(current.accountId, current.deviceId, EXECUTION_MODE_KEY).orEmpty()
+            }
+            coreBaseUrl = saved.first
+            executionMode = MobileExecutionMode.fromStorage(saved.second)
+            coreConnectionStatus = if (executionMode == MobileExecutionMode.CONNECTED)
+                "حالت Connected انتخاب شده؛ در حال بررسی نشست و اتصال Core…"
+            else "حالت Device فعال است."
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            coreConnectionStatus = "خواندن تنظیمات حالت اجرا ناموفق بود."
+            errorText = coreConnectionStatus
+        } finally {
+            modeLoaded = true
         }
     }
 
@@ -189,12 +232,80 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         voiceController.isModelDownloaded()
     }
 
-    LaunchedEffect(container, identity?.accountId, identity?.deviceId, character) {
+    LaunchedEffect(container, identity?.accountId, identity?.deviceId, character, executionMode, coreBaseUrl, modeLoaded) {
+        if (!modeLoaded) return@LaunchedEffect
         if (identity == null) {
             loadingHistory = false
             return@LaunchedEffect
         }
         loadingHistory = true
+        errorText = null
+        historyWarning = null
+        if (executionMode == MobileExecutionMode.CONNECTED) {
+            coreConnectivity = false
+            connectedMessages = emptyList()
+            connectedConversationId = null
+            if (coreBaseUrl.isBlank()) {
+                coreConnectionStatus = "نشانی Kira Core تنظیم نشده است؛ برای اتصال به تنظیمات برو."
+                coreSyncStatus = "همگام‌سازی غیرفعال است."
+                loadingHistory = false
+                return@LaunchedEffect
+            }
+            try {
+                val services = CoreConnectedServices(context, coreBaseUrl, container.localIdentityRepository)
+                val routeSnapshot = services.providerConfiguration.snapshot()
+                coreRouteSnapshot = routeSnapshot.cloudRoutesJson
+                val data = container.coreAccountDataRepository(coreBaseUrl)
+                val account = data.accountProfile()
+                val page = data.conversations(character.value)
+                val latest = page.items.maxByOrNull { it.updatedAt }
+                if (latest != null) {
+                    connectedConversationId = latest.id
+                    val history = data.messages(latest.id)
+                    connectedMessages = history.items.map { item ->
+                        ConnectedUiMessage(
+                            id = item.id,
+                            role = when (item.role) {
+                                "user" -> MessageRole.USER
+                                "system" -> MessageRole.SYSTEM
+                                else -> MessageRole.ASSISTANT
+                            },
+                            content = item.content
+                        )
+                    }
+                    val latestAssistantRoute = history.items.lastOrNull { it.role == "assistant" }
+                        ?.routeJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                            runCatching {
+                                val route = org.json.JSONObject(raw)
+                                route.optString("provider") + "/" + route.optString("model")
+                            }.getOrNull()
+                        }.orEmpty()
+                    if (latestAssistantRoute.isNotBlank()) lastRoute = latestAssistantRoute
+                    if (history.mayBeTruncatedAtServerLimit || page.mayBeTruncatedAtServerLimit) {
+                        historyWarning = "تاریخچه به سقف پاسخ فعلی Core رسیده؛ صفحه‌بندی cursor هنوز در سرور موجود نیست."
+                    }
+                }
+                coreConnectivity = true
+                coreConnectionStatus = "متصل به حساب ${account.email}"
+                coreSyncStatus = "تاریخچه و مکالمه تحت مالکیت Core هستند."
+                if (lastRoute.isBlank()) lastRoute = "Core · انتخاب مسیر سمت سرور"
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                coreConnectivity = false
+                coreConnectionStatus = "اتصال Core برقرار نشد؛ حالت Connected حفظ شده و هیچ مسیر Device به‌صورت خودکار فعال نمی‌شود."
+                coreSyncStatus = "همگام‌سازی انجام نشد."
+                errorText = error.message ?: coreConnectionStatus
+            } finally {
+                loadingHistory = false
+            }
+            return@LaunchedEffect
+        }
+
+        coreConnectivity = false
+        coreConnectionStatus = "حالت Device فعال است؛ داده‌ها و مسیر مدل روی همین گوشی می‌مانند."
+        coreSyncStatus = "همگام‌سازی Core در حالت Device انجام نمی‌شود."
+        coreRouteSnapshot = "[]"
         try {
             val snapshot = container.chatInteractor.openLatest(character)
             conversation = snapshot?.conversation
@@ -204,7 +315,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            errorText = "بارگذاری گفت‌وگوهای ذخیره‌شده ناموفق بود."
+            errorText = "بارگذاری گفت‌وگوهای محلی ناموفق بود."
         } finally {
             loadingHistory = false
         }
@@ -212,45 +323,72 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
 
     fun sendMessage() {
         val text = input.trim()
-        if (text.isEmpty() || sending || identity == null) return
+        if (text.isEmpty() || sending || identity == null || !modeLoaded) return
+        if (executionMode == MobileExecutionMode.CONNECTED && !coreConnectivity) {
+            errorText = "حالت Connected انتخاب شده اما Core در دسترس نیست؛ برای تغییر مسیر، حالت Device را خودت در تنظیمات انتخاب کن."
+            return
+        }
         input = ""
         sending = true
         draftResponse = ""
         errorText = null
         scope.launch {
             try {
-                container.chatInteractor.send(character, conversation, text).collect { event ->
-                    when (event) {
-                        is ChatTurnEvent.Started -> {
-                            conversation = event.conversation
-                            messages = messages + event.userMessage
+                if (executionMode == MobileExecutionMode.CONNECTED) {
+                    val services = CoreConnectedServices(context, coreBaseUrl, container.localIdentityRepository)
+                    val result = services.chat.send(character, connectedConversationId, text)
+                    connectedConversationId = result.conversationId
+                    val completion = result.completion
+                    connectedMessages = connectedMessages + listOf(
+                        ConnectedUiMessage(completion.userMessageId, MessageRole.USER, text),
+                        ConnectedUiMessage(completion.assistantMessageId, MessageRole.ASSISTANT, completion.content)
+                    )
+                    lastRoute = completion.providerId + "/" + completion.modelId + " · Core transitional"
+                    coreSyncStatus = "پیام و پاسخ در تاریخچهٔ حساب Core ذخیره شدند."
+                    val preferences = withContext(Dispatchers.IO) {
+                        voiceOutputController.preferences(identity.accountId, identity.deviceId, character)
+                    }
+                    if (preferences.autoplay) {
+                        withContext(Dispatchers.IO) {
+                            voiceOutputController.speak(identity.accountId, identity.deviceId, character, completion.content)
                         }
-                        is ChatTurnEvent.Delta -> draftResponse += event.text
-                        is ChatTurnEvent.Completed -> {
-                            messages = messages + event.assistantMessage
-                            draftResponse = ""
-                            lastRoute = event.providerId + "/" + event.modelId
-                            val currentIdentity = identity
-                            val shouldAutoplay = withContext(Dispatchers.IO) {
-                                currentIdentity != null && voiceOutputController.preferences(
-                                    currentIdentity.accountId, currentIdentity.deviceId, character
-                                ).autoplay
+                    }
+                } else {
+                    container.chatInteractor.send(character, conversation, text).collect { event ->
+                        when (event) {
+                            is ChatTurnEvent.Started -> {
+                                conversation = event.conversation
+                                messages = messages + event.userMessage
                             }
-                            if (shouldAutoplay && currentIdentity != null) {
-                                withContext(Dispatchers.IO) {
-                                    voiceOutputController.speak(
-                                        currentIdentity.accountId, currentIdentity.deviceId,
-                                        character, event.assistantMessage.content
-                                    )
+                            is ChatTurnEvent.Delta -> draftResponse += event.text
+                            is ChatTurnEvent.Completed -> {
+                                messages = messages + event.assistantMessage
+                                draftResponse = ""
+                                lastRoute = event.providerId + "/" + event.modelId
+                                val preferences = withContext(Dispatchers.IO) {
+                                    voiceOutputController.preferences(identity.accountId, identity.deviceId, character)
+                                }
+                                if (preferences.autoplay) {
+                                    withContext(Dispatchers.IO) {
+                                        voiceOutputController.speak(
+                                            identity.accountId, identity.deviceId, character, event.assistantMessage.content
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    coreSyncStatus = "مکالمه فقط در ذخیره‌سازی همین دستگاه ثبت شد."
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                errorText = chatErrorMessage(error)
+                errorText = if (executionMode == MobileExecutionMode.CONNECTED) {
+                    "ارسال در مسیر Connected ناموفق یا نامشخص بود؛ ارسال خودکار تکرار نشد و به Device سوئیچ نشد. " +
+                        (error.message ?: "")
+                } else {
+                    chatErrorMessage(error)
+                }
             } finally {
                 sending = false
             }
@@ -262,8 +400,25 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(profile.displayName, style = MaterialTheme.typography.headlineMedium)
+        Text(
+            "حالت فعال: " + if (executionMode == MobileExecutionMode.CONNECTED) "Connected" else "Device",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            coreConnectionStatus,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (executionMode == MobileExecutionMode.CONNECTED && !coreConnectivity)
+                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (executionMode == MobileExecutionMode.CONNECTED) {
+            Text("وضعیت همگام‌سازی: " + coreSyncStatus, style = MaterialTheme.typography.labelSmall)
+        }
         if (lastRoute.isNotBlank()) {
             Text("مسیر فعال: " + lastRoute, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (historyWarning != null) {
+            Text(historyWarning!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -272,14 +427,28 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             if (loadingHistory) {
                 item { Text("در حال بارگذاری گفت‌وگو…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            items(messages, key = { it.messageId.value }) { message ->
-                MessageBubble(message) {
-                    identity?.let { currentIdentity ->
-                        scope.launch(Dispatchers.IO) {
-                            voiceOutputController.speak(
-                                currentIdentity.accountId, currentIdentity.deviceId,
-                                message.characterId, message.content
-                            )
+            if (executionMode == MobileExecutionMode.CONNECTED) {
+                items(connectedMessages, key = { it.id }) { message ->
+                    ConnectedMessageBubble(message) {
+                        identity?.let { currentIdentity ->
+                            scope.launch(Dispatchers.IO) {
+                                voiceOutputController.speak(
+                                    currentIdentity.accountId, currentIdentity.deviceId, character, message.content
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(messages, key = { it.messageId.value }) { message ->
+                    MessageBubble(message) {
+                        identity?.let { currentIdentity ->
+                            scope.launch(Dispatchers.IO) {
+                                voiceOutputController.speak(
+                                    currentIdentity.accountId, currentIdentity.deviceId,
+                                    message.characterId, message.content
+                                )
+                            }
                         }
                     }
                 }
@@ -357,9 +526,50 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             ) {
                 Text(if (voiceState is VoiceInputState.Recording) "توقف" else "میکروفون")
             }
-            Button(onClick = ::sendMessage, enabled = identity != null && !sending && input.isNotBlank()) {
+            Button(
+                onClick = ::sendMessage,
+                enabled = identity != null && !sending && input.isNotBlank() && modeLoaded &&
+                    (executionMode == MobileExecutionMode.DEVICE || coreConnectivity)
+            ) {
                 if (sending) CircularProgressIndicator()
                 else Text("ارسال")
+            }
+        }
+    }
+}
+
+private enum class MobileExecutionMode(val storageValue: String) {
+    DEVICE("device"), CONNECTED("connected");
+
+    companion object {
+        fun fromStorage(value: String): MobileExecutionMode =
+            entries.firstOrNull { it.storageValue == value } ?: DEVICE
+    }
+}
+
+private data class ConnectedUiMessage(
+    val id: String,
+    val role: MessageRole,
+    val content: String
+)
+
+@Composable
+private fun ConnectedMessageBubble(message: ConnectedUiMessage, onSpeak: () -> Unit) {
+    val userMessage = message.role == MessageRole.USER
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (userMessage) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.9f),
+            shape = RoundedCornerShape(16.dp),
+            color = if (userMessage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(message.content, color = MaterialTheme.colorScheme.onSurface)
+                if (message.role == MessageRole.ASSISTANT) {
+                    TextButton(onClick = onSpeak) { Text("پخش پاسخ") }
+                }
             }
         }
     }
@@ -470,12 +680,287 @@ private fun SettingsLanding(
             Spacer(Modifier.height(8.dp))
             Text(container.appContext.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        CoreModeSettings(container, identity)
         ProviderSettings(container, identity)
         VoiceSettings(container, identity, selectedCharacter)
     }
 }
 
 @Composable
+@Composable
+private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?) {
+    val scope = rememberCoroutineScope()
+    val supportedProviders = container.providers.supportedProviders()
+    var baseUrl by remember(identity) { mutableStateOf("") }
+    var mode by remember(identity) { mutableStateOf(MobileExecutionMode.DEVICE) }
+    var email by remember(identity) { mutableStateOf("") }
+    var password by remember(identity) { mutableStateOf("") }
+    var displayName by remember(identity) { mutableStateOf("") }
+    var registerAccount by remember(identity) { mutableStateOf(false) }
+    var selectedProvider by remember(identity) { mutableStateOf(supportedProviders.firstOrNull()?.id.orEmpty()) }
+    var coreApiKey by remember(identity) { mutableStateOf("") }
+    var credentialConsent by remember(identity) { mutableStateOf(false) }
+    var credentialDeleteConfirmation by remember(identity) { mutableStateOf(false) }
+    var routeSnapshot by remember(identity) { mutableStateOf("[]") }
+    var status by remember(identity) { mutableStateOf<String?>(null) }
+    var busy by remember(identity) { mutableStateOf(false) }
+
+    LaunchedEffect(identity) {
+        val current = identity ?: return@LaunchedEffect
+        try {
+            val stored = withContext(Dispatchers.IO) {
+                container.localPreferencesRepository.get(current.accountId, current.deviceId, CORE_BASE_URL_KEY).orEmpty() to
+                    container.localPreferencesRepository.get(current.accountId, current.deviceId, EXECUTION_MODE_KEY).orEmpty()
+            }
+            baseUrl = stored.first
+            mode = MobileExecutionMode.fromStorage(stored.second)
+            if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
+                try {
+                    val session = container.coreAccountRepository(baseUrl).currentSession()
+                    if (session == null) {
+                        status = "حالت Connected ذخیره شده اما نشست Core وجود ندارد؛ برای ادامه دوباره وارد شو یا آگاهانه Device را انتخاب کن."
+                    } else {
+                        val profile = container.coreAccountDataRepository(baseUrl).accountProfile()
+                        routeSnapshot = CoreConnectedServices(container.appContext, baseUrl, container.localIdentityRepository)
+                            .providerConfiguration.snapshot().cloudRoutesJson
+                        status = "متصل به حساب ${profile.email} · مسیر انتخابی را Core تعیین می‌کند."
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    status = "حالت Connected همچنان انتخاب شده اما Core در دسترس نیست؛ مسیر Device فعال نشده است."
+                }
+            } else {
+                status = "حالت Device فعال است؛ داده و کلیدهای محلی روی همین دستگاه می‌مانند."
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            status = "خواندن تنظیمات حالت اجرا ناموفق بود."
+        }
+    }
+
+    fun activateDeviceMode() {
+        val current = identity ?: return
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    container.localPreferencesRepository.put(current.accountId, current.deviceId, EXECUTION_MODE_KEY, MobileExecutionMode.DEVICE.storageValue)
+                }
+                mode = MobileExecutionMode.DEVICE
+                status = "به درخواست شما حالت Device فعال شد؛ کلیدهای Core تغییر نکردند."
+                routeSnapshot = "[]"
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                status = "ذخیرهٔ حالت Device ناموفق بود."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun authenticate(shouldRegister: Boolean) {
+        val current = identity ?: return
+        val endpoint = baseUrl.trim()
+        val mail = email.trim()
+        val secret = password
+        val name = displayName.trim()
+        if (!endpoint.startsWith("https://") || endpoint.length > 256) {
+            status = "نشانی Core باید HTTPS معتبر باشد."
+            return
+        }
+        if (mail.isBlank() || secret.isBlank()) {
+            status = "ایمیل و گذرواژه را وارد کن."
+            return
+        }
+        busy = true
+        status = null
+        scope.launch {
+            try {
+                val account = container.coreAccountRepository(endpoint)
+                if (shouldRegister) account.register(mail, secret, name)
+                else account.login(mail, secret)
+                val profile = container.coreAccountDataRepository(endpoint).accountProfile()
+                routeSnapshot = CoreConnectedServices(container.appContext, endpoint, container.localIdentityRepository)
+                    .providerConfiguration.snapshot().cloudRoutesJson
+                withContext(Dispatchers.IO) {
+                    container.localPreferencesRepository.put(current.accountId, current.deviceId, CORE_BASE_URL_KEY, endpoint)
+                    container.localPreferencesRepository.put(current.accountId, current.deviceId, EXECUTION_MODE_KEY, MobileExecutionMode.CONNECTED.storageValue)
+                }
+                baseUrl = endpoint
+                mode = MobileExecutionMode.CONNECTED
+                password = ""
+                status = "Connected فعال شد · حساب ${profile.email} · مسیر‌دهی بر عهدهٔ Core است."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status = "اتصال یا ورود به Core ناموفق بود؛ حالت قبلی تغییر نکرد. " + (error.message ?: "")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun saveCoreCredential() {
+        if (mode != MobileExecutionMode.CONNECTED || !credentialConsent) return
+        val secret = coreApiKey
+        val provider = selectedProvider
+        busy = true
+        scope.launch {
+            try {
+                val services = CoreConnectedServices(container.appContext, baseUrl, container.localIdentityRepository)
+                services.providerConfiguration.saveCredential(provider, secret, explicitConsent = credentialConsent)
+                coreApiKey = ""
+                credentialConsent = false
+                routeSnapshot = services.providerConfiguration.snapshot().cloudRoutesJson
+                status = "اعتبارنامهٔ $provider با اجازهٔ شما به Core منتقل شد؛ کلید در پاسخ‌ها نمایش داده نمی‌شود."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status = "انتقال اعتبارنامه به Core ناموفق بود. " + (error.message ?: "")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun removeCoreCredential() {
+        if (mode != MobileExecutionMode.CONNECTED || !credentialDeleteConfirmation) return
+        val provider = selectedProvider
+        busy = true
+        scope.launch {
+            try {
+                val services = CoreConnectedServices(container.appContext, baseUrl, container.localIdentityRepository)
+                services.providerConfiguration.deleteCredential(provider, explicitConfirmation = credentialDeleteConfirmation)
+                credentialDeleteConfirmation = false
+                routeSnapshot = services.providerConfiguration.snapshot().cloudRoutesJson
+                status = "اعتبارنامهٔ $provider از Core حذف شد."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status = "حذف اعتبارنامه از Core ناموفق بود. " + (error.message ?: "")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    KiraCard {
+        Text("حالت اجرای دستیار", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Connected از حساب، تاریخچه و مسیریابی سمت Core استفاده می‌کند. Device از ذخیره‌سازی و مسیرهای همین گوشی استفاده می‌کند. تغییر حالت فقط با انتخاب صریح انجام می‌شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (mode == MobileExecutionMode.CONNECTED) "حالت فعال: Connected" else "حالت فعال: Device")
+                Text(if (mode == MobileExecutionMode.CONNECTED) "خطای اتصال باعث انتقال خودکار به Device نمی‌شود." else "هیچ درخواست یا کلید محلی به Core ارسال نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = ::activateDeviceMode, enabled = identity != null && !busy && mode != MobileExecutionMode.DEVICE) {
+                Text("انتخاب Device")
+            }
+        }
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            singleLine = true,
+            label = { Text("نشانی Kira Core (HTTPS)") },
+            placeholder = { Text("https://core.example.com") }
+        )
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            singleLine = true,
+            label = { Text("ایمیل حساب Core") }
+        )
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            label = { Text("گذرواژه") }
+        )
+        if (registerAccount) {
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy,
+                singleLine = true,
+                label = { Text("نام نمایشی") }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { authenticate(shouldRegister = false) }, enabled = identity != null && !busy) {
+                Text("ورود و فعال‌سازی Connected")
+            }
+            TextButton(onClick = { registerAccount = !registerAccount }, enabled = !busy) {
+                Text(if (registerAccount) "بازگشت به ورود" else "ایجاد حساب")
+            }
+        }
+        if (registerAccount) {
+            Button(onClick = { authenticate(shouldRegister = true) }, enabled = identity != null && !busy && displayName.length <= 80) {
+                Text("ثبت‌نام و فعال‌سازی")
+            }
+        }
+        if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
+            Text("مسیرهای ابری اعلام‌شده توسط Core", style = MaterialTheme.typography.labelLarge)
+            Text(routeSnapshot.take(900), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("مدیریت کلید ارائه‌دهنده در Core", style = MaterialTheme.typography.labelLarge)
+            supportedProviders.forEach { provider ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = selectedProvider == provider.id,
+                        onClick = { selectedProvider = provider.id },
+                        enabled = !busy
+                    )
+                    Text(provider.displayName, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            OutlinedTextField(
+                value = coreApiKey,
+                onValueChange = { coreApiKey = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy,
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                label = { Text("کلید برای انتقال به Core") }
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = credentialConsent, onCheckedChange = { credentialConsent = it }, enabled = !busy)
+                Text("اجازه می‌دهم این کلید به حساب Core ارسال و آنجا نگهداری شود.", style = MaterialTheme.typography.bodySmall)
+            }
+            Button(onClick = ::saveCoreCredential, enabled = !busy && credentialConsent && coreApiKey.isNotBlank()) {
+                Text("انتقال کلید با اجازهٔ من")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = credentialDeleteConfirmation,
+                    onCheckedChange = { credentialDeleteConfirmation = it },
+                    enabled = !busy
+                )
+                Text("حذف اعتبارنامهٔ انتخاب‌شده از Core را تأیید می‌کنم.", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = ::removeCoreCredential, enabled = !busy && credentialDeleteConfirmation) {
+                Text("حذف اعتبارنامه از Core")
+            }
+        }
+        if (status != null) {
+            Text(status!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (busy) CircularProgressIndicator()
+    }
+}
+
 private fun VoiceSettings(
     container: KiraContainer,
     identity: LocalIdentity?,
@@ -769,5 +1254,7 @@ private fun formatVoiceDuration(milliseconds: Long): String {
 }
 
 private const val MAX_VISIBLE_MODELS = 20
+private const val CORE_BASE_URL_KEY = "core.base_url"
+private const val EXECUTION_MODE_KEY = "execution_mode"
 
 private const val SELECTED_CHARACTER_KEY = "selected_character"
