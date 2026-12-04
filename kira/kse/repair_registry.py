@@ -37,8 +37,9 @@ _REVISION_RE = re.compile(r"^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$")
 _SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 _SECRET_RE = re.compile(r"(?i)(secret|credential|password|token|api[_-]?key|private[_-]?key)")
 _PROTECTED_SCOPE_RE = re.compile(
-    r"(?i)(user[_-]?(?:authored|content|preferences)|conversation(?:[_-]?history)?|"
-    r"chat[_-]?history|character[_-]?(?:identity|personality|preferences|memory)|provider[_-]?secret)"
+    r"(?i)(user[_-]?(?:authored|content|preferences|data)|conversation(?:[_-]?history)?|"
+    r"chat[_-]?history|character(?:[_-]?(?:identity|personality|preferences|memory|data))?|"
+    r"memory[_-]?(?:index|store|db)|provider[_-]?secret)"
 )
 
 
