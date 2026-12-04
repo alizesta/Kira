@@ -5,10 +5,12 @@ import ai.kira.mobile.data.local.KiraLocalDatabase
 import ai.kira.mobile.data.local.SqliteCharacterPreferencesRepository
 import ai.kira.mobile.data.local.SqliteConversationRepository
 import ai.kira.mobile.data.local.SqliteLocalIdentityRepository
+import ai.kira.mobile.data.local.SqliteLocalMemoryRepository
 import ai.kira.mobile.data.local.SqliteLocalPreferencesRepository
 import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import ai.kira.mobile.domain.repository.LocalMemoryRepository
 import ai.kira.mobile.domain.repository.LocalPreferencesRepository
 import ai.kira.mobile.data.local.SqliteProviderRepository
 import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
@@ -35,7 +37,7 @@ class KiraContainer(context: Context) {
     val localPreferencesRepository: LocalPreferencesRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteLocalPreferencesRepository(localDatabase)
     }
-    val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    val localMemoryRepository: LocalMemoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {\n        SqliteLocalMemoryRepository(localDatabase)\n    }\n    val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteConversationRepository(localDatabase)
     }
     private val providerRepository: ProviderRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -51,7 +53,7 @@ class KiraContainer(context: Context) {
         RoutedModelGateway(providerRepository, OkHttpProviderTransport())
     }
     val chatContextComposer: ChatContextComposer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        ChatContextComposer(conversationRepository)
+        ChatContextComposer(conversationRepository, localMemory = localMemoryRepository)
     }
     val chatInteractor: ChatInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ChatInteractor(localIdentityRepository, conversationRepository, chatContextComposer, modelGateway)
