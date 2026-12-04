@@ -74,7 +74,7 @@ def _bundle(*, failed_case: str | None = None, include_prerequisites: bool = Tru
         for case_id in WINDOWS_CASE_IDS
     )
     adversarial = tuple(_evidence(case_id, EvidenceKind.ADVERSARIAL) for case_id in ADVERSARIAL_CASE_IDS)
-    prereq_ids = ("KSE-04", "KSE-06", "KSE-07", "KSE-10")
+    prereq_ids = ("KSE-04", "KSE-06.3", "KSE-07.3", "KSE-10.2", "KSE-10.3")
     prerequisites = tuple(_evidence(item, EvidenceKind.PREREQUISITE) for item in prereq_ids) if include_prerequisites else ()
     return AcceptanceBundle(
         source_revision=REVISION,
@@ -224,6 +224,7 @@ def test_complete_exact_bundle_and_owner_signoff_can_promote_one_repair_capabili
         request,
         current_revision=REVISION,
         current_artifact_sha256=ARTIFACT,
+        current_environment_sha256=ENVIRONMENT,
         acceptance=bundle,
         evidence_verifier=evidence_verifier,
         approval=_approval(request, single_action=False),
@@ -247,6 +248,7 @@ def test_any_failed_adversarial_prerequisite_or_windows_case_blocks_promotion():
         request,
         current_revision=REVISION,
         current_artifact_sha256=ARTIFACT,
+        current_environment_sha256=ENVIRONMENT,
         acceptance=bundle,
         evidence_verifier=_EvidenceVerifier(),
         approval=_approval(request, single_action=False),
@@ -265,6 +267,7 @@ def test_missing_runtime_prerequisite_blocks_auto_repair():
         request,
         current_revision=REVISION,
         current_artifact_sha256=ARTIFACT,
+        current_environment_sha256=ENVIRONMENT,
         acceptance=bundle,
         evidence_verifier=_EvidenceVerifier(),
         approval=_approval(request, single_action=False),
@@ -283,6 +286,7 @@ def test_stale_or_unverified_evidence_never_promotes_a_capability():
         request,
         current_revision="9" * 40,
         current_artifact_sha256=ARTIFACT,
+        current_environment_sha256=ENVIRONMENT,
         acceptance=bundle,
         evidence_verifier=_EvidenceVerifier(),
         approval=_approval(request, single_action=False),
@@ -296,6 +300,7 @@ def test_stale_or_unverified_evidence_never_promotes_a_capability():
         request,
         current_revision=REVISION,
         current_artifact_sha256=ARTIFACT,
+        current_environment_sha256=ENVIRONMENT,
         acceptance=bundle,
         evidence_verifier=_EvidenceVerifier(accepted=False),
         approval=_approval(request, single_action=False),
@@ -314,6 +319,7 @@ def test_deployment_tier_requires_its_own_prerequisites_and_specific_signoff():
         request,
         current_revision=REVISION,
         current_artifact_sha256=ARTIFACT,
+        current_environment_sha256=ENVIRONMENT,
         acceptance=bundle,
         evidence_verifier=_EvidenceVerifier(),
         approval=_approval(request, single_action=False),
@@ -322,6 +328,47 @@ def test_deployment_tier_requires_its_own_prerequisites_and_specific_signoff():
     )
     assert decision.status is DecisionStatus.BLOCKED
     assert decision.reason_code == "DEPENDENCY_ACCEPTANCE_INCOMPLETE"
+
+
+def test_auto_repair_requires_the_current_target_windows_environment():
+    policy = AutonomyAcceptancePolicy()
+    request = _request("repair.generated_cache", AutonomyTier.APPROVED_AUTO_REPAIR)
+    bundle = _bundle()
+    decision = policy.evaluate(
+        request,
+        current_revision=REVISION,
+        current_artifact_sha256=ARTIFACT,
+        current_environment_sha256="9" * 64,
+        acceptance=bundle,
+        evidence_verifier=_EvidenceVerifier(),
+        approval=_approval(request, single_action=False),
+        approval_verifier=_ApprovalVerifier(),
+        now=NOW,
+    )
+    assert decision.status is DecisionStatus.DENIED
+    assert decision.reason_code == "WINDOWS_ENVIRONMENT_MISMATCH"
+
+
+def test_recovery_operations_remain_one_time_owner_approved():
+    policy = AutonomyAcceptancePolicy()
+    request = _request("recovery.execute", AutonomyTier.OWNER_APPROVED_STAGING)
+    decision = policy.evaluate(
+        request,
+        current_revision=REVISION,
+        current_artifact_sha256=ARTIFACT,
+        approval=_approval(request, single_action=True),
+        approval_verifier=_ApprovalVerifier(),
+        now=NOW,
+    )
+    assert decision.status is DecisionStatus.ALLOWED
+
+    unattended = policy.evaluate(
+        _request("recovery.execute", AutonomyTier.DEPLOYMENT_AUTOMATION),
+        current_revision=REVISION,
+        current_artifact_sha256=ARTIFACT,
+        now=NOW,
+    )
+    assert unattended.status is DecisionStatus.DENIED
 
 
 def test_capability_and_tier_cannot_be_changed_after_owner_signoff():
