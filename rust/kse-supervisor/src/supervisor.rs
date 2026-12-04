@@ -151,6 +151,21 @@ mod tests {
     }
 
     #[test]
+    fn health_is_the_only_enabled_operation_and_requires_empty_payload() {
+        let (health, outcome) = dispatch("health", json!({}));
+        assert_eq!(health["status"], "READY");
+        assert_eq!(outcome, "ALLOWED");
+
+        let (malformed, malformed_outcome) = dispatch("health", json!({"debug":true}));
+        assert_eq!(malformed["error_code"], "INVALID_REQUEST");
+        assert_eq!(malformed_outcome, "DENIED");
+
+        let (secret, secret_outcome) = dispatch("secret.lease", json!({"name":"API_KEY"}));
+        assert_eq!(secret["status"], "DENIED");
+        assert_eq!(secret_outcome, "DENIED");
+    }
+
+    #[test]
     fn unknown_operations_fail_closed() {
         let (result, outcome) = dispatch("arbitrary.shell", json!({}));
         assert_eq!(result["error_code"], "UNKNOWN_TOOL");

@@ -363,6 +363,27 @@ mod tests {
         assert!(filter_environment(&source, &["GITHUB_TOKEN".to_owned()]).is_err());
     }
 
+    #[test]
+    fn allowlist_prefix_does_not_match_sibling_names() {
+        let root = temporary_root();
+        let staging = root.join("stage");
+        let editable = root.join("source");
+        assert!(fs::create_dir_all(&staging).is_ok());
+        assert!(fs::create_dir_all(&editable).is_ok());
+        assert!(fs::write(staging.join("src_evil.rs"), b"not allowed").is_ok());
+        let allowed = vec!["src".to_owned()];
+        assert!(validate_stage_file(
+            &staging,
+            &editable,
+            "src_evil.rs",
+            &allowed,
+            None
+        ).is_err());
+        assert!(validate_relative_path(r"\\\\server\\share\\file").is_err());
+        assert!(validate_relative_path("safe/file.txt:stream").is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[cfg(unix)]
     #[test]
     fn stage_validation_rejects_symlink_escape() {
