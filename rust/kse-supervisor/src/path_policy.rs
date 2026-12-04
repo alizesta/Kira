@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io::{BufReader, Read},
     path::{Component, Path, PathBuf},
 };
@@ -238,9 +238,10 @@ pub fn sha256_file_bounded(path: &Path, max_bytes: u64) -> Result<String> {
     if max_bytes == 0 {
         return Err(SupervisorError::InvalidInput("file hash byte limit must be positive"));
     }
-    let file = File::open(path)?;
-    let initial_length = file.metadata()?.len();
-    if !file.metadata()?.is_file() || initial_length > max_bytes {
+    let file = open_file_without_following_reparse_points(path)?;
+    let metadata = file.metadata()?;
+    let initial_length = metadata.len();
+    if !metadata.is_file() || initial_length > max_bytes {
         return Err(SupervisorError::InvalidInput("file exceeds the configured hash byte limit"));
     }
 
@@ -267,6 +268,69 @@ pub fn sha256_file_bounded(path: &Path, max_bytes: u64) -> Result<String> {
         return Err(SupervisorError::IntegrityFailure("file size changed while hashing"));
     }
     Ok(encode_hex(&digest.finalize()))
+}
+
+fn open_file_without_following_reparse_points(path: &Path) -> Result<File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        if is_reparse_point(&file.metadata()?) {
+            return Err(SupervisorError::UnsafePath);
+        }
+        reject_multiple_hard_links(&file)?;
+        Ok(file)
+    }
+    #[cfg(unix)]
+    {
+        let file = OpenOptions::new().read(true).open(path)?;
+        reject_multiple_hard_links(&file)?;
+        Ok(file)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        Ok(OpenOptions::new().read(true).open(path)?)
+    }
+}
+
+#[cfg(windows)]
+fn reject_multiple_hard_links(file: &File) -> Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION},
+    };
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let result = unsafe {
+        GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut information)
+    };
+    if result == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.nNumberOfLinks != 1
+        || information.dwFileAttributes & 0x0000_0400 != 0
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn reject_multiple_hard_links(file: &File) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    if file.metadata()?.nlink() != 1 {
+        return Err(SupervisorError::UnsafePath);
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, unix)))]
+fn reject_multiple_hard_links(_file: &File) -> Result<()> {
+    Ok(())
 }
 
 pub fn sha256_bytes(bytes: &[u8]) -> String {
@@ -434,6 +498,18 @@ mod tests {
         )
         .is_err());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_hash_rejects_hard_linked_files() {
+        let root = temporary_root();
+        let original = root.join("original.bin");
+        let alias = root.join("alias.bin");
+        assert!(fs::write(&original, b"secret").is_ok());
+        assert!(fs::hard_link(&original, &alias).is_ok());
+        assert!(sha256_file_bounded(&alias, 64).is_err());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
