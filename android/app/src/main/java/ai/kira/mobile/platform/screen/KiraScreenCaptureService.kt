@@ -138,7 +138,6 @@ class KiraScreenCaptureService : Service() {
             null
         } ?: return
         try {
-            if (!ScreenContextFrameBus.hasSubscribers) return
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameAtElapsed < FRAME_INTERVAL_MILLIS) return
             lastFrameAtElapsed = now
@@ -266,6 +265,7 @@ class KiraScreenCaptureService : Service() {
         captureThread = null
         lastFrameAtElapsed = 0L
         ScreenContextFrameBus.setActive(false)
+        ScreenContextFrameBus.clear()
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
