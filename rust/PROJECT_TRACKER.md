@@ -400,6 +400,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-03, KSE-04A, KSE-12 (first slice); KSE-04, KSE-05 (full task)  
 **Goal:** Prove a candidate change is safe enough to activate and recover reliably.
 
+**Progress (2026-12-04):** KSE-06.1 is implementation-complete pending owner verification. First-slice validation contracts and fail-closed report aggregation are available; next is KSE-06.2 snapshot/transactional activation after KSE-04 supervisor capabilities are ready.
+
 **First slice (phase 3, before KSE-04/05):** record the commit before update, run a startup health check after update, and on failure restore the previous revision and offer a revert commit. Supervisor-based activation follows in phase 4.
 
 **Agent instructions**
@@ -606,12 +608,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-06.1 — Validation Tiers & Machine-Readable Reports
 
-**Status:** [~] IN PROGRESS — @Validation Agent  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/validation.py`, schema/model updates, `tests/kse/test_validation.py`, `docs/KSE_VALIDATION_PIPELINE.md`; tests/builds/CI not run)  
 **Primary agent:** Validation Agent  
 **Depends on:** KSE-03, KSE-04A, KSE-12  
 **Goal:** Define validation tiers: static checks, import/syntax checks, focused tests, broad regression tests, package/build checks and owner-only hardware checks. Respect owner-managed verification: author commands/tests but do not execute without explicit owner authorization. Report passed, failed, not-run, blocked and waived distinctly.
 
-**Progress (2026-12-04):** Claimed for implementation. Existing KSE `ValidationReport` schema is being extended additively to capture tier, mandatory status, command/evidence metadata and explicit per-check `WAIVED`; stdlib validation registry/report evaluator will fail closed for missing mandatory results and disallow mandatory waivers. No validation commands, tests, builds or CI will be executed by the implementation agent.
+**Progress (2026-12-04):** Added a stdlib declarative registry for six validation tiers and exact baseline command labels; no command execution path exists. Every expected check is emitted, missing results become `NOT_RUN`, `PASS` requires evidence, optional `WAIVED` requires a reason, mandatory waivers are rejected, and deterministic aggregation prevents promotion on mandatory blocked/not-run/inconclusive results or any failure. Extended the v1 report schema additively with tier/mandatory/owner-only/command/exit/duration/timestamp/waiver metadata and secret redaction for report text. Added regression-test source and `docs/KSE_VALIDATION_PIPELINE.md`. Static source/schema review only; tests, builds, command execution and Actions not run.
 
 **Deliverables**
 - Validation tier registry; machine-readable report schema; exact command/evidence fields.
