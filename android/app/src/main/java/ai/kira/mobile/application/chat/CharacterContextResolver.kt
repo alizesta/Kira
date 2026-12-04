@@ -28,11 +28,11 @@ class JsonSharedCharacterProfileDecoder : SharedCharacterProfileDecoder {
         require(storedId.isBlank() || storedId == characterId.value) {
             "Cached Core profile belongs to a different character."
         }
-        val prompt = sequenceOf(
-            json.optString("system_prompt").trim(),
+        val systemPrompt = json.optString("system_prompt").trim()
+        val prompt = if (systemPrompt.isNotBlank()) systemPrompt else sequenceOf(
             json.optString("prompt").trim(),
             json.optString("specialty_prompt").trim()
-        ).filter(String::isNotBlank).firstOrNull().orEmpty()
+        ).filter(String::isNotBlank).joinToString("\\n\\n")
         val name = json.optString("name").trim().takeIf(String::isNotBlank)
         val description = json.optString("description").trim().takeIf(String::isNotBlank)
         require(name == null || name.length <= 80)
