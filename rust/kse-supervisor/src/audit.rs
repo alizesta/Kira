@@ -91,11 +91,7 @@ impl AuditJournal {
         if self.poisoned {
             return Err(SupervisorError::IntegrityFailure("audit journal is unavailable after a write failure"));
         }
-        let result = self.append_inner(event);
-        if result.is_err() {
-            self.poisoned = true;
-        }
-        result
+        self.append_inner(event)
     }
 
     fn append_inner(&mut self, event: &AuditEvent) -> Result<u64> {
@@ -120,9 +116,16 @@ impl AuditJournal {
             return Err(SupervisorError::IntegrityFailure("audit journal capacity reached"));
         }
 
-        self.file.write_all(&(bytes.len() as u32).to_be_bytes())?;
-        self.file.write_all(&bytes)?;
-        self.file.sync_data()?;
+        let write_result = (|| -> Result<()> {
+            self.file.write_all(&(bytes.len() as u32).to_be_bytes())?;
+            self.file.write_all(&bytes)?;
+            self.file.sync_data()?;
+            Ok(())
+        })();
+        if write_result.is_err() {
+            self.poisoned = true;
+        }
+        write_result?;
 
         let sequence = self.next_sequence;
         self.next_sequence = self.next_sequence
@@ -135,6 +138,7 @@ impl AuditJournal {
 fn valid_event(event: &AuditEvent) -> bool {
     event.schema_version == "1.0"
         && event.event_type == "SUPERVISOR_DECISION"
+        && event.occurred_at_unix_ms > 0
         && valid_identifier(&event.request_id)
         && valid_identifier(&event.correlation_id)
         && valid_identifier(&event.operation)
@@ -202,20 +206,18 @@ mod tests {
     }
 
     #[test]
-    fn journal_rejects_corrupted_sequence_and_unknown_event_fields() {
+    fn journal_rejects_corrupted_sequence() {
         let (path, file) = journal_file();
         let mut journal = AuditJournal::from_file(file).unwrap();
         journal.append(&event()).unwrap();
         drop(journal);
         let mut bytes = fs::read(&path).unwrap();
-        let payload_start = 4;
         let marker = b"\"sequence\":1";
         let offset = bytes.windows(marker.len()).position(|window| window == marker).unwrap();
         bytes[offset + marker.len() - 1] = b'9';
         fs::write(&path, bytes).unwrap();
         let file = OpenOptions::new().read(true).append(true).open(&path).unwrap();
         assert!(AuditJournal::from_file(file).is_err());
-        let _ = payload_start;
         fs::remove_file(path).unwrap();
     }
 
@@ -226,6 +228,8 @@ mod tests {
         let mut invalid = event();
         invalid.outcome = "ALLOWED_WITH_SECRET".to_owned();
         assert!(journal.append(&invalid).is_err());
+        assert_eq!(journal.append(&event()).unwrap(), 1);
+        drop(journal);
         fs::remove_file(path).unwrap();
     }
 }
