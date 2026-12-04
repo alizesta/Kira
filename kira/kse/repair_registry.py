@@ -25,7 +25,6 @@ from .migration import (
     RollbackStrategy as MigrationRollbackStrategy,
 )
 from .repair_policy import (
-    FaultClass,
     FaultSignature,
     RepairEvidence,
     RepairAssessment,
@@ -379,8 +378,6 @@ class RepairPlan:
         if spec is None:
             raise ValueError("Repair plan references a handler outside the immutable allowlist.")
         _validate_fault(self.fault)
-        if self.fault.reason_code not in REPAIR_POLICIES[self.fault.__class__.__name__] if False else False:
-            raise ValueError("unreachable")
         if not isinstance(self.action, RepairAction) or self.action is not spec.action:
             raise ValueError("repair action does not match its allowlisted handler.")
         if self.fault.reason_code not in REPAIR_POLICIES[spec.fault_class].reason_codes:
@@ -452,7 +449,7 @@ class RepairPlan:
         elif assessment.decision != "REPAIR_ELIGIBLE":
             raise ValueError("Repair plan is not eligible under KSE-07.1 evidence thresholds.")
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict_without_digest(self) -> dict[str, Any]:
         return {
             "schema_version": "1.0",
             "plan_id": self.plan_id,
@@ -490,17 +487,15 @@ class RepairPlan:
             "created_at": self.created_at,
             "expires_at": self.expires_at,
             "correlation_id": self.correlation_id,
-            "plan_sha256": self.plan_sha256,
         }
 
     @property
     def plan_sha256(self) -> str:
-        data = self.to_dict_without_digest()
-        return _canonical_sha256(data)
+        return _canonical_sha256(self.to_dict_without_digest())
 
-    def to_dict_without_digest(self) -> dict[str, Any]:
-        result = self.to_dict()
-        result.pop("plan_sha256", None)
+    def to_dict(self) -> dict[str, Any]:
+        result = self.to_dict_without_digest()
+        result["plan_sha256"] = self.plan_sha256
         return result
 
 
@@ -565,9 +560,10 @@ class RepairRegistry:
         preconditions = tuple(item for item in preconditions if item != "owner_approved")
 
         if handler.fault_class == "CONFIG_SCHEMA_MISMATCH":
-            backup_evidence = _backup_from_migration(
-                migration_record, target_scope, revision,
-            )
+            if backup_evidence is not None:
+                raise ValueError("CONFIG_SCHEMA_MISMATCH backup evidence must come from KSE-06 MigrationRecord.")
+            backup_evidence = _backup_from_migration(migration_record, target_scope, revision)
+            preconditions = tuple(sorted(set(preconditions) | {"migration_reversible", "backup_verified"}))
             assessment = assess_fault(fault, normalized_evidence, preconditions)
             if assessment.decision != "REPORT_ONLY" or assessment.reasons != ("UNMET_PRECONDITION:owner_approved",):
                 raise RepairPlanRejected(assessment)
@@ -590,13 +586,6 @@ class RepairRegistry:
                 raise ValueError("Backup receipt does not match the requested target.")
         elif backup_evidence is not None:
             raise ValueError("This repair handler does not accept a backup receipt.")
-
-        if handler.fault_class == "CONFIG_SCHEMA_MISMATCH":
-            # KSE-06 owns the migration backup evidence. The repair plan's
-            # owner approval remains a separate KSE-01 approval requirement.
-            backup_evidence = _backup_from_migration(
-                migration_record, target_scope, revision,
-            )
 
         now = datetime.now(timezone.utc)
         return RepairPlan(
@@ -666,11 +655,6 @@ def _backup_from_migration(
         evidence_ref=backup.evidence_ref,
         created_at=backup.created_at,
     )
-
-
-def _dummy() -> None:
-    # Keep this module's exports explicit; no callback/executor API is present.
-    return None
 
 
 __all__ = [
