@@ -77,12 +77,19 @@ class CoreAccountLifecycleCoordinator(
         cleanRemoteSnapshots(previousAccountId, deviceId)
     }
 
+    /**
+     * Explicitly clears only cached server snapshots for one account/device scope.
+     * Dirty local drafts, conflict records, transcripts, local memory, preferences
+     * and provider credentials are deliberately preserved.
+     */
+    fun clearRemoteSnapshots(accountId: AccountId, deviceId: ai.kira.mobile.domain.model.DeviceId) {
+        settingsCache.invalidate(accountId, deviceId)
+        sharedDocuments.clearCleanScope(accountId, deviceId)
+    }
+
     private fun cleanRemoteSnapshots(accountValue: String, deviceValue: String) {
         val accountId = runCatching { AccountId(accountValue) }.getOrNull() ?: return
         val deviceId = runCatching { ai.kira.mobile.domain.model.DeviceId(deviceValue) }.getOrNull() ?: return
-        // Settings conflict rows and shared-document conflicts are separate durable
-        // records; these methods remove only the clean remote snapshot rows.
-        settingsCache.invalidate(accountId, deviceId)
-        sharedDocuments.clearCleanScope(accountId, deviceId)
+        clearRemoteSnapshots(accountId, deviceId)
     }
 }
