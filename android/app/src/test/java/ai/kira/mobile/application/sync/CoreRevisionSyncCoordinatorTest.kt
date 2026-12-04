@@ -135,6 +135,7 @@ class CoreRevisionSyncCoordinatorTest {
     }
 
     private class FakeRemote(var document: RevisionedPayload) : CoreRevisionedDataSource {
+        override fun authenticatedAccountId() = "account-1"
         var lastExpectedRevision: Long? = null
         override fun fetch(key: SharedDocumentKey) = document
         override fun update(key: SharedDocumentKey, expectedRevision: Long, payload: String): RevisionedPayload {
