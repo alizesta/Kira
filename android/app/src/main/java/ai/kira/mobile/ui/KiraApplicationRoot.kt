@@ -9,6 +9,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import ai.kira.mobile.application.voice.VoiceInputState
+import ai.kira.mobile.application.voice.CharacterVoicePreferences
+import ai.kira.mobile.platform.audio.SpeechPlaybackState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -139,7 +142,7 @@ fun KiraApplicationRoot(container: KiraContainer) {
                     canChange = localIdentity != null,
                     onSelect = { selectedCharacter = it.value }
                 )
-                AppDestination.SETTINGS -> SettingsLanding(container, localIdentity, identityLoaded, storageError)
+                AppDestination.SETTINGS -> SettingsLanding(container, localIdentity, identityLoaded, storageError, selectedCharacter)
             }
         }
     }
@@ -152,6 +155,8 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     val scope = rememberCoroutineScope()
     val voiceController = container.voiceInputController
     val voiceState by voiceController.state.collectAsState()
+    val voiceOutputController = container.voiceOutputController
+    val playbackState by voiceOutputController.state.collectAsState()
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -168,7 +173,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     var errorText by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
 
     DisposableEffect(voiceController) {
-        onDispose { voiceController.stop() }
+        onDispose {
+            voiceController.stop()
+            voiceOutputController.stop()
+        }
     }
 
     LaunchedEffect(voiceState) {
@@ -222,6 +230,20 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                             messages = messages + event.assistantMessage
                             draftResponse = ""
                             lastRoute = event.providerId + "/" + event.modelId
+                            val currentIdentity = identity
+                            val shouldAutoplay = withContext(Dispatchers.IO) {
+                                currentIdentity != null && voiceOutputController.preferences(
+                                    currentIdentity.accountId, currentIdentity.deviceId, character
+                                ).autoplay
+                            }
+                            if (shouldAutoplay && currentIdentity != null) {
+                                withContext(Dispatchers.IO) {
+                                    voiceOutputController.speak(
+                                        currentIdentity.accountId, currentIdentity.deviceId,
+                                        character, event.assistantMessage.content
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -251,7 +273,15 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 item { Text("در حال بارگذاری گفت‌وگو…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             items(messages, key = { it.messageId.value }) { message ->
-                MessageBubble(message)
+                MessageBubble(message) {
+                    val currentIdentity = identity ?: return@MessageBubble
+                    scope.launch(Dispatchers.IO) {
+                        voiceOutputController.speak(
+                            currentIdentity.accountId, currentIdentity.deviceId,
+                            message.characterId, message.content
+                        )
+                    }
+                }
             }
             if (draftResponse.isNotEmpty()) {
                 item { DraftMessageBubble(draftResponse) }
@@ -261,6 +291,15 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         }
         if (errorText != null) {
             Text(errorText!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        when (val playback = playbackState) {
+            SpeechPlaybackState.Initializing -> Text("در حال آماده‌سازی صدای دستگاه…", style = MaterialTheme.typography.labelSmall)
+            SpeechPlaybackState.Playing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("در حال پخش پاسخ", style = MaterialTheme.typography.labelMedium)
+                TextButton(onClick = voiceOutputController::stop) { Text("توقف پخش") }
+            }
+            is SpeechPlaybackState.Failed -> Text(playback.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            SpeechPlaybackState.Idle -> Unit
         }
         when (val voice = voiceState) {
             is VoiceInputState.Recording -> {
@@ -326,7 +365,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessageRecord) {
+private fun MessageBubble(message: ChatMessageRecord, onSpeak: () -> Unit) {
     val userMessage = message.role == MessageRole.USER
     Row(
         Modifier.fillMaxWidth(),
@@ -337,7 +376,12 @@ private fun MessageBubble(message: ChatMessageRecord) {
             shape = RoundedCornerShape(16.dp),
             color = if (userMessage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Text(message.content, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(message.content, color = MaterialTheme.colorScheme.onSurface)
+                if (message.role == MessageRole.ASSISTANT) {
+                    TextButton(onClick = onSpeak) { Text("پخش پاسخ") }
+                }
+            }
         }
     }
 }
@@ -404,7 +448,8 @@ private fun SettingsLanding(
     container: KiraContainer,
     identity: LocalIdentity?,
     identityLoaded: Boolean,
-    storageError: String?
+    storageError: String?,
+    selectedCharacter: String
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -425,6 +470,97 @@ private fun SettingsLanding(
             Text(container.appContext.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         ProviderSettings(container, identity)
+        VoiceSettings(container, identity, selectedCharacter)
+    }
+}
+
+@Composable
+private fun VoiceSettings(
+    container: KiraContainer,
+    identity: LocalIdentity?,
+    selectedCharacter: String
+) {
+    val scope = rememberCoroutineScope()
+    val character = CharacterId.fromValue(selectedCharacter) ?: CharacterId.KIRA
+    var settings by remember(identity, character) { mutableStateOf(CharacterVoicePreferences()) }
+    var loaded by remember(identity, character) { mutableStateOf(false) }
+    var status by remember(identity, character) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(identity, character) {
+        val current = identity ?: return@LaunchedEffect
+        try {
+            settings = withContext(Dispatchers.IO) {
+                container.voiceOutputController.preferences(current.accountId, current.deviceId, character)
+            }
+            loaded = true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            status = "خواندن تنظیمات صدای شخصیت ناموفق بود."
+        }
+    }
+
+    fun save(value: CharacterVoicePreferences) {
+        val current = identity ?: return
+        settings = value
+        scope.launch(Dispatchers.IO) {
+            try {
+                container.voiceOutputController.updatePreferences(
+                    current.accountId, current.deviceId, character, value
+                )
+                status = "تنظیمات صدای ${CharacterCatalog.get(character).displayName} ذخیره شد."
+            } catch (_: Exception) {
+                status = "ذخیرهٔ تنظیمات صدا ناموفق بود."
+            }
+        }
+    }
+
+    KiraCard {
+        Text("صدای شخصیت · ${CharacterCatalog.get(character).displayName}", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "خروجی از موتور گفتار نصب‌شده روی دستگاه استفاده می‌کند. پخش خودکار به‌صورت پیش‌فرض خاموش است.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("پخش خودکار پاسخ‌ها")
+                Text("فقط با فعال‌کردن این گزینه، پاسخ‌های جدید خودکار خوانده می‌شوند.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(
+                checked = settings.autoplay,
+                onCheckedChange = { save(settings.copy(autoplay = it)) },
+                enabled = identity != null && loaded
+            )
+        }
+        Text("زبان گفتار", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                onClick = { save(settings.copy(languageTag = "fa-IR")) },
+                enabled = identity != null && loaded
+            ) { Text(if (settings.languageTag == "fa-IR") "✓ فارسی" else "فارسی") }
+            TextButton(
+                onClick = { save(settings.copy(languageTag = "en-US")) },
+                enabled = identity != null && loaded
+            ) { Text(if (settings.languageTag == "en-US") "✓ English" else "English") }
+        }
+        Text("سرعت گفتار · ${"%.2f".format(settings.rate)}", style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = settings.rate,
+            onValueChange = { settings = settings.copy(rate = it) },
+            onValueChangeFinished = { save(settings) },
+            valueRange = 0.5f..2.0f,
+            enabled = identity != null && loaded
+        )
+        Text("زیر و بمی صدا · ${"%.2f".format(settings.pitch)}", style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = settings.pitch,
+            onValueChange = { settings = settings.copy(pitch = it) },
+            onValueChangeFinished = { save(settings) },
+            valueRange = 0.5f..2.0f,
+            enabled = identity != null && loaded
+        )
+        if (status != null) Text(status!!, style = MaterialTheme.typography.bodySmall)
     }
 }
 
