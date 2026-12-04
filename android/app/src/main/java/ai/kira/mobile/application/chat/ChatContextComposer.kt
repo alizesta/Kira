@@ -74,7 +74,7 @@ class ChatContextComposer(
             localMemory?.active(accountId, deviceId, characterId, sessionId, nowMillis(), MAX_MEMORY_ENTRIES).orEmpty()
         )
         val composedSystemInstruction = if (memoryBlock.isEmpty()) systemInstruction else {
-            systemInstruction + "\\n\\n" + memoryBlock
+            systemInstruction + "\n\n" + memoryBlock
         }
         require(composedSystemInstruction.length <= budget.maxComposedSystemInstructionChars) {
             "Character instruction and local memory exceed the configured system context limit."
@@ -170,7 +170,7 @@ class ChatContextComposer(
         var remaining = budget.maxMemoryChars - output.length
         for (entry in entries) {
             if (remaining <= 0) break
-            val prefix = if (entry.kind == ai.kira.mobile.domain.model.LocalMemoryKind.LONG_TERM) "\\n- " else "\\n- [session] "
+            val prefix = if (entry.kind == ai.kira.mobile.domain.model.LocalMemoryKind.LONG_TERM) "\n- " else "\n- [session] "
             val available = remaining - prefix.length
             if (available <= 0) break
             val content = if (entry.content.length <= available) entry.content else entry.content.take(available)
