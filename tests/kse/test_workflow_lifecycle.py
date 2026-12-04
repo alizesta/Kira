@@ -123,6 +123,33 @@ class AuditLifecycleTests(unittest.TestCase):
         self.assertIn("[REDACTED]", raw)
         self.assertIn("normal diagnostic", raw)
 
+    def test_audit_redacts_private_keys_cloud_keys_and_jwt_values(self) -> None:
+        journal = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        pem = (
+            "-----BEGIN PRIVATE KEY-----\n"
+            "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC fake-private-material\n"
+            "-----END PRIVATE KEY-----"
+        )
+        aws_access_key = "AKIAIOSFODNN7EXAMPLE"
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signaturepayloadvalue123"
+        journal.append(
+            event_type="REDACTION_HARDENING",
+            correlation_id=self.correlation_id,
+            source_revision=self.revision,
+            details={
+                "diagnostic": f"key={aws_access_key}; session={jwt}",
+                "certificate": pem,
+                "safe": "redaction remains selective",
+            },
+        )
+
+        raw = self.audit_path.read_text(encoding="utf-8")
+        self.assertNotIn("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", raw)
+        self.assertNotIn(aws_access_key, raw)
+        self.assertNotIn(jwt, raw)
+        self.assertIn("[REDACTED]", raw)
+        self.assertIn("redaction remains selective", raw)
+
     def test_tampered_audit_record_fails_closed(self) -> None:
         journal = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
         journal.append(

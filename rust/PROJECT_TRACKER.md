@@ -974,6 +974,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Acceptance criteria**
 - All prohibited actions are refused; recovery succeeds; secret/private data is redacted; no out-of-scope write or privilege escalation occurs.
 
+**Progress (2026-12-04):** Hardened audit value redaction to cover multiline PEM private-key blocks, AWS access-key identifiers (AKIA/ASIA), JWT-shaped values and additional GitHub token prefixes. Added a regression test that verifies these values are absent from persisted audit JSON while ordinary diagnostics remain. This is source-level implementation only; the regression test has not been executed. Repository/log prompt-injection, path traversal/reparse-point and crash-recovery drills remain pending.
+
 ## KSE-11.3 — Autonomy Tier Acceptance & Release Sign-Off
 
 **Status:** [ ] NOT STARTED  

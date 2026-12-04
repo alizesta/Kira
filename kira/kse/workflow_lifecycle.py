@@ -32,10 +32,15 @@ _SECRET_KEY_RE = re.compile(
     r"access[_-]?key|private[_-]?key|credential|cookie|session[_-]?id)"
 )
 _SECRET_VALUE_RE = re.compile(
-    r"(?i)\b(?:bearer\s+[A-Za-z0-9._~+/-]+=*|"
-    r"(?:sk|ghp|gho|github_pat|xox[baprs])-[A-Za-z0-9_-]{12,}|"
+    r"(?i)(?:"
+    r"\b(?:bearer\s+[A-Za-z0-9._~+/-]+=*|"
+    r"(?:sk|ghp|gho|ghs|ghr|ghu|github_pat|xox[baprs])-[A-Za-z0-9_-]{12,}|"
     r"AIza[0-9A-Za-z_-]{20,}|"
+    r"(?:AKIA|ASIA)[A-Z0-9]{16}|"
+    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|"
     r"(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*[^\s,;]+)"
+    r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+    r")"
 )
 _LIFECYCLE_STATES = frozenset({
     "CREATED", "RUNNING", "PAUSED", "CANCEL_REQUESTED",
