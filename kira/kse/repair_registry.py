@@ -643,8 +643,15 @@ class RepairRegistry:
         ttl_minutes: int = 30,
     ) -> RepairPlan:
         _validate_fault(fault)
+        try:
+            fault_class = _fault_class_for_reason(fault.reason_code)
+        except KeyError:
+            if not isinstance(evidence, (tuple, list)):
+                raise TypeError("evidence must be a tuple or list.")
+            unknown_evidence = _validate_evidence(fault, evidence) if evidence else ()
+            raise RepairPlanRejected(assess_fault(fault, unknown_evidence, ()))
         normalized_evidence = _validate_evidence(fault, evidence)
-        handler = self.for_fault_class(_fault_class_for_reason(fault.reason_code))
+        handler = self.for_fault_class(fault_class)
         if not isinstance(target_scope, RepairTargetScope):
             raise TypeError("target_scope must be RepairTargetScope.")
         if target_scope.resource_type is not handler.target_type:
