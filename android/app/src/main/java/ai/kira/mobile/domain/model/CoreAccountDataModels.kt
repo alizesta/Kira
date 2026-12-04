@@ -50,7 +50,7 @@ data class CoreMessageDocument(
 
 data class CoreConversationPage(
     val items: List<CoreConversationDocument>,
-    val truncatedAtServerLimit: Boolean,
+    val mayBeTruncatedAtServerLimit: Boolean,
     val cursorPaginationAvailable: Boolean = false
 )
 
