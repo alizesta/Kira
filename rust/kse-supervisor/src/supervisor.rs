@@ -416,7 +416,7 @@ mod tests {
     fn health_requires_empty_payload_and_execution_capabilities_remain_disabled() {
         let (health, outcome) = dispatch("health", json!({}), None, None);
         assert_eq!(health["status"], "READY");
-        assert_eq!(health["result"], Value::Null);
+        assert_eq!(health["active_version"], Value::Null);
         assert_eq!(outcome, "ALLOWED");
 
         let (malformed, malformed_outcome) = dispatch("health", json!({"debug":true}), None, None);
