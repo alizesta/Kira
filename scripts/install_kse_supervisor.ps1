@@ -99,7 +99,7 @@ try {
 
     # Audit directory: service gets only traversal/list/create/read-attributes,
     # READ_CONTROL and SYNCHRONIZE. No delete, WRITE_DAC or WRITE_OWNER.
-    $auditSddl = "D:P(A;;RC;;;OW)(A;;0x001200A3;;;$serviceSid)(A;;GA;;;SY)"
+    $auditSddl = "D:P(A;;RC;;;OW)(A;;0x001200A1;;;$serviceSid)(A;;GA;;;SY)"
     Set-DirectoryDacl $AuditRoot $auditSddl
 
     # The digest is owner supplied and immutable to the service. Refuse to
@@ -130,10 +130,10 @@ try {
     Set-FileDacl $AuditJournal $journalSddl
 
     # The service binary is immutable to the service account and interactive user.
-    $installSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A9;;;$serviceSid)"
+    $installSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A9;;;$serviceSid)(A;;0x001200A9;;;$InteractiveUserSid)"
     Set-DirectoryDacl $InstallRoot $installSddl
     $exeAcl = Get-Acl -LiteralPath $InstalledExe
-    $exeAcl.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A9;;;$serviceSid)", [Security.AccessControl.AccessControlSections]::Access)
+    $exeAcl.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A9;;;$serviceSid)(A;;0x001200A9;;;$InteractiveUserSid)", [Security.AccessControl.AccessControlSections]::Access)
     Set-Acl -LiteralPath $InstalledExe -AclObject $exeAcl
 
     $imagePath = '"' + $InstalledExe + '" service-run ' + $InteractiveUserSid + ' ' + $serviceSid + ' "' + $AuditRoot + '"'
