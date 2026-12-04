@@ -69,7 +69,7 @@ pub fn verify_client_hello(secret: &LaunchSecret, hello: &ClientHello) -> Result
     if hello.protocol != PROTOCOL_NAME || hello.version != PROTOCOL_VERSION {
         return Err(SupervisorError::InvalidProtocol("unsupported IPC protocol version"));
     }
-    if hello.nonce.len() != 64 || !is_hex(&hello.nonce) {
+    if hello.nonce.len() != 64 || !hello.nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(SupervisorError::InvalidProtocol("invalid IPC challenge nonce"));
     }
     verify_hmac_hex(
