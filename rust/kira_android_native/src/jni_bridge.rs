@@ -247,7 +247,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeInvoke(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
