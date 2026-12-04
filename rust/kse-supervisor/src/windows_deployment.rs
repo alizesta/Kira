@@ -229,7 +229,7 @@ impl WindowsDeploymentStore {
                 "immutable version manifest type or size is invalid",
             ));
         }
-        let manifest_bytes = fs::read(&manifest_path)?;
+        let manifest_bytes = read_bounded_manifest(&manifest_path)?;
         let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
         self.verify_version_tree_dacls(&version_root, &manifest)?;
         let verified = verify_recovery_bundle_with_protected_anchor(
@@ -259,7 +259,7 @@ impl WindowsDeploymentStore {
                 "known-good immutable version manifest is missing or invalid",
             ));
         }
-        let manifest_bytes = fs::read(&manifest_path)?;
+        let manifest_bytes = read_bounded_manifest(&manifest_path)?;
         let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
         if manifest.bundle_id != bundle_id || manifest.source_commit != source_commit {
             return Err(SupervisorError::IntegrityFailure(
@@ -492,7 +492,7 @@ impl WindowsDeploymentStore {
             if let Some(parent) = destination.parent() {
                 fs::create_dir_all(parent)?;
                 let mut current = parent.to_path_buf();
-                while current != destination_root {
+                while current.as_path() != destination_root {
                     directories.insert(current.clone());
                     current = current.parent().ok_or(SupervisorError::UnsafePath)?.to_path_buf();
                 }
@@ -541,6 +541,18 @@ impl WindowsDeploymentStore {
             &immutable_version_directory_sddl(&self.service_sid, &self.client_sid),
         )
     }
+}
+
+fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::with_capacity(MAX_MANIFEST_BYTES.min(64 * 1024));
+    file.take(MAX_MANIFEST_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(SupervisorError::IntegrityFailure(
+            "version manifest exceeds the configured byte ceiling",
+        ));
+    }
+    Ok(bytes)
 }
 
 fn copy_and_verify(
