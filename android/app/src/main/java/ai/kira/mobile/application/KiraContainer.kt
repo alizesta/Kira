@@ -15,6 +15,9 @@ import ai.kira.mobile.data.local.SqliteCoreAccountSettingsCache
 import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.ChatOutboxRepository
+import ai.kira.mobile.domain.model.AccountId
+import ai.kira.mobile.domain.model.DeviceId
+import ai.kira.mobile.domain.model.ChatOutboxRecovery
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.LocalMemoryRepository
 import ai.kira.mobile.domain.repository.LocalPreferencesRepository
@@ -106,6 +109,17 @@ class KiraContainer(context: Context) {
     }
     val chatOutboxRepository: ChatOutboxRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteChatOutboxRepository(localDatabase)
+    }
+
+    private val recoveredOutboxDevices = mutableSetOf<String>()
+
+    /** Recovery runs once per install for this process; later screens only read unresolved entries. */
+    @Synchronized
+    fun recoverInterruptedChatOutbox(accountId: AccountId, deviceId: DeviceId): ChatOutboxRecovery {
+        if (!recoveredOutboxDevices.add(deviceId.value)) {
+            return ChatOutboxRecovery(0, 0, emptyList())
+        }
+        return chatOutboxRepository.recoverInterrupted(accountId, deviceId)
     }
     private val providerRepository: ProviderRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteProviderRepository(localDatabase)
