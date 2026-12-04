@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import java.security.MessageDigest
 
 /** Device-local database; the legacy kira_local_core.db is never opened or modified here. */
 class KiraLocalDatabase(context: Context) :
@@ -132,13 +133,14 @@ class KiraLocalDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "kira_android.db"
-        const val DATABASE_VERSION = 6
+        const val DATABASE_VERSION = 7
         val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(
             2 to ::migrateToVersion2,
             3 to ::migrateToVersion3,
             4 to ::migrateToVersion4,
             5 to ::migrateToVersion5,
-            6 to ::migrateToVersion6
+            6 to ::migrateToVersion6,
+            7 to ::migrateToVersion7
         )
 
         private fun migrateToVersion4(db: SQLiteDatabase) {
@@ -153,6 +155,87 @@ class KiraLocalDatabase(context: Context) :
             createChatOutboxTable(db)
         }
 
+        /** Removes retained message text from v6 outbox rows, keeping only a SHA-256 fingerprint. */
+        private fun migrateToVersion7(db: SQLiteDatabase) {
+            val alreadyHasFingerprint = db.rawQuery("PRAGMA table_info(chat_outbox)", null).use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == "request_fingerprint") found = true
+                }
+                found
+            }
+            if (alreadyHasFingerprint) return
+
+            data class LegacyRow(
+                val accountId: String,
+                val deviceId: String,
+                val characterId: String,
+                val requestId: String,
+                val mode: String,
+                val status: String,
+                val requestText: String,
+                val conversationId: String?,
+                val resultMetadata: String,
+                val safeErrorCode: String,
+                val createdAt: Long,
+                val updatedAt: Long
+            )
+            val legacyRows = db.rawQuery("SELECT * FROM chat_outbox", null).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        add(LegacyRow(
+                            cursor.getString(cursor.getColumnIndexOrThrow("account_id")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("device_id")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("character_id")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("request_id")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("execution_mode")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("status")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("request_text")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("conversation_id")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("result_metadata")),
+                            cursor.getString(cursor.getColumnIndexOrThrow("safe_error_code")),
+                            cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                            cursor.getLong(cursor.getColumnIndexOrThrow("updated_at"))
+                        ))
+                    }
+                }
+            }
+            db.execSQL("ALTER TABLE chat_outbox RENAME TO chat_outbox_legacy_v6")
+            db.execSQL("DROP INDEX IF EXISTS idx_chat_outbox_scope_status")
+            createChatOutboxTable(db)
+            legacyRows.forEach { row ->
+                val values = ContentValues().apply {
+                    put("account_id", row.accountId)
+                    put("device_id", row.deviceId)
+                    put("character_id", row.characterId)
+                    put("request_id", row.requestId)
+                    put("execution_mode", row.mode)
+                    put("status", row.status)
+                    put("request_fingerprint", sha256Fingerprint(row.requestText))
+                    put("request_length", row.requestText.length)
+                    if (row.conversationId == null) putNull("conversation_id") else put("conversation_id", row.conversationId)
+                    put("result_metadata", row.resultMetadata)
+                    put("safe_error_code", row.safeErrorCode)
+                    put("created_at", row.createdAt)
+                    put("updated_at", row.updatedAt)
+                }
+                db.insertOrThrow("chat_outbox", null, values)
+            }
+            db.execSQL("DROP TABLE chat_outbox_legacy_v6")
+        }
+
+        private fun sha256Fingerprint(value: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            val hex = "0123456789abcdef"
+            return buildString(digest.size * 2) {
+                digest.forEach { byte ->
+                    val unsigned = byte.toInt() and 0xff
+                    append(hex[unsigned ushr 4])
+                    append(hex[unsigned and 0x0f])
+                }
+            }
+        }
+
         private fun createChatOutboxTable(db: SQLiteDatabase) {
             db.execSQL("""
                 CREATE TABLE IF NOT EXISTS chat_outbox (
@@ -162,7 +245,8 @@ class KiraLocalDatabase(context: Context) :
                     request_id TEXT NOT NULL,
                     execution_mode TEXT NOT NULL CHECK(execution_mode IN ('DEVICE','CONNECTED')),
                     status TEXT NOT NULL CHECK(status IN ('PREPARED','IN_FLIGHT','COMPLETED','UNCERTAIN','ABANDONED','REJECTED')),
-                    request_text TEXT NOT NULL CHECK(length(request_text) BETWEEN 1 AND 120000),
+                    request_fingerprint TEXT NOT NULL CHECK(length(request_fingerprint) = 64),
+                    request_length INTEGER NOT NULL CHECK(request_length BETWEEN 1 AND 120000),
                     conversation_id TEXT,
                     result_metadata TEXT NOT NULL DEFAULT '' CHECK(length(result_metadata) <= 8000),
                     safe_error_code TEXT NOT NULL DEFAULT '' CHECK(length(safe_error_code) <= 80),
