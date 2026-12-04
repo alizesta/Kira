@@ -943,13 +943,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-14.2 — Extension Design, Implementation Plan & Supply-Chain Review
 
-**Status:** [~] — @Hana IN PROGRESS (design and supply-chain review; no extension implementation or new permissions authorized)  
+**Status:** [x] DESIGN COMPLETE — OWNER REVIEW PENDING (generic capability-acquisition workflow designed; no concrete feature selected; no implementation, new dependency or permission authorized)  
 **Primary agent:** @Hana  
 **Depends on:** KSE-14.1, KSE-01, KSE-04, KSE-05  
 **Goal:** Design a minimal modular extension within approved Python/Rust ownership. Specify interfaces, permissions, failure behavior, dependency versions/licenses, Windows packaging, migration and rollback. No new permission, external account, dependency or network access without owner approval.
 
-**Deliverables**
-- Extension design/plan; dependency and license review; permission request and threat assessment.
+**Progress (2026-12-04):** @Hana added `docs/KSE_EXTENSION_DESIGN.md`. Defines the controlled acquisition flow over KSE-14.1, KSE-01, KSE-05 and KSE-12; reuses existing contracts/tools; includes the extension design-record requirements, permission/data policy, supply-chain and license review, Windows package constraints, migration/rollback rules, threat/failure table and delivery gates. No third-party package, permission, account, network route, database, process or runtime code was added. The exact release allowlist currently contains no `kira/kse/` source/schema entries; this is recorded as a pre-release blocker, not silently changed. No concrete user-facing capability was supplied, so none was invented or implemented. Source/metadata review only; tests, package build and Windows runtime were not run. Owner review of the design and a concrete capability request are required before KSE-14.3.
 
 **Acceptance criteria**
 - No implementation begins until scope/contracts/dependencies and owner gates are clear; complexity budget is respected.
