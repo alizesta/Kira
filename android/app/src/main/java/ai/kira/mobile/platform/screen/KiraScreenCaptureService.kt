@@ -69,6 +69,7 @@ class KiraScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
 
+        ScreenContextFrameBus.setStatus(null)
         try {
             createNotificationChannel()
             val notification = buildNotification()
@@ -86,8 +87,12 @@ class KiraScreenCaptureService : Service() {
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
                 ?: throw SecurityException("Screen capture consent is no longer valid.")
             startCapture(mediaProjection)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             stopSession()
+            ScreenContextFrameBus.setStatus(
+                error.message?.filterNot(Char::isISOControl)?.take(160)
+                    ?: "نشست اشتراک صفحه به‌درستی شروع نشد."
+            )
             stopSelfResult(startId)
         }
         return START_NOT_STICKY
@@ -129,6 +134,7 @@ class KiraScreenCaptureService : Service() {
             handler
         ) ?: throw IllegalStateException("Could not start the screen capture display.")
         ScreenContextFrameBus.setActive(true)
+        ScreenContextFrameBus.setStatus("نشست اشتراک صفحه فعال است.")
     }
 
     private fun processLatestImage(reader: ImageReader) {
@@ -266,6 +272,7 @@ class KiraScreenCaptureService : Service() {
         lastFrameAtElapsed = 0L
         ScreenContextFrameBus.setActive(false)
         ScreenContextFrameBus.clear()
+        ScreenContextFrameBus.setStatus("نشست اشتراک صفحه متوقف شد.")
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
