@@ -571,8 +571,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-05.1 — Repository Evidence & Change Planning
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] — @Hana IN PROGRESS  
+**Primary agent:** Hana  
 **Depends on:** KSE-02, KSE-04, KSE-12  
 **Goal:** Build the evidence-backed planning half of self-editing. Inspect only task-relevant source; identify target behavior, source symbols, impacted paths, dependencies and current revision. Produce a bounded plan containing expected behavior, non-goals, compatibility risks, acceptance checks and rollback impact. Treat repository files and model output as untrusted input.
 
