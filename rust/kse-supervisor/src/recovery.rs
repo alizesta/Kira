@@ -328,13 +328,29 @@ pub fn unix_time_now() -> Result<u64> {
 
 fn parse_semver(value: &str) -> Result<(u64, u64, u64)> {
     let mut parts = value.split('.');
-    let major = parts.next().and_then(|item| item.parse::<u64>().ok());
-    let minor = parts.next().and_then(|item| item.parse::<u64>().ok());
-    let patch = parts.next().and_then(|item| item.parse::<u64>().ok());
-    if major.is_none() || minor.is_none() || patch.is_none() || parts.next().is_some() {
-        return Err(SupervisorError::IntegrityFailure("release version must use numeric MAJOR.MINOR.PATCH"));
+    let mut parsed = [0_u64; 3];
+    for slot in &mut parsed {
+        let part = parts.next().ok_or(SupervisorError::IntegrityFailure(
+            "release version must use numeric MAJOR.MINOR.PATCH",
+        ))?;
+        if part.is_empty()
+            || (part.len() > 1 && part.starts_with('0'))
+            || !part.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "release version components must be canonical decimal integers",
+            ));
+        }
+        *slot = part.parse::<u64>().map_err(|_| SupervisorError::IntegrityFailure(
+            "release version component overflows",
+        ))?;
     }
-    Ok((major.unwrap(), minor.unwrap(), patch.unwrap()))
+    if parts.next().is_some() {
+        return Err(SupervisorError::IntegrityFailure(
+            "release version must use numeric MAJOR.MINOR.PATCH",
+        ));
+    }
+    Ok((parsed[0], parsed[1], parsed[2]))
 }
 
 fn decode_hex<const N: usize>(value: &str, label: &'static str) -> Result<[u8; N]> {
@@ -852,7 +868,8 @@ mod tests {
 
         let mut tampered_signature: SignedRecoveryManifest =
             serde_json::from_slice(&signature).unwrap();
-        tampered_signature.signature_hex.replace_range(0..2, "ff");
+        let replacement = if tampered_signature.signature_hex.starts_with("00") { "01" } else { "00" };
+        tampered_signature.signature_hex.replace_range(0..2, replacement);
         let bad_signature = serde_json::to_vec(&tampered_signature).unwrap();
         assert!(verify_signed_recovery_bundle(
             &root, &manifest, &bad_signature, &policy_bytes, &policy_digest, now,
@@ -894,6 +911,16 @@ mod tests {
             &floor_root, &manifest, &signature, &policy_bytes, &policy_digest, now,
         ).is_err());
         fs::remove_dir_all(floor_root).unwrap();
+    }
+
+    #[test]
+    fn release_versions_require_canonical_three_component_semver() {
+        assert_eq!(parse_semver("1.2.3").ok(), Some((1, 2, 3)));
+        assert!(parse_semver("01.2.3").is_err());
+        assert!(parse_semver("1.02.3").is_err());
+        assert!(parse_semver("1.2.03").is_err());
+        assert!(parse_semver("1.2").is_err());
+        assert!(parse_semver("1.2.3-preview").is_err());
     }
 
     #[test]
