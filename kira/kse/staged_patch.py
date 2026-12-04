@@ -347,6 +347,47 @@ class StagedPatchService:
             staged_files=tuple(sorted(staged_files, key=str.casefold)),
         )
 
+    def cleanup_patch(self, patch_id: str, *, staging_worktree: str | Path) -> bool:
+        """Remove one unhanded-off patch artifact from its verified staging worktree."""
+        if not re.fullmatch(r"patch-[0-9a-f]{32}", patch_id or ""):
+            raise StagedPatchError("Patch identifier is invalid.")
+        stage_root = self._trusted_directory(staging_worktree, "staging worktree")
+        marker = stage_root / ".git"
+        if self._is_link_or_junction(marker) or not (marker.is_file() or marker.is_dir()):
+            raise StagedPatchError("A caller-provisioned Git worktree is required for cleanup.")
+        if marker.is_dir() and not (marker / "HEAD").is_file():
+            raise StagedPatchError("Git metadata marker is malformed.")
+        artifact_root = stage_root / ".kse" / "staged-patches" / patch_id
+        self._assert_no_links(stage_root, artifact_root)
+        if not artifact_root.exists():
+            return False
+        if not artifact_root.is_dir():
+            raise StagedPatchError("Patch cleanup target is not a directory.")
+        manifest_path = artifact_root / "manifest.json"
+        if self._is_link_or_junction(manifest_path) or not manifest_path.is_file():
+            raise StagedPatchError("Patch cleanup manifest is missing or unsafe.")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise StagedPatchError("Patch cleanup manifest is invalid.") from exc
+        if not isinstance(manifest, dict) or manifest.get("patch_id") != patch_id:
+            raise StagedPatchError("Patch cleanup manifest identity mismatch.")
+        for directory, dirnames, filenames in os.walk(artifact_root, followlinks=False):
+            base = Path(directory)
+            for name in tuple(dirnames):
+                if self._is_link_or_junction(base / name):
+                    raise StagedPatchError("Refusing to clean a patch containing linked directories.")
+            for name in filenames:
+                candidate = base / name
+                if self._is_link_or_junction(candidate) or not candidate.is_file():
+                    raise StagedPatchError("Refusing to clean a patch containing linked or non-regular files.")
+        import shutil
+        try:
+            shutil.rmtree(artifact_root)
+        except OSError as exc:
+            raise StagedPatchError("Unable to remove staged patch artifact.") from exc
+        return True
+
     def verify_artifact(self, artifact: StagedPatchArtifact) -> None:
         if not isinstance(artifact, StagedPatchArtifact):
             raise TypeError("artifact must be a StagedPatchArtifact.")
