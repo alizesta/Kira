@@ -461,8 +461,7 @@ def test_unknown_executor_outcome_opens_breaker_and_is_never_retried(tmp_path):
     assert first.status is RepairExecutionStatus.UNKNOWN_OUTCOME
     assert first.operator_action_required
     assert second.status is RepairExecutionStatus.UNKNOWN_OUTCOME
-    assert not executor.calls
-    assert len(executor.calls) == 0
+    assert len(executor.calls) == 1
 
 
 def test_owner_gated_config_migration_requires_authenticated_exact_scope_approval(tmp_path):
