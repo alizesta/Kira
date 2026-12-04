@@ -3,15 +3,23 @@ package ai.kira.mobile.domain.model
 data class ModelMessage(val role: ModelMessageRole, val content: String)
 enum class ModelMessageRole { USER, ASSISTANT }
 
-data class ModelImageAttachment(
+class ModelImageAttachment(
     val mimeType: String,
-    val bytes: ByteArray
+    bytes: ByteArray
 ) {
+    val bytes: ByteArray = bytes.copyOf()
+
     init {
         require(mimeType == "image/jpeg") { "Only JPEG screen context attachments are supported." }
-        require(bytes.isNotEmpty() && bytes.size <= MAX_IMAGE_ATTACHMENT_BYTES) {
+        require(this.bytes.size in 4..MAX_IMAGE_ATTACHMENT_BYTES) {
             "Screen context attachment is empty or exceeds the configured byte limit."
         }
+        require(
+            this.bytes[0] == 0xff.toByte() &&
+                this.bytes[1] == 0xd8.toByte() &&
+                this.bytes[this.bytes.lastIndex - 1] == 0xff.toByte() &&
+                this.bytes[this.bytes.lastIndex] == 0xd9.toByte()
+        ) { "Screen context attachment does not have a JPEG envelope." }
     }
 
     private companion object { const val MAX_IMAGE_ATTACHMENT_BYTES = 512 * 1024 }
