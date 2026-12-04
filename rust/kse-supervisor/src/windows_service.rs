@@ -6,7 +6,7 @@
 
 use crate::{
     supervisor::serve_named_pipe_with_audit_journal,
-    windows_audit::open_protected_audit_journal,
+    windows_audit::{open_protected_audit_journal, open_protected_deployment_state},
     windows_pipe::AuthenticatedPipeClient,
     Result, SupervisorError,
 };
@@ -219,6 +219,22 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
     // Opening the journal validates the service token, exact protected-root
     // DACL and journal chain before SCM is told that the service is ready.
     let mut journal = open_protected_audit_journal(&config.audit_root, &config.service_sid)?;
+    let mut deployment = open_protected_deployment_state(&config.audit_root, &config.service_sid)?;
+    let recovery = deployment
+        .journal
+        .reconcile_active_pointer(&deployment.active_pointer_path)?;
+    match recovery {
+        crate::deployment::DeploymentRecovery::RestoredKnownGood { bundle_id } => {
+            eprintln!("KSE deployment recovery restored known-good bundle {bundle_id}.");
+        }
+        crate::deployment::DeploymentRecovery::UnactivatedCandidate { bundle_id } => {
+            eprintln!("KSE deployment recovery abandoned unactivated candidate {bundle_id}.");
+        }
+        crate::deployment::DeploymentRecovery::KeptKnownGood { bundle_id } => {
+            eprintln!("KSE deployment recovery confirmed known-good bundle {bundle_id}.");
+        }
+        crate::deployment::DeploymentRecovery::Empty => {}
+    }
     set_status(SERVICE_RUNNING, SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN, 0, 0);
 
     loop {
