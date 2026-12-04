@@ -414,7 +414,11 @@ try {
   Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name)
   if (
     $head -and $branch -and $script:PendingFile -and
-    ((Test-Path -LiteralPath $script:PendingFile) -or $script:ActiveBundleId)
+    (
+      (Test-Path -LiteralPath $script:PendingFile) -or
+      $script:ActiveBundleId -or
+      ($script:SupervisorExe -and (Test-Path -LiteralPath $script:SupervisorExe -PathType Leaf))
+    )
   ) {
     try {
       if ($process -and -not $process.HasExited) { Stop-ProcessTree $process.Id }
