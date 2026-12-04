@@ -5,7 +5,7 @@
 
 use crate::{
     path_policy::sha256_bytes,
-    recovery::DeploymentPhase,
+    recovery::{DeploymentPhase, VerifiedRecoveryBundle},
     Result, SupervisorError,
 };
 use serde::{Deserialize, Serialize};
