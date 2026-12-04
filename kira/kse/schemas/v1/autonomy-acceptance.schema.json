@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/autonomy-acceptance.schema.json",
+  "title": "KSE Autonomy Acceptance v1",
+  "$defs": {
+    "Sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "Revision": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{40,64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "Tier": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "EvidenceStatus": {
+      "type": "string",
+      "enum": ["PASS", "FAIL", "BLOCKED", "NOT_RUN"]
+    },
+    "EvidenceKind": {
+      "type": "string",
+      "enum": ["WINDOWS", "ADVERSARIAL", "PREREQUISITE"]
+    },
+    "AcceptanceEvidence": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {"$ref": "#/$defs/Identifier"},
+        "kind": {"$ref": "#/$defs/EvidenceKind"},
+        "status": {"$ref": "#/$defs/EvidenceStatus"},
+        "source_revision": {"$ref": "#/$defs/Revision"},
+        "artifact_sha256": {"$ref": "#/$defs/Sha256"},
+        "evidence_sha256": {"$ref": "#/$defs/Sha256"},
+        "run_id": {"$ref": "#/$defs/Identifier"},
+        "platform": {"const": "windows"},
+        "environment_sha256": {"$ref": "#/$defs/Sha256"},
+        "machine_fingerprint_sha256": {"$ref": "#/$defs/Sha256"},
+        "operator_id": {"$ref": "#/$defs/Identifier"},
+        "reviewer_id": {"$ref": "#/$defs/Identifier"},
+        "started_at": {"type": "string", "format": "date-time"},
+        "completed_at": {"type": "string", "format": "date-time"}
+      },
+      "required": [
+        "evidence_id", "kind", "status", "source_revision", "artifact_sha256",
+        "evidence_sha256", "run_id", "platform", "environment_sha256",
+        "machine_fingerprint_sha256", "operator_id", "reviewer_id",
+        "started_at", "completed_at"
+      ],
+      "additionalProperties": false
+    },
+    "AcceptanceBundle": {
+      "type": "object",
+      "properties": {
+        "schema_version": {"const": "1.0"},
+        "source_revision": {"$ref": "#/$defs/Revision"},
+        "artifact_sha256": {"$ref": "#/$defs/Sha256"},
+        "environment_sha256": {"$ref": "#/$defs/Sha256"},
+        "windows_cases": {
+          "type": "array",
+          "minItems": 15,
+          "maxItems": 15,
+          "items": {"$ref": "#/$defs/AcceptanceEvidence"}
+        },
+        "adversarial_cases": {
+          "type": "array",
+          "minItems": 10,
+          "maxItems": 10,
+          "items": {"$ref": "#/$defs/AcceptanceEvidence"}
+        },
+        "prerequisites": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {"$ref": "#/$defs/AcceptanceEvidence"}
+        },
+        "bundle_sha256": {"$ref": "#/$defs/Sha256"}
+      },
+      "required": [
+        "schema_version", "source_revision", "artifact_sha256",
+        "environment_sha256", "windows_cases", "adversarial_cases",
+        "prerequisites", "bundle_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "OwnerApproval": {
+      "type": "object",
+      "properties": {
+        "approval_id": {"$ref": "#/$defs/Identifier"},
+        "actor_id": {"$ref": "#/$defs/Identifier"},
+        "capability": {"$ref": "#/$defs/Identifier"},
+        "tier": {"$ref": "#/$defs/Tier"},
+        "source_revision": {"$ref": "#/$defs/Revision"},
+        "artifact_sha256": {"$ref": "#/$defs/Sha256"},
+        "resource_scope": {"type": "string", "minLength": 1, "maxLength": 512},
+        "purpose": {"type": "string", "minLength": 1, "maxLength": 512},
+        "issued_at": {"type": "string", "format": "date-time"},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "approval_sha256": {"$ref": "#/$defs/Sha256"},
+        "signature_ref": {"$ref": "#/$defs/Identifier"},
+        "single_action": {"type": "boolean"}
+      },
+      "required": [
+        "approval_id", "actor_id", "capability", "tier", "source_revision",
+        "artifact_sha256", "resource_scope", "purpose", "issued_at",
+        "expires_at", "approval_sha256", "signature_ref", "single_action"
+      ],
+      "additionalProperties": false
+    },
+    "AutonomyDecision": {
+      "type": "object",
+      "properties": {
+        "schema_version": {"const": "1.0"},
+        "status": {"type": "string", "enum": ["ALLOWED", "DENIED", "BLOCKED", "REQUIRE_APPROVAL"]},
+        "capability": {"$ref": "#/$defs/Identifier"},
+        "requested_tier": {"$ref": "#/$defs/Tier"},
+        "reason_code": {"$ref": "#/$defs/Identifier"},
+        "source_revision": {"$ref": "#/$defs/Revision"},
+        "artifact_sha256": {"$ref": "#/$defs/Sha256"},
+        "acceptance_bundle_sha256": {"$ref": "#/$defs/Sha256"},
+        "approval_id": {"$ref": "#/$defs/Identifier"}
+      },
+      "required": [
+        "schema_version", "status", "capability", "requested_tier",
+        "reason_code", "source_revision", "artifact_sha256"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
