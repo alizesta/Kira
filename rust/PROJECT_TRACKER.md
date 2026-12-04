@@ -867,17 +867,22 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-09.3 — Before/After Evaluation & Regression Gate
 
-**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
-**Primary agent:** @Hana  
-**Depends on:** KSE-09.1, KSE-09.2, KSE-06  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; OWNER MEASUREMENTS + ACCEPTANCE PENDING (`kira/kse/regression_gate.py`, P99 baseline update in `kira/kse/benchmark.py`, `kira/kse/schemas/v1/regression-evaluation.schema.json`, API exports, `tests/kse/test_regression_gate.py`, `docs/KSE_REGRESSION_GATE.md`; 10 focused tests authored, not executed)
+**Primary agent:** @Hana
+**Depends on:** KSE-09.1, KSE-09.2, KSE-06
 **Goal:** Compare before/after P50/P95/P99 where meaningful, warm/cold behavior, peak memory and error/regression rates. Reject optimizations that regress correctness, reliability, accessibility or character isolation. Require repeatable same-environment measurements.
 
+**Progress (2026-12-04):** Added P99 to baseline metric summaries and an immutable before/after evaluator. It rejects identical revisions, mismatched environment/origin, metric or temperature sets, inconsistent units and missing percentile data. It compares P50/P95/P99 against a bounded regression tolerance, requires evidence-backed PASS results for correctness, reliability, accessibility and Kira/Ren/Mika isolation, and requires a passing validation report with evidence-backed checks. Missing evidence produces BLOCKED; measured regressions or failed guardrails produce FAIL. Evaluation evidence is content-addressed and write-once. No benchmark runner, optimization executor, promotion or deployment authority was added.
+
 **Deliverables**
-- Comparison report; regression gate; benchmark results and decision record.
+- Same-environment percentile comparison report; evidence-backed non-performance guardrails; deterministic regression decision and write-once evidence.
 
 **Acceptance criteria**
-- No performance claim without repeatable comparison; owner measurements are distinguished from non-owner environments.
+- No performance claim without matching repeatable before/after evidence; owner hardware and agent-container measurements remain separate.
+- Any percentile regression beyond tolerance or failed correctness/reliability/accessibility/character-isolation gate blocks acceptance.
+- Missing or incomplete evidence is BLOCKED, never PASS.
 
+**Verification and limits:** 10 focused regression tests are authored but not executed. The new JSON Schema passed a syntax parse only. Python imports, tests, type checks, package/build checks, GitHub Actions and Windows runtime were not run. No owner-hardware baseline/candidate measurements, peak-memory/error-rate collectors, accessibility drill or character-isolation run were performed. These require owner/authorized runner evidence; implementation does not claim measured performance improvement.
 ## KSE-10.1 — Maintenance State Machine & Approval Workflow
 
 **Status:** [ ] NOT STARTED  
