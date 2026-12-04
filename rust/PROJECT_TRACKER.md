@@ -606,8 +606,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-05.3 — Audit, Lifecycle & Safe Cancellation
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] — @Hana IN PROGRESS  
+**Primary agent:** Hana  
 **Depends on:** KSE-05.1, KSE-05.2, KSE-04, KSE-12  
 **Goal:** Record provider/model, prompt/template version, source revision, tool calls and patch hashes without secrets. Implement pause/resume/cancel and cleanup for interrupted work. Ensure final delivery is a GitHub commit through KSE-12, never a local installation edit.
 
