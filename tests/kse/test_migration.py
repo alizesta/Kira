@@ -275,14 +275,23 @@ def test_migration_checkpoint_uses_existing_audit_journal_contract(tmp_path):
     coordinator = MigrationCoordinator()
     record = coordinator.create(plan(), "migration-correlation-02")
     journal = AuditJournal(tmp_path / "migration.jsonl", workflow_id=record.plan.migration_id)
+    workflow_correlation = "workflow-correlation-02"
+    journal.append(
+        event_type="WORKFLOW_CREATED",
+        correlation_id=workflow_correlation,
+        source_revision=REVISION,
+        details={"state": "CREATED"},
+    )
 
     persist_migration_record(record, journal)
     events = journal.events()
-    assert len(events) == 1
-    assert events[0].event_type == "MIGRATION.BACKUP_REQUIRED"
-    assert events[0].correlation_id == record.correlation_id
-    assert events[0].source_revision == REVISION
-    assert events[0].details["migration_record"]["plan_sha256"] == record.plan.plan_sha256
+    assert len(events) == 2
+    assert events[-1].event_type == "MIGRATION.BACKUP_REQUIRED"
+    assert events[-1].correlation_id == workflow_correlation
+    assert events[-1].source_revision == REVISION
+    assert events[-1].details["migration_record"]["correlation_id"] == record.correlation_id
+    assert events[-1].details["migration_record"]["plan_sha256"] == record.plan.plan_sha256
+    assert recover_migration_record(journal, record.plan.migration_id).correlation_id == record.correlation_id
 
 
 def test_audit_failure_propagates_and_cannot_be_silently_ignored():
@@ -290,6 +299,9 @@ def test_audit_failure_propagates_and_cannot_be_silently_ignored():
     record = coordinator.create(plan(), "migration-correlation-03")
 
     class BrokenJournal:
+        def events(self):
+            return ()
+
         def append(self, **kwargs):
             raise OSError("audit unavailable")
 
