@@ -25,8 +25,12 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import ai.kira.mobile.MainActivity
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 /**
@@ -41,12 +45,21 @@ class KiraScreenCaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var lastFrameAtElapsed = 0L
+    private val mainHandler = Handler(mainLooper)
+    private val sessionTimeout = Runnable {
+        ScreenContextFrameBus.setStatus("نشست صفحه به سقف زمانی مجاز رسید و متوقف شد.")
+        cancelExpiryWork()
+        stopSession()
+        stopSelf()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                cancelExpiryWork()
+                mainHandler.removeCallbacks(sessionTimeout)
                 stopSession()
                 stopSelfResult(startId)
                 return START_NOT_STICKY
@@ -115,6 +128,8 @@ class KiraScreenCaptureService : Service() {
 
         val callback = object : MediaProjection.Callback() {
             override fun onStop() {
+                cancelExpiryWork()
+                mainHandler.removeCallbacks(sessionTimeout)
                 stopSession()
                 stopSelf()
             }
@@ -133,7 +148,9 @@ class KiraScreenCaptureService : Service() {
             handler
         ) ?: throw IllegalStateException("Could not start the screen capture display.")
         ScreenContextFrameBus.setActive(true)
-        ScreenContextFrameBus.setStatus("نشست اشتراک صفحه فعال است.")
+        ScreenContextFrameBus.setStatus("نشست اشتراک صفحه فعال است؛ حداکثر زمان هر نشست ۱۵ دقیقه است.")
+        mainHandler.postDelayed(sessionTimeout, MAX_SESSION_MILLIS)
+        scheduleExpiryWork()
     }
 
     private fun processLatestImage(reader: ImageReader) {
@@ -216,6 +233,25 @@ class KiraScreenCaptureService : Service() {
             } finally {
                 outputBitmap.recycle()
             }
+    }
+
+    private fun scheduleExpiryWork() {
+        runCatching {
+            val request = OneTimeWorkRequestBuilder<ScreenCaptureExpiryWorker>()
+                .setInitialDelay(MAX_SESSION_MILLIS, TimeUnit.MILLISECONDS)
+                .build()
+            WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+                EXPIRY_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
+    }
+
+    private fun cancelExpiryWork() {
+        runCatching {
+            WorkManager.getInstance(applicationContext).cancelUniqueWork(EXPIRY_WORK_NAME)
+        }
     }
 
     private fun createNotificationChannel() {
@@ -301,6 +337,8 @@ class KiraScreenCaptureService : Service() {
         private const val MAX_SOURCE_PIXELS = 4_000_000L
         private const val FRAME_INTERVAL_MILLIS = 1_500L
         private const val JPEG_QUALITY = 65
+        private const val MAX_SESSION_MILLIS = 15 * 60 * 1000L
+        private const val EXPIRY_WORK_NAME = "kira-screen-context-expiry"
 
         fun start(context: Context, resultCode: Int, resultData: Intent) {
             val intent = Intent(context, KiraScreenCaptureService::class.java)
