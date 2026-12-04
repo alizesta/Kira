@@ -862,8 +862,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-09.3 — Before/After Evaluation & Regression Gate
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
+**Primary agent:** @Hana  
 **Depends on:** KSE-09.1, KSE-09.2, KSE-06  
 **Goal:** Compare before/after P50/P95/P99 where meaningful, warm/cold behavior, peak memory and error/regression rates. Reject optimizations that regress correctness, reliability, accessibility or character isolation. Require repeatable same-environment measurements.
 
