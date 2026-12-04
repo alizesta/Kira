@@ -390,6 +390,9 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 throw error
             } catch (error: Exception) {
                 errorText = if (executionMode == MobileExecutionMode.CONNECTED) {
+                    coreConnectivity = false
+                    coreConnectionStatus = "ارتباط با Core هنگام ارسال قطع شد؛ Connected حفظ شده و Device خودکار فعال نمی‌شود."
+                    coreSyncStatus = "نتیجهٔ ارسال نامشخص است؛ برای جلوگیری از پیام تکراری دوباره ارسال خودکار انجام نمی‌شود."
                     "ارسال در مسیر Connected ناموفق یا نامشخص بود؛ ارسال خودکار تکرار نشد و به Device سوئیچ نشد. " +
                         (error.message ?: "")
                 } else {
@@ -766,6 +769,7 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
                 mode = MobileExecutionMode.DEVICE
                 status = "به درخواست شما حالت Device فعال شد؛ کلیدهای Core تغییر نکردند."
                 routeSnapshot = "[]"
+                password = ""
                 coreApiKey = ""
                 credentialConsent = false
                 credentialDeleteConfirmation = false
