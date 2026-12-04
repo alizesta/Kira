@@ -412,40 +412,7 @@ class FixProposalService:
             "AWAITING_STAGE_APPROVAL" if mode == "OWNER_APPROVED_STAGING" else "REPORT_ONLY"
         )
         reason_codes = tuple(reasons) if reasons else ("OWNER_APPROVAL_REQUIRED",)
-        audit_recorded = False
-        if self.audit_journal is not None:
-            try:
-                self._append_audit(
-                    "FIX_PROPOSAL_CREATED",
-                    correlation_id=report.correlation_id,
-                    source_revision=current_revision,
-                    details={
-                        "proposal_id": proposal_id,
-                        "validation_report_id": report.report_id,
-                        "finding_fingerprint": assessment.fingerprint,
-                        "finding_ids": list(assessment.finding_ids),
-                        "mode": mode,
-                        "status": status,
-                        "plan_sha256": plan.plan_sha256 if plan is not None else None,
-                        "path_count": len(plan.affected_paths) if plan is not None else 0,
-                    },
-                )
-                audit_recorded = True
-            except FixProposalError:
-                reasons.append("AUDIT_JOURNAL_UNAVAILABLE")
-                mode = "REPORT_ONLY"
-                status = "REPORT_ONLY"
-                plan = None
-                reason_codes = tuple(reasons[:_MAX_REASON_CODES])
-        else:
-            if mode == "OWNER_APPROVED_STAGING":
-                reasons.append("AUDIT_JOURNAL_UNAVAILABLE")
-                mode = "REPORT_ONLY"
-                status = "REPORT_ONLY"
-                plan = None
-            reason_codes = tuple(reasons[:_MAX_REASON_CODES]) if reasons else ("OWNER_APPROVAL_REQUIRED",)
-
-        return FixProposal(
+        candidate = FixProposal(
             proposal_id=proposal_id,
             validation_report_id=report.report_id,
             source_revision=current_revision,
@@ -465,7 +432,55 @@ class FixProposalService:
             correlation_id=report.correlation_id,
             created_at=now,
             updated_at=now,
-            audit_recorded=audit_recorded,
+            audit_recorded=True,
+            automatic_execution_enabled=False,
+        )
+        if self.audit_journal is not None:
+            try:
+                self._append_audit(
+                    "FIX_PROPOSAL_CREATED",
+                    correlation_id=report.correlation_id,
+                    source_revision=current_revision,
+                    details={
+                        "proposal_id": proposal_id,
+                        "proposal_sha256": candidate.proposal_sha256,
+                        "validation_report_id": report.report_id,
+                        "finding_fingerprint": assessment.fingerprint,
+                        "finding_ids": list(assessment.finding_ids),
+                        "mode": mode,
+                        "status": status,
+                        "plan_sha256": plan.plan_sha256 if plan is not None else None,
+                        "path_count": len(plan.affected_paths) if plan is not None else 0,
+                    },
+                )
+            except FixProposalError:
+                reasons.append("AUDIT_JOURNAL_UNAVAILABLE")
+            else:
+                return candidate
+        elif mode == "OWNER_APPROVED_STAGING":
+            reasons.append("AUDIT_JOURNAL_UNAVAILABLE")
+
+        return FixProposal(
+            proposal_id=proposal_id,
+            validation_report_id=report.report_id,
+            source_revision=current_revision,
+            finding_fingerprint=assessment.fingerprint,
+            finding_ids=tuple(assessment.finding_ids),
+            severity=assessment.severity,
+            confidence=float(assessment.confidence),
+            priority=assessment.priority,
+            priority_score=float(assessment.priority_score),
+            mode="REPORT_ONLY",
+            status="REPORT_ONLY",
+            reason_codes=tuple(reasons[:_MAX_REASON_CODES]) if reasons else ("AUDIT_JOURNAL_UNAVAILABLE",),
+            plan=None,
+            patch_id=None,
+            patch_sha256=None,
+            staged_paths=(),
+            correlation_id=report.correlation_id,
+            created_at=now,
+            updated_at=now,
+            audit_recorded=False,
             automatic_execution_enabled=False,
         )
 
