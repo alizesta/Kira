@@ -1,7 +1,7 @@
 # Shenava offline ASR audit
 
 **Task:** AND-013  
-**Implementation state:** integrated in source; release gate remains open  
+**Implementation state:** source integration complete; release gate remains open  
 **Runtime:** sherpa-onnx Android v2.0.3, CPU provider  
 **Selected model:** SajjadMajdi/shenava-koochik-fa-int8
 
@@ -18,7 +18,7 @@
 | App storage | App-private `filesDir/models/shenava/koochik-int8` |
 | Network requirement | Internet is needed only to download the model bundle; the inference method reads local files and does not call the network client |
 | Android ABIs | App packaging is restricted to `arm64-v8a` and `x86_64` (physical ARM64 and common emulator); 32-bit ARM and x86 are intentionally excluded |
-| Model distribution | Download on demand; no 126 MB binary is checked into Git |
+| Model distribution | Download on demand; no 126 MB binary is checked into Git |\n| Immutable upstream revision | `82f4f9f4035f0812a8e7818c71e65d63dcb96347` (verified Hugging Face commit) |
 
 INT8 is selected over the FP32 sherpa export (approximately 459 MB) to reduce installation/storage cost. The model publisher reports 9.3% WER on a 25-clip clean-speech set for INT8 versus 8.9% for FP32. That small, clean benchmark is not a mobile-device quality guarantee. The publisher also reports an RTF of 0.21 on a two-thread laptop CPU; this is not an Android measurement.
 
@@ -40,7 +40,7 @@ INT8 is selected over the FP32 sherpa export (approximately 459 MB) to reduce in
 
 ## Explicit release blockers
 
-1. **Immutable model provenance is not yet pinned.** The selected Hugging Face URL currently resolves `main`; the repository's current model card reports the license and size, but an immutable commit SHA and publisher-provided SHA-256 for the INT8 ONNX file were not independently verified in this audit. The app computes and stores local SHA-256 values after download to detect later local corruption, but that is not a substitute for a trusted publisher checksum. Do not call the artifact supply-chain verified until the upstream revision and expected hashes are pinned.
+1. **Publisher checksum remains unverified.** The app now downloads from immutable Hugging Face commit `82f4f9f4035f0812a8e7818c71e65d63dcb96347`, not mutable `main`. The upstream file view exposed the model artifact and Xet storage, but this audit could not independently retrieve a publisher-provided SHA-256 for `model.int8.onnx` and `tokens.txt`. The app's locally generated manifest detects subsequent local corruption; it does not authenticate the initial download. Do not call the artifact supply-chain verified until trusted upstream digests are obtained and enforced before installation.
 2. No Android device/emulator is available in this execution environment. Native library loading, actual offline transcription, peak RAM, CPU utilization, latency and thermal behavior remain unverified.
 3. The published INT8 accuracy/RTF figures are publisher-reported and were not reproduced locally.
 
@@ -48,7 +48,7 @@ AND-016 must measure Persian WER/CER, latency, RAM/CPU and behavior on supported
 
 ## Sources
 
-- Model card: https://huggingface.co/SajjadMajdi/shenava-koochik-fa-int8
+- Model card and license/metrics: https://huggingface.co/SajjadMajdi/shenava-koochik-fa-int8\n- Immutable artifact revision: https://huggingface.co/SajjadMajdi/shenava-koochik-fa-int8/commit/82f4f9f4035f0812a8e7818c71e65d63dcb96347
 - Parent model card: https://huggingface.co/Reza2kn/Shenava-Koochik-v1.0
 - sherpa-onnx Android setup: https://k2-fsa.github.io/sherpa/onnx/android/build-sherpa-onnx.html
 - sherpa-onnx releases: https://github.com/k2-fsa/sherpa-onnx/releases
