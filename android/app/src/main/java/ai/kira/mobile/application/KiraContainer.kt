@@ -1,7 +1,9 @@
 package ai.kira.mobile.application
 
 import android.content.Context
+import android.os.Build
 import ai.kira.mobile.data.local.KiraLocalDatabase
+import ai.kira.mobile.data.local.AndroidKeyStoreCoreSessionStore
 import ai.kira.mobile.data.local.SqliteCharacterPreferencesRepository
 import ai.kira.mobile.data.local.SqliteConversationRepository
 import ai.kira.mobile.data.local.SqliteLocalIdentityRepository
@@ -14,11 +16,13 @@ import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.LocalMemoryRepository
 import ai.kira.mobile.domain.repository.LocalPreferencesRepository
 import ai.kira.mobile.domain.repository.SharedDocumentCache
+import ai.kira.mobile.domain.repository.CoreAccountRepository
 import ai.kira.mobile.application.sync.CoreRevisionSyncCoordinator
 import ai.kira.mobile.application.sync.CoreRevisionedApi
 import ai.kira.mobile.application.sync.CoreRevisionedDataSourceAdapter
 import ai.kira.mobile.data.local.SqliteProviderRepository
 import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
+import ai.kira.mobile.data.remote.HttpCoreAccountRepository
 import ai.kira.mobile.application.provider.ProviderApplicationService
 import ai.kira.mobile.application.chat.ChatInteractor
 import ai.kira.mobile.application.chat.ChatContextComposer
@@ -55,6 +59,18 @@ class KiraContainer(context: Context) {
     }
     fun coreRevisionSync(api: CoreRevisionedApi): CoreRevisionSyncCoordinator =
         CoreRevisionSyncCoordinator(CoreRevisionedDataSourceAdapter(api), sharedDocumentCache)
+    fun coreAccountRepository(baseUrl: String): CoreAccountRepository =
+        HttpCoreAccountRepository(
+            baseUrl = baseUrl,
+            tokenStore = AndroidKeyStoreCoreSessionStore(appContext),
+            identity = localIdentityRepository,
+            deviceName = { Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android device" },
+            appVersion = {
+                runCatching {
+                    appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "unknown"
+            }
+        )
     val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteConversationRepository(localDatabase)
     }

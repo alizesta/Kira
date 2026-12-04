@@ -6,6 +6,7 @@ import ai.kira.mobile.domain.model.CoreAccountSession
 import ai.kira.mobile.domain.model.CoreLogoutResult
 import ai.kira.mobile.domain.repository.CoreAccountRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -61,16 +62,20 @@ internal class HttpCoreAccountRepository(
 
     override suspend fun logout(): CoreLogoutResult = withContext(Dispatchers.IO) {
         val current = runCatching { tokenStore.read() }.getOrNull()
-        val revoked = if (current == null) {
-            false
-        } else {
-            runCatching {
+        val revoked = try {
+            if (current == null) false else {
                 transport.request(
                     "POST", "/v1/auth/logout",
                     JSONObject().put("refresh_token", current.refreshToken),
                     authenticated = true
                 )
-            }.isSuccess
+                true
+            }
+        } catch (cancelled: CancellationException) {
+            tokenStore.clear()
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
         tokenStore.clear()
         CoreLogoutResult(localSessionCleared = true, serverRevocationConfirmed = revoked)
@@ -130,6 +135,8 @@ internal class HttpCoreAccountRepository(
                 authenticated = true
             )
             true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             false
         }
