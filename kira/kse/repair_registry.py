@@ -196,7 +196,7 @@ class RepairHandlerSpec:
                 raise ValueError("Validation check IDs must be bounded identifiers.")
         if not isinstance(self.owner_approval_required, bool):
             raise TypeError("owner_approval_required must be boolean.")
-        if isinstance(self.max_attempts, bool) or self.max_attempts != 1:
+        if isinstance(self.max_attempts, bool) or not isinstance(self.max_attempts, int) or self.max_attempts != 1:
             raise ValueError("Initial repair handlers are single-attempt only.")
 
     def to_dict(self) -> dict[str, Any]:
@@ -553,6 +553,8 @@ class RepairRegistry:
             raise ValueError("source_revision must be a full Git commit identifier.")
         if not isinstance(ttl_minutes, int) or isinstance(ttl_minutes, bool) or not 1 <= ttl_minutes <= 60:
             raise ValueError("ttl_minutes must be between 1 and 60.")
+        if not isinstance(satisfied_preconditions, (tuple, list)) or len(satisfied_preconditions) > 32:
+            raise ValueError("satisfied_preconditions must be a bounded tuple or list.")
         preconditions = tuple(sorted(set(str(item) for item in satisfied_preconditions)))
         if any(not _IDENTIFIER_RE.fullmatch(item) for item in preconditions):
             raise ValueError("satisfied_preconditions contains an invalid identifier.")
@@ -583,7 +585,7 @@ class RepairRegistry:
                 backup_evidence.resource_type is not target_scope.resource_type
                 or backup_evidence.resource_id != target_scope.resource_id
             ):
-                raise ValueError("Backup receipt does not match the requested target.")
+                raise ValueError("Backup receipt does not match the exact target.")
         elif backup_evidence is not None:
             raise ValueError("This repair handler does not accept a backup receipt.")
 
