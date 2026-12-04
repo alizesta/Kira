@@ -4,6 +4,10 @@ from .change_planner import (
     AuthorizedPath, ChangeIntent, EvidenceTarget, PlanStepInput,
     SelfChangePlan, SelfChangePlanner,
 )
+from .staged_patch import (
+    PatchFileRecord, PatchManifestRecord, StagedPatchArtifact,
+    StagedPatchError, StagedPatchService,
+)
 
 from .capability_gap import (
     CapabilityDecision,
@@ -56,6 +60,11 @@ __all__ = [
     "PlanStepInput",
     "SelfChangePlan",
     "SelfChangePlanner",
+    "PatchFileRecord",
+    "PatchManifestRecord",
+    "StagedPatchArtifact",
+    "StagedPatchError",
+    "StagedPatchService",
     "CapabilityDecision",
     "CapabilityGapAnalyzer",
     "CapabilityGapReport",
