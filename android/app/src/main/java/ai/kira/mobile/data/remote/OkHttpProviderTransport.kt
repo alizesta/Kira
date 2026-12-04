@@ -175,7 +175,7 @@ class OkHttpProviderTransport(
             .put("stream", true)
     }
 
-    private fun geminiBody(request: ModelRequest): JSONObject {
+    internal fun geminiBody(request: ModelRequest): JSONObject {
         val contents = JSONArray()
         request.history.forEachIndexed { index, message ->
             val parts = JSONArray().put(JSONObject().put("text", message.content))
