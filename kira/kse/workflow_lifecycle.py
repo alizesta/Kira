@@ -229,6 +229,9 @@ class AuditJournal:
             try:
                 descriptor = os.open(self.path, flags)
                 try:
+                    metadata = os.fstat(descriptor)
+                    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink > 1:
+                        raise OSError("Audit journal handle became linked or non-regular before append.")
                     written = 0
                     while written < len(line):
                         count = os.write(descriptor, line[written:])
@@ -253,13 +256,22 @@ class AuditJournal:
 
     def _read_verified(self) -> list[dict[str, Any]]:
         if self._is_link(self.path):
-            raise WorkflowLifecycleError("Audit journal must not be a symbolic link.")
+            raise WorkflowLifecycleError("Audit journal must not be a symbolic link or hard link.")
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         try:
-            if self.path.stat().st_size > _MAX_JOURNAL_BYTES:
-                raise WorkflowLifecycleError("Audit journal exceeds the maximum supported size.")
-            raw = self.path.read_bytes()
+            with os.fdopen(os.open(self.path, flags), "rb") as stream:
+                metadata = os.fstat(stream.fileno())
+                if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink > 1:
+                    raise WorkflowLifecycleError("Audit journal handle is not an unaliased regular file.")
+                if metadata.st_size > _MAX_JOURNAL_BYTES:
+                    raise WorkflowLifecycleError("Audit journal exceeds the maximum supported size.")
+                raw = stream.read(_MAX_JOURNAL_BYTES + 1)
+                if len(raw) > _MAX_JOURNAL_BYTES:
+                    raise WorkflowLifecycleError("Audit journal exceeds the maximum supported size.")
+        except WorkflowLifecycleError:
+            raise
         except OSError as exc:
-            raise WorkflowLifecycleError("Unable to read audit journal.") from exc
+            raise WorkflowLifecycleError("Unable to read audit journal safely.") from exc
         if len(raw) > _MAX_EVENT_BYTES * _MAX_EVENTS:
             raise WorkflowLifecycleError("Audit journal exceeds the maximum supported size.")
         if raw and not raw.endswith(b"\n"):

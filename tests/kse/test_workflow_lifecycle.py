@@ -6,10 +6,12 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from dataclasses import replace
 from pathlib import Path
 
 from kira.kse.staged_patch import PatchManifestRecord, StagedPatchArtifact, StagedPatchError, StagedPatchService
+import kira.kse.workflow_lifecycle as workflow_lifecycle_module
 from kira.kse.workflow_lifecycle import (
     AuditJournal, ToolCallAudit, WorkflowLifecycle, WorkflowLifecycleError,
 )
@@ -274,6 +276,34 @@ class AuditLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkflowLifecycleError, "symbolic link or hard link"):
             AuditJournal(self.audit_path, workflow_id=self.workflow_id)
         self.assertEqual(outside.read_text(encoding="utf-8"), "must not be appended to")
+
+    def test_audit_append_rechecks_hard_link_count_on_open_handle(self) -> None:
+        journal = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        journal.append(
+            event_type="BEFORE_RACE",
+            correlation_id=self.correlation_id,
+            source_revision=self.revision,
+        )
+        outside = self.root / "audit-alias-created-between-check-and-open.jsonl"
+        original_bytes = self.audit_path.read_bytes()
+        real_open = os.open
+
+        def link_before_append_open(path, flags, *args, **kwargs):
+            if Path(path) == self.audit_path and flags & os.O_APPEND and not outside.exists():
+                os.link(self.audit_path, outside)
+            return real_open(path, flags, *args, **kwargs)
+
+        with patch.object(workflow_lifecycle_module.os, "open", side_effect=link_before_append_open):
+            with self.assertRaisesRegex(WorkflowLifecycleError, "Audit append failed"):
+                journal.append(
+                    event_type="RACE_MUST_NOT_APPEND",
+                    correlation_id=self.correlation_id,
+                    source_revision=self.revision,
+                )
+
+        self.assertTrue(outside.is_file())
+        self.assertEqual(outside.read_bytes(), original_bytes)
+        self.assertEqual(self.audit_path.read_bytes(), original_bytes)
 
     def test_audit_journal_can_append_after_verified_restart(self) -> None:
         first = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
