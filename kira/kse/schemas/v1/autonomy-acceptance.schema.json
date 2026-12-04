@@ -121,12 +121,13 @@
         "reason_code": {"$ref": "#/$defs/Identifier"},
         "source_revision": {"$ref": "#/$defs/Revision"},
         "artifact_sha256": {"$ref": "#/$defs/Sha256"},
+        "policy_version": {"type": "string", "const": "1.0"},
         "acceptance_bundle_sha256": {"$ref": "#/$defs/Sha256"},
         "approval_id": {"$ref": "#/$defs/Identifier"}
       },
       "required": [
         "schema_version", "status", "capability", "requested_tier",
-        "reason_code", "source_revision", "artifact_sha256"
+        "reason_code", "source_revision", "artifact_sha256", "policy_version"
       ],
       "additionalProperties": false
     }
