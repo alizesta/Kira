@@ -54,7 +54,7 @@ class AndroidDocumentReader(
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (output.size() + count > MAX_DOCUMENT_BYTES) {
-                    throw IllegalArgumentException("حجم فایل از سقف ۵۱۲ کیلوبایت بیشتر است.")
+                    throw IllegalArgumentException("حجم فایل از سقف ۴۸ کیلوبایت بیشتر است.")
                 }
                 output.write(buffer, 0, count)
             }
