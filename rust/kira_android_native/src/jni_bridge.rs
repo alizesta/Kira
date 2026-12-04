@@ -257,3 +257,65 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
 ) -> jstring {
     safe_jni_response(&mut env, |_env| destroy_session(handle))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response_value(raw: &str) -> Value {
+        serde_json::from_str(raw).expect("response must be valid JSON")
+    }
+
+    fn health_request(version: u64) -> String {
+        json!({
+            "contract_version": version,
+            "request_id": "test-request-1",
+            "operation": "health_check"
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn session_lifecycle_is_character_scoped_and_cancellable() {
+        let created = response_value(&create_session("kira".to_owned()));
+        assert_eq!(created["code"], "ok");
+        assert_eq!(created["payload"]["character_id"], "kira");
+        let handle = created["payload"]["handle"].as_i64().expect("handle must be signed JNI range");
+
+        let ready = response_value(&invoke(handle, health_request(ABI_VERSION as u64)));
+        assert_eq!(ready["code"], "ok");
+        assert_eq!(ready["payload"]["character_id"], "kira");
+
+        let cancelled = response_value(&cancel_session(handle));
+        assert_eq!(cancelled["code"], "ok");
+        let after_cancel = response_value(&invoke(handle, health_request(ABI_VERSION as u64)));
+        assert_eq!(after_cancel["code"], "cancelled");
+
+        let destroyed = response_value(&destroy_session(handle));
+        assert_eq!(destroyed["code"], "ok");
+        let after_destroy = response_value(&invoke(handle, health_request(ABI_VERSION as u64)));
+        assert_eq!(after_destroy["code"], "not_found");
+    }
+
+    #[test]
+    fn request_contract_and_character_ids_fail_closed() {
+        let created = response_value(&create_session("kira".to_owned()));
+        let handle = created["payload"]["handle"].as_i64().expect("handle must be signed JNI range");
+        let mismatch = response_value(&invoke(handle, health_request(ABI_VERSION as u64 + 1)));
+        assert_eq!(mismatch["code"], "abi_mismatch");
+
+        let invalid_character = response_value(&create_session("kira/other".to_owned()));
+        assert_eq!(invalid_character["code"], "invalid_argument");
+        let unknown_operation = response_value(&invoke(
+            handle,
+            json!({
+                "contract_version": ABI_VERSION,
+                "request_id": "test-request-2",
+                "operation": "run_harness"
+            })
+            .to_string(),
+        ));
+        assert_eq!(unknown_operation["code"], "invalid_argument");
+        let _ = destroy_session(handle);
+    }
+}
