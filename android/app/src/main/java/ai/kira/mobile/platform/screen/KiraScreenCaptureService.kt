@@ -81,6 +81,8 @@ class KiraScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
 
+        ScreenContextFrameBus.clearSelectedFrame()
+        ScreenContextFrameBus.clearLatestFrame()
         ScreenContextFrameBus.setStatus(null)
         try {
             createNotificationChannel()
@@ -316,9 +318,10 @@ class KiraScreenCaptureService : Service() {
         captureThread?.quitSafely()
         captureThread = null
         lastFrameAtElapsed = 0L
+        ScreenContextFrameBus.pinLatestFrame()
         ScreenContextFrameBus.setActive(false)
-        ScreenContextFrameBus.clear()
-        ScreenContextFrameBus.setStatus("نشست اشتراک صفحه متوقف شد.")
+        ScreenContextFrameBus.clearLatestFrame()
+        ScreenContextFrameBus.setStatus("نشست اشتراک صفحه متوقف شد؛ آخرین فریم فقط در حافظه برای انتخاب دستی باقی ماند.")
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
