@@ -73,6 +73,9 @@ try {
     if (Test-Path -LiteralPath $InstallRoot) {
         throw "Install directory already exists: $InstallRoot. Inspect it before reinstalling."
     }
+    if (Test-Path -LiteralPath $StateRoot) {
+        throw "KSE state directory already exists: $StateRoot. Inspect/migrate it explicitly before installing; this script will not replace existing ACLs."
+    }
 
     New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
     Copy-Item -LiteralPath $source -Destination $InstalledExe
@@ -93,7 +96,7 @@ try {
 
     # Protect every KSE-owned ancestor. The service may traverse these parents,
     # but cannot list, create, delete, rename, take ownership or edit their ACLs.
-    $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x00100020;;;$serviceSid)"
+    $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001000A0;;;$serviceSid)"
     Set-DirectoryDacl $StateRoot $parentSddl
     Set-DirectoryDacl $RecoveryRoot $parentSddl
 
