@@ -254,7 +254,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.
 - [~] **HNS-177 — IN PROGRESS (@Claude): Ctrl+Shift+X global stop; activity view open. Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
 - [ ] **HNS-178 — Broad PC access tiers.** Read/ordinary actions free; destructive, send, purchase and system changes need approval; passwords and banking excluded.
-- [ ] **HNS-179 — Self-knowledge.** Kira reads her own source, docs and capability catalogue at the running revision.
+- [~] **HNS-179 — IN PROGRESS (@Claude): `kira_self` tool (version, revision, docs, live catalogue). Self-knowledge.** Kira reads her own source, docs and capability catalogue at the running revision.
 - [ ] **HNS-180 — GitHub-only self-update.** Change → local tests → owner approval → push → deploy with rollback; never edit installed files directly; policy, stop and supervisor are not self-editable.
 - [ ] **HNS-181 — Brain self-tuning.** Propose prompt, tool-description and model-route changes, accepted only if HNS-172 improves and owner approves.
 - [ ] **HNS-182 — Background and scheduled tasks.** Admitted into the same Run lifecycle, with notifications and quiet hours.

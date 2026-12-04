@@ -7,6 +7,7 @@ from .apps import AppTools
 from .audio import AudioTools
 from .bluetooth import BluetoothTools
 from .fileagent import register_file_agent
+from . import selfinfo
 from .selfdiag import SelfDiagTools
 from .kira_log_reader import KiraLogReader
 from .selfgithub import SelfGitHubTools
@@ -87,6 +88,11 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("start_line", "integer", "first line for read", False, 1),
                        Param("max_lines", "integer", "lines to return (default 150, max 400)", False, 150),
                        Param("max_results", "integer", "search hits, default 25", False, 25)),
+                      READ, ("selfdiag",), max_chars=13000))
+
+    reg.register(Tool("kira_self", "Kira's own version, running revision, docs and list of her real capabilities",
+                      lambda args: selfinfo.describe(reg, policy.program_root, args),
+                      (Param("query", "string", "filter capabilities by word"),),
                       READ, ("selfdiag",), max_chars=13000))
 
     reg.register(Tool("kira_read_logs", "READ-ONLY analyze every approved Kira runtime log, trace, crash and issue file; returns diagnostic findings and correlations, never a raw log dump",
