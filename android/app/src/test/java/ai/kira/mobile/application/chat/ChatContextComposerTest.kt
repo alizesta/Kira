@@ -145,6 +145,7 @@ class ChatContextComposerTest {
         override fun messages(
             accountId: AccountId,
             deviceId: DeviceId,
+            characterId: CharacterId,
             conversationId: ConversationId,
             limit: Int
         ): List<ChatMessageRecord> = emptyList()
