@@ -244,8 +244,8 @@ class StagedUpdateDeliveryService:
             artifact = plan.artifacts[0]
             if artifact.target_sha256 != bundle.manifest_sha256:
                 raise UpdateDeliveryError("Signed bundle manifest digest does not match the planned artifact.")
-            current_version = tuple(int(part) for part in artifact.current_version.split(".")) if re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", artifact.current_version) else None
-            target_version = tuple(int(part) for part in bundle.release_version.split(".")) if re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", bundle.release_version) else None
+            current_version = tuple(int(part) for part in artifact.current_version.split(".")) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", artifact.current_version) else None
+            target_version = tuple(int(part) for part in bundle.release_version.split(".")) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", bundle.release_version) else None
             if current_version is None or target_version is None:
                 raise UpdateDeliveryError("Application version comparison requires canonical MAJOR.MINOR.PATCH values.")
             is_downgrade = target_version < current_version
