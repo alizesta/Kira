@@ -102,6 +102,8 @@ def _evidence_refs(values: Sequence[Mapping[str, Any]], label: str) -> list[dict
             raise MaintenanceReportError(f"{label} evidence reference must be an object.")
         ref_id = _identifier(item.get("ref_id"), f"{label} evidence ref_id")
         kind = _identifier(item.get("kind"), f"{label} evidence kind")
+        if kind not in {"log", "file", "commit", "tool_result", "validation", "event", "metric"}:
+            raise MaintenanceReportError(f"{label} evidence kind is outside the v1 contract.")
         digest = _digest(item.get("sha256"), f"{label} evidence hash")
         key = (ref_id, kind, digest)
         if key in seen:
