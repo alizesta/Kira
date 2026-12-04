@@ -91,6 +91,38 @@ pub fn serve_named_pipe(
     ))
 }
 
+/// Serve over a Windows named pipe and persist each decision before replying.
+///
+/// The journal handle must come from supervisor-owned, ACL-protected storage.
+#[cfg(windows)]
+pub fn serve_named_pipe_with_audit_journal(
+    pipe_name: &str,
+    expected_client_pid: u32,
+    expected_client_sid: &str,
+    journal: &mut AuditJournal,
+) -> Result<()> {
+    let pipe = crate::windows_pipe::accept_expected_client(
+        pipe_name,
+        expected_client_pid,
+        expected_client_sid,
+    )?;
+    let mut input = pipe.try_clone()?;
+    let mut output = pipe;
+    serve_stdio_with_audit_journal(&mut input, &mut output, journal)
+}
+
+#[cfg(not(windows))]
+pub fn serve_named_pipe_with_audit_journal(
+    _pipe_name: &str,
+    _expected_client_pid: u32,
+    _expected_client_sid: &str,
+    _journal: &mut AuditJournal,
+) -> Result<()> {
+    Err(SupervisorError::ProfileUnavailable(
+        "Windows named-pipe transport is available only on Windows",
+    ))
+}
+
 fn serve_stdio_inner<R: Read, W: Write>(
     input: &mut R,
     output: &mut W,
