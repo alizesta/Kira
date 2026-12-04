@@ -67,6 +67,24 @@ class CoreRevisionSyncCoordinatorTest {
     }
 
     @Test
+    fun sameRevisionWithDifferentPayloadIsRejectedAsCoreProtocolViolation() {
+        val cache = FakeCache().apply {
+            write(key, CachedSharedDocument(5, "cached-value", false, 50))
+        }
+        val coordinator = CoreRevisionSyncCoordinator(
+            FakeRemote(RevisionedPayload(5, "different-value", 50)), cache
+        )
+
+        try {
+            coordinator.refresh(key)
+            throw AssertionError("Expected unchanged revision payload mutation to be rejected.")
+        } catch (error: IllegalStateException) {
+            assertTrue(error.message.orEmpty().contains("without advancing"))
+        }
+        assertEquals("cached-value", cache.read(key)?.payload)
+    }
+
+    @Test
     fun staleRemoteSnapshotCannotReplaceNewerCleanCache() {
         val cache = FakeCache().apply {
             write(key, CachedSharedDocument(5, "newer-cache", false, 50))
