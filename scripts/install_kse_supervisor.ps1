@@ -126,7 +126,7 @@ try {
     if ($journalItem.PSIsContainer -or (($journalItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
         throw 'Audit journal path must be a regular, non-reparse file.'
     }
-    $journalSddl = "D:P(A;;RC;;;OW)(A;;0x0016019B;;;$serviceSid)(A;;GA;;;SY)"
+    $journalSddl = "D:P(A;;RC;;;OW)(A;;0x0012019B;;;$serviceSid)(A;;GA;;;SY)"
     Set-FileDacl $AuditJournal $journalSddl
 
     # Pre-create the monotonic deployment journal and active-version pointer.
