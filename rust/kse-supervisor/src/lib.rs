@@ -5,6 +5,7 @@
 //! a verified Windows security backend is installed.
 
 pub mod audit;
+pub mod deployment;
 pub mod ipc;
 pub mod path_policy;
 pub mod recovery;
