@@ -110,7 +110,7 @@ def test_derived_index_plan_uses_atomic_generation_swap():
         fault=fault,
         evidence=_evidence(fault, "revision_mismatch", "source_available"),
         satisfied_preconditions=("index_is_derived", "clean_source_revision", "regenerable"),
-        target_scope=RepairTargetScope(RepairTargetType.DERIVED_INDEX, "memory-index-kira"),
+        target_scope=RepairTargetScope(RepairTargetType.DERIVED_INDEX, "repository-symbol-index"),
         source_revision=REVISION,
         correlation_id="workflow-repair-index",
     )
@@ -298,7 +298,10 @@ def test_plan_rejects_foreign_evidence_and_invalid_resource_scope():
 def test_plan_rejects_secret_identifiers_and_unapproved_handler_scope():
     with pytest.raises(ValueError, match="protected user/character data"):
         RepairTargetScope(RepairTargetType.GENERATED_CACHE, "provider-api-key")
-    for protected_id in ("conversation-history", "user-preferences", "character-personality"):
+    for protected_id in (
+        "conversation-history", "user-preferences", "character-personality",
+        "character-data", "memory-index-kira",
+    ):
         with pytest.raises(ValueError, match="protected user/character data"):
             RepairTargetScope(RepairTargetType.GENERATED_CACHE, protected_id)
     fault = _fault("CACHE_CORRUPT", confidence=0.99, occurrences=3)
