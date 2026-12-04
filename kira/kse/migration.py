@@ -521,20 +521,21 @@ def _validate_record_invariants(record: MigrationRecord) -> None:
         raise ValueError("VERIFIED migration requires validation evidence.")
 
     rollback = record.rollback
-    if rollback is not None and (
-        backup is None
+    if record.state is MigrationState.ROLLED_BACK and (
+        rollback is None
+        or backup is None
         or rollback.migration_id != plan.migration_id
         or rollback.plan_sha256 != plan.plan_sha256
         or rollback.backup_id != backup.backup_id
-    ):
-        raise ValueError("rollback evidence is not bound to the recorded migration backup.")
-    if record.state is MigrationState.ROLLED_BACK and (
-        rollback is None
         or rollback.result is not RollbackResult.RESTORED
         or rollback.restored_sha256 != backup.sha256
         or not rollback.out_of_scope_unchanged
     ):
         raise ValueError("ROLLED_BACK requires exact complete restore evidence.")
+    if rollback is not None and record.state not in {
+        MigrationState.FAILED, MigrationState.ROLLED_BACK,
+    }:
+        raise ValueError("rollback evidence is valid only after rollback has been requested.")
 
 
 def migration_record_from_dict(value: Mapping[str, Any]) -> MigrationRecord:
