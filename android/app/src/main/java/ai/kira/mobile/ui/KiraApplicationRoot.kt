@@ -6,6 +6,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import ai.kira.mobile.application.chat.ChatTurnEvent
@@ -14,6 +17,8 @@ import ai.kira.mobile.domain.model.ConversationSummary
 import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.ModelGatewayException
 import ai.kira.mobile.domain.model.ModelFailureKind
+import ai.kira.mobile.domain.model.ProviderCatalog
+import ai.kira.mobile.domain.model.ProviderRoute
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -126,11 +131,7 @@ fun KiraApplicationRoot(container: KiraContainer) {
                     canChange = localIdentity != null,
                     onSelect = { selectedCharacter = it.value }
                 )
-                AppDestination.SETTINGS -> SettingsLanding(
-                    container.appContext.packageName,
-                    identityLoaded,
-                    storageError
-                )
+                AppDestination.SETTINGS -> SettingsLanding(container, localIdentity, identityLoaded, storageError)
             }
         }
     }
@@ -158,6 +159,8 @@ private fun ChatLanding(container: KiraContainer, characterId: String) {
             messages = snapshot?.messages.orEmpty()
             lastRoute = messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.route.orEmpty()
             errorText = null
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             errorText = "بارگذاری گفت‌وگوهای ذخیره‌شده ناموفق بود."
         } finally {
@@ -188,6 +191,8 @@ private fun ChatLanding(container: KiraContainer, characterId: String) {
                         }
                     }
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 errorText = chatErrorMessage(error)
             } finally {
@@ -319,7 +324,12 @@ private fun CharacterPicker(selected: String, canChange: Boolean, onSelect: (Cha
 }
 
 @Composable
-private fun SettingsLanding(packageName: String, identityLoaded: Boolean, storageError: String?) {
+private fun SettingsLanding(
+    container: KiraContainer,
+    identity: LocalIdentity?,
+    identityLoaded: Boolean,
+    storageError: String?
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -328,7 +338,7 @@ private fun SettingsLanding(packageName: String, identityLoaded: Boolean, storag
         KiraCard {
             Text("هستهٔ اندروید", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
-            Text("پوسته و Composition Root راه‌اندازی شده‌اند؛ اتصال Core و Provider هنوز پیکربندی نشده است.")
+            Text("ذخیره‌سازی و مسیرهای مدل روی همین دستگاه مدیریت می‌شوند.")
             Spacer(Modifier.height(8.dp))
             Text(
                 storageError ?: if (identityLoaded) "ذخیره‌سازی محلی آماده است." else "در حال آماده‌سازی ذخیره‌سازی محلی…",
@@ -336,9 +346,208 @@ private fun SettingsLanding(packageName: String, identityLoaded: Boolean, storag
                 color = if (storageError == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
             )
             Spacer(Modifier.height(8.dp))
-            Text(packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(container.appContext.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        ProviderSettings(container, identity)
+    }
+}
+
+@Composable
+private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?) {
+    val scope = rememberCoroutineScope()
+    val providers = container.providers.supportedProviders()
+    var selectedProviderId by remember { mutableStateOf(providers.firstOrNull()?.id.orEmpty()) }
+    var apiKey by remember { mutableStateOf("") }
+    var models by remember { mutableStateOf(emptyList<String>()) }
+    var selectedModel by remember { mutableStateOf("") }
+    var routes by remember { mutableStateOf(emptyList<ProviderRoute>()) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(identity) {
+        if (identity != null) {
+            try {
+                routes = container.providers.routes(identity.accountId, identity.deviceId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                status = "خواندن مسیرهای ذخیره‌شده ناموفق بود."
+            }
+        }
+    }
+
+    KiraCard {
+        Text("مسیرهای رایگان مدل", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "ارائه‌دهنده را خودت انتخاب کن؛ کلید فقط به همان سرویس فرستاده و با Android Keystore رمزگذاری می‌شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        providers.forEach { provider ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = selectedProviderId == provider.id,
+                    onClick = {
+                        selectedProviderId = provider.id
+                        apiKey = ""
+                        models = emptyList()
+                        selectedModel = ""
+                        status = null
+                    },
+                    enabled = !busy
+                )
+                Text(provider.displayName, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = identity != null && !busy,
+            singleLine = true,
+            label = { Text("API Key") },
+            visualTransformation = PasswordVisualTransformation()
+        )
+        Button(
+            onClick = {
+                val current = identity ?: return@Button
+                val providerId = selectedProviderId
+                val key = apiKey
+                busy = true
+                status = null
+                scope.launch {
+                    try {
+                        models = container.providers.discoverModels(current.accountId, current.deviceId, providerId, key)
+                        selectedModel = models.firstOrNull().orEmpty()
+                        status = if (models.isEmpty()) "مدل رایگان قابل استفاده پیدا نشد." else "مدل‌های رایگان تأیید شدند."
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        status = "بررسی کلید یا دریافت فهرست مدل‌ها ناموفق بود."
+                        models = emptyList()
+                        selectedModel = ""
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            enabled = identity != null && !busy && apiKey.isNotBlank()
+        ) { Text(if (busy) "در حال بررسی…" else "بررسی مدل‌های رایگان") }
+
+        if (models.isNotEmpty()) {
+            Text("مدل قابل استفاده", style = MaterialTheme.typography.labelLarge)
+            models.take(MAX_VISIBLE_MODELS).forEach { model ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selectedModel == model, onClick = { selectedModel = model }, enabled = !busy)
+                    Text(model, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Button(
+                onClick = {
+                    val current = identity ?: return@Button
+                    val providerId = selectedProviderId
+                    val modelId = selectedModel
+                    val key = apiKey
+                    busy = true
+                    scope.launch {
+                        try {
+                            container.providers.connect(current.accountId, current.deviceId, providerId, modelId, key)
+                            apiKey = ""
+                            routes = container.providers.routes(current.accountId, current.deviceId)
+                            status = "مسیر رایگان ذخیره شد."
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            status = "ذخیرهٔ مسیر ناموفق بود؛ مدل یا کلید را بررسی کن."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = identity != null && !busy && selectedModel.isNotBlank() && apiKey.isNotBlank()
+            ) { Text("اتصال این مدل") }
+        }
+
+        if (routes.isNotEmpty()) {
+            Text("مسیرهای ثبت‌شده", style = MaterialTheme.typography.labelLarge)
+            routes.forEachIndexed { index, route ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(route.providerId + " / " + route.modelId, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (route.enabled && route.verifiedFree && route.hasKey) "فعال و رایگانِ تأییدشده" else "غیرفعال یا نیازمند بررسی",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = route.enabled,
+                        onCheckedChange = { enabled ->
+                            val current = identity ?: return@Switch
+                            busy = true
+                            scope.launch {
+                                try {
+                                    container.providers.setEnabled(current.accountId, current.deviceId, route.providerId, enabled)
+                                    routes = container.providers.routes(current.accountId, current.deviceId)
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    status = "تغییر وضعیت مسیر انجام نشد."
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = identity != null && !busy && route.hasKey && route.verifiedFree
+                    )
+                    TextButton(
+                        onClick = {
+                            val current = identity ?: return@TextButton
+                            busy = true
+                            scope.launch {
+                                try {
+                                    container.providers.move(current.accountId, current.deviceId, route.providerId, -1)
+                                    routes = container.providers.routes(current.accountId, current.deviceId)
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    status = "تغییر اولویت مسیر انجام نشد."
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = identity != null && !busy && index > 0
+                    ) { Text("↑") }
+                    TextButton(
+                        onClick = {
+                            val current = identity ?: return@TextButton
+                            busy = true
+                            scope.launch {
+                                try {
+                                    container.providers.move(current.accountId, current.deviceId, route.providerId, 1)
+                                    routes = container.providers.routes(current.accountId, current.deviceId)
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    status = "تغییر اولویت مسیر انجام نشد."
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = identity != null && !busy && index < routes.lastIndex
+                    ) { Text("↓") }
+                }
+            }
+        }
+        if (status != null) {
+            Text(status!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (identity == null) {
+            Text("تا آماده‌شدن شناسهٔ محلی، تنظیم مسیر غیرفعال است.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
+
+private const val MAX_VISIBLE_MODELS = 20
 
 private const val SELECTED_CHARACTER_KEY = "selected_character"

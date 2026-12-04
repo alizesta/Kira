@@ -16,6 +16,9 @@ class ProviderApplicationService(
 ) {
     fun supportedProviders() = ProviderCatalog.all()
 
+    suspend fun routes(accountId: AccountId, deviceId: DeviceId): List<ProviderRoute> =
+        withContext(Dispatchers.IO) { repository.routes(accountId, deviceId) }
+
     suspend fun discoverModels(accountId: AccountId, deviceId: DeviceId, providerId: String, apiKey: String): List<String> {
         val id = ProviderCatalog.get(providerId).id
         val models = FreeModelPolicy.verifiedModels(id, discovery.discoverModels(id, validateApiKey(apiKey)))

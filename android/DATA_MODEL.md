@@ -23,13 +23,14 @@ Device mode derives `AccountId("local:<device-id>")`. This prevents two devices'
 - `messages`: account/device/character/conversation/session-scoped transcript with stable IDs, per-turn idempotency key and monotonic per-conversation sequence.
 - `device_preferences`: non-secret app/device-scoped preferences keyed by account, device and preference key. Credentials are never stored here; use Keystore-backed secret storage.
 - `character_preferences`: character-scoped preferences keyed by account, device, character and preference key.
+- `provider_models` and `provider_routes`: device/account-scoped verified-free model cache and route priorities; API keys are encrypted through the Android Keystore vault.
 
 Composite foreign keys ensure a message's account/device/character/conversation/session match its parent records. Query APIs require account and device scope; conversation history is always requested with an explicit character/account/device context.
 
 ## Migration and preservation policy
 
 - The new database uses a distinct filename, so the legacy database is preserved untouched.
-- Schema version is explicit. Every future upgrade must add one sequential migration; missing migrations fail closed.
+- Schema version is explicit. Version 2 adds provider-route storage and per-turn message idempotency with a non-destructive upgrade from version 1. Every future upgrade must add one sequential migration; missing migrations fail closed.
 - Downgrades fail rather than dropping tables or data.
 - No destructive fallback, automatic legacy import or silent cross-account merge is allowed.
 - Legacy import is a later explicit, previewable, non-destructive workflow after schema parity and owner approval.
