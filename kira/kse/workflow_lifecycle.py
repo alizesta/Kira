@@ -418,18 +418,26 @@ class WorkflowLifecycle:
                 raise WorkflowLifecycleError("No owner diff handoff is recorded for this workflow.")
             if not re.fullmatch(r"patch-[0-9a-f]{32}", self._patch_id):
                 raise WorkflowLifecycleError("Recorded owner handoff patch identifier is invalid.")
-            patch_root = self.staging_worktree / ".kse" / "staged-patches" / self._patch_id
+            try:
+                stage_root = self.patch_service._trusted_directory(
+                    self.staging_worktree, "staging worktree",
+                )
+                patch_root = stage_root / ".kse" / "staged-patches" / self._patch_id
+                self.patch_service._assert_no_links(stage_root, patch_root)
+            except StagedPatchError as exc:
+                raise WorkflowLifecycleError("Owner handoff staging path is unsafe.") from exc
             patch_path = patch_root / "change.patch"
             manifest_path = patch_root / "manifest.json"
             if (
-                StagedPatchService._is_link_or_junction(patch_root)
-                or StagedPatchService._is_link_or_junction(patch_path)
+                StagedPatchService._is_link_or_junction(patch_path)
                 or StagedPatchService._is_link_or_junction(manifest_path)
                 or not patch_path.is_file()
                 or not manifest_path.is_file()
             ):
                 raise WorkflowLifecycleError("Owner handoff artifact is missing or unsafe.")
             try:
+                if manifest_path.stat().st_size > 2 * 1024 * 1024:
+                    raise WorkflowLifecycleError("Owner handoff manifest exceeds its size limit.")
                 manifest_bytes = manifest_path.read_bytes()
                 patch_bytes = patch_path.read_bytes()
                 manifest = json.loads(manifest_bytes.decode("utf-8", errors="strict"))
