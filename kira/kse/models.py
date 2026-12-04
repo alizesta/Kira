@@ -489,7 +489,10 @@ class RepairPlanTargetScope(TypedDict):
 
 class RepairPlanBackupEvidence(TypedDict):
     backup_id: Identifier
-    resource_type: str
+    resource_type: Literal[
+        "GENERATED_CACHE", "DERIVED_INDEX", "NONSECRET_CACHE_METADATA",
+        "STATELESS_WORKER", "NONSECRET_APPLICATION_CONFIGURATION",
+    ]
     resource_id: Identifier
     sha256: Sha256
     byte_count: int
