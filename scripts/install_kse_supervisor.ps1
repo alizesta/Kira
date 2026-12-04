@@ -51,7 +51,7 @@ function Assert-TrustPolicy([string]$Path, [string]$ExpectedSha256) {
 
     $policy = [IO.File]::ReadAllText($resolved, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
     $rootProperties = @($policy.PSObject.Properties.Name | Sort-Object)
-    $expectedProperties = @('channel_floors', 'keys', 'minimum_supervisor_version', 'policy_id', 'revoked_key_ids', 'schema_version' | Sort-Object)
+    $expectedProperties = @('channel_floors', 'keys', 'minimum_supervisor_version', 'policy_id', 'revoked_key_ids', 'schema_version') | Sort-Object
     if (Compare-Object -ReferenceObject $expectedProperties -DifferenceObject $rootProperties) {
         throw 'Recovery trust policy contains missing or unknown root fields.'
     }
@@ -855,7 +855,7 @@ try {
     $keyIds = @()
     foreach ($key in @($policy.keys)) {
         $properties = @($key.PSObject.Properties.Name | Sort-Object)
-        $expected = @('channels', 'key_id', 'public_key_hex' | Sort-Object)
+        $expected = @('channels', 'key_id', 'public_key_hex') | Sort-Object
         if (Compare-Object -ReferenceObject $expected -DifferenceObject $properties) {
             throw 'Recovery trust key contains missing or unknown fields.'
         }
@@ -1642,18 +1642,28 @@ try {
     $floorChannels = @()
     foreach ($floor in $floors) {
         $properties = @($floor.PSObject.Properties.Name | Sort-Object)
-        $expected = @('channel', 'minimum_sequence' | Sort-Object)
+        $expected = @('channel', 'minimum_sequence') | Sort-Object
         if (Compare-Object -ReferenceObject $expected -DifferenceObject $properties) {
             throw 'Recovery channel floor contains missing or unknown fields.'
         }
         if ($floor.channel -notin @('stable', 'preview', 'recovery') -or
-            [long]$floor.minimum_sequence -lt 1 -or $floorChannels -contains $floor.channel) {
+            $floor.minimum_sequence -is [bool] -or
+            $floor.minimum_sequence -isnot [ValueType] -or
+            [long]$floor.minimum_sequence -lt 1 -or
+            $floorChannels -contains $floor.channel) {
             throw 'Recovery channel sequence floor is invalid.'
         }
         $floorChannels += $floor.channel
     }
     if (@($policy.revoked_key_ids).Count -gt 32) {
         throw 'Recovery trust policy revocation list exceeds its bound.'
+    }
+    $revokedIds = @()
+    foreach ($keyId in @($policy.revoked_key_ids)) {
+        if ($revokedIds -contains ([string]$keyId).ToLowerInvariant()) {
+            throw 'Recovery trust policy contains duplicate revoked key IDs.'
+        }
+        $revokedIds += ([string]$keyId).ToLowerInvariant()
     }
     foreach ($keyId in @($policy.revoked_key_ids)) {
         if ($keyId -notmatch '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}
