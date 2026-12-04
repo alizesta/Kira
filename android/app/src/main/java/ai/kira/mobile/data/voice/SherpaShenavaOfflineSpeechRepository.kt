@@ -129,6 +129,8 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
             val directory = modelDirectory(variant)
             val model = File(directory, variant.modelFileName)
             val tokens = File(directory, variant.tokensFileName)
+            // NeMo CTC normalization is read from ONNX metadata. The publisher's
+            // normalize_type is empty; do not add per-feature normalization here.
             val config = OfflineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = FEATURE_DIM),
                 modelConfig = OfflineModelConfig(
