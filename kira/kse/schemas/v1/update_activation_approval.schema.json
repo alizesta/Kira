@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/update_activation_approval.schema.json",
+  "title": "KSE Update Activation Approval v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "approval_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "purpose": { "const": "APPLICATION_UPDATE_ACTIVATION" },
+    "plan_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "plan_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
+    "source_revision": { "type": "string", "pattern": "^[a-f0-9]{40,64}$" },
+    "target_revision": { "type": "string", "pattern": "^[a-f0-9]{40,64}$" },
+    "bundle_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+    "correlation_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "expires_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+  },
+  "required": [
+    "schema_version", "approval_id", "purpose", "plan_id", "plan_sha256",
+    "source_revision", "target_revision", "bundle_id", "correlation_id", "expires_at"
+  ]
+}
