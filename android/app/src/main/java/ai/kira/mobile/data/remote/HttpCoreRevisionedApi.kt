@@ -37,6 +37,15 @@ class HttpCoreRevisionedApi(
     private val transport: CoreJsonTransport,
     private val nowMillis: () -> Long = System::currentTimeMillis
 ) : CoreRevisionedApi {
+    override fun authenticatedAccountId(): String {
+        val response = coreRequest("GET", "/v1/account")
+        val accountId = response.optString("account_id").trim()
+        require(accountId.isNotEmpty() && accountId.length <= 128) {
+            "Core account response contains an invalid account identifier."
+        }
+        return accountId
+    }
+
     override fun getMemory(characterId: String): RevisionedPayload {
         val response = coreRequest("GET", "/v1/memory/${pathSegment(characterId)}")
         val items = response.optJSONArray("items")
