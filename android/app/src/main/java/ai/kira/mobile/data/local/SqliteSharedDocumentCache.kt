@@ -104,6 +104,28 @@ class SqliteSharedDocumentCache(private val database: KiraLocalDatabase) : Share
         )
     }
 
+    @Synchronized
+    override fun pruneExpired(nowMillis: Long, maxAgeMillis: Long): Int {
+        require(nowMillis >= 0L && maxAgeMillis >= 0L)
+        val cutoff = (nowMillis - maxAgeMillis).coerceAtLeast(0L)
+        // Dirty local writes and durable conflict snapshots are never removed by TTL.
+        return database.writableDatabase.delete(
+            "core_shared_documents",
+            "dirty = 0 AND updated_at < ?",
+            arrayOf(cutoff.toString())
+        )
+    }
+
+    @Synchronized
+    override fun clearCleanScope(
+        accountId: ai.kira.mobile.domain.model.AccountId,
+        deviceId: ai.kira.mobile.domain.model.DeviceId
+    ): Int = database.writableDatabase.delete(
+        "core_shared_documents",
+        "account_id = ? AND device_id = ? AND dirty = 0",
+        arrayOf(accountId.value, deviceId.value)
+    )
+
     private fun SharedDocumentKey.arguments() = arrayOf(
         accountId.value, deviceId.value, characterId.value, type.name
     )
