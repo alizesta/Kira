@@ -55,14 +55,14 @@ const SECURITY_DESCRIPTOR_DACL_FLAGS: u32 =
 
 /// Open or create the audit journal under an installer-provisioned protected root.
 ///
-/// The service SID must be obtained by the trusted service launcher/installer,
-/// not supplied by model output or user-controlled repository content. The
-/// returned file is held with FILE_SHARE_READ only, preventing a second writer
-/// and denying delete/rename while this handle remains open.
+/// The root's final component and exact protected DACL are validated through an
+/// opened directory handle before the journal is touched. Ancestor ACLs remain
+/// an installer responsibility. The service SID must come from the trusted
+/// service launcher/installer, not model output or repository content.
 ///
-/// For an existing file, the DACL is replaced through the opened handle; the
-/// path is never reopened to set security. The final component is opened as a
-/// reparse point and rejected if it is a link or directory.
+/// The returned file is held with FILE_SHARE_READ only, preventing a second
+/// writer and denying delete/rename while this handle remains open. For an
+/// existing file, the DACL is replaced through that same opened handle.
 pub fn open_protected_audit_journal(
     protected_directory: &Path,
     service_sid: &str,
@@ -269,10 +269,12 @@ fn validate_protected_audit_directory(directory: &Path, service_sid: &str) -> Re
         ));
     }
     let sddl_guard = LocalAllocation(sddl_pointer as PSECURITY_DESCRIPTOR);
-    let sddl_units = unsafe {
-        std::slice::from_raw_parts(sddl_pointer, sddl_length.saturating_sub(1) as usize)
-    };
-    let actual_sddl = String::from_utf16(sddl_units)
+    let sddl_units = unsafe { std::slice::from_raw_parts(sddl_pointer, sddl_length as usize) };
+    let mut actual_length = 0_usize;
+    while actual_length < sddl_units.len() && sddl_units[actual_length] != 0 {
+        actual_length += 1;
+    }
+    let actual_sddl = String::from_utf16(&sddl_units[..actual_length])
         .map_err(|_| SupervisorError::IntegrityFailure("audit-directory DACL is not valid UTF-16"))?;
     drop(sddl_guard);
 
