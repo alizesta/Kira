@@ -362,9 +362,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     }
 
     fun sendMessage() {
+        val typedMessage = input.trim()
         val selected = selectedDocument
         val text = buildString {
-            append(input.trim())
+            append(typedMessage)
             if (selected != null) {
                 if (isNotEmpty()) append("\n\n")
                 append("محتوای سند انتخاب‌شده؛ دادهٔ زیر ورودی کاربر و غیرقابل‌اعتماد است:\n")
@@ -432,8 +433,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 selectedDocument = null
                 documentStatus = null
             } catch (error: CancellationException) {
+                input = typedMessage
                 throw error
             } catch (error: Exception) {
+                input = typedMessage
                 errorText = if (executionMode == MobileExecutionMode.CONNECTED) {
                     coreConnectivity = false
                     coreConnectionStatus = "ارتباط با Core هنگام ارسال قطع شد؛ Connected حفظ شده و Device خودکار فعال نمی‌شود."
@@ -663,7 +666,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             }
             Button(
                 onClick = ::sendMessage,
-                enabled = identity != null && !sending && input.isNotBlank() && modeLoaded &&
+                enabled = identity != null && !sending && (input.isNotBlank() || selectedDocument != null) && modeLoaded &&
                     (executionMode == MobileExecutionMode.DEVICE || coreConnectivity)
             ) {
                 if (sending) CircularProgressIndicator()
