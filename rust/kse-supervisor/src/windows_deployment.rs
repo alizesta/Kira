@@ -230,6 +230,8 @@ impl WindowsDeploymentStore {
             ));
         }
         let manifest_bytes = fs::read(&manifest_path)?;
+        let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
+        self.verify_version_tree_dacls(&version_root, &manifest)?;
         let verified = verify_recovery_bundle_with_protected_anchor(
             &version_root,
             &manifest_bytes,
@@ -264,6 +266,7 @@ impl WindowsDeploymentStore {
                 "known-good immutable manifest identity does not match the deployment journal",
             ));
         }
+        self.verify_version_tree_dacls(&path, &manifest)?;
         Ok(path)
     }
 
@@ -351,6 +354,55 @@ impl WindowsDeploymentStore {
             source_commit,
             path,
         }))
+    }
+
+    fn verify_version_tree_dacls(
+        &self,
+        version_root: &Path,
+        manifest: &RecoveryManifest,
+    ) -> Result<()> {
+        let manifest_path = canonical_file_under(version_root, Path::new("manifest.json"))?;
+        if read_path_dacl_sddl(&manifest_path, false)?
+            != immutable_version_file_sddl(&self.service_sid, &self.client_sid)
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "immutable manifest file DACL is not exact",
+            ));
+        }
+        let mut directories = BTreeSet::new();
+        for entry in &manifest.files {
+            let relative = validate_relative_path(&entry.path)?;
+            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json") {
+                return Err(SupervisorError::IntegrityFailure(
+                    "manifest contains a reserved supervisor metadata path",
+                ));
+            }
+            let file_path = canonical_file_under(version_root, &relative)?;
+            if read_path_dacl_sddl(&file_path, false)?
+                != immutable_version_file_sddl(&self.service_sid, &self.client_sid)
+            {
+                return Err(SupervisorError::IntegrityFailure(
+                    "immutable version file DACL is not exact",
+                ));
+            }
+            if let Some(parent) = file_path.parent() {
+                let mut current = parent.to_path_buf();
+                while current != version_root {
+                    directories.insert(current.clone());
+                    current = current.parent().ok_or(SupervisorError::UnsafePath)?.to_path_buf();
+                }
+            }
+        }
+        for directory in directories {
+            if read_path_dacl_sddl(&directory, true)?
+                != immutable_version_directory_sddl(&self.service_sid, &self.client_sid)
+            {
+                return Err(SupervisorError::IntegrityFailure(
+                    "immutable version subdirectory DACL is not exact",
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn verify_version_directory(&self, bundle_id: &str) -> Result<()> {
@@ -489,6 +541,40 @@ fn copy_and_verify(
         ));
     }
     Ok(())
+}
+
+fn read_path_dacl_sddl(path: &Path, directory: bool) -> Result<String> {
+    if directory {
+        let handle = open_directory_handle(path, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
+        return read_handle_dacl_sddl(handle.0);
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            READ_CONTROL | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            null_mut(),
+            OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let guard = OwnedHandle(handle);
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let read = unsafe { GetFileInformationByHandle(guard.0, &mut information) };
+    if read == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || information.nNumberOfLinks != 1
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+    read_handle_dacl_sddl(guard.0)
 }
 
 fn apply_path_dacl(path: &Path, directory: bool, sddl: &str) -> Result<()> {
