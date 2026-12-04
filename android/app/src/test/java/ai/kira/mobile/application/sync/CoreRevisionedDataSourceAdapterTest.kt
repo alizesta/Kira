@@ -30,6 +30,7 @@ class CoreRevisionedDataSourceAdapterTest {
     )
 
     private class FakeApi : CoreRevisionedApi {
+        override fun authenticatedAccountId() = "account-1"
         val calls = mutableListOf<String>()
         override fun getMemory(characterId: String): RevisionedPayload {
             calls += "GET_MEMORY:$characterId"
