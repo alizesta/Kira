@@ -21,12 +21,13 @@ class HttpCoreAccountRepositoryTest {
         transport.responses["/v1/auth/login"] = JSONObject()
             .put("access_token", "access-1")
             .put("refresh_token", "refresh-1")
-            .put("account_id", "account-1")
+            .put("account_id", "550e8400-e29b-41d4-a716-446655440000")
+            .put("token_type", "Bearer")
             .put("expires_in", 3600)
         transport.responses["/v1/devices"] = JSONObject()
         val session = repository(store, transport).login("owner@example.com", "correct-horse-battery")
 
-        assertEquals("account-1", session.accountId)
+        assertEquals("550e8400-e29b-41d4-a716-446655440000", session.accountId)
         assertEquals(DeviceId("device-1"), session.deviceId)
         assertTrue(session.deviceRegistered)
         assertEquals("access-1", store.tokens?.accessToken)
@@ -39,20 +40,21 @@ class HttpCoreAccountRepositoryTest {
     @Test
     fun refreshReplacesBothTokensBeforeRegisteringDevice() = runBlocking {
         val store = FakeTokenStore().apply {
-            tokens = StoredCoreSessionTokens("old-access", "old-refresh", "account-1", 100L, true)
+            tokens = StoredCoreSessionTokens("old-access", "old-refresh", "550e8400-e29b-41d4-a716-446655440000", 100L, true)
         }
         val transport = FakeTransport()
         transport.responses["/v1/auth/refresh"] = JSONObject()
             .put("access_token", "new-access")
             .put("refresh_token", "new-refresh")
             .put("account_id", "account-1")
+            .put("token_type", "Bearer")
             .put("expires_in", 7200)
         transport.responses["/v1/devices"] = JSONObject()
         val session = repository(store, transport).refresh()
 
         assertEquals("new-access", store.tokens?.accessToken)
         assertEquals("new-refresh", store.tokens?.refreshToken)
-        assertEquals("account-1", session.accountId)
+        assertEquals("550e8400-e29b-41d4-a716-446655440000", session.accountId)
         assertTrue(session.deviceRegistered)
         assertEquals("/v1/auth/refresh", transport.paths.first())
         assertFalse(transport.authenticated.first())
@@ -61,7 +63,7 @@ class HttpCoreAccountRepositoryTest {
     @Test
     fun logoutClearsLocalTokensEvenWhenServerRevocationFails() = runBlocking {
         val store = FakeTokenStore().apply {
-            tokens = StoredCoreSessionTokens("access", "refresh", "account-1", null)
+            tokens = StoredCoreSessionTokens("access", "refresh", "550e8400-e29b-41d4-a716-446655440000", null)
         }
         val transport = FakeTransport().apply { failPaths += "/v1/auth/logout" }
 

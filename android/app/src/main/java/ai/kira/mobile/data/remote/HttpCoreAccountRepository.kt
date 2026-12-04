@@ -105,16 +105,21 @@ internal class HttpCoreAccountRepository(
     private fun persistRotatedTokens(response: JSONObject) {
         val access = response.optString("access_token").trim()
         val refresh = response.optString("refresh_token").trim()
-        if (access.isEmpty() || refresh.isEmpty()) {
+        val accountId = response.optString("account_id").takeIf { it.isNotBlank() }
+        val tokenType = response.optString("token_type")
+        val expiresIn = response.optLong("expires_in", -1L)
+        val validAccountId = accountId?.let { runCatching { java.util.UUID.fromString(it) }.isSuccess } == true
+        if (access.isEmpty() || refresh.isEmpty() ||
+            access.length > MAX_TOKEN_CHARS || refresh.length > MAX_TOKEN_CHARS ||
+            access.any { it.isISOControl() } || refresh.any { it.isISOControl() } ||
+            !validAccountId || tokenType != "Bearer" ||
+            expiresIn !in 1..MAX_TOKEN_LIFETIME_SECONDS
+        ) {
             throw CoreTransportException(
                 CoreFailureKind.INVALID_RESPONSE,
-                message = "Kira Core returned an incomplete session."
+                message = "Kira Core returned an invalid or incomplete session."
             )
         }
-        val account = response.optJSONObject("account")
-        val accountId = account?.optString("id")?.takeIf { !it.isNullOrBlank() }
-            ?: response.optString("account_id").takeIf { it.isNotBlank() }
-        val expiresIn = response.optLong("expires_in", -1L).takeIf { it in 1..MAX_TOKEN_LIFETIME_SECONDS }
         tokenStore.save(
             StoredCoreSessionTokens(
                 accessToken = access,
@@ -166,8 +171,8 @@ internal class HttpCoreAccountRepository(
 
     private companion object {
         val EMAIL_PATTERN = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
-        const val MIN_PASSWORD_CHARS = 8
-        const val MAX_PASSWORD_CHARS = 1024
+        const val MIN_PASSWORD_CHARS = 12
+        const val MAX_PASSWORD_CHARS = 256
         const val MAX_EMAIL_CHARS = 320
         const val MAX_DISPLAY_NAME_CHARS = 80
         const val MAX_DEVICE_NAME_CHARS = 100

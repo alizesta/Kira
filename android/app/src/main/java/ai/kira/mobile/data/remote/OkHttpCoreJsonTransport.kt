@@ -98,6 +98,7 @@ class OkHttpCoreJsonTransport(
                         message = "Kira Core returned HTTP ${response.code}."
                     )
                 }
+                if (response.code == 204) return JSONObject()
                 val responseBody = response.body
                     ?: throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, response.code, message = "Kira Core returned an empty response.")
                 val raw = readBounded(responseBody.byteStream(), MAX_RESPONSE_BYTES)
