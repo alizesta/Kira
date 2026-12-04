@@ -14,7 +14,6 @@ use crate::{
 use std::{
     fs::File,
     io::Read,
-    mem::size_of,
     os::windows::{
         ffi::OsStrExt,
         io::{FromRawHandle, RawHandle},
@@ -28,20 +27,18 @@ use windows_sys::Win32::{
     },
     Security::{
         CheckTokenMembership, GetSecurityDescriptorDacl, PACL, PSID, PSECURITY_DESCRIPTOR,
-        SECURITY_ATTRIBUTES, TOKEN_QUERY, DACL_SECURITY_INFORMATION,
-        PROTECTED_DACL_SECURITY_INFORMATION,
+        TOKEN_QUERY,
     },
     Security::Authorization::{
-        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-        ConvertStringSidToSidW, GetSecurityInfo, SetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
+        GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
     Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_WRITE_THROUGH,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING,
-        READ_CONTROL,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL,
     },
 };
 
@@ -55,12 +52,9 @@ pub const PROTECTED_RECOVERY_TRUST_ANCHOR_FILENAME: &str = "recovery-manifest.sh
 pub const PROTECTED_DEPLOYMENT_JOURNAL_FILENAME: &str = "deployment-journal.ksej";
 pub const PROTECTED_ACTIVE_VERSION_FILENAME: &str = "active-version.txt";
 
-/// Explicit service access: data + EA/attributes, READ_CONTROL, WRITE_DAC,
-/// and SYNCHRONIZE. No delete, WRITE_OWNER, or parent-directory access.
-pub const PROTECTED_AUDIT_SERVICE_ACCESS: u32 = 0x0016_019B;
-
-const SECURITY_DESCRIPTOR_DACL_FLAGS: u32 =
-    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+/// Explicit service access: data + EA/attributes, READ_CONTROL and SYNCHRONIZE.
+/// DACL mutation, delete and ownership changes are deliberately excluded.
+pub const PROTECTED_AUDIT_SERVICE_ACCESS: u32 = 0x0012_019B;
 
 /// Open the installer-preprovisioned audit journal under a protected root.
 ///
@@ -86,57 +80,13 @@ pub fn open_protected_audit_journal(
     let path = root.join(PROTECTED_AUDIT_FILENAME);
     let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
 
-    let sddl = protected_audit_sddl(service_sid);
-    let wide_sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
-    let converted = unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            wide_sddl.as_ptr(),
-            SDDL_REVISION_1,
-            &mut descriptor,
-            null_mut(),
-        )
-    };
-    if converted == 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    if descriptor.is_null() {
-        return Err(SupervisorError::IntegrityFailure(
-            "Windows returned a null audit security descriptor",
-        ));
-    }
-    let descriptor_guard = LocalAllocation(descriptor);
-
-    let mut dacl_present = 0;
-    let mut dacl: PACL = null_mut();
-    let mut dacl_defaulted = 0;
-    let got_dacl = unsafe {
-        GetSecurityDescriptorDacl(
-            descriptor_guard.0,
-            &mut dacl_present,
-            &mut dacl,
-            &mut dacl_defaulted,
-        )
-    };
-    if got_dacl == 0 || dacl_present == 0 || dacl.is_null() {
-        return Err(SupervisorError::IntegrityFailure(
-            "Windows did not return the protected audit DACL",
-        ));
-    }
-
-    let mut security_attributes = SECURITY_ATTRIBUTES {
-        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: descriptor_guard.0,
-        bInheritHandle: 0,
-    };
-
     let handle = unsafe {
         CreateFileW(
             wide_path.as_ptr(),
             PROTECTED_AUDIT_SERVICE_ACCESS,
             FILE_SHARE_READ,
-            &mut security_attributes,
-            OPEN_ALWAYS,
+            null_mut(),
+            OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH,
             null_mut(),
         )
@@ -157,21 +107,13 @@ pub fn open_protected_audit_journal(
         return Err(SupervisorError::UnsafePath);
     }
 
-    // CreateFileW ignores SECURITY_ATTRIBUTES for an existing file. Always
-    // replace the DACL through this already-open handle, then close inheritance.
-    let security_result = unsafe {
-        SetSecurityInfo(
-            handle_guard.0,
-            SE_FILE_OBJECT,
-            SECURITY_DESCRIPTOR_DACL_FLAGS,
-            null_mut(),
-            null_mut(),
-            dacl,
-            null_mut(),
-        )
-    };
-    if security_result != 0 {
-        return Err(std::io::Error::from_raw_os_error(security_result as i32).into());
+    // The installer provisions this fixed file's DACL. The service account
+    // deliberately lacks WRITE_DAC, so mismatched ACLs fail closed rather than
+    // being silently repaired at runtime.
+    if read_handle_dacl_sddl(handle_guard.0)? != protected_audit_sddl(service_sid) {
+        return Err(SupervisorError::IntegrityFailure(
+            "audit journal DACL does not match the protected service policy",
+        ));
     }
 
     let raw_handle = handle_guard.release();
@@ -586,7 +528,7 @@ mod tests {
             "D:P(A;;0x0016019B;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
         );
         assert!(sddl.starts_with("D:P(A;;RC;;;OW)"));
-        assert!(sddl.contains("(A;;0x0016019B;;;S-1-5-80-"));
+        assert!(sddl.contains("(A;;0x0012019B;;;S-1-5-80-"));
         assert!(sddl.ends_with("(A;;GA;;;SY)"));
         assert!(!sddl.contains("(A;;GA;;;OW)"));
         assert!(!sddl.contains("WD"));
@@ -652,8 +594,8 @@ mod tests {
     #[test]
     fn audit_file_name_is_fixed_and_not_user_supplied() {
         assert_eq!(PROTECTED_AUDIT_FILENAME, "supervisor-audit.ksej");
-        let required = 0x0000_0001 | 0x0000_0002 | 0x0002_0000 | 0x0004_0000 | 0x0010_0000;
-        let forbidden = 0x0000_0004 | 0x0001_0000 | 0x0008_0000;
+        let required = 0x0000_0001 | 0x0000_0002 | 0x0002_0000 | 0x0010_0000;
+        let forbidden = 0x0000_0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0000;
         assert_eq!(PROTECTED_AUDIT_SERVICE_ACCESS & required, required);
         assert_eq!(PROTECTED_AUDIT_SERVICE_ACCESS & forbidden, 0);
     }
