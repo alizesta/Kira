@@ -154,6 +154,7 @@ pub enum DeploymentPhase {
     RollbackPending,
     KnownGoodActive,
     Reported,
+    Abandoned,
 }
 
 impl DeploymentPhase {
@@ -170,6 +171,10 @@ impl DeploymentPhase {
                 | (Self::RollbackPending, Self::KnownGoodActive)
                 | (Self::Healthy, Self::Reported)
                 | (Self::KnownGoodActive, Self::Reported)
+                | (Self::Prepared, Self::Abandoned)
+                | (Self::Verified, Self::Abandoned)
+                | (Self::Snapshotted, Self::Abandoned)
+                | (Self::Abandoned, Self::Reported)
         )
     }
 }
