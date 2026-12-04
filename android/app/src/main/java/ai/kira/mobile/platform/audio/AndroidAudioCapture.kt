@@ -56,13 +56,19 @@ class AndroidAudioCapture(context: Context) {
         }
         activeFocusRequest = focusRequest
 
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(minBufferBytes * 2, READ_BUFFER_SAMPLES * 2)
-        )
+        val recorder = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBufferBytes * 2, READ_BUFFER_SAMPLES * 2)
+            )
+        } catch (error: Exception) {
+            audioManager.abandonAudioFocusRequest(focusRequest)
+            activeFocusRequest = null
+            throw error
+        }
         activeRecorder = recorder
         try {
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
