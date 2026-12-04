@@ -369,8 +369,22 @@ impl WindowsDeploymentStore {
                 "immutable manifest file DACL is not exact",
             ));
         }
+        if manifest.files.is_empty() || manifest.files.len() > MAX_VERSION_FILES {
+            return Err(SupervisorError::IntegrityFailure(
+                "known-good manifest file count is outside the deployment ceiling",
+            ));
+        }
+        let mut total_bytes = 0_u64;
         let mut directories = BTreeSet::new();
         for entry in &manifest.files {
+            total_bytes = total_bytes
+                .checked_add(entry.length)
+                .ok_or(SupervisorError::IntegrityFailure("known-good version size overflow"))?;
+            if total_bytes > MAX_RECOVERY_BYTES {
+                return Err(SupervisorError::IntegrityFailure(
+                    "known-good version exceeds the recovery byte ceiling",
+                ));
+            }
             let relative = validate_relative_path(&entry.path)?;
             if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json") {
                 return Err(SupervisorError::IntegrityFailure(
@@ -771,7 +785,7 @@ fn versions_root_sddl(service_sid: &str, client_sid: &str) -> String {
 
 fn temporary_version_directory_sddl(service_sid: &str, client_sid: &str) -> String {
     format!(
-        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;{service_sid})(A;OICI;0x{VERSION_READ_EXECUTE_ACCESS:08X};;;{client_sid})(A;;RC;;;OW)"
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{service_sid})(A;OICI;0x{VERSION_READ_EXECUTE_ACCESS:08X};;;{client_sid})(A;;RC;;;OW)"
     )
 }
 
