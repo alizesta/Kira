@@ -7,6 +7,7 @@ import ai.kira.mobile.domain.repository.CoreAccountRepository
 import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.SharedDocumentCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,7 +49,13 @@ class CoreAccountLifecycleCoordinator(
 
     suspend fun logout(): CoreLogoutResult = withContext(Dispatchers.IO) {
         val deviceId = identity.getOrCreate().deviceId
-        val previous = runCatching { accounts.currentSession() }.getOrNull()
+        val previous = try {
+            accounts.currentSession()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
         // Repository logout still clears local ciphertext even when reading it failed.
         val result = accounts.logout()
         previous?.accountId?.let { accountId ->
