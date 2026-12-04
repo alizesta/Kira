@@ -98,6 +98,9 @@ impl AuditJournal {
         if !valid_event(event) {
             return Err(SupervisorError::InvalidInput("audit event fields are invalid"));
         }
+        let following_sequence = self.next_sequence
+            .checked_add(1)
+            .ok_or(SupervisorError::IntegrityFailure("audit journal sequence exhausted"))?;
         let record = AuditRecord {
             schema_version: "1.0".to_owned(),
             sequence: self.next_sequence,
@@ -128,9 +131,7 @@ impl AuditJournal {
         write_result?;
 
         let sequence = self.next_sequence;
-        self.next_sequence = self.next_sequence
-            .checked_add(1)
-            .ok_or(SupervisorError::IntegrityFailure("audit journal sequence exhausted"))?;
+        self.next_sequence = following_sequence;
         Ok(sequence)
     }
 }
