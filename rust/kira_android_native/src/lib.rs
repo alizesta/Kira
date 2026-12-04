@@ -3,7 +3,7 @@
 
 mod jni_bridge;
 
-pub use kira_core::{CharacterId, CoreError, PolicyVersion};
+pub use kira_core::{CharacterId, CoreError};
 pub use kira_emotional_engine::{
     CharacterProfile, CharacterRegistry, CharacterState, EmotionalEngine, EmotionEvent,
     SelfAwarenessRuntime,
