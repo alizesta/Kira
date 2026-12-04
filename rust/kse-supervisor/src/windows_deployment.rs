@@ -976,6 +976,7 @@ mod tests {
         let store = WindowsDeploymentStore {
             versions_root: root.clone(),
             protected_audit_root: root.clone(),
+            staging_root: root.clone(),
             service_sid: "S-1-5-80-123456789-123456789-123456789-123456789-123456789".to_owned(),
             client_sid: "S-1-5-21-111-222-333".to_owned(),
             _state_root_handle: OwnedHandle(null_mut()),
