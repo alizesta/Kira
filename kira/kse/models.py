@@ -24,6 +24,10 @@ LifecycleState = Literal[
     "VALIDATING", "READY", "ACTIVATING", "HEALTHY", "ROLLED_BACK",
     "FAILED", "CANCELLED",
 ]
+WorkflowLifecycleState = Literal[
+    "CREATED", "RUNNING", "PAUSED", "CANCEL_REQUESTED",
+    "CANCELLED", "COMPLETED", "FAILED",
+]
 ToolErrorCode = Literal[
     "INVALID_SCHEMA", "UNKNOWN_TOOL", "POLICY_DENIED", "APPROVAL_REQUIRED",
     "APPROVAL_STALE", "GRANT_EXPIRED", "RESOURCE_OUT_OF_SCOPE",
@@ -413,6 +417,35 @@ class SandboxExecution(TypedDict):
     correlation_id: Identifier
 
 
+class ToolCallAudit(TypedDict):
+    tool_id: Identifier
+    status: str
+    arguments_sha256: Sha256
+    result_sha256: NotRequired[Sha256]
+    started_at: NotRequired[Timestamp]
+    completed_at: NotRequired[Timestamp]
+
+
+class WorkflowAuditEvent(TypedDict):
+    schema_version: SchemaVersion
+    event_id: Identifier
+    workflow_id: Identifier
+    sequence: int
+    event_type: str
+    occurred_at: Timestamp
+    correlation_id: Identifier
+    source_revision: str
+    provider: str | None
+    model: str | None
+    prompt_version: str | None
+    template_version: str | None
+    tool_calls: list[ToolCallAudit]
+    patch_sha256s: list[Sha256]
+    details: dict[str, Any]
+    previous_hash: Sha256
+    event_hash: Sha256
+
+
 class EventEnvelope(TypedDict):
     schema_version: SchemaVersion
     event_id: Identifier
@@ -478,7 +511,8 @@ class EvaluationResult(TypedDict):
 __all__ = [
     "ApprovalRecord", "Capability", "CapabilityGrant", "ChangePlan",
     "DeploymentRecord", "DiagnosticFinding", "EventEnvelope", "EvaluationResult",
-    "EvidenceRef", "HealthSnapshot", "LifecycleState", "PatchManifest",
+    "EvidenceRef", "HealthSnapshot", "LifecycleState", "WorkflowLifecycleState",
+    "WorkflowAuditEvent", "ToolCallAudit", "PatchManifest",
     "PolicyDecision", "PolicyOutcome", "RepairRecord", "ResourceLimits",
     "ResourceScope", "RollbackRecord", "SandboxExecution", "SecretLease",
     "ToolErrorCode", "ToolRequest", "ToolResult", "ValidationReport",
