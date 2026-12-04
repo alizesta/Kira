@@ -631,7 +631,11 @@ class WorkflowLifecycle:
         elif self.state == "CANCEL_REQUESTED":
             if self._patch_id is not None and not self._owner_handoff:
                 try:
-                    self.patch_service.cleanup_patch(self._patch_id, staging_worktree=self.staging_worktree)
+                    self.patch_service.cleanup_patch(
+                        self._patch_id,
+                        staging_worktree=self.staging_worktree,
+                        expected_patch_sha256=self._patch_sha256,
+                    )
                 except StagedPatchError as exc:
                     self._record("RECOVERY_CLEANUP_BLOCKED", details={"reason": str(exc)[:240]})
                     return
