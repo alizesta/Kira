@@ -2,6 +2,8 @@ package ai.kira.mobile.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
@@ -59,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,6 +70,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ai.kira.mobile.application.KiraContainer
 import ai.kira.mobile.platform.documents.SelectedDocumentContext
+import ai.kira.mobile.platform.notifications.NotificationCapabilityPreferences
+import ai.kira.mobile.platform.discovery.AndroidPcDiscovery
+import ai.kira.mobile.platform.discovery.DiscoveredKiraPc
 import ai.kira.mobile.application.CoreConnectedServices
 import ai.kira.mobile.application.routing.ProviderRouteSelector
 import androidx.compose.material3.Checkbox
@@ -981,12 +987,141 @@ private fun SettingsLanding(
             Text(container.appContext.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CoreModeSettings(container, identity)
+        NotificationPrivacySettings()
+        PcDiscoverySettings()
         ProviderSettings(container, identity)
         VoiceSettings(container, identity, selectedCharacter)
     }
 }
 
 @Composable
+
+@Composable
+private fun NotificationPrivacySettings() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(NotificationCapabilityPreferences.isEnabled(context)) }
+    var accessGranted by remember { mutableStateOf(NotificationCapabilityPreferences.hasListenerAccess(context)) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    KiraCard {
+        Text("اعلان‌ها · دسترسی اختیاری", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "به‌صورت پیش‌فرض خاموش است. فقط عنوان و متن اعلان‌های غیرحساس، پس از فیلتر محلی، موقتاً در حافظهٔ برنامه قابل دریافت‌اند؛ چیزی ذخیره یا به رایانه ارسال نمی‌شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (enabled) "دریافت اعلان فعال است" else "دریافت اعلان خاموش است")
+                Text(
+                    if (accessGranted) "دسترسی سیستمی تأیید شده" else "دسترسی اعلان در تنظیمات اندروید داده نشده",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = { requested ->
+                    if (!requested) {
+                        NotificationCapabilityPreferences.setEnabled(context, false)
+                        enabled = false
+                        status = "دریافت اعلان خاموش شد."
+                    } else {
+                        accessGranted = NotificationCapabilityPreferences.hasListenerAccess(context)
+                        if (accessGranted) {
+                            NotificationCapabilityPreferences.setEnabled(context, true)
+                            enabled = true
+                            status = "دریافت اعلان با فیلتر حریم خصوصی فعال شد."
+                        } else {
+                            NotificationCapabilityPreferences.setEnabled(context, false)
+                            enabled = false
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            status = "ابتدا دسترسی Kira را در صفحهٔ سیستم تأیید کن؛ سپس دوباره فعال‌سازی را بزن."
+                        }
+                    }
+                }
+            )
+        }
+        TextButton(onClick = {
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }) { Text("باز کردن تنظیمات دسترسی اعلان") }
+        TextButton(onClick = {
+            accessGranted = NotificationCapabilityPreferences.hasListenerAccess(context)
+            if (accessGranted) {
+                NotificationCapabilityPreferences.setEnabled(context, true)
+                enabled = true
+                status = "دسترسی تأیید شد و دریافت اعلان فعال شد."
+            } else {
+                status = "دسترسی هنوز از طرف سیستم اعطا نشده است."
+            }
+        }) { Text("بررسی دسترسی و فعال‌سازی") }
+        if (status != null) Text(status!!, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "اعلان‌های OTP، ورود، رمز، بانکی، پرداختی، پزشکی، شماره تلفن، ایمیل و کدهای عددی حذف می‌شوند. هیچ دکمه یا PendingIntent اعلان اجرا نمی‌شود.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PcDiscoverySettings() {
+    val context = LocalContext.current
+    val discovery = remember(context) { AndroidPcDiscovery(context) }
+    val candidates = remember { mutableStateListOf<DiscoveredKiraPc>() }
+    var scanning by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("کشف شبکه خاموش است؛ فقط با درخواست تو شروع می‌شود.") }
+
+    DisposableEffect(discovery) {
+        onDispose { discovery.stop() }
+    }
+
+    KiraCard {
+        Text("کشف رایانهٔ Kira در شبکهٔ محلی", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "کشف فقط نام سرویس و نشانی محلی را می‌خواند. نتیجه قابل جعل است و هنوز احراز هویت نشده؛ هیچ اتصال کنترلی، ارسال توکن یا اجرای فرمان انجام نمی‌شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            onClick = {
+                if (scanning) {
+                    discovery.stop()
+                    scanning = false
+                    status = "کشف شبکه متوقف شد."
+                } else {
+                    candidates.clear()
+                    scanning = true
+                    discovery.start(
+                        onFound = { candidate ->
+                            if (candidates.none { it.hostAddress == candidate.hostAddress && it.port == candidate.port }) {
+                                candidates.add(candidate)
+                            }
+                        },
+                        onStatus = { message -> status = message }
+                    )
+                }
+            }
+        ) { Text(if (scanning) "توقف جست‌وجو" else "جست‌وجوی رایانه‌ها") }
+        Text(status, style = MaterialTheme.typography.bodySmall)
+        if (candidates.isEmpty()) {
+            Text("هنوز رایانه‌ای پیدا نشده است.", style = MaterialTheme.typography.labelSmall)
+        } else {
+            candidates.forEach { candidate ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(candidate.serviceName, style = MaterialTheme.typography.titleSmall)
+                    Text("${candidate.hostAddress}:${candidate.port} · پروتکل ${candidate.protocolVersion}")
+                    Text("کشف‌شده، اما احراز هویت‌نشده؛ اتصال مسدود است.", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Text(
+            "اتصال امن و جفت‌سازی تا زمان وجود سرویس دسکتاپ با TLS pinning و کد یک‌بارمصرف در این نسخه غیرفعال می‌ماند.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 @Composable
 private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?) {
     val scope = rememberCoroutineScope()
