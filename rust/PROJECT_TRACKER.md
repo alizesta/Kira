@@ -377,6 +377,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Progress (2026-12-04, @ChatGPT):** Added a fail-closed regression test for durable audit failure: when the caller provides a read-only journal handle, the supervisor must stop after the handshake and must not emit the authenticated reply for that request. Factored deterministic authenticated health-request construction into a test helper. Seven new focused Rust test cases are now authored across IPC, supervisor audit, path policy and journal integrity; all remain unexecuted per owner-managed verification rules.
 
+**Progress (2026-12-04, @ChatGPT):** Added bounded file hashing: staged source files are capped at 64 MiB per file; recovery files use the existing 1 GiB bundle ceiling. The hash reader counts bytes, rejects growth beyond the limit, and compares initial/read/final lengths. Recovery verification now calls the bounded hash API. Added a focused Rust test source for over-limit rejection. Eight new focused Rust tests are now authored during this handoff; none were run. Updated the recovery-security documentation. These byte budgets do not replace filesystem quotas, timeouts or Windows Job Object limits.
+
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
 **Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
