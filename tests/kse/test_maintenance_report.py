@@ -79,7 +79,8 @@ def full_report(*, current_snapshot=None, audit_events=()):
 def test_report_contains_exact_check_outcomes_and_active_owner_controls():
     report = full_report()
     data = report.to_dict()
-    assert data["report_status"] == "COMPLETE"
+    assert data["report_status"] == "PARTIAL"
+    assert "AUDIT_EVENTS" in data["missing_sections"]
     assert [item["status"] for item in data["checks"]] == ["PASS", "NOT_RUN"]
     assert data["checks"][1]["started_at"] is None
     assert data["checks"][1]["exit_code"] is None
