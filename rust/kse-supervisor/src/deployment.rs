@@ -726,6 +726,7 @@ mod tests {
         journal.append_phase(BUNDLE_B, COMMIT_B, DeploymentPhase::Snapshotted).unwrap();
         journal.append_phase(BUNDLE_B, COMMIT_B, DeploymentPhase::ActivationPending).unwrap();
         journal.append_phase(BUNDLE_B, COMMIT_B, DeploymentPhase::ActiveCandidate).unwrap();
+        fs::write(&pointer_path, b"truncated-pointer").unwrap();
 
         let recovery = journal.reconcile_active_pointer(&pointer_path);
         assert_eq!(
