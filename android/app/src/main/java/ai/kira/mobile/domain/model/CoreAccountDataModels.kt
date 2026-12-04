@@ -56,6 +56,6 @@ data class CoreConversationPage(
 
 data class CoreMessagePage(
     val items: List<CoreMessageDocument>,
-    val truncatedAtServerLimit: Boolean,
+    val mayBeTruncatedAtServerLimit: Boolean,
     val cursorPaginationAvailable: Boolean = false
 )
