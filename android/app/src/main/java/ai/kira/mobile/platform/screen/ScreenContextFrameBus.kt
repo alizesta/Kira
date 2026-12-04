@@ -24,6 +24,7 @@ object ScreenContextFrameBus {
 
     val active: StateFlow<Boolean> = mutableActive.asStateFlow()
     val frames: SharedFlow<ScreenContextFrame> = mutableFrames.asSharedFlow()
+    internal val hasSubscribers: Boolean get() = mutableFrames.subscriptionCount.value > 0
 
     internal fun setActive(value: Boolean) {
         mutableActive.value = value
