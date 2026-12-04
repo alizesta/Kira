@@ -80,6 +80,7 @@ class TrustedReleaseKey(TypedDict):
 class RecoveryChannelFloor(TypedDict):
     channel: ReleaseChannel
     minimum_sequence: int
+    minimum_release_version: str
 
 
 class RecoveryTrustPolicy(TypedDict):
