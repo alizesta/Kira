@@ -12,6 +12,7 @@
 Python is the application boundary: it supplies UI/avatar presentation, LLM/provider and embedding calls, chat-history access, audio/TTS, and application lifecycle. It does not provide a fallback implementation for Rust-owned emotion or long-term-memory state.
 
 See:
+- [Android native build](ANDROID_BUILD.md) for the pinned arm64 Rust/NDK toolchain, dependency boundary and Gradle integration.
 - [Architecture](ARCHITECTURE.md) for ownership and invariants.
 - [Python bridge](PYTHON_BRIDGE.md) for lifecycle and native API contracts.
 - [Memory architecture](MEMORY_ARCHITECTURE.md) for the fresh schema-v3 memory store and intentional non-import of legacy memory files.
