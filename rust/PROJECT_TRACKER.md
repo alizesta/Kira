@@ -275,6 +275,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-02, KSE-12, KSE-06 (first slice)  
 **Goal:** When Kira lacks an ability (for example image generation) and the owner asks her to add it, she builds it into her own repository.
 
+**Progress (2026-12-04):** KSE-14.1 capability specification and read-only tool-reuse analysis are implementation-complete pending owner verification. Extension design and dependency/supply-chain review remain KSE-14.2; no capability is reported as implemented.
+
 **Agent instructions**
 1. Detect and state the missing ability honestly; offer to build it. Start only on the owner's request.
 2. Search her own code first; reuse existing providers, tools and settings.
@@ -889,12 +891,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-14.1 — Capability Request & Gap Analysis
 
-**Status:** [~] IN PROGRESS — @Capability Engineer  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/capability_gap.py`, schema/model/export updates, `tests/kse/test_capability_gap.py`, `docs/KSE_CAPABILITY_GAP.md`; tests not run)  
 **Primary agent:** Capability Engineer  
 **Depends on:** KSE-02, KSE-03, KSE-12  
 **Goal:** When asked to build a missing ability, translate the request into a capability specification: user outcome, trigger, inputs/outputs, permissions, data touched, external services, dependencies, threat model and acceptance tests. Check whether existing Kira services/tools already provide it before proposing new code.
 
-**Progress (2026-12-04):** Claimed. The gap analyzer will compare a structured capability specification with the live read-only tool inventory, report exact reuse evidence and distinguish a potential gap from a proven absence. It will not add permissions, dependencies, external services, tools or code.
+**Progress (2026-12-04):** Added a bounded capability specification (outcome, trigger, operations, inputs/outputs, permissions, data scope, external services, dependencies, threat considerations and acceptance criteria) and read-only analyzer over `ToolRegistry.all()`. It emits up to ten ranked matches with matched/unmatched operations, input/output coverage, categories, parameter names, access/permission levels and backend. Decisions distinguish reuse candidate, partial reuse, potential gap and incomplete specification; lexical non-match is explicitly not proof of absence. Reports always state `NOT_IMPLEMENTED` and list every permission/data-scope/service/dependency item requiring owner approval. Added v1 schemas, TypedDicts, tests and docs. No tools were executed, no permissions/dependencies/services were added, and tests/builds/Actions were not run.
 
 **Deliverables**
 - Capability gap analyzer; capability specification template; existing-tool reuse report.
