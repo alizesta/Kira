@@ -20,6 +20,8 @@ $RecoveryRoot = Join-Path $StateRoot 'Recovery'
 $AuditRoot = Join-Path $RecoveryRoot 'Audit'
 $TrustAnchor = Join-Path $AuditRoot 'recovery-manifest.sha256'
 $AuditJournal = Join-Path $AuditRoot 'supervisor-audit.ksej'
+$DeploymentJournal = Join-Path $AuditRoot 'deployment-journal.ksej'
+$ActiveVersionPointer = Join-Path $AuditRoot 'active-version.txt'
 $CreatedService = $false
 
 function Assert-Administrator {
@@ -126,6 +128,25 @@ try {
     }
     $journalSddl = "D:P(A;;RC;;;OW)(A;;0x0016019B;;;$serviceSid)(A;;GA;;;SY)"
     Set-FileDacl $AuditJournal $journalSddl
+
+    # Pre-create the monotonic deployment journal and active-version pointer.
+    # These are fixed files: the service can read/write their contents but has
+    # no WRITE_DAC/WRITE_OWNER/DELETE rights and cannot add sibling files.
+    if (-not (Test-Path -LiteralPath $DeploymentJournal)) {
+        [IO.File]::WriteAllBytes($DeploymentJournal, [byte[]]@())
+    }
+    if (-not (Test-Path -LiteralPath $ActiveVersionPointer)) {
+        [IO.File]::WriteAllBytes($ActiveVersionPointer, [byte[]]@())
+    }
+    foreach ($stateFile in @($DeploymentJournal, $ActiveVersionPointer)) {
+        $stateItem = Get-Item -LiteralPath $stateFile -Force
+        if ($stateItem.PSIsContainer -or (($stateItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+            throw "Deployment state path must be a regular, non-reparse file: $stateFile"
+        }
+    }
+    $deploymentStateSddl = "D:P(A;;RC;;;OW)(A;;0x00120083;;;$serviceSid)(A;;GA;;;SY)"
+    Set-FileDacl $DeploymentJournal $deploymentStateSddl
+    Set-FileDacl $ActiveVersionPointer $deploymentStateSddl
 
     # Lock down the directory only after its fixed files have been provisioned.
     # The service can list/traverse/read attributes but cannot create or remove
