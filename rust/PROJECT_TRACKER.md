@@ -756,7 +756,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-09.1 — Baseline Metrics & Benchmark Specification
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] — @Claude2 IN PROGRESS  
 **Primary agent:** Assigned agent  
 **Depends on:** KSE-02, KSE-03  
 **Goal:** Establish reproducible baselines for startup, idle CPU/RAM, task/retrieval latency, model routing, UI responsiveness and supported hardware metrics. Specify environment capture and warm/cold measurement methodology; separate owner hardware data from agent/container measurements.
