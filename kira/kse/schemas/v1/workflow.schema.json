@@ -1193,6 +1193,14 @@
         },
         "created_at": {
           "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "approval_items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "maxItems": 128
         }
       },
       "required": [
@@ -1208,7 +1216,8 @@
         "unmatched_operations",
         "approval_required",
         "reasons",
-        "created_at"
+        "created_at",
+        "approval_items"
       ],
       "additionalProperties": false
     }
