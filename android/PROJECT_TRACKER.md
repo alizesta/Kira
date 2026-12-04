@@ -223,15 +223,15 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 - [x] **AND-000 — Establish branch and source baseline.** Baseline recorded below; no source changes.
 - [x] **AND-001 — Audit and classify legacy Android implementation.** See [LEGACY_AUDIT.md](LEGACY_AUDIT.md). Inventory app/build structure, Compose/navigation, composition root, chat, provider/model routing, persistence, Core client, Shenava/voice, floating assistant and existing tests; classify each reusable area KEEP / ADAPT / REWRITE / DROP with evidence.
-- [x] **AND-002 — Audit Core backend and deployment gap.** See [CORE_BACKEND_AUDIT.md](CORE_BACKEND_AUDIT.md). Verify actual endpoints, auth/session lifecycle, DB migrations, chat path vs Harness, credentials, errors, streaming, idempotency, pagination, rate limits and deployment/security gaps.
-- [~] **AND-003 — Freeze first-slice architecture, dependencies and acceptance matrix.** @ChatGPT — reconciling legacy build metadata, architecture boundaries, licensing evidence and first-slice acceptance; no Android source edits. Confirm Kotlin/AGP/Compose/SDK/NDK/ABI versions, licenses, minimum Android API, supported devices, package boundaries, first-slice behavior and reproducible local build commands.
+- [x] **AND-002 — Audit Core backend and deployment gap.** See [CORE_BACKEND_AUDIT.md](CORE_BACKEND_AUDIT.md) and [CORE_CONTRACT_AUDIT.md](CORE_CONTRACT_AUDIT.md). Verify actual endpoints, auth/session lifecycle, DB migrations, chat path vs Harness, credentials, errors, streaming, idempotency, pagination, rate limits and deployment/security gaps.
+- [x] **AND-003 — Freeze first-slice architecture, dependencies and acceptance matrix.** See [ANDROID_BASELINE.md](ANDROID_BASELINE.md).
 
-**Phase 0 exit gate — required before Phase 1:** review the branch/source baseline; reconcile the legacy audit with actual source; validate Core/OpenAPI assumptions; review dependency/license and architecture decisions; confirm the minimum device/API matrix and build path. Record audit evidence and unresolved blockers. Do not run GitHub Actions.
+**Phase 0 exit gate — closed at source/documentation level:** branch/source baseline, legacy inventory, Core/deployment review, API/parity comparison, architecture/ownership, direct dependency licenses, API/ABI matrix and local build entry point are recorded in the linked audit documents. Actual Gradle sync/build and device validation remain Phase 1 exit-gate work. No GitHub Actions were run.
 
 
 **AND-000 baseline evidence (2026-12-04):**
 
-- Active branch `feature/android-harness`: `a52f553d471092c87b3a1a1c0a66da787007e97b` (tree `a52f553d471092c87b3a1a1c0a66da787007e97b`).
+- Active branch `feature/android-harness`: `a52f553d471092c87b3a1a1c0a66da787007e97b` (tree `ed500de142422c4e3c6f43b5f6112aaa9193c070`).
 - Base `new-main`: `61b1a4205ebd03b2e003948592a4274bf82aadc2`.
 - Read-only legacy reference `feature/android-ai-assistant`: `28bf4fa19bf45436578132acb05faa24471b2620`; Android subtree `85906c7ff656207ccb9da0d8de6452cf6d95ed36`.
 - Active branch contains only `android/PROJECT_TRACKER.md` under `android/`; no Android Gradle project or app source is present yet.
