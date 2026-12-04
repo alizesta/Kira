@@ -58,6 +58,16 @@ const STAGING_ROOT_CLIENT_ACCESS: u32 = 0x0013_01FF;
 const VERSION_READ_EXECUTE_ACCESS: u32 = 0x0012_00A9;
 const MAX_VERSION_FILES: usize = 10_000;
 const IMMUTABLE_MANIFEST_DIGEST_FILENAME: &str = "manifest.sha256";
+const MAX_VALIDATION_REPORT_BYTES: u64 = 1_048_576;
+const REQUIRED_VALIDATION_CHECKS: [&str; 7] = [
+    "static.diff_check",
+    "python.compileall",
+    "kse.focused_tests",
+    "python.full_tests",
+    "python.dependency_consistency",
+    "rust.workspace_check",
+    "windows.owner_smoke",
+];
 const DEPLOYMENT_MIN_FREE_SPACE_BYTES: u64 = 64 * 1024 * 1024;
 const DEPLOYMENT_PER_FILE_OVERHEAD_BYTES: u64 = 4 * 1024;
 
@@ -105,6 +115,283 @@ pub struct DeploymentPreflight {
     pub required_free_bytes: u64,
     pub available_free_bytes: u64,
     pub rollback: RollbackReadiness,
+}
+
+fn json_required_string<'a>(
+    object: &'a serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<&'a str> {
+    object.get(key).and_then(serde_json::Value::as_str).ok_or(
+        SupervisorError::IntegrityFailure("validation report contains a missing or invalid string field"),
+    )
+}
+
+fn json_allowed_keys(
+    object: &serde_json::Map<String, serde_json::Value>,
+    allowed: &[&str],
+) -> Result<()> {
+    if object.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err(SupervisorError::IntegrityFailure(
+            "validation report contains an unsupported field",
+        ));
+    }
+    Ok(())
+}
+
+fn valid_report_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+}
+
+fn validate_report_evidence_refs(value: &serde_json::Value) -> Result<()> {
+    let refs = value.as_array().ok_or(
+        SupervisorError::IntegrityFailure("validation evidence references must be an array"),
+    )?;
+    if refs.is_empty() || refs.len() > 32 {
+        return Err(SupervisorError::IntegrityFailure(
+            "passing validation checks require 1..32 evidence references",
+        ));
+    }
+    for reference in refs {
+        let object = reference.as_object().ok_or(
+            SupervisorError::IntegrityFailure("validation evidence reference must be an object"),
+        )?;
+        json_allowed_keys(object, &["ref_id", "kind", "revision", "sha256", "uri"])?;
+        let ref_id = json_required_string(object, "ref_id")?;
+        let kind = json_required_string(object, "kind")?;
+        if !valid_report_identifier(ref_id)
+            || !matches!(
+                kind,
+                "log" | "file" | "commit" | "tool_result" | "validation" | "event" | "metric"
+            )
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "validation evidence reference identity or kind is invalid",
+            ));
+        }
+        if let Some(revision) = object.get("revision") {
+            if !revision.as_str().is_some_and(|value| !value.is_empty() && value.len() <= 128) {
+                return Err(SupervisorError::IntegrityFailure(
+                    "validation evidence revision is invalid",
+                ));
+            }
+        }
+        if let Some(digest) = object.get("sha256") {
+            if !digest.as_str().is_some_and(valid_sha256) {
+                return Err(SupervisorError::IntegrityFailure(
+                    "validation evidence digest is invalid",
+                ));
+            }
+        }
+        if let Some(uri) = object.get("uri") {
+            if !uri.as_str().is_some_and(|value| value.len() <= 2048) {
+                return Err(SupervisorError::IntegrityFailure(
+                    "validation evidence URI is invalid",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Require a complete owner-local KSE-06.1 report bound to the exact candidate
+/// source revision. Missing mandatory results, failures, and non-owner reports
+/// block activation before any immutable version directory is created.
+fn validate_deployment_validation_report(bytes: &[u8], source_commit: &str) -> Result<()> {
+    if bytes.is_empty() || bytes.len() as u64 > MAX_VALIDATION_REPORT_BYTES {
+        return Err(SupervisorError::IntegrityFailure(
+            "deployment validation report size is invalid",
+        ));
+    }
+    let report: serde_json::Value = serde_json::from_slice(bytes)?;
+    let object = report.as_object().ok_or(
+        SupervisorError::IntegrityFailure("deployment validation report must be an object"),
+    )?;
+    json_allowed_keys(
+        object,
+        &[
+            "schema_version",
+            "report_id",
+            "patch_sha256",
+            "source_revision",
+            "mode",
+            "status",
+            "checks",
+            "started_at",
+            "completed_at",
+            "correlation_id",
+        ],
+    )?;
+    if json_required_string(object, "schema_version")? != "1.0"
+        || json_required_string(object, "mode")? != "OWNER_LOCAL"
+        || json_required_string(object, "status")? != "PASS"
+        || !valid_report_identifier(json_required_string(object, "report_id")?)
+        || !valid_report_identifier(json_required_string(object, "correlation_id")?)
+        || !valid_sha256(json_required_string(object, "patch_sha256")?)
+    {
+        return Err(SupervisorError::IntegrityFailure(
+            "deployment validation report schema, mode, identity or aggregate status is invalid",
+        ));
+    }
+    let report_revision = json_required_string(object, "source_revision")?;
+    if !crate::deployment::valid_commit_id(report_revision)
+        || !report_revision.eq_ignore_ascii_case(source_commit)
+    {
+        return Err(SupervisorError::IntegrityFailure(
+            "deployment validation report does not match the candidate source revision",
+        ));
+    }
+    for field in ["started_at", "completed_at"] {
+        let value = json_required_string(object, field)?;
+        if value.is_empty() || value.len() > 64 {
+            return Err(SupervisorError::IntegrityFailure(
+                "deployment validation report timestamp is invalid",
+            ));
+        }
+    }
+
+    let checks = object.get("checks").and_then(serde_json::Value::as_array).ok_or(
+        SupervisorError::IntegrityFailure("deployment validation checks must be an array"),
+    )?;
+    if checks.is_empty() || checks.len() > 512 {
+        return Err(SupervisorError::IntegrityFailure(
+            "deployment validation check count is outside its limit",
+        ));
+    }
+
+    let mut seen = BTreeSet::new();
+    let mut required_passes = BTreeSet::new();
+    for check in checks {
+        let entry = check.as_object().ok_or(
+            SupervisorError::IntegrityFailure("deployment validation check must be an object"),
+        )?;
+        json_allowed_keys(
+            entry,
+            &[
+                "check_id",
+                "status",
+                "tier",
+                "mandatory",
+                "owner_only",
+                "detail",
+                "evidence_refs",
+                "command",
+                "exit_code",
+                "duration_ms",
+                "started_at",
+                "completed_at",
+                "waiver_reason",
+            ],
+        )?;
+        let check_id = json_required_string(entry, "check_id")?;
+        let status = json_required_string(entry, "status")?;
+        let tier = json_required_string(entry, "tier")?;
+        let mandatory = entry.get("mandatory").and_then(serde_json::Value::as_bool).ok_or(
+            SupervisorError::IntegrityFailure("validation check mandatory flag is missing"),
+        )?;
+        let owner_only = entry.get("owner_only").and_then(serde_json::Value::as_bool).ok_or(
+            SupervisorError::IntegrityFailure("validation check owner-only flag is missing"),
+        )?;
+        if !valid_report_identifier(check_id)
+            || !seen.insert(check_id.to_owned())
+            || !matches!(
+                tier,
+                "STATIC" | "IMPORT_SYNTAX" | "FOCUSED_TESTS" | "REGRESSION_TESTS"
+                    | "PACKAGE_BUILD" | "OWNER_HARDWARE"
+            )
+            || !matches!(
+                status,
+                "PASS" | "FAIL" | "BLOCKED" | "NOT_RUN" | "INCONCLUSIVE" | "WAIVED"
+            )
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "deployment validation check identity, tier, status or uniqueness is invalid",
+            ));
+        }
+        if status == "FAIL" || (mandatory && status != "PASS") {
+            return Err(SupervisorError::IntegrityFailure(
+                "deployment validation contains a failed or incomplete mandatory check",
+            ));
+        }
+        if status == "PASS" {
+            let evidence = entry.get("evidence_refs").ok_or(
+                SupervisorError::IntegrityFailure("passing validation check lacks evidence"),
+            )?;
+            validate_report_evidence_refs(evidence)?;
+        } else if status == "WAIVED" {
+            let reason = json_required_string(entry, "waiver_reason")?;
+            if mandatory || reason.trim().is_empty() || reason.len() > 2048 {
+                return Err(SupervisorError::IntegrityFailure(
+                    "mandatory or unjustified validation waiver is not allowed",
+                ));
+            }
+        }
+        if check_id == "windows.owner_smoke"
+            && (!owner_only || tier != "OWNER_HARDWARE" || status != "PASS")
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "Windows owner acceptance evidence is missing or incorrectly classified",
+            ));
+        }
+        if REQUIRED_VALIDATION_CHECKS.contains(&check_id) {
+            if !mandatory || status != "PASS" {
+                return Err(SupervisorError::IntegrityFailure(
+                    "a required KSE baseline validation check is not passed and mandatory",
+                ));
+            }
+            required_passes.insert(check_id.to_owned());
+        }
+    }
+    if REQUIRED_VALIDATION_CHECKS
+        .iter()
+        .any(|required| !required_passes.contains(*required))
+    {
+        return Err(SupervisorError::IntegrityFailure(
+            "deployment validation report omits a required KSE baseline check",
+        ));
+    }
+    Ok(())
+}
+
+fn verify_deployment_validation_report(
+    source_root: &Path,
+    verified: &ProtectedVerifiedRecoveryBundle,
+) -> Result<()> {
+    let entry = verified.files().iter().find(|file| {
+        file.path.eq_ignore_ascii_case("validation-report.json")
+    }).ok_or(SupervisorError::IntegrityFailure(
+        "candidate manifest does not contain validation-report.json",
+    ))?;
+    if entry.length == 0 || entry.length > MAX_VALIDATION_REPORT_BYTES {
+        return Err(SupervisorError::IntegrityFailure(
+            "candidate validation report entry size is invalid",
+        ));
+    }
+    let report_path = canonical_file_under(source_root, &entry.path)?;
+    let mut report_file = open_existing_file_read_safe(&report_path)?;
+    let metadata = report_file.metadata()?;
+    if !metadata.is_file() || metadata.len() != entry.length {
+        return Err(SupervisorError::IntegrityFailure(
+            "candidate validation report changed after manifest verification",
+        ));
+    }
+    let mut bytes = Vec::with_capacity(entry.length as usize);
+    report_file
+        .by_ref()
+        .take(MAX_VALIDATION_REPORT_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != entry.length
+        || !constant_time_eq(&sha256_bytes(&bytes), &entry.sha256)
+    {
+        return Err(SupervisorError::IntegrityFailure(
+            "candidate validation report bytes do not match the verified manifest",
+        ));
+    }
+    validate_deployment_validation_report(&bytes, verified.source_commit())
 }
 
 /// Validated handle-backed view of the installer-provisioned Versions root.
@@ -241,8 +528,14 @@ impl WindowsDeploymentStore {
     pub fn preflight_candidate(
         &self,
         journal: &DeploymentJournal,
+        source_root: &Path,
         verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<DeploymentPreflight> {
+        let source_root = canonical_directory(source_root)?;
+        if !source_root.starts_with(&self.staging_root) {
+            return Err(SupervisorError::UnsafePath);
+        }
+        verify_deployment_validation_report(&source_root, verified)?;
         if verified.files().is_empty()
             || verified.files().len() > MAX_VERSION_FILES
             || verified.manifest_bytes().is_empty()
@@ -546,7 +839,7 @@ impl WindowsDeploymentStore {
         source_root: &Path,
         verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<PathBuf> {
-        let _preflight = self.preflight_candidate(journal, verified)?;
+        let _preflight = self.preflight_candidate(journal, source_root, verified)?;
         journal.begin_verified_candidate(verified)?;
         let path = match self.materialize_verified_bundle(source_root, verified) {
             Ok(path) => path,
@@ -1264,6 +1557,98 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample_validation_report(commit: &str) -> serde_json::Value {
+        let checks = REQUIRED_VALIDATION_CHECKS
+            .iter()
+            .map(|check_id| {
+                serde_json::json!({
+                    "check_id": check_id,
+                    "status": "PASS",
+                    "tier": if *check_id == "windows.owner_smoke" {
+                        "OWNER_HARDWARE"
+                    } else if *check_id == "static.diff_check" {
+                        "STATIC"
+                    } else if *check_id == "python.compileall" {
+                        "IMPORT_SYNTAX"
+                    } else if *check_id == "kse.focused_tests" {
+                        "FOCUSED_TESTS"
+                    } else if *check_id == "python.full_tests" {
+                        "REGRESSION_TESTS"
+                    } else {
+                        "PACKAGE_BUILD"
+                    },
+                    "mandatory": true,
+                    "owner_only": *check_id == "windows.owner_smoke",
+                    "evidence_refs": [{
+                        "ref_id": format!("evidence.{}", check_id),
+                        "kind": "validation",
+                        "revision": commit,
+                        "sha256": "a".repeat(64)
+                    }]
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({
+            "schema_version": "1.0",
+            "report_id": "validation:release-1",
+            "patch_sha256": "b".repeat(64),
+            "source_revision": commit,
+            "mode": "OWNER_LOCAL",
+            "status": "PASS",
+            "checks": checks,
+            "started_at": "2026-12-04T00:00:00Z",
+            "completed_at": "2026-12-04T00:01:00Z",
+            "correlation_id": "validation:release-1"
+        })
+    }
+
+    #[test]
+    fn deployment_validation_requires_all_owner_local_baseline_checks() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let report = sample_validation_report(commit);
+        let encoded = serde_json::to_vec(&report).unwrap();
+        assert!(validate_deployment_validation_report(&encoded, commit).is_ok());
+    }
+
+    #[test]
+    fn deployment_validation_rejects_non_pass_and_not_run_mandatory_checks() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let mut report = sample_validation_report(commit);
+        report["checks"][2]["status"] = serde_json::json!("NOT_RUN");
+        report["status"] = serde_json::json!("NOT_RUN");
+        let encoded = serde_json::to_vec(&report).unwrap();
+        assert!(validate_deployment_validation_report(&encoded, commit).is_err());
+    }
+
+    #[test]
+    fn deployment_validation_rejects_wrong_revision_and_missing_baseline_check() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let mut wrong_revision = sample_validation_report(commit);
+        wrong_revision["source_revision"] =
+            serde_json::json!("1123456789abcdef0123456789abcdef01234567");
+        let encoded = serde_json::to_vec(&wrong_revision).unwrap();
+        assert!(validate_deployment_validation_report(&encoded, commit).is_err());
+
+        let mut missing_check = sample_validation_report(commit);
+        missing_check["checks"].as_array_mut().unwrap().pop();
+        let encoded = serde_json::to_vec(&missing_check).unwrap();
+        assert!(validate_deployment_validation_report(&encoded, commit).is_err());
+    }
+
+    #[test]
+    fn deployment_validation_requires_owner_local_mode_and_evidence() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let mut wrong_mode = sample_validation_report(commit);
+        wrong_mode["mode"] = serde_json::json!("ISOLATED");
+        let encoded = serde_json::to_vec(&wrong_mode).unwrap();
+        assert!(validate_deployment_validation_report(&encoded, commit).is_err());
+
+        let mut missing_evidence = sample_validation_report(commit);
+        missing_evidence["checks"][0]["evidence_refs"] = serde_json::json!([]);
+        let encoded = serde_json::to_vec(&missing_evidence).unwrap();
+        assert!(validate_deployment_validation_report(&encoded, commit).is_err());
+    }
 
     #[test]
     fn deployment_free_space_budget_includes_metadata_and_reserve() {
