@@ -423,7 +423,8 @@
                   "FAIL",
                   "BLOCKED",
                   "NOT_RUN",
-                  "INCONCLUSIVE"
+                  "INCONCLUSIVE",
+                  "WAIVED"
                 ]
               },
               "detail": {
@@ -436,6 +437,45 @@
                   "$ref": "common.schema.json#/$defs/EvidenceRef"
                 },
                 "maxItems": 32
+              },
+              "tier": {
+                "type": "string",
+                "enum": [
+                  "STATIC",
+                  "IMPORT_SYNTAX",
+                  "FOCUSED_TESTS",
+                  "REGRESSION_TESTS",
+                  "PACKAGE_BUILD",
+                  "OWNER_HARDWARE"
+                ]
+              },
+              "mandatory": {
+                "type": "boolean"
+              },
+              "owner_only": {
+                "type": "boolean"
+              },
+              "command": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "duration_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "started_at": {
+                "$ref": "common.schema.json#/$defs/Timestamp"
+              },
+              "completed_at": {
+                "$ref": "common.schema.json#/$defs/Timestamp"
+              },
+              "waiver_reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
               }
             },
             "required": [
