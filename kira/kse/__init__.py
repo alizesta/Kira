@@ -84,6 +84,7 @@ from .repair_registry import (
     RepairTargetScope,
     RepairTargetType,
     RepairTransactionMode,
+    repair_plan_from_dict,
 )
 
 from .migration import (
@@ -116,6 +117,7 @@ __all__ = [
     "RepairTargetScope",
     "RepairTargetType",
     "RepairTransactionMode",
+    "repair_plan_from_dict",
     "MigrationApproval",
     "MigrationBackupEvidence",
     "MigrationCoordinator",
