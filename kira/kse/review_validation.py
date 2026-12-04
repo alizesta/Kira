@@ -11,7 +11,7 @@ from typing import Any, Literal, Mapping, Sequence
 
 from .self_review import SelfReviewReport
 
-EvidenceType = Literal["SOURCE", "INDEX_CONTEXT", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"]
+EvidenceType = Literal["SOURCE", "INDEX_CONTEXT", "TEST_SOURCE", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"]
 EvidenceRelation = Literal["SUPPORTS", "CONTRADICTS", "NEUTRAL"]
 AssessmentStatus = Literal["CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"]
 Priority = Literal["P0", "P1", "P2", "P3"]
@@ -55,7 +55,7 @@ class ReviewEvidence:
             raise ValueError("Evidence SHA-256 is invalid.")
         if not self.uri or len(self.uri) > 2048 or any(ord(char) < 32 for char in self.uri):
             raise ValueError("Evidence URI is invalid.")
-        if self.evidence_type not in {"SOURCE", "INDEX_CONTEXT", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"}:
+        if self.evidence_type not in {"SOURCE", "INDEX_CONTEXT", "TEST_SOURCE", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"}:
             raise ValueError("Unsupported evidence type.")
         if self.relation not in {"SUPPORTS", "CONTRADICTS", "NEUTRAL"}:
             raise ValueError("Unsupported evidence relation.")
@@ -64,6 +64,7 @@ class ReviewEvidence:
         allowed_kinds = {
             "SOURCE": {"file"},
             "INDEX_CONTEXT": {"event"},
+            "TEST_SOURCE": {"file"},
             "CALL_SITE": {"file"},
             "CONTRACT": {"file"},
             "TEST_RESULT": {"validation", "tool_result"},
@@ -187,7 +188,11 @@ class FindingValidationService:
         revision = _identifier(report.source_revision, "review source revision")
         if _identifier(current_revision, "current revision") != revision:
             raise ValueError("Finding validation requires the current source revision.")
-        if snapshot.source_revision != revision or snapshot.snapshot_id != report.index_snapshot_id:
+        if (
+            snapshot.source_revision != revision
+            or snapshot.snapshot_id != report.index_snapshot_id
+            or not _SHA_RE.fullmatch(snapshot.snapshot_id)
+        ):
             raise ValueError("Review report and KSE-02 evidence snapshot do not match.")
         if len(report.findings) > _MAX_ASSESSMENTS:
             raise ValueError("Source review exceeds the finding validation limit.")
