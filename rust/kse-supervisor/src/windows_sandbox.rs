@@ -70,6 +70,7 @@ use windows_sys::Win32::{
 };
 
 const ALL_APPLICATION_PACKAGES_SID: &str = "S-1-15-2-1";
+const WORKER_PARENT_SERVICE_ACCESS: u32 = 0x0012_00A0;
 const WORKER_ROOT_SERVICE_ACCESS: u32 = 0x0012_00E4;
 const WORKER_ROOT_APP_TRAVERSE: u32 = 0x0010_0020;
 const WORKSPACE_PACKAGE_ACCESS: u32 = 0x0013_01FF;
@@ -155,6 +156,7 @@ pub struct AppContainerWorkspace {
     workspace: PathBuf,
     profile_name: Vec<u16>,
     package_sid: PSID,
+    _ancestor_handles: Vec<OwnedHandle>,
     _root_handle: OwnedHandle,
     workspace_handle: Option<OwnedHandle>,
     materialized_files: BTreeSet<String>,
@@ -168,12 +170,35 @@ impl AppContainerWorkspace {
     pub fn create(worker_root: &Path, service_sid: &str) -> Result<Self> {
         validate_service_sid(service_sid)?;
         let root = canonical_directory(worker_root)?;
+        let state_root = root.parent().ok_or(SupervisorError::UnsafePath)?;
+        if state_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("KiraKSE")) {
+            return Err(SupervisorError::UnsafePath);
+        }
+        let state_root = canonical_directory(state_root)?;
+        let recovery_root = canonical_directory(&state_root.join("Recovery"))?;
+        let state_handle = open_directory_handle(
+            &state_root,
+            READ_CONTROL | FILE_READ_ATTRIBUTES,
+        )?;
+        let recovery_handle = open_directory_handle(
+            &recovery_root,
+            READ_CONTROL | FILE_READ_ATTRIBUTES,
+        )?;
+        let expected_parent_dacl = worker_parent_sddl(service_sid);
+        if read_handle_dacl_sddl(state_handle.0)? != expected_parent_dacl
+            || read_handle_dacl_sddl(recovery_handle.0)? != expected_parent_dacl
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "worker ancestor DACLs do not match the installer-provisioned traverse-only policy",
+            ));
+        }
         let root_handle = open_directory_handle(&root, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
         if read_handle_dacl_sddl(root_handle.0)? != worker_root_sddl(service_sid) {
             return Err(SupervisorError::IntegrityFailure(
                 "worker root DACL does not match the installer-provisioned policy",
             ));
         }
+        let ancestor_handles = vec![state_handle, recovery_handle];
 
         let mut random = [0_u8; 16];
         let random_status = unsafe {
@@ -251,6 +276,7 @@ impl AppContainerWorkspace {
             workspace,
             profile_name,
             package_sid,
+            _ancestor_handles: ancestor_handles,
             _root_handle: root_handle,
             workspace_handle: Some(workspace_handle),
             materialized_files: BTreeSet::new(),
@@ -803,6 +829,11 @@ fn apply_workspace_dacl(handle: HANDLE, service_sid: &str, package_sid: PSID) ->
     if set != 0 {
         return Err(std::io::Error::from_raw_os_error(set as i32).into());
     }
+    if read_handle_dacl_sddl(handle)? != sddl {
+        return Err(SupervisorError::IntegrityFailure(
+            "worker workspace DACL did not persist exactly as requested",
+        ));
+    }
     Ok(())
 }
 
@@ -893,6 +924,12 @@ fn sid_to_string(sid: PSID) -> Result<String> {
         .map_err(|_| SupervisorError::IntegrityFailure("AppContainer SID is not valid UTF-16"));
     unsafe { LocalFree(pointer as _) };
     result
+}
+
+fn worker_parent_sddl(service_sid: &str) -> String {
+    format!(
+        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x{WORKER_PARENT_SERVICE_ACCESS:08X};;;{service_sid})(A;;0x{WORKER_ROOT_APP_TRAVERSE:08X};;;{ALL_APPLICATION_PACKAGES_SID})"
+    )
 }
 
 fn worker_root_sddl(service_sid: &str) -> String {
