@@ -32,7 +32,7 @@ class JsonSharedCharacterProfileDecoder : SharedCharacterProfileDecoder {
         val prompt = if (systemPrompt.isNotBlank()) systemPrompt else sequenceOf(
             json.optString("prompt").trim(),
             json.optString("specialty_prompt").trim()
-        ).filter(String::isNotBlank).joinToString("\\n\\n")
+        ).filter(String::isNotBlank).joinToString("\n\n")
         val name = json.optString("name").trim().takeIf(String::isNotBlank)
         val description = json.optString("description").trim().takeIf(String::isNotBlank)
         require(name == null || name.length <= 80)
