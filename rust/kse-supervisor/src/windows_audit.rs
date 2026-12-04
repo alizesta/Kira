@@ -568,7 +568,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_trust_anchor_is_read_only_and_fixed_name() {
+    fn recovery_trust_anchor_is_read_only_to_service_and_fixed_name() {
         let sid = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
         assert_eq!(
             protected_recovery_trust_anchor_sddl(sid),
