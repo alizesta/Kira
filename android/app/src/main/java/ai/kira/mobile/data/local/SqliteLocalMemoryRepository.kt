@@ -116,5 +116,13 @@ class SqliteLocalMemoryRepository(private val database: KiraLocalDatabase) : Loc
         )
     }
 
+    @Synchronized
+    override fun clearDevice(accountId: AccountId, deviceId: DeviceId): Int =
+        database.writableDatabase.delete(
+            "local_memory",
+            "account_id = ? AND device_id = ?",
+            arrayOf(accountId.value, deviceId.value)
+        )
+
     private companion object { const val MAX_QUERY_LIMIT = 200 }
 }
