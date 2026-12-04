@@ -127,7 +127,12 @@ impl WindowsDeploymentStore {
         }
         let recovery_root = protected_audit_root.parent().ok_or(SupervisorError::UnsafePath)?;
         let recovery_root = canonical_directory(recovery_root)?;
-        if recovery_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Recovery")) {
+        if recovery_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Recovery"))
+            || recovery_root.parent() != Some(state_root.as_path())
+        {
+            return Err(SupervisorError::UnsafePath);
+        }
+        if protected_audit_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Audit")) {
             return Err(SupervisorError::UnsafePath);
         }
         let recovery_handle = open_directory_handle(
