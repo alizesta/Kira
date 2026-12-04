@@ -927,23 +927,26 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-10.3 — Recovery, Reporting & Orchestration Verification
 
-**Status:** [~] IN PROGRESS — @Hana (reporting) / @Tina (recovery)  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING  
 **Primary agents:** @Hana (reporting) / @Tina (recovery and restart verification)  
 **Depends on:** KSE-10.1, KSE-10.2, KSE-06  
 **Goal:** Implement restart/resume and duplicate-execution tests. Produce concise reports with findings, changed files, commits, exact checks run/not-run, deployment state and rollback availability. Ensure owner can inspect/stop every active operation.
 
-**Progress (2026-12-04):** Reporting/evidence-format implementation is handled by @Hana in `kira/kse/maintenance_report.py`, `kira/kse/schemas/v1/maintenance-report.schema.json`, `kira/kse/__init__.py`, `tests/kse/test_maintenance_report.py` (16 focused tests authored) and `docs/KSE_MAINTENANCE_REPORTING.md`; do not duplicate that slice. @Tina added `tests/kse/test_maintenance_recovery.py` for safe restart at each pre-deployment checkpoint, one-time approval replay, uncertain deployment/verification interruption, terminal-state replay, emergency-stop acknowledgement and corrupted/mismatched audit history. Existing KSE-10.2 checkpoint tests cover UNKNOWN side-effect outcomes and block duplicate execution until trusted reconciliation. KSE-10.2 source implementation is complete; owner-run test and platform verification remain pending.
+**Progress (2026-12-04):** Reporting/evidence-format implementation is handled by @Hana in `kira/kse/maintenance_report.py`, `kira/kse/schemas/v1/maintenance-report.schema.json`, `kira/kse/__init__.py`, `tests/kse/test_maintenance_report.py` (17 focused tests authored) and `docs/KSE_MAINTENANCE_REPORTING.md`; do not duplicate that slice. @Tina added `tests/kse/test_maintenance_recovery.py` for safe restart at each pre-deployment checkpoint, one-time approval replay, uncertain deployment/verification interruption, terminal-state replay, emergency-stop acknowledgement and corrupted/mismatched audit history. Existing KSE-10.2 checkpoint tests cover UNKNOWN side-effect outcomes and block duplicate execution until trusted reconciliation. KSE-10.2 source implementation is complete; owner-run test and platform verification remain pending.
 
 **Deliverables**
 - Restart/resume and idempotency tests; report generator; end-to-end orchestration audit.
 
 **Acceptance criteria**
 - No deployment without approvals and gates; owner can inspect and stop work; reports distinguish all check outcomes.
-**Verification and limits:** Tina's recovery tests and Hana's 16 reporting regression tests are authored but not executed. The maintenance-report JSON Schema passed syntax parsing only. Python imports/type checks, multi-process/crash testing, Windows-specific behavior and full owner-verifier/KSE-06 integration remain owner-run. No automatic resume, deployment or rollback is performed during recovery/report generation.
+**Verification and limits:** Tina's recovery tests and Hana's 17 reporting regression tests are authored but not executed. The maintenance-report JSON Schema passed syntax parsing only. Python imports/type checks, multi-process/crash testing, Windows-specific behavior and full owner-verifier/KSE-06 integration remain owner-run. No automatic resume, deployment or rollback is performed during recovery/report generation.
+
+**Final implementation note (2026-12-04):** Added regression coverage ensuring the report does not advertise Pause as available while Deployment or Verification is in flight; the orchestrator requires Emergency Stop and safe-stop acknowledgement in those states.
+
 
 ## KSE-11.1 — Windows Acceptance Matrix & Runtime Security
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Tina (matrix/template implementation; Windows execution owner-run)  
 **Primary agent:** Release Captain + Owner  
 **Depends on:** KSE-00, KSE-04, KSE-04A, KSE-06, KSE-10  
 **Goal:** Prepare target-Windows matrix for fresh install, normal/failed update, corrupted application file, interrupted activation, rollback, offline mode, permission denial and supervisor restart. Verify process permissions, filesystem ACLs, startup, local IPC security, antivirus interaction and shutdown/restart on actual Windows.
@@ -953,6 +956,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 **Acceptance criteria**
 - Results come from target Windows, not inferred from other OS; all cases and unknowns are documented.
+
+**Progress (2026-12-04):** Added docs/KSE_WINDOWS_ACCEPTANCE_MATRIX.md with a 15-case target-Windows acceptance matrix, environment record, per-case evidence template and release sign-off. All cases remain NOT_RUN; this is a test plan/template only. Actual Windows installation, security, IPC, antivirus, activation, rollback and supervisor checks require the owner's Windows environment and must not be inferred from source review.
 
 ## KSE-11.2 — Adversarial Drills, Audit Redaction & Recovery Proof
 
