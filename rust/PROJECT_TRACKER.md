@@ -930,14 +930,14 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Depends on:** KSE-10.1, KSE-10.2, KSE-06  
 **Goal:** Implement restart/resume and duplicate-execution tests. Produce concise reports with findings, changed files, commits, exact checks run/not-run, deployment state and rollback availability. Ensure owner can inspect/stop every active operation.
 
-**Progress (2026-12-04):** Reporting/evidence-format implementation is handled by @Hana in `kira/kse/maintenance_report.py`, `tests/kse/test_maintenance_report.py` and `docs/KSE_MAINTENANCE_REPORTING.md`; do not duplicate that slice. @Tina added `tests/kse/test_maintenance_recovery.py` for safe restart at each pre-deployment checkpoint, one-time approval replay, uncertain deployment/verification interruption, terminal-state replay, emergency-stop acknowledgement and corrupted/mismatched audit history. Existing KSE-10.2 checkpoint tests cover UNKNOWN side-effect outcomes and block duplicate execution until trusted reconciliation. KSE-10.2 source implementation is complete; owner-run test and platform verification remain pending.
+**Progress (2026-12-04):** Reporting/evidence-format implementation is handled by @Hana in `kira/kse/maintenance_report.py`, `kira/kse/schemas/v1/maintenance-report.schema.json`, `kira/kse/__init__.py`, `tests/kse/test_maintenance_report.py` (16 focused tests authored) and `docs/KSE_MAINTENANCE_REPORTING.md`; do not duplicate that slice. @Tina added `tests/kse/test_maintenance_recovery.py` for safe restart at each pre-deployment checkpoint, one-time approval replay, uncertain deployment/verification interruption, terminal-state replay, emergency-stop acknowledgement and corrupted/mismatched audit history. Existing KSE-10.2 checkpoint tests cover UNKNOWN side-effect outcomes and block duplicate execution until trusted reconciliation. KSE-10.2 source implementation is complete; owner-run test and platform verification remain pending.
 
 **Deliverables**
 - Restart/resume and idempotency tests; report generator; end-to-end orchestration audit.
 
 **Acceptance criteria**
 - No deployment without approvals and gates; owner can inspect and stop work; reports distinguish all check outcomes.
-**Verification and limits:** Recovery and reporting regression tests are authored but not executed. Python imports/type checks, multi-process/crash testing, Windows-specific behavior and full owner-verifier/KSE-06 integration remain owner-run. No automatic resume, deployment or rollback is performed during recovery/report generation.
+**Verification and limits:** Tina's recovery tests and Hana's 16 reporting regression tests are authored but not executed. The maintenance-report JSON Schema passed syntax parsing only. Python imports/type checks, multi-process/crash testing, Windows-specific behavior and full owner-verifier/KSE-06 integration remain owner-run. No automatic resume, deployment or rollback is performed during recovery/report generation.
 
 ## KSE-11.1 — Windows Acceptance Matrix & Runtime Security
 
