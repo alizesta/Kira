@@ -90,6 +90,7 @@ pub struct WindowsDeploymentStore {
     staging_root: PathBuf,
     service_sid: String,
     client_sid: String,
+    _audit_root_handle: Option<crate::windows_audit::OwnedFileHandle>,
     _state_root_handle: OwnedHandle,
     _recovery_root_handle: OwnedHandle,
     _versions_root_handle: OwnedHandle,
@@ -106,6 +107,11 @@ impl WindowsDeploymentStore {
         crate::windows_audit::validate_service_sid(service_sid)?;
         crate::windows_audit::ensure_service_sid_is_enabled(service_sid)?;
         validate_interactive_sid(client_sid)?;
+        let (audit_root, audit_root_handle) =
+            crate::windows_audit::validate_protected_audit_directory(
+                protected_audit_root,
+                service_sid,
+            )?;
 
         let root = canonical_directory(versions_root)?;
         if root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Versions")) {
@@ -125,14 +131,14 @@ impl WindowsDeploymentStore {
                 "KSE state-root DACL does not match the installer-provisioned traverse-only policy",
             ));
         }
-        let recovery_root = protected_audit_root.parent().ok_or(SupervisorError::UnsafePath)?;
+        let recovery_root = audit_root.parent().ok_or(SupervisorError::UnsafePath)?;
         let recovery_root = canonical_directory(recovery_root)?;
         if recovery_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Recovery"))
             || recovery_root.parent() != Some(state_root.as_path())
         {
             return Err(SupervisorError::UnsafePath);
         }
-        if protected_audit_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Audit")) {
+        if audit_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Audit")) {
             return Err(SupervisorError::UnsafePath);
         }
         let recovery_handle = open_directory_handle(
@@ -169,10 +175,11 @@ impl WindowsDeploymentStore {
 
         Ok(Self {
             versions_root: root,
-            protected_audit_root: canonical_directory(protected_audit_root)?,
+            protected_audit_root: audit_root,
             staging_root,
             service_sid: service_sid.to_owned(),
             client_sid: client_sid.to_owned(),
+            _audit_root_handle: Some(audit_root_handle),
             _state_root_handle: state_handle,
             _recovery_root_handle: recovery_handle,
             _versions_root_handle: versions_handle,
@@ -986,6 +993,7 @@ mod tests {
             staging_root: root.clone(),
             service_sid: "S-1-5-80-123456789-123456789-123456789-123456789-123456789".to_owned(),
             client_sid: "S-1-5-21-111-222-333".to_owned(),
+            _audit_root_handle: None,
             _state_root_handle: OwnedHandle(null_mut()),
             _recovery_root_handle: OwnedHandle(null_mut()),
             _versions_root_handle: OwnedHandle(null_mut()),
