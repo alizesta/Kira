@@ -1,4 +1,6 @@
 from dataclasses import replace
+import json
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +25,7 @@ from kira.kse.repair_registry import (
     RepairTargetScope,
     RepairTargetType,
     RepairTransactionMode,
+    repair_plan_from_dict,
 )
 
 REVISION = "a" * 40
@@ -310,6 +313,36 @@ def test_plan_cannot_claim_owner_approval_from_caller_preconditions():
     )
     assert plan.state is RepairPlanState.AWAITING_OWNER_APPROVAL
     assert "owner_approved" not in plan.satisfied_preconditions
+
+
+def test_repair_plan_round_trip_and_tamper_detection():
+    original = _cache_plan()
+    restored = repair_plan_from_dict(original.to_dict())
+    assert restored.to_dict() == original.to_dict()
+    assert type(original).from_dict(original.to_dict()).plan_sha256 == original.plan_sha256
+
+    tampered = original.to_dict()
+    tampered["action"] = RepairAction.RESTART_STATELESS_WORKER.value
+    with pytest.raises(ValueError, match="action differs"):
+        repair_plan_from_dict(tampered)
+
+    tampered = original.to_dict()
+    tampered["plan_sha256"] = "d" * 64
+    with pytest.raises(ValueError, match="SHA-256"):
+        repair_plan_from_dict(tampered)
+
+
+def test_repair_plan_schema_defines_closed_wire_contract():
+    schema_path = Path(__file__).parents[2] / "kira" / "kse" / "schemas" / "v1" / "evidence.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    definitions = schema["$defs"]
+    assert definitions["RepairPlan"]["additionalProperties"] is False
+    assert definitions["RepairPlanBackupEvidence"]["additionalProperties"] is False
+    assert set(definitions["RepairPlan"]["required"]) >= {
+        "handler_id", "action", "target_scope", "backup_policy",
+        "backup_evidence", "validation_checks", "rollback_strategy",
+        "transaction_mode", "owner_approval_required", "plan_sha256",
+    }
 
 
 def test_plan_hash_changes_when_backup_or_scope_changes():
