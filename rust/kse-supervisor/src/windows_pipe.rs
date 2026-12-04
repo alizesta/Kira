@@ -28,7 +28,7 @@ use windows_sys::Win32::{
         ERROR_OPERATION_ABORTED, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
     },
     Security::{
-        EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+        CheckTokenMembership, EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
         SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     Security::{
@@ -337,10 +337,12 @@ pub fn accept_expected_client(
     // The DACL restricts who can connect, while this token check independently
     // verifies that the PID bound to the pipe actually holds the expected SID.
     verify_client_process_sid(actual_client_pid, expected_client_sid)?;
+    let client_is_admin = verify_client_process_is_admin(actual_client_pid)?;
 
     Ok(OverlappedPipeStream {
         handle: handle_guard,
         io_deadline: None,
+        client_is_admin,
     })
 }
 
@@ -371,6 +373,13 @@ fn connect_pipe_with_timeout(
 pub struct OverlappedPipeStream {
     handle: OwnedPipeHandle,
     io_deadline: Option<Instant>,
+    client_is_admin: bool,
+}
+
+impl OverlappedPipeStream {
+    pub fn client_is_admin(&self) -> bool {
+        self.client_is_admin
+    }
 }
 
 impl OverlappedPipeStream {
@@ -638,6 +647,44 @@ fn verify_client_process_sid(process_id: u32, expected_sid: &str) -> Result<()> 
     drop(process_guard);
     drop(sid_guard);
     Ok(())
+}
+
+fn verify_client_process_is_admin(process_id: u32) -> Result<bool> {
+    if process_id == 0 {
+        return Err(SupervisorError::InvalidInput("client PID must be nonzero"));
+    }
+    let admin_sid_text = "S-1-5-32-544";
+    let wide_sid: Vec<u16> = admin_sid_text.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut admin_sid: PSID = null_mut();
+    let converted = unsafe { ConvertStringSidToSidW(wide_sid.as_ptr(), &mut admin_sid) };
+    if converted == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if admin_sid.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a null Administrators SID",
+        ));
+    }
+    let sid_guard = LocalAllocation(admin_sid as PSECURITY_DESCRIPTOR);
+    let process = unsafe {
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id)
+    };
+    if process.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    let process_guard = OwnedPipeHandle(process);
+    let mut token = null_mut();
+    let opened = unsafe { OpenProcessToken(process_guard.0, TOKEN_QUERY, &mut token) };
+    if opened == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    let token_guard = OwnedPipeHandle(token);
+    let mut is_member = 0;
+    let checked = unsafe { CheckTokenMembership(token_guard.0, sid_guard.0 as PSID, &mut is_member) };
+    if checked == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(is_member != 0)
 }
 
 fn pipe_security_descriptor_sddl(client_sid: &str) -> String {
