@@ -358,6 +358,8 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         }
         crate::deployment::DeploymentRecovery::Empty => {}
     }
+    let mut active_version_cache =
+        deployment_store.active_version(&deployment.active_pointer_path)?;
     set_status(SERVICE_RUNNING, SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN, 0, 0);
 
     loop {
@@ -365,8 +367,7 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         if stop_requested == WAIT_OBJECT_0 {
             return Ok(());
         }
-        let active_version = deployment_store.active_version(&deployment.active_pointer_path)?;
-        let active_metadata = match active_version {
+        let active_metadata = match active_version_cache.as_ref() {
             Some(version) => json!({
                 "bundle_id": version.bundle_id,
                 "source_commit": version.source_commit,
@@ -390,6 +391,7 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
                         &deployment.active_pointer_path,
                         &request.bundle_id,
                     )?;
+                    *active_version_cache = Some(active.clone());
                     Ok(json!({
                         "status": "ACTIVATED",
                         "active_version": {
@@ -407,15 +409,17 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
                         &mut deployment.journal,
                         &deployment.active_pointer_path,
                     )?;
-                    let restored = deployment_store.active_version(&deployment.active_pointer_path)?;
+                    *active_version_cache =
+                        deployment_store.active_version(&deployment.active_pointer_path)?;
+                    let restored = active_version_cache.as_ref().map(|version| json!({
+                        "bundle_id": version.bundle_id,
+                        "source_commit": version.source_commit,
+                        "path": version.path.to_string_lossy().to_string()
+                    }));
                     Ok(json!({
                         "status": "ROLLED_BACK",
                         "bundle_id": restored_bundle,
-                        "active_version": restored.map(|version| json!({
-                            "bundle_id": version.bundle_id,
-                            "source_commit": version.source_commit,
-                            "path": version.path.to_string_lossy().to_string()
-                        }))
+                        "active_version": restored
                     }))
                 }
                 "report-health" => {
