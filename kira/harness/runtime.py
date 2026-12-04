@@ -1,0 +1,132 @@
+"""Thin vertical slice of the single Harness loop (HNS-027/028). Not wired into the app yet; state is in memory."""
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass, field
+
+from ..request_trace import trace
+from ..tools import protocol
+from ..tools.registry import NEEDS_CONFIRM, OK, ERROR
+from .contracts.identity import RunId
+from .contracts.run import Run, RunInput, RunStatus as S
+from .lifecycle.state_machine import TERMINAL, transition
+
+
+@dataclass
+class RunState:
+    run: Run
+    messages: list = field(default_factory=list)
+    cancel: threading.Event = field(default_factory=threading.Event)
+    pending: dict | None = None          # {"tool", "args", "summary"} while paused
+    output: str = ""
+    error: str = ""
+    turns: int = 0
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+class HarnessRuntime:
+    """model(messages) -> reply text; registry is the existing ToolRegistry (sole dispatch and policy gate)."""
+
+    def __init__(self, model, registry, max_turns: int = 6):
+        self.model, self.registry, self.max_turns = model, registry, max_turns
+
+    def submit(self, run_input: RunInput) -> RunState:
+        state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}])
+        with state.lock:
+            self._to(state, S.ADMITTED)
+            self._to(state, S.CONTEXT_READY)
+            self._guard(state, self._loop)
+        return state
+
+    def resume(self, state: RunState, approved: bool) -> RunState:
+        with state.lock:
+            if state.run.status != S.PAUSED or state.pending is None:
+                raise ValueError("run is not waiting for approval")
+            call, state.pending = state.pending, None      # an approval is consumed exactly once
+
+            def step(st):
+                if not approved:
+                    self._to(st, S.ACTION_RESULT)
+                    self._feed(st, call["tool"], "denied", "کاربر این عملیات را رد کرد؛ اجرا نشد.")
+                else:
+                    self._to(st, S.POLICY_CHECK)
+                    self.registry.access.grant(call["tool"], call["args"])
+                    self._execute(st, call, confirmed=True)
+                if st.run.status == S.ACTION_RESULT:
+                    self._loop(st)
+
+            self._guard(state, step)
+        return state
+
+    def cancel(self, state: RunState):
+        state.cancel.set()
+        if state.lock.acquire(blocking=False):             # otherwise the running loop observes the event
+            try:
+                self._stop_if_cancelled(state)
+            finally:
+                state.lock.release()
+
+    # ------------------------------------------------------------ internals
+    def _to(self, state, target):
+        state.run = transition(state.run, target, state.run.sequence)
+        trace("run_state", run_id=state.run.run_id.value, status=target.value, sequence=state.run.sequence)
+
+    def _guard(self, state, step):
+        try:
+            if not self._stop_if_cancelled(state):
+                step(state)
+        except Exception as exc:                            # noqa: BLE001 - a run always ends in a known state
+            state.error = f"{type(exc).__name__}: {exc}"
+            if state.run.status not in TERMINAL:
+                self._to(state, S.FAILED)
+
+    def _stop_if_cancelled(self, state) -> bool:
+        if state.cancel.is_set() and state.run.status not in TERMINAL:
+            state.pending = None
+            self._to(state, S.CANCELLED)
+        return state.cancel.is_set()
+
+    def _loop(self, state):
+        while not self._stop_if_cancelled(state):
+            if state.turns >= self.max_turns:
+                state.error = "turn budget exhausted"
+                self._to(state, S.SAFE_STOP)
+                return
+            state.turns += 1
+            self._to(state, S.MODEL_TURN)
+            reply = str(self.model(list(state.messages)) or "")
+            if self._stop_if_cancelled(state):
+                return
+            calls, errors = protocol.parse_calls(reply)
+            state.messages.append({"role": "assistant", "content": reply})
+            if not calls and not errors:
+                state.output = protocol.strip_calls(reply)
+                self._to(state, S.FINALIZING)
+                self._to(state, S.COMPLETED)
+                return
+            self._to(state, S.ACTION_PENDING)
+            self._to(state, S.POLICY_CHECK)
+            if not calls:
+                self._to(state, S.ACTION_RESULT)
+                self._feed(state, "?", "bad_args", "; ".join(errors))
+                continue
+            self._execute(state, calls[0])                  # one action at a time
+            if state.run.status != S.ACTION_RESULT:
+                return
+
+    def _execute(self, state, call, confirmed=False):
+        name, args = call["tool"], call.get("args") or {}
+        result = self.registry.execute(name, args, confirmed=confirmed)
+        if result.status == NEEDS_CONFIRM:
+            state.pending = {"tool": result.tool, "args": dict(result.args), "summary": result.summary}
+            self._to(state, S.APPROVAL_REQUIRED)
+            self._to(state, S.PAUSED)
+            return
+        if result.status in (OK, ERROR):
+            self._to(state, S.ACTION_RUNNING)
+        self._to(state, S.ACTION_RESULT)
+        self._feed(state, result.tool, result.status, result.text)
+
+    @staticmethod
+    def _feed(state, tool, status, text):
+        state.messages.append({"role": "user", "content": protocol.result_block(tool, status, text) + "\n\n" + protocol.FOLLOW_UP})

@@ -1,0 +1,64 @@
+import unittest
+from types import SimpleNamespace
+
+from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+from kira.harness.contracts.run import RunInput, RunStatus as S
+from kira.harness.runtime import HarnessRuntime
+from kira.tools.registry import NEEDS_CONFIRM, OK, ToolResult
+
+CALL = '<kira_tool>{"tool": "demo", "args": {}}</kira_tool>'
+
+
+class FakeRegistry:
+    def __init__(self, sensitive=False):
+        self.sensitive, self.executed = sensitive, 0
+        self.access = SimpleNamespace(grant=lambda *a: None)
+
+    def execute(self, name, args, confirmed=False):
+        if self.sensitive and not confirmed:
+            return ToolResult(name, NEEDS_CONFIRM, "wait", args, summary="demo")
+        self.executed += 1
+        return ToolResult(name, OK, "done", args)
+
+
+def run(replies, registry, **kw):
+    it = iter(replies)
+    runtime = HarnessRuntime(lambda messages: next(it), registry, **kw)
+    state = runtime.submit(RunInput(CharacterId("kira"), SessionId("s"), ConversationId("c"), ProfileId("chat"), "go"))
+    return runtime, state
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_tool_then_answer(self):
+        registry = FakeRegistry()
+        _, state = run([CALL, "ok"], registry)
+        self.assertEqual((state.run.status, state.output, registry.executed), (S.COMPLETED, "ok", 1))
+
+    def test_approval_resumes_same_run_once(self):
+        registry = FakeRegistry(sensitive=True)
+        runtime, state = run([CALL, "ok"], registry)
+        run_id = state.run.run_id
+        self.assertEqual((state.run.status, registry.executed), (S.PAUSED, 0))
+        runtime.resume(state, True)
+        self.assertEqual((state.run.run_id, state.run.status, registry.executed), (run_id, S.COMPLETED, 1))
+        with self.assertRaises(ValueError):
+            runtime.resume(state, True)
+
+    def test_reject_and_cancel(self):
+        registry = FakeRegistry(sensitive=True)
+        runtime, state = run([CALL, "no"], registry)
+        runtime.resume(state, False)
+        self.assertEqual((state.run.status, registry.executed), (S.COMPLETED, 0))
+        runtime, state = run([CALL], registry)
+        runtime.cancel(state)
+        self.assertEqual(state.run.status, S.CANCELLED)
+
+    def test_budget_and_model_failure(self):
+        _, state = run([CALL, CALL], FakeRegistry(), max_turns=2)
+        self.assertEqual(state.run.status, S.SAFE_STOP)
+        _, state = run([], FakeRegistry())
+        self.assertEqual(state.run.status, S.FAILED)
+
+
+if __name__ == "__main__":
+    unittest.main()
