@@ -38,6 +38,11 @@ class CoreAccountSettingsSyncCoordinator(
             }
             val latest = remote.getSettings()
             val cached = cache.read(accountId, deviceId)
+            if (cached != null && latest.revision == cached.revision &&
+                latest.settingsJson != cached.settingsJson
+            ) {
+                throw IllegalStateException("Core changed account settings without advancing its revision.")
+            }
             if (cached != null && latest.revision < cached.revision) {
                 return AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, cached.revision)
             }
