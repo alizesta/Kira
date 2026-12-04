@@ -1,8 +1,10 @@
 """Regression tests for KSE-14.1 read-only capability gap analysis."""
 from __future__ import annotations
 
+import json
 import unittest
 from dataclasses import dataclass
+from pathlib import Path
 
 from kira.kse.capability_gap import CapabilityGapAnalyzer, CapabilitySpec
 
@@ -146,6 +148,17 @@ class CapabilityGapAnalyzerTests(unittest.TestCase):
         report = self.analyzer.analyze(request, registry)
         self.assertNotIn("ghp_abcdefghijklmnopqrstuvwxyz123456", repr(request))
         self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz123456", repr(report))
+
+    def test_capability_report_schema_keeps_availability_unimplemented(self) -> None:
+        schema_path = Path(__file__).parents[2] / "kira" / "kse" / "schemas" / "v1" / "workflow.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        report = schema["$defs"]["CapabilityGapReport"]
+        self.assertIs(
+            report["properties"]["availability_status"]["const"],
+            "NOT_IMPLEMENTED",
+        )
+        self.assertIn("approval_items", report["required"])
+        self.assertEqual(report["properties"]["matches"]["maxItems"], 10)
 
     def test_tool_match_score_is_bounded_and_order_is_deterministic(self) -> None:
         registry = FakeRegistry((
