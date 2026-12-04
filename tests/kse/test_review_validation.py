@@ -39,7 +39,7 @@ def source_report(*candidates: ReviewCandidate):
     return index, report
 
 
-def test_evidence() -> ReviewEvidence:
+def make_make_test_evidence() -> ReviewEvidence:
     return ReviewEvidence(
         ref_id="test:run-1",
         kind="validation",
