@@ -11,7 +11,7 @@ from typing import Any, Literal, Mapping, Sequence
 
 from .self_review import SelfReviewReport
 
-EvidenceType = Literal["SOURCE", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"]
+EvidenceType = Literal["SOURCE", "INDEX_CONTEXT", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"]
 EvidenceRelation = Literal["SUPPORTS", "CONTRADICTS", "NEUTRAL"]
 AssessmentStatus = Literal["CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"]
 Priority = Literal["P0", "P1", "P2", "P3"]
@@ -63,6 +63,7 @@ class ReviewEvidence:
             raise TypeError("verified must be boolean.")
         allowed_kinds = {
             "SOURCE": {"file"},
+            "INDEX_CONTEXT": {"event"},
             "CALL_SITE": {"file"},
             "CONTRACT": {"file"},
             "TEST_RESULT": {"validation", "tool_result"},
@@ -162,9 +163,13 @@ class _FindingGroup:
 class FindingValidationService:
     """Validate evidence, collapse duplicates and calculate deterministic priorities."""
 
+    def __init__(self, evidence_verifier=None) -> None:
+        self._evidence_verifier = evidence_verifier
+
     def assess(
         self,
         report: SelfReviewReport,
+        snapshot,
         *,
         evidence_by_finding: Mapping[str, Sequence[ReviewEvidence]] | None = None,
         risk_by_finding: Mapping[str, RiskFactors] | None = None,
@@ -173,9 +178,15 @@ class FindingValidationService:
     ) -> ReviewValidationReport:
         if not isinstance(report, SelfReviewReport):
             raise TypeError("report must be a KSE SelfReviewReport.")
+        from .introspection import IndexSnapshot
+
+        if not isinstance(snapshot, IndexSnapshot):
+            raise TypeError("snapshot must be a KSE-02 IndexSnapshot.")
         revision = _identifier(report.source_revision, "review source revision")
         if _identifier(current_revision, "current revision") != revision:
             raise ValueError("Finding validation requires the current source revision.")
+        if snapshot.source_revision != revision or snapshot.snapshot_id != report.index_snapshot_id:
+            raise ValueError("Review report and KSE-02 evidence snapshot do not match.")
         if len(report.findings) > _MAX_ASSESSMENTS:
             raise ValueError("Source review exceeds the finding validation limit.")
 
