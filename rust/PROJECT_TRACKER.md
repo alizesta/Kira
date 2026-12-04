@@ -459,6 +459,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-03, KSE-05, KSE-06  
 **Goal:** Repair a bounded set of known fault classes automatically.
 
+**Progress (2026-12-04):** KSE-07.1 fault taxonomy and evidence thresholds are complete pending owner verification. KSE-07.2 adds an immutable five-handler registry, hash-bound typed repair plans, logical protected-data scope restrictions, backup/rollback/validation/transaction contracts and strict wire hydration. KSE-07.3 remains responsible for runtime execution control, owner approval verification, durable audit, bounded budgets/cooldowns/circuit breakers and exact failed-probe rechecks.
+
 **Agent instructions**
 1. Start with a conservative allowlist: missing/corrupt generated cache, stale derived index, invalid non-secret cache metadata, recoverable worker crash and known configuration schema mismatch with a reversible migration.
 2. For each repair class define detector, evidence threshold, permitted action, preconditions, backup, validation and rollback.
@@ -726,32 +728,43 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-07.2 — Repair Plans, Safety Boundaries & Registry
 
-**Status:** [~] IN PROGRESS — @Tina (owner-directed, 2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; OWNER VERIFICATION PENDING (`kira/kse/repair_registry.py`, `kira/kse/models.py`, `kira/kse/schemas/v1/evidence.schema.json`, `kira/kse/__init__.py`, `tests/kse/test_repair_registry.py`, `docs/KSE_REPAIR_PLANS.md`; 18 focused regression tests authored, none executed)  
 **Primary agent:** @Tina  
 **Depends on:** KSE-07.1, KSE-06  
 **Goal:** Implement typed repair plans and registry. Each plan defines permitted action, backup, validation, rollback, idempotency/transaction strategy and scope. Never rewrite user-authored files, conversation history, credentials/provider secrets, character identity/personality or preferences without explicit approval.
 
-**Handoff note (2026-12-04):** KSE-06.3 source/contract implementation is recorded complete. KSE-07.2 is now claimed; initial review will reuse the existing KSE-07.1 fault taxonomy/evidence thresholds and KSE-06 migration/backup contracts rather than introducing a second repair policy or execution engine.
+**Progress (2026-12-04):** Added an immutable five-handler allowlist for generated-cache rebuild, derived-index generation swap, non-secret cache-metadata recreation, stateless worker restart and owner-gated non-secret application-metadata schema migration. Plans bind the exact KSE-07.1 fault/evidence/preconditions, logical target, base revision, backup receipt, validation checks, rollback/transaction strategy, approval state, expiry and correlation ID under canonical SHA-256. Strict plan hydration rechecks the handler allowlist and digest. Physical paths, commands, callbacks and arbitrary handlers are not plan inputs. Protected IDs for user content/preferences, conversation history, credentials/secrets and character identity/personality/memory are excluded. Config migration remains AWAITING_OWNER_APPROVAL and requires an exact KSE-06 READY reversible application_metadata migration with a verified/restore-tested backup. Registry metadata has no executor; KSE-07.3 owns runtime enforcement.
 
 **Deliverables**
-- Repair registry; typed plans; allowlisted initial handlers; backup and rollback integration.
+- Immutable repair registry and five declarative initial handler specifications.
+- Typed/hash-bound repair plans plus strict JSON Schema and serialization/hydration.
+- Per-handler backup, validation, rollback and idempotency/transaction policy.
+- Logical target scopes that exclude protected user/character data; config migration approval gating.
 
 **Acceptance criteria**
-- Every repair is idempotent or transactional; protected user content is excluded absent explicit approval; destructive actions are owner-gated.
-  
+- Every plan selects only a statically allowlisted action and defines its target, backup policy, post-validation, rollback and transaction strategy.
+- Unknown, ambiguous, inactive or under-evidenced faults remain report-only.
+- Protected user-authored, conversation, credential, preference and character data cannot be selected as repair targets.
+- Owner-gated configuration migration remains pending until separate trusted owner approval; backup evidence is bound to the exact migration/store/scope/source revision.
+- No plan creation or hydration executes an action or grants a capability.
+
+**Verification and limits:** Eighteen focused regression tests are authored but not executed. No Python tests, compile/import check, build, Clippy, GitHub Actions or Windows runtime check was run. Backup evidence outside KSE-06 migration is a receipt contract only; KSE-07.3 must verify actual backup bytes, path/ACL and restore proof before execution. The exact Windows release packaging allowlist still excludes the KSE package/schema files, so this implementation is not active in the installed Windows release until separately reviewed packaging work is completed.
 
 ## KSE-07.3 — Repair Execution Controls & Audit
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Tina (owner-directed, 2026-12-04)  
+**Primary agent:** @Tina  
 **Depends on:** KSE-07.1, KSE-07.2, KSE-03, KSE-06  
 **Goal:** Add repair budgets, retry ceilings, cooldowns and circuit breakers. After repair rerun the exact failed health probe and record before/after evidence in audit. Repeated failure stops and requests owner intervention.
+
+**Handoff note (2026-12-04):** KSE-07.2's immutable handler allowlist and typed repair plan are source-complete. KSE-07.3 is now claimed; implementation must consume those exact plans, verify owner approval and current safety preconditions independently, reuse the existing workflow AuditJournal, enforce durable attempt budgets/cooldowns/circuit breakers, and rerun the exact original failed probe before reporting success.
 
 **Deliverables**
 - Repair execution controller; audit trail; operator report; exact-probe recheck.
 
 **Acceptance criteria**
 - Repair loops are bounded; repeat failures trip breaker; successful repair has before/after evidence and does not auto-promote a rule.
+  
 
 ## KSE-08.1 — Trusted Channels, Signed Manifests & Provenance
 
