@@ -431,7 +431,7 @@ fn protected_audit_sddl(service_sid: &str) -> String {
     format!("D:P(A;;RC;;;OW)(A;;0x0012019B;;;{service_sid})(A;;GA;;;SY)")
 }
 
-fn validate_service_sid(value: &str) -> Result<()> {
+pub(crate) fn validate_service_sid(value: &str) -> Result<()> {
     let parts: Vec<&str> = value.split('-').collect();
     if parts.len() != 9
         || parts[0] != "S"
@@ -449,7 +449,7 @@ fn validate_service_sid(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn ensure_service_sid_is_enabled(service_sid: &str) -> Result<()> {
+pub(crate) fn ensure_service_sid_is_enabled(service_sid: &str) -> Result<()> {
     validate_service_sid(service_sid)?;
     let wide_sid: Vec<u16> = service_sid.encode_utf16().chain(std::iter::once(0)).collect();
     let mut sid: PSID = null_mut();
