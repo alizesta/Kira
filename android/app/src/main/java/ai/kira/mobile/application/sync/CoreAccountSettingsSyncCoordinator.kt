@@ -8,7 +8,8 @@ import ai.kira.mobile.domain.repository.CoreAccountDataRepository
 import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
 import ai.kira.mobile.domain.repository.CoreAccountRevisionConflictException
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.lock
+import kotlinx.coroutines.sync.unlock
 
 enum class AccountSettingsSyncState { UP_TO_DATE, UPDATED_FROM_CORE, LOCAL_SAVED, CONFLICT, REMOTE_STALE }
 
@@ -27,24 +28,27 @@ class CoreAccountSettingsSyncCoordinator(
     private val mutex = Mutex()
 
     suspend fun refresh(accountId: AccountId, deviceId: DeviceId): AccountSettingsSyncResult {
-        return mutex.withLock {
+        mutex.lock()
+        try {
             verifyAccountScope(accountId)
             val latest = remote.getSettings()
             val cached = cache.read(accountId, deviceId)
             if (cached != null && latest.revision < cached.revision) {
-                return@withLock AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, cached.revision)
+                return AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, cached.revision)
             }
             if (!cache.write(accountId, deviceId, latest.toCache())) {
                 val current = cache.read(accountId, deviceId)
-                return@withLock AccountSettingsSyncResult(
+                return AccountSettingsSyncResult(
                     AccountSettingsSyncState.REMOTE_STALE, current?.revision ?: latest.revision
                 )
             }
-            AccountSettingsSyncResult(
+            return AccountSettingsSyncResult(
                 if (cached?.revision == latest.revision && cached.settingsJson == latest.settingsJson)
                     AccountSettingsSyncState.UP_TO_DATE else AccountSettingsSyncState.UPDATED_FROM_CORE,
                 latest.revision
             )
+        } finally {
+            mutex.unlock()
         }
     }
 
@@ -53,7 +57,8 @@ class CoreAccountSettingsSyncCoordinator(
         deviceId: DeviceId,
         settingsJson: String
     ): AccountSettingsSyncResult {
-        return mutex.withLock {
+        mutex.lock()
+        try {
             verifyAccountScope(accountId)
             require(settingsJson.length <= CoreAccountSettings.MAX_SETTINGS_CHARS)
             val current = cache.read(accountId, deviceId) ?: run {
@@ -65,24 +70,26 @@ class CoreAccountSettingsSyncCoordinator(
                 val saved = remote.putSettings(current.revision, settingsJson)
                 if (!cache.write(accountId, deviceId, saved.toCache())) {
                     val newest = cache.read(accountId, deviceId)
-                    return@withLock AccountSettingsSyncResult(
+                    return AccountSettingsSyncResult(
                         AccountSettingsSyncState.REMOTE_STALE, newest?.revision ?: saved.revision
                     )
                 }
-                AccountSettingsSyncResult(AccountSettingsSyncState.LOCAL_SAVED, saved.revision)
+                return AccountSettingsSyncResult(AccountSettingsSyncState.LOCAL_SAVED, saved.revision)
             } catch (error: CoreAccountRevisionConflictException) {
                 val authoritative = remote.getSettings()
                 if (error.currentRevision != null && authoritative.revision != error.currentRevision) {
                     throw IllegalStateException("Core settings conflict revision did not match the authoritative read.")
                 }
                 cache.write(accountId, deviceId, authoritative.toCache())
-                AccountSettingsSyncResult(
+                return AccountSettingsSyncResult(
                     AccountSettingsSyncState.CONFLICT,
                     authoritative.revision,
                     localPayload = settingsJson,
                     remotePayload = authoritative.settingsJson
                 )
             }
+        } finally {
+            mutex.unlock()
         }
     }
 
