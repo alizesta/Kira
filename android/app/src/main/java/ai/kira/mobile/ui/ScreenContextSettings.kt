@@ -3,15 +3,10 @@ package ai.kira.mobile.ui
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,17 +18,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import ai.kira.mobile.platform.screen.KiraScreenCaptureService
 import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 import ai.kira.mobile.ui.components.KiraCard
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ScreenContextSettings() {
@@ -43,7 +33,6 @@ internal fun ScreenContextSettings() {
     val frame by ScreenContextFrameBus.latestFrame.collectAsState()
     val selectedFrame by ScreenContextFrameBus.selectedFrame.collectAsState()
     val displayFrame = frame ?: selectedFrame
-    var preview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
 
     val projectionLauncher = rememberLauncherForActivityResult(
@@ -78,12 +67,6 @@ internal fun ScreenContextSettings() {
         else status = "برای نمایش اعلان دائمیِ وضعیت ضبط، اجازهٔ اعلان لازم است."
     }
 
-    LaunchedEffect(displayFrame?.capturedAtMillis) {
-        val current = displayFrame
-        preview = if (current == null) null else withContext(Dispatchers.IO) {
-            BitmapFactory.decodeByteArray(current.jpegBytes, 0, current.jpegBytes.size)?.asImageBitmap()
-        }
-    }
     KiraCard {
         Text("زمینهٔ صفحه · نشست اختیاری", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -124,14 +107,7 @@ internal fun ScreenContextSettings() {
                 Text("پاک کردن فریم انتخاب‌شده")
             }
         }
-        if (preview != null) {
-            Image(
-                bitmap = preview!!,
-                contentDescription = "پیش‌نمایش فریم پالایش‌شده از صفحه",
-                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(top = 8.dp),
-                contentScale = ContentScale.Fit
-            )
-        }
+        if (displayFrame != null) ScreenContextFramePreview(displayFrame)
         if (sessionStatus != null) Text(sessionStatus!!, style = MaterialTheme.typography.bodySmall)
         if (status != null) Text(status!!, style = MaterialTheme.typography.bodySmall)
         Text(
