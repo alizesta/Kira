@@ -97,11 +97,6 @@ try {
     Set-DirectoryDacl $StateRoot $parentSddl
     Set-DirectoryDacl $RecoveryRoot $parentSddl
 
-    # Audit directory: service gets only traversal/list/create/read-attributes,
-    # READ_CONTROL and SYNCHRONIZE. No delete, WRITE_DAC or WRITE_OWNER.
-    $auditSddl = "D:P(A;;RC;;;OW)(A;;0x001200A1;;;$serviceSid)(A;;GA;;;SY)"
-    Set-DirectoryDacl $AuditRoot $auditSddl
-
     # The digest is owner supplied and immutable to the service. Refuse to
     # silently rotate an existing trust anchor during an ordinary installation.
     $normalizedDigest = $RecoveryManifestSha256.ToLowerInvariant()
@@ -116,9 +111,9 @@ try {
     $trustSddl = "D:P(A;;RC;;;OW)(A;;0x00120089;;;$serviceSid)(A;;GA;;;SY)"
     Set-FileDacl $TrustAnchor $trustSddl
 
-    # Pre-create the journal while still running as the installer. The service
-    # receives no FILE_ADD_FILE on its parent directory and cannot replace a
-    # missing/deleted journal with a fresh unaudited one.
+    # Pre-create and secure the journal before restricting the audit directory.
+    # The service receives no FILE_ADD_FILE on its parent directory and cannot
+    # replace a missing/deleted journal with a fresh unaudited one.
     if (-not (Test-Path -LiteralPath $AuditJournal)) {
         [IO.File]::WriteAllBytes($AuditJournal, [byte[]]@())
     }
@@ -128,6 +123,12 @@ try {
     }
     $journalSddl = "D:P(A;;RC;;;OW)(A;;0x0016019B;;;$serviceSid)(A;;GA;;;SY)"
     Set-FileDacl $AuditJournal $journalSddl
+
+    # Lock down the directory only after its fixed files have been provisioned.
+    # The service can list/traverse/read attributes but cannot create or remove
+    # files, change the DACL, or take ownership.
+    $auditSddl = "D:P(A;;RC;;;OW)(A;;0x001200A1;;;$serviceSid)(A;;GA;;;SY)"
+    Set-DirectoryDacl $AuditRoot $auditSddl
 
     # The service binary is immutable to the service account and interactive user.
     $installSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A9;;;$serviceSid)(A;;0x001200A9;;;$InteractiveUserSid)"
@@ -139,6 +140,9 @@ try {
     $imagePath = '"' + $InstalledExe + '" service-run ' + $InteractiveUserSid + ' ' + $serviceSid + ' "' + $AuditRoot + '"'
     Assert-ScSuccess @('config', $ServiceName, "binPath= $imagePath", 'start= auto') 'configure service image path'
     Assert-ScSuccess @('description', $ServiceName, 'Kira independent fail-closed recovery supervisor (health IPC only).') 'set service description'
+    Assert-ScSuccess @('privs', $ServiceName, 'SeChangeNotifyPrivilege') 'restrict service privileges'
+    Assert-ScSuccess @('failure', $ServiceName, 'reset= 86400', 'actions= restart/2000/restart/5000/none/0') 'configure bounded SCM restart policy'
+    Assert-ScSuccess @('failureflag', $ServiceName, '1') 'enable non-crash failure actions'
 
     Assert-ScSuccess @('start', $ServiceName) 'start service'
     $service = Get-Service -Name $ServiceName
