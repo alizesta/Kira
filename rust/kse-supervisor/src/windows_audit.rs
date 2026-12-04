@@ -62,7 +62,7 @@ const SECURITY_DESCRIPTOR_DACL_FLAGS: u32 =
 /// The root's final component and exact protected DACL are validated through an
 /// opened directory handle before the journal is touched. The service SID must
 /// come from the trusted installer, not model output or repository content.
- /// /// The service cannot create a missing journal because its directory ACL omits
+/// The service cannot create a missing journal because its directory ACL omits
 /// FILE_ADD_FILE; absence therefore fails closed.
 ///
 /// The returned file is held with FILE_SHARE_READ only, preventing a second
