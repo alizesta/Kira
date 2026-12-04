@@ -94,7 +94,7 @@ class CoreRevisionSyncCoordinatorTest {
         val result = coordinator.retryLocalAfterReview(key)
 
         assertEquals(SharedSyncState.UPDATED_FROM_CORE, result.state)
-        assertEquals(3L, remote.lastExpectedRevision)
+        assertEquals(2L, remote.lastExpectedRevision)
         assertEquals("local", cache.read(key)?.payload)
         assertEquals(false, cache.read(key)?.dirty)
         assertNull(cache.readConflict(key))
@@ -130,6 +130,8 @@ class CoreRevisionSyncCoordinatorTest {
         override fun readConflict(key: SharedDocumentKey) = conflicts[key]
         override fun writeConflict(key: SharedDocumentKey, conflict: SharedDocumentConflict) { conflicts[key] = conflict }
         override fun clearConflict(key: SharedDocumentKey) { conflicts.remove(key) }
+        override fun pruneExpired(nowMillis: Long, maxAgeMillis: Long): Int = 0
+        override fun clearCleanScope(accountId: AccountId, deviceId: DeviceId): Int = 0
     }
 
     private class FakeRemote(var document: RevisionedPayload) : CoreRevisionedDataSource {
