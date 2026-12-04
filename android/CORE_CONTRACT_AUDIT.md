@@ -12,7 +12,7 @@ This is a static comparison of the contract, server route declarations, Android 
 
 ## 1. Endpoint coverage
 
-The OpenAPI contract declares 17 path templates covering health, authentication, account, settings, provider credentials, characters, conversations/messages, chat, memory, devices and sync. The legacy backend declares handlers for the same path templates. The Android `KiraCoreClient` contains methods for the principal account/profile/settings/credential/conversation/chat/memory/device/snapshot/import operations; refresh is internal to its authenticated request path and health is not exposed as a client method.
+The OpenAPI contract declares 17 path templates covering health, authentication, account, settings, provider credentials, characters, conversations/messages, chat, memory, devices and sync. The Core service now implements signed keyset pagination for conversation/message reads; the remaining contract mismatches below are still open. The Android `KiraCoreClient` contains methods for the principal account/profile/settings/credential/conversation/chat/memory/device/snapshot/import operations; refresh is internal to its authenticated request path and health is not exposed as a client method.
 
 This broad route coverage is useful, but route-name parity is not behavioral parity. The following discrepancies are verified in the actual request models and handler implementations.
 
