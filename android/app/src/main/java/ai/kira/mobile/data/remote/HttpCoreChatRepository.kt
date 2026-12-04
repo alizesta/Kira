@@ -38,13 +38,15 @@ internal class HttpCoreChatRepository(
     override suspend fun sendMessage(
         conversation: CoreConversationRef,
         deviceId: DeviceId,
-        content: String
+        content: String,
+        requestId: String
     ): CoreChatCompletion = io {
         requireUuid(conversation.id, "Invalid Core conversation identifier.")
         requireUuid(deviceId.value, "Invalid device identifier.")
         val text = content.trim()
         require(text.isNotEmpty() && text.length <= MAX_MESSAGE_CHARS)
-        val response = transport.request(
+        requireUuid(requestId, "Invalid stable Core request identifier.")
+        val response = transport.requestWithIdempotency(
             "POST",
             "/v1/chat/messages",
             JSONObject()
@@ -54,6 +56,8 @@ internal class HttpCoreChatRepository(
                 .put("attachment_ids", JSONArray())
                 .put("approved_screen_context", false)
                 .put("device_id", deviceId.value)
+                .put("client_request_id", requestId),
+            requestId
         )
         val responseConversation = requiredString(response, "conversation_id", MAX_ID_CHARS)
         val responseCharacter = requiredString(response, "character_id", MAX_ID_CHARS)
