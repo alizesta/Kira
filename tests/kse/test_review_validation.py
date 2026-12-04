@@ -88,7 +88,7 @@ class FindingValidationTests(unittest.TestCase):
         result = FindingValidationService(verifier).assess(
             report,
             index,
-            evidence_by_finding={finding_id: (test_evidence(),)},
+            evidence_by_finding={finding_id: (make_test_evidence(),)},
             current_revision=REVISION,
         )
         self.assertEqual(result.assessments[0].status, "CONFIRMED")
@@ -109,7 +109,7 @@ class FindingValidationTests(unittest.TestCase):
         result = FindingValidationService().assess(
             report,
             index,
-            evidence_by_finding={finding_id: (test_evidence(),)},
+            evidence_by_finding={finding_id: (make_test_evidence(),)},
             current_revision=REVISION,
         )
         self.assertEqual(result.assessments[0].status, "LIKELY")
@@ -160,7 +160,7 @@ class FindingValidationTests(unittest.TestCase):
             file_sha256=FILE_HASH,
         ))
         finding_id = report.findings[0]["finding_id"]
-        support = test_evidence()
+        support = make_test_evidence()
         contradiction = ReviewEvidence(
             ref_id="fault:counter-1",
             kind="event",
@@ -193,7 +193,7 @@ class FindingValidationTests(unittest.TestCase):
         result = FindingValidationService(verifier).assess(
             report,
             index,
-            evidence_by_finding={finding_id: (test_evidence(),)},
+            evidence_by_finding={finding_id: (make_test_evidence(),)},
             current_revision=REVISION,
         )
         self.assertEqual(result.assessments[0].status, "HYPOTHESIS")
@@ -266,7 +266,7 @@ class FindingValidationTests(unittest.TestCase):
             FindingValidationService().assess(
                 report,
                 index,
-                evidence_by_finding={"unknown": (test_evidence(),)},
+                evidence_by_finding={"unknown": (make_test_evidence(),)},
                 current_revision=REVISION,
             )
 
