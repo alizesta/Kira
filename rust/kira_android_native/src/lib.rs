@@ -1,5 +1,5 @@
 //! Minimal Android aggregation library. JNI exports are added by AND-035.
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 
 mod jni_bridge;
 
@@ -19,7 +19,7 @@ pub use kira_voice_text::{
 };
 
 /// Stable smoke-test symbol for the native Android library before JNI bindings land.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn kira_android_native_abi_version() -> u32 {
     1
 }
