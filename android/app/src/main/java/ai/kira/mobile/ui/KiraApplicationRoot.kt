@@ -1,5 +1,14 @@
 package ai.kira.mobile.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import ai.kira.mobile.application.voice.VoiceInputState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,6 +150,14 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     val character = CharacterId.fromValue(characterId) ?: CharacterId.KIRA
     val profile = CharacterCatalog.get(character)
     val scope = rememberCoroutineScope()
+    val voiceController = container.voiceInputController
+    val voiceState by voiceController.state.collectAsState()
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) voiceController.start() else voiceController.permissionDenied()
+    }
     var conversation by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<ConversationSummary?>(null) }
     var messages by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(emptyList<ChatMessageRecord>()) }
     var input by rememberSaveable(identity?.accountId?.value, identity?.deviceId?.value, characterId) { mutableStateOf("") }
@@ -149,6 +166,20 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     var loadingHistory by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(true) }
     var lastRoute by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf("") }
     var errorText by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
+
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.stop() }
+    }
+
+    LaunchedEffect(voiceState) {
+        val ready = voiceState as? VoiceInputState.Ready ?: return@LaunchedEffect
+        input = ready.transcript
+        voiceController.clear()
+    }
+
+    val voiceModelDownloaded = remember(voiceController, voiceState) {
+        voiceController.isModelDownloaded()
+    }
 
     LaunchedEffect(container, identity?.accountId, identity?.deviceId, character) {
         if (identity == null) {
@@ -231,6 +262,30 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         if (errorText != null) {
             Text(errorText!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
+        when (val voice = voiceState) {
+            is VoiceInputState.Recording -> {
+                Text(
+                    "در حال ضبط صدا · ${formatVoiceDuration(voice.elapsedMillis)}",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                if (voice.partialTranscript.isNotBlank()) {
+                    Text("متن موقت: " + voice.partialTranscript, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            is VoiceInputState.Processing -> Text("در حال تبدیل گفتار به متن…", style = MaterialTheme.typography.labelMedium)
+            is VoiceInputState.Downloading -> Text("در حال دانلود مدل شنوا · ${voice.progress}٪", style = MaterialTheme.typography.labelMedium)
+            is VoiceInputState.Failed -> Text(voice.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            else -> Unit
+        }
+        if (!voiceModelDownloaded) {
+            Button(
+                onClick = voiceController::downloadModel,
+                enabled = !sending && voiceState !is VoiceInputState.Downloading
+            ) {
+                Text(if (voiceState is VoiceInputState.Downloading) "در حال دانلود…" else "دانلود مدل آفلاین شنوا · حدود ۱۲۶ مگابایت")
+            }
+        }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
@@ -244,6 +299,24 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 placeholder = { Text("پیامت رو بنویس…") },
                 maxLines = 4
             )
+            Button(
+                onClick = {
+                    if (voiceState is VoiceInputState.Recording) {
+                        voiceController.stop()
+                    } else if (
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        voiceController.start()
+                    } else {
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                },
+                enabled = identity != null && !sending && voiceModelDownloaded &&
+                    voiceState !is VoiceInputState.Processing && voiceState !is VoiceInputState.Downloading
+            ) {
+                Text(if (voiceState is VoiceInputState.Recording) "توقف" else "میکروفون")
+            }
             Button(onClick = ::sendMessage, enabled = identity != null && !sending && input.isNotBlank()) {
                 if (sending) CircularProgressIndicator()
                 else Text("ارسال")
@@ -549,6 +622,13 @@ private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?)
             Text("تا آماده‌شدن شناسهٔ محلی، تنظیم مسیر غیرفعال است.", style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+private fun formatVoiceDuration(milliseconds: Long): String {
+    val totalSeconds = milliseconds / 1_000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(minutes, seconds)
 }
 
 private const val MAX_VISIBLE_MODELS = 20
