@@ -7,6 +7,8 @@ import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.repository.CoreAccountDataRepository
 import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
 import ai.kira.mobile.domain.repository.CoreAccountRevisionConflictException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class AccountSettingsSyncState { UP_TO_DATE, UPDATED_FROM_CORE, LOCAL_SAVED, CONFLICT, REMOTE_STALE }
 
@@ -22,8 +24,9 @@ class CoreAccountSettingsSyncCoordinator(
     private val cache: CoreAccountSettingsCache,
     private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
-    @Synchronized
-    suspend fun refresh(accountId: AccountId, deviceId: DeviceId): AccountSettingsSyncResult {
+    private val mutex = Mutex()
+
+    suspend fun refresh(accountId: AccountId, deviceId: DeviceId): AccountSettingsSyncResult = mutex.withLock {
         val latest = remote.getSettings()
         val cached = cache.read(accountId, deviceId)
         if (cached != null && latest.revision < cached.revision) {
@@ -40,12 +43,11 @@ class CoreAccountSettingsSyncCoordinator(
         )
     }
 
-    @Synchronized
     suspend fun save(
         accountId: AccountId,
         deviceId: DeviceId,
         settingsJson: String
-    ): AccountSettingsSyncResult {
+    ): AccountSettingsSyncResult = mutex.withLock {
         require(settingsJson.length <= CoreAccountSettings.MAX_SETTINGS_CHARS)
         val current = cache.read(accountId, deviceId) ?: run {
             val fetched = remote.getSettings()
