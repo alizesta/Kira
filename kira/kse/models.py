@@ -544,6 +544,43 @@ class RepairPlan(TypedDict):
     plan_sha256: Sha256
 
 
+class RepairActionResultRecord(TypedDict):
+    status: Literal["APPLIED", "NO_CHANGE", "FAILED", "UNKNOWN_OUTCOME"]
+    evidence_sha256: NotRequired[Sha256]
+    before_evidence_sha256: NotRequired[Sha256]
+    after_evidence_sha256: NotRequired[Sha256]
+    failure_code: NotRequired[str]
+
+
+class RepairRollbackResultRecord(TypedDict):
+    status: Literal["RESTORED", "PARTIAL", "FAILED"]
+    evidence_sha256: Sha256
+    restored_state_sha256: NotRequired[Sha256]
+    failure_code: NotRequired[str]
+
+
+class RepairExecutionReport(TypedDict):
+    schema_version: SchemaVersion
+    plan_sha256: Sha256
+    status: Literal[
+        "SUCCEEDED", "ALREADY_HEALTHY", "DENIED", "BLOCKED", "COOLDOWN",
+        "BUDGET_EXHAUSTED", "CIRCUIT_OPEN", "DUPLICATE_PLAN", "FAILED",
+        "ROLLED_BACK", "ROLLBACK_FAILED", "UNKNOWN_OUTCOME", "AUDIT_UNAVAILABLE",
+    ]
+    reason_code: str
+    attempt_id: NotRequired[Identifier]
+    attempts_in_window: int
+    pre_probe_status: NotRequired[Literal["HEALTHY", "DEGRADED", "UNHEALTHY", "UNKNOWN"]]
+    pre_probe_reason: NotRequired[str]
+    post_probe_status: NotRequired[Literal["HEALTHY", "DEGRADED", "UNHEALTHY", "UNKNOWN"]]
+    post_probe_reason: NotRequired[str]
+    action_evidence_sha256: NotRequired[Sha256]
+    before_state_sha256: NotRequired[Sha256]
+    after_state_sha256: NotRequired[Sha256]
+    rollback_evidence_sha256: NotRequired[Sha256]
+    operator_action_required: bool
+
+
 class RepairRecord(TypedDict):
     schema_version: SchemaVersion
     record_id: Identifier
@@ -665,9 +702,10 @@ __all__ = [
     "DeploymentRecord", "DiagnosticFinding", "EventEnvelope", "EvaluationResult",
     "EvidenceRef", "HealthSnapshot", "LifecycleState", "WorkflowLifecycleState",
     "WorkflowAuditEvent", "ToolCallAudit", "PatchManifest",
-    "PolicyDecision", "PolicyOutcome", "RepairPlan", "RepairPlanBackupEvidence",
+    "PolicyDecision", "PolicyOutcome", "RepairActionResultRecord",
+    "RepairExecutionReport", "RepairPlan", "RepairPlanBackupEvidence",
     "RepairPlanEvidence", "RepairPlanFault", "RepairPlanTargetScope",
-    "RepairRecord", "ResourceLimits",
+    "RepairRecord", "RepairRollbackResultRecord", "ResourceLimits",
     "ResourceScope", "RollbackRecord", "SandboxExecution", "SecretLease",
     "ToolErrorCode", "ToolRequest", "ToolResult", "ValidationReport",
     "DataMigrationPlan", "MigrationBackupEvidence", "MigrationApprovalRecord",
