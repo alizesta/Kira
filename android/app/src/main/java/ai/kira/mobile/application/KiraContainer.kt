@@ -22,6 +22,7 @@ import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
 import ai.kira.mobile.application.provider.ProviderApplicationService
 import ai.kira.mobile.application.chat.ChatInteractor
 import ai.kira.mobile.application.chat.ChatContextComposer
+import ai.kira.mobile.application.chat.CharacterContextResolver
 import ai.kira.mobile.domain.repository.ProviderRepository
 import ai.kira.mobile.domain.repository.ModelGateway
 import ai.kira.mobile.data.remote.OkHttpProviderTransport
@@ -68,7 +69,10 @@ class KiraContainer(context: Context) {
     val chatContextComposer: ChatContextComposer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ChatContextComposer(conversationRepository, localMemory = localMemoryRepository)
     }
+    val characterContextResolver: CharacterContextResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CharacterContextResolver(characterPreferencesRepository, sharedDocumentCache)
+    }
     val chatInteractor: ChatInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        ChatInteractor(localIdentityRepository, conversationRepository, chatContextComposer, modelGateway)
+        ChatInteractor(localIdentityRepository, conversationRepository, chatContextComposer, modelGateway, characterContextResolver)
     }
 }
