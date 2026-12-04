@@ -112,6 +112,36 @@ class SelfReviewReport(TypedDict):
     correlation_id: Identifier
 
 
+class FindingAssessment(TypedDict):
+    fingerprint: Sha256
+    finding_ids: list[Identifier]
+    status: Literal["CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"]
+    severity: Literal["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+    confidence: float
+    priority_score: float
+    priority: Literal["P0", "P1", "P2", "P3"]
+    evidence_refs: list[EvidenceRef]
+    evidence_types: list[Literal["SOURCE", "INDEX_CONTEXT", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"]]
+    affected_paths: list[str]
+    affected_symbols: list[str]
+    conflicting_evidence: bool
+    rationale: list[str]
+
+
+class ReviewValidationReport(TypedDict):
+    schema_version: SchemaVersion
+    report_id: Identifier
+    source_revision: str
+    source_review_id: Identifier
+    status: Literal["COMPLETE", "PARTIAL"]
+    assessments: list[FindingAssessment]
+    input_finding_count: int
+    deduplicated_finding_count: int
+    ignored_evidence_count: int
+    correlation_id: Identifier
+    created_at: Timestamp
+
+
 class ChangeStep(TypedDict):
     step_id: Identifier
     description: str
