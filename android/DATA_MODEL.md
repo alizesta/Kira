@@ -1,7 +1,7 @@
 # Android local identity and persistence model
 
 **Owner task:** AND-005  
-**Database:** `kira_android.db`, schema version 2  
+**Database:** `kira_android.db`, schema version 4  
 **Legacy database:** `kira_local_core.db` is not opened, altered or deleted by this implementation.
 
 ## Identity scopes
@@ -30,7 +30,7 @@ Composite foreign keys ensure a message's account/device/character/conversation/
 ## Migration and preservation policy
 
 - The new database uses a distinct filename, so the legacy database is preserved untouched.
-- Schema version is explicit. Version 2 adds provider-route storage and per-turn message idempotency with a non-destructive upgrade from version 1. Every future upgrade must add one sequential migration; missing migrations fail closed.
+- Schema version is explicit. Version 2 adds provider-route storage and per-turn message idempotency; version 3 adds local memory; version 4 adds revisioned Core shared-document cache and conflict snapshots. Upgrades are sequential and non-destructive; missing migrations fail closed.
 - Downgrades fail rather than dropping tables or data.
 - No destructive fallback, automatic legacy import or silent cross-account merge is allowed.
 - Legacy import is a later explicit, previewable, non-destructive workflow after schema parity and owner approval.
@@ -38,4 +38,4 @@ Composite foreign keys ensure a message's account/device/character/conversation/
 
 ## Scope not claimed
 
-This task provides local identity, character preferences, conversations and message persistence contracts. It does not implement semantic long-term memory, shared Core synchronization, provider routing, chat orchestration, backup/export or conflict resolution; those remain in their ordered tasks.
+Local SESSION/LONG_TERM notes remain device-owned and are not the canonical shared semantic-memory engine. Core-shared memory and character-profile documents use revision-aware cache keys that include account, device, character and document type; device-only preferences remain in their separate tables. Core authentication/transport wiring and live synchronization are still deferred to AND-017/AND-018.
