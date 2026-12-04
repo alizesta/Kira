@@ -142,7 +142,8 @@ pub fn recovery_mode(consecutive_startup_failures: u32) -> RecoveryMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DeploymentPhase {
     Prepared,
     Verified,
@@ -164,8 +165,10 @@ impl DeploymentPhase {
                 | (Self::Snapshotted, Self::ActivationPending)
                 | (Self::ActivationPending, Self::ActiveCandidate)
                 | (Self::ActiveCandidate, Self::Healthy)
+                | (Self::ActivationPending, Self::RollbackPending)
                 | (Self::ActiveCandidate, Self::RollbackPending)
                 | (Self::RollbackPending, Self::KnownGoodActive)
+                | (Self::Healthy, Self::Reported)
                 | (Self::KnownGoodActive, Self::Reported)
         )
     }
