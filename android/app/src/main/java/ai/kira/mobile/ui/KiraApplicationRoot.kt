@@ -263,17 +263,15 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 if (latest != null) {
                     connectedConversationId = latest.id
                     val history = data.messages(latest.id)
-                    connectedMessages = history.items.map { item ->
-                        ConnectedUiMessage(
-                            id = item.id,
-                            role = when (item.role) {
-                                "user" -> MessageRole.USER
-                                "system" -> MessageRole.SYSTEM
-                                else -> MessageRole.ASSISTANT
-                            },
-                            content = item.content
-                        )
-                    }
+                    connectedMessages = history.items
+                        .filter { it.role == "user" || it.role == "assistant" }
+                        .map { item ->
+                            ConnectedUiMessage(
+                                id = item.id,
+                                role = if (item.role == "user") MessageRole.USER else MessageRole.ASSISTANT,
+                                content = item.content
+                            )
+                        }
                     val latestAssistantRoute = history.items.lastOrNull { it.role == "assistant" }
                         ?.routeJson?.takeIf { it.isNotBlank() }?.let { raw ->
                             runCatching {
@@ -767,6 +765,9 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
                 mode = MobileExecutionMode.DEVICE
                 status = "به درخواست شما حالت Device فعال شد؛ کلیدهای Core تغییر نکردند."
                 routeSnapshot = "[]"
+                coreApiKey = ""
+                credentialConsent = false
+                credentialDeleteConfirmation = false
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
