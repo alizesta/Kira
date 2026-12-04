@@ -15,13 +15,16 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
+        INVALID_HANDLE_VALUE,
     },
-    Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES},
+    Security::{
+        PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+    },
     Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     },
-    Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX},
+    Storage::FileSystem::{CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX},
     System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
         PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
@@ -30,6 +33,55 @@ use windows_sys::Win32::{
 
 const PIPE_BUFFER_BYTES: u32 = 4_096;
 const PIPE_DEFAULT_TIMEOUT_MS: u32 = 1_000;
+
+/// Connect to a supervisor pipe and verify its server PID before returning the stream.
+///
+/// The server PID must come from the trusted process handle used by the launcher.
+pub fn connect_expected_server(
+    pipe_name: &str,
+    expected_server_pid: u32,
+) -> Result<File> {
+    validate_pipe_name(pipe_name)?;
+    if expected_server_pid == 0 {
+        return Err(SupervisorError::InvalidInput("expected server PID must be nonzero"));
+    }
+
+    let full_name = format!(r"\\.\pipe\{pipe_name}");
+    let wide_name: Vec<u16> = full_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide_name.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            0,
+            null_mut(),
+            OPEN_EXISTING,
+            SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error().into());
+    }
+    let handle_guard = OwnedPipeHandle(handle);
+
+    let mut actual_server_pid = 0_u32;
+    let pid_read = unsafe {
+        windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId(
+            handle_guard.0,
+            &mut actual_server_pid,
+        )
+    };
+    if pid_read == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if actual_server_pid != expected_server_pid {
+        return Err(SupervisorError::AuthenticationFailed);
+    }
+
+    let raw_handle = handle_guard.release();
+    // SAFETY: the successful CreateFileW pipe handle is now owned by File.
+    Ok(unsafe { File::from_raw_handle(raw_handle as RawHandle) })
+}
 
 /// Create a private, single-instance pipe and accept only the designated client.
 ///
