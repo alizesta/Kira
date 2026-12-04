@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "ai.kira.mobile"
     compileSdk = 37
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "ai.kira.mobile"
@@ -14,7 +15,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -22,10 +23,58 @@ android {
         compose = true
     }
 
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs/rust"))
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+
+val rustWorkspaceDir = rootProject.projectDir.parentFile.resolve("rust")
+val rustJniLibsDir = layout.buildDirectory.dir("generated/jniLibs/rust")
+
+val buildRustAndroid by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Build Kira's portable Rust domain engines for Android arm64-v8a."
+    inputs.files(fileTree(rustWorkspaceDir) {
+        include("**/*.rs", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
+    })
+    outputs.dir(rustJniLibsDir)
+    workingDir(rustWorkspaceDir)
+    doFirst {
+        val localPropertiesFile = rootProject.file("local.properties")
+        val localProperties = java.util.Properties()
+        if (localPropertiesFile.isFile) {
+            localPropertiesFile.inputStream().use { localProperties.load(it) }
+        }
+        val sdkRoot = System.getenv("ANDROID_SDK_ROOT")
+            ?: System.getenv("ANDROID_HOME")
+            ?: localProperties.getProperty("sdk.dir")
+            ?: throw GradleException("Set ANDROID_SDK_ROOT or sdk.dir in android/local.properties.")
+        val pinnedNdk = file("$sdkRoot/ndk/29.0.14206865")
+        if (!pinnedNdk.isDirectory) {
+            throw GradleException("Android NDK 29.0.14206865 is required at $pinnedNdk.")
+        }
+        environment("ANDROID_NDK_HOME", pinnedNdk.absolutePath)
+        rustJniLibsDir.get().asFile.mkdirs()
+    }
+    commandLine(
+        "cargo", "ndk",
+        "-t", "arm64-v8a",
+        "--platform", "26",
+        "-o", rustJniLibsDir.get().asFile.absolutePath,
+        "build",
+        "--manifest-path", rustWorkspaceDir.resolve("Cargo.toml").absolutePath,
+        "--package", "kira-android-native",
+        "--release",
+        "--locked"
+    )
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(buildRustAndroid)
 }
 
 dependencies {
