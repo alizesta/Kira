@@ -5,13 +5,14 @@
 //! No process execution, deployment activation or restore operation is enabled.
 
 use crate::{
-    supervisor::serve_named_pipe_with_audit_journal_and_health_metadata,
+    supervisor::serve_named_pipe_with_audit_journal_and_actions,
     windows_audit::{open_protected_audit_journal, open_protected_deployment_state},
     windows_pipe::AuthenticatedPipeClient,
     windows_deployment::WindowsDeploymentStore,
     Result, SupervisorError,
 };
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::{
     env,
     ffi::{c_void, OsString},
@@ -49,6 +50,13 @@ const SERVICE_NAME: [u16; 23] = [
 // remote-client rejection, token SID verification and authenticated IPC are
 // the security controls. A same-user process can still cause local DoS.
 pub const SERVICE_PIPE_NAME: &str = "kse-4b69726153757065727669736f724950";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CandidateHealthReport {
+    bundle_id: String,
+    source_commit: String,
+}
 
 static SERVICE_CONFIG: OnceLock<ServiceConfig> = OnceLock::new();
 static SERVICE_STATUS_HANDLE_VALUE: AtomicIsize = AtomicIsize::new(0);
@@ -265,12 +273,61 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         if stop_requested == WAIT_OBJECT_0 {
             return Ok(());
         }
-        let session = serve_named_pipe_with_audit_journal_and_health_metadata(
+        let active_version = deployment_store.active_version(&deployment.active_pointer_path)?;
+        let health_metadata = match active_version {
+            Some(version) => json!({
+                "bundle_id": version.bundle_id,
+                "source_commit": version.source_commit,
+                "path": version.path.to_string_lossy().to_string()
+            }),
+            None => Value::Null,
+        };
+        let mut action_handler = |action: &str, payload: Value| -> Result<Value> {
+            match action {
+                "rollback" => {
+                    let _: serde_json::Value = serde_json::from_value(payload)?;
+                    let restored_bundle = deployment_store.rollback_to_last_known_good(
+                        &mut deployment.journal,
+                        &deployment.active_pointer_path,
+                    )?;
+                    let restored = deployment_store.active_version(&deployment.active_pointer_path)?
+                        .ok_or(SupervisorError::IntegrityFailure(
+                            "rollback completed without an active known-good version",
+                        ))?;
+                    Ok(json!({
+                        "status": "ROLLED_BACK",
+                        "bundle_id": restored_bundle,
+                        "active_version": {
+                            "bundle_id": restored.bundle_id,
+                            "source_commit": restored.source_commit,
+                            "path": restored.path.to_string_lossy().to_string()
+                        }
+                    }))
+                }
+                "report-health" => {
+                    let report: CandidateHealthReport = serde_json::from_value(payload)?;
+                    deployment_store.report_candidate_healthy(
+                        &mut deployment.journal,
+                        &deployment.active_pointer_path,
+                        &report.bundle_id,
+                        &report.source_commit,
+                    )?;
+                    Ok(json!({
+                        "status": "HEALTHY",
+                        "bundle_id": report.bundle_id,
+                        "source_commit": report.source_commit
+                    }))
+                }
+                _ => Err(SupervisorError::InvalidInput("unknown deployment action")),
+            }
+        };
+        let session = serve_named_pipe_with_audit_journal_and_actions(
             SERVICE_PIPE_NAME,
             0,
             &config.client_sid,
             &mut journal,
-            health_metadata.clone(),
+            health_metadata,
+            &mut action_handler,
         );
         match session {
             Ok(()) => {}
