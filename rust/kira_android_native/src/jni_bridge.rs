@@ -207,7 +207,7 @@ where
     write_java_string(env, result)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeAbiVersion(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
