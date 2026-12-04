@@ -366,7 +366,11 @@ class StagedPatchService:
         manifest_path = artifact_root / "manifest.json"
         if self._is_link_or_junction(manifest_path) or not manifest_path.is_file():
             raise StagedPatchError("Patch cleanup manifest is missing or unsafe.")
-        if manifest_path.stat().st_size > 2 * 1024 * 1024:
+        try:
+            manifest_size = manifest_path.stat().st_size
+        except OSError as exc:
+            raise StagedPatchError("Unable to inspect patch cleanup manifest.") from exc
+        if manifest_size > 2 * 1024 * 1024:
             raise StagedPatchError("Patch cleanup manifest exceeds its size limit.")
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -375,7 +379,11 @@ class StagedPatchService:
         if not isinstance(manifest, dict) or manifest.get("patch_id") != patch_id:
             raise StagedPatchError("Patch cleanup manifest identity mismatch.")
         expected_entries = {"worktree", "change.patch", "manifest.json"}
-        if {item.name for item in artifact_root.iterdir()} != expected_entries:
+        try:
+            actual_entries = {item.name for item in artifact_root.iterdir()}
+        except OSError as exc:
+            raise StagedPatchError("Unable to inspect patch cleanup target.") from exc
+        if actual_entries != expected_entries:
             raise StagedPatchError("Patch cleanup target contains unexpected top-level entries.")
         file_count = 0
         total_bytes = 0
