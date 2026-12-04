@@ -273,11 +273,14 @@ impl AuthenticatedSession {
 
 pub fn read_frame<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<Option<T>> {
     let mut first = [0_u8; 1];
-    match reader.read(&mut first) {
-        Ok(0) => return Ok(None),
-        Ok(1) => {}
-        Ok(_) => return Err(SupervisorError::InvalidProtocol("invalid frame prefix")),
-        Err(error) => return Err(error.into()),
+    loop {
+        match reader.read(&mut first) {
+            Ok(0) => return Ok(None),
+            Ok(1) => break,
+            Ok(_) => return Err(SupervisorError::InvalidProtocol("invalid frame prefix")),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        }
     }
 
     let mut remaining = [0_u8; 3];
@@ -454,5 +457,37 @@ mod tests {
             read_frame::<_, Value>(&mut cursor),
             Err(SupervisorError::FrameTooLarge)
         ));
+    }
+
+    struct InterruptedOnce<R> {
+        inner: R,
+        interrupted: bool,
+    }
+
+    impl<R: Read> Read for InterruptedOnce<R> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            self.inner.read(buffer)
+        }
+    }
+
+    #[test]
+    fn frame_reader_retries_interrupted_prefix_reads() {
+        let mut bytes = Vec::new();
+        write_frame(&mut bytes, &json!({"status":"READY"})).unwrap();
+        let cursor = std::io::Cursor::new(bytes);
+        let mut reader = InterruptedOnce { inner: cursor, interrupted: false };
+        let value: Option<Value> = read_frame(&mut reader).unwrap();
+        assert_eq!(value, Some(json!({"status":"READY"})));
+    }
+
+    #[test]
+    fn frame_reader_rejects_a_truncated_prefix() {
+        let bytes = [0_u8, 0_u8];
+        let mut reader = std::io::Cursor::new(bytes);
+        assert!(read_frame::<_, Value>(&mut reader).is_err());
     }
 }
