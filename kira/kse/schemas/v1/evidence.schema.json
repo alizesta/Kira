@@ -905,11 +905,16 @@
         "minimum_sequence": {
           "type": "integer",
           "minimum": 1
+        },
+        "minimum_release_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
         }
       },
       "required": [
         "channel",
-        "minimum_sequence"
+        "minimum_sequence",
+        "minimum_release_version"
       ],
       "additionalProperties": false
     },
