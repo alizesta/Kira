@@ -156,6 +156,279 @@ def _valid_timestamp(value: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+
+@dataclass(frozen=True)
+class UpdateDownloadPolicy:
+    allowed_hosts: tuple[str, ...]
+    max_manifest_bytes: int = 1_048_576
+    max_signature_bytes: int = 65_536
+    max_validation_report_bytes: int = 1_048_576
+    max_file_bytes: int = 2 * 1024 * 1024 * 1024
+    max_total_bytes: int = 8 * 1024 * 1024 * 1024
+    max_files: int = 10_000
+    timeout_seconds: float = 20.0
+    retries: int = 2
+    retry_backoff_seconds: float = 0.5
+
+    def __post_init__(self) -> None:
+        if not self.allowed_hosts or any(
+            not isinstance(host, str) or not host or host != host.lower()
+            or "/" in host or ":" in host or "*" in host
+            for host in self.allowed_hosts
+        ):
+            raise ValueError("An explicit lowercase HTTPS hostname allowlist is required.")
+        for name in (
+            "max_manifest_bytes", "max_signature_bytes", "max_validation_report_bytes",
+            "max_file_bytes", "max_total_bytes", "max_files", "retries",
+        ):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer.")
+        if min(self.max_manifest_bytes, self.max_signature_bytes, self.max_file_bytes,
+               self.max_total_bytes, self.max_files) < 1:
+            raise ValueError("Download byte and file ceilings must be positive.")
+        if self.retries > 5:
+            raise ValueError("Download retry count exceeds the hard ceiling of five.")
+        if (
+            not isinstance(self.timeout_seconds, (int, float))
+            or isinstance(self.timeout_seconds, bool)
+            or not 0 < self.timeout_seconds <= 120
+            or not isinstance(self.retry_backoff_seconds, (int, float))
+            or isinstance(self.retry_backoff_seconds, bool)
+            or not 0 <= self.retry_backoff_seconds <= 30
+        ):
+            raise ValueError("Download timeout/backoff is outside the supported bounds.")
+
+
+@dataclass(frozen=True)
+class UpdateDownloadResult:
+    bundle_id: str
+    source_commit: str
+    staging_path: Path
+    file_count: int
+    total_bytes: int
+    manifest_sha256: str
+    network_state: NetworkState
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise UpdateDeliveryError("Update source redirects are not permitted.")
+
+
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise UpdateDeliveryError("Downloaded JSON contains duplicate object keys.")
+        result[key] = value
+    return result
+
+
+class BoundedHttpsUpdateDownloader:
+    """Download untrusted files to KSE staging; never authenticate publisher identity."""
+
+    def __init__(self, staging_root: Path, *, policy: UpdateDownloadPolicy) -> None:
+        self.staging_root = Path(staging_root)
+        self.policy = policy
+        self._opener = urllib.request.build_opener(_NoRedirect())
+
+    def _fetch(self, url: str, limit: int) -> bytes:
+        last_error: Exception | None = None
+        for attempt in range(self.policy.retries + 1):
+            try:
+                request = urllib.request.Request(url, headers={"User-Agent": "Kira-KSE-Updater/1"})
+                with self._opener.open(request, timeout=self.policy.timeout_seconds) as response:
+                    if response.status != 200:
+                        raise UpdateDeliveryError(f"Update source returned HTTP {response.status}.")
+                    length = response.headers.get("Content-Length")
+                    if length is not None:
+                        try:
+                            if int(length) > limit:
+                                raise UpdateDeliveryError("Remote object exceeds its declared size ceiling.")
+                        except ValueError as exc:
+                            raise UpdateDeliveryError("Remote Content-Length is malformed.") from exc
+                    payload = response.read(limit + 1)
+                    if len(payload) > limit:
+                        raise UpdateDeliveryError("Remote object exceeds its size ceiling.")
+                    return payload
+            except (TimeoutError, OSError, urllib.error.URLError) as exc:
+                last_error = exc
+                if attempt < self.policy.retries:
+                    time.sleep(self.policy.retry_backoff_seconds * (2 ** attempt))
+        raise UpdateDeliveryError(
+            f"Update source is OFFLINE or unreachable after bounded retries: {last_error}"
+        )
+
+    @staticmethod
+    def _safe_path(value: object) -> str:
+        if not isinstance(value, str) or not value or "\\" in value or value.startswith("/"):
+            raise UpdateDeliveryError("Recovery manifest contains an unsafe relative path.")
+        parts = value.split("/")
+        if any(part in {"", ".", ".."} for part in parts) or ":" in parts[0]:
+            raise UpdateDeliveryError("Recovery manifest contains an unsafe relative path.")
+        if value.casefold() in {
+            "manifest.json", "manifest.signature.json", "manifest.sha256",
+            "recovery-trust-policy.json", "validation-report.json",
+        }:
+            raise UpdateDeliveryError("Recovery manifest attempts to replace supervisor metadata.")
+        return value
+
+    def download(self, *, base_url: str, validation_report: bytes) -> UpdateDownloadResult:
+        parsed = urllib.parse.urlsplit(base_url)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme != "https" or not host or host not in self.policy.allowed_hosts
+            or parsed.username or parsed.password or parsed.port not in (None, 443)
+            or parsed.query or parsed.fragment
+        ):
+            raise UpdateDeliveryError("Update URL must use HTTPS and an explicitly allowlisted host.")
+        if not isinstance(validation_report, bytes) or not validation_report:
+            raise UpdateDeliveryError("Owner-local KSE-06 validation report is required.")
+        if len(validation_report) > self.policy.max_validation_report_bytes:
+            raise UpdateDeliveryError("Owner-local KSE-06 validation report exceeds its size ceiling.")
+
+        base = base_url.rstrip("/") + "/"
+        manifest_bytes = self._fetch(
+            urllib.parse.urljoin(base, "manifest.json"), self.policy.max_manifest_bytes
+        )
+        try:
+            manifest = json.loads(
+                manifest_bytes.decode("utf-8", errors="strict"),
+                object_pairs_hook=_reject_duplicate_json_keys,
+            )
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise UpdateDeliveryError("Recovery manifest is not strict UTF-8 JSON.") from exc
+        if not isinstance(manifest, dict) or set(manifest) != {
+            "schema_version", "bundle_id", "source_commit", "created_at", "files"
+        }:
+            raise UpdateDeliveryError("Recovery manifest has missing or unknown fields.")
+        bundle_id = manifest.get("bundle_id")
+        source_commit = manifest.get("source_commit")
+        if (
+            manifest.get("schema_version") != "1.0"
+            or not isinstance(bundle_id, str) or not _BUNDLE_ID_RE.fullmatch(bundle_id)
+            or not isinstance(source_commit, str) or not _COMMIT_RE.fullmatch(source_commit)
+            or not isinstance(manifest.get("created_at"), str)
+        ):
+            raise UpdateDeliveryError("Recovery manifest identity or schema is invalid.")
+        entries = manifest.get("files")
+        if not isinstance(entries, list) or not entries or len(entries) > self.policy.max_files:
+            raise UpdateDeliveryError("Recovery manifest file count is outside policy.")
+        signature = self._fetch(
+            urllib.parse.urljoin(base, "manifest.signature.json"), self.policy.max_signature_bytes
+        )
+        if not signature:
+            raise UpdateDeliveryError("Detached release signature is missing.")
+
+        validated, seen, total = [], set(), 0
+        for entry in entries:
+            if not isinstance(entry, dict) or set(entry) != {"path", "length", "sha256"}:
+                raise UpdateDeliveryError("Recovery manifest contains an invalid file record.")
+            relative = self._safe_path(entry["path"])
+            if relative.casefold() in seen:
+                raise UpdateDeliveryError("Recovery manifest contains duplicate paths.")
+            seen.add(relative.casefold())
+            length, digest = entry["length"], entry["sha256"]
+            if (
+                isinstance(length, bool) or not isinstance(length, int)
+                or length < 0 or length > self.policy.max_file_bytes
+                or not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest)
+            ):
+                raise UpdateDeliveryError("Recovery file length or SHA-256 is invalid.")
+            total += length
+            if total > self.policy.max_total_bytes:
+                raise UpdateDeliveryError("Recovery bundle exceeds the total download ceiling.")
+            validated.append((relative, length, digest))
+
+        staging_name = "bundle-" + hashlib.sha256(bundle_id.encode("utf-8")).hexdigest()
+        target = self.staging_root / staging_name
+        if target.exists() or target.is_symlink():
+            raise UpdateDeliveryError("A staging directory for this bundle already exists; refusing overwrite.")
+        self.staging_root.mkdir(parents=True, exist_ok=True)
+        if self.staging_root.is_symlink() or not self.staging_root.is_dir():
+            raise UpdateDeliveryError("KSE staging root must be a real directory, not a reparse/symlink path.")
+        temporary = Path(tempfile.mkdtemp(prefix=".kse-download-", dir=self.staging_root))
+        try:
+            for relative, expected_length, expected_digest in validated:
+                url = urllib.parse.urljoin(base, urllib.parse.quote(relative, safe="/"))
+                payload = self._fetch(url, min(expected_length, self.policy.max_file_bytes))
+                if len(payload) != expected_length or hashlib.sha256(payload).hexdigest() != expected_digest:
+                    raise UpdateDeliveryError(
+                        f"Downloaded recovery file failed length/SHA-256 verification: {relative}"
+                    )
+                destination = temporary.joinpath(*relative.split("/"))
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with destination.open("xb") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            for name, payload in (
+                ("manifest.json", manifest_bytes),
+                ("manifest.signature.json", signature),
+                ("validation-report.json", validation_report),
+            ):
+                with (temporary / name).open("xb") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            os.rename(temporary, target)
+        except Exception:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
+        return UpdateDownloadResult(
+            bundle_id=bundle_id, source_commit=source_commit, staging_path=target,
+            file_count=len(validated), total_bytes=total,
+            manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
+            network_state=NetworkState.ONLINE,
+        )
+
+
+class SupervisorProcessDeploymentAdapter:
+    """Invoke KSE-06 through the installed Rust supervisor; no Python activation."""
+
+    def __init__(self, supervisor_executable: Path, *, timeout_seconds: float = 60.0) -> None:
+        self.supervisor_executable = Path(supervisor_executable)
+        self.timeout_seconds = timeout_seconds
+
+    def activate_staged_candidate(self, bundle_id: str) -> ActiveUpdate:
+        if not isinstance(bundle_id, str) or not _BUNDLE_ID_RE.fullmatch(bundle_id):
+            raise UpdateDeliveryError("Supervisor activation bundle ID is invalid.")
+        result = self._invoke("client-activate", bundle_id)
+        active = result.get("active_version")
+        if not isinstance(active, dict):
+            raise UpdateDeliveryError("Supervisor activation response lacks active-version metadata.")
+        try:
+            return ActiveUpdate(active["bundle_id"], active["source_commit"], active["path"])
+        except (KeyError, TypeError) as exc:
+            raise UpdateDeliveryError("Supervisor active-version metadata is malformed.") from exc
+
+    def rollback(self) -> Mapping[str, object]:
+        return self._invoke("client-rollback")
+
+    def _invoke(self, *arguments: str) -> dict[str, object]:
+        if not self.supervisor_executable.is_file():
+            raise UpdateDeliveryError("KSE Supervisor executable is unavailable.")
+        try:
+            completed = subprocess.run(
+                [str(self.supervisor_executable), *arguments], check=False,
+                capture_output=True, text=True, timeout=self.timeout_seconds, shell=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise UpdateDeliveryError("KSE Supervisor IPC request failed safely.") from exc
+        if completed.returncode != 0:
+            raise UpdateDeliveryError(
+                f"KSE Supervisor rejected the deployment request (exit {completed.returncode})."
+            )
+        try:
+            response = json.loads(completed.stdout)
+        except json.JSONDecodeError as exc:
+            raise UpdateDeliveryError("KSE Supervisor returned malformed JSON.") from exc
+        if not isinstance(response, dict) or not isinstance(response.get("result"), dict):
+            raise UpdateDeliveryError("KSE Supervisor response lacks a result object.")
+        return response["result"]
+
+
 class StagedUpdateDeliveryService:
     """Approval-gated application delivery through the existing KSE supervisor."""
 
@@ -207,6 +480,8 @@ class StagedUpdateDeliveryService:
             r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", correlation_id
         ):
             raise UpdateDeliveryError("Workflow correlation ID is invalid.")
+        if plan.plan_sha256 != plan.digest_payload():
+            reasons.append("UPDATE_PLAN_DIGEST_MISMATCH")
         if plan.disposition is UpdateDisposition.BLOCKED:
             return UpdateDeliveryResult(
                 DeliveryStatus.BLOCKED, plan.plan_id, correlation_id,
@@ -214,6 +489,8 @@ class StagedUpdateDeliveryService:
             )
         if plan.disposition is not UpdateDisposition.OWNER_APPROVAL_REQUIRED:
             reasons.append("UPDATE_PLAN_NOT_APPROVAL_GATED")
+        if "APPLICATION_RELEASE" not in plan.required_approvals:
+            reasons.append("APPLICATION_RELEASE_APPROVAL_NOT_REQUIRED_BY_PLAN")
         if plan.current_revision != current_revision:
             reasons.append("STALE_SOURCE_REVISION")
         if len(plan.artifacts) != 1 or plan.artifacts[0].update_class is not UpdateClass.APPLICATION:
@@ -244,13 +521,18 @@ class StagedUpdateDeliveryService:
             artifact = plan.artifacts[0]
             if artifact.target_sha256 != bundle.manifest_sha256:
                 raise UpdateDeliveryError("Signed bundle manifest digest does not match the planned artifact.")
+            if artifact.target_version != bundle.release_version:
+                raise UpdateDeliveryError("Verified release version does not match the planned target version.")
+            if artifact.allowlisted is not True:
+                raise UpdateDeliveryError("Application release is not present in the owner-controlled allowlist.")
             current_version = tuple(int(part) for part in artifact.current_version.split(".")) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", artifact.current_version) else None
             target_version = tuple(int(part) for part in bundle.release_version.split(".")) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", bundle.release_version) else None
             if current_version is None or target_version is None:
                 raise UpdateDeliveryError("Application version comparison requires canonical MAJOR.MINOR.PATCH values.")
             is_downgrade = target_version < current_version
-            if artifact.provenance_verified is not True:
-                raise UpdateDeliveryError("The update plan does not carry verified application provenance.")
+            # Caller-provided provenance flags are not an authority. The injected
+            # verifier above must authenticate the KSE-08.1 signature, protected
+            # trust anchor, channel authorization, revocation and downgrade floors.
             if not artifact.changelog.strip():
                 raise UpdateDeliveryError("Application update changelog is missing.")
             if not isinstance(approval, UpdateActivationApproval):
