@@ -1,5 +1,5 @@
 use crate::{
-    path_policy::{canonical_file_under, canonical_directory, sha256_bytes, sha256_file_bounded, valid_sha256},
+    path_policy::{canonical_file_under, canonical_directory, sha256_bytes, valid_sha256},
     Result,
     SupervisorError,
 };
@@ -84,12 +84,12 @@ pub fn verify_recovery_bundle(
             return Err(SupervisorError::IntegrityFailure("recovery bundle exceeds the size ceiling"));
         }
         let file = canonical_file_under(&root, &entry.path)?;
-        let metadata = std::fs::metadata(&file)?;
-        if metadata.len() != entry.length {
+        let (actual_length, actual_digest) =
+            crate::path_policy::sha256_file_evidence_bounded(&file, MAX_RECOVERY_BYTES)?;
+        if actual_length != entry.length {
             return Err(SupervisorError::IntegrityFailure("recovery file length does not match"));
         }
-        let actual = sha256_file_bounded(&file, MAX_RECOVERY_BYTES)?;
-        if !constant_time_hex_eq(&actual, &entry.sha256) {
+        if !constant_time_hex_eq(&actual_digest, &entry.sha256) {
             return Err(SupervisorError::IntegrityFailure("recovery file digest does not match"));
         }
     }
