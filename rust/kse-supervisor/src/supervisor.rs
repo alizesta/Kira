@@ -218,6 +218,23 @@ mod tests {
         assert!(serde_json::from_value::<AuditEvent>(value).is_err());
     }
 
+    fn authenticated_health_stream(secret_bytes: [u8; 32]) -> Vec<u8> {
+        let secret = LaunchSecret::from_bytes(secret_bytes);
+        let mut stream = secret_bytes.to_vec();
+        let hello = ClientHello::new(&secret, [9_u8; 32]);
+        crate::ipc::write_frame(&mut stream, &hello).unwrap();
+        let request = crate::ipc::sign_client_message(
+            &secret,
+            1,
+            "req-audit-1",
+            "health",
+            json!({}),
+        )
+        .unwrap();
+        crate::ipc::write_frame(&mut stream, &request).unwrap();
+        stream
+    }
+
     #[test]
     fn durable_audit_is_written_before_response() {
         use std::{
@@ -238,21 +255,7 @@ mod tests {
             .open(&path)
             .unwrap();
         let mut journal = AuditJournal::from_file(file).unwrap();
-
-        let secret_bytes = [42_u8; 32];
-        let secret = LaunchSecret::from_bytes(secret_bytes);
-        let mut request_stream = secret_bytes.to_vec();
-        let hello = ClientHello::new(&secret, [9_u8; 32]);
-        crate::ipc::write_frame(&mut request_stream, &hello).unwrap();
-        let request = crate::ipc::sign_client_message(
-            &secret,
-            1,
-            "req-audit-1",
-            "health",
-            json!({}),
-        )
-        .unwrap();
-        crate::ipc::write_frame(&mut request_stream, &request).unwrap();
+        let request_stream = authenticated_health_stream([42_u8; 32]);
 
         let mut response_stream = Vec::new();
         serve_stdio_with_audit_journal(
@@ -264,6 +267,40 @@ mod tests {
 
         assert!(!response_stream.is_empty());
         assert!(fs::metadata(&path).unwrap().len() > 0);
+        drop(journal);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn audit_write_failure_suppresses_request_acknowledgment() {
+        use std::{
+            fs::{self, File},
+            io::Cursor,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("kse-supervisor-readonly-audit-{nonce}.log"));
+        fs::write(&path, []).unwrap();
+        let file = File::open(&path).unwrap();
+        let mut journal = AuditJournal::from_file(file).unwrap();
+        let request_stream = authenticated_health_stream([24_u8; 32]);
+
+        let mut response_stream = Vec::new();
+        assert!(serve_stdio_with_audit_journal(
+            &mut Cursor::new(request_stream),
+            &mut response_stream,
+            &mut journal,
+        ).is_err());
+
+        let mut response_reader = Cursor::new(response_stream);
+        let hello: Option<ServerHello> = read_frame(&mut response_reader).unwrap();
+        assert!(hello.is_some());
+        let reply: Option<AuthenticatedMessage> = read_frame(&mut response_reader).unwrap();
+        assert!(reply.is_none());
         drop(journal);
         fs::remove_file(path).unwrap();
     }
