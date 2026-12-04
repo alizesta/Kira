@@ -32,7 +32,6 @@ import androidx.work.WorkManager
 import ai.kira.mobile.MainActivity
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
-import kotlin.math.min
 
 /**
  * User-consented screen context session. Frames are redacted, bounded and published in RAM only.
@@ -44,7 +43,6 @@ class KiraScreenCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var captureThread: HandlerThread? = null
-    private var captureHandler: Handler? = null
     private var lastFrameAtElapsed = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionTimeout = Runnable {
@@ -124,7 +122,6 @@ class KiraScreenCaptureService : Service() {
         val thread = HandlerThread("KiraScreenCapture").apply { start() }
         captureThread = thread
         val handler = Handler(thread.looper)
-        captureHandler = handler
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         imageReader = reader
         reader.setOnImageAvailableListener(::processLatestImage, handler)
@@ -213,18 +210,7 @@ class KiraScreenCaptureService : Service() {
                 redactionPaint
             )
 
-            val outputBitmap = if (visible.width > ScreenFramePolicy.MAX_CAPTURE_DIMENSION || visible.height > ScreenFramePolicy.MAX_CAPTURE_DIMENSION) {
-                val factor = min(
-                    ScreenFramePolicy.MAX_CAPTURE_DIMENSION.toFloat() / visible.width,
-                    ScreenFramePolicy.MAX_CAPTURE_DIMENSION.toFloat() / visible.height
-                )
-                Bitmap.createScaledBitmap(
-                    visible,
-                    (visible.width * factor).toInt().coerceAtLeast(1),
-                    (visible.height * factor).toInt().coerceAtLeast(1),
-                    true
-                ).also { visible.recycle() }
-            } else visible
+            val outputBitmap = visible
 
             return try {
                 val bytes = ByteArrayOutputStream().use { output ->
@@ -314,7 +300,6 @@ class KiraScreenCaptureService : Service() {
         runCatching { imageReader?.setOnImageAvailableListener(null, null) }
         runCatching { imageReader?.close() }
         imageReader = null
-        captureHandler = null
         captureThread?.quitSafely()
         captureThread = null
         lastFrameAtElapsed = 0L
