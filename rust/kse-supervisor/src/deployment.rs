@@ -356,11 +356,37 @@ impl DeploymentJournal {
         let failed = self.latest.clone().ok_or(
             SupervisorError::InvalidProtocol("there is no deployment to roll back"),
         )?;
-        let known_good = self.last_known_good.clone().ok_or(
-            SupervisorError::IntegrityFailure(
-                "rollback has no durable known-good revision",
-            ),
-        )?;
+        let Some(known_good) = self.last_known_good.clone() else {
+            if !matches!(
+                failed.phase,
+                DeploymentPhase::ActivationPending
+                    | DeploymentPhase::ActiveCandidate
+                    | DeploymentPhase::RollbackPending
+            ) {
+                return Err(SupervisorError::IntegrityFailure(
+                    "rollback has no active candidate or durable known-good revision",
+                ));
+            }
+            if failed.phase != DeploymentPhase::RollbackPending {
+                self.append_phase(
+                    &failed.bundle_id,
+                    &failed.source_commit,
+                    DeploymentPhase::RollbackPending,
+                )?;
+            }
+            self.append_phase(
+                &failed.bundle_id,
+                &failed.source_commit,
+                DeploymentPhase::Abandoned,
+            )?;
+            clear_active_pointer(pointer_path)?;
+            self.append_phase(
+                &failed.bundle_id,
+                &failed.source_commit,
+                DeploymentPhase::Reported,
+            )?;
+            return Ok("COMPATIBILITY_WORKTREE".to_owned());
+        };
         if failed.phase != DeploymentPhase::RollbackPending {
             self.append_phase(
                 &failed.bundle_id,
@@ -434,32 +460,51 @@ impl DeploymentJournal {
             DeploymentPhase::ActivationPending
             | DeploymentPhase::ActiveCandidate
             | DeploymentPhase::RollbackPending => {
-                let known_good = self.last_known_good.clone().ok_or(
-                    SupervisorError::IntegrityFailure(
-                        "interrupted activation has no recorded known-good revision",
-                    ),
-                )?;
-                if latest.phase != DeploymentPhase::RollbackPending {
+                if let Some(known_good) = self.last_known_good.clone() {
+                    if latest.phase != DeploymentPhase::RollbackPending {
+                        self.append_phase(
+                            &latest.bundle_id,
+                            &latest.source_commit,
+                            DeploymentPhase::RollbackPending,
+                        )?;
+                    }
+                    write_active_pointer(pointer_path, &known_good)?;
+                    self.append_phase(
+                        &known_good.bundle_id,
+                        &known_good.source_commit,
+                        DeploymentPhase::KnownGoodActive,
+                    )?;
+                    self.append_phase(
+                        &known_good.bundle_id,
+                        &known_good.source_commit,
+                        DeploymentPhase::Reported,
+                    )?;
+                    Ok(DeploymentRecovery::RestoredKnownGood {
+                        bundle_id: known_good.bundle_id,
+                    })
+                } else {
+                    if latest.phase != DeploymentPhase::RollbackPending {
+                        self.append_phase(
+                            &latest.bundle_id,
+                            &latest.source_commit,
+                            DeploymentPhase::RollbackPending,
+                        )?;
+                    }
                     self.append_phase(
                         &latest.bundle_id,
                         &latest.source_commit,
-                        DeploymentPhase::RollbackPending,
+                        DeploymentPhase::Abandoned,
                     )?;
+                    clear_active_pointer(pointer_path)?;
+                    self.append_phase(
+                        &latest.bundle_id,
+                        &latest.source_commit,
+                        DeploymentPhase::Reported,
+                    )?;
+                    Ok(DeploymentRecovery::UnactivatedCandidate {
+                        bundle_id: latest.bundle_id,
+                    })
                 }
-                write_active_pointer(pointer_path, &known_good)?;
-                self.append_phase(
-                    &known_good.bundle_id,
-                    &known_good.source_commit,
-                    DeploymentPhase::KnownGoodActive,
-                )?;
-                self.append_phase(
-                    &known_good.bundle_id,
-                    &known_good.source_commit,
-                    DeploymentPhase::Reported,
-                )?;
-                Ok(DeploymentRecovery::RestoredKnownGood {
-                    bundle_id: known_good.bundle_id,
-                })
             }
             DeploymentPhase::Healthy | DeploymentPhase::KnownGoodActive => {
                 write_active_pointer(pointer_path, &latest)?;
