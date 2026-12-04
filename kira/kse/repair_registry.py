@@ -449,6 +449,10 @@ class RepairPlan:
         elif assessment.decision != "REPAIR_ELIGIBLE":
             raise ValueError("Repair plan is not eligible under KSE-07.1 evidence thresholds.")
 
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "RepairPlan":
+        return repair_plan_from_dict(value)
+
     def to_dict_without_digest(self) -> dict[str, Any]:
         return {
             "schema_version": "1.0",
@@ -497,6 +501,91 @@ class RepairPlan:
         result = self.to_dict_without_digest()
         result["plan_sha256"] = self.plan_sha256
         return result
+
+
+def repair_plan_from_dict(value: Mapping[str, Any]) -> RepairPlan:
+    """Hydrate a serialized plan only after strict shape, allowlist and digest checks."""
+    required = {
+        "schema_version", "plan_id", "handler_id", "fault", "fault_class", "action",
+        "target_scope", "source_revision", "evidence", "required_preconditions",
+        "satisfied_preconditions", "backup_policy", "backup_evidence",
+        "validation_checks", "rollback_strategy", "transaction_mode",
+        "owner_approval_required", "state", "created_at", "expires_at",
+        "correlation_id", "plan_sha256",
+    }
+    if not isinstance(value, Mapping) or set(value) != required:
+        raise ValueError("repair plan payload has an invalid shape.")
+    if value["schema_version"] != "1.0":
+        raise ValueError("repair plan schema version is unsupported.")
+
+    fault_data = value["fault"]
+    if not isinstance(fault_data, Mapping) or set(fault_data) != {
+        "fault_id", "component_id", "reason_code", "confidence", "occurrence_count", "active",
+    }:
+        raise ValueError("repair plan fault signature has an invalid shape.")
+    fault = FaultSignature(**dict(fault_data))
+
+    target_data = value["target_scope"]
+    if not isinstance(target_data, Mapping) or set(target_data) != {"resource_type", "resource_id"}:
+        raise ValueError("repair plan target scope has an invalid shape.")
+    target = RepairTargetScope(
+        RepairTargetType(target_data["resource_type"]),
+        target_data["resource_id"],
+    )
+
+    evidence_data = value["evidence"]
+    if not isinstance(evidence_data, list) or any(
+        not isinstance(item, Mapping)
+        or set(item) != {"fault_id", "evidence_type", "sha256", "reproducible"}
+        for item in evidence_data
+    ):
+        raise ValueError("repair plan evidence has an invalid shape.")
+    evidence = tuple(RepairEvidence(**dict(item)) for item in evidence_data)
+
+    backup_data = value["backup_evidence"]
+    backup = None
+    if backup_data is not None:
+        if not isinstance(backup_data, Mapping) or set(backup_data) != {
+            "backup_id", "resource_type", "resource_id", "sha256", "byte_count",
+            "file_count", "integrity_verified", "restore_tested", "evidence_ref", "created_at",
+        }:
+            raise ValueError("repair plan backup evidence has an invalid shape.")
+        backup_values = dict(backup_data)
+        backup_values["resource_type"] = RepairTargetType(backup_values["resource_type"])
+        backup = RepairBackupEvidence(**backup_values)
+
+    handler = _BUILTINS_BY_ID.get(value["handler_id"])
+    if handler is None:
+        raise ValueError("repair plan handler is not allowlisted.")
+    if value["fault_class"] != handler.fault_class:
+        raise ValueError("repair plan fault class differs from its allowlisted handler.")
+    if value["action"] != handler.action.value:
+        raise ValueError("repair plan action differs from its allowlisted handler.")
+
+    plan = RepairPlan(
+        plan_id=value["plan_id"],
+        handler_id=value["handler_id"],
+        fault=fault,
+        action=RepairAction(value["action"]),
+        target_scope=target,
+        source_revision=value["source_revision"],
+        evidence=evidence,
+        required_preconditions=tuple(value["required_preconditions"]),
+        satisfied_preconditions=tuple(value["satisfied_preconditions"]),
+        backup_policy=RepairBackupPolicy(value["backup_policy"]),
+        backup_evidence=backup,
+        validation_checks=tuple(value["validation_checks"]),
+        rollback_strategy=RepairRollbackStrategy(value["rollback_strategy"]),
+        transaction_mode=RepairTransactionMode(value["transaction_mode"]),
+        owner_approval_required=value["owner_approval_required"],
+        state=RepairPlanState(value["state"]),
+        created_at=value["created_at"],
+        expires_at=value["expires_at"],
+        correlation_id=value["correlation_id"],
+    )
+    if value["plan_sha256"] != plan.plan_sha256:
+        raise ValueError("repair plan SHA-256 does not match its canonical payload.")
+    return plan
 
 
 class RepairPlanRejected(ValueError):
@@ -667,6 +756,7 @@ __all__ = [
     "RepairPlan",
     "RepairPlanRejected",
     "RepairPlanState",
+    "repair_plan_from_dict",
     "RepairRegistry",
     "RepairRollbackStrategy",
     "RepairTargetScope",
