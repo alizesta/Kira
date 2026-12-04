@@ -40,6 +40,14 @@ impl LaunchSecret {
     fn bytes(&self) -> &[u8; 32] {
         &self.0
     }
+
+    /// Write the one-launch secret to an already authenticated local transport.
+    /// Callers must verify the peer PID before invoking this method.
+    pub fn write_to<W: Write>(&self, writer: &mut W) -> Result<()> {
+        writer.write_all(&self.0)?;
+        writer.flush()?;
+        Ok(())
+    }
 }
 
 impl Drop for LaunchSecret {
