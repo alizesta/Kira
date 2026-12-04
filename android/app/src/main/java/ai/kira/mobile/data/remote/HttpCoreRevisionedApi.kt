@@ -10,6 +10,18 @@ import org.json.JSONObject
 interface CoreJsonTransport {
     fun request(method: String, path: String, body: JSONObject? = null, authenticated: Boolean = true): JSONObject
 
+    /**
+     * Stable idempotency key for endpoints that atomically persist request results.
+     * Default preserves legacy fakes/transports; only the HTTP implementation adds the header.
+     */
+    fun requestWithIdempotency(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        idempotencyKey: String,
+        authenticated: Boolean = true
+    ): JSONObject = request(method, path, body, authenticated)
+
     /** Query-aware extension; legacy test doubles remain source-compatible. */
     fun requestWithQuery(
         method: String,
