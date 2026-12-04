@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import ai.kira.mobile.application.KiraContainer
 import ai.kira.mobile.platform.documents.SelectedDocumentContext
 import ai.kira.mobile.platform.notifications.NotificationCapabilityPreferences
+import ai.kira.mobile.platform.notifications.NotificationDigestBus
+import ai.kira.mobile.platform.notifications.SafeNotificationDigest
 import ai.kira.mobile.platform.discovery.AndroidPcDiscovery
 import ai.kira.mobile.platform.discovery.DiscoveredKiraPc
 import ai.kira.mobile.application.CoreConnectedServices
@@ -84,6 +86,8 @@ import ai.kira.mobile.ui.theme.KiraPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private const val MAX_VISIBLE_NOTIFICATION_DIGESTS = 5
 
 private enum class AppDestination(val label: String, val symbol: String) {
     CHAT("گفت‌وگو", "◉"), CHARACTERS("شخصیت‌ها", "✦"), SETTINGS("تنظیمات", "⚙")
@@ -995,13 +999,24 @@ private fun SettingsLanding(
 }
 
 @Composable
-
-@Composable
 private fun NotificationPrivacySettings() {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(NotificationCapabilityPreferences.isEnabled(context)) }
     var accessGranted by remember { mutableStateOf(NotificationCapabilityPreferences.hasListenerAccess(context)) }
     var status by remember { mutableStateOf<String?>(null) }
+    val recentDigests = remember { mutableStateListOf<SafeNotificationDigest>() }
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            recentDigests.clear()
+        } else {
+            NotificationDigestBus.events.collect { digest ->
+                recentDigests.add(0, digest)
+                while (recentDigests.size > MAX_VISIBLE_NOTIFICATION_DIGESTS) {
+                    recentDigests.removeAt(recentDigests.lastIndex)
+                }
+            }
+        }
+    }
 
     KiraCard {
         Text("اعلان‌ها · دسترسی اختیاری", style = MaterialTheme.typography.titleMedium)
@@ -1060,6 +1075,15 @@ private fun NotificationPrivacySettings() {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (enabled && recentDigests.isNotEmpty()) {
+            Text("اعلان‌های پالایش‌شدهٔ اخیر (فقط همین نشست)", style = MaterialTheme.typography.labelSmall)
+            recentDigests.forEach { digest ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(digest.title, style = MaterialTheme.typography.titleSmall)
+                    Text(digest.body, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 
