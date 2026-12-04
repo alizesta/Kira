@@ -70,7 +70,8 @@ class ChatInteractor(
         characterId: CharacterId,
         currentConversation: ConversationSummary?,
         rawText: String,
-        requestId: String = UUID.randomUUID().toString()
+        requestId: String = UUID.randomUUID().toString(),
+        beforeDispatch: suspend () -> Unit = {}
     ): Flow<ChatTurnEvent> = flow {
         require(requestId.length == 36 &&
             runCatching { UUID.fromString(requestId).toString() == requestId.lowercase() }.getOrDefault(false)
@@ -142,6 +143,7 @@ class ChatInteractor(
 
             val response = StringBuilder()
             var completedRoute: ModelEvent.Completed? = null
+            beforeDispatch()
             gateway.stream(request).collect { event ->
                 when (event) {
                     is ModelEvent.TextDelta -> {
