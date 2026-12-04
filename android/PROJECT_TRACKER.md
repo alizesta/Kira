@@ -299,7 +299,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 4 — Kira Core connected mode (AND-017–AND-021)
 
-- [ ] **AND-017 — Harden Core transport and API contracts.** TLS, hostname validation, bounded bodies/timeouts, safe redirects/errors, typed failures and compatible versioning.
+- [~] **AND-017 — Harden Core transport and API contracts. — @ChatGPT** TLS, hostname validation, bounded bodies/timeouts, safe redirects/errors, typed failures and compatible versioning.
 - [ ] **AND-018 — Implement secure account and device lifecycle.** Register/login/refresh/logout, token rotation/revocation, Keystore-backed session protection and device registration.
 - [ ] **AND-019 — Connect shared account data.** Account settings, Kira/Ren/Mika profiles, conversations/history, pagination and revision-aware cache invalidation.
 - [ ] **AND-020 — Connect Core chat, routes and credentials.** Use the existing Core chat only as a labelled transitional route until canonical Harness is available; configure cloud routes with explicit consent and never expose secrets in read APIs/logs.

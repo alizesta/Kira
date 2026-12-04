@@ -1,0 +1,171 @@
+package ai.kira.mobile.data.remote
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+enum class CoreFailureKind {
+    UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, RATE_LIMITED,
+    REQUEST_REJECTED, SERVER_UNAVAILABLE, INVALID_RESPONSE, NETWORK_UNCERTAIN
+}
+
+class CoreTransportException(
+    val kind: CoreFailureKind,
+    val statusCode: Int? = null,
+    val currentRevision: Long? = null,
+    message: String,
+    cause: Throwable? = null
+) : IOException(message, cause)
+
+/**
+ * HTTPS-only, bounded JSON transport for the connected Kira Core API.
+ * OkHttp's default certificate-chain and hostname verification are retained.
+ */
+class OkHttpCoreJsonTransport(
+    baseUrl: String,
+    private val accessToken: () -> String?,
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+) : CoreJsonTransport {
+    private val base: HttpUrl = validateBaseUrl(baseUrl)
+
+    override fun request(method: String, path: String, body: JSONObject?): JSONObject {
+        val normalizedMethod = method.uppercase()
+        require(normalizedMethod in ALLOWED_METHODS) { "Unsupported Core HTTP method." }
+        val endpoint = buildEndpoint(path)
+        val token = accessToken()?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_TOKEN_CHARS }
+            ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, statusCode = 401, message = "A valid Core session is required.")
+        val bodyText = body?.toString()
+        if (bodyText != null && bodyText.toByteArray(Charsets.UTF_8).size > MAX_REQUEST_BYTES) {
+            throw CoreTransportException(CoreFailureKind.REQUEST_REJECTED, statusCode = 413, message = "Core request body exceeds the configured limit.")
+        }
+
+        val builder = Request.Builder()
+            .url(endpoint)
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $token")
+            .header("X-Kira-API-Version", API_VERSION)
+            .header("User-Agent", "Kira-Android")
+        if (bodyText != null) {
+            builder.header("Content-Type", "application/json; charset=utf-8")
+                .method(normalizedMethod, bodyText.toRequestBody(JSON_MEDIA_TYPE))
+        } else {
+            builder.method(normalizedMethod, null)
+        }
+
+        val call = client.newCall(builder.build())
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    val kind = when (response.code) {
+                        401 -> CoreFailureKind.UNAUTHORIZED
+                        403 -> CoreFailureKind.FORBIDDEN
+                        404 -> CoreFailureKind.NOT_FOUND
+                        409 -> CoreFailureKind.CONFLICT
+                        429 -> CoreFailureKind.RATE_LIMITED
+                        in 400..499 -> CoreFailureKind.REQUEST_REJECTED
+                        else -> CoreFailureKind.SERVER_UNAVAILABLE
+                    }
+                    val errorText = readBounded(response.body?.byteStream(), MAX_ERROR_BYTES)
+                    val revision = runCatching {
+                        JSONObject(errorText).optLong("current_revision", -1L)
+                            .takeIf { it >= 0L }
+                    }.getOrNull()
+                    throw CoreTransportException(
+                        kind = kind,
+                        statusCode = response.code,
+                        currentRevision = revision,
+                        message = "Kira Core returned HTTP ${response.code}."
+                    )
+                }
+                val responseBody = response.body
+                    ?: throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, response.code, message = "Kira Core returned an empty response.")
+                val raw = readBounded(responseBody.byteStream(), MAX_RESPONSE_BYTES)
+                if (raw.isBlank()) {
+                    if (response.code == 204) return JSONObject()
+                    throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, response.code, message = "Kira Core returned an empty JSON response.")
+                }
+                return try {
+                    JSONObject(raw)
+                } catch (error: Exception) {
+                    throw CoreTransportException(
+                        CoreFailureKind.INVALID_RESPONSE, response.code,
+                        message = "Kira Core returned malformed JSON.", cause = error
+                    )
+                }
+            }
+        } catch (error: CoreTransportException) {
+            throw error
+        } catch (error: IOException) {
+            throw CoreTransportException(
+                CoreFailureKind.NETWORK_UNCERTAIN,
+                message = "The Kira Core request outcome is uncertain.", cause = error
+            )
+        }
+    }
+
+    private fun buildEndpoint(path: String): HttpUrl {
+        require(path.startsWith("/v1/") && path.length <= MAX_PATH_CHARS) { "Core paths must be versioned /v1/ endpoints." }
+        require(path.none { it == '?' || it == '#' || it == '\\' || it.code < 0x20 }) { "Invalid Core endpoint path." }
+        val segments = path.removePrefix("/").split("/")
+        require(segments.all { it.isNotEmpty() && it != "." && it != ".." && it.matches(Regex("[A-Za-z0-9_.{}-]{1,100}")) }) {
+            "Invalid Core endpoint path segment."
+        }
+        return base.newBuilder().addPathSegments(path.removePrefix("/")).build()
+    }
+
+    private fun readBounded(input: java.io.InputStream?, maxBytes: Int): String {
+        if (input == null) return ""
+        input.use {
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = it.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > maxBytes) {
+                    throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, message = "Kira Core response exceeds the configured size limit.")
+                }
+                output.write(buffer, 0, count)
+            }
+            return output.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    private companion object {
+        const val API_VERSION = "1"
+        const val MAX_TOKEN_CHARS = 8192
+        const val MAX_PATH_CHARS = 512
+        const val MAX_REQUEST_BYTES = 1 * 1024 * 1024
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+        const val MAX_ERROR_BYTES = 16 * 1024
+        const val CONNECT_TIMEOUT_SECONDS = 10L
+        const val READ_TIMEOUT_SECONDS = 30L
+        const val WRITE_TIMEOUT_SECONDS = 15L
+        const val CALL_TIMEOUT_SECONDS = 45L
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        val ALLOWED_METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE")
+
+        fun validateBaseUrl(value: String): HttpUrl {
+            val parsed = value.trim().toHttpUrlOrNull()
+                ?: throw IllegalArgumentException("Core base URL must be a valid HTTPS URL.")
+            require(parsed.isHttps) { "Kira Core requires HTTPS; cleartext HTTP is not supported." }
+            require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Credentials must not be embedded in the Core URL." }
+            require(parsed.query == null && parsed.fragment == null) { "Core base URL must not contain a query or fragment." }
+            require(parsed.encodedPath == "/" || parsed.encodedPath.endsWith("/")) { "Core base URL path must end with '/'." }
+            return parsed
+        }
+    }
+}
