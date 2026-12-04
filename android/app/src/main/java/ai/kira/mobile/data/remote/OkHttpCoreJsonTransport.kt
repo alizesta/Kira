@@ -42,12 +42,19 @@ class OkHttpCoreJsonTransport(
 ) : CoreJsonTransport {
     private val base: HttpUrl = validateBaseUrl(baseUrl)
 
-    override fun request(method: String, path: String, body: JSONObject?): JSONObject {
+    override fun request(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        authenticated: Boolean
+    ): JSONObject {
         val normalizedMethod = method.uppercase()
         require(normalizedMethod in ALLOWED_METHODS) { "Unsupported Core HTTP method." }
         val endpoint = buildEndpoint(path)
-        val token = accessToken()?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_TOKEN_CHARS }
-            ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, statusCode = 401, message = "A valid Core session is required.")
+        val token = if (authenticated) {
+            accessToken()?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_TOKEN_CHARS }
+                ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, statusCode = 401, message = "A valid Core session is required.")
+        } else null
         val bodyText = body?.toString()
         if (bodyText != null && bodyText.toByteArray(Charsets.UTF_8).size > MAX_REQUEST_BYTES) {
             throw CoreTransportException(CoreFailureKind.REQUEST_REJECTED, statusCode = 413, message = "Core request body exceeds the configured limit.")
@@ -56,9 +63,9 @@ class OkHttpCoreJsonTransport(
         val builder = Request.Builder()
             .url(endpoint)
             .header("Accept", "application/json")
-            .header("Authorization", "Bearer $token")
             .header("X-Kira-API-Version", API_VERSION)
             .header("User-Agent", "Kira-Android")
+        if (token != null) builder.header("Authorization", "Bearer $token")
         if (bodyText != null) {
             builder.header("Content-Type", "application/json; charset=utf-8")
                 .method(normalizedMethod, bodyText.toRequestBody(JSON_MEDIA_TYPE))
