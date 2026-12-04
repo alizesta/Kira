@@ -28,7 +28,10 @@ def _assert_single_script_structure(source: str) -> None:
 
 def test_trust_policy_helper_is_single_and_strict():
     helper = _read(HELPER)
-    _assert_single_script_structure(helper)
+    functions = re.findall(r"(?m)^function\\s+([A-Za-z][A-Za-z0-9_-]*)\\s*\\{", helper)
+    counts = Counter(name.casefold() for name in functions)
+    assert functions
+    assert all(count == 1 for count in counts.values())
     assert "Assert-KseExactJsonFields" in helper
     assert "Assert-KseRecoveryTrustPolicy" in helper
     assert "Test-KseCanonicalSemVer" in helper
