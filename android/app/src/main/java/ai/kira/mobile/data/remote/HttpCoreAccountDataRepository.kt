@@ -82,9 +82,16 @@ internal class HttpCoreAccountDataRepository(
         }
     }
 
-    override suspend fun conversations(characterId: String?): CoreConversationPage = io {
+    override suspend fun conversations(characterId: String?, cursor: String?, limit: Int): CoreConversationPage = io {
         if (characterId != null) require(CharacterId.fromValue(characterId) != null) { "Unsupported Core character identifier." }
-        val response = transport.request("GET", "/v1/conversations")
+        require(limit in 1..MAX_CONVERSATION_PAGE_SIZE) { "Conversation page size is outside the supported range." }
+        require(cursor == null || (cursor.isNotBlank() && cursor.length <= MAX_CURSOR_CHARS)) { "Invalid Core conversation cursor." }
+        val query = buildMap {
+            put("limit", limit.toString())
+            characterId?.let { put("character_id", it) }
+            cursor?.let { put("cursor", it) }
+        }
+        val response = transport.requestWithQuery("GET", "/v1/conversations", query)
         val items = response.optJSONArray("items")
             ?: invalidResponse("Core conversation response is missing its items array.")
         require(items.length() <= MAX_CONVERSATIONS) { "Core returned more conversations than the supported server limit." }
@@ -105,12 +112,29 @@ internal class HttpCoreAccountDataRepository(
                 )
             }
         }
-        CoreConversationPage(conversations, mayBeTruncatedAtServerLimit = items.length() == MAX_CONVERSATIONS)
+        val paginationAvailable = response.optString("pagination_version") == PAGINATION_VERSION &&
+            response.has("has_more") && response.has("next_cursor")
+        val hasMore = paginationAvailable && response.optBoolean("has_more", false)
+        val nextCursor = if (paginationAvailable) response.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" } else null
+        if (paginationAvailable && hasMore != (nextCursor != null)) invalidResponse("Core returned an inconsistent conversation cursor.")
+        CoreConversationPage(
+            conversations,
+            mayBeTruncatedAtServerLimit = !paginationAvailable && items.length() == MAX_CONVERSATIONS,
+            cursorPaginationAvailable = paginationAvailable,
+            nextCursor = nextCursor,
+            hasMore = hasMore
+        )
     }
 
-    override suspend fun messages(conversationId: String): CoreMessagePage = io {
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int): CoreMessagePage = io {
         require(UUID_PATTERN.matches(conversationId)) { "Invalid Core conversation identifier." }
-        val response = transport.request("GET", "/v1/conversations/$conversationId/messages")
+        require(limit in 1..MAX_MESSAGE_PAGE_SIZE) { "Message page size is outside the supported range." }
+        require(cursor == null || (cursor.isNotBlank() && cursor.length <= MAX_CURSOR_CHARS)) { "Invalid Core message cursor." }
+        val query = buildMap {
+            put("limit", limit.toString())
+            cursor?.let { put("cursor", it) }
+        }
+        val response = transport.requestWithQuery("GET", "/v1/conversations/$conversationId/messages", query)
         val items = response.optJSONArray("items")
             ?: invalidResponse("Core message response is missing its items array.")
         require(items.length() <= MAX_MESSAGES) { "Core returned more messages than the supported server limit." }
@@ -138,7 +162,18 @@ internal class HttpCoreAccountDataRepository(
                 )
             }
         }
-        CoreMessagePage(messages, mayBeTruncatedAtServerLimit = items.length() == MAX_MESSAGES)
+        val paginationAvailable = response.optString("pagination_version") == PAGINATION_VERSION &&
+            response.has("has_more") && response.has("next_cursor")
+        val hasMore = paginationAvailable && response.optBoolean("has_more", false)
+        val nextCursor = if (paginationAvailable) response.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" } else null
+        if (paginationAvailable && hasMore != (nextCursor != null)) invalidResponse("Core returned an inconsistent message cursor.")
+        CoreMessagePage(
+            messages,
+            mayBeTruncatedAtServerLimit = !paginationAvailable && items.length() == MAX_MESSAGES,
+            cursorPaginationAvailable = paginationAvailable,
+            nextCursor = nextCursor,
+            hasMore = hasMore
+        )
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
@@ -181,6 +216,10 @@ internal class HttpCoreAccountDataRepository(
         const val MAX_CHARACTERS = 32
         const val MAX_CONVERSATIONS = 200
         const val MAX_MESSAGES = 5_000
+        const val MAX_CONVERSATION_PAGE_SIZE = 200
+        const val MAX_MESSAGE_PAGE_SIZE = 500
+        const val MAX_CURSOR_CHARS = 1024
+        const val PAGINATION_VERSION = "keyset-v1"
         const val MAX_TITLE_CHARS = 200
         const val MAX_ROLE_CHARS = 20
         const val MAX_MESSAGE_CHARS = 100_000
