@@ -148,7 +148,7 @@ pub fn validate_stage_file(
         return Err(SupervisorError::UnsafePath);
     }
 
-    let hash = sha256_file_bounded(&canonical, MAX_STAGED_FILE_BYTES)?;
+    let (length, hash) = sha256_file_evidence_bounded(&canonical, MAX_STAGED_FILE_BYTES)?;
     if let Some(expected) = expected_sha256 {
         if !valid_sha256(expected) || !constant_time_hex_eq(&hash, expected) {
             return Err(SupervisorError::IntegrityFailure("staged file digest does not match"));
@@ -157,7 +157,7 @@ pub fn validate_stage_file(
 
     Ok(FileEvidence {
         relative_path: normalized,
-        length: metadata.len(),
+        length,
         sha256: hash,
     })
 }
@@ -235,6 +235,12 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 /// Hash one regular file without reading beyond the caller's explicit byte budget.
 /// The size is checked before and after reading to detect concurrent size changes.
 pub fn sha256_file_bounded(path: &Path, max_bytes: u64) -> Result<String> {
+    sha256_file_evidence_bounded(path, max_bytes).map(|(_, digest)| digest)
+}
+
+/// Hash one regular file and return the size observed through the same opened
+/// handle. Callers use this pair for manifest evidence to avoid path re-open races.
+pub fn sha256_file_evidence_bounded(path: &Path, max_bytes: u64) -> Result<(u64, String)> {
     if max_bytes == 0 {
         return Err(SupervisorError::InvalidInput("file hash byte limit must be positive"));
     }
@@ -267,7 +273,7 @@ pub fn sha256_file_bounded(path: &Path, max_bytes: u64) -> Result<String> {
     if total != initial_length || final_length != initial_length {
         return Err(SupervisorError::IntegrityFailure("file size changed while hashing"));
     }
-    Ok(encode_hex(&digest.finalize()))
+    Ok((initial_length, encode_hex(&digest.finalize())))
 }
 
 fn open_file_without_following_reparse_points(path: &Path) -> Result<File> {
@@ -498,6 +504,19 @@ mod tests {
         )
         .is_err());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn hash_evidence_returns_size_from_the_hashed_file_handle() {
+        let root = temporary_root();
+        let file = root.join("evidence.bin");
+        assert!(fs::write(&file, b"evidence").is_ok());
+        let evidence = sha256_file_evidence_bounded(&file, 128);
+        assert!(evidence.is_ok());
+        let (length, digest) = evidence.unwrap();
+        assert_eq!(length, 8);
+        assert_eq!(digest, sha256_bytes(b"evidence"));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]
