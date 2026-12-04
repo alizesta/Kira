@@ -1,5 +1,5 @@
 use crate::{
-    path_policy::{canonical_file_under, canonical_directory, sha256_bytes, sha256_file, valid_sha256},
+    path_policy::{canonical_file_under, canonical_directory, sha256_bytes, sha256_file_bounded, valid_sha256},
     Result,
     SupervisorError,
 };
@@ -88,7 +88,7 @@ pub fn verify_recovery_bundle(
         if metadata.len() != entry.length {
             return Err(SupervisorError::IntegrityFailure("recovery file length does not match"));
         }
-        let actual = sha256_file(&file)?;
+        let actual = sha256_file_bounded(&file, MAX_RECOVERY_BYTES)?;
         if !constant_time_hex_eq(&actual, &entry.sha256) {
             return Err(SupervisorError::IntegrityFailure("recovery file digest does not match"));
         }
