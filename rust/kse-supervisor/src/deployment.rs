@@ -19,6 +19,10 @@ use std::{
 pub const MAX_DEPLOYMENT_JOURNAL_BYTES: u64 = 16_777_216;
 pub const MAX_DEPLOYMENT_RECORD_BYTES: usize = 8_192;
 pub const ACTIVE_VERSION_POINTER_FILENAME: &str = "active-version.txt";
+pub const ACTIVE_VERSION_POINTER_SLOT_BYTES: usize = 320;
+pub const ACTIVE_VERSION_POINTER_FILE_BYTES: u64 =
+    (ACTIVE_VERSION_POINTER_SLOT_BYTES * 2) as u64;
+const ACTIVE_VERSION_POINTER_MAGIC: &str = "KSE-ACTIVE/2";
 const MAX_KNOWN_GOOD_HISTORY: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -694,19 +698,244 @@ fn validate_transition(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ActivePointerRecord {
+    sequence: u64,
+    bundle_id: String,
+    source_commit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ActivePointerState {
+    Empty,
+    Legacy(ActivePointerRecord),
+    Slot { index: usize, record: ActivePointerRecord },
+    Corrupt,
+}
+
+fn encode_active_pointer_slot(record: &ActivePointerRecord) -> Result<Vec<u8>> {
+    if !valid_bundle_id(&record.bundle_id) || !valid_commit_id(&record.source_commit) {
+        return Err(SupervisorError::InvalidInput(
+            "active version pointer identifiers are invalid",
+        ));
+    }
+    let payload = format!(
+        "{ACTIVE_POINTER_MAGIC}\n{}\n{}\n{}\n",
+        record.sequence, record.bundle_id, record.source_commit
+    );
+    let checksum = sha256_bytes(payload.as_bytes());
+    let encoded = format!("{payload}{checksum}\n");
+    if encoded.len() > ACTIVE_VERSION_POINTER_SLOT_BYTES {
+        return Err(SupervisorError::IntegrityFailure(
+            "active version pointer record exceeds its slot",
+        ));
+    }
+    let mut slot = vec![0_u8; ACTIVE_VERSION_POINTER_SLOT_BYTES];
+    slot[..encoded.len()].copy_from_slice(encoded.as_bytes());
+    Ok(slot)
+}
+
+fn parse_active_pointer_slot(slot: &[u8]) -> Result<Option<ActivePointerRecord>> {
+    if slot.len() != ACTIVE_VERSION_POINTER_SLOT_BYTES {
+        return Err(SupervisorError::IntegrityFailure(
+            "active version pointer slot has an invalid size",
+        ));
+    }
+    if slot.iter().all(|byte| *byte == 0) {
+        return Ok(None);
+    }
+    let end = slot.iter().position(|byte| *byte == 0).unwrap_or(slot.len());
+    if slot[end..].iter().any(|byte| *byte != 0) {
+        return Err(SupervisorError::IntegrityFailure(
+            "active version pointer slot contains non-canonical padding",
+        ));
+    }
+    let text = std::str::from_utf8(&slot[..end]).map_err(|_| {
+        SupervisorError::IntegrityFailure("active version pointer slot is not UTF-8")
+    })?;
+    let fields: Vec<&str> = text.lines().collect();
+    if fields.len() != 5 || fields[0] != ACTIVE_POINTER_MAGIC {
+        return Err(SupervisorError::IntegrityFailure(
+            "active version pointer slot schema is invalid",
+        ));
+    }
+    let sequence = fields[1].parse::<u64>().map_err(|_| {
+        SupervisorError::IntegrityFailure("active version pointer sequence is invalid")
+    })?;
+    let bundle_id = fields[2].to_owned();
+    let source_commit = fields[3].to_owned();
+    if !valid_bundle_id(&bundle_id) || !valid_commit_id(&source_commit) {
+        return Err(SupervisorError::IntegrityFailure(
+            "active version pointer identity is invalid",
+        ));
+    }
+    let payload = format!(
+        "{ACTIVE_POINTER_MAGIC}\n{sequence}\n{bundle_id}\n{source_commit}\n"
+    );
+    if sha256_bytes(payload.as_bytes()) != fields[4] {
+        return Err(SupervisorError::IntegrityFailure(
+            "active version pointer checksum does not match",
+        ));
+    }
+    Ok(Some(ActivePointerRecord {
+        sequence,
+        bundle_id,
+        source_commit,
+    }))
+}
+
+fn parse_legacy_active_pointer(bytes: &[u8]) -> Option<ActivePointerRecord> {
+    let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    if bytes[end..].iter().any(|byte| *byte != 0) {
+        return None;
+    }
+    let text = std::str::from_utf8(&bytes[..end]).ok()?;
+    let fields: Vec<&str> = text.lines().collect();
+    if fields.len() != 2 || !valid_bundle_id(fields[0]) || !valid_commit_id(fields[1]) {
+        return None;
+    }
+    Some(ActivePointerRecord {
+        sequence: 0,
+        bundle_id: fields[0].to_owned(),
+        source_commit: fields[1].to_owned(),
+    })
+}
+
+fn read_active_pointer_state(file: &mut File) -> Result<ActivePointerState> {
+    let size = file.metadata()?.len();
+    if size > ACTIVE_VERSION_POINTER_FILE_BYTES {
+        return Err(SupervisorError::IntegrityFailure(
+            "active version pointer exceeds its size limit",
+        ));
+    }
+    if size == 0 {
+        return Ok(ActivePointerState::Empty);
+    }
+
+    file.seek(SeekFrom::Start(0))?;
+    let mut bytes = vec![0_u8; ACTIVE_VERSION_POINTER_FILE_BYTES as usize];
+    file.read_exact(&mut bytes[..size as usize])?;
+
+    let first = if size >= ACTIVE_VERSION_POINTER_SLOT_BYTES as u64 {
+        parse_active_pointer_slot(&bytes[..ACTIVE_VERSION_POINTER_SLOT_BYTES])
+    } else {
+        Ok(None)
+    };
+    let second = if size > ACTIVE_VERSION_POINTER_SLOT_BYTES as u64 {
+        parse_active_pointer_slot(
+            &bytes[ACTIVE_VERSION_POINTER_SLOT_BYTES..ACTIVE_VERSION_POINTER_SLOT_BYTES * 2],
+        )
+    } else {
+        Ok(None)
+    };
+
+    let selected = match (first, second) {
+        (Ok(Some(left)), Ok(Some(right))) => {
+            if left.sequence == right.sequence
+                && (left.bundle_id != right.bundle_id
+                    || left.source_commit != right.source_commit)
+            {
+                return Err(SupervisorError::IntegrityFailure(
+                    "active version pointer slots have conflicting generations",
+                ));
+            }
+            if left.sequence >= right.sequence {
+                Some((0, left))
+            } else {
+                Some((1, right))
+            }
+        }
+        (Ok(Some(record)), _) => Some((0, record)),
+        (_, Ok(Some(record))) => Some((1, record)),
+        _ => None,
+    };
+    if let Some((index, record)) = selected {
+        return Ok(ActivePointerState::Slot { index, record });
+    }
+
+    // A previous KSE release used a two-line pointer. During migration, slot 1
+    // is written before slot 0 is replaced so this legacy record remains a
+    // recovery source if power is lost part-way through the migration.
+    if let Some(record) = parse_legacy_active_pointer(
+        &bytes[..ACTIVE_VERSION_POINTER_SLOT_BYTES],
+    ) {
+        return Ok(ActivePointerState::Legacy(record));
+    }
+    if bytes[..size as usize].iter().all(|byte| *byte == 0) {
+        return Ok(ActivePointerState::Empty);
+    }
+    Ok(ActivePointerState::Corrupt)
+}
+
+fn write_active_pointer_slot(
+    file: &mut File,
+    index: usize,
+    record: &ActivePointerRecord,
+) -> Result<()> {
+    if index > 1 {
+        return Err(SupervisorError::InvalidInput(
+            "active version pointer slot index is invalid",
+        ));
+    }
+    let encoded = encode_active_pointer_slot(record)?;
+    let offset = (index * ACTIVE_VERSION_POINTER_SLOT_BYTES) as u64;
+    file.seek(SeekFrom::Start(offset))?;
+    file.write_all(&encoded)?;
+    file.sync_all()?;
+    Ok(())
+}
+
 fn write_active_pointer(path: &Path, snapshot: &DeploymentSnapshot) -> Result<()> {
     if !valid_bundle_id(&snapshot.bundle_id) || !valid_commit_id(&snapshot.source_commit) {
         return Err(SupervisorError::InvalidInput(
             "active version pointer identifiers are invalid",
         ));
     }
-    let file = crate::path_policy::open_existing_file_read_write_safe(path)?;
-    let mut file = file;
-    file.set_len(0)?;
-    file.seek(SeekFrom::Start(0))?;
-    writeln!(file, "{}", snapshot.bundle_id)?;
-    writeln!(file, "{}", snapshot.source_commit)?;
-    file.sync_all()?;
+    let mut file = crate::path_policy::open_existing_file_read_write_safe(path)?;
+    let state = read_active_pointer_state(&mut file)?;
+    let record = ActivePointerRecord {
+        sequence: match &state {
+            ActivePointerState::Empty | ActivePointerState::Corrupt => 1,
+            ActivePointerState::Legacy(_) => 1,
+            ActivePointerState::Slot { record, .. } => record.sequence.checked_add(1).ok_or(
+                SupervisorError::IntegrityFailure("active version pointer sequence exhausted"),
+            )?,
+        },
+        bundle_id: snapshot.bundle_id.clone(),
+        source_commit: snapshot.source_commit.clone(),
+    };
+
+    match state {
+        ActivePointerState::Empty | ActivePointerState::Corrupt => {
+            // The journal is authoritative during recovery. If both pointer
+            // slots are corrupt, replace slot 0 and keep slot 1 untouched until
+            // the new complete record has been flushed.
+            write_active_pointer_slot(&mut file, 0, &record)?;
+            if file.metadata()?.len() < ACTIVE_VERSION_POINTER_FILE_BYTES {
+                file.set_len(ACTIVE_VERSION_POINTER_FILE_BYTES)?;
+                file.sync_all()?;
+            }
+        }
+        ActivePointerState::Legacy(previous) => {
+            // Seed the backup slot first. The legacy bytes in slot 0 remain
+            // intact until the backup has reached stable storage.
+            write_active_pointer_slot(&mut file, 1, &previous)?;
+            write_active_pointer_slot(&mut file, 0, &record)?;
+            if file.metadata()?.len() < ACTIVE_VERSION_POINTER_FILE_BYTES {
+                file.set_len(ACTIVE_VERSION_POINTER_FILE_BYTES)?;
+                file.sync_all()?;
+            }
+        }
+        ActivePointerState::Slot { index, .. } => {
+            // Only overwrite the inactive/older slot. The newest valid record
+            // remains available if this write is torn or the machine loses power.
+            write_active_pointer_slot(&mut file, 1 - index, &record)?;
+            if file.metadata()?.len() < ACTIVE_VERSION_POINTER_FILE_BYTES {
+                file.set_len(ACTIVE_VERSION_POINTER_FILE_BYTES)?;
+                file.sync_all()?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -717,38 +946,21 @@ fn clear_active_pointer(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Read the newest checksummed pointer slot. A torn inactive slot is ignored
+/// while the previous complete generation remains readable. Legacy two-line
+/// pointers are accepted for migration and are rewritten as dual-slot records
+/// on the next journaled pointer update.
 pub fn read_active_pointer(path: &Path) -> Result<Option<(String, String)>> {
     let mut file = crate::path_policy::open_existing_file_read_safe(path)?;
-    let size = file.metadata()?.len();
-    if size == 0 {
-        return Ok(None);
+    match read_active_pointer_state(&mut file)? {
+        ActivePointerState::Empty => Ok(None),
+        ActivePointerState::Legacy(record) | ActivePointerState::Slot { record, .. } => {
+            Ok(Some((record.bundle_id, record.source_commit)))
+        }
+        ActivePointerState::Corrupt => Err(SupervisorError::IntegrityFailure(
+            "both active version pointer slots are invalid",
+        )),
     }
-    if size > 512 {
-        return Err(SupervisorError::IntegrityFailure(
-            "active version pointer exceeds its size limit",
-        ));
-    }
-    let mut bytes = Vec::with_capacity(size as usize);
-    file.take(513).read_to_end(&mut bytes)?;
-    if bytes.len() > 512 {
-        return Err(SupervisorError::IntegrityFailure(
-            "active version pointer exceeds its size limit",
-        ));
-    }
-    let Ok(text) = String::from_utf8(bytes) else {
-        return Ok(None);
-    };
-    let mut lines = text.lines();
-    let Some(bundle_id) = lines.next().map(str::to_owned) else {
-        return Ok(None);
-    };
-    let Some(source_commit) = lines.next().map(str::to_owned) else {
-        return Ok(None);
-    };
-    if lines.next().is_some() || !valid_bundle_id(&bundle_id) || !valid_commit_id(&source_commit) {
-        return Ok(None);
-    }
-    Ok(Some((bundle_id, source_commit)))
 }
 
 fn now_unix_ms() -> Result<u64> {
@@ -954,6 +1166,89 @@ mod tests {
 
         drop(journal);
         fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn active_pointer_keeps_previous_generation_when_new_slot_is_torn() {
+        let pointer_path = pointer_file("dual-slot-torn");
+        let first = DeploymentSnapshot {
+            bundle_id: BUNDLE_A.to_owned(),
+            source_commit: COMMIT_A.to_owned(),
+            phase: DeploymentPhase::Healthy,
+            sequence: 1,
+        };
+        let second = DeploymentSnapshot {
+            bundle_id: BUNDLE_B.to_owned(),
+            source_commit: COMMIT_B.to_owned(),
+            phase: DeploymentPhase::Healthy,
+            sequence: 2,
+        };
+
+        assert!(write_active_pointer(&pointer_path, &first).is_ok());
+        assert_eq!(
+            fs::metadata(&pointer_path).map(|metadata| metadata.len()).ok(),
+            Some(ACTIVE_VERSION_POINTER_FILE_BYTES)
+        );
+        assert!(write_active_pointer(&pointer_path, &second).is_ok());
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_B.to_owned(), COMMIT_B.to_owned()))
+        );
+
+        let mut file = OpenOptions::new().read(true).write(true).open(&pointer_path).unwrap();
+        assert!(file.seek(SeekFrom::Start(ACTIVE_VERSION_POINTER_SLOT_BYTES as u64)).is_ok());
+        assert!(file.write_all(&vec![0xA5; ACTIVE_VERSION_POINTER_SLOT_BYTES]).is_ok());
+        assert!(file.sync_all().is_ok());
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn legacy_pointer_is_migrated_with_a_durable_backup_slot() {
+        let pointer_path = pointer_file("legacy-migration");
+        assert!(fs::write(&pointer_path, format!("{BUNDLE_A}\n{COMMIT_A}\n")).is_ok());
+        let candidate = DeploymentSnapshot {
+            bundle_id: BUNDLE_B.to_owned(),
+            source_commit: COMMIT_B.to_owned(),
+            phase: DeploymentPhase::Healthy,
+            sequence: 2,
+        };
+        assert!(write_active_pointer(&pointer_path, &candidate).is_ok());
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_B.to_owned(), COMMIT_B.to_owned()))
+        );
+
+        let mut file = OpenOptions::new().read(true).write(true).open(&pointer_path).unwrap();
+        assert!(file.seek(SeekFrom::Start(0)).is_ok());
+        assert!(file.write_all(&vec![0xA5; ACTIVE_VERSION_POINTER_SLOT_BYTES]).is_ok());
+        assert!(file.sync_all().is_ok());
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn active_pointer_fails_closed_when_no_valid_generation_remains() {
+        let pointer_path = pointer_file("dual-slot-corrupt");
+        let record = DeploymentSnapshot {
+            bundle_id: BUNDLE_A.to_owned(),
+            source_commit: COMMIT_A.to_owned(),
+            phase: DeploymentPhase::Healthy,
+            sequence: 1,
+        };
+        assert!(write_active_pointer(&pointer_path, &record).is_ok());
+        let mut file = OpenOptions::new().read(true).write(true).open(&pointer_path).unwrap();
+        assert!(file.seek(SeekFrom::Start(0)).is_ok());
+        assert!(file.write_all(&vec![0xA5; ACTIVE_VERSION_POINTER_SLOT_BYTES * 2]).is_ok());
+        assert!(file.sync_all().is_ok());
+        assert!(read_active_pointer(&pointer_path).is_err());
         fs::remove_file(pointer_path).unwrap();
     }
 
