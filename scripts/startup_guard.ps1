@@ -44,12 +44,15 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
   $rollbackSucceeded = $false
   $gitRollbackAttempted = $false
   $rollbackReason = 'No matching verified pre-update snapshot exists.'
+  $kseRollbackAttempted = $false
   $kseRollbackSucceeded = $false
   $kseRestoredBundle = ''
   $kseRollbackReason = 'No active immutable candidate was selected.'
 
-  if ($script:SupervisorExe -and (Test-Path -LiteralPath $script:SupervisorExe -PathType Leaf)) {
-    try {
+  if ($script:SupervisorServiceInstalled) {
+    $kseRollbackAttempted = $true
+    if ($script:SupervisorExe -and (Test-Path -LiteralPath $script:SupervisorExe -PathType Leaf)) {
+      try {
       $rollbackText = (& $script:SupervisorExe client-rollback 2>&1 | Out-String).Trim()
       $rollbackExit = $LASTEXITCODE
       if ($rollbackExit -eq 0) {
@@ -69,8 +72,11 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
       } else {
         $kseRollbackReason = 'The supervisor rollback request failed.'
       }
-    } catch {
-      $kseRollbackReason = 'KSE rollback verification failed: ' + $_.Exception.GetType().Name
+      } catch {
+        $kseRollbackReason = 'KSE rollback verification failed: ' + $_.Exception.GetType().Name
+      }
+    } else {
+      $kseRollbackReason = 'The registered KSE service binary is missing; owner repair is required.'
     }
   }
 
@@ -132,6 +138,7 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
     rollback_succeeded = $rollbackSucceeded
     git_rollback_attempted = $gitRollbackAttempted
     active_bundle_id = $script:ActiveBundleId
+    kse_rollback_attempted = $kseRollbackAttempted
     kse_rollback_succeeded = $kseRollbackSucceeded
     kse_restored_bundle = $kseRestoredBundle
     kse_recovery = $kseRollbackReason
@@ -170,6 +177,7 @@ try {
   $script:LogPath = [IO.Path]::GetFullPath($LogPath)
   $script:ActiveBundleId = ''
   $script:SupervisorExe = ''
+  $script:SupervisorServiceInstalled = $false
   $script:PendingFile = Join-Path $script:GuardDir 'PENDING.json'
   $script:HealthFile = Join-Path $script:GuardDir 'HEALTHY.json'
   New-Item -ItemType Directory -Path $script:GuardDir -Force | Out-Null
@@ -190,15 +198,16 @@ try {
   if (Test-Path -LiteralPath $blockFile) {
     $block = Get-Content -LiteralPath $blockFile -Raw | ConvertFrom-Json
     $recoveryOkay = [bool]$block.rollback_succeeded
-    if ($block.kse_rollback_succeeded -and $block.kse_restored_bundle) {
-      $recoveryOkay = $true
-      if ($block.git_rollback_attempted -and -not $block.rollback_succeeded) {
+    if ($block.kse_rollback_attempted) {
+      $recoveryOkay = [bool]$block.kse_rollback_succeeded
+      if ($block.kse_rollback_succeeded -and -not $block.kse_restored_bundle) {
+        # Clearing an unbootstrapped KSE pointer falls back to the Git worktree,
+        # so the worktree must also have been restored and verified.
+        $recoveryOkay = [bool]$block.rollback_succeeded
+      } elseif ($block.kse_rollback_succeeded -and $block.kse_restored_bundle -and
+          $block.git_rollback_attempted -and -not $block.rollback_succeeded) {
         $recoveryOkay = $false
       }
-    } elseif ($block.kse_rollback_succeeded) {
-      # Clearing an unbootstrapped KSE pointer falls back to the Git worktree,
-      # so the worktree must also have been restored and verified.
-      $recoveryOkay = [bool]$block.rollback_succeeded
     }
     if (-not $recoveryOkay -or ($block.restored_revision -and $head -ne $block.restored_revision)) {
       Write-GuardLog "START BLOCKED: failed revision $($block.failed_revision) requires owner recovery."
@@ -220,6 +229,7 @@ try {
   $serviceQuery = & sc.exe query $supervisorServiceName 2>&1
   $serviceQueryExit = $LASTEXITCODE
   if ($serviceQueryExit -eq 0) {
+    $script:SupervisorServiceInstalled = $true
     if (-not (Test-Path -LiteralPath $supervisorExe -PathType Leaf)) {
       throw 'The KSE recovery service is registered but its protected supervisor binary is missing.'
     }
