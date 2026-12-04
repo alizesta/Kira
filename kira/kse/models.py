@@ -92,6 +92,24 @@ class DiagnosticFinding(TypedDict):
     correlation_id: Identifier
     failure_scenario: NotRequired[str]
     affected_components: NotRequired[list[Identifier]]
+    affected_paths: NotRequired[list[str]]
+    affected_symbols: NotRequired[list[str]]
+
+
+class SelfReviewReport(TypedDict):
+    schema_version: SchemaVersion
+    review_id: Identifier
+    source_revision: str
+    index_snapshot_id: Sha256
+    trigger: Literal["ON_REQUEST", "PROACTIVE_IDLE"]
+    status: Literal["COMPLETE", "PARTIAL", "BLOCKED"]
+    reviewed_paths: list[str]
+    findings: list[DiagnosticFinding]
+    coverage_complete: bool
+    read_only: Literal[True]
+    started_at: Timestamp
+    completed_at: Timestamp
+    correlation_id: Identifier
 
 
 class ChangeStep(TypedDict):
