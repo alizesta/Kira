@@ -588,13 +588,18 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-05.2 — Staged Patch Generation & Integrity
 
-**Status:** [~] — @Hana IN PROGRESS  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING  
 **Primary agent:** Hana  
 **Depends on:** KSE-05.1, KSE-04, KSE-12  
 **Goal:** Generate patches only inside a staging worktree. Enforce the plan's path allowlist. Validate applicability, whitespace, encoding, syntax-level invariants, unexpected additions/deletions and patch hashes. Keep the live source tree unchanged. Never execute generated code before sandbox and policy gates.
 
 **Deliverables**
-- StagedPatchService; patch manifest; complete diff preview/export; patch integrity checks.
+- `kira/kse/staged_patch.py`: StagedPatchService, immutable patch/manifest records, unified diff preview/export and persisted-artifact verification.
+- `tests/kse/test_staged_patch.py`: 10 focused security and integrity tests authored.
+- `docs/KSE_STAGED_PATCHES.md`: API example, trust boundary, validation rules and explicit integration limits.
+- Exported KSE service API; existing PatchManifest schema/model reused without adding dependencies.
+
+**Progress (2026-12-04):** @Hana implemented plan/snapshot revalidation, exact ADD/MODIFY/DELETE allowlist enforcement, source SHA-256 drift checks, staging/live-root separation, Git worktree marker checks, revision pinning, link/junction and protected-path rejection, bounded UTF-8/size/line-ending/whitespace checks, Python AST + JSON/TOML parsing, deterministic unified diff generation with source-to-replacement round-trip verification, per-file diff SHA-256 and Git blob identities, canonical aggregate patch digest, staged file copies, and manifest/export/preview/staged-copy integrity verification. The live repository is read-only throughout. No runtime dependency added. Static source review only; 10 tests are authored but not executed, and no local tests/builds/CI/GitHub Actions were run. The KSE-04 supervisor must provision the isolated clean worktree and provide its trusted base revision; this service does not provision the worktree, independently inspect Git HEAD/status, run `git apply --check` or compilers, execute generated code, or commit to GitHub. KSE-12 owns final GitHub delivery. Owner verification and supervisor integration remain pending.
 
 **Acceptance criteria**
 - Out-of-scope or malformed patches are rejected; every modified path is authorized and recorded; live installation remains untouched.
