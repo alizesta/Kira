@@ -92,6 +92,14 @@ class KiraContainer(context: Context) {
             sharedDocumentCache
         )
     }
+    fun coreAccountLifecycle(baseUrl: String): CoreAccountLifecycleCoordinator =
+        CoreAccountLifecycleCoordinator(
+            accounts = coreAccountRepository(baseUrl),
+            identity = localIdentityRepository,
+            settingsCache = coreAccountSettingsCache,
+            sharedDocuments = sharedDocumentCache
+        )
+
     fun coreAccountRepository(baseUrl: String): CoreAccountRepository =
         HttpCoreAccountRepository(
             baseUrl = baseUrl,
