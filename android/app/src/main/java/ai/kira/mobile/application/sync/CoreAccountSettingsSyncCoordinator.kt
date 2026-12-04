@@ -28,6 +28,7 @@ class CoreAccountSettingsSyncCoordinator(
 
     suspend fun refresh(accountId: AccountId, deviceId: DeviceId): AccountSettingsSyncResult {
         return mutex.withLock {
+            verifyAccountScope(accountId)
             val latest = remote.getSettings()
             val cached = cache.read(accountId, deviceId)
             if (cached != null && latest.revision < cached.revision) {
@@ -53,6 +54,7 @@ class CoreAccountSettingsSyncCoordinator(
         settingsJson: String
     ): AccountSettingsSyncResult {
         return mutex.withLock {
+            verifyAccountScope(accountId)
             require(settingsJson.length <= CoreAccountSettings.MAX_SETTINGS_CHARS)
             val current = cache.read(accountId, deviceId) ?: run {
                 val fetched = remote.getSettings()
@@ -81,6 +83,13 @@ class CoreAccountSettingsSyncCoordinator(
                     remotePayload = authoritative.settingsJson
                 )
             }
+        }
+    }
+
+    private suspend fun verifyAccountScope(accountId: AccountId) {
+        val authenticatedAccount = remote.accountProfile().accountId
+        if (authenticatedAccount != accountId.value) {
+            throw SecurityException("Authenticated Core account does not match the requested cache scope.")
         }
     }
 
