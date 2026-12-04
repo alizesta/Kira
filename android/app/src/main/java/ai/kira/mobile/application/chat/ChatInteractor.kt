@@ -8,8 +8,6 @@ import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.ModelEvent
 import ai.kira.mobile.domain.model.ModelFailureKind
 import ai.kira.mobile.domain.model.ModelGatewayException
-import ai.kira.mobile.domain.model.ModelMessage
-import ai.kira.mobile.domain.model.ModelMessageRole
 import ai.kira.mobile.domain.model.ModelRequest
 import ai.kira.mobile.domain.model.NewChatMessage
 import ai.kira.mobile.domain.repository.ConversationRepository
@@ -44,6 +42,7 @@ class ChatBusyException : IllegalStateException("A chat turn is already running.
 class ChatInteractor(
     private val identityRepository: LocalIdentityRepository,
     private val conversations: ConversationRepository,
+    private val contextComposer: ChatContextComposer,
     private val gateway: ModelGateway
 ) {
     private val sendMutex = Mutex()
@@ -103,10 +102,17 @@ class ChatInteractor(
             }
             emit(ChatTurnEvent.Started(conversation, userMessage))
 
-            val historyRecords = withContext(Dispatchers.IO) {
-                conversations.messages(identity.accountId, identity.deviceId, conversation.conversationId, 50)
-            }
             val profile = CharacterCatalog.get(characterId)
+            val context = withContext(Dispatchers.IO) {
+                contextComposer.compose(
+                    accountId = identity.accountId,
+                    deviceId = identity.deviceId,
+                    characterId = characterId,
+                    conversationId = conversation.conversationId,
+                    sessionId = conversation.sessionId,
+                    systemInstruction = profile.systemInstruction
+                )
+            }
             val request = ModelRequest(
                 requestId = turnId,
                 accountId = identity.accountId,
@@ -115,7 +121,8 @@ class ChatInteractor(
                 conversationId = conversation.conversationId,
                 sessionId = conversation.sessionId,
                 systemInstruction = profile.systemInstruction,
-                history = toBoundedHistory(historyRecords)
+                history = context.history,
+                maxOutputTokens = context.maxOutputTokens
             )
 
             val response = StringBuilder()
@@ -160,28 +167,8 @@ class ChatInteractor(
         }
     }
 
-    private fun toBoundedHistory(records: List<ChatMessageRecord>): List<ModelMessage> {
-        val selected = mutableListOf<ModelMessage>()
-        var remaining = MAX_HISTORY_CHARS
-        for (record in records.asReversed()) {
-            if (remaining <= 0) break
-            val role = when (record.role) {
-                MessageRole.USER -> ModelMessageRole.USER
-                MessageRole.ASSISTANT -> ModelMessageRole.ASSISTANT
-                MessageRole.SYSTEM -> null
-            } ?: continue
-            val content = record.content.takeLast(remaining)
-            if (content.isNotEmpty()) {
-                selected += ModelMessage(role, content)
-                remaining -= content.length
-            }
-        }
-        return selected.asReversed()
-    }
-
     private companion object {
         const val MAX_USER_MESSAGE_CHARS = 100_000
         const val MAX_TITLE_CHARS = 60
-        const val MAX_HISTORY_CHARS = 400_000
     }
 }
