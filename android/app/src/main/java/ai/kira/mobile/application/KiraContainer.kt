@@ -10,6 +10,10 @@ import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.LocalPreferencesRepository
+import ai.kira.mobile.data.local.SqliteProviderRepository
+import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
+import ai.kira.mobile.application.provider.ProviderApplicationService
+import ai.kira.mobile.domain.repository.ProviderRepository
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
@@ -28,5 +32,14 @@ class KiraContainer(context: Context) {
     }
     val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteConversationRepository(localDatabase)
+    }
+    private val providerRepository: ProviderRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteProviderRepository(localDatabase)
+    }
+    private val providerDiscovery: ProviderDiscoveryRemoteDataSource by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ProviderDiscoveryRemoteDataSource()
+    }
+    val providers: ProviderApplicationService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ProviderApplicationService(providerRepository, providerDiscovery)
     }
 }
