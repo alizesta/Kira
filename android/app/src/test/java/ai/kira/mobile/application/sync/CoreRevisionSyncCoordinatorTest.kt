@@ -20,6 +20,20 @@ class CoreRevisionSyncCoordinatorTest {
     )
 
     @Test
+    fun characterDocumentsRemainIsolatedWithinTheSameAccountAndDevice() {
+        val kiraKey = key.copy(characterId = CharacterId.KIRA)
+        val renKey = key.copy(characterId = CharacterId.REN)
+        val cache = FakeCache()
+        cache.write(kiraKey, CachedSharedDocument(4, "kira-memory", false, 40))
+        cache.write(renKey, CachedSharedDocument(2, "ren-memory", false, 20))
+
+        assertEquals("kira-memory", cache.read(kiraKey)?.payload)
+        assertEquals(4L, cache.read(kiraKey)?.serverRevision)
+        assertEquals("ren-memory", cache.read(renKey)?.payload)
+        assertEquals(2L, cache.read(renKey)?.serverRevision)
+    }
+
+    @Test
     fun refreshPreservesDirtyLocalPayloadAndRecordsRemoteConflict() {
         val cache = FakeCache().apply {
             write(key, CachedSharedDocument(2, "local-newer-edit", true, 20))
