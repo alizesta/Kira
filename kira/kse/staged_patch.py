@@ -365,6 +365,10 @@ class StagedPatchService:
             or resolved_patch.parent.parent.parent.name != ".kse"
         ):
             raise StagedPatchError("Patch artifact paths do not match the manifest identity.")
+        worktree_root = resolved_patch.parent.parent.parent.parent
+        worktree_marker = worktree_root / ".git"
+        if self._is_link_or_junction(worktree_marker) or not (worktree_marker.is_file() or worktree_marker.is_dir()):
+            raise StagedPatchError("Patch artifact is not inside a Git worktree.")
         try:
             stored_diff = resolved_patch.read_bytes()
             stored_manifest = resolved_manifest.read_bytes()
@@ -495,6 +499,8 @@ class StagedPatchService:
             attributes = getattr(path.lstat(), "st_file_attributes", 0)
             reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
             return bool(reparse_flag and attributes & reparse_flag)
+        except FileNotFoundError:
+            return False
         except OSError as exc:
             raise StagedPatchError("Unable to inspect a path component safely.") from exc
 
