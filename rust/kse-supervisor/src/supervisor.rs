@@ -221,7 +221,7 @@ mod tests {
     fn authenticated_health_stream(secret_bytes: [u8; 32]) -> Vec<u8> {
         let secret = LaunchSecret::from_bytes(secret_bytes);
         let mut stream = secret_bytes.to_vec();
-        let hello = ClientHello::new(&secret, [9_u8; 32]);
+        let hello = ClientHello::new(&secret, [9_u8; 32]).unwrap();
         crate::ipc::write_frame(&mut stream, &hello).unwrap();
         let request = crate::ipc::sign_client_message(
             &secret,
