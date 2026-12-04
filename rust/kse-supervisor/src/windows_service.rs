@@ -245,15 +245,6 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         &mut deployment.journal,
         &deployment.active_pointer_path,
     )?;
-    let active_version = deployment_store.active_version(&deployment.active_pointer_path)?;
-    let health_metadata = match active_version {
-        Some(version) => json!({
-            "bundle_id": version.bundle_id,
-            "source_commit": version.source_commit,
-            "path": version.path.to_string_lossy().to_string()
-        }),
-        None => serde_json::Value::Null,
-    };
     match recovery {
         crate::deployment::DeploymentRecovery::RestoredKnownGood { bundle_id } => {
             eprintln!("KSE deployment recovery restored known-good bundle {bundle_id}.");
@@ -285,7 +276,9 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         let mut action_handler = |action: &str, payload: Value| -> Result<Value> {
             match action {
                 "rollback" => {
-                    let _: serde_json::Value = serde_json::from_value(payload)?;
+                    if !payload.as_object().is_some_and(|object| object.is_empty()) {
+                        return Err(SupervisorError::InvalidInput("rollback request must be empty"));
+                    }
                     let restored_bundle = deployment_store.rollback_to_last_known_good(
                         &mut deployment.journal,
                         &deployment.active_pointer_path,
