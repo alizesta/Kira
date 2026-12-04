@@ -63,10 +63,13 @@ class OkHttpCoreJsonTransportTest {
                     .toResponseBody("application/json".toMediaType()))
                 .build()
         }).build()
-        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "session-token" }
+        val transport = OkHttpCoreJsonTransport(
+            baseUrl = "https://core.example.com/",
+            accessToken = { "session-token" },
+            client = client
+        )
         val error = assertThrows(CoreTransportException::class.java) {
-            // Use the injected client through the dedicated test constructor below.
-            TestableTransport(transport, client).request()
+            transport.request("GET", "/v1/characters")
         }
         assertEquals(CoreFailureKind.CONFLICT, error.kind)
         assertEquals(409, error.statusCode)
@@ -85,10 +88,4 @@ class OkHttpCoreJsonTransportTest {
         assertEquals(CoreFailureKind.REQUEST_REJECTED, error.kind)
     }
 
-    private class TestableTransport(
-        private val original: OkHttpCoreJsonTransport,
-        @Suppress("UNUSED_PARAMETER") client: OkHttpClient
-    ) {
-        fun request(): JSONObject = original.request("GET", "/v1/characters")
-    }
 }
