@@ -6,7 +6,7 @@
 - Android SDK Platform 37
 - Android Gradle Plugin 9.5.0
 - Gradle Wrapper 9.9.3
-- Kotlin Compose plugin 2.4.21
+- Kotlin Compose plugin 2.5.0
 - Jetpack Compose BOM 2026.09.00
 - Minimum Android API: 26
 - Target Android API: 36
