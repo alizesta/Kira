@@ -23,7 +23,7 @@ The Windows matrix currently contains 15 cases marked NOT_RUN. KSE-11.2 includes
 | repair.stateless_worker | 3 | Same evidence gate; bounded restart only |
 | process.execute_bounded | 4 | All acceptance cases, KSE-04/04A/05.2/06/12 evidence, authenticated owner sign-off and verified Windows worker |
 | deployment.activate | 4 | All acceptance cases, KSE-04/04A/06/08.1/08.3/10/12 evidence and authenticated owner sign-off |
-| recovery.execute | 4 | All acceptance cases, KSE-04/06/10 evidence; owner approval remains required for each recovery operation |
+| recovery.execute | 2 | One-time owner approval on every exact recovery operation; no unattended recovery grant |
 | network.egress | DENY | Requires a separate destination-scoped policy and broker; an autonomy tier never grants it |
 | secret.lease | DENY | Requires a separate secret broker and per-operation owner authorization |
 
@@ -38,7 +38,7 @@ Every case record must include:
 - separate operator and reviewer identifiers;
 - timezone-aware start and completion times.
 
-The acceptance bundle binds all evidence to one candidate revision, one artifact and one Windows environment. Tier 3 requires all WIN-001–WIN-015 and ADV-01–ADV-10 records to be PASS, plus the capability's prerequisite task evidence. Tier 4 requires the same complete Windows/adversarial set and its narrower dependency set. Every evidence item must be checked by an injected trusted evidence verifier. Missing verifier, missing evidence, mismatched revision/artifact/environment, FAIL, BLOCKED or NOT_RUN yields DENIED/BLOCKED; none is treated as PASS.
+The acceptance bundle binds all evidence to one candidate revision, one artifact and one Windows environment. The host must supply the current Windows environment digest at every Tier 3/4 evaluation; an old or different environment digest blocks promotion. Tier 3 requires all WIN-001–WIN-015 and ADV-01–ADV-10 records to be PASS, plus the capability's prerequisite task evidence. Tier 4 requires the same complete Windows/adversarial set and its narrower dependency set. Every evidence item must be checked by an injected trusted evidence verifier. Missing verifier, missing evidence, mismatched revision/artifact/environment, FAIL, BLOCKED or NOT_RUN yields DENIED/BLOCKED; none is treated as PASS.
 
 Owner approvals are cryptographically authenticated by a host-provided verifier; this module does not hold signing keys or accept a caller-supplied boolean as proof. Tier 2 approval is a single-action decision and the verifier must consume it atomically. Tier 3/4 sign-off binds the exact capability, tier, revision, artifact, scope, purpose and acceptance-bundle digest. A stale, expired, mismatched or unverifiable sign-off fails closed.
 
