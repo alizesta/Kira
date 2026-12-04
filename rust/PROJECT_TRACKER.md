@@ -459,7 +459,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-03, KSE-05, KSE-06  
 **Goal:** Repair a bounded set of known fault classes automatically.
 
-**Progress (2026-12-04):** KSE-07.1 fault taxonomy and evidence thresholds are complete pending owner verification. KSE-07.2 adds an immutable five-handler registry, hash-bound typed repair plans, logical protected-data scope restrictions, backup/rollback/validation/transaction contracts and strict wire hydration. KSE-07.3 remains responsible for runtime execution control, owner approval verification, durable audit, bounded budgets/cooldowns/circuit breakers and exact failed-probe rechecks.
+**Progress (2026-12-04):** KSE-07.1 and KSE-07.2 are implementation-complete pending owner verification. KSE-07.3 now adds the fail-closed execution controller, trusted policy/owner-verifier contracts, durable intent/outcome audit through KSE-05.3, sliding attempt budgets, cooldowns, a latched circuit breaker, exact same-probe pre/post checks, digest-bound rollback evidence and an operator report. Source and regression tests are authored; production executor/policy/owner adapters remain intentionally unwired and require owner-controlled integration.
 
 **Agent instructions**
 1. Start with a conservative allowlist: missing/corrupt generated cache, stale derived index, invalid non-secret cache metadata, recoverable worker crash and known configuration schema mismatch with a reversible migration.
@@ -752,32 +752,48 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-07.3 — Repair Execution Controls & Audit
 
-**Status:** [~] IN PROGRESS — @Tina (owner-directed, 2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; OWNER VERIFICATION + TRUSTED RUNTIME ADAPTER INTEGRATION PENDING (`kira/kse/repair_execution.py`, `kira/kse/health.py`, `kira/kse/models.py`, KSE repair schemas, `kira/kse/__init__.py`, `tests/kse/test_repair_execution.py`, `tests/kse/test_health.py`, `docs/KSE_REPAIR_EXECUTION.md`; 18 repair-execution tests and 3 exact-probe tests authored, none executed)  
 **Primary agent:** @Tina  
 **Depends on:** KSE-07.1, KSE-07.2, KSE-03, KSE-06  
 **Goal:** Add repair budgets, retry ceilings, cooldowns and circuit breakers. After repair rerun the exact failed health probe and record before/after evidence in audit. Repeated failure stops and requests owner intervention.
 
-**Handoff note (2026-12-04):** KSE-07.2's immutable handler allowlist and typed repair plan are source-complete. KSE-07.3 is now claimed; implementation must consume those exact plans, verify owner approval and current safety preconditions independently, reuse the existing workflow AuditJournal, enforce durable attempt budgets/cooldowns/circuit breakers, and rerun the exact original failed probe before reporting success.
+**Progress (2026-12-04):** Added an exact-component Health recheck API using the existing bounded single-worker probe slot. Added a controller that rehydrates plans against the immutable KSE-07.2 allowlist, verifies plan expiry/current full source revision, requires a trusted current-policy authorization verifier, re-checks the exact expected fault before action, and refuses stale/unknown/unregistered probes. Owner-gated config repairs require a typed one-time approval bound to the exact plan SHA-256, action and logical resource scope, plus an injected verifier that authenticates and consumes the real owner decision. Approval consumption is deferred until after health/authorization/budget/cooldown gates and has durable intent/receipt records.
+
+**Execution controls:** Durable action intent is written before any executor call. Budgets/cooldowns are reconstructed from the existing KSE-05.3 hash-chained AuditJournal (no second journal or counter DB); defaults are 3 attempts per target/fault/handler per hour, 5-minute cooldown, and circuit-open after 3 consecutive failures. Same-plan replay is blocked; an intent without a final outcome is UNKNOWN_OUTCOME and is never retried. The same exact health probe must be HEALTHY after action before SUCCEEDED is reported. Otherwise the controller requests the plan's rollback strategy, checks the restored-state digest against the pre-action digest, and rechecks the same probe. Success never changes/promotes the repair registry or policy.
+
+**Concurrency:** Controllers using the same in-process AuditJournal instance share its re-entrant lock so budget check, durable intent and outcome are serialized. This is not a distributed/cross-process lock; the existing KSE-05.3 single-writer rule remains mandatory, with cross-process coordination assigned to KSE-10.2.
 
 **Deliverables**
-- Repair execution controller; audit trail; operator report; exact-probe recheck.
+- Bounded RepairExecutionController, typed action/rollback results and operator report.
+- Exact single-component HealthProbe recheck.
+- Durable approval/action/rollback audit events and persisted budget/cooldown/circuit state.
+- 18 focused repair-execution tests, 3 exact-probe Health tests and `docs/KSE_REPAIR_EXECUTION.md`.
 
 **Acceptance criteria**
-- Repair loops are bounded; repeat failures trip breaker; successful repair has before/after evidence and does not auto-promote a rule.
-  
+- An absent policy verifier, approval verifier, executor, stale revision or mismatched pre-probe denies execution.
+- Every action intent is durable before the executor runs; unresolved actions are never retried.
+- Attempt windows/cooldowns are bounded; repeated failure and unknown outcome open a latched circuit for owner intervention.
+- A successful repair requires before/after SHA-256 evidence and the exact original HealthProbe returning HEALTHY.
+- Failed post-check invokes only the plan-bound rollback strategy; ROLLED_BACK requires exact restoration digest evidence.
+- No success automatically promotes a handler or policy rule.
 
+**Verification and limits:** 18 focused repair-execution tests and 3 exact-probe tests are authored but not executed. No Python tests, import/compile, lint, build, GitHub Actions, Windows runtime or live repair was run. No real filesystem/cache/index/worker executor, policy authorization verifier, owner approval service, backup byte verifier or rollback adapter has been connected to a production composition root. Until those trusted dependencies are implemented and owner-verified, the controller denies execution and no production autonomous repair is active. Multi-process locking is not implemented.
+  
 ## KSE-08.1 — Trusted Channels, Signed Manifests & Provenance
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Tina (owner-directed, 2026-12-04)  
+**Primary agent:** @Tina  
 **Depends on:** KSE-04, KSE-06  
 **Goal:** Inspect existing release/version metadata and update scripts; integrate rather than duplicate. Define trusted release channels, signed manifest format, hash verification, version pinning, compatibility constraints, revocation and downgrade policy.
+
+**Handoff note (2026-12-04):** KSE-07.3 source/contract controls are recorded complete with production-adapter verification pending. KSE-08.1 is now claimed; first inspect existing update scripts, protected recovery manifest verification, trust-anchor storage and release metadata, then extend the current verifier rather than create a parallel updater or trust store.
 
 **Deliverables**
 - Manifest verifier; trust/channel policy; provenance record format.
 
 **Acceptance criteria**
 - Unsigned, tampered, revoked or mismatched artifacts are rejected before install; provenance is verifiable.
+  
 
 ## KSE-08.2 — Update Classes, Dependency Policy & Planning
 
