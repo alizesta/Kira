@@ -1074,6 +1074,18 @@ mod tests {
     }
 
     #[test]
+    fn per_version_manifest_digest_is_fixed_and_read_only() {
+        assert_eq!(IMMUTABLE_MANIFEST_DIGEST_FILENAME, "manifest.sha256");
+        assert_eq!(VERSION_READ_EXECUTE_ACCESS & 0x0000_0002, 0); // no FILE_WRITE_DATA
+        assert_eq!(VERSION_READ_EXECUTE_ACCESS & 0x0000_0004, 0); // no FILE_APPEND_DATA
+        assert_eq!(VERSION_READ_EXECUTE_ACCESS & 0x0000_0010, 0); // no FILE_WRITE_EA
+        assert_eq!(VERSION_READ_EXECUTE_ACCESS & 0x0000_0040, 0); // no FILE_DELETE_CHILD
+        assert_eq!(VERSION_READ_EXECUTE_ACCESS & 0x0000_0100, 0); // no FILE_WRITE_ATTRIBUTES
+        assert_eq!(VERSION_READ_EXECUTE_ACCESS & 0x0004_0000, 0); // no WRITE_DAC
+        assert_eq!(VERSION_READ_EXECUTE_ACCESS & 0x0008_0000, 0); // no WRITE_OWNER
+    }
+
+    #[test]
     fn immutable_acl_never_grants_write_dac_or_write_owner() {
         let service = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
         let client = "S-1-5-21-111-222-333";
