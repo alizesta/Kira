@@ -139,8 +139,10 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
   Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
   Write-GuardLog "STARTUP FAILURE: $Reason"
   Write-GuardLog "Recovery: $rollbackReason"
-  if ($kseRollbackSucceeded) {
+  if ($kseRollbackSucceeded -and $kseRestoredBundle) {
     $message = "Kira could not start safely. KSE restored known-good immutable bundle $kseRestoredBundle." + [Environment]::NewLine + "Updates remain blocked until the owner reviews the failure and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
+  } elseif ($kseRollbackSucceeded) {
+    $message = "Kira could not start safely. KSE cleared the unbootstrapped active pointer; the guarded compatibility worktree will be used." + [Environment]::NewLine + "Updates remain blocked until the owner reviews the failure and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
   } elseif ($rollbackSucceeded) {
     $message = "Kira could not start safely. Previous known-good Git revision $restoredRevision was restored automatically." + [Environment]::NewLine + "Updates are blocked until the owner fixes/reverts GitHub and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
   } else {
