@@ -187,8 +187,32 @@ def test_audit_events_are_filtered_to_task_and_bound_to_revision_and_correlation
         details={"task_id": "maintenance-task-1"},
     )
     report = full_report(audit_events=journal.events())
+    assert report.report_status == "COMPLETE"
     assert report.audit_events[0]["event_id"] == event.event_id
     assert report.audit_events[0]["event_hash"] == event.event_hash
+
+
+def test_audit_event_from_another_revision_is_rejected(tmp_path):
+    journal = AuditJournal(tmp_path / "other-audit.jsonl", workflow_id="maintenance-workflow")
+    journal.append(
+        event_type="MAINTENANCE_CREATED",
+        correlation_id=CORRELATION,
+        source_revision="f" * 40,
+        details={"task_id": "maintenance-task-1"},
+    )
+    with pytest.raises(MaintenanceReportError, match="different revision"):
+        full_report(audit_events=journal.events())
+
+
+def test_unknown_checkpoint_requires_started_side_effect():
+    with pytest.raises(MaintenanceReportError, match="started side effect"):
+        MaintenanceReportBuilder().build(
+            snapshot(),
+            checks=(CheckRecord("not-run", "Not run", "NOT_RUN"),),
+            deployment=DeploymentRecord("NOT_STARTED"),
+            rollback=RollbackRecord("UNKNOWN", reason="Not deployed."),
+            checkpoints=(CheckpointRecord("publish", "publish-once", "UNKNOWN", False, 1),),
+        )
 
 
 def test_agent_report_does_not_leak_secret_values():
