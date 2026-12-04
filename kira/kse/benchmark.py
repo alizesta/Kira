@@ -57,6 +57,7 @@ class MetricResult:
     minimum: float | None = None
     maximum: float | None = None
     reason: str | None = None
+    p99: float | None = None
 
 
 def environment(origin: Origin) -> dict[str, object]:
@@ -87,9 +88,10 @@ def summarize(metric_id: str, temperature: Temperature, samples: Sequence[float]
         return unavailable("INSUFFICIENT_SAMPLES")
     ordered = sorted(float(v) for v in samples)
     p95 = ordered[math.ceil(0.95 * len(ordered)) - 1]
+    p99 = ordered[math.ceil(0.99 * len(ordered)) - 1]
     return MetricResult(
         metric_id, spec.unit, temperature, "MEASURED", len(ordered),
-        statistics.median(ordered), p95, ordered[0], ordered[-1],
+        statistics.median(ordered), p95, ordered[0], ordered[-1], p99=p99,
     )
 
 
