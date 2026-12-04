@@ -54,3 +54,15 @@ The schema extension is additive: new check metadata fields are optional for old
 ## Verification boundary
 
 Regression-test source is in `tests/kse/test_validation.py`. It covers tier coverage, implicit `NOT_RUN`, evidence-required passes, optional waiver, mandatory-waiver rejection, mandatory blocking, failure aggregation, unknown IDs, duplicate definitions and schema metadata. Tests, builds, command execution and GitHub Actions were not run by the implementation agent, in accordance with the tracker owner-verification policy.
+
+## Deployment evidence handoff (KSE-06.2)
+
+A candidate bundle must include `validation-report.json` as a manifest-listed payload file. The report bytes are re-read through a safe file handle and checked against the exact manifest length and SHA-256 before the supervisor considers activation. The report is therefore bound to the owner-trusted candidate manifest; a separately supplied or model-asserted status is not accepted.
+
+For deployment, the report must:
+- use schema `1.0`, mode `OWNER_LOCAL`, and aggregate status `PASS`;
+- set `source_revision` to the exact 40- or 64-character candidate source commit;
+- include all seven default baseline checks (`static.diff_check`, `python.compileall`, `kse.focused_tests`, `python.full_tests`, `python.dependency_consistency`, `rust.workspace_check`, `windows.owner_smoke`) as mandatory and `PASS`;
+- attach at least one well-formed evidence reference to every passing check; the Windows hardware check must be `owner_only=true` and tier `OWNER_HARDWARE`.
+
+A missing report, stale source revision, failed/incomplete mandatory check, missing evidence, non-owner-local mode, or incompatible schema blocks activation before immutable materialization begins. The owner creates and includes this report only after carrying out the required local verification; the KSE validation registry itself does not execute commands.
