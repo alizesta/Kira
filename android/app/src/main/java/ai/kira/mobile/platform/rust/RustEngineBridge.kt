@@ -49,7 +49,7 @@ internal data class NativeBridgeRequest(
     enum class Operation(val wireValue: String) { HEALTH_CHECK("health_check") }
 
     fun toJson(): String {
-        require(requestId.length in 1..80 && requestId.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+        require(requestId.length in 1..80 && requestId.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }) {
             "Invalid native request identifier."
         }
         return JSONObject()
