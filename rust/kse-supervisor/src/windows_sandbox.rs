@@ -982,22 +982,6 @@ fn worker_root_sddl(service_sid: &str) -> String {
     )
 }
 
-fn validate_service_sid(value: &str) -> Result<()> {
-    let parts: Vec<&str> = value.split('-').collect();
-    if parts.len() != 9
-        || parts[0] != "S"
-        || parts[1] != "1"
-        || parts[2] != "5"
-        || parts[3] != "80"
-        || parts[4..].iter().any(|part| {
-            part.is_empty() || part.len() > 10 || part.parse::<u32>().is_err()
-        })
-    {
-        return Err(SupervisorError::InvalidInput("worker service SID is invalid"));
-    }
-    Ok(())
-}
-
 fn build_command_line(executable: &Path, arguments: &[String]) -> Result<Vec<u16>> {
     let mut command = quote_windows_argument(&executable.to_string_lossy());
     for argument in arguments {
