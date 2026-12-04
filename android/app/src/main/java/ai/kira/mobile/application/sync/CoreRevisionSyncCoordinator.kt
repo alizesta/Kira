@@ -32,6 +32,11 @@ class CoreRevisionSyncCoordinator(
 
         val remoteDocument = remote.fetch(key)
         val cached = cache.read(key)
+        if (cached != null && remoteDocument.revision == cached.serverRevision &&
+            remoteDocument.payload != cached.payload
+        ) {
+            throw IllegalStateException("Core changed a shared document without advancing its revision.")
+        }
         if (cached == null) {
             if (!cache.write(key, remoteDocument.toCache(dirty = false))) {
                 val latest = cache.read(key)
