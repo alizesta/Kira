@@ -25,6 +25,7 @@ import ai.kira.mobile.domain.repository.SharedDocumentCache
 import ai.kira.mobile.domain.repository.CoreAccountRepository
 import ai.kira.mobile.domain.repository.CoreAccountDataRepository
 import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
+import ai.kira.mobile.application.CoreAccountLifecycleCoordinator
 import ai.kira.mobile.application.sync.CoreRevisionSyncCoordinator
 import ai.kira.mobile.application.sync.CoreAccountSettingsSyncCoordinator
 import ai.kira.mobile.application.sync.CoreRevisionedApi
