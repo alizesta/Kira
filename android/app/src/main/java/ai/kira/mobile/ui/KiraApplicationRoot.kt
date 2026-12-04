@@ -204,6 +204,9 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     var connectedConversationId by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
     var connectedMessages by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(emptyList<ConnectedUiMessage>()) }
     var historyWarning by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
+    var connectedMessageCursor by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
+    var connectedMessageHasMore by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(false) }
+    var connectedHistoryLoading by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(false) }
 
     var conversation by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<ConversationSummary?>(null) }
     var messages by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf(emptyList<ChatMessageRecord>()) }
@@ -270,6 +273,8 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         if (executionMode == MobileExecutionMode.CONNECTED) {
             coreConnectivity = false
             connectedMessages = emptyList()
+            connectedMessageCursor = null
+            connectedMessageHasMore = false
             connectedConversationId = null
             if (coreBaseUrl.isBlank()) {
                 coreConnectionStatus = "نشانی Kira Core تنظیم نشده است؛ برای اتصال به تنظیمات برو."
@@ -283,11 +288,13 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 coreRouteSnapshot = routeSnapshot.cloudRoutesJson
                 val data = container.coreAccountDataRepository(coreBaseUrl)
                 val account = data.accountProfile()
-                val page = data.conversations(character.value)
+                val page = data.conversations(character.value, limit = MAX_CONNECTED_CONVERSATION_PAGE_SIZE)
                 val latest = page.items.maxByOrNull { it.updatedAt }
                 if (latest != null) {
                     connectedConversationId = latest.id
-                    val history = data.messages(latest.id)
+                    val history = data.messages(latest.id, limit = MAX_CONNECTED_MESSAGE_PAGE_SIZE)
+                    connectedMessageCursor = history.nextCursor
+                    connectedMessageHasMore = history.hasMore
                     connectedMessages = history.items
                         .filter { it.role == "user" || it.role == "assistant" }
                         .map { item ->
@@ -306,7 +313,9 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                         }.orEmpty()
                     if (latestAssistantRoute.isNotBlank()) lastRoute = latestAssistantRoute
                     if (history.mayBeTruncatedAtServerLimit || page.mayBeTruncatedAtServerLimit) {
-                        historyWarning = "تاریخچه به سقف پاسخ فعلی Core رسیده؛ صفحه‌بندی cursor هنوز در سرور موجود نیست."
+                        historyWarning = "سرور فعلی صفحه‌بندی پیوسته را پشتیبانی نمی‌کند؛ ممکن است بخشی از تاریخچه نمایش داده نشود."
+                    } else if (history.hasMore || page.hasMore) {
+                        historyWarning = "بخش دیگری از تاریخچه در Core موجود است و می‌توان آن را صفحه‌به‌صفحه بارگذاری کرد."
                     }
                 }
                 coreConnectivity = true
@@ -440,6 +449,43 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         }
     }
 
+    fun loadMoreConnectedMessages() {
+        val conversationId = connectedConversationId ?: return
+        val cursor = connectedMessageCursor ?: return
+        if (connectedHistoryLoading || !connectedMessageHasMore || coreBaseUrl.isBlank()) return
+        scope.launch {
+            connectedHistoryLoading = true
+            try {
+                val page = container.coreAccountDataRepository(coreBaseUrl).messages(
+                    conversationId, cursor, MAX_CONNECTED_MESSAGE_PAGE_SIZE
+                )
+                val additions = page.items
+                    .filter { it.role == "user" || it.role == "assistant" }
+                    .map { item ->
+                        ConnectedUiMessage(
+                            id = item.id,
+                            role = if (item.role == "user") MessageRole.USER else MessageRole.ASSISTANT,
+                            content = item.content
+                        )
+                    }
+                connectedMessages = (connectedMessages + additions).distinctBy { it.id }
+                connectedMessageCursor = page.nextCursor
+                connectedMessageHasMore = page.hasMore
+                historyWarning = when {
+                    page.mayBeTruncatedAtServerLimit -> "سرور Core صفحه‌بندی را پشتیبانی نمی‌کند؛ ادامهٔ تاریخچه در دسترس نیست."
+                    page.hasMore -> "پیام‌های بیشتری برای بارگذاری باقی مانده است."
+                    else -> null
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                historyWarning = error.message ?: "بارگذاری صفحهٔ بعدی تاریخچه ناموفق بود."
+            } finally {
+                connectedHistoryLoading = false
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -511,6 +557,14 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 item { DraftMessageBubble(draftResponse) }
             } else if (sending) {
                 item { Text("در حال دریافت پاسخ…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        if (executionMode == MobileExecutionMode.CONNECTED && connectedMessageHasMore) {
+            TextButton(
+                onClick = ::loadMoreConnectedMessages,
+                enabled = !connectedHistoryLoading && !sending
+            ) {
+                Text(if (connectedHistoryLoading) "در حال بارگذاری صفحهٔ بعدی…" else "بارگذاری پیام‌های قدیمی‌تر")
             }
         }
         if (errorText != null) {
@@ -1340,6 +1394,8 @@ private fun formatVoiceDuration(milliseconds: Long): String {
 
 private const val MAX_VISIBLE_MODELS = 20
 private const val MAX_DOCUMENT_PREVIEW_CHARS = 600
+private const val MAX_CONNECTED_CONVERSATION_PAGE_SIZE = 200
+private const val MAX_CONNECTED_MESSAGE_PAGE_SIZE = 250
 private val ACCEPTED_DOCUMENT_MIME_TYPES = arrayOf("text/plain", "text/markdown", "text/csv", "application/json")
 private const val CORE_BASE_URL_KEY = "core.base_url"
 private const val EXECUTION_MODE_KEY = "execution_mode"
