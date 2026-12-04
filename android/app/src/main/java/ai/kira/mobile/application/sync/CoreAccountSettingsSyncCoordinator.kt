@@ -26,53 +26,61 @@ class CoreAccountSettingsSyncCoordinator(
 ) {
     private val mutex = Mutex()
 
-    suspend fun refresh(accountId: AccountId, deviceId: DeviceId): AccountSettingsSyncResult = mutex.withLock {
-        val latest = remote.getSettings()
-        val cached = cache.read(accountId, deviceId)
-        if (cached != null && latest.revision < cached.revision) {
-            return AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, cached.revision)
+    suspend fun refresh(accountId: AccountId, deviceId: DeviceId): AccountSettingsSyncResult {
+        return mutex.withLock {
+            val latest = remote.getSettings()
+            val cached = cache.read(accountId, deviceId)
+            if (cached != null && latest.revision < cached.revision) {
+                return@withLock AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, cached.revision)
+            }
+            if (!cache.write(accountId, deviceId, latest.toCache())) {
+                val current = cache.read(accountId, deviceId)
+                return@withLock AccountSettingsSyncResult(
+                    AccountSettingsSyncState.REMOTE_STALE, current?.revision ?: latest.revision
+                )
+            }
+            AccountSettingsSyncResult(
+                if (cached?.revision == latest.revision && cached.settingsJson == latest.settingsJson)
+                    AccountSettingsSyncState.UP_TO_DATE else AccountSettingsSyncState.UPDATED_FROM_CORE,
+                latest.revision
+            )
         }
-        if (!cache.write(accountId, deviceId, latest.toCache())) {
-            val current = cache.read(accountId, deviceId)
-            return AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, current?.revision ?: latest.revision)
-        }
-        return AccountSettingsSyncResult(
-            if (cached?.revision == latest.revision && cached.settingsJson == latest.settingsJson)
-                AccountSettingsSyncState.UP_TO_DATE else AccountSettingsSyncState.UPDATED_FROM_CORE,
-            latest.revision
-        )
     }
 
     suspend fun save(
         accountId: AccountId,
         deviceId: DeviceId,
         settingsJson: String
-    ): AccountSettingsSyncResult = mutex.withLock {
-        require(settingsJson.length <= CoreAccountSettings.MAX_SETTINGS_CHARS)
-        val current = cache.read(accountId, deviceId) ?: run {
-            val fetched = remote.getSettings()
-            cache.write(accountId, deviceId, fetched.toCache())
-            cache.read(accountId, deviceId)
-        } ?: throw IllegalStateException("Core account settings could not be cached.")
-        return try {
-            val saved = remote.putSettings(current.revision, settingsJson)
-            if (!cache.write(accountId, deviceId, saved.toCache())) {
-                val newest = cache.read(accountId, deviceId)
-                return AccountSettingsSyncResult(AccountSettingsSyncState.REMOTE_STALE, newest?.revision ?: saved.revision)
+    ): AccountSettingsSyncResult {
+        return mutex.withLock {
+            require(settingsJson.length <= CoreAccountSettings.MAX_SETTINGS_CHARS)
+            val current = cache.read(accountId, deviceId) ?: run {
+                val fetched = remote.getSettings()
+                cache.write(accountId, deviceId, fetched.toCache())
+                cache.read(accountId, deviceId)
+            } ?: throw IllegalStateException("Core account settings could not be cached.")
+            try {
+                val saved = remote.putSettings(current.revision, settingsJson)
+                if (!cache.write(accountId, deviceId, saved.toCache())) {
+                    val newest = cache.read(accountId, deviceId)
+                    return@withLock AccountSettingsSyncResult(
+                        AccountSettingsSyncState.REMOTE_STALE, newest?.revision ?: saved.revision
+                    )
+                }
+                AccountSettingsSyncResult(AccountSettingsSyncState.LOCAL_SAVED, saved.revision)
+            } catch (error: CoreAccountRevisionConflictException) {
+                val authoritative = remote.getSettings()
+                if (error.currentRevision != null && authoritative.revision != error.currentRevision) {
+                    throw IllegalStateException("Core settings conflict revision did not match the authoritative read.")
+                }
+                cache.write(accountId, deviceId, authoritative.toCache())
+                AccountSettingsSyncResult(
+                    AccountSettingsSyncState.CONFLICT,
+                    authoritative.revision,
+                    localPayload = settingsJson,
+                    remotePayload = authoritative.settingsJson
+                )
             }
-            AccountSettingsSyncResult(AccountSettingsSyncState.LOCAL_SAVED, saved.revision)
-        } catch (error: CoreAccountRevisionConflictException) {
-            val authoritative = remote.getSettings()
-            if (error.currentRevision != null && authoritative.revision != error.currentRevision) {
-                throw IllegalStateException("Core settings conflict revision did not match the authoritative read.")
-            }
-            cache.write(accountId, deviceId, authoritative.toCache())
-            AccountSettingsSyncResult(
-                AccountSettingsSyncState.CONFLICT,
-                authoritative.revision,
-                localPayload = settingsJson,
-                remotePayload = authoritative.settingsJson
-            )
         }
     }
 
