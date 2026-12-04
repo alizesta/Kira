@@ -234,9 +234,6 @@ pub fn accept_expected_client(
 ) -> Result<OverlappedPipeStream> {
     validate_pipe_name(pipe_name)?;
     validate_sid_string(expected_client_sid)?;
-    if expected_client_pid == 0 {
-        return Err(SupervisorError::InvalidInput("expected client PID must be nonzero"));
-    }
 
     let full_name = format!(r"\\.\pipe\{pipe_name}");
     let wide_name: Vec<u16> = full_name.encode_utf16().chain(std::iter::once(0)).collect();
@@ -301,14 +298,19 @@ pub fn accept_expected_client(
     if pid_read == 0 {
         return Err(io::Error::last_os_error().into());
     }
-    if actual_client_pid != expected_client_pid {
+    if actual_client_pid == 0
+        || (expected_client_pid != 0 && actual_client_pid != expected_client_pid)
+    {
         return Err(SupervisorError::AuthenticationFailed);
     }
     // The DACL restricts who can connect, while this token check independently
     // verifies that the PID bound to the pipe actually holds the expected SID.
     verify_client_process_sid(actual_client_pid, expected_client_sid)?;
 
-    Ok(OverlappedPipeStream { handle: handle_guard })
+    Ok(OverlappedPipeStream {
+        handle: handle_guard,
+        io_deadline: None,
+    })
 }
 
 fn connect_pipe_with_timeout(
