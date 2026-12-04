@@ -25,6 +25,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import ai.kira.mobile.application.chat.ChatTurnEvent
 import ai.kira.mobile.domain.model.ChatMessageRecord
 import java.util.UUID
