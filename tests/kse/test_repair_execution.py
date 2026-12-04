@@ -498,8 +498,10 @@ def test_owner_gated_config_migration_requires_authenticated_exact_scope_approva
 
     assert report.status is RepairExecutionStatus.SUCCEEDED
     assert verifier.calls == 1
-    assert [event.event_type for event in journal.events()][:2] == [
-        "REPAIR.APPROVAL_ACCEPTED", "REPAIR.ACTION_INTENT",
+    assert [event.event_type for event in journal.events()][:3] == [
+        "REPAIR.APPROVAL_CONSUMPTION_INTENT",
+        "REPAIR.APPROVAL_ACCEPTED",
+        "REPAIR.ACTION_INTENT",
     ]
 
 
