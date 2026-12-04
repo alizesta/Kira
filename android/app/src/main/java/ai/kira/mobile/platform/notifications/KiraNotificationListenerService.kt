@@ -73,6 +73,7 @@ internal object NotificationPrivacyFilter {
             }
         }.joinToString("")
         if (sensitiveContent.containsMatchIn(normalized)) return false
+        if (sensitivePersianContent.containsMatchIn(normalized)) return false
         if (emailAddress.containsMatchIn(normalized)) return false
         if (phoneNumber.containsMatchIn(normalized)) return false
         if (longNumericToken.containsMatchIn(normalized)) return false
