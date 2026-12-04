@@ -7,6 +7,7 @@
 use crate::{
     supervisor::serve_named_pipe_with_audit_journal,
     windows_audit::open_protected_audit_journal,
+    windows_pipe::AuthenticatedPipeClient,
     Result, SupervisorError,
 };
 use std::{
@@ -18,13 +19,16 @@ use std::{
         atomic::{AtomicIsize, Ordering},
         OnceLock,
     },
+    mem::size_of,
 };
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
     System::{
         Services::{
+            CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx,
             RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW,
-            SERVICE_ACCEPT_SHUTDOWN,
+            SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS,
+            SERVICE_STATUS_PROCESS, SERVICE_ACCEPT_SHUTDOWN,
             SERVICE_ACCEPT_STOP, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP,
             SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE,
             SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW,
@@ -42,7 +46,7 @@ const SERVICE_NAME: [u16; 23] = [
 // A fixed pipe suffix is not treated as a credential. The protected DACL,
 // remote-client rejection, token SID verification and authenticated IPC are
 // the security controls. A same-user process can still cause local DoS.
-const SERVICE_PIPE_NAME: &str = "kse-4b69726153757065727669736f724950";
+pub const SERVICE_PIPE_NAME: &str = "kse-4b69726153757065727669736f724950";
 
 static SERVICE_CONFIG: OnceLock<ServiceConfig> = OnceLock::new();
 static SERVICE_STATUS_HANDLE_VALUE: AtomicIsize = AtomicIsize::new(0);
@@ -52,6 +56,74 @@ struct ServiceConfig {
     client_sid: String,
     service_sid: String,
     audit_root: PathBuf,
+}
+
+/// Query the SCM for the service PID, then authenticate its named-pipe endpoint
+/// and request the only enabled operation. This is the launcher-facing health API.
+pub fn query_service_health() -> Result<serde_json::Value> {
+    let manager = unsafe { OpenSCManagerW(null_mut(), null_mut(), SC_MANAGER_CONNECT) };
+    if manager.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let manager_guard = OwnedServiceHandle(manager);
+
+    let service = unsafe {
+        OpenServiceW(
+            manager_guard.0,
+            SERVICE_NAME.as_ptr(),
+            SERVICE_QUERY_STATUS,
+        )
+    };
+    if service.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let service_guard = OwnedServiceHandle(service);
+
+    let mut status = SERVICE_STATUS_PROCESS::default();
+    let mut bytes_needed = 0_u32;
+    let queried = unsafe {
+        QueryServiceStatusEx(
+            service_guard.0,
+            SC_STATUS_PROCESS_INFO,
+            &mut status as *mut SERVICE_STATUS_PROCESS as *mut u8,
+            size_of::<SERVICE_STATUS_PROCESS>() as u32,
+            &mut bytes_needed,
+        )
+    };
+    if queried == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if status.dwCurrentState != SERVICE_RUNNING || status.dwProcessId == 0 {
+        return Err(SupervisorError::ProfileUnavailable(
+            "KSE recovery service is not running",
+        ));
+    }
+
+    let mut client = AuthenticatedPipeClient::connect(SERVICE_PIPE_NAME, status.dwProcessId)?;
+    let response = client.request("launcher-health", "health", serde_json::json!({}))?;
+    if response["result"]["status"] != "READY"
+        || response["result"]["process_execution"] != "DISABLED"
+        || response["result"]["deployment_activation"] != "DISABLED"
+    {
+        return Err(SupervisorError::IntegrityFailure(
+            "KSE service health response does not match the fail-closed profile",
+        ));
+    }
+    drop(service_guard);
+    drop(manager_guard);
+    Ok(response)
+}
+
+struct OwnedServiceHandle(windows_sys::Win32::System::Services::SC_HANDLE);
+
+impl Drop for OwnedServiceHandle {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                let _ = CloseServiceHandle(self.0);
+            }
+        }
+    }
 }
 
 /// Enter SCM dispatcher mode. The service image path supplies three installer-
