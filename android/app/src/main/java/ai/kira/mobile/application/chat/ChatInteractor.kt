@@ -69,8 +69,12 @@ class ChatInteractor(
     fun send(
         characterId: CharacterId,
         currentConversation: ConversationSummary?,
-        rawText: String
+        rawText: String,
+        requestId: String = UUID.randomUUID().toString()
     ): Flow<ChatTurnEvent> = flow {
+        require(requestId.length == 36 &&
+            runCatching { UUID.fromString(requestId).toString() == requestId.lowercase() }.getOrDefault(false)
+        ) { "A valid stable chat request ID is required." }
         val text = rawText.trim()
         require(text.isNotEmpty() && text.length <= MAX_USER_MESSAGE_CHARS)
         if (!sendMutex.tryLock()) throw ChatBusyException()
@@ -92,7 +96,7 @@ class ChatInteractor(
                 currentConversation
             }
 
-            val turnId = UUID.randomUUID().toString()
+            val turnId = requestId
             val userMessage = withContext(Dispatchers.IO) {
                 conversations.append(
                     NewChatMessage(
