@@ -6,6 +6,7 @@ persisted. It never applies a patch, activates an installation, or creates commi
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -272,7 +273,7 @@ class AuditJournal:
             claimed = item.pop("event_hash")
             actual = hashlib.sha256(_canonical_json(item)).hexdigest()
             item["event_hash"] = claimed
-            if not _SHA256_RE.fullmatch(claimed) or not hashlib.compare_digest(claimed, actual):
+            if not _SHA256_RE.fullmatch(claimed) or not hmac.compare_digest(claimed, actual):
                 raise WorkflowLifecycleError(f"Audit record {line_number} failed hash verification.")
             previous = claimed
             records.append(item)
@@ -519,7 +520,11 @@ class WorkflowLifecycle:
             self.state = "PAUSED"
         elif self.state == "CANCEL_REQUESTED":
             if self._patch_id is not None and not self._owner_handoff:
-                self.patch_service.cleanup_patch(self._patch_id, staging_worktree=self.staging_worktree)
+                try:
+                    self.patch_service.cleanup_patch(self._patch_id, staging_worktree=self.staging_worktree)
+                except StagedPatchError as exc:
+                    self._record("RECOVERY_CLEANUP_BLOCKED", details={"reason": str(exc)[:240]})
+                    return
                 self._record("STAGED_ARTIFACT_CLEANED", details={"patch_id": self._patch_id, "reason": "cancel_recovery"})
                 self._patch_id = None
                 self._patch_sha256 = None
