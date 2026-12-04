@@ -1,0 +1,226 @@
+//! Windows Service Control Manager integration for the independent KSE supervisor.
+//!
+//! The service exposes only authenticated health over one local named pipe.
+//! It opens and validates protected audit storage before reporting RUNNING.
+//! No process execution, deployment activation or restore operation is enabled.
+
+use crate::{
+    supervisor::serve_named_pipe_with_audit_journal,
+    windows_audit::open_protected_audit_journal,
+    Result, SupervisorError,
+};
+use std::{
+    env,
+    ffi::{c_void, OsString},
+    os::windows::ffi::OsStringExt,
+    path::PathBuf,
+    ptr::null_mut,
+    sync::{
+        atomic::{AtomicIsize, Ordering},
+        OnceLock,
+    },
+};
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
+    System::{
+        Services::{
+            RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW,
+            LPHANDLER_FUNCTION_EX, LPSERVICE_MAIN_FUNCTIONW, SERVICE_ACCEPT_SHUTDOWN,
+            SERVICE_ACCEPT_STOP, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP,
+            SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE,
+            SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW,
+            SERVICE_WIN32_OWN_PROCESS,
+        },
+        Threading::{CreateEventW, SetEvent, WaitForSingleObject},
+    },
+};
+
+const SERVICE_NAME: [u16; 23] = [
+    75, 105, 114, 97, 82, 101, 99, 111, 118, 101, 114, 121, 83, 117, 112, 101, 114, 118, 105,
+    115, 111, 114, 0,
+];
+
+// A fixed pipe suffix is not treated as a credential. The protected DACL,
+// remote-client rejection, token SID verification and authenticated IPC are
+// the security controls. A same-user process can still cause local DoS.
+const SERVICE_PIPE_NAME: &str = "kse-4b69726153757065727669736f724950";
+
+static SERVICE_CONFIG: OnceLock<ServiceConfig> = OnceLock::new();
+static SERVICE_STATUS_HANDLE_VALUE: AtomicIsize = AtomicIsize::new(0);
+static SERVICE_STOP_EVENT: AtomicIsize = AtomicIsize::new(0);
+
+struct ServiceConfig {
+    client_sid: String,
+    service_sid: String,
+    audit_root: PathBuf,
+}
+
+/// Enter SCM dispatcher mode. The service image path supplies three installer-
+/// controlled arguments: client SID, service SID and protected audit directory.
+pub fn run_service_mode() -> Result<()> {
+    let mut args = env::args_os();
+    let _program = args.next();
+    let _command = args.next();
+    let client_sid = next_utf8_argument(&mut args, "client SID")?;
+    let service_sid = next_utf8_argument(&mut args, "service SID")?;
+    let audit_root = next_utf8_argument(&mut args, "protected audit root")?;
+    if args.next().is_some() {
+        return Err(SupervisorError::InvalidInput(
+            "service-run accepts exactly three installer-controlled arguments",
+        ));
+    }
+    if client_sid.is_empty() || service_sid.is_empty() || audit_root.is_empty() {
+        return Err(SupervisorError::InvalidInput("service configuration contains an empty value"));
+    }
+    SERVICE_CONFIG
+        .set(ServiceConfig {
+            client_sid,
+            service_sid,
+            audit_root: PathBuf::from(audit_root),
+        })
+        .map_err(|_| SupervisorError::InvalidInput("service configuration was already initialized"))?;
+
+    let mut table = [
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: SERVICE_NAME.as_ptr() as *mut u16,
+            lpServiceProc: service_main as LPSERVICE_MAIN_FUNCTIONW,
+        },
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: null_mut(),
+            lpServiceProc: None,
+        },
+    ];
+    let connected = unsafe { StartServiceCtrlDispatcherW(table.as_mut_ptr()) };
+    if connected == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+fn next_utf8_argument(
+    args: &mut impl Iterator<Item = OsString>,
+    label: &'static str,
+) -> Result<String> {
+    let value = args
+        .next()
+        .ok_or(SupervisorError::InvalidInput("service configuration argument is missing"))?;
+    value.into_string().map_err(|_| {
+        let _ = label;
+        SupervisorError::InvalidInput("service configuration must use valid UTF-8")
+    })
+}
+
+unsafe extern "system" fn service_main(_argument_count: u32, _arguments: *mut *mut u16) {
+    let status_handle = unsafe {
+        RegisterServiceCtrlHandlerExW(
+            SERVICE_NAME.as_ptr(),
+            Some(service_control_handler),
+            null_mut(),
+        )
+    };
+    if status_handle == 0 {
+        return;
+    }
+    SERVICE_STATUS_HANDLE_VALUE.store(status_handle, Ordering::Release);
+    set_status(SERVICE_START_PENDING, 0, 0, 3_000);
+
+    let stop_event = unsafe { CreateEventW(null_mut(), 1, 0, null_mut()) };
+    if stop_event.is_null() {
+        set_status(SERVICE_STOPPED, 0, 1, 0);
+        return;
+    }
+    SERVICE_STOP_EVENT.store(stop_event as isize, Ordering::Release);
+
+    let result = run_service_loop(stop_event);
+    set_status(SERVICE_STOP_PENDING, 0, 0, 3_000);
+    SERVICE_STOP_EVENT.store(0, Ordering::Release);
+    unsafe {
+        CloseHandle(stop_event);
+    }
+    set_status(
+        SERVICE_STOPPED,
+        0,
+        if result.is_ok() { 0 } else { 1 },
+        0,
+    );
+}
+
+fn run_service_loop(stop_event: HANDLE) -> Result<()> {
+    let config = SERVICE_CONFIG
+        .get()
+        .ok_or(SupervisorError::InvalidInput("service configuration is unavailable"))?;
+    // Opening the journal validates the service token, exact protected-root
+    // DACL and journal chain before SCM is told that the service is ready.
+    let mut journal = open_protected_audit_journal(&config.audit_root, &config.service_sid)?;
+    set_status(SERVICE_RUNNING, SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN, 0, 0);
+
+    loop {
+        let stop_requested = unsafe { WaitForSingleObject(stop_event, 0) };
+        if stop_requested == WAIT_OBJECT_0 {
+            return Ok(());
+        }
+        let session = serve_named_pipe_with_audit_journal(
+            SERVICE_PIPE_NAME,
+            0,
+            &config.client_sid,
+            &mut journal,
+        );
+        // A failed pipe session is not silently retried: it may indicate an
+        // audit durability or protocol integrity failure. SCM recovery policy
+        // can restart the service after the owner has configured it.
+        session?;
+    }
+}
+
+unsafe extern "system" fn service_control_handler(
+    control: u32,
+    _event_type: u32,
+    _event_data: *mut c_void,
+    _context: *mut c_void,
+) -> u32 {
+    if control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN {
+        set_status(SERVICE_STOP_PENDING, 0, 0, 3_000);
+        let event = SERVICE_STOP_EVENT.load(Ordering::Acquire);
+        if event != 0 {
+            let _ = unsafe { SetEvent(event as HANDLE) };
+        }
+    }
+    0
+}
+
+fn set_status(state: u32, controls: u32, exit_code: u32, wait_hint: u32) {
+    let handle = SERVICE_STATUS_HANDLE_VALUE.load(Ordering::Acquire);
+    if handle == 0 {
+        return;
+    }
+    let status = SERVICE_STATUS {
+        dwServiceType: SERVICE_WIN32_OWN_PROCESS,
+        dwCurrentState: state,
+        dwControlsAccepted: controls,
+        dwWin32ExitCode: exit_code,
+        dwServiceSpecificExitCode: 0,
+        dwCheckPoint: 0,
+        dwWaitHint: wait_hint,
+    };
+    unsafe {
+        let _ = SetServiceStatus(handle as SERVICE_STATUS_HANDLE, &status);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_pipe_name_is_a_valid_fixed_suffix() {
+        assert_eq!(SERVICE_PIPE_NAME, "kse-4b69726153757065727669736f724950");
+        assert_eq!(SERVICE_PIPE_NAME.len(), 36);
+        assert!(SERVICE_PIPE_NAME[4..].bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn service_name_is_null_terminated() {
+        assert_eq!(SERVICE_NAME.len(), 23);
+        assert_eq!(SERVICE_NAME.last(), Some(&0));
+    }
+}
