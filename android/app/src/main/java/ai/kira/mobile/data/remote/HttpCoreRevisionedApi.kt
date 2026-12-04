@@ -1,5 +1,6 @@
 package ai.kira.mobile.data.remote
 
+import ai.kira.mobile.application.sync.CoreRevisionConflictException
 import ai.kira.mobile.application.sync.CoreRevisionedApi
 import ai.kira.mobile.domain.model.RevisionedPayload
 import org.json.JSONArray
@@ -16,7 +17,7 @@ class HttpCoreRevisionedApi(
     private val nowMillis: () -> Long = System::currentTimeMillis
 ) : CoreRevisionedApi {
     override fun getMemory(characterId: String): RevisionedPayload {
-        val response = transport.request("GET", "/v1/memory/${pathSegment(characterId)}")
+        val response = coreRequest("GET", "/v1/memory/${pathSegment(characterId)}")
         val items = response.optJSONArray("items")
             ?: throw IllegalStateException("Core memory response is missing its items array.")
         return RevisionedPayload(
@@ -30,7 +31,7 @@ class HttpCoreRevisionedApi(
         require(expectedRevision >= 0L)
         require(payload.length <= RevisionedPayload.MAX_PAYLOAD_CHARS)
         val items = JSONArray(payload)
-        val response = transport.request(
+        val response = coreRequest(
             "PUT",
             "/v1/memory/${pathSegment(characterId)}",
             JSONObject().put("revision", expectedRevision).put("items", items)
@@ -41,7 +42,7 @@ class HttpCoreRevisionedApi(
     }
 
     override fun getCharacterProfile(characterId: String): RevisionedPayload {
-        val response = transport.request("GET", "/v1/characters")
+        val response = coreRequest("GET", "/v1/characters")
         val items = response.optJSONArray("items")
             ?: throw IllegalStateException("Core character response is missing its items array.")
         for (index in 0 until items.length()) {
@@ -63,7 +64,7 @@ class HttpCoreRevisionedApi(
         require(expectedRevision >= 0L)
         require(payload.length <= RevisionedPayload.MAX_PAYLOAD_CHARS)
         val profile = JSONObject(payload)
-        val response = transport.request(
+        val response = coreRequest(
             "PUT",
             "/v1/characters/${pathSegment(characterId)}",
             JSONObject().put("revision", expectedRevision).put("profile", profile)
@@ -73,6 +74,16 @@ class HttpCoreRevisionedApi(
         val savedProfile = response.optJSONObject("profile") ?: profile
         return RevisionedPayload(revision, savedProfile.toString(), nowMillis())
     }
+
+    private fun coreRequest(method: String, path: String, body: JSONObject? = null): JSONObject =
+        try {
+            transport.request(method, path, body)
+        } catch (error: CoreTransportException) {
+            if (error.kind == CoreFailureKind.CONFLICT && error.currentRevision != null) {
+                throw CoreRevisionConflictException(error.currentRevision)
+            }
+            throw error
+        }
 
     private fun pathSegment(value: String): String {
         require(value.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid Core character identifier." }

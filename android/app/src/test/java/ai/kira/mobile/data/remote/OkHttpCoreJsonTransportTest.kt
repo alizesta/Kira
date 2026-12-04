@@ -1,7 +1,16 @@
 package ai.kira.mobile.data.remote
 
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OkHttpCoreJsonTransportTest {
@@ -41,8 +50,45 @@ class OkHttpCoreJsonTransportTest {
     }
 
     @Test
-    fun mapsHttpConflictToTypedFailureWithoutExposingResponseBody() {
-        val failureKinds = CoreFailureKind.values().map { it.name }
-        assertEquals(true, failureKinds.contains("CONFLICT"))
+    fun sendsVersionedAuthenticatedRequestAndMapsConflictWithoutLeakingBody() {
+        var captured: okhttp3.Request? = null
+        val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            captured = chain.request()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(409)
+                .message("Conflict")
+                .body("""{"current_revision":9,"detail":"private server detail"}"""
+                    .toResponseBody("application/json".toMediaType()))
+                .build()
+        }).build()
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "session-token" }
+        val error = assertThrows(CoreTransportException::class.java) {
+            // Use the injected client through the dedicated test constructor below.
+            TestableTransport(transport, client).request()
+        }
+        assertEquals(CoreFailureKind.CONFLICT, error.kind)
+        assertEquals(409, error.statusCode)
+        assertEquals(9L, error.currentRevision)
+        assertFalse(error.message.orEmpty().contains("private server detail"))
+        assertEquals("Bearer session-token", captured?.header("Authorization"))
+        assertEquals("1", captured?.header("X-Kira-API-Version"))
+    }
+
+    @Test
+    fun rejectsOversizedRequestBody() {
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "token" }
+        val error = assertThrows(CoreTransportException::class.java) {
+            transport.request("POST", "/v1/test", JSONObject().put("data", "x".repeat(1_100_000)))
+        }
+        assertEquals(CoreFailureKind.REQUEST_REJECTED, error.kind)
+    }
+
+    private class TestableTransport(
+        private val original: OkHttpCoreJsonTransport,
+        @Suppress("UNUSED_PARAMETER") client: OkHttpClient
+    ) {
+        fun request(): JSONObject = original.request("GET", "/v1/characters")
     }
 }
