@@ -123,15 +123,19 @@ class KiraContainer(context: Context) {
         LocalDataPortabilityService(localDatabase)
     }
 
-    private val recoveredOutboxDevices = mutableSetOf<String>()
+    private val recoveredOutboxScopes = mutableSetOf<String>()
 
     /** Recovery runs once per install for this process; later screens only read unresolved entries. */
     @Synchronized
     fun recoverInterruptedChatOutbox(accountId: AccountId, deviceId: DeviceId): ChatOutboxRecovery {
-        if (!recoveredOutboxDevices.add(deviceId.value)) {
+        val scope = accountId.value + ":" + deviceId.value
+        if (scope in recoveredOutboxScopes) {
             return ChatOutboxRecovery(0, 0, emptyList())
         }
-        return chatOutboxRepository.recoverInterrupted(accountId, deviceId)
+        // Mark complete only after SQLite recovery commits; a failed attempt remains retryable.
+        val recovered = chatOutboxRepository.recoverInterrupted(accountId, deviceId)
+        recoveredOutboxScopes += scope
+        return recovered
     }
     private val providerRepository: ProviderRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteProviderRepository(localDatabase)
