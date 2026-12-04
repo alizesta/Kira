@@ -1114,6 +1114,24 @@
         "backend": {
           "type": "string",
           "maxLength": 128
+        },
+        "tool_categories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "parameter_names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -1125,7 +1143,9 @@
         "matched_outputs",
         "access_level",
         "permission",
-        "backend"
+        "backend",
+        "tool_categories",
+        "parameter_names"
       ],
       "additionalProperties": false
     },
