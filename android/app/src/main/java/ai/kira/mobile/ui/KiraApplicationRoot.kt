@@ -314,8 +314,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                     if (latestAssistantRoute.isNotBlank()) lastRoute = latestAssistantRoute
                     if (history.mayBeTruncatedAtServerLimit || page.mayBeTruncatedAtServerLimit) {
                         historyWarning = "سرور فعلی صفحه‌بندی پیوسته را پشتیبانی نمی‌کند؛ ممکن است بخشی از تاریخچه نمایش داده نشود."
-                    } else if (history.hasMore || page.hasMore) {
-                        historyWarning = "بخش دیگری از تاریخچه در Core موجود است و می‌توان آن را صفحه‌به‌صفحه بارگذاری کرد."
+                    } else if (history.hasMore) {
+                        historyWarning = "ادامهٔ پیام‌های این مکالمه در Core موجود است؛ با دکمهٔ پایین صفحهٔ بعدی را بگیر."
+                    } else if (page.hasMore) {
+                        historyWarning = "مکالمه‌های بیشتری در حساب Core وجود دارد؛ مخزن داده از cursor برای دریافت صفحه‌های بعد پشتیبانی می‌کند."
                     }
                 }
                 coreConnectivity = true
@@ -567,7 +569,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 onClick = ::loadMoreConnectedMessages,
                 enabled = !connectedHistoryLoading && !sending
             ) {
-                Text(if (connectedHistoryLoading) "در حال بارگذاری صفحهٔ بعدی…" else "بارگذاری پیام‌های قدیمی‌تر")
+                Text(if (connectedHistoryLoading) "در حال بارگذاری صفحهٔ بعدی…" else "بارگذاری ادامهٔ تاریخچه")
             }
         }
         if (errorText != null) {
