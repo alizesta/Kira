@@ -118,6 +118,13 @@ class UpdatePlan:
             json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         ).hexdigest()
 
+    def to_wire(self) -> dict[str, object]:
+        """Return the strict v1 JSON-compatible update-plan record."""
+        payload = _plan_payload(self)
+        payload["schema_version"] = "1.0"
+        payload["plan_sha256"] = self.plan_sha256
+        return payload
+
 
 def normalize_package_name(name: str) -> str:
     if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
