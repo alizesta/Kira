@@ -1374,6 +1374,156 @@
         "approval_items"
       ],
       "additionalProperties": false
+    },
+    "WorkflowLifecycleState": {
+      "type": "string",
+      "enum": [
+        "CREATED",
+        "RUNNING",
+        "PAUSED",
+        "CANCEL_REQUESTED",
+        "CANCELLED",
+        "COMPLETED",
+        "FAILED"
+      ]
+    },
+    "ToolCallAudit": {
+      "type": "object",
+      "properties": {
+        "tool_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "arguments_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "result_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "started_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "tool_id",
+        "status",
+        "arguments_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "WorkflowAuditEvent": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "event_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "workflow_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "event_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "occurred_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{7,64}$"
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "template_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "tool_calls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolCallAudit"
+          },
+          "maxItems": 256
+        },
+        "patch_sha256s": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Sha256"
+          },
+          "maxItems": 64
+        },
+        "details": {
+          "type": "object",
+          "maxProperties": 64
+        },
+        "previous_hash": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "event_hash": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "workflow_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "correlation_id",
+        "source_revision",
+        "provider",
+        "model",
+        "prompt_version",
+        "template_version",
+        "tool_calls",
+        "patch_sha256s",
+        "details",
+        "previous_hash",
+        "event_hash"
+      ],
+      "additionalProperties": false
     }
   }
 }
