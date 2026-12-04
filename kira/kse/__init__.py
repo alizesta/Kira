@@ -71,6 +71,21 @@ from .health import (
 )
 
 
+from .repair_registry import (
+    RepairAction,
+    RepairBackupEvidence,
+    RepairBackupPolicy,
+    RepairHandlerSpec,
+    RepairPlan,
+    RepairPlanRejected,
+    RepairPlanState,
+    RepairRegistry,
+    RepairRollbackStrategy,
+    RepairTargetScope,
+    RepairTargetType,
+    RepairTransactionMode,
+)
+
 from .migration import (
     MigrationApproval,
     MigrationBackupEvidence,
@@ -89,6 +104,18 @@ from .migration import (
 )
 
 __all__ = [
+    "RepairAction",
+    "RepairBackupEvidence",
+    "RepairBackupPolicy",
+    "RepairHandlerSpec",
+    "RepairPlan",
+    "RepairPlanRejected",
+    "RepairPlanState",
+    "RepairRegistry",
+    "RepairRollbackStrategy",
+    "RepairTargetScope",
+    "RepairTargetType",
+    "RepairTransactionMode",
     "MigrationApproval",
     "MigrationBackupEvidence",
     "MigrationCoordinator",
