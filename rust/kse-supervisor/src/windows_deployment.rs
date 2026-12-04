@@ -43,7 +43,7 @@ use windows_sys::Win32::{
 };
 
 const ALL_APPLICATION_PACKAGES_SID: &str = "S-1-15-2-1";
-const PARENT_SERVICE_ACCESS: u32 = 0x0010_00A0;
+const PARENT_SERVICE_ACCESS: u32 = 0x0012_00A0;
 const PARENT_TRAVERSE_ACCESS: u32 = 0x0010_0020;
 const VERSIONS_ROOT_SERVICE_ACCESS: u32 = 0x0012_00E4;
 const VERSIONS_ROOT_CLIENT_ACCESS: u32 = 0x0012_00A9;
@@ -712,7 +712,7 @@ fn validate_bundle_id(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_interactive_sid(value: &str) -> Result<()> {
+pub(crate) fn validate_interactive_sid(value: &str) -> Result<()> {
     let parts: Vec<&str> = value.split('-').collect();
     if !(parts.len() == 7 || parts.len() == 8)
         || parts[0] != "S"
