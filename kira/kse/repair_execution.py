@@ -301,7 +301,15 @@ class RepairExecutionController:
         self.current_revision = current_revision
         self.policy = policy or RepairExecutionPolicy()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
-        self._lock = threading.RLock()
+        # AuditJournal owns an RLock shared with its append/events readers.
+        # Reuse it so independent controllers on the same journal serialize
+        # budget-check -> durable intent -> outcome as one workflow operation.
+        journal_lock = getattr(audit_journal, "_lock", None)
+        if not callable(getattr(journal_lock, "acquire", None)) or not callable(
+            getattr(journal_lock, "release", None)
+        ):
+            journal_lock = threading.RLock()
+        self._lock = journal_lock
 
     def execute(
         self,
