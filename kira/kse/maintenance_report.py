@@ -368,8 +368,14 @@ class MaintenanceReportBuilder:
             started = _timestamp(item.started_at, "check started_at")
             completed = _timestamp(item.completed_at, "check completed_at")
             refs = _evidence_refs(item.evidence_refs, "check")
-            if item.status in {"PASS", "FAIL"} and not refs:
-                raise MaintenanceReportError("PASS/FAIL checks require evidence references.")
+            if item.status in {"PASS", "FAIL"} and (
+                not refs or not started or not completed or item.duration_ms is None
+            ):
+                raise MaintenanceReportError("PASS/FAIL checks require execution timestamps, duration and evidence.")
+            if item.status == "PASS" and item.exit_code not in {None, 0}:
+                raise MaintenanceReportError("PASS checks cannot carry a non-zero exit code.")
+            if item.status == "FAIL" and item.exit_code == 0:
+                raise MaintenanceReportError("FAIL checks cannot carry a zero exit code.")
             if item.status == "NOT_RUN" and (started or completed or item.duration_ms is not None or item.exit_code is not None):
                 raise MaintenanceReportError("NOT_RUN checks cannot claim execution timestamps, duration or exit code.")
             if item.status == "WAIVED" and not item.waiver_reason:
@@ -421,6 +427,8 @@ class MaintenanceReportBuilder:
         if budget is not None:
             if not isinstance(budget, BudgetRecord):
                 raise TypeError("budget must be a BudgetRecord.")
+            if isinstance(budget.elapsed_seconds, bool) or not isinstance(budget.elapsed_seconds, (int, float)):
+                raise MaintenanceReportError("Budget elapsed time must be numeric.")
             elapsed = float(budget.elapsed_seconds)
             if not math.isfinite(elapsed) or elapsed < 0:
                 raise MaintenanceReportError("Budget elapsed time is invalid.")
@@ -441,10 +449,16 @@ class MaintenanceReportBuilder:
             if step_id in seen_steps:
                 raise MaintenanceReportError("Duplicate checkpoint step ID.")
             seen_steps.add(step_id)
+            if item.status not in {"PREPARED", "FAILED", "UNKNOWN", "COMMITTED"}:
+                raise MaintenanceReportError("Checkpoint status is invalid.")
             if not isinstance(item.side_effect_started, bool):
                 raise MaintenanceReportError("Checkpoint side_effect_started must be boolean.")
             if isinstance(item.fencing_token, bool) or not isinstance(item.fencing_token, int) or item.fencing_token < 0:
                 raise MaintenanceReportError("Checkpoint fencing token is invalid.")
+            if item.status == "COMMITTED" and not item.result_sha256:
+                raise MaintenanceReportError("COMMITTED checkpoint requires a result digest.")
+            if item.status == "UNKNOWN" and not item.side_effect_started:
+                raise MaintenanceReportError("UNKNOWN checkpoint must record a started side effect.")
             checkpoint_rows.append({
                 "step_id": step_id,
                 "idempotency_key": _identifier(item.idempotency_key, "checkpoint idempotency key"),
@@ -456,6 +470,8 @@ class MaintenanceReportBuilder:
 
         audit_rows = []
         seen_events = set()
+        audit_workflow_id = None
+        last_sequence = 0
         for event in audit_events:
             if not isinstance(event, AuditEvent):
                 raise TypeError("audit_events must contain KSE-05.3 AuditEvent values.")
@@ -465,8 +481,15 @@ class MaintenanceReportBuilder:
                 raise MaintenanceReportError("Maintenance audit event belongs to a different revision or correlation.")
             if event.event_id in seen_events:
                 raise MaintenanceReportError("Duplicate maintenance audit event.")
+            if isinstance(event.sequence, bool) or not isinstance(event.sequence, int) or event.sequence <= last_sequence:
+                raise MaintenanceReportError("Maintenance audit sequence must be strictly increasing.")
+            if audit_workflow_id is not None and event.workflow_id != audit_workflow_id:
+                raise MaintenanceReportError("Maintenance audit events span multiple workflows.")
+            audit_workflow_id = event.workflow_id
+            last_sequence = event.sequence
             seen_events.add(event.event_id)
             audit_rows.append({
+                "workflow_id": _identifier(event.workflow_id, "audit workflow ID"),
                 "event_id": _identifier(event.event_id, "audit event ID"),
                 "sequence": event.sequence,
                 "event_type": _identifier(event.event_type, "audit event type"),
@@ -486,6 +509,8 @@ class MaintenanceReportBuilder:
             missing.append("BUDGET_SNAPSHOT")
         if not checkpoints:
             missing.append("CHECKPOINTS")
+        if not audit_rows:
+            missing.append("AUDIT_EVENTS")
         report_status: Literal["COMPLETE", "PARTIAL"] = "PARTIAL" if missing else "COMPLETE"
         payload: dict[str, Any] = {
             "schema_version": "1.0",
