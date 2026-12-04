@@ -22,6 +22,21 @@ from .maintenance_coordination import (
     StaleWorker,
 )
 
+from .maintenance_report import (
+    BudgetRecord,
+    ChangedFileRecord,
+    CheckRecord,
+    CheckpointRecord,
+    CommitRecord,
+    DeploymentRecord,
+    FindingRecord,
+    MaintenanceReportBuilder,
+    MaintenanceReportError,
+    MaintenanceRunReport,
+    RollbackRecord,
+    store_report as store_maintenance_report,
+)
+
 from .maintenance_orchestrator import (
     MaintenanceApprovalVerifier,
     MaintenanceError,
@@ -195,6 +210,18 @@ from .migration import (
 )
 
 __all__ = [
+    "BudgetRecord",
+    "ChangedFileRecord",
+    "CheckRecord",
+    "CheckpointRecord",
+    "CommitRecord",
+    "DeploymentRecord",
+    "FindingRecord",
+    "MaintenanceReportBuilder",
+    "MaintenanceReportError",
+    "MaintenanceRunReport",
+    "RollbackRecord",
+    "store_maintenance_report",
     "BudgetExceeded",
     "BudgetLimits",
     "BudgetSnapshot",
