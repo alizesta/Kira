@@ -16,6 +16,7 @@ pub mod memory;
 mod persistence;
 pub mod policy;
 mod projection;
+#[cfg(feature = "python-extension")]
 pub mod python_bridge;
 mod registry;
 pub mod relationship;
@@ -45,6 +46,7 @@ pub use memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
     MemoryProvenance, MemorySpeaker,
 };
+#[cfg(feature = "python-extension")]
 pub use python_bridge::{PyCharacterState, PySelfAwarenessRuntime};
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
