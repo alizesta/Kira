@@ -338,9 +338,9 @@ impl DeploymentJournal {
         Ok(snapshot)
     }
 
-    /// Record the verified candidate intent and durable pre-activation gates.
-    /// The caller must obtain this value from the protected-anchor verifier.
-    pub fn prepare_verified_candidate(
+    /// Persist the candidate intent before creating its immutable version tree.
+    /// The proof must originate from the protected-anchor verifier.
+    pub fn begin_verified_candidate(
         &mut self,
         verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<()> {
@@ -349,6 +349,23 @@ impl DeploymentJournal {
             verified.source_commit(),
             DeploymentPhase::Prepared,
         )?;
+        Ok(())
+    }
+
+    /// Mark the immutable copy complete before allowing the activation phase.
+    pub fn mark_candidate_snapshotted(
+        &mut self,
+        verified: &ProtectedVerifiedRecoveryBundle,
+    ) -> Result<()> {
+        let latest = self.latest.as_ref().ok_or(
+            SupervisorError::InvalidProtocol("prepared candidate intent is missing"),
+        )?;
+        if latest.bundle_id != verified.bundle_id()
+            || latest.source_commit != verified.source_commit()
+            || latest.phase != DeploymentPhase::Prepared
+        {
+            return Err(SupervisorError::SequenceViolation);
+        }
         self.append_phase(
             verified.bundle_id(),
             verified.source_commit(),
@@ -365,6 +382,49 @@ impl DeploymentJournal {
             DeploymentPhase::ActivationPending,
         )?;
         Ok(())
+    }
+
+    /// Close a candidate whose immutable copy could not be completed. This is
+    /// valid only before activation intent; a possible partial version remains
+    /// an inactive orphan for explicit owner cleanup.
+    pub fn abandon_prepared_candidate(
+        &mut self,
+        verified: &ProtectedVerifiedRecoveryBundle,
+    ) -> Result<()> {
+        let latest = self.latest.as_ref().ok_or(
+            SupervisorError::InvalidProtocol("prepared candidate intent is missing"),
+        )?;
+        if latest.bundle_id != verified.bundle_id()
+            || latest.source_commit != verified.source_commit()
+            || !matches!(
+                latest.phase,
+                DeploymentPhase::Prepared
+                    | DeploymentPhase::Verified
+                    | DeploymentPhase::Snapshotted
+            )
+        {
+            return Err(SupervisorError::SequenceViolation);
+        }
+        self.append_phase(
+            verified.bundle_id(),
+            verified.source_commit(),
+            DeploymentPhase::Abandoned,
+        )?;
+        self.append_phase(
+            verified.bundle_id(),
+            verified.source_commit(),
+            DeploymentPhase::Reported,
+        )?;
+        Ok(())
+    }
+
+    /// Compatibility helper for callers that already own a complete snapshot.
+    pub fn prepare_verified_candidate(
+        &mut self,
+        verified: &ProtectedVerifiedRecoveryBundle,
+    ) -> Result<()> {
+        self.begin_verified_candidate(verified)?;
+        self.mark_candidate_snapshotted(verified)
     }
 
     /// Switch the pre-provisioned active pointer only after durable intent has
