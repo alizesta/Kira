@@ -500,6 +500,27 @@ class MigrationCoordinator:
             record, MigrationState.VERIFIED, verification_ref=reference,
         )
 
+    def fail(self, record: MigrationRecord, failure_code: str) -> MigrationRecord:
+        """Record a migration failure without retrying an uncertain side effect."""
+        code = _identifier(failure_code, "failure_code")
+        if record.state in {MigrationState.APPLYING, MigrationState.APPLIED}:
+            backup = record.backup
+            if backup is None or not backup.integrity_verified or not backup.restore_tested:
+                return self._updated(
+                    record, MigrationState.BLOCKED,
+                    failure_code="FAILURE_WITHOUT_RESTORABLE_BACKUP",
+                )
+            return self._updated(
+                record, MigrationState.ROLLBACK_PENDING, failure_code=code,
+            )
+        if record.state in {
+            MigrationState.BACKUP_REQUIRED,
+            MigrationState.AWAITING_APPROVAL,
+            MigrationState.READY,
+        }:
+            return self._updated(record, MigrationState.FAILED, failure_code=code)
+        raise ValueError("This migration state cannot accept a new failure transition.")
+
     def recover_interrupted(self, record: MigrationRecord) -> MigrationRecord:
         """Restart recovery never resumes an uncertain write; it requires restore."""
         if record.state not in {MigrationState.APPLYING, MigrationState.APPLIED}:
@@ -543,6 +564,26 @@ class MigrationCoordinator:
         return self._updated(record, MigrationState.ROLLED_BACK, rollback=evidence)
 
 
+def persist_migration_record(record: MigrationRecord, audit_journal):
+    """Append a redacted migration checkpoint to the existing KSE-05.3 journal.
+
+    The caller must persist each checkpoint before continuing to a protected
+    side effect. Audit errors intentionally propagate; there is no fallback
+    journal and no migration should proceed without the durable receipt.
+    """
+    if not isinstance(record, MigrationRecord):
+        raise TypeError("record must be a MigrationRecord.")
+    append = getattr(audit_journal, "append", None)
+    if not callable(append):
+        raise TypeError("audit_journal must expose append().")
+    return append(
+        event_type=f"MIGRATION.{record.state.value}",
+        correlation_id=record.correlation_id,
+        source_revision=record.plan.source_revision,
+        details={"migration_record": record.to_dict()},
+    )
+
+
 __all__ = [
     "MigrationApproval",
     "MigrationBackupEvidence",
@@ -555,4 +596,5 @@ __all__ = [
     "RollbackResult",
     "RollbackStrategy",
     "TransactionMode",
+    "persist_migration_record",
 ]
