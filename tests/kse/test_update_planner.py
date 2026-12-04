@@ -224,6 +224,16 @@ def test_wire_record_contains_schema_version_and_digest():
     assert wire["required_disk_bytes"] == 1536
 
 
+def test_artifact_rejects_mutable_scope_and_untrusted_flag_types():
+    item = artifact()
+    with pytest.raises(UpdatePlanError, match="immutable tuples"):
+        make_plan(UpdateArtifact(**{**item.__dict__, "affected_files": ["kira/example.py"]}))
+    with pytest.raises(UpdatePlanError, match="must be booleans"):
+        make_plan(UpdateArtifact(**{**item.__dict__, "allowlisted": 1}))
+    with pytest.raises(UpdatePlanError, match="license status"):
+        make_plan(UpdateArtifact(**{**item.__dict__, "license_status": "SAFE"}))
+
+
 def test_update_plan_is_read_only_and_deterministic():
     item = artifact()
     first = make_plan(item)
