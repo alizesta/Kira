@@ -10,7 +10,7 @@
 
 KSE-06.3 separates application-version rollback from user-data migration recovery. The Rust Recovery Supervisor owns immutable application versions, active-pointer switching and deployment recovery. Python KSE owns the migration plan, owner-approval gate and migration evidence contract. A database adapter may execute a migration only after the coordinator returns `READY`; it must report every side effect and result back through the typed lifecycle.
 
-`MigrationCoordinator` is deliberately a pure policy/state machine. It does not open files, issue SQL, run callbacks, create backups, restore data, start processes or grant permissions. No generic executor is introduced. `persist_migration_record(record, audit_journal)` writes each serialized checkpoint into the existing KSE-05.3 hash-chained `AuditJournal`. Audit append errors propagate; the caller must not continue to a protected side effect without the durable receipt. This adds no second journal or database.
+`MigrationCoordinator` is deliberately a pure policy/state machine. It does not open files, issue SQL, run callbacks, create backups, restore data, start processes or grant permissions. No generic executor is introduced. `persist_migration_record(record, audit_journal)` writes each serialized checkpoint into the existing KSE-05.3 hash-chained `AuditJournal`. Audit append errors propagate; the caller must not continue to a protected side effect without the durable receipt. This adds no second journal or database. `recover_migration_record(audit_journal, migration_id)` replays the latest matching checkpoint from `AuditJournal.events()`, which verifies the journal hash chain first. Replay validates the plan digest, nested evidence shapes, source revision, correlation ID, timestamps and allowed state transitions. It never resumes an uncertain migration write; `APPLYING`/`APPLIED` must enter the restore-only recovery path.
 
 ## Migration lifecycle
 
@@ -42,7 +42,8 @@ The current exact Windows release allowlist still excludes the `kira/kse/` packa
 - Credentials, provider secrets, passwords, API keys and private keys are explicitly outside this migration protocol. They are never represented as migration scope or evidence payload.
 - Character-scoped migrations must name exactly one `character_id` (`kira`, `ren` or `mika`). A cross-character migration cannot be represented by one plan; it requires separately scoped plans and approvals.
 - The migration must declare either transactional or idempotent semantics and a rollback strategy. No wildcard scope is accepted.
-- The approval is valid only for the exact plan hash and bounded expiry. Expired, denied, stale or agent-issued approvals block the migration.
+- The approval is valid only for the exact plan hash and bounded expiry. Expired, denied or stale approvals block the migration.
+- `MigrationApproval` is a typed policy input, **not a cryptographic identity proof**. A trusted owner UI/IPC adapter must derive it only after authenticating the actual owner and must never accept a model-supplied approver ID as authority. No such migration execution/approval adapter is currently enabled, so this contract alone cannot authorize a data write.
 
 ## Restart and rollback behavior
 
@@ -69,8 +70,10 @@ Regression-test source was added for:
 - pre-state and post-state hash/schema mismatch;
 - interruption during an uncertain migration and restore-only recovery;
 - exact backup-bound rollback evidence and failure on partial restoration.
+- strict checkpoint hydration, plan-digest tampering rejection, replay after reopening the existing hash-chained audit journal, and rejection of a validly chained but illegal migration-state rewind;
+- interrupted `APPLYING` recovery through durable `ROLLBACK_PENDING` and exact backup-bound `ROLLED_BACK` evidence.
 
-Tests are authored but not executed. No database adapter, migration executor, backup writer or automatic restore operation is wired. No local tests, Rust tests, Cargo build/check, Clippy, CI, GitHub Actions, PowerShell execution, Windows service runtime or power-loss drill was run by this implementation agent.
+Tests are authored but not executed. The coordinator and audit checkpoint/replay path are source-implemented, but no database adapter, migration executor, backup writer or automatic restore operation is wired. No local tests, Rust tests, Cargo build/check, Clippy, CI, GitHub Actions, PowerShell execution, Windows service runtime or power-loss drill was run by this implementation agent.
 
 ## Owner acceptance still required
 
