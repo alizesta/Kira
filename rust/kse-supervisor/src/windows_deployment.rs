@@ -122,6 +122,14 @@ impl WindowsDeploymentStore {
             return Err(SupervisorError::UnsafePath);
         }
         let state_root = canonical_directory(state_root)?;
+        let program_data = std::env::var_os("ProgramData").ok_or(
+            SupervisorError::ProfileUnavailable("ProgramData environment path is unavailable"),
+        )?;
+        let expected_state_root =
+            canonical_directory(&PathBuf::from(program_data).join("KiraKSE"))?;
+        if state_root != expected_state_root {
+            return Err(SupervisorError::UnsafePath);
+        }
         let state_handle = open_directory_handle(
             &state_root,
             READ_CONTROL | FILE_READ_ATTRIBUTES,
