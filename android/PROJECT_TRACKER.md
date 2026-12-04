@@ -331,7 +331,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 7 — Native Android capabilities (AND-030–AND-033)
 
-- [ ] **AND-030 — Implement secure file/document access.** Storage Access Framework, narrow URI grants, MIME/size validation, safe parsing and explicit user selection.
+- [~] **AND-030 — Implement secure file/document access. IN PROGRESS — @Hana** Storage Access Framework, narrow URI grants, MIME/size validation, safe parsing and explicit user selection.
 - [ ] **AND-031 — Implement opt-in notification and connectivity capabilities.** Minimize permissions; filter sensitive content; no action execution from notification text; safe authenticated PC discovery with no unauthenticated LAN control.
 - [ ] **AND-032 — Implement screen context and foreground/background execution.** MediaProjection consent/session, visible foreground service, redaction, WorkManager for deferrable work and no autonomous infinite loop.
 - [ ] **AND-033 — Add optional floating assistant and camera capability.** Only if justified; explicit revocable permissions, visible sessions, accessible/battery-aware UI, no background capture and bounded retention.
