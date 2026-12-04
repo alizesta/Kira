@@ -17,6 +17,8 @@ from enum import Enum
 
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:_-]{0,127}$")
+_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 _SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 _SECRET_SCOPE_RE = re.compile(r"(?i)(secret|credential|password|token|api[_-]?key|private[_-]?key)")
@@ -84,7 +86,9 @@ def _scope(values: tuple[str, ...], label: str = "data_scope") -> tuple[str, ...
         raise ValueError(f"{label} must contain between 1 and 32 entries.")
     normalized = []
     for value in values:
-        item = _identifier(value, label)
+        item = str(value or "").strip()
+        if not _SCOPE_RE.fullmatch(item):
+            raise ValueError(f"{label} entries must be bounded scope identifiers.")
         if _SECRET_SCOPE_RE.search(item):
             raise ValueError("Credentials and secret-bearing data are outside migration scope.")
         normalized.append(item)
@@ -318,7 +322,10 @@ class MigrationRecord:
         if self.verification_ref is not None:
             object.__setattr__(self, "verification_ref", _safe_reference(self.verification_ref))
         if self.failure_code is not None:
-            object.__setattr__(self, "failure_code", _identifier(self.failure_code, "failure_code"))
+            code = str(self.failure_code or "").strip()
+            if not _CODE_RE.fullmatch(code):
+                raise ValueError("failure_code must be a bounded uppercase code.")
+            object.__setattr__(self, "failure_code", code)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -505,7 +512,9 @@ class MigrationCoordinator:
 
     def fail(self, record: MigrationRecord, failure_code: str) -> MigrationRecord:
         """Record a migration failure without retrying an uncertain side effect."""
-        code = _identifier(failure_code, "failure_code")
+        code = str(failure_code or "").strip()
+        if not _CODE_RE.fullmatch(code):
+            raise ValueError("failure_code must be a bounded uppercase code.")
         if record.state in {MigrationState.APPLYING, MigrationState.APPLIED}:
             backup = record.backup
             if backup is None or not backup.integrity_verified or not backup.restore_tested:
