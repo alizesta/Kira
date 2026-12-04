@@ -889,10 +889,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-14.1 — Capability Request & Gap Analysis
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Capability Engineer  
 **Primary agent:** Capability Engineer  
 **Depends on:** KSE-02, KSE-03, KSE-12  
 **Goal:** When asked to build a missing ability, translate the request into a capability specification: user outcome, trigger, inputs/outputs, permissions, data touched, external services, dependencies, threat model and acceptance tests. Check whether existing Kira services/tools already provide it before proposing new code.
+
+**Progress (2026-12-04):** Claimed. The gap analyzer will compare a structured capability specification with the live read-only tool inventory, report exact reuse evidence and distinguish a potential gap from a proven absence. It will not add permissions, dependencies, external services, tools or code.
 
 **Deliverables**
 - Capability gap analyzer; capability specification template; existing-tool reuse report.
