@@ -9,6 +9,15 @@ import org.json.JSONObject
 /** Authenticated JSON transport supplied by the connected-mode transport layer. */
 interface CoreJsonTransport {
     fun request(method: String, path: String, body: JSONObject? = null, authenticated: Boolean = true): JSONObject
+
+    /** Query-aware extension; legacy test doubles remain source-compatible. */
+    fun requestWithQuery(
+        method: String,
+        path: String,
+        queryParameters: Map<String, String>,
+        body: JSONObject? = null,
+        authenticated: Boolean = true
+    ): JSONObject = request(method, path, body, authenticated)
 }
 
 /** Maps the existing Core memory/profile endpoints into revisioned domain payloads. */
