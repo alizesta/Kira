@@ -995,6 +995,7 @@ private fun SettingsLanding(
         CoreModeSettings(container, identity)
         NotificationPrivacySettings()
         PcDiscoverySettings()
+        ScreenContextSettings()
         ProviderSettings(container, identity)
         VoiceSettings(container, identity, selectedCharacter)
     }
