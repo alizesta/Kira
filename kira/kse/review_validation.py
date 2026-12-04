@@ -214,7 +214,7 @@ class FindingValidationService:
         for finding in findings:
             self._validate_finding(finding)
             finding_id = str(finding["finding_id"])
-            source_refs = self._source_evidence(finding, snapshot, revision)
+            source_refs = self._source_evidence(finding, snapshot, revision, report.reviewed_paths)
             supplied = list(evidence_map.get(finding_id, ()))
             if len(supplied) + len(source_refs) > _MAX_EVIDENCE_PER_FINDING:
                 raise ValueError("Finding evidence count exceeds the supported bound.")
@@ -222,12 +222,12 @@ class FindingValidationService:
             for evidence in supplied:
                 if not isinstance(evidence, ReviewEvidence):
                     raise TypeError("Evidence values must be ReviewEvidence objects.")
-                accepted = bool(
-                    evidence.verified
-                    and evidence.revision == revision
-                    and self._evidence_verifier is not None
-                    and self._evidence_verifier(evidence, snapshot, finding)
-                )
+                accepted = False
+                if evidence.verified and evidence.revision == revision and self._evidence_verifier is not None:
+                    try:
+                        accepted = bool(self._evidence_verifier(evidence, snapshot, finding))
+                    except Exception:
+                        accepted = False
                 if accepted:
                     valid_evidence.append(evidence)
                 else:
@@ -284,7 +284,7 @@ class FindingValidationService:
             raise ValueError("Finding summary is invalid.")
 
     @staticmethod
-    def _source_evidence(finding: Mapping[str, Any], snapshot, revision: str) -> list[ReviewEvidence]:
+    def _source_evidence(finding: Mapping[str, Any], snapshot, revision: str, reviewed_paths: Sequence[str]) -> list[ReviewEvidence]:
         evidence: list[ReviewEvidence] = []
         indexed = {item.path: item for item in snapshot.files}
         for ref in finding.get("evidence_refs", ()):
@@ -300,6 +300,8 @@ class FindingValidationService:
                 file = indexed.get(path)
                 if (
                     file is None
+                    or path not in set(reviewed_paths)
+                    or (finding.get("affected_paths") and path not in finding.get("affected_paths", ()))
                     or file.sha256.lower() != digest.lower()
                     or int(last) < int(first)
                     or int(last) - int(first) > 500
@@ -404,11 +406,6 @@ class FindingValidationService:
         priority: Priority = "P0" if score >= 85 else "P1" if score >= 70 else "P2" if score >= 45 else "P3"
 
         references: dict[tuple[str, str, str], dict[str, str]] = {}
-        for finding in findings:
-            for ref in finding.get("evidence_refs", ()):
-                if isinstance(ref, Mapping) and ref.get("ref_id") and ref.get("kind"):
-                    key = (str(ref.get("ref_id")), str(ref.get("sha256") or ""), str(ref.get("uri") or ""))
-                    references[key] = {str(k): str(v) for k, v in ref.items() if v is not None}
         for item in evidence:
             references[(item.ref_id, item.sha256, item.uri)] = {
                 "ref_id": item.ref_id,
