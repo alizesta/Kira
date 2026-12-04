@@ -152,9 +152,13 @@ try {
     Write-GuardLog "Starting restored known-good revision $head; GitHub updates remain blocked by BLOCKED.json."
   }
 
+  $launchRoot = $script:RepoRoot
+  $launchRevision = $head
+  $activeBundleId = ''
+
   # If the independent KSE supervisor is installed, require its authenticated
-  # health endpoint before starting the editable Kira process. Legacy installs
-  # without the service continue using the existing KSE-04A startup guard.
+  # health endpoint before starting Kira. An active version is selected only
+  # from supervisor-signed health metadata and the deterministic Versions path.
   $supervisorServiceName = 'KiraRecoverySupervisor'
   $supervisorExe = Join-Path $env:ProgramFiles 'Kira\KSE\Supervisor\kse-supervisor.exe'
   $serviceQuery = & sc.exe query $supervisorServiceName 2>&1
@@ -177,6 +181,281 @@ try {
       $supervisorHealth.audit_event.outcome -ne 'ALLOWED'
     ) {
       throw 'The KSE recovery supervisor health response did not match its required fail-closed profile.'
+    }
+    $activeVersion = $supervisorHealth.result.active_version
+    if ($null -ne $activeVersion) {
+      $activeBundleId = [string]$activeVersion.bundle_id
+      $activeSourceCommit = ([string]$activeVersion.source_commit).ToLowerInvariant()
+      if (
+        $activeBundleId -notmatch '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}
+    Write-GuardLog 'Independent recovery supervisor is not installed; retaining the KSE-04A startup guard path.'
+  } else {
+    throw "Could not query the KSE recovery service through SCM (exit $serviceQueryExit)."
+  }
+
+  $nonce = [guid]::NewGuid().ToString('N')
+  Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+  Write-JsonState $script:PendingFile ([ordered]@{
+    revision = $head
+    launch_revision = $launchRevision
+    active_bundle_id = $activeBundleId
+    branch = $branch.Trim()
+    nonce = $nonce
+    started_at = (Get-Date).ToUniversalTime().ToString('o')
+  })
+
+  foreach ($path in @(
+    (Join-Path $script:DataRoot 'logs\startup.stdout.log'),
+    (Join-Path $script:DataRoot 'logs\startup.stderr.log')
+  )) {
+    if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -gt 5242880) {
+      Move-Item -LiteralPath $path -Destination ($path + '.1') -Force
+    }
+  }
+
+  $oldHealth = $env:KIRA_STARTUP_HEALTH_FILE
+  $oldGuard = $env:KIRA_STARTUP_GUARD_DIR
+  $oldNonce = $env:KIRA_STARTUP_NONCE
+  $oldRevision = $env:KIRA_STARTUP_REVISION
+  try {
+    $env:KIRA_STARTUP_HEALTH_FILE = $script:HealthFile
+    $env:KIRA_STARTUP_GUARD_DIR = $script:GuardDir
+    $env:KIRA_STARTUP_NONCE = $nonce
+    $env:KIRA_STARTUP_REVISION = $launchRevision
+    $process = Start-Process -FilePath $Pythonw -ArgumentList @('-m', 'kira.main') -WorkingDirectory $launchRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $script:DataRoot 'logs\startup.stdout.log') -RedirectStandardError (Join-Path $script:DataRoot 'logs\startup.stderr.log')
+  } finally {
+    $env:KIRA_STARTUP_HEALTH_FILE = $oldHealth
+    $env:KIRA_STARTUP_GUARD_DIR = $oldGuard
+    $env:KIRA_STARTUP_NONCE = $oldNonce
+    $env:KIRA_STARTUP_REVISION = $oldRevision
+  }
+
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $healthy = $false
+  $failureReason = ''
+  while ((Get-Date) -lt $deadline) {
+    $process.Refresh()
+    if ($process.HasExited) {
+      $failureReason = "Kira exited with code $($process.ExitCode) before its startup health signal."
+      break
+    }
+    if ((Test-Path -LiteralPath $script:HealthFile) -and (Get-Item -LiteralPath $script:HealthFile).Length -lt 4096) {
+      try {
+        $health = Get-Content -LiteralPath $script:HealthFile -Raw | ConvertFrom-Json
+        if (
+          $health.status -eq 'healthy' -and $health.nonce -eq $nonce -and
+          $health.revision -eq $launchRevision -and [int]$health.pid -eq $process.Id
+        ) {
+          $healthy = $true
+          break
+        }
+      } catch {}
+    }
+    Start-Sleep -Milliseconds 250
+  }
+
+  if (-not $healthy -and -not $failureReason) {
+    $failureReason = "No valid Qt first-event-loop health signal arrived within $TimeoutSeconds seconds."
+  }
+
+  if ($healthy) {
+    Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+    Write-GuardLog "STARTUP HEALTHY: launch revision $launchRevision (worktree $head); process $($process.Id)."
+    # LAST_GOOD is recorded only after the crash window: recording it earlier
+    # makes recovery see the crashing revision as known-good and refuse rollback.
+    $exitedInWindow = $process.WaitForExit($CrashWindowSeconds * 1000)
+    if (-not $exitedInWindow) {
+      [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+      $process.WaitForExit()
+    }
+    $process.Refresh()
+    if ($exitedInWindow -and $process.ExitCode -ne 0) {
+      $failureReason = "Kira exited with code $($process.ExitCode) within the $CrashWindowSeconds-second startup crash window."
+    } else {
+      if ($exitedInWindow) {
+        [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+      }
+      if ($process.ExitCode -ne 0) {
+        Write-GuardLog "Application exited with code $($process.ExitCode) after the startup crash window; no automatic rollback."
+      } else {
+        Write-GuardLog "Application closed normally."
+      }
+      exit 0
+    }
+  }
+
+  # Never taskkill an exited PID: Windows may already have reused it.
+  if (-not $process.HasExited) { Stop-ProcessTree $process.Id }
+  Invoke-StartupRecovery $failureReason $head $branch.Trim()
+  exit 1
+} catch {
+  $guardError = $_.Exception.Message
+  Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name)
+  if ($head -and $branch -and $script:PendingFile -and (Test-Path -LiteralPath $script:PendingFile)) {
+    try {
+      if ($process -and -not $process.HasExited) { Stop-ProcessTree $process.Id }
+      Invoke-StartupRecovery ("Guard launch/monitor failure: " + $guardError) $head $branch.Trim()
+    } catch {
+      Show-GuardMessage ("Startup guard failed and recovery could not complete: " + $_.Exception.Message)
+    }
+  } else {
+    Show-GuardMessage ("Kira's startup guard could not verify a safe launch: " + $guardError + [Environment]::NewLine + "No unverified update will be attempted.")
+  }
+  exit 1
+}
+ -or
+        $activeSourceCommit -notmatch '^[0-9a-f]{40}
+    Write-GuardLog 'Independent recovery supervisor is not installed; retaining the KSE-04A startup guard path.'
+  } else {
+    throw "Could not query the KSE recovery service through SCM (exit $serviceQueryExit)."
+  }
+
+  $nonce = [guid]::NewGuid().ToString('N')
+  Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+  Write-JsonState $script:PendingFile ([ordered]@{
+    revision = $head
+    branch = $branch.Trim()
+    nonce = $nonce
+    started_at = (Get-Date).ToUniversalTime().ToString('o')
+  })
+
+  foreach ($path in @(
+    (Join-Path $script:DataRoot 'logs\startup.stdout.log'),
+    (Join-Path $script:DataRoot 'logs\startup.stderr.log')
+  )) {
+    if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -gt 5242880) {
+      Move-Item -LiteralPath $path -Destination ($path + '.1') -Force
+    }
+  }
+
+  $oldHealth = $env:KIRA_STARTUP_HEALTH_FILE
+  $oldGuard = $env:KIRA_STARTUP_GUARD_DIR
+  $oldNonce = $env:KIRA_STARTUP_NONCE
+  $oldRevision = $env:KIRA_STARTUP_REVISION
+  try {
+    $env:KIRA_STARTUP_HEALTH_FILE = $script:HealthFile
+    $env:KIRA_STARTUP_GUARD_DIR = $script:GuardDir
+    $env:KIRA_STARTUP_NONCE = $nonce
+    $env:KIRA_STARTUP_REVISION = $head
+    $process = Start-Process -FilePath $Pythonw -ArgumentList @('-m', 'kira.main') -WorkingDirectory $script:RepoRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $script:DataRoot 'logs\startup.stdout.log') -RedirectStandardError (Join-Path $script:DataRoot 'logs\startup.stderr.log')
+  } finally {
+    $env:KIRA_STARTUP_HEALTH_FILE = $oldHealth
+    $env:KIRA_STARTUP_GUARD_DIR = $oldGuard
+    $env:KIRA_STARTUP_NONCE = $oldNonce
+    $env:KIRA_STARTUP_REVISION = $oldRevision
+  }
+
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $healthy = $false
+  $failureReason = ''
+  while ((Get-Date) -lt $deadline) {
+    $process.Refresh()
+    if ($process.HasExited) {
+      $failureReason = "Kira exited with code $($process.ExitCode) before its startup health signal."
+      break
+    }
+    if ((Test-Path -LiteralPath $script:HealthFile) -and (Get-Item -LiteralPath $script:HealthFile).Length -lt 4096) {
+      try {
+        $health = Get-Content -LiteralPath $script:HealthFile -Raw | ConvertFrom-Json
+        if (
+          $health.status -eq 'healthy' -and $health.nonce -eq $nonce -and
+          $health.revision -eq $head -and [int]$health.pid -eq $process.Id
+        ) {
+          $healthy = $true
+          break
+        }
+      } catch {}
+    }
+    Start-Sleep -Milliseconds 250
+  }
+
+  if (-not $healthy -and -not $failureReason) {
+    $failureReason = "No valid Qt first-event-loop health signal arrived within $TimeoutSeconds seconds."
+  }
+
+  if ($healthy) {
+    Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+    Write-GuardLog "STARTUP HEALTHY: revision $head; process $($process.Id)."
+    # LAST_GOOD is recorded only after the crash window: recording it earlier
+    # makes recovery see the crashing revision as known-good and refuse rollback.
+    $exitedInWindow = $process.WaitForExit($CrashWindowSeconds * 1000)
+    if (-not $exitedInWindow) {
+      [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+      $process.WaitForExit()
+    }
+    $process.Refresh()
+    if ($exitedInWindow -and $process.ExitCode -ne 0) {
+      $failureReason = "Kira exited with code $($process.ExitCode) within the $CrashWindowSeconds-second startup crash window."
+    } else {
+      if ($exitedInWindow) {
+        [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+      }
+      if ($process.ExitCode -ne 0) {
+        Write-GuardLog "Application exited with code $($process.ExitCode) after the startup crash window; no automatic rollback."
+      } else {
+        Write-GuardLog "Application closed normally."
+      }
+      exit 0
+    }
+  }
+
+  # Never taskkill an exited PID: Windows may already have reused it.
+  if (-not $process.HasExited) { Stop-ProcessTree $process.Id }
+  Invoke-StartupRecovery $failureReason $head $branch.Trim()
+  exit 1
+} catch {
+  $guardError = $_.Exception.Message
+  Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name)
+  if ($head -and $branch -and $script:PendingFile -and (Test-Path -LiteralPath $script:PendingFile)) {
+    try {
+      if ($process -and -not $process.HasExited) { Stop-ProcessTree $process.Id }
+      Invoke-StartupRecovery ("Guard launch/monitor failure: " + $guardError) $head $branch.Trim()
+    } catch {
+      Show-GuardMessage ("Startup guard failed and recovery could not complete: " + $_.Exception.Message)
+    }
+  } else {
+    Show-GuardMessage ("Kira's startup guard could not verify a safe launch: " + $guardError + [Environment]::NewLine + "No unverified update will be attempted.")
+  }
+  exit 1
+}
+
+      ) {
+        throw 'The supervisor returned invalid active-version identity metadata.'
+      }
+      $sha = [Security.Cryptography.SHA256]::Create()
+      try {
+        $bundleBytes = [Text.Encoding]::UTF8.GetBytes($activeBundleId)
+        $bundleHash = [BitConverter]::ToString($sha.ComputeHash($bundleBytes)).Replace('-', '').ToLowerInvariant()
+      } finally {
+        $sha.Dispose()
+      }
+      $versionsRoot = Join-Path $env:ProgramData 'KiraKSE\Versions'
+      $expectedVersionRoot = [IO.Path]::GetFullPath((Join-Path $versionsRoot ('bundle-' + $bundleHash)))
+      $reportedVersionRoot = [IO.Path]::GetFullPath([string]$activeVersion.path)
+      if (-not [string]::Equals($reportedVersionRoot, $expectedVersionRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The supervisor active-version path does not match its bundle identity.'
+      }
+      if (-not (Test-Path -LiteralPath $reportedVersionRoot -PathType Container)) {
+        throw 'The supervisor active immutable version directory is missing.'
+      }
+      $versionAttributes = [IO.File]::GetAttributes($reportedVersionRoot)
+      if (($versionAttributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The active immutable version directory is a reparse point.'
+      }
+      $versionMain = Join-Path $reportedVersionRoot 'kira\main.py'
+      if (-not (Test-Path -LiteralPath $versionMain -PathType Leaf)) {
+        throw 'The active immutable version does not contain kira\main.py.'
+      }
+      if (([IO.File]::GetAttributes($versionMain) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The active Kira entry point is a reparse point.'
+      }
+      $launchRoot = $reportedVersionRoot
+      $launchRevision = $activeSourceCommit
+      Write-GuardLog "Supervisor selected immutable bundle $activeBundleId ($launchRevision)."
+    } else {
+      Write-GuardLog 'Supervisor reports no active immutable version; using the guarded compatibility worktree.'
     }
     Write-GuardLog "Independent recovery supervisor authenticated and READY (service $supervisorServiceName)."
   } elseif ($serviceQueryExit -eq 1060) {
