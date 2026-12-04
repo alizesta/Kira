@@ -222,8 +222,8 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 ### Phase 0 — Baseline and architecture audit (AND-000–AND-003)
 
 - [x] **AND-000 — Establish branch and source baseline.** Baseline recorded below; no source changes.
-- [~] **AND-001 — Audit and classify legacy Android implementation. @Hana** Inventory app/build structure, Compose/navigation, composition root, chat, provider/model routing, persistence, Core client, Shenava/voice, floating assistant and existing tests; classify each reusable area KEEP / ADAPT / REWRITE / DROP with evidence.
-- [ ] **AND-002 — Audit Core backend and shared contracts.** Verify actual endpoints, auth/session lifecycle, DB migrations, chat path vs Harness, credentials, errors, streaming, idempotency, pagination, rate limits and deployment/security gaps.
+- [x] **AND-001 — Audit and classify legacy Android implementation.** See [LEGACY_AUDIT.md](LEGACY_AUDIT.md). Inventory app/build structure, Compose/navigation, composition root, chat, provider/model routing, persistence, Core client, Shenava/voice, floating assistant and existing tests; classify each reusable area KEEP / ADAPT / REWRITE / DROP with evidence.
+- [~] **AND-002 — Audit Core backend and shared contracts. @Hana** Verify actual endpoints, auth/session lifecycle, DB migrations, chat path vs Harness, credentials, errors, streaming, idempotency, pagination, rate limits and deployment/security gaps.
 - [ ] **AND-003 — Freeze first-slice architecture, dependencies and acceptance matrix.** Confirm Kotlin/AGP/Compose/SDK/NDK/ABI versions, licenses, minimum Android API, supported devices, package boundaries, first-slice behavior and reproducible local build commands.
 
 **Phase 0 exit gate — required before Phase 1:** review the branch/source baseline; reconcile the legacy audit with actual source; validate Core/OpenAPI assumptions; review dependency/license and architecture decisions; confirm the minimum device/API matrix and build path. Record audit evidence and unresolved blockers. Do not run GitHub Actions.
