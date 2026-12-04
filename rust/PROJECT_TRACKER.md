@@ -381,6 +381,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Progress (2026-12-04, @ChatGPT):** Replaced the hand-written HMAC-SHA-256 implementation with the existing locked RustCrypto `hmac` crate `0.13.0`, using `Mac::verify_slice` for tag verification. `ClientHello::new` now returns a typed `Result` instead of assuming HMAC construction cannot fail; internal call sites were updated. The IPC wire format and domain separation remain unchanged. `hmac` was already present in the workspace lockfile, so this adds only a direct dependency to `kse-supervisor`, with no new resolved package; license is MIT OR Apache-2.0. Added one focused test source for uppercase-hex acceptance and invalid-hex rejection. Nine new focused Rust tests have now been authored during this KSE-04 handoff; none were executed. Updated the recovery-security dependency/license record. Cargo check, tests and Clippy remain unrun by owner policy.
 
+**Progress (2026-12-04, @ChatGPT):** Normalized the direct dependency list and imports after the HMAC refactor. The only direct addition is `hmac = 0.13.0`; its package and all transitive dependencies were already present in `rust/Cargo.lock`, so no package was newly resolved. The locked dependency manifest is pinned exactly at 0.13.0 and the license is MIT OR Apache-2.0. No cargo metadata/check or tests were run.
+
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
 **Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
