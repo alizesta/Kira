@@ -428,7 +428,7 @@ fn protected_audit_directory_sddl(service_sid: &str) -> String {
 fn protected_audit_sddl(service_sid: &str) -> String {
     // OW limits the object's owner to READ_CONTROL, removing its implicit
     // WRITE_DAC. The service SID gets WRITE_DAC only through its explicit ACE.
-    format!("D:P(A;;RC;;;OW)(A;;0x0016019B;;;{service_sid})(A;;GA;;;SY)")
+    format!("D:P(A;;RC;;;OW)(A;;0x0012019B;;;{service_sid})(A;;GA;;;SY)")
 }
 
 fn validate_service_sid(value: &str) -> Result<()> {
