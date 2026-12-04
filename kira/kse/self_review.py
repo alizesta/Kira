@@ -86,10 +86,10 @@ class ReviewScope:
     def __post_init__(self) -> None:
         if self.trigger not in {"ON_REQUEST", "PROACTIVE_IDLE"}:
             raise ValueError("Unsupported review trigger.")
-        if isinstance(self.max_files, bool) or not 1 <= self.max_files <= _MAX_SCOPE_FILES:
-            raise ValueError(f"max_files must be between 1 and {_MAX_SCOPE_FILES}.")
-        if isinstance(self.max_findings, bool) or not 1 <= self.max_findings <= _MAX_FINDINGS:
-            raise ValueError(f"max_findings must be between 1 and {_MAX_FINDINGS}.")
+        if isinstance(self.max_files, bool) or not isinstance(self.max_files, int) or not 1 <= self.max_files <= _MAX_SCOPE_FILES:
+            raise ValueError(f"max_files must be an integer between 1 and {_MAX_SCOPE_FILES}.")
+        if isinstance(self.max_findings, bool) or not isinstance(self.max_findings, int) or not 1 <= self.max_findings <= _MAX_FINDINGS:
+            raise ValueError(f"max_findings must be an integer between 1 and {_MAX_FINDINGS}.")
         normalized = tuple(_safe_path(path) for path in self.paths)
         if len(normalized) > _MAX_SCOPE_FILES or len(set(normalized)) != len(normalized):
             raise ValueError("Review paths must be unique and within the scope bound.")
@@ -135,9 +135,11 @@ class ReviewCandidate:
                 raise ValueError("Evidence line range is invalid or too wide.")
         if self.file_sha256 is not None and not _SHA256_RE.fullmatch(self.file_sha256):
             raise ValueError("file_sha256 must be a SHA-256 digest.")
-        scenario = str(self.failure_scenario or "")
+        scenario = str(self.failure_scenario or "").strip()
         for pattern, replacement in _SECRET_PATTERNS:
             scenario = pattern.sub(replacement, scenario)
+        if any(ord(char) < 32 and char not in "\t\n\r" for char in scenario):
+            raise ValueError("failure_scenario contains unsupported control characters.")
         object.__setattr__(self, "failure_scenario", scenario[:_MAX_SCENARIO_CHARS])
         if len(self.affected_components) > _MAX_COMPONENTS or len(self.affected_symbols) > _MAX_SYMBOLS:
             raise ValueError("Finding component/symbol list exceeds its bound.")
