@@ -63,7 +63,7 @@ The startup guard keeps the existing KSE-04A crash-loop policy. It launches an a
 
 ## Verification still required
 
-Sixty-seven Rust test cases are currently authored across the supervisor crate, including protected storage DACLs, immutable version policy, deployment transitions, first-install fallback, admin-gated IPC and protocol/recovery behavior. None were executed. No Cargo check/build, Clippy, GitHub Actions, PowerShell parse/execution, Windows service installation, SCM lifecycle, named-pipe admin-token check, AppContainer execution, Job Object limit, version activation, Kira health-gate or rollback simulation has been run. KSE-04 source implementation is substantially complete, but acceptance still requires Windows build/runtime verification and owner-run installation/activation/recovery testing.
+Sixty-six Rust test cases are currently authored across the supervisor crate, including protected storage DACLs, immutable version policy, deployment transitions, first-install fallback, admin-gated IPC and protocol/recovery behavior. None were executed. No Cargo check/build, Clippy, GitHub Actions, PowerShell parse/execution, Windows service installation, SCM lifecycle, named-pipe admin-token check, AppContainer execution, Job Object limit, version activation, Kira health-gate or rollback simulation has been run. KSE-04 source implementation is substantially complete, but acceptance still requires Windows build/runtime verification and owner-run installation/activation/recovery testing.
 
 ## Decision audit journal primitive
 
