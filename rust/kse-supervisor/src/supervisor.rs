@@ -285,14 +285,14 @@ fn dispatch(
         "process.execute" => (
             denied(
                 "SANDBOX_UNAVAILABLE",
-                "No verified Windows restricted-token and Job Object backend is installed",
+                "The AppContainer worker backend is not connected to an authorized execution broker",
             ),
             "DENIED",
         ),
         "deployment.activate" | "recovery.restore" => (
             denied(
                 "RECOVERY_BOUNDARY_UNAVAILABLE",
-                "Protected Windows recovery storage and activation controls are not installed",
+                "Deployment activation and restore remain disabled pending owner-authorized orchestration",
             ),
             "DENIED",
         ),
@@ -340,18 +340,30 @@ mod tests {
         assert_eq!(health["status"], "READY");
         assert_eq!(outcome, "ALLOWED");
 
-        let (malformed, malformed_outcome) = dispatch("health", json!({"debug":true}));
+        let (malformed, malformed_outcome) = dispatch("health", json!({"debug":true}), None);
         assert_eq!(malformed["error_code"], "INVALID_REQUEST");
         assert_eq!(malformed_outcome, "DENIED");
 
-        let (secret, secret_outcome) = dispatch("secret.lease", json!({"name":"API_KEY"}));
+        let (secret, secret_outcome) = dispatch("secret.lease", json!({"name":"API_KEY"}), None);
         assert_eq!(secret["status"], "DENIED");
         assert_eq!(secret_outcome, "DENIED");
     }
 
     #[test]
+    fn health_only_exposes_supervisor_supplied_active_version_metadata() {
+        let metadata = json!({
+            "bundle_id": "release-1",
+            "source_commit": "0123456789abcdef0123456789abcdef01234567",
+            "path": "C:\\ProgramData\\KiraKSE\\Versions\\bundle-abc"
+        });
+        let (health, outcome) = dispatch("health", json!({}), Some(&metadata));
+        assert_eq!(health["active_version"], metadata);
+        assert_eq!(outcome, "ALLOWED");
+    }
+
+    #[test]
     fn unknown_operations_fail_closed() {
-        let (result, outcome) = dispatch("arbitrary.shell", json!({}));
+        let (result, outcome) = dispatch("arbitrary.shell", json!({}), None);
         assert_eq!(result["error_code"], "UNKNOWN_TOOL");
         assert_eq!(outcome, "DENIED");
     }
