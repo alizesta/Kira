@@ -172,7 +172,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     var lastRoute by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf("") }
     var errorText by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(voiceController) {
+    DisposableEffect(voiceController, voiceOutputController) {
         onDispose {
             voiceController.stop()
             voiceOutputController.stop()
@@ -274,12 +274,13 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             }
             items(messages, key = { it.messageId.value }) { message ->
                 MessageBubble(message) {
-                    val currentIdentity = identity ?: return@MessageBubble
-                    scope.launch(Dispatchers.IO) {
-                        voiceOutputController.speak(
-                            currentIdentity.accountId, currentIdentity.deviceId,
-                            message.characterId, message.content
-                        )
+                    identity?.let { currentIdentity ->
+                        scope.launch(Dispatchers.IO) {
+                            voiceOutputController.speak(
+                                currentIdentity.accountId, currentIdentity.deviceId,
+                                message.characterId, message.content
+                            )
+                        }
                     }
                 }
             }
