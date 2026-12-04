@@ -17,7 +17,9 @@ from kira.kse.migration import (
     RollbackResult,
     RollbackStrategy,
     TransactionMode,
+    migration_record_from_dict,
     persist_migration_record,
+    recover_migration_record,
 )
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
@@ -292,6 +294,83 @@ def test_audit_failure_propagates_and_cannot_be_silently_ignored():
 
     with pytest.raises(OSError, match="audit unavailable"):
         persist_migration_record(record, BrokenJournal())
+
+
+def test_migration_checkpoint_round_trip_validates_plan_and_state():
+    coordinator, record = ready_record()
+    restored = migration_record_from_dict(record.to_dict())
+    assert restored.to_dict() == record.to_dict()
+    assert MigrationRecord.from_dict(record.to_dict()).to_dict() == record.to_dict()
+
+    tampered = record.to_dict()
+    tampered["plan_sha256"] = "d" * 64
+    with pytest.raises(ValueError, match="plan digest"):
+        migration_record_from_dict(tampered)
+
+
+def test_migration_checkpoint_replays_after_audit_journal_restart(tmp_path):
+    migration_plan = plan()
+    coordinator = MigrationCoordinator()
+    record = coordinator.create(migration_plan, "migration-replay-correlation")
+    journal_path = tmp_path / "migration-replay.jsonl"
+    journal = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+
+    persist_migration_record(record, journal)
+    record = coordinator.attach_backup(record, backup(migration_plan))
+    persist_migration_record(record, journal)
+    record = coordinator.approve(record, approval(migration_plan), now=NOW)
+    persist_migration_record(record, journal)
+    record = coordinator.begin(record, now=NOW)
+    persist_migration_record(record, journal)
+    record = coordinator.mark_applied(record, before_sha256=BEFORE, after_sha256=AFTER)
+    persist_migration_record(record, journal)
+    record = coordinator.verify(
+        record, observed_schema_version="2", observed_sha256=AFTER,
+        evidence_ref="validation:migration-replay",
+    )
+    persist_migration_record(record, journal)
+
+    reopened = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+    recovered = recover_migration_record(reopened, migration_plan.migration_id)
+    assert recovered is not None
+    assert recovered.state is MigrationState.VERIFIED
+    assert recovered.plan.plan_sha256 == migration_plan.plan_sha256
+    assert recovered.after_sha256 == AFTER
+
+
+def test_migration_replay_rejects_validly_chained_but_illegal_state_transition(tmp_path):
+    migration_plan = plan(data_scope=("application_metadata",))
+    coordinator = MigrationCoordinator()
+    record = coordinator.create(migration_plan, "migration-invalid-transition")
+    journal_path = tmp_path / "migration-invalid-transition.jsonl"
+    journal = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+    persist_migration_record(record, journal)
+
+    ready = coordinator.attach_backup(record, backup(migration_plan))
+    assert ready.state is MigrationState.READY
+    persist_migration_record(ready, journal)
+
+    # This is a structurally valid checkpoint but it moves backwards after READY.
+    rewind = replace(ready, state=MigrationState.BACKUP_REQUIRED, backup=None)
+    persist_migration_record(rewind, journal)
+    reopened = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+    with pytest.raises(ValueError, match="invalid state transition"):
+        recover_migration_record(reopened, migration_plan.migration_id)
+
+
+def test_migration_replay_rejects_missing_checkpoint_payload(tmp_path):
+    migration_plan = plan()
+    journal_path = tmp_path / "migration-missing-payload.jsonl"
+    journal = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+    journal.append(
+        event_type="MIGRATION.BACKUP_REQUIRED",
+        correlation_id="migration-missing-payload",
+        source_revision=REVISION,
+        details={"unexpected": "checkpoint omitted"},
+    )
+    reopened = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+    with pytest.raises(ValueError, match="missing its checkpoint payload"):
+        recover_migration_record(reopened, migration_plan.migration_id)
 
 
 def test_migration_schema_defines_all_persisted_contracts():
