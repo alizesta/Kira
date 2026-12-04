@@ -111,7 +111,9 @@ class CoreAccountLifecycleCoordinatorTest {
 
     private class FakeSettingsCache : CoreAccountSettingsCache {
         val invalidatedAccounts = mutableListOf<String>()
-        val conflicts = mutableMapOf<String, CoreAccountSettingsConflict>()
+        val conflicts = mutableMapOf(
+            "pending" to CoreAccountSettingsConflict(1L, "{}", 2L, """{"remote":true}""", 10L)
+        )
 
         override fun read(accountId: AccountId, deviceId: DeviceId): CachedCoreAccountSettings? = null
         override fun write(accountId: AccountId, deviceId: DeviceId, settings: CachedCoreAccountSettings) = true
@@ -126,7 +128,13 @@ class CoreAccountLifecycleCoordinatorTest {
 
     private class FakeSharedDocumentCache : SharedDocumentCache {
         val cleanScopes = mutableListOf<Pair<String, DeviceId>>()
-        val conflicts = mutableMapOf<SharedDocumentKey, SharedDocumentConflict>()
+        val conflicts = mutableMapOf(
+            SharedDocumentKey(
+                AccountId(ACCOUNT_A), DeviceId(DEVICE_ID),
+                ai.kira.mobile.domain.model.CharacterId.KIRA,
+                ai.kira.mobile.domain.model.SharedDocumentType.MEMORY
+            ) to SharedDocumentConflict(1L, "local", 2L, "remote", 10L)
+        )
 
         override fun read(key: SharedDocumentKey): CachedSharedDocument? = null
         override fun write(key: SharedDocumentKey, document: CachedSharedDocument) = true
