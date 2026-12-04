@@ -47,7 +47,7 @@ class OkHttpCoreJsonTransport(
         path: String,
         body: JSONObject?,
         authenticated: Boolean
-    ): JSONObject = requestInternal(method, path, body, authenticated, emptyMap())
+    ): JSONObject = requestInternal(method, path, body, authenticated, emptyMap(), null)
 
     override fun requestWithQuery(
         method: String,
@@ -55,14 +55,28 @@ class OkHttpCoreJsonTransport(
         queryParameters: Map<String, String>,
         body: JSONObject?,
         authenticated: Boolean
-    ): JSONObject = requestInternal(method, path, body, authenticated, queryParameters)
+    ): JSONObject = requestInternal(method, path, body, authenticated, queryParameters, null)
+
+    override fun requestWithIdempotency(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        idempotencyKey: String,
+        authenticated: Boolean
+    ): JSONObject {
+        require(idempotencyKey.length == 36 &&
+            runCatching { java.util.UUID.fromString(idempotencyKey).toString() == idempotencyKey.lowercase() }.getOrDefault(false)
+        ) { "Idempotency key must be a canonical UUID." }
+        return requestInternal(method, path, body, authenticated, emptyMap(), idempotencyKey)
+    }
 
     private fun requestInternal(
         method: String,
         path: String,
         body: JSONObject?,
         authenticated: Boolean,
-        queryParameters: Map<String, String>
+        queryParameters: Map<String, String>,
+        idempotencyKey: String?
     ): JSONObject {
         val normalizedMethod = method.uppercase()
         require(normalizedMethod in ALLOWED_METHODS) { "Unsupported Core HTTP method." }
@@ -82,6 +96,7 @@ class OkHttpCoreJsonTransport(
             .header("X-Kira-API-Version", API_VERSION)
             .header("User-Agent", "Kira-Android")
         if (token != null) builder.header("Authorization", "Bearer $token")
+        if (idempotencyKey != null) builder.header("Idempotency-Key", idempotencyKey)
         if (bodyText != null) {
             builder.header("Content-Type", "application/json; charset=utf-8")
                 .method(normalizedMethod, bodyText.toRequestBody(JSON_MEDIA_TYPE))
