@@ -78,7 +78,7 @@ The framed reader retries an interrupted first-byte read and distinguishes a cle
 
 ## Windows API dependency
 
-The Windows-only named-pipe module uses the workspace-locked Microsoft `windows-sys` crate at version 0.61.2, limited to Foundation, Security/Authorization, Storage/FileSystem and System/Pipes bindings. The package was already present in `rust/Cargo.lock`; the change adds it as a target-specific direct dependency but does not introduce a new resolved package. Its license is MIT OR Apache-2.0. No runtime service installer, driver or elevated permission is added.
+The Windows-only named-pipe module uses the workspace-locked Microsoft `windows-sys` crate at version 0.61.2, limited to Foundation, Security/Authorization/Cryptography, Storage/FileSystem and System/Pipes bindings. The package was already present in `rust/Cargo.lock`; the change adds it as a target-specific direct dependency but does not introduce a new resolved package. Its license is MIT OR Apache-2.0. No runtime service installer, driver or elevated permission is added.
 
 
 The client permission mask is derived from the pipe data/metadata read and write rights plus `READ_CONTROL` and `SYNCHRONIZE`. It intentionally omits the `FILE_APPEND_DATA` bit (0x4), which aliases `FILE_CREATE_PIPE_INSTANCE` for named-pipe objects. Do not replace this explicit mask with SDDL `GW` or `GENERIC_WRITE` without re-evaluating the pipe-specific access mapping. The `OW` ACE applies to the security descriptor's object owner; service identity and object ownership must be established by the trusted installer/launcher.
