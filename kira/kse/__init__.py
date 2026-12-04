@@ -8,6 +8,13 @@ from .staged_patch import (
     PatchFileRecord, PatchManifestRecord, StagedPatchArtifact,
     StagedPatchError, StagedPatchService,
 )
+from .workflow_lifecycle import (
+    AuditEvent,
+    AuditJournal,
+    ToolCallAudit,
+    WorkflowLifecycle,
+    WorkflowLifecycleError,
+)
 
 from .capability_gap import (
     CapabilityDecision,
@@ -65,6 +72,11 @@ __all__ = [
     "StagedPatchArtifact",
     "StagedPatchError",
     "StagedPatchService",
+    "AuditEvent",
+    "AuditJournal",
+    "ToolCallAudit",
+    "WorkflowLifecycle",
+    "WorkflowLifecycleError",
     "CapabilityDecision",
     "CapabilityGapAnalyzer",
     "CapabilityGapReport",
