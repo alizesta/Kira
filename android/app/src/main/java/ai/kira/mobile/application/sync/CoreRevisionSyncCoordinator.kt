@@ -25,6 +25,7 @@ class CoreRevisionSyncCoordinator(
 ) {
     @Synchronized
     fun refresh(key: SharedDocumentKey): SharedSyncResult {
+        verifyAccountScope(key)
         cache.pruneExpired(nowMillis(), CACHE_TTL_MILLIS)
         cache.readConflict(key)?.let { conflict ->
             return SharedSyncResult(SharedSyncState.CONFLICT, conflict.remoteRevision, conflict)
@@ -74,6 +75,7 @@ class CoreRevisionSyncCoordinator(
 
     @Synchronized
     fun saveLocal(key: SharedDocumentKey, payload: String): SharedSyncResult {
+        verifyAccountScope(key)
         require(payload.length <= RevisionedPayload.MAX_PAYLOAD_CHARS)
         cache.pruneExpired(nowMillis(), CACHE_TTL_MILLIS)
         cache.readConflict(key)?.let { conflict ->
@@ -111,6 +113,7 @@ class CoreRevisionSyncCoordinator(
 
     @Synchronized
     fun acceptRemote(key: SharedDocumentKey): SharedSyncResult {
+        verifyAccountScope(key)
         val conflict = cache.readConflict(key)
             ?: throw IllegalStateException("No shared document conflict is pending.")
         if (!cache.write(
@@ -126,6 +129,7 @@ class CoreRevisionSyncCoordinator(
 
     @Synchronized
     fun retryLocalAfterReview(key: SharedDocumentKey): SharedSyncResult {
+        verifyAccountScope(key)
         val conflict = cache.readConflict(key)
             ?: throw IllegalStateException("No shared document conflict is pending.")
         return try {
@@ -151,6 +155,13 @@ class CoreRevisionSyncCoordinator(
             // Preserve the local draft while updating only the durable remote conflict side.
             cache.writeConflict(key, next)
             SharedSyncResult(SharedSyncState.CONFLICT, next.remoteRevision, next)
+        }
+    }
+
+    private fun verifyAccountScope(key: SharedDocumentKey) {
+        val authenticatedAccount = remote.authenticatedAccountId()
+        if (authenticatedAccount != key.accountId.value) {
+            throw SecurityException("Authenticated Core account does not match the requested shared-document cache scope.")
         }
     }
 
