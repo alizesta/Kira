@@ -55,6 +55,14 @@ class ChatInteractor(
         val messages = withContext(Dispatchers.IO) {
             conversations.messages(identity.accountId, identity.deviceId, characterId, conversation.conversationId, 100)
         }
+        if (messages.any {
+                it.accountId != identity.accountId || it.deviceId != identity.deviceId ||
+                    it.characterId != characterId || it.conversationId != conversation.conversationId ||
+                    it.sessionId != conversation.sessionId
+            }
+        ) {
+            throw SecurityException("Conversation history contains data outside the active character scope.")
+        }
         return ConversationSnapshot(conversation, messages)
     }
 
