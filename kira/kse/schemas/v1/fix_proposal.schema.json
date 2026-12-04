@@ -170,6 +170,7 @@
         "approval_id": { "$ref": "common.schema.json#/$defs/Identifier" },
         "purpose": { "const": "FIX_STAGE" },
         "proposal_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+        "proposal_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
         "plan_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
         "source_revision": {
           "type": "string",
@@ -183,6 +184,7 @@
         "approval_id",
         "purpose",
         "proposal_id",
+        "proposal_sha256",
         "plan_sha256",
         "source_revision",
         "correlation_id",
