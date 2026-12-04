@@ -3,6 +3,20 @@ package ai.kira.mobile.domain.model
 data class ModelMessage(val role: ModelMessageRole, val content: String)
 enum class ModelMessageRole { USER, ASSISTANT }
 
+data class ModelImageAttachment(
+    val mimeType: String,
+    val bytes: ByteArray
+) {
+    init {
+        require(mimeType == "image/jpeg") { "Only JPEG screen context attachments are supported." }
+        require(bytes.isNotEmpty() && bytes.size <= MAX_IMAGE_ATTACHMENT_BYTES) {
+            "Screen context attachment is empty or exceeds the configured byte limit."
+        }
+    }
+
+    private companion object { const val MAX_IMAGE_ATTACHMENT_BYTES = 512 * 1024 }
+}
+
 data class ModelRequest(
     val requestId: String,
     val accountId: AccountId,
@@ -12,6 +26,7 @@ data class ModelRequest(
     val sessionId: SessionId,
     val systemInstruction: String,
     val history: List<ModelMessage>,
+    val imageAttachments: List<ModelImageAttachment> = emptyList(),
     val temperature: Double = 0.7,
     val maxOutputTokens: Int = 2048
 ) {
@@ -21,6 +36,10 @@ data class ModelRequest(
         require(history.size <= 100)
         require(history.all { it.content.isNotBlank() && it.content.length <= 100_000 })
         require(history.sumOf { it.content.length.toLong() } <= MAX_HISTORY_CHARS)
+        require(imageAttachments.size <= 1)
+        require(imageAttachments.isEmpty() || history.lastOrNull()?.role == ModelMessageRole.USER) {
+            "Image context must be attached to the current user turn."
+        }
         require(temperature in 0.0..2.0)
         require(maxOutputTokens in 1..8192)
     }
