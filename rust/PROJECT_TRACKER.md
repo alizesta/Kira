@@ -252,7 +252,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-174 — IN PROGRESS (@Claude): fast turns bypass the Harness; model-turn latency is traced.** Open: measured baseline.
 - [~] **HNS-175 — IN PROGRESS (@Claude): verifier hook and blocked blind repeats in the dispatcher.** Open: per-tool postconditions.
 - [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.
-- [ ] **HNS-177 — Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
+- [~] **HNS-177 — IN PROGRESS (@Claude): Ctrl+Shift+X global stop; activity view open. Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
 - [ ] **HNS-178 — Broad PC access tiers.** Read/ordinary actions free; destructive, send, purchase and system changes need approval; passwords and banking excluded.
 - [ ] **HNS-179 — Self-knowledge.** Kira reads her own source, docs and capability catalogue at the running revision.
 - [ ] **HNS-180 — GitHub-only self-update.** Change → local tests → owner approval → push → deploy with rollback; never edit installed files directly; policy, stop and supervisor are not self-editable.

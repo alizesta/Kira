@@ -1,5 +1,6 @@
 """Chat feature controller for the desktop window."""
-from PySide6.QtCore import Slot
+from PySide6.QtCore import Qt, Slot
+from PySide6.QtGui import QKeySequence, QShortcut
 from ..chat.context_builder import latest_user_text
 from ..vision_pipeline import refers_to_screen, reply_was_unreadable, wants_detail_capture
 from .main_window_chat_support import (
@@ -693,6 +694,23 @@ class ChatController(WindowFeatureController):
             self.context.session._turn_mode = None
         return self.context.session._turn_mode
 
+    def stop_everything(self):
+        """Global stop (Ctrl+Shift+X): every chat answer, tool run, coding job and pending approval."""
+        agent = self.context.services.tool_agent
+        agent.request_cancel()
+        agent.drop_all_pending()
+        code_chat = getattr(self.context.views, "code_chat", None)
+        for sess in list(self.context.state.sessions.values()):
+            try:
+                if code_chat is not None:
+                    code_chat.stop(sess)
+                if sess.client is not None:
+                    sess.client.cancel()
+                self.context.services.chat_application_service.cancel_request(sess.application_request_id)
+            except Exception:                                      # noqa: BLE001 - one failure must not keep the rest running
+                import logging
+                logging.getLogger(__name__).exception("global stop failed for a session")
+
     def stop_generation(self):
         """Stop button: ends the answer now; text received so far is kept."""
         if self.context.services.coding_agent_application_service.stop_session(getattr(self.context.views, "code_chat", None), self.context.state.cur):
@@ -729,6 +747,9 @@ class ChatController(WindowFeatureController):
         )
         self.context.services.chat_application_service.set_command_registry(registry)
         self.command_registry = registry
+        shortcut = QShortcut(QKeySequence("Ctrl+Shift+X"), self.window)
+        shortcut.setContext(Qt.ApplicationShortcut)
+        shortcut.activated.connect(self.stop_everything)
 
 
 # Backward-compatible import name for callers migrating from mixin composition.

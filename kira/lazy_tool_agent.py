@@ -192,6 +192,10 @@ class LazyToolAgent:
         instance = self._instance
         return bool(instance.request_cancel(*args, **kwargs)) if instance is not None else False
 
+    def drop_all_pending(self) -> None:
+        if self._instance is not None:
+            self._instance.drop_all_pending()
+
     def clear_session(self, *args: Any, **kwargs: Any) -> Any:
         """An explicit clear request also clears durable task history."""
         self._pending_begin_turns.discard(str(args[0] if args else kwargs.get("session_id") or ""))

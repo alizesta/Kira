@@ -601,6 +601,16 @@ class ToolAgent(AutonomyMixin):
         return None
 
     # ------------------------------------------------------------ cancel (Stop button)
+    def drop_all_pending(self):
+        """Global stop: nothing that was waiting for approval may run later."""
+        store = getattr(self, "_harness_store", None)
+        for owner in list(self._pending_by_session):
+            self._pending_by_session.pop(owner, None)
+            if store:
+                store.forget(owner)
+        self._pending_new_sessions.clear()
+        getattr(self, "_harness_paused", {}).clear()
+
     def request_cancel(self, session_id: str | None = None):
         """Cancel one character's tool turn, or all tools for an application-wide safety/shutdown action."""
         if session_id is None:
