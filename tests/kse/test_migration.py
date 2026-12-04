@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from kira.kse.workflow_lifecycle import AuditJournal
 from kira.kse.migration import (
     MigrationApproval,
     MigrationBackupEvidence,
@@ -267,25 +268,18 @@ def test_adapter_failure_moves_uncertain_write_to_rollback():
     assert failed.failure_code == "SQLITE_CONSTRAINT"
 
 
-def test_migration_checkpoint_uses_existing_audit_journal_contract():
+def test_migration_checkpoint_uses_existing_audit_journal_contract(tmp_path):
     coordinator = MigrationCoordinator()
     record = coordinator.create(plan(), "migration-correlation-02")
+    journal = AuditJournal(tmp_path / "migration.jsonl", workflow_id=record.plan.migration_id)
 
-    class CapturingJournal:
-        def __init__(self):
-            self.events = []
-
-        def append(self, **kwargs):
-            self.events.append(kwargs)
-            return "durable-audit-receipt"
-
-    journal = CapturingJournal()
-    receipt = persist_migration_record(record, journal)
-    assert receipt == "durable-audit-receipt"
-    assert journal.events[0]["event_type"] == "MIGRATION.BACKUP_REQUIRED"
-    assert journal.events[0]["correlation_id"] == record.correlation_id
-    assert journal.events[0]["source_revision"] == REVISION
-    assert journal.events[0]["details"]["migration_record"]["plan_sha256"] == record.plan.plan_sha256
+    persist_migration_record(record, journal)
+    events = journal.events()
+    assert len(events) == 1
+    assert events[0].event_type == "MIGRATION.BACKUP_REQUIRED"
+    assert events[0].correlation_id == record.correlation_id
+    assert events[0].source_revision == REVISION
+    assert events[0].details["migration_record"]["plan_sha256"] == record.plan.plan_sha256
 
 
 def test_audit_failure_propagates_and_cannot_be_silently_ignored():
