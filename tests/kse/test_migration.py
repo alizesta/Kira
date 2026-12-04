@@ -310,4 +310,5 @@ def test_migration_schema_defines_all_persisted_contracts():
     ):
         assert name in definitions
     assert definitions["DataMigrationRecord"]["additionalProperties"] is False
-    assert definitions["DataMigrationBackupEvidence"] if "DataMigrationBackupEvidence" in definitions else True
+    assert definitions["MigrationBackupEvidence"]["additionalProperties"] is False
+    assert "migration_id" in definitions["MigrationBackupEvidence"]["required"]
