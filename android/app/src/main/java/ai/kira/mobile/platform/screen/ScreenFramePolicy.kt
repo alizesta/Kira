@@ -16,7 +16,7 @@ internal object ScreenFramePolicy {
     }
 
     fun systemChromeInset(frameHeight: Int): Int {
-        if (frameHeight <= 0) return 0
+        if (frameHeight < 4) return 0
         return (frameHeight * SYSTEM_CHROME_REDACTION_FRACTION).toInt().coerceIn(1, frameHeight / 4)
     }
 
