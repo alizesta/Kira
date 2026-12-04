@@ -554,6 +554,12 @@ def test_journal_workflow_identity_must_match_plan(tmp_path):
     plan = _cache_plan()
     health = _health(plan.fault.component_id, (ProbeResult("UNHEALTHY", "CACHE_CORRUPT"),))
     journal = _journal(tmp_path, "different-workflow")
+    journal.append(
+        event_type="WORKFLOW_CREATED",
+        correlation_id="another-correlation",
+        source_revision=REVISION,
+        details={"state": "CREATED"},
+    )
     executor = _Executor()
 
     report = _controller(health, journal, executor).execute(plan)
