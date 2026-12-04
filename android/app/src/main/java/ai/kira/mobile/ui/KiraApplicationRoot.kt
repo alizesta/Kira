@@ -1134,7 +1134,8 @@ private fun PcDiscoverySettings() {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(candidate.serviceName, style = MaterialTheme.typography.titleSmall)
                     Text("${candidate.hostAddress}:${candidate.port} · پروتکل ${candidate.protocolVersion}")
-                    Text("کشف‌شده، اما احراز هویت‌نشده؛ اتصال مسدود است.", style = MaterialTheme.typography.labelSmall)
+                    Text("TLS SHA-256: ${candidate.tlsSha256Fingerprint}", style = MaterialTheme.typography.labelSmall)
+                    Text("اثر انگشت را با نمایشگر رایانه تطبیق بده؛ تا پیاده‌سازی جفت‌سازی احرازشده، اتصال مسدود است.", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
