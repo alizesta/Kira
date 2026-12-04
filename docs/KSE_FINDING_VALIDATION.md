@@ -9,11 +9,12 @@
 
 The assessor requires the current source revision and the exact index snapshot ID used by the source review. It revalidates every source reference against that snapshot: the path must be in the reviewed paths, the line-range URI must be well-formed, and the file SHA-256 must match the indexed file. A mismatch cannot support confirmation.
 
-Additional evidence is typed as `TEST_RESULT`, `CALL_SITE`, `CONTRACT` or `FAULT`. Each item carries a revision, digest, reference kind, URI, relation (`SUPPORTS`, `CONTRADICTS`, `NEUTRAL`) and an asserted verification bit. The asserted bit is not trusted by itself: additional evidence is accepted only when an injected trusted `evidence_verifier` callback validates it against the current snapshot and finding. With no verifier, all externally supplied corroboration is rejected and counted in `ignored_evidence_count`. External evidence cannot assert its own `SOURCE` or `INDEX_CONTEXT` proof.
+Additional evidence is typed as `TEST_SOURCE`, `TEST_RESULT`, `CALL_SITE`, `CONTRACT` or `FAULT`. `TEST_SOURCE` means a test exists in source but has not necessarily been executed; only `TEST_RESULT` can independently corroborate confirmation. Each item carries a revision, digest, reference kind, URI, relation (`SUPPORTS`, `CONTRADICTS`, `NEUTRAL`) and an asserted verification bit. The asserted bit is not trusted by itself: additional evidence is accepted only when an injected trusted `evidence_verifier` callback validates it against the current snapshot and finding. With no verifier, all externally supplied corroboration is rejected and counted in `ignored_evidence_count`. External evidence cannot assert its own `SOURCE` or `INDEX_CONTEXT` proof.
 
 Evidence kinds are constrained:
 - source/call-site/contract → file reference;
-- test result → validation or tool-result reference;
+- test source → file reference;
+- executed test result → validation or tool-result reference;
 - fault → log, event or metric reference;
 - index context → event reference tied to the exact snapshot.
 
