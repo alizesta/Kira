@@ -321,13 +321,24 @@ fn dispatch(
             if serde_json::from_value::<EmptyRequest>(payload).is_err() {
                 return (denied("INVALID_REQUEST", "Health request must be empty"), "DENIED");
             }
+            let mut capabilities = vec!["health"];
+            let deployment_activation = if action_handler.is_some() {
+                capabilities.push("deployment.rollback");
+                capabilities.push("deployment.report-health");
+                if client_is_admin {
+                    capabilities.push("deployment.activate");
+                }
+                "OWNER_ADMIN_ONLY"
+            } else {
+                "DISABLED"
+            };
             let mut health = json!({
                 "status": "READY",
                 "protocol": "kse.supervisor.ipc",
                 "protocol_version": 1,
-                "capabilities": ["health", "deployment.rollback", "deployment.report-health", "deployment.activate"],
+                "capabilities": capabilities,
                 "process_execution": "DISABLED",
-                "deployment_activation": "OWNER_ADMIN_ONLY",
+                "deployment_activation": deployment_activation,
                 "active_version": null
             });
             if let Some(metadata) = health_metadata {
