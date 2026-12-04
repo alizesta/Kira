@@ -304,6 +304,7 @@ class StagedPatchService:
 
         metadata_root = stage_root / ".kse"
         patch_root = metadata_root / "staged-patches"
+        artifact_root = patch_root / patch_id
         try:
             for directory in (metadata_root, patch_root):
                 if directory.is_symlink():
@@ -346,6 +347,32 @@ class StagedPatchService:
         if not isinstance(artifact, StagedPatchArtifact):
             raise TypeError("artifact must be a StagedPatchArtifact.")
         manifest = artifact.manifest
+        patch_path = Path(artifact.export_path)
+        manifest_path = Path(artifact.manifest_path)
+        if patch_path.is_symlink() or manifest_path.is_symlink():
+            raise StagedPatchError("Patch artifact paths must not be symbolic links.")
+        try:
+            resolved_patch = patch_path.resolve(strict=True)
+            resolved_manifest = manifest_path.resolve(strict=True)
+        except OSError as exc:
+            raise StagedPatchError("Patch artifact files are missing.") from exc
+        if (
+            resolved_patch.parent != resolved_manifest.parent
+            or resolved_patch.name != "change.patch"
+            or resolved_manifest.name != "manifest.json"
+            or resolved_patch.parent.name != manifest.patch_id
+            or resolved_patch.parent.parent.name != "staged-patches"
+            or resolved_patch.parent.parent.parent.name != ".kse"
+        ):
+            raise StagedPatchError("Patch artifact paths do not match the manifest identity.")
+        try:
+            stored_diff = resolved_patch.read_bytes()
+            stored_manifest = resolved_manifest.read_bytes()
+        except OSError as exc:
+            raise StagedPatchError("Unable to read persisted patch artifacts.") from exc
+        expected_manifest_bytes = self._canonical_json(manifest.to_dict()) + b"\\n"
+        if stored_diff != artifact.unified_diff.encode("utf-8") or stored_manifest != expected_manifest_bytes:
+            raise StagedPatchError("Persisted patch artifact differs from its in-memory representation.")
         if not _REVISION_RE.fullmatch(manifest.base_revision or ""):
             raise StagedPatchError("Manifest base revision is invalid.")
         if manifest.head_revision != manifest.base_revision:
