@@ -101,6 +101,20 @@ from .repair_execution import (
     RepairRollbackStatus,
 )
 
+from .fix_proposals import (
+    FixProposal,
+    FixProposalAuditJournal,
+    FixProposalError,
+    FixProposalMode,
+    FixProposalPolicy,
+    FixProposalService,
+    FixProposalStatus,
+    FixProposalWire,
+    FixStageApprovalVerifier,
+    FixStageApprovalWire,
+    StagedFixProposal,
+)
+
 from .migration import (
     MigrationApproval,
     MigrationBackupEvidence,
@@ -119,6 +133,17 @@ from .migration import (
 )
 
 __all__ = [
+    "FixProposal",
+    "FixProposalAuditJournal",
+    "FixProposalError",
+    "FixProposalMode",
+    "FixProposalPolicy",
+    "FixProposalService",
+    "FixProposalStatus",
+    "FixProposalWire",
+    "FixStageApprovalVerifier",
+    "FixStageApprovalWire",
+    "StagedFixProposal",
     "RepairActionResult",
     "RepairActionStatus",
     "RepairApprovalVerifier",
