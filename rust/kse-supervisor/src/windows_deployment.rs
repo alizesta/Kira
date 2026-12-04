@@ -6,11 +6,11 @@
 //! remove a version only through the Versions parent; it cannot edit its files.
 
 use crate::{
-    deployment::{read_active_pointer, DeploymentJournal, DeploymentRecovery, DeploymentSnapshot},
+    deployment::{read_active_pointer, DeploymentJournal, DeploymentRecovery},
     path_policy::{canonical_directory, canonical_file_under, sha256_bytes, validate_relative_path},
     recovery::{
         verify_recovery_bundle_with_protected_anchor, ProtectedVerifiedRecoveryBundle,
-        MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
+        RecoveryManifest, MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
     },
     Result, SupervisorError,
 };
@@ -24,7 +24,7 @@ use std::{
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE, GENERIC_READ},
+    Foundation::{CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE},
     Security::{
         GetSecurityDescriptorDacl, PACL, PSECURITY_DESCRIPTOR, DACL_SECURITY_INFORMATION,
         PROTECTED_DACL_SECURITY_INFORMATION, READ_CONTROL, WRITE_DAC,
@@ -68,6 +68,14 @@ impl Drop for LocalAllocation {
             unsafe { LocalFree(self.0) };
         }
     }
+}
+
+/// Public, authenticated active-version metadata for the Kira launcher.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveVersion {
+    pub bundle_id: String,
+    pub source_commit: String,
+    pub path: PathBuf,
 }
 
 /// Validated handle-backed view of the installer-provisioned Versions root.
@@ -195,7 +203,7 @@ impl WindowsDeploymentStore {
             return Err(error);
         }
 
-        let finalize_result = self.finalize_immutable_dacls(&destination_root, verified);
+        let finalize_result = self.finalize_immutable_dacls(&destination_root);
         if let Err(error) = finalize_result {
             // A partially hardened orphan is intentionally retained. The
             // service will never activate it; owner cleanup is required.
@@ -239,7 +247,7 @@ impl WindowsDeploymentStore {
     /// Verify the directory policy for a previously healthy immutable version.
     /// Its original manifest was checked before HEALTHY was journaled; rollback
     /// relies on that durable decision and the non-writable version DACL.
-    pub fn verify_known_good(&self, bundle_id: &str) -> Result<PathBuf> {
+    pub fn verify_known_good(&self, bundle_id: &str, source_commit: &str) -> Result<PathBuf> {
         let path = self.version_path(bundle_id)?;
         self.verify_version_directory(bundle_id)?;
         let manifest_path = canonical_file_under(&path, Path::new("manifest.json"))?;
@@ -247,6 +255,13 @@ impl WindowsDeploymentStore {
         if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_MANIFEST_BYTES as u64 {
             return Err(SupervisorError::IntegrityFailure(
                 "known-good immutable version manifest is missing or invalid",
+            ));
+        }
+        let manifest_bytes = fs::read(&manifest_path)?;
+        let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
+        if manifest.bundle_id != bundle_id || manifest.source_commit != source_commit {
+            return Err(SupervisorError::IntegrityFailure(
+                "known-good immutable manifest identity does not match the deployment journal",
             ));
         }
         Ok(path)
@@ -300,7 +315,7 @@ impl WindowsDeploymentStore {
         let known_good = journal.last_known_good().cloned().ok_or(
             SupervisorError::IntegrityFailure("no durable known-good version exists"),
         )?;
-        self.verify_known_good(&known_good.bundle_id)?;
+        self.verify_known_good(&known_good.bundle_id, &known_good.source_commit)?;
         journal.rollback_to_last_known_good(pointer_path)
     }
 
@@ -321,21 +336,20 @@ impl WindowsDeploymentStore {
                     "active pointer does not match the durable known-good deployment",
                 ));
             }
-            self.verify_known_good(&bundle_id)?;
+            self.verify_known_good(&bundle_id, &source_commit)?;
         }
         Ok(recovery)
     }
 
-    pub fn active_version(&self, pointer_path: &Path) -> Result<Option<DeploymentSnapshot>> {
+    pub fn active_version(&self, pointer_path: &Path) -> Result<Option<ActiveVersion>> {
         let Some((bundle_id, source_commit)) = read_active_pointer(pointer_path)? else {
             return Ok(None);
         };
-        self.verify_known_good(&bundle_id)?;
-        Ok(Some(DeploymentSnapshot {
+        let path = self.verify_known_good(&bundle_id, &source_commit)?;
+        Ok(Some(ActiveVersion {
             bundle_id,
             source_commit,
-            phase: crate::recovery::DeploymentPhase::KnownGoodActive,
-            sequence: 0,
+            path,
         }))
     }
 
@@ -367,6 +381,11 @@ impl WindowsDeploymentStore {
         let mut files = Vec::with_capacity(verified.files().len() + 1);
         for entry in verified.files() {
             let relative = validate_relative_path(&entry.path)?;
+            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json") {
+                return Err(SupervisorError::InvalidInput(
+                    "recovery bundle cannot replace the supervisor-owned manifest file",
+                ));
+            }
             total_bytes = total_bytes
                 .checked_add(entry.length)
                 .ok_or(SupervisorError::IntegrityFailure("version size overflow"))?;
@@ -429,11 +448,7 @@ impl WindowsDeploymentStore {
         Ok(())
     }
 
-    fn finalize_immutable_dacls(
-        &self,
-        destination_root: &Path,
-        _verified: &ProtectedVerifiedRecoveryBundle,
-    ) -> Result<()> {
+    fn finalize_immutable_dacls(&self, destination_root: &Path) -> Result<()> {
         apply_path_dacl(
             destination_root,
             true,
