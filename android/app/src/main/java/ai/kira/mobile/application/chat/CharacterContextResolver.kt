@@ -41,17 +41,6 @@ class JsonSharedCharacterProfileDecoder : SharedCharacterProfileDecoder {
         return SharedCharacterProfile(name, description, prompt.takeIf(String::isNotBlank))
     }
 
-    private fun safePrefix(value: String, maxChars: Int): String {
-        if (value.length <= maxChars) return value
-        var end = maxChars
-        if (end > 0 && Character.isHighSurrogate(value[end - 1]) && end < value.length &&
-            Character.isLowSurrogate(value[end])
-        ) {
-            end--
-        }
-        return value.substring(0, end)
-    }
-
     private companion object { const val MAX_SHARED_PROMPT_CHARS = 4_000 }
 }
 
@@ -78,6 +67,17 @@ class CharacterContextResolver(
             "Resolved character profile and local preferences exceed the context limit."
         }
         return profile.copy(systemInstruction = composed)
+    }
+
+    private fun safePrefix(value: String, maxChars: Int): String {
+        if (value.length <= maxChars) return value
+        var end = maxChars
+        if (end > 0 && Character.isHighSurrogate(value[end - 1]) && end < value.length &&
+            Character.isLowSurrogate(value[end])
+        ) {
+            end--
+        }
+        return value.substring(0, end)
     }
 
     private fun buildPreferenceContext(
