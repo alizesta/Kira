@@ -149,6 +149,13 @@ def parse_dependency_file(path: Path, group: str) -> tuple[DependencyRecord, ...
         if match is None:
             raise UpdatePlanError(f"Unsupported requirement syntax at {path}:{line_number}.")
         name, extras, specifier, marker = match.groups()
+        if not specifier:
+            raise UpdatePlanError(f"Unbounded dependency requirement at {path}:{line_number}.")
+        if marker and not re.fullmatch(
+            r"""(?:python_version|python_full_version|sys_platform|platform_system|platform_machine|os_name|implementation_name|implementation_version|platform_release|platform_version|extra)\\s*(?:==|!=|<=|>=|<|>|in|not in)\\s*(?:["'][^"']+["']|[A-Za-z0-9_.-]+)""",
+            marker.strip(),
+        ):
+            raise UpdatePlanError(f"Unsupported environment marker at {path}:{line_number}.")
         normalized = normalize_package_name(name)
         if normalized in seen:
             raise UpdatePlanError(f"Duplicate dependency {normalized!r} in {path}.")
