@@ -136,6 +136,7 @@ class ReviewValidationReport:
     deduplicated_finding_count: int
     correlation_id: str
     created_at: str
+    ignored_evidence_count: int
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -149,6 +150,7 @@ class ReviewValidationReport:
             "deduplicated_finding_count": self.deduplicated_finding_count,
             "correlation_id": self.correlation_id,
             "created_at": self.created_at,
+            "ignored_evidence_count": self.ignored_evidence_count,
         }
 
 
