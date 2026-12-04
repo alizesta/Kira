@@ -42,7 +42,6 @@ const PIPE_DEFAULT_TIMEOUT_MS: u32 = 1_000;
 const PIPE_CONNECT_TIMEOUT_MS: u32 = 10_000;
 const ERROR_IO_PENDING_CODE: u32 = 997;
 const ERROR_OPERATION_ABORTED_CODE: u32 = 995;
-const ERROR_NOT_FOUND_CODE: u32 = 1_168;
 const WAIT_TIMEOUT_CODE: u32 = 258;
 // Explicit read/write data and metadata rights. GENERIC_WRITE expands to
 // FILE_APPEND_DATA == FILE_CREATE_PIPE_INSTANCE for named pipes.
@@ -227,16 +226,9 @@ fn connect_pipe_with_timeout(
 
     // Cancellation is asynchronous. Keep OVERLAPPED and its event alive until
     // GetOverlappedResult confirms completion; the request may win the race.
-    let cancel_result = unsafe { CancelIoEx(pipe, &overlapped) };
-    let cancel_error = if cancel_result == 0 {
-        unsafe { GetLastError() }
-    } else {
-        0
-    };
-    if cancel_result == 0 && cancel_error != ERROR_NOT_FOUND_CODE {
-        // Even if cancellation itself fails, drain the operation before the
-        // stack-backed OVERLAPPED structure is released.
-    }
+    // Cancellation is a request, not completion. Always drain the operation
+    // before the stack-backed OVERLAPPED structure and event are released.
+    let _ = unsafe { CancelIoEx(pipe, &overlapped) };
 
     let completed_after_cancel = unsafe {
         GetOverlappedResult(pipe, &overlapped, &mut transferred, 1)
