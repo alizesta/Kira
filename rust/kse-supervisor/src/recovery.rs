@@ -827,6 +827,32 @@ mod tests {
     }
 
     #[test]
+    fn recovery_trust_policy_rejects_duplicate_keys_floors_and_revocations() {
+        let key = test_signing_key();
+        let valid = test_trust_policy(hex_encode(key.public_key().as_ref()));
+        assert!(validate_trust_policy(&valid).is_ok());
+
+        let mut duplicate_key = valid.clone();
+        duplicate_key.keys.push(duplicate_key.keys[0].clone());
+        assert!(validate_trust_policy(&duplicate_key).is_err());
+
+        let mut duplicate_floor = valid.clone();
+        duplicate_floor.channel_floors[2].channel = ReleaseChannel::Stable;
+        assert!(validate_trust_policy(&duplicate_floor).is_err());
+
+        let mut zero_floor = valid.clone();
+        zero_floor.channel_floors[0].minimum_sequence = 0;
+        assert!(validate_trust_policy(&zero_floor).is_err());
+
+        let mut duplicate_revocation = valid;
+        duplicate_revocation.revoked_key_ids = vec![
+            "release-ed25519-2026".to_owned(),
+            "RELEASE-ED25519-2026".to_owned(),
+        ];
+        assert!(validate_trust_policy(&duplicate_revocation).is_err());
+    }
+
+    #[test]
     fn signed_recovery_bundle_accepts_valid_ed25519_provenance() {
         let root = temporary_root();
         let key = test_signing_key();
