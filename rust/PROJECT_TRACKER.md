@@ -373,6 +373,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Progress (2026-12-04, @ChatGPT):** Upgraded the Rust supervisor decision journal to record schema 1.1 SHA-256 chain links (`previous_sha256` and `record_sha256`). Reopening now verifies the complete chain and rejects a content-modified record even when it remains valid JSON. Added one focused Rust test source for that case. The chain is unkeyed and is only corruption/isolated-edit detection; supervisor-owned Windows ACLs and exclusive writer ownership remain mandatory to defend the journal against full-file rewriting. Updated recovery-security documentation. This format is not yet in use by the CLI because protected storage is not provisioned. No tests/builds/Clippy or Windows checks were run.
 
+**Progress (2026-12-04, @ChatGPT):** Extended portable relative-path validation to reject Windows device names (including extension aliases), trailing dots/spaces, control characters and Win32-forbidden filename characters before filesystem access. Marked supervisor audit-event deserialization as strict (`deny_unknown_fields`). Added focused Rust test source for reserved/ambiguous paths and unknown audit fields. Total new tests authored during this KSE-04 handoff: six; none run. Updated the Windows path rules in `docs/KSE_RECOVERY_SECURITY.md`. These checks reduce path ambiguity but do not close filesystem TOCTOU races; handle-based Windows validation is still required.
+
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
 **Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
