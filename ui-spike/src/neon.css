@@ -1,14 +1,14 @@
 /* Neon + matte frosted glass layer (glisse look). Loaded last so it overrides styles.css / reference.css. */
 
-/* --- backdrop: glass needs something behind it to blur --- */
-html,body{background:#07041a}
+/* --- backdrop: deep ink with a faint violet glow (colours sampled from the legacy reference) --- */
+html,body{background:#070418}
 .kira-app.app{position:relative;isolation:isolate;background:transparent}
 .kira-app .backdrop{position:absolute;inset:0;z-index:-1;
   background:
-    radial-gradient(52% 46% at 82% 14%,rgba(168,85,247,.34),transparent 70%),
-    radial-gradient(46% 44% at 8% 92%,rgba(236,72,153,.16),transparent 70%),
-    radial-gradient(40% 36% at 48% 58%,rgba(99,102,241,.14),transparent 70%),
-    radial-gradient(ellipse at 50% 42%,#1f1244,#0f0a20 52%,#07041a)}
+    radial-gradient(46% 40% at 86% 12%,rgba(88,40,170,.16),transparent 70%),
+    radial-gradient(40% 36% at 6% 94%,rgba(70,30,140,.12),transparent 70%),
+    #070418}
+.kira-app .backdrop .orb{opacity:.35}
 
 /* --- neon SVG icons --- */
 .kira-icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none;
@@ -36,37 +36,35 @@ html,body{background:#07041a}
 
 /* --- Quick People: character emblem next to "Online" --- */
 .kira-side-people em{display:flex;align-items:center;gap:6px;color:#ece6ff;font-size:12px;font-weight:600;font-style:normal}
-.kira-side-people em .kira-icon{width:16px;height:16px}
 .kira-side-people [data-character=kira] em .kira-icon{color:#a78bfa}
 .kira-side-people [data-character=ren] em .kira-icon{color:#f87171}
 .kira-side-people [data-character=mika] em .kira-icon{color:#f472b6}
 
-/* --- matte frosted glass (glisse) --- */
+/* --- matte frosted glass (glisse), dark like the legacy reference --- */
 .kira-app .glass-surface{
-  background:linear-gradient(150deg,rgba(255,255,255,.085),rgba(255,255,255,.025) 38%,rgba(34,20,74,.5));
-  border:1px solid rgba(214,190,255,.22);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(124,77,230,.2),inset 0 0 26px rgba(168,120,255,.07),0 20px 50px rgba(5,0,22,.45),0 0 26px rgba(139,92,246,.12);
-  backdrop-filter:blur(30px) saturate(150%) brightness(1.05);-webkit-backdrop-filter:blur(30px) saturate(150%) brightness(1.05)}
-.kira-app .glass-surface:before{background:linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.03) 26%,transparent 58%,rgba(168,120,255,.1))}
-.kira-app .glass-surface:after{opacity:.075;mix-blend-mode:soft-light;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
-.kira-app .kira-chat-card.glass-surface{padding:16px;border-radius:24px;background:linear-gradient(150deg,rgba(255,255,255,.07),rgba(255,255,255,.02) 34%,rgba(18,10,42,.62))}
-.kira-app .kira-hero-card.glass-surface{border-radius:22px;padding:0}
+  background:linear-gradient(150deg,rgba(255,255,255,.03),rgba(255,255,255,.006) 40%,rgba(17,9,37,.0)),rgba(17,9,37,.82);
+  border:1px solid #34235c;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),inset 0 0 22px rgba(120,70,220,.05),0 14px 36px rgba(2,0,12,.5);
+  backdrop-filter:blur(28px) saturate(130%);-webkit-backdrop-filter:blur(28px) saturate(130%)}
+.kira-app .glass-surface:before{background:linear-gradient(135deg,rgba(255,255,255,.07),rgba(255,255,255,.012) 26%,transparent 58%)}
+.kira-app .glass-surface:after{opacity:.05;mix-blend-mode:soft-light;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+.kira-app .nav.kira-side.glass-surface{background:rgba(8,4,25,.86)}
+.kira-app .kira-chat-card.glass-surface{padding:16px;border-radius:24px;background:rgba(11,7,31,.9)}
+.kira-app .kira-hero-card.glass-surface{border-radius:22px;padding:0;background:rgba(18,9,32,.9)}
 .kira-app .kira-hero-card.glass-surface .kira-hero-portrait{border-radius:22px 22px 0 0;overflow:hidden}
-.kira-app .kira-hero-portrait div{background:linear-gradient(transparent,rgba(11,6,32,.88))}
-.kira-app .kira-info-card.glass-surface{border-radius:18px}
+.kira-app .kira-hero-portrait div{background:linear-gradient(transparent,rgba(13,6,30,.92))}
+.kira-app .kira-info-card.glass-surface{border-radius:18px;background:rgba(17,9,37,.9)}
 .kira-chat-card.glass-surface>*,.kira-hero-card.glass-surface>*{position:relative;z-index:1}
-@media(prefers-reduced-transparency:reduce){.kira-app .glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#17112bf7}}
-[data-kira-reduce-transparency="true"] .kira-app .glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#17112bf7}
+@media(prefers-reduced-transparency:reduce){.kira-app .glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#110925f7}}
+[data-kira-reduce-transparency="true"] .kira-app .glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#110925f7}
 
 /* --- bubbles: time left, copy / read / edit right, inside the bubble --- */
 .kira-app .kira-message__body{max-width:min(80%,760px)}
 .kira-app .kira-message__body p{padding:0;border:0;border-radius:0;background:none}
-.kira-app .kira-message__bubble{position:relative;padding:11px 14px 7px;border:1px solid rgba(196,170,255,.2);border-radius:5px 18px 18px 18px;
-  background:linear-gradient(150deg,rgba(255,255,255,.085),rgba(255,255,255,.025)),rgba(40,26,86,.4);
-  backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 8px 24px rgba(8,2,30,.35)}
-.kira-app .kira-message--user .kira-message__bubble{border-radius:18px 5px 18px 18px;border-color:rgba(216,180,254,.36);
-  background:linear-gradient(150deg,rgba(192,132,252,.38),rgba(109,63,210,.24));box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 26px rgba(124,58,237,.28)}
+.kira-app .kira-message__bubble{position:relative;padding:11px 14px 7px;border:1px solid #2b1b57;border-radius:5px 18px 18px 18px;background:#171034;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 6px 18px rgba(2,0,12,.4)}
+.kira-app .kira-message--user .kira-message__bubble{border-radius:18px 5px 18px 18px;border-color:#6d4bc2;
+  background:linear-gradient(150deg,#3a1f86,#281462);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 6px 22px rgba(91,53,203,.28)}
 .kira-app .kira-message.is-streaming .kira-message__bubble{border-color:rgba(103,232,249,.4)}
 .kira-app .kira-message__meta{margin:0 0 4px}
 .kira-message__foot{display:flex;align-items:center;gap:10px;direction:ltr;margin-top:6px;min-height:24px}
@@ -77,13 +75,11 @@ html,body{background:#07041a}
 .kira-app .kira-message-actions .kira-icon{width:15px;height:15px}
 
 /* --- composer --- */
-.kira-app .kira-composer{border-radius:26px;border:1px solid rgba(196,170,255,.3);
-  background:linear-gradient(150deg,rgba(255,255,255,.07),rgba(255,255,255,.02)),rgba(16,9,38,.7);
-  backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 24px rgba(139,92,246,.18)}
-.kira-app .kira-composer:focus-within{border-color:#c4a1ffcc;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 30px rgba(168,85,247,.38)}
-.kira-app .kira-composer-tool{cursor:pointer;opacity:1;border-radius:50%}
+.kira-app .kira-composer{border-radius:26px;border:1px solid #6d4bc2;background:#100924;box-shadow:0 0 22px rgba(109,75,194,.22)}
+.kira-app .kira-composer:focus-within{border-color:#a78bfa;box-shadow:0 0 30px rgba(139,92,246,.4)}
+.kira-app .kira-composer-tool{cursor:pointer;opacity:1;border-radius:50%;background:#1d1145;border-color:#4a3398}
 .kira-app .kira-composer-tool:disabled{cursor:not-allowed;opacity:.45}
+.kira-app .kira-send-button{background:#2a1668;border-color:#7c5cd6;box-shadow:0 0 16px rgba(124,92,214,.45)}
 
 /* --- mood card: wide, glowing wave --- */
 .kira-mood-head{display:flex;align-items:center;gap:8px}
@@ -100,13 +96,25 @@ html,body{background:#07041a}
 @keyframes kira-wave-pulse{50%{opacity:.5}}
 @media(prefers-reduced-motion:reduce){.kira-wave-glow{animation:none}}
 
-/* --- hero buttons --- */
-.kira-hero-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:#e9ddff;
-  background:linear-gradient(150deg,rgba(255,255,255,.08),rgba(255,255,255,.02)),rgba(28,16,64,.55);border:1px solid rgba(196,170,255,.3);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+/* --- hero buttons: first one is the microphone (icon only) --- */
+.kira-hero-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:#e9ddff;background:#271a49;border:1px solid #34235c}
 .kira-hero-actions button .kira-icon{width:16px;height:16px}
-.kira-hero-actions button:nth-child(2){background:linear-gradient(145deg,#8b5cf6,#5b21b6);border-color:#d8b4fe99;color:#fff;box-shadow:0 0 16px #8b5cf666}
-.kira-hero-actions button:hover:not(:disabled){border-color:#d8b4fe;box-shadow:0 0 16px #a855f755}
+.kira-hero-actions button:first-child span{display:none}
+.kira-hero-actions button:nth-child(2){background:#3a2390;border-color:#6d4bc2;color:#fff;box-shadow:0 0 14px rgba(109,75,194,.45)}
+.kira-hero-actions button:hover:not(:disabled){border-color:#a78bfa;box-shadow:0 0 14px rgba(139,92,246,.4)}
+
+/* --- selected nav item / active rows (reference gradient) --- */
+.kira-app .nav.kira-side>button.selected{background:linear-gradient(90deg,#4c2bb9,#6d3fdf);box-shadow:0 0 18px rgba(109,63,223,.45)}
+.kira-app #kira-side-conversations .kira-conversation-row.is-active{background:#1a1038;border-color:#3b2380}
+.kira-today,.kira-ready{background:#150c2e;border-color:#34235c}
+
+/* --- character emblems: bigger so the detail reads --- */
+.kira-side-people em .kira-icon{width:20px;height:20px;stroke-width:1.5}
+
+/* --- daily quote: always a single line, font shrinks to fit --- */
+.kira-quote{container-type:inline-size;display:flex;flex-direction:column;align-items:stretch;gap:2px}
+.kira-quote p{margin:0;white-space:nowrap;font-style:italic;font-size:clamp(8px,calc(185cqw / var(--len,24)),13px)}
+.kira-quote .kira-icon{align-self:flex-end;width:18px;height:18px}
 
 /* --- AIWU cards --- */
 .kira-journal-list{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
