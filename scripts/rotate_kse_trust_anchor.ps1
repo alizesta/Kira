@@ -157,7 +157,7 @@ if (-not [string]::Equals($oldDigest, $ExpectedCurrentSha256, [StringComparison]
 }
 
 $oldPolicyBytes = [IO.File]::ReadAllBytes($TrustPolicy)
-$oldPolicyHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($oldPolicyBytes)).ToLowerInvariant()
+$oldPolicyHash = (Get-FileHash -LiteralPath $TrustPolicy -Algorithm SHA256).Hash.ToLowerInvariant()
 if (-not [string]::Equals($oldPolicyHash, $oldDigest, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Current protected trust policy does not match its pinned digest; refusing rotation.'
 }
@@ -170,7 +170,7 @@ if ($newPolicyItem.Length -le 0 -or $newPolicyItem.Length -gt 65536) {
 }
 $newPolicyBytes = [IO.File]::ReadAllBytes($newPolicyPath)
 Assert-TrustPolicy $newPolicyBytes
-$newPolicyHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($newPolicyBytes)).ToLowerInvariant()
+$newPolicyHash = (Get-FileHash -LiteralPath $newPolicyPath -Algorithm SHA256).Hash.ToLowerInvariant()
 if (-not [string]::Equals($newPolicyHash, $NewRecoveryTrustPolicySha256, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'New trust-policy bytes do not match NewRecoveryTrustPolicySha256.'
 }
