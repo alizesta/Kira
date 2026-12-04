@@ -463,6 +463,82 @@ class EventEnvelope(TypedDict):
     idempotency_key: NotRequired[Identifier]
 
 
+class RepairPlanFault(TypedDict):
+    fault_id: Identifier
+    component_id: Identifier
+    reason_code: Identifier
+    confidence: float
+    occurrence_count: int
+    active: bool
+
+
+class RepairPlanEvidence(TypedDict):
+    fault_id: Identifier
+    evidence_type: Identifier
+    sha256: Sha256
+    reproducible: bool
+
+
+class RepairPlanTargetScope(TypedDict):
+    resource_type: Literal[
+        "GENERATED_CACHE", "DERIVED_INDEX", "NONSECRET_CACHE_METADATA",
+        "STATELESS_WORKER", "NONSECRET_APPLICATION_CONFIGURATION",
+    ]
+    resource_id: Identifier
+
+
+class RepairPlanBackupEvidence(TypedDict):
+    backup_id: Identifier
+    resource_type: str
+    resource_id: Identifier
+    sha256: Sha256
+    byte_count: int
+    file_count: int
+    integrity_verified: bool
+    restore_tested: bool
+    evidence_ref: str
+    created_at: Timestamp
+
+
+class RepairPlan(TypedDict):
+    schema_version: SchemaVersion
+    plan_id: Identifier
+    handler_id: Identifier
+    fault: RepairPlanFault
+    fault_class: Literal[
+        "GENERATED_CACHE_CORRUPT", "DERIVED_INDEX_STALE",
+        "CACHE_METADATA_INVALID", "WORKER_CRASH_RECOVERABLE", "CONFIG_SCHEMA_MISMATCH",
+    ]
+    action: Literal[
+        "REBUILD_GENERATED_CACHE", "REBUILD_DERIVED_INDEX",
+        "RECREATE_CACHE_METADATA", "RESTART_STATELESS_WORKER",
+        "MIGRATE_APPLICATION_CONFIG_SCHEMA",
+    ]
+    target_scope: RepairPlanTargetScope
+    source_revision: str
+    evidence: list[RepairPlanEvidence]
+    required_preconditions: list[Identifier]
+    satisfied_preconditions: list[Identifier]
+    backup_policy: Literal[
+        "NOT_REQUIRED_REGENERABLE", "NOT_APPLICABLE_STATELESS", "VERIFIED_BACKUP_REQUIRED",
+    ]
+    backup_evidence: RepairPlanBackupEvidence | None
+    validation_checks: list[Identifier]
+    rollback_strategy: Literal[
+        "DISCARD_PARTIAL_OUTPUT", "RESTORE_PREVIOUS_GENERATION",
+        "STOP_RESTARTED_WORKER", "RESTORE_VERIFIED_BACKUP",
+    ]
+    transaction_mode: Literal[
+        "IDEMPOTENT", "ATOMIC_GENERATION_SWAP", "BOUNDED_RESTART", "TRANSACTIONAL",
+    ]
+    owner_approval_required: bool
+    state: Literal["PLANNED", "AWAITING_OWNER_APPROVAL"]
+    created_at: Timestamp
+    expires_at: Timestamp
+    correlation_id: Identifier
+    plan_sha256: Sha256
+
+
 class RepairRecord(TypedDict):
     schema_version: SchemaVersion
     record_id: Identifier
@@ -584,7 +660,9 @@ __all__ = [
     "DeploymentRecord", "DiagnosticFinding", "EventEnvelope", "EvaluationResult",
     "EvidenceRef", "HealthSnapshot", "LifecycleState", "WorkflowLifecycleState",
     "WorkflowAuditEvent", "ToolCallAudit", "PatchManifest",
-    "PolicyDecision", "PolicyOutcome", "RepairRecord", "ResourceLimits",
+    "PolicyDecision", "PolicyOutcome", "RepairPlan", "RepairPlanBackupEvidence",
+    "RepairPlanEvidence", "RepairPlanFault", "RepairPlanTargetScope",
+    "RepairRecord", "ResourceLimits",
     "ResourceScope", "RollbackRecord", "SandboxExecution", "SecretLease",
     "ToolErrorCode", "ToolRequest", "ToolResult", "ValidationReport",
     "DataMigrationPlan", "MigrationBackupEvidence", "MigrationApprovalRecord",
