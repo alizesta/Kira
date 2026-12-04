@@ -1,10 +1,10 @@
 use crate::{Result, SupervisorError};
+use hmac::{Hmac, Mac};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
-use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use zeroize::Zeroize;
 use std::io::{Read, Write};
+use zeroize::Zeroize;
 
 pub const PROTOCOL_NAME: &str = "kse.supervisor.ipc";
 pub const PROTOCOL_VERSION: u16 = 1;
