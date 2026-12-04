@@ -1,0 +1,823 @@
+//! OS-enforced, network-denied Windows worker boundary.
+//!
+//! A worker runs in a per-invocation AppContainer with no capabilities and a
+//! kill-on-close Job Object. Only the task workspace is granted to the package
+//! SID. The worker receives no inherited handles or ambient environment. This
+//! is a bounded low-risk worker profile, not a VM and not a Tier-C substitute.
+
+use crate::{
+    path_policy::{canonical_directory, canonical_file_under, validate_relative_path},
+    recovery::{ProtectedVerifiedRecoveryBundle, MAX_RECOVERY_BYTES},
+    Result, SupervisorError,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    ffi::c_void,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    os::windows::{
+        ffi::OsStrExt,
+        io::{FromRawHandle, RawHandle},
+    },
+    path::{Path, PathBuf},
+    ptr::{null, null_mut},
+};
+use windows_sys::Win32::{
+    Foundation::{
+        CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    },
+    Security::{
+        FreeSid, GetSecurityDescriptorDacl, PACL, PSID, PSECURITY_DESCRIPTOR,
+        SECURITY_CAPABILITIES, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+        READ_CONTROL, WRITE_DAC,
+    },
+    Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW,
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        GetSecurityInfo, SetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
+    },
+    Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG},
+    Security::Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile},
+    Storage::FileSystem::{
+        CreateDirectoryW, CreateFileW, GetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ, OPEN_EXISTING,
+    },
+    System::{
+        JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
+            TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+            JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_JOB_TIME,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        },
+        Threading::{
+            CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+            InitializeProcThreadAttributeList, ResumeThread, TerminateProcess,
+            UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW,
+            CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION,
+            STARTUPINFOEXW, STARTUPINFOW,
+        },
+    },
+};
+
+const ALL_APPLICATION_PACKAGES_SID: &str = "S-1-15-2-1";
+const WORKER_ROOT_SERVICE_ACCESS: u32 = 0x0010_00E4;
+const WORKER_ROOT_APP_TRAVERSE: u32 = 0x0010_0020;
+const WORKSPACE_PACKAGE_ACCESS: u32 = 0x0013_01FF;
+const MAX_WORKER_ARGUMENTS: usize = 32;
+const MAX_WORKER_ARGUMENT_UNITS: usize = 4_096;
+const MAX_WORKER_COMMAND_UNITS: usize = 32_000;
+const MAX_WORKER_EXECUTABLE_BYTES: u64 = 134_217_728;
+const MAX_WORKER_WALL_MS: u32 = 30_000;
+const MAX_WORKER_CPU_100NS: i64 = 150_000_000;
+const MAX_WORKER_MEMORY_BYTES: usize = 536_870_912;
+const WORKER_EXIT_TIMEOUT: u32 = 0xC000_013A;
+
+struct OwnedHandle(HANDLE);
+
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+struct LocalAllocation(PSECURITY_DESCRIPTOR);
+
+impl Drop for LocalAllocation {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { LocalFree(self.0) };
+        }
+    }
+}
+
+struct AttributeList {
+    pointer: windows_sys::Win32::System::Threading::LPPROC_THREAD_ATTRIBUTE_LIST,
+    storage: Vec<usize>,
+}
+
+impl AttributeList {
+    fn new(capacity: u32) -> Result<Self> {
+        let mut bytes = 0_usize;
+        unsafe {
+            let _ = InitializeProcThreadAttributeList(null_mut(), capacity, 0, &mut bytes);
+        }
+        if bytes == 0 || bytes > 65_536 {
+            return Err(SupervisorError::ProfileUnavailable(
+                "Windows could not size the worker process attribute list",
+            ));
+        }
+        let mut storage = vec![0_usize; bytes.div_ceil(std::mem::size_of::<usize>())];
+        let pointer = storage.as_mut_ptr()
+            as windows_sys::Win32::System::Threading::LPPROC_THREAD_ATTRIBUTE_LIST;
+        let initialized = unsafe {
+            InitializeProcThreadAttributeList(pointer, capacity, 0, &mut bytes)
+        };
+        if initialized == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(Self { pointer, storage })
+    }
+}
+
+impl Drop for AttributeList {
+    fn drop(&mut self) {
+        unsafe { DeleteProcThreadAttributeList(self.pointer) };
+        let _ = self.storage.len();
+    }
+}
+
+/// One isolated workspace. The package SID can access only this directory.
+/// Dropping the workspace closes its Job Object descendants, removes the
+/// workspace and deletes the per-run AppContainer profile.
+pub struct AppContainerWorkspace {
+    workspace: PathBuf,
+    profile_name: Vec<u16>,
+    package_sid: PSID,
+    _root_handle: OwnedHandle,
+    workspace_handle: Option<OwnedHandle>,
+    materialized_files: BTreeSet<String>,
+    poisoned: bool,
+    launched: bool,
+}
+
+impl AppContainerWorkspace {
+    /// Create a unique per-run AppContainer identity and task directory.
+    /// The worker root must be provisioned by the trusted installer.
+    pub fn create(worker_root: &Path, service_sid: &str) -> Result<Self> {
+        validate_service_sid(service_sid)?;
+        let root = canonical_directory(worker_root)?;
+        let root_handle = open_directory_handle(&root, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
+        if read_handle_dacl_sddl(root_handle.0)? != worker_root_sddl(service_sid) {
+            return Err(SupervisorError::IntegrityFailure(
+                "worker root DACL does not match the installer-provisioned policy",
+            ));
+        }
+
+        let mut random = [0_u8; 16];
+        let random_status = unsafe {
+            BCryptGenRandom(
+                null_mut(),
+                random.as_mut_ptr(),
+                random.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        };
+        if random_status != 0 {
+            return Err(SupervisorError::ProfileUnavailable(
+                "system RNG is unavailable for worker isolation",
+            ));
+        }
+        let suffix = encode_hex(&random);
+        let profile = format!("KiraKSE-{suffix}");
+        let profile_name: Vec<u16> = profile.encode_utf16().chain(std::iter::once(0)).collect();
+        let display_name: Vec<u16> = "Kira isolated worker".encode_utf16().chain(std::iter::once(0)).collect();
+        let description: Vec<u16> = "Per-task network-denied KSE worker".encode_utf16().chain(std::iter::once(0)).collect();
+
+        let mut package_sid: PSID = null_mut();
+        let created = unsafe {
+            CreateAppContainerProfile(
+                profile_name.as_ptr(),
+                display_name.as_ptr(),
+                description.as_ptr(),
+                null(),
+                0,
+                &mut package_sid,
+            )
+        };
+        if created < 0 || package_sid.is_null() {
+            return Err(SupervisorError::ProfileUnavailable(
+                "Windows AppContainer profile creation failed; worker execution is denied",
+            ));
+        }
+
+        let workspace = root.join(format!("worker-{suffix}"));
+        let wide_workspace: Vec<u16> = workspace.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let directory_created = unsafe { CreateDirectoryW(wide_workspace.as_ptr(), null()) };
+        if directory_created == 0 {
+            unsafe {
+                let _ = DeleteAppContainerProfile(profile_name.as_ptr());
+                let _ = FreeSid(package_sid);
+            }
+            return Err(std::io::Error::last_os_error().into());
+        }
+
+        let workspace_handle = match open_directory_handle(
+            &workspace,
+            READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
+        ) {
+            Ok(handle) => handle,
+            Err(error) => {
+                let _ = fs::remove_dir(&workspace);
+                unsafe {
+                    let _ = DeleteAppContainerProfile(profile_name.as_ptr());
+                    let _ = FreeSid(package_sid);
+                }
+                return Err(error);
+            }
+        };
+        if let Err(error) = apply_workspace_dacl(workspace_handle.0, service_sid, package_sid) {
+            drop(workspace_handle);
+            let _ = fs::remove_dir(&workspace);
+            unsafe {
+                let _ = DeleteAppContainerProfile(profile_name.as_ptr());
+                let _ = FreeSid(package_sid);
+            }
+            return Err(error);
+        }
+
+        Ok(Self {
+            workspace,
+            profile_name,
+            package_sid,
+            _root_handle: root_handle,
+            workspace_handle: Some(workspace_handle),
+            materialized_files: BTreeSet::new(),
+            poisoned: false,
+            launched: false,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.workspace
+    }
+
+    /// Copy only files carried by the opaque protected-verification proof.
+    /// Each source file is opened without following its final reparse point,
+    /// held without write/delete sharing, and hashed while copied from that
+    /// same handle. Any mismatch poisons the workspace.
+    pub fn materialize_verified_bundle(
+        &mut self,
+        source_root: &Path,
+        verified: &ProtectedVerifiedRecoveryBundle,
+    ) -> Result<()> {
+        if self.poisoned || self.launched || !self.materialized_files.is_empty() {
+            return Err(SupervisorError::SequenceViolation);
+        }
+        let source_root = canonical_directory(source_root)?;
+        let mut total_bytes = 0_u64;
+        for entry in verified.files() {
+            let relative = validate_relative_path(&entry.path)?;
+            total_bytes = total_bytes
+                .checked_add(entry.length)
+                .ok_or(SupervisorError::IntegrityFailure("materialized bundle size overflow"))?;
+            if total_bytes > MAX_RECOVERY_BYTES {
+                self.poisoned = true;
+                return Err(SupervisorError::IntegrityFailure(
+                    "materialized bundle exceeds the recovery byte ceiling",
+                ));
+            }
+            let source_path = canonical_file_under(&source_root, &relative)?;
+            let source_handle = open_readonly_source_file(&source_path, entry.length)?;
+            let raw = source_handle.0;
+            let file_handle = unsafe { File::from_raw_handle(raw as RawHandle) };
+            std::mem::forget(source_handle);
+
+            let destination = self.workspace.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if let Some(parent) = destination.parent() {
+                if let Err(error) = fs::create_dir_all(parent) {
+                    self.poisoned = true;
+                    return Err(error.into());
+                }
+            }
+            let mut output = match OpenOptions::new().write(true).create_new(true).open(&destination) {
+                Ok(file) => file,
+                Err(error) => {
+                    self.poisoned = true;
+                    return Err(error.into());
+                }
+            };
+
+            let copied = copy_and_verify(file_handle, &mut output, entry.length, &entry.sha256);
+            if let Err(error) = copied {
+                self.poisoned = true;
+                let _ = fs::remove_file(&destination);
+                return Err(error);
+            }
+            if let Err(error) = output.flush().and_then(|_| output.sync_all()) {
+                self.poisoned = true;
+                let _ = fs::remove_file(&destination);
+                return Err(error.into());
+            }
+            self.materialized_files.insert(relative);
+        }
+        if self.materialized_files.len() != verified.files().len() {
+            self.poisoned = true;
+            return Err(SupervisorError::IntegrityFailure(
+                "materialized file count does not match the verified manifest",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Execute one manifest-listed executable with no inherited handles,
+    /// no ambient environment, no AppContainer capabilities (therefore no
+    /// network entitlement), one-process Job Object and fixed resource caps.
+    /// This API is intentionally not exposed through supervisor IPC yet.
+    pub fn run(&mut self, executable_relative_path: &str, arguments: &[String]) -> Result<u32> {
+        if self.poisoned || self.launched || self.materialized_files.is_empty() {
+            return Err(SupervisorError::SequenceViolation);
+        }
+        let executable_relative_path = validate_relative_path(executable_relative_path)?;
+        if !self.materialized_files.contains(&executable_relative_path) {
+            return Err(SupervisorError::UnsafePath);
+        }
+        if arguments.len() > MAX_WORKER_ARGUMENTS
+            || arguments.iter().any(|value| {
+                value.contains('\0') || value.encode_utf16().count() > MAX_WORKER_ARGUMENT_UNITS
+            })
+        {
+            return Err(SupervisorError::InvalidInput(
+                "worker argument count or length exceeds the fixed limit",
+            ));
+        }
+        self.launched = true;
+
+        let executable = canonical_file_under(&self.workspace, &executable_relative_path)?;
+        let executable_handle = open_readonly_source_file(
+            &executable,
+            MAX_WORKER_EXECUTABLE_BYTES,
+        )?;
+        let executable_wide: Vec<u16> = executable.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let working_directory: Vec<u16> = self.workspace.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut command_line = build_command_line(&executable, arguments)?;
+        let mut environment = minimal_environment_block()?;
+
+        let job = unsafe { CreateJobObjectW(null(), null()) };
+        if job.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let job_handle = OwnedHandle(job);
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            | JOB_OBJECT_LIMIT_JOB_TIME
+            | JOB_OBJECT_LIMIT_PROCESS_MEMORY
+            | JOB_OBJECT_LIMIT_JOB_MEMORY;
+        limits.BasicLimitInformation.ActiveProcessLimit = 1;
+        limits.BasicLimitInformation.PerJobUserTimeLimit = MAX_WORKER_CPU_100NS;
+        limits.ProcessMemoryLimit = MAX_WORKER_MEMORY_BYTES;
+        limits.JobMemoryLimit = MAX_WORKER_MEMORY_BYTES;
+        let limits_set = unsafe {
+            SetInformationJobObject(
+                job_handle.0,
+                JobObjectExtendedLimitInformation,
+                &mut limits as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION as *mut c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if limits_set == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+
+        let mut attributes = AttributeList::new(1)?;
+        let capabilities = SECURITY_CAPABILITIES {
+            AppContainerSid: self.package_sid,
+            Capabilities: null_mut(),
+            CapabilityCount: 0,
+            Reserved: 0,
+        };
+        let attribute_set = unsafe {
+            UpdateProcThreadAttribute(
+                attributes.pointer,
+                0,
+                PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+                &capabilities as *const SECURITY_CAPABILITIES as *const c_void,
+                std::mem::size_of::<SECURITY_CAPABILITIES>(),
+                null_mut(),
+                null(),
+            )
+        };
+        if attribute_set == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+
+        let mut startup = STARTUPINFOEXW::default();
+        startup.StartupInfo = STARTUPINFOW::default();
+        startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+        startup.lpAttributeList = attributes.pointer;
+        let mut process = PROCESS_INFORMATION::default();
+        let flags = CREATE_SUSPENDED
+            | CREATE_UNICODE_ENVIRONMENT
+            | EXTENDED_STARTUPINFO_PRESENT
+            | CREATE_NO_WINDOW;
+        let created = unsafe {
+            CreateProcessW(
+                executable_wide.as_ptr(),
+                command_line.as_mut_ptr(),
+                null(),
+                null(),
+                0,
+                flags,
+                environment.as_mut_ptr() as *const c_void,
+                working_directory.as_ptr(),
+                &startup.StartupInfo,
+                &mut process,
+            )
+        };
+        if created == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let process_handle = OwnedHandle(process.hProcess);
+        let thread_handle = OwnedHandle(process.hThread);
+
+        let assigned = unsafe { AssignProcessToJobObject(job_handle.0, process_handle.0) };
+        if assigned == 0 {
+            unsafe { TerminateProcess(process_handle.0, 1) };
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let resumed = unsafe { ResumeThread(thread_handle.0) };
+        if resumed == u32::MAX {
+            unsafe { TerminateJobObject(job_handle.0, 1) };
+            return Err(std::io::Error::last_os_error().into());
+        }
+
+        let waited = unsafe { WaitForSingleObject(process_handle.0, MAX_WORKER_WALL_MS) };
+        if waited == WAIT_TIMEOUT {
+            unsafe { TerminateJobObject(job_handle.0, WORKER_EXIT_TIMEOUT) };
+            let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+            return Err(SupervisorError::ProfileUnavailable(
+                "AppContainer worker exceeded its wall-clock deadline and was terminated",
+            ));
+        }
+        if waited != WAIT_OBJECT_0 {
+            unsafe { TerminateJobObject(job_handle.0, 1) };
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let mut exit_code = 0_u32;
+        let exit_read = unsafe { GetExitCodeProcess(process_handle.0, &mut exit_code) };
+        if exit_read == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        drop(executable_handle);
+        drop(thread_handle);
+        drop(process_handle);
+        drop(job_handle);
+        environment.clear();
+        Ok(exit_code)
+    }
+}
+
+impl Drop for AppContainerWorkspace {
+    fn drop(&mut self) {
+        self.workspace_handle.take();
+        let _ = fs::remove_dir_all(&self.workspace);
+        unsafe {
+            let _ = DeleteAppContainerProfile(self.profile_name.as_ptr());
+            let _ = FreeSid(self.package_sid);
+        }
+    }
+}
+
+fn open_directory_handle(path: &Path, access: u32) -> Result<OwnedHandle> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            access,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            null_mut(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let guard = OwnedHandle(handle);
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let read = unsafe { GetFileInformationByHandle(guard.0, &mut information) };
+    if read == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+        || information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+    Ok(guard)
+}
+
+fn open_readonly_source_file(path: &Path, max_bytes: u64) -> Result<OwnedHandle> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            GENERIC_READ | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ,
+            null_mut(),
+            OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let guard = OwnedHandle(handle);
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let read = unsafe { GetFileInformationByHandle(guard.0, &mut information) };
+    if read == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || information.nNumberOfLinks != 1
+        || information.nFileSizeHigh != 0
+        || information.nFileSizeLow as u64 > max_bytes
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+    Ok(guard)
+}
+
+fn copy_and_verify(
+    mut source: File,
+    destination: &mut File,
+    expected_length: u64,
+    expected_sha256: &str,
+) -> Result<()> {
+    let mut digest = Sha256::new();
+    let mut copied = 0_u64;
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = source.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        copied = copied
+            .checked_add(read as u64)
+            .ok_or(SupervisorError::IntegrityFailure("materialized file length overflow"))?;
+        if copied > expected_length || copied > MAX_RECOVERY_BYTES {
+            return Err(SupervisorError::IntegrityFailure(
+                "source file grew beyond its verified manifest length",
+            ));
+        }
+        digest.update(&buffer[..read]);
+        destination.write_all(&buffer[..read])?;
+    }
+    let actual_digest = encode_hex(&digest.finalize());
+    if copied != expected_length || !constant_time_ascii_eq(&actual_digest, expected_sha256) {
+        return Err(SupervisorError::IntegrityFailure(
+            "source file changed or no longer matches the protected recovery manifest",
+        ));
+    }
+    Ok(())
+}
+
+fn apply_workspace_dacl(handle: HANDLE, service_sid: &str, package_sid: PSID) -> Result<()> {
+    let package_name = sid_to_string(package_sid)?;
+    let sddl = format!(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;{service_sid})(A;OICI;0x{WORKSPACE_PACKAGE_ACCESS:08X};;;{package_name})(A;;RC;;;OW)"
+    );
+    let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+    let converted = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        )
+    };
+    if converted == 0 || descriptor.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let descriptor_guard = LocalAllocation(descriptor);
+    let mut present = 0;
+    let mut dacl: PACL = null_mut();
+    let mut defaulted = 0;
+    let got_dacl = unsafe {
+        GetSecurityDescriptorDacl(descriptor_guard.0, &mut present, &mut dacl, &mut defaulted)
+    };
+    if got_dacl == 0 || present == 0 || dacl.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "worker workspace DACL could not be constructed",
+        ));
+    }
+    let set = unsafe {
+        SetSecurityInfo(
+            handle,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            dacl,
+            null_mut(),
+        )
+    };
+    if set != 0 {
+        return Err(std::io::Error::from_raw_os_error(set as i32).into());
+    }
+    Ok(())
+}
+
+fn read_handle_dacl_sddl(handle: HANDLE) -> Result<String> {
+    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+    let result = unsafe {
+        GetSecurityInfo(
+            handle,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::from_raw_os_error(result as i32).into());
+    }
+    if descriptor.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a null worker security descriptor",
+        ));
+    }
+    let descriptor_guard = LocalAllocation(descriptor);
+    let mut present = 0;
+    let mut dacl: PACL = null_mut();
+    let mut defaulted = 0;
+    let got_dacl = unsafe {
+        GetSecurityDescriptorDacl(descriptor_guard.0, &mut present, &mut dacl, &mut defaulted)
+    };
+    if got_dacl == 0 || present == 0 || dacl.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "worker storage has no explicit DACL",
+        ));
+    }
+    let mut text_pointer: *mut u16 = null_mut();
+    let mut length = 0_u32;
+    let converted = unsafe {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor_guard.0,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut text_pointer,
+            &mut length,
+        )
+    };
+    if converted == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if text_pointer.is_null() || length == 0 || length > 4_096 {
+        if !text_pointer.is_null() {
+            unsafe { LocalFree(text_pointer as _) };
+        }
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned an invalid worker DACL representation",
+        ));
+    }
+    let text_guard = LocalAllocation(text_pointer as PSECURITY_DESCRIPTOR);
+    let units = unsafe { std::slice::from_raw_parts(text_pointer, length as usize) };
+    let actual_length = units.iter().position(|unit| *unit == 0).unwrap_or(units.len());
+    let value = String::from_utf16(&units[..actual_length])
+        .map_err(|_| SupervisorError::IntegrityFailure("worker DACL is not valid UTF-16"))?;
+    drop(text_guard);
+    Ok(value)
+}
+
+fn sid_to_string(sid: PSID) -> Result<String> {
+    let mut pointer: *mut u16 = null_mut();
+    let converted = unsafe { ConvertSidToStringSidW(sid, &mut pointer) };
+    if converted == 0 || pointer.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut length = 0_usize;
+    unsafe {
+        while *pointer.add(length) != 0 && length < 256 {
+            length += 1;
+        }
+    }
+    if length == 0 || length >= 256 {
+        unsafe { LocalFree(pointer as _) };
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned an invalid AppContainer SID string",
+        ));
+    }
+    let result = unsafe { String::from_utf16(std::slice::from_raw_parts(pointer, length)) }
+        .map_err(|_| SupervisorError::IntegrityFailure("AppContainer SID is not valid UTF-16"));
+    unsafe { LocalFree(pointer as _) };
+    result
+}
+
+fn worker_root_sddl(service_sid: &str) -> String {
+    format!(
+        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x{WORKER_ROOT_SERVICE_ACCESS:08X};;;{service_sid})(A;;0x{WORKER_ROOT_APP_TRAVERSE:08X};;;{ALL_APPLICATION_PACKAGES_SID})"
+    )
+}
+
+fn validate_service_sid(value: &str) -> Result<()> {
+    let parts: Vec<&str> = value.split('-').collect();
+    if parts.len() != 9
+        || parts[0] != "S"
+        || parts[1] != "1"
+        || parts[2] != "5"
+        || parts[3] != "80"
+        || parts[4..].iter().any(|part| {
+            part.is_empty() || part.len() > 10 || part.parse::<u32>().is_err()
+        })
+    {
+        return Err(SupervisorError::InvalidInput("worker service SID is invalid"));
+    }
+    Ok(())
+}
+
+fn build_command_line(executable: &Path, arguments: &[String]) -> Result<Vec<u16>> {
+    let mut command = quote_windows_argument(&executable.to_string_lossy());
+    for argument in arguments {
+        command.push(' ');
+        command.push_str(&quote_windows_argument(argument));
+    }
+    let mut encoded: Vec<u16> = command.encode_utf16().collect();
+    if encoded.len() > MAX_WORKER_COMMAND_UNITS {
+        return Err(SupervisorError::InvalidInput("worker command line exceeds the fixed limit"));
+    }
+    encoded.push(0);
+    Ok(encoded)
+}
+
+fn quote_windows_argument(argument: &str) -> String {
+    let mut result = String::from("\"");
+    let mut backslashes = 0_usize;
+    for character in argument.chars() {
+        if character == '\\' {
+            backslashes += 1;
+        } else if character == '"' {
+            result.push_str(&"\\".repeat(backslashes * 2 + 1));
+            result.push('"');
+            backslashes = 0;
+        } else {
+            result.push_str(&"\\".repeat(backslashes));
+            result.push(character);
+            backslashes = 0;
+        }
+    }
+    result.push_str(&"\\".repeat(backslashes * 2));
+    result.push('"');
+    result
+}
+
+fn minimal_environment_block() -> Result<Vec<u16>> {
+    let system_root = std::env::var_os("SystemRoot")
+        .ok_or(SupervisorError::ProfileUnavailable(
+            "service SystemRoot is unavailable; ambient environment inheritance is denied",
+        ))?;
+    let system_root = system_root.to_string_lossy();
+    let mut block: Vec<u16> = format!("SystemRoot={system_root}").encode_utf16().collect();
+    block.push(0);
+    block.extend(format!("WINDIR={system_root}").encode_utf16());
+    block.push(0);
+    block.push(0);
+    Ok(block)
+}
+
+fn constant_time_ascii_eq(left: &str, right: &str) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0_u8;
+    for (a, b) in left.bytes().zip(right.bytes()) {
+        difference |= a.to_ascii_lowercase() ^ b.to_ascii_lowercase();
+    }
+    difference == 0
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        output.push(HEX[(byte >> 4) as usize] as char);
+        output.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_line_quoting_preserves_windows_argument_boundaries() {
+        assert_eq!(quote_windows_argument("plain"), "\"plain\"");
+        assert_eq!(quote_windows_argument("two words"), "\"two words\"");
+        assert_eq!(quote_windows_argument("ends\\"), "\"ends\\\\\"");
+        assert_eq!(quote_windows_argument("a\\\"b"), "\"a\\\\\\\"b\"");
+    }
+
+    #[test]
+    fn worker_root_policy_grants_traverse_but_not_create_to_appcontainers() {
+        let sid = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
+        let sddl = worker_root_sddl(sid);
+        assert!(sddl.contains("(A;;0x00100020;;;S-1-15-2-1)"));
+        assert!(!sddl.contains("(A;;0x00100024;;;S-1-15-2-1)"));
+        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0004_0000, 0);
+        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0008_0000, 0);
+    }
+}
