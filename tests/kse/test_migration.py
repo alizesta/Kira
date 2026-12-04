@@ -309,6 +309,42 @@ def test_audit_failure_propagates_and_cannot_be_silently_ignored():
         persist_migration_record(record, BrokenJournal())
 
 
+def test_begin_revalidates_approval_binding_before_starting():
+    coordinator, record = ready_record()
+    stale_approval = replace(record.approval, plan_sha256="d" * 64)
+    tampered_record = replace(record, approval=stale_approval)
+    blocked = coordinator.begin(tampered_record, now=NOW)
+    assert blocked.state is MigrationState.BLOCKED
+    assert blocked.failure_code == "STALE_APPROVAL"
+
+
+def test_mismatched_rollback_evidence_is_retained_as_failed_audit_record(tmp_path):
+    coordinator, record = ready_record()
+    record = coordinator.begin(record, now=NOW)
+    record = coordinator.recover_interrupted(record)
+    invalid = MigrationRollbackEvidence(
+        rollback_id="rollback-wrong-migration",
+        migration_id="other-migration",
+        plan_sha256=record.plan.plan_sha256,
+        backup_id=record.backup.backup_id,
+        result=RollbackResult.RESTORED,
+        restored_sha256=record.backup.sha256,
+        evidence_ref="rollback-evidence:wrong-scope",
+        out_of_scope_unchanged=True,
+        created_at="2026-12-04T12:40:00Z",
+    )
+    failed = coordinator.record_rollback(record, invalid)
+    assert failed.state is MigrationState.FAILED
+    journal = AuditJournal(tmp_path / "migration-failed-rollback.jsonl", workflow_id=record.plan.migration_id)
+    persist_migration_record(record, journal)
+    persist_migration_record(failed, journal)
+
+    reopened = AuditJournal(journal.path, workflow_id=record.plan.migration_id)
+    recovered = recover_migration_record(reopened, record.plan.migration_id)
+    assert recovered.state is MigrationState.FAILED
+    assert recovered.rollback.migration_id == "other-migration"
+
+
 def test_migration_checkpoint_round_trip_validates_plan_and_state():
     coordinator, record = ready_record()
     restored = migration_record_from_dict(record.to_dict())
