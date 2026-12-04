@@ -164,6 +164,8 @@ class CapabilityMatch(TypedDict):
     unmatched_operations: list[str]
     matched_inputs: list[str]
     matched_outputs: list[str]
+    tool_categories: list[str]
+    parameter_names: list[str]
     access_level: int
     permission: int
     backend: str
