@@ -28,8 +28,8 @@ use windows_sys::Win32::{
         ERROR_OPERATION_ABORTED, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
     },
     Security::{
-        CheckTokenMembership, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-        SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, TOKEN_QUERY,
+        EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+        SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     Security::{
         Authorization::{
@@ -578,15 +578,62 @@ fn verify_client_process_sid(process_id: u32, expected_sid: &str) -> Result<()> 
     }
     let token_guard = OwnedPipeHandle(token);
 
-    let mut is_member = 0;
-    let checked = unsafe { CheckTokenMembership(token_guard.0, sid, &mut is_member) };
-    if checked == 0 {
+    // The configured client SID is the exact interactive TokenUser SID,
+    // not a group SID. CheckTokenMembership would answer a different question.
+    let mut required_bytes = 0_u32;
+    unsafe {
+        GetTokenInformation(
+            token_guard.0,
+            TokenUser,
+            null_mut(),
+            0,
+            &mut required_bytes,
+        );
+    }
+    let minimum_bytes = size_of::<TOKEN_USER>() as u32;
+    if required_bytes < minimum_bytes || required_bytes > 4_096 {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned an invalid TokenUser buffer size",
+        ));
+    }
+
+    // TOKEN_USER contains a pointer and requires native pointer alignment.
+    let word_count = (required_bytes as usize).div_ceil(size_of::<usize>());
+    let mut token_user_buffer = vec![0_usize; word_count];
+    let mut returned_bytes = required_bytes;
+    let read = unsafe {
+        GetTokenInformation(
+            token_guard.0,
+            TokenUser,
+            token_user_buffer.as_mut_ptr().cast(),
+            required_bytes,
+            &mut returned_bytes,
+        )
+    };
+    if read == 0 {
         return Err(io::Error::last_os_error().into());
     }
-    if is_member == 0 {
+    if returned_bytes < minimum_bytes || returned_bytes > required_bytes {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a truncated TokenUser result",
+        ));
+    }
+
+    // SAFETY: the aligned buffer is at least TOKEN_USER-sized and was filled
+    // successfully by GetTokenInformation(TokenUser); its SID pointer remains
+    // valid for as long as token_user_buffer is alive.
+    let token_user = unsafe { token_user_buffer.as_ptr().cast::<TOKEN_USER>().read() };
+    if token_user.User.Sid.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a null TokenUser SID",
+        ));
+    }
+    let exact_user_match = unsafe { EqualSid(token_user.User.Sid, sid) };
+    if exact_user_match == 0 {
         return Err(SupervisorError::AuthenticationFailed);
     }
 
+    drop(token_user_buffer);
     drop(token_guard);
     drop(process_guard);
     drop(sid_guard);
