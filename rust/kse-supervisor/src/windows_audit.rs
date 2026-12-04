@@ -164,6 +164,9 @@ pub fn open_protected_audit_journal(
 }
 
 fn protected_audit_sddl(service_sid: &str) -> String {
+    // OWNER RIGHTS replaces the owner's implicit READ_CONTROL/WRITE_DAC grant
+    // with an explicit read-only mask. The service SID ACE separately grants
+    // the journal writer the access required for durable appends and DACL setup.
     format!("D:P(A;;0x0016019B;;;{service_sid})(A;;GA;;;SY)(A;;0x00120089;;;OW)")
 }
 
