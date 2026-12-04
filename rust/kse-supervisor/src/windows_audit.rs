@@ -1,9 +1,9 @@
 //! Windows protected-file opener for the supervisor audit journal.
 //!
-//! The helper only secures the journal file itself. Its directory and every
-//! ancestor must already be provisioned by the trusted installer with ACLs
-//! that exclude untrusted users. The helper does not create that directory,
-//! verify its ACL, or install a Windows service.
+//! The helper validates the audit directory's exact protected DACL and secures
+//! the journal file itself. The directory's ancestors must still be provisioned
+//! by the trusted installer with ACLs that exclude untrusted users. This module
+//! does not create the directory or install a Windows service.
 
 use crate::{
     audit::AuditJournal,
@@ -30,14 +30,16 @@ use windows_sys::Win32::{
         PROTECTED_DACL_SECURITY_INFORMATION,
     },
     Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
-        SetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        ConvertStringSidToSidW, GetSecurityInfo, SetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
     Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_WRITE_THROUGH, FILE_SHARE_READ, OPEN_ALWAYS,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_WRITE_THROUGH,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING,
+        READ_CONTROL,
     },
 };
 
@@ -66,7 +68,7 @@ pub fn open_protected_audit_journal(
     service_sid: &str,
 ) -> Result<AuditJournal> {
     validate_service_sid(service_sid)?;
-    let root = canonical_directory(protected_directory)?;
+    let root = validate_protected_audit_directory(protected_directory, service_sid)?;
     let path = root.join(PROTECTED_AUDIT_FILENAME);
     let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
 
@@ -165,6 +167,130 @@ pub fn open_protected_audit_journal(
     // transferred exactly once to std::fs::File.
     let file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
     AuditJournal::from_file(file)
+}
+
+
+/// The service can traverse and create files in the audit directory but cannot
+/// change its DACL, take ownership, remove entries or grant access to others.
+const PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS: u32 = 0x0012_00A3;
+
+/// Open the configured directory without following its final reparse point and
+/// require the exact non-inheriting installer DACL before opening any journal.
+fn validate_protected_audit_directory(directory: &Path, service_sid: &str) -> Result<std::path::PathBuf> {
+    let root = canonical_directory(directory)?;
+    let wide_path: Vec<u16> = root.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide_path.as_ptr(),
+            READ_CONTROL | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            null_mut(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let handle_guard = OwnedFileHandle(handle);
+
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let info_read = unsafe { GetFileInformationByHandle(handle_guard.0, &mut information) };
+    if info_read == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+        || information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+
+    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+    let security_result = unsafe {
+        GetSecurityInfo(
+            handle_guard.0,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        )
+    };
+    if security_result != 0 {
+        return Err(std::io::Error::from_raw_os_error(security_result as i32).into());
+    }
+    if descriptor.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a null audit-directory security descriptor",
+        ));
+    }
+    let descriptor_guard = LocalAllocation(descriptor);
+
+    let mut dacl_present = 0;
+    let mut dacl: PACL = null_mut();
+    let mut dacl_defaulted = 0;
+    let got_dacl = unsafe {
+        GetSecurityDescriptorDacl(
+            descriptor_guard.0,
+            &mut dacl_present,
+            &mut dacl,
+            &mut dacl_defaulted,
+        )
+    };
+    if got_dacl == 0 || dacl_present == 0 || dacl.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "audit directory has no explicit DACL",
+        ));
+    }
+
+    let mut sddl_pointer: *mut u16 = null_mut();
+    let mut sddl_length = 0_u32;
+    let converted = unsafe {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor_guard.0,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut sddl_pointer,
+            &mut sddl_length,
+        )
+    };
+    if converted == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if sddl_pointer.is_null() || sddl_length == 0 || sddl_length > 4_096 {
+        if !sddl_pointer.is_null() {
+            unsafe { LocalFree(sddl_pointer as _) };
+        }
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned an invalid audit-directory DACL representation",
+        ));
+    }
+    let sddl_guard = LocalAllocation(sddl_pointer as PSECURITY_DESCRIPTOR);
+    let sddl_units = unsafe {
+        std::slice::from_raw_parts(sddl_pointer, sddl_length.saturating_sub(1) as usize)
+    };
+    let actual_sddl = String::from_utf16(sddl_units)
+        .map_err(|_| SupervisorError::IntegrityFailure("audit-directory DACL is not valid UTF-16"))?;
+    drop(sddl_guard);
+
+    if actual_sddl != protected_audit_directory_sddl(service_sid) {
+        return Err(SupervisorError::IntegrityFailure(
+            "audit directory DACL does not match the required protected service policy",
+        ));
+    }
+
+    drop(descriptor_guard);
+    drop(handle_guard);
+    Ok(root)
+}
+
+fn protected_audit_directory_sddl(service_sid: &str) -> String {
+    format!(
+        "D:P(A;;RC;;;OW)(A;;0x{PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS:08X};;;{service_sid})(A;;GA;;;SY)"
+    )
 }
 
 fn protected_audit_sddl(service_sid: &str) -> String {
