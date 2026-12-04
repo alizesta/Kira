@@ -1,5 +1,5 @@
 //! Minimal Android aggregation library. JNI exports are added by AND-035.
-# ![forbid(unsafe_code)]
+#![forbid(unsafe_code)]
 
 mod jni_bridge;
 
