@@ -88,8 +88,9 @@ class OkHttpCoreJsonTransport(
                     }
                     val errorText = readBounded(response.body?.byteStream(), MAX_ERROR_BYTES)
                     val revision = runCatching {
-                        JSONObject(errorText).optLong("current_revision", -1L)
-                            .takeIf { it >= 0L }
+                        JSONObject(errorText).let { body ->
+                            body.optLong("current_revision", body.optLong("revision", -1L))
+                        }.takeIf { it >= 0L }
                     }.getOrNull()
                     throw CoreTransportException(
                         kind = kind,
@@ -99,13 +100,9 @@ class OkHttpCoreJsonTransport(
                     )
                 }
                 if (response.code == 204) return JSONObject()
-                val responseBody = response.body
-                    ?: throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, response.code, message = "Kira Core returned an empty response.")
+                val responseBody = response.body ?: return JSONObject()
                 val raw = readBounded(responseBody.byteStream(), MAX_RESPONSE_BYTES)
-                if (raw.isBlank()) {
-                    if (response.code == 204) return JSONObject()
-                    throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, response.code, message = "Kira Core returned an empty JSON response.")
-                }
+                if (raw.isBlank()) return JSONObject()
                 return try {
                     JSONObject(raw)
                 } catch (error: Exception) {
