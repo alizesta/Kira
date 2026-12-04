@@ -74,7 +74,10 @@ def _bundle(*, failed_case: str | None = None, include_prerequisites: bool = Tru
         for case_id in WINDOWS_CASE_IDS
     )
     adversarial = tuple(_evidence(case_id, EvidenceKind.ADVERSARIAL) for case_id in ADVERSARIAL_CASE_IDS)
-    prereq_ids = ("KSE-04", "KSE-06.3", "KSE-07.3", "KSE-10.2", "KSE-10.3")
+    prereq_ids = (
+        "KSE-04", "KSE-06.3", "KSE-07.3", "KSE-07.3.runtime-adapter",
+        "KSE-10.2", "KSE-10.3",
+    )
     prerequisites = tuple(_evidence(item, EvidenceKind.PREREQUISITE) for item in prereq_ids) if include_prerequisites else ()
     return AcceptanceBundle(
         source_revision=REVISION,
@@ -235,7 +238,7 @@ def test_complete_exact_bundle_and_owner_signoff_can_promote_one_repair_capabili
     assert decision.acceptance_bundle_sha256 == bundle.bundle_sha256
     assert set(evidence_verifier.seen) == (
         set(WINDOWS_CASE_IDS) | set(ADVERSARIAL_CASE_IDS) |
-        {"KSE-04", "KSE-06", "KSE-07", "KSE-10"}
+        {"KSE-04", "KSE-06.3", "KSE-07.3", "KSE-07.3.runtime-adapter", "KSE-10.2", "KSE-10.3"}
     )
     assert approval_verifier.consume_values == [False]
 
@@ -349,26 +352,18 @@ def test_auto_repair_requires_the_current_target_windows_environment():
     assert decision.reason_code == "WINDOWS_ENVIRONMENT_MISMATCH"
 
 
-def test_recovery_operations_remain_one_time_owner_approved():
+def test_recovery_actions_are_outside_generic_autonomy_policy():
     policy = AutonomyAcceptancePolicy()
-    request = _request("recovery.execute", AutonomyTier.OWNER_APPROVED_STAGING)
-    decision = policy.evaluate(
-        request,
-        current_revision=REVISION,
-        current_artifact_sha256=ARTIFACT,
-        approval=_approval(request, single_action=True),
-        approval_verifier=_ApprovalVerifier(),
-        now=NOW,
-    )
-    assert decision.status is DecisionStatus.ALLOWED
-
-    unattended = policy.evaluate(
-        _request("recovery.execute", AutonomyTier.DEPLOYMENT_AUTOMATION),
-        current_revision=REVISION,
-        current_artifact_sha256=ARTIFACT,
-        now=NOW,
-    )
-    assert unattended.status is DecisionStatus.DENIED
+    for tier in (AutonomyTier.OWNER_APPROVED_STAGING, AutonomyTier.DEPLOYMENT_AUTOMATION):
+        decision = policy.evaluate(
+            _request("recovery.execute", tier),
+            current_revision=REVISION,
+            current_artifact_sha256=ARTIFACT,
+            approval_verifier=_ApprovalVerifier(),
+            now=NOW,
+        )
+        assert decision.status is DecisionStatus.DENIED
+        assert decision.reason_code == "UNKNOWN_CAPABILITY"
 
 
 def test_capability_and_tier_cannot_be_changed_after_owner_signoff():
