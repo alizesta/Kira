@@ -27,11 +27,20 @@ class RoutedModelGateway(
             configuredRoutes.forEach { route ->
                 DeviceModeCapabilityBoundary.requireLocalRoute(route, request.accountId, request.deviceId)
             }
-            selector.select(configuredRoutes).take(MAX_ATTEMPTS)
+            selector.select(configuredRoutes)
+                .filter { route ->
+                    request.imageAttachments.isEmpty() ||
+                        (route.providerId == "gemini" && route.modelId.startsWith("gemini-", ignoreCase = true))
+                }
+                .take(MAX_ATTEMPTS)
         }
         if (routes.isEmpty()) throw ModelGatewayException(
             ModelFailureKind.NO_ELIGIBLE_ROUTE, false,
-            "No enabled provider with a verified free chat model is configured."
+            if (request.imageAttachments.isEmpty()) {
+                "No enabled provider with a verified free chat model is configured."
+            } else {
+                "Screen context requires an enabled, verified free Gemini vision model in Device mode."
+            }
         )
 
         var lastFailure: ModelGatewayException? = null
