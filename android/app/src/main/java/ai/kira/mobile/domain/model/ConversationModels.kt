@@ -17,11 +17,14 @@ data class NewChatMessage(
     val characterId: CharacterId,
     val conversationId: ConversationId,
     val sessionId: SessionId,
+    val turnId: String,
     val role: MessageRole,
     val content: String,
     val route: String = "",
     val createdAtMillis: Long
-)
+) {
+    init { require(turnId.isNotBlank() && turnId.length <= 128) }
+}
 
 data class ChatMessageRecord(
     val accountId: AccountId,
@@ -30,6 +33,7 @@ data class ChatMessageRecord(
     val conversationId: ConversationId,
     val sessionId: SessionId,
     val messageId: MessageId,
+    val turnId: String,
     val role: MessageRole,
     val content: String,
     val route: String,

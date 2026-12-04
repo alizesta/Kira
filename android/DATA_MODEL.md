@@ -1,7 +1,7 @@
 # Android local identity and persistence model
 
 **Owner task:** AND-005  
-**Database:** `kira_android.db`, schema version 1  
+**Database:** `kira_android.db`, schema version 2  
 **Legacy database:** `kira_local_core.db` is not opened, altered or deleted by this implementation.
 
 ## Identity scopes
@@ -20,7 +20,7 @@ Device mode derives `AccountId("local:<device-id>")`. This prevents two devices'
 - `app_metadata`: installation-scoped device identity.
 - `sessions`: account/device/character-scoped session lifecycle.
 - `conversations`: account/device/character/session ownership and timestamps.
-- `messages`: account/device/character/conversation/session-scoped transcript with stable IDs and monotonic per-conversation sequence.
+- `messages`: account/device/character/conversation/session-scoped transcript with stable IDs, per-turn idempotency key and monotonic per-conversation sequence.
 - `device_preferences`: non-secret app/device-scoped preferences keyed by account, device and preference key. Credentials are never stored here; use Keystore-backed secret storage.
 - `character_preferences`: character-scoped preferences keyed by account, device, character and preference key.
 

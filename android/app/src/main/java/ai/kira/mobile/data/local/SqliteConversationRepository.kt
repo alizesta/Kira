@@ -58,6 +58,37 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
                 ?: throw IllegalArgumentException("Conversation does not exist in this account/device scope.")
             if (storedSession != message.sessionId.value) throw SecurityException("Message session does not match its conversation.")
 
+            val existingMessage = db.rawQuery(
+                """
+                SELECT character_id, session_id, message_id, content, route, sequence, created_at
+                FROM messages
+                WHERE account_id = ? AND device_id = ? AND conversation_id = ? AND turn_id = ? AND role = ?
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(
+                    message.accountId.value, message.deviceId.value, message.conversationId.value,
+                    message.turnId, message.role.storageValue
+                )
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) null
+                else {
+                    val storedCharacter = CharacterId.fromValue(cursor.getString(0))
+                        ?: throw IllegalStateException("Persisted character ID is invalid.")
+                    if (storedCharacter != message.characterId || cursor.getString(1) != message.sessionId.value ||
+                        cursor.getString(3) != message.content
+                    ) throw IllegalStateException("Turn ID was reused with conflicting message data.")
+                    ChatMessageRecord(
+                        message.accountId, message.deviceId, storedCharacter, message.conversationId,
+                        message.sessionId, MessageId(cursor.getString(2)), message.turnId, message.role,
+                        cursor.getString(3), cursor.getString(4), cursor.getLong(5), cursor.getLong(6)
+                    )
+                }
+            }
+            if (existingMessage != null) {
+                db.setTransactionSuccessful()
+                return existingMessage
+            }
+
             val sequence = db.rawQuery(
                 """
                 SELECT COALESCE(MAX(sequence), 0) + 1 FROM messages
@@ -71,7 +102,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
                 put("account_id", message.accountId.value); put("device_id", message.deviceId.value)
                 put("character_id", message.characterId.value); put("conversation_id", message.conversationId.value)
                 put("session_id", message.sessionId.value); put("message_id", messageId.value)
-                put("role", message.role.storageValue); put("content", message.content)
+                put("turn_id", message.turnId); put("role", message.role.storageValue); put("content", message.content)
                 put("route", message.route); put("sequence", sequence); put("created_at", message.createdAtMillis)
             })
             db.execSQL(
@@ -85,7 +116,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
             db.setTransactionSuccessful()
             return ChatMessageRecord(
                 message.accountId, message.deviceId, message.characterId, message.conversationId,
-                message.sessionId, messageId, message.role, message.content, message.route, sequence, message.createdAtMillis
+                message.sessionId, messageId, message.turnId, message.role, message.content, message.route, sequence, message.createdAtMillis
             )
         } finally { db.endTransaction() }
     }
@@ -114,7 +145,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
         val result = mutableListOf<ChatMessageRecord>()
         database.readableDatabase.rawQuery(
             """
-            SELECT character_id, session_id, message_id, role, content, route, sequence, created_at
+            SELECT character_id, session_id, message_id, turn_id, role, content, route, sequence, created_at
             FROM messages WHERE account_id = ? AND device_id = ? AND conversation_id = ?
             ORDER BY sequence DESC LIMIT ?
             """.trimIndent(),
@@ -123,9 +154,9 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
             while (cursor.moveToNext()) result += ChatMessageRecord(
                 accountId, deviceId,
                 CharacterId.fromValue(cursor.getString(0)) ?: throw IllegalStateException("Persisted character ID is invalid."),
-                conversationId, SessionId(cursor.getString(1)), MessageId(cursor.getString(2)),
-                MessageRole.fromStorage(cursor.getString(3)), cursor.getString(4), cursor.getString(5),
-                cursor.getLong(6), cursor.getLong(7)
+                conversationId, SessionId(cursor.getString(1)), MessageId(cursor.getString(2)), cursor.getString(3),
+                MessageRole.fromStorage(cursor.getString(4)), cursor.getString(5), cursor.getString(6),
+                cursor.getLong(7), cursor.getLong(8)
             )
         }
         return result.asReversed()

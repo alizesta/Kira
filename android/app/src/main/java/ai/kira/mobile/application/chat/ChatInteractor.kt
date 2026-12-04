@@ -1,0 +1,188 @@
+package ai.kira.mobile.application.chat
+
+import ai.kira.mobile.domain.model.AccountId
+import ai.kira.mobile.domain.model.ChatMessageRecord
+import ai.kira.mobile.domain.model.CharacterCatalog
+import ai.kira.mobile.domain.model.CharacterId
+import ai.kira.mobile.domain.model.ConversationSummary
+import ai.kira.mobile.domain.model.MessageRole
+import ai.kira.mobile.domain.model.ModelEvent
+import ai.kira.mobile.domain.model.ModelFailureKind
+import ai.kira.mobile.domain.model.ModelGatewayException
+import ai.kira.mobile.domain.model.ModelMessage
+import ai.kira.mobile.domain.model.ModelMessageRole
+import ai.kira.mobile.domain.model.ModelRequest
+import ai.kira.mobile.domain.model.NewChatMessage
+import ai.kira.mobile.domain.repository.ConversationRepository
+import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import ai.kira.mobile.domain.repository.ModelGateway
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+data class ConversationSnapshot(
+    val conversation: ConversationSummary,
+    val messages: List<ChatMessageRecord>
+)
+
+sealed interface ChatTurnEvent {
+    data class Started(val conversation: ConversationSummary, val userMessage: ChatMessageRecord) : ChatTurnEvent
+    data class Delta(val text: String) : ChatTurnEvent
+    data class Completed(
+        val assistantMessage: ChatMessageRecord,
+        val providerId: String,
+        val modelId: String
+    ) : ChatTurnEvent
+}
+
+class ChatBusyException : IllegalStateException("A chat turn is already running.")
+
+class ChatInteractor(
+    private val identityRepository: LocalIdentityRepository,
+    private val conversations: ConversationRepository,
+    private val gateway: ModelGateway
+) {
+    private val sendMutex = Mutex()
+
+    suspend fun openLatest(characterId: CharacterId): ConversationSnapshot? {
+        val identity = withContext(Dispatchers.IO) { identityRepository.getOrCreate() }
+        val conversation = withContext(Dispatchers.IO) {
+            conversations.list(identity.accountId, identity.deviceId, characterId, 1).firstOrNull()
+        } ?: return null
+        val messages = withContext(Dispatchers.IO) {
+            conversations.messages(identity.accountId, identity.deviceId, conversation.conversationId, 100)
+        }
+        return ConversationSnapshot(conversation, messages)
+    }
+
+    fun send(
+        characterId: CharacterId,
+        currentConversation: ConversationSummary?,
+        rawText: String
+    ): Flow<ChatTurnEvent> = flow {
+        val text = rawText.trim()
+        require(text.isNotEmpty() && text.length <= MAX_USER_MESSAGE_CHARS)
+        if (!sendMutex.tryLock()) throw ChatBusyException()
+        try {
+            val identity = withContext(Dispatchers.IO) { identityRepository.getOrCreate() }
+            val conversation = if (currentConversation == null) {
+                withContext(Dispatchers.IO) {
+                    conversations.create(
+                        identity.accountId, identity.deviceId, characterId,
+                        text.take(MAX_TITLE_CHARS), System.currentTimeMillis()
+                    )
+                }
+            } else {
+                require(
+                    currentConversation.accountId == identity.accountId &&
+                        currentConversation.deviceId == identity.deviceId &&
+                        currentConversation.characterId == characterId
+                ) { "Conversation scope does not match the active account/device/character." }
+                currentConversation
+            }
+
+            val turnId = UUID.randomUUID().toString()
+            val userMessage = withContext(Dispatchers.IO) {
+                conversations.append(
+                    NewChatMessage(
+                        accountId = identity.accountId,
+                        deviceId = identity.deviceId,
+                        characterId = characterId,
+                        conversationId = conversation.conversationId,
+                        sessionId = conversation.sessionId,
+                        turnId = turnId,
+                        role = MessageRole.USER,
+                        content = text,
+                        createdAtMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+            emit(ChatTurnEvent.Started(conversation, userMessage))
+
+            val historyRecords = withContext(Dispatchers.IO) {
+                conversations.messages(identity.accountId, identity.deviceId, conversation.conversationId, 50)
+            }
+            val profile = CharacterCatalog.get(characterId)
+            val request = ModelRequest(
+                requestId = turnId,
+                accountId = identity.accountId,
+                deviceId = identity.deviceId,
+                characterId = characterId,
+                conversationId = conversation.conversationId,
+                sessionId = conversation.sessionId,
+                systemInstruction = profile.systemInstruction,
+                history = toBoundedHistory(historyRecords)
+            )
+
+            val response = StringBuilder()
+            var completedRoute: ModelEvent.Completed? = null
+            gateway.stream(request).collect { event ->
+                when (event) {
+                    is ModelEvent.TextDelta -> {
+                        response.append(event.text)
+                        emit(ChatTurnEvent.Delta(event.text))
+                    }
+                    is ModelEvent.Completed -> completedRoute = event
+                }
+            }
+            val route = completedRoute ?: throw ModelGatewayException(
+                ModelFailureKind.INVALID_RESPONSE, false, "Model stream ended without a completion event."
+            )
+            val answer = response.toString().trim()
+            if (answer.isEmpty()) throw ModelGatewayException(
+                ModelFailureKind.INVALID_RESPONSE, false, "Model returned an empty response."
+            )
+            val assistantMessage = withContext(Dispatchers.IO) {
+                conversations.append(
+                    NewChatMessage(
+                        accountId = identity.accountId,
+                        deviceId = identity.deviceId,
+                        characterId = characterId,
+                        conversationId = conversation.conversationId,
+                        sessionId = conversation.sessionId,
+                        turnId = turnId,
+                        role = MessageRole.ASSISTANT,
+                        content = answer,
+                        route = route.providerId + "/" + route.modelId,
+                        createdAtMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+            emit(ChatTurnEvent.Completed(assistantMessage, route.providerId, route.modelId))
+        } catch (error: CancellationException) {
+            throw error
+        } finally {
+            sendMutex.unlock()
+        }
+    }
+
+    private fun toBoundedHistory(records: List<ChatMessageRecord>): List<ModelMessage> {
+        val selected = mutableListOf<ModelMessage>()
+        var remaining = MAX_HISTORY_CHARS
+        for (record in records.asReversed()) {
+            if (remaining <= 0) break
+            val role = when (record.role) {
+                MessageRole.USER -> ModelMessageRole.USER
+                MessageRole.ASSISTANT -> ModelMessageRole.ASSISTANT
+                MessageRole.SYSTEM -> null
+            } ?: continue
+            val content = record.content.takeLast(remaining)
+            if (content.isNotEmpty()) {
+                selected += ModelMessage(role, content)
+                remaining -= content.length
+            }
+        }
+        return selected.asReversed()
+    }
+
+    private companion object {
+        const val MAX_USER_MESSAGE_CHARS = 100_000
+        const val MAX_TITLE_CHARS = 60
+        const val MAX_HISTORY_CHARS = 400_000
+    }
+}

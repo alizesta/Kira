@@ -50,7 +50,7 @@ class KiraLocalDatabase(context: Context) :
             CREATE TABLE messages (
                 account_id TEXT NOT NULL, device_id TEXT NOT NULL,
                 character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
-                conversation_id TEXT NOT NULL, session_id TEXT NOT NULL, message_id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL, session_id TEXT NOT NULL, message_id TEXT NOT NULL, turn_id TEXT NOT NULL,
                 role TEXT NOT NULL CHECK(role IN ('user','assistant','system')),
                 content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 100000),
                 route TEXT NOT NULL DEFAULT '', sequence INTEGER NOT NULL CHECK(sequence > 0),
@@ -106,6 +106,7 @@ class KiraLocalDatabase(context: Context) :
                 updated_at INTEGER NOT NULL, PRIMARY KEY(account_id, device_id, provider_id)
             )
             """.trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX idx_messages_turn_role ON messages(account_id, device_id, conversation_id, turn_id, role)")
         db.execSQL("CREATE INDEX idx_provider_routes_priority ON provider_routes(account_id, device_id, enabled, priority)")
         db.execSQL("CREATE INDEX idx_conversations_scope_updated ON conversations(account_id, device_id, character_id, updated_at DESC)")
         db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
@@ -127,7 +128,48 @@ class KiraLocalDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "kira_android.db"
-        const val DATABASE_VERSION = 1
-        val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = emptyMap()
+        const val DATABASE_VERSION = 2
+        val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(
+            2 to ::migrateToVersion2
+        )
+
+        private fun migrateToVersion2(db: SQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS device_preferences (
+                    account_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                    preference_key TEXT NOT NULL CHECK(length(preference_key) BETWEEN 1 AND 64),
+                    preference_value TEXT NOT NULL CHECK(length(preference_value) <= 4096),
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY(account_id, device_id, preference_key)
+                )
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS provider_models (
+                    account_id TEXT NOT NULL, device_id TEXT NOT NULL, provider_id TEXT NOT NULL,
+                    model_id TEXT NOT NULL, supports_chat INTEGER NOT NULL CHECK(supports_chat IN (0,1)),
+                    verified_free INTEGER NOT NULL CHECK(verified_free IN (0,1)), refreshed_at INTEGER NOT NULL,
+                    PRIMARY KEY(account_id, device_id, provider_id, model_id)
+                )
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS provider_routes (
+                    account_id TEXT NOT NULL, device_id TEXT NOT NULL, provider_id TEXT NOT NULL,
+                    model_id TEXT NOT NULL, base_url TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                    priority INTEGER NOT NULL CHECK(priority >= 0), encrypted_api_key TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL, PRIMARY KEY(account_id, device_id, provider_id)
+                )
+            """.trimIndent())
+
+            val messageColumns = mutableSetOf<String>()
+            db.rawQuery("PRAGMA table_info(messages)", null).use { cursor ->
+                while (cursor.moveToNext()) messageColumns += cursor.getString(1)
+            }
+            if ("turn_id" !in messageColumns) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN turn_id TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE messages SET turn_id = message_id WHERE turn_id = ''")
+            }
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_turn_role ON messages(account_id, device_id, conversation_id, turn_id, role)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_provider_routes_priority ON provider_routes(account_id, device_id, enabled, priority)")
+        }
     }
 }
