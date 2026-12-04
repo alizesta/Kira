@@ -32,7 +32,8 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")\n    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.3")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
