@@ -16,12 +16,13 @@ This task completes the pre-deployment and activation slice. KSE-06.3 remains re
 Before a candidate is journaled or copied, the supervisor:
 
 1. Requires a non-empty, bounded v1.0 manifest whose SHA-256 matches the protected-verification proof.
-2. Checks that manifest identity, source commit, and file count match the verified proof.
-3. Validates every relative path, rejects reserved supervisor metadata names, and requires the supported `kira/main.py` launch entry point.
-4. Refuses to start another candidate while the preceding deployment has a non-terminal journal phase.
-5. Verifies the existing immutable known-good version, including its manifest/file hashes and exact version-tree DACLs. On first install, it records that rollback is limited to the guarded compatibility worktree; it does not invent a known-good release.
-6. Rejects a destination version directory that already exists. Version paths are derived from a SHA-256 label of the bundle ID and are never overwritten.
-7. Checks the available disk space on the Versions volume before writing.
+2. Requires a manifest-listed `validation-report.json`, re-reads it through a safe file handle, and verifies its length and SHA-256 against the verified manifest entry. The report must use schema v1.0, `OWNER_LOCAL` mode, `PASS` aggregate status, and the exact candidate source commit. All seven default KSE-06.1 baseline checks must be present, mandatory, passed, and backed by evidence; the Windows hardware check must be owner-only. Missing, failed, blocked, not-run, inconclusive, waived-mandatory, or stale-revision evidence blocks activation.
+3. Checks that manifest identity, source commit, and file count match the verified proof.
+4. Validates every relative path, rejects reserved supervisor metadata names, and requires the supported `kira/main.py` launch entry point.
+5. Refuses to start another candidate while the preceding deployment has a non-terminal journal phase.
+6. Verifies the existing immutable known-good version, including its manifest/file hashes and exact version-tree DACLs. On first install, it records that rollback is limited to the guarded compatibility worktree; it does not invent a known-good release.
+7. Rejects a destination version directory that already exists. Version paths are derived from a SHA-256 label of the bundle ID and are never overwritten.
+8. Checks the available disk space on the Versions volume before writing.
 
 The free-space budget is calculated with checked arithmetic:
 
