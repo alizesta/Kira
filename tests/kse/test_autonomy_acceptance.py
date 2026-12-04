@@ -382,6 +382,35 @@ def test_capability_and_tier_cannot_be_changed_after_owner_signoff():
     assert decision.reason_code == "OWNER_APPROVAL_SCOPE_OR_IDENTITY_MISMATCH"
 
 
+def test_auto_repair_requires_current_environment_attestation():
+    policy = AutonomyAcceptancePolicy()
+    request = _request("repair.generated_cache", AutonomyTier.APPROVED_AUTO_REPAIR)
+    decision = policy.evaluate(
+        request,
+        current_revision=REVISION,
+        current_artifact_sha256=ARTIFACT,
+        acceptance=_bundle(),
+        evidence_verifier=_EvidenceVerifier(),
+        approval=_approval(request, single_action=False),
+        approval_verifier=_ApprovalVerifier(),
+        now=NOW,
+    )
+    assert decision.status is DecisionStatus.BLOCKED
+    assert decision.reason_code == "CURRENT_WINDOWS_ENVIRONMENT_NOT_ATTESTED"
+
+
+def test_bundle_rejects_duplicate_windows_case_ids():
+    cases = tuple(_evidence(case_id, EvidenceKind.WINDOWS) for case_id in WINDOWS_CASE_IDS)
+    with pytest.raises(ValueError, match="duplicate evidence IDs"):
+        AcceptanceBundle(
+            source_revision=REVISION,
+            artifact_sha256=ARTIFACT,
+            environment_sha256=ENVIRONMENT,
+            windows_cases=cases + (cases[0],),
+            adversarial_cases=(),
+        )
+
+
 def test_bundle_rejects_cross_machine_and_duplicate_case_records():
     cases = tuple(_evidence(case_id, EvidenceKind.WINDOWS) for case_id in WINDOWS_CASE_IDS)
     changed_machine = _evidence("ADV-01", EvidenceKind.ADVERSARIAL)
