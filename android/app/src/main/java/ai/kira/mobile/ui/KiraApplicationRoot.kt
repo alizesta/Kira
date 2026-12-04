@@ -453,23 +453,32 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         scope.launch {
             var outboxPrepared = false
 
-            suspend fun settleOutboxAfterFailure() {
+            suspend fun settleOutboxAfterFailure(failure: Throwable? = null) {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    try {
-                        container.chatOutboxRepository.markUncertain(
+                    if (failure is ModelGatewayException && failure.kind == ModelFailureKind.NO_ELIGIBLE_ROUTE) {
+                        container.chatOutboxRepository.reject(
                             currentIdentity.accountId,
                             currentIdentity.deviceId,
                             requestId,
-                            "REQUEST_OUTCOME_UNKNOWN"
+                            "NO_ELIGIBLE_ROUTE"
                         )
-                    } catch (_: Exception) {
-                        runCatching {
-                            container.chatOutboxRepository.reject(
+                    } else {
+                        try {
+                            container.chatOutboxRepository.markUncertain(
                                 currentIdentity.accountId,
                                 currentIdentity.deviceId,
                                 requestId,
-                                "NOT_DISPATCHED"
+                                "REQUEST_OUTCOME_UNKNOWN"
                             )
+                        } catch (_: Exception) {
+                            runCatching {
+                                container.chatOutboxRepository.reject(
+                                    currentIdentity.accountId,
+                                    currentIdentity.deviceId,
+                                    requestId,
+                                    "NOT_DISPATCHED"
+                                )
+                            }
                         }
                     }
                     unresolvedOutbox = container.chatOutboxRepository.unresolved(
@@ -623,7 +632,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 throw error
             } catch (error: Exception) {
                 input = typedMessage
-                if (outboxPrepared) settleOutboxAfterFailure()
+                if (outboxPrepared) settleOutboxAfterFailure(error)
                 errorText = if (executionMode == MobileExecutionMode.CONNECTED) {
                     coreConnectivity = false
                     coreConnectionStatus = "ارتباط با Core هنگام ارسال قطع شد؛ Connected حفظ شده و Device خودکار فعال نمی‌شود."
