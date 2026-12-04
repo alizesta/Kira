@@ -359,7 +359,9 @@ class AutonomyAcceptancePolicy:
         approval_verifier: OwnerApprovalVerifier | None = None,
         now: datetime | None = None,
     ) -> AutonomyDecision:
-        evaluated_at = now or datetime.now(timezone.utc)
+        if now is not None and not isinstance(now, datetime):
+            return self._decision(request, DecisionStatus.DENIED, "INVALID_EVALUATION_TIME")
+        evaluated_at = now if now is not None else datetime.now(timezone.utc)
         if evaluated_at.tzinfo is None or evaluated_at.utcoffset() is None:
             return self._decision(request, DecisionStatus.DENIED, "INVALID_EVALUATION_TIME")
         try:
@@ -404,7 +406,7 @@ class AutonomyAcceptancePolicy:
                 )
             except Exception:
                 trusted = False
-            if not trusted:
+            if trusted is not True:
                 return self._decision(request, DecisionStatus.DENIED, "OWNER_APPROVAL_VERIFICATION_FAILED", approval=approval)
             return self._decision(request, DecisionStatus.ALLOWED, "ONE_TIME_OWNER_APPROVAL_VERIFIED", approval=approval)
 
@@ -467,7 +469,7 @@ class AutonomyAcceptancePolicy:
                 verified = evidence_verifier.verify(item, acceptance.bundle_sha256)
             except Exception:
                 verified = False
-            if not verified:
+            if verified is not True:
                 return self._decision(request, DecisionStatus.DENIED, "EVIDENCE_PROVENANCE_VERIFICATION_FAILED", acceptance=acceptance)
 
         if approval is None:
@@ -490,7 +492,7 @@ class AutonomyAcceptancePolicy:
             )
         except Exception:
             trusted_signoff = False
-        if not trusted_signoff:
+        if trusted_signoff is not True:
             return self._decision(request, DecisionStatus.DENIED, "OWNER_SIGNOFF_VERIFICATION_FAILED", acceptance=acceptance, approval=approval)
 
         return self._decision(
