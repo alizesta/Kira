@@ -4,6 +4,7 @@
 //! activation, restoration, network egress and secret leasing fail closed until
 //! a verified Windows security backend is installed.
 
+pub mod audit;
 pub mod ipc;
 pub mod path_policy;
 pub mod recovery;

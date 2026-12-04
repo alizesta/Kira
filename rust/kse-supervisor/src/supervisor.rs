@@ -12,12 +12,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AuditEvent {
-    pub schema_version: &'static str,
-    pub event_type: &'static str,
+    pub schema_version: String,
+    pub event_type: String,
     pub request_id: String,
     pub correlation_id: String,
     pub operation: String,
-    pub outcome: &'static str,
+    pub outcome: String,
     pub occurred_at_unix_ms: u128,
 }
 
@@ -25,11 +25,11 @@ pub struct AuditEvent {
 #[serde(deny_unknown_fields)]
 struct EmptyRequest {}
 
-fn now_unix_ms() -> u128 {
+fn now_unix_ms() -> Result<u128> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
-        .unwrap_or(0)
+        .map_err(|_| SupervisorError::IntegrityFailure("system clock predates Unix epoch"))
 }
 
 /// Serve over inherited anonymous stdin/stdout pipes only.
@@ -58,13 +58,13 @@ pub fn serve_stdio<R: Read, W: Write>(
 
         let (payload, outcome) = dispatch(&request.operation, request.payload);
         let audit = AuditEvent {
-            schema_version: "1.0",
-            event_type: "SUPERVISOR_DECISION",
+            schema_version: "1.0".to_owned(),
+            event_type: "SUPERVISOR_DECISION".to_owned(),
             request_id: request.request_id.clone(),
             correlation_id: request.request_id.clone(),
             operation: request.operation.clone(),
-            outcome,
-            occurred_at_unix_ms: now_unix_ms(),
+            outcome: outcome.to_owned(),
+            occurred_at_unix_ms: now_unix_ms()?,
         };
         let response_payload = json!({
             "result": payload,

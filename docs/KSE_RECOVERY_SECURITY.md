@@ -49,3 +49,10 @@ The policy enters safe mode after the first consecutive startup failure and halt
 ## Verification still required
 
 Rust unit tests, Cargo check, Clippy, Windows named-pipe ACL tests, restricted-token and Job Object integration, crash/rollback simulation, service lifecycle tests, and CI have not been run for this prototype. Do not mark KSE-04 accepted until these gates pass and the owner reviews the threat model.
+
+
+## Decision audit journal primitive
+
+The Rust crate now includes a bounded append-only journal format. Each record is length-prefixed, schema-versioned and monotonically sequenced; reopening validates the entire existing stream and rejects truncated/corrupt tails rather than skipping them. Appends call `sync_data` before returning success. Records contain only request/correlation IDs, operation, outcome and timestamp; request payloads and secret values are not persisted.
+
+This primitive accepts an already-open file handle. The caller must obtain that handle from supervisor-owned storage with restrictive Windows ACLs and exclusive writer ownership. The crate does not yet create or verify those ACLs, provision a trust anchor, rotate/compact the journal, or connect the journal to the Windows service lifecycle. Until that integration exists, the journal primitive is not a protected audit boundary and privileged operations remain disabled.
