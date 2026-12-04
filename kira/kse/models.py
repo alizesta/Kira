@@ -121,7 +121,7 @@ class FindingAssessment(TypedDict):
     priority_score: float
     priority: Literal["P0", "P1", "P2", "P3"]
     evidence_refs: list[EvidenceRef]
-    evidence_types: list[Literal["SOURCE", "INDEX_CONTEXT", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"]]
+    evidence_types: list[Literal["SOURCE", "INDEX_CONTEXT", "TEST_SOURCE", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"]]
     affected_paths: list[str]
     affected_symbols: list[str]
     conflicting_evidence: bool
