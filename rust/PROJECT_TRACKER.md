@@ -805,8 +805,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
   
 ## KSE-08.2 — Update Classes, Dependency Policy & Planning
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
+**Primary agent:** @Hana  
 **Depends on:** KSE-08.1, KSE-06  
 **Goal:** Separate application releases, dependencies and model downloads; each has its own allowlist and approval policy. Generate update plans with current/target version, changelog, files/packages, disk needs, migrations and rollback route. Never silently update GPU drivers, Python, Rust toolchains, OS packages, security software or global PATH.
 
