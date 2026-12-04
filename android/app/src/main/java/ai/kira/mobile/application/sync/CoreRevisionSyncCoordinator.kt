@@ -28,7 +28,10 @@ class CoreRevisionSyncCoordinator(
         val remoteDocument = remote.fetch(key)
         val cached = cache.read(key)
         if (cached == null) {
-            cache.write(key, remoteDocument.toCache(dirty = false))
+            if (!cache.write(key, remoteDocument.toCache(dirty = false))) {
+                val latest = cache.read(key)
+                return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: remoteDocument.revision)
+            }
             cache.clearConflict(key)
             return SharedSyncResult(SharedSyncState.UPDATED_FROM_CORE, remoteDocument.revision)
         }
@@ -49,7 +52,10 @@ class CoreRevisionSyncCoordinator(
         if (remoteDocument.revision < cached.serverRevision) {
             return SharedSyncResult(SharedSyncState.REMOTE_STALE, cached.serverRevision)
         }
-        cache.write(key, remoteDocument.toCache(dirty = false))
+        if (!cache.write(key, remoteDocument.toCache(dirty = false))) {
+            val latest = cache.read(key)
+            return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: cached.serverRevision)
+        }
         cache.clearConflict(key)
         return SharedSyncResult(
             if (remoteDocument.revision == cached.serverRevision) SharedSyncState.UP_TO_DATE
@@ -63,7 +69,10 @@ class CoreRevisionSyncCoordinator(
         require(payload.length <= RevisionedPayload.MAX_PAYLOAD_CHARS)
         val current = cache.read(key)
         val baseRevision = current?.serverRevision ?: 0L
-        cache.write(key, CachedSharedDocument(baseRevision, payload, dirty = true, updatedAtMillis = nowMillis()))
+        if (!cache.write(key, CachedSharedDocument(baseRevision, payload, dirty = true, updatedAtMillis = nowMillis()))) {
+            val latest = cache.read(key)
+            return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: baseRevision)
+        }
         return try {
             val saved = remote.update(key, baseRevision, payload)
             cache.write(key, saved.toCache(dirty = false))
@@ -71,9 +80,11 @@ class CoreRevisionSyncCoordinator(
             SharedSyncResult(SharedSyncState.UPDATED_FROM_CORE, saved.revision)
         } catch (conflictError: CoreRevisionConflictException) {
             val latest = remote.fetch(key)
+            if (latest.revision != conflictError.currentRevision) {
+                throw IllegalStateException("Core conflict revision did not match the subsequent authoritative read.")
+            }
             val conflict = SharedDocumentConflict(
-                baseRevision, payload, maxOf(conflictError.currentRevision, latest.revision),
-                latest.payload, nowMillis()
+                baseRevision, payload, latest.revision, latest.payload, nowMillis()
             )
             cache.writeConflict(key, conflict)
             SharedSyncResult(SharedSyncState.CONFLICT, conflict.remoteRevision, conflict)
@@ -84,10 +95,13 @@ class CoreRevisionSyncCoordinator(
     fun acceptRemote(key: SharedDocumentKey): SharedSyncResult {
         val conflict = cache.readConflict(key)
             ?: throw IllegalStateException("No shared document conflict is pending.")
-        cache.write(
+        if (!cache.write(
             key,
             CachedSharedDocument(conflict.remoteRevision, conflict.remotePayload, dirty = false, updatedAtMillis = nowMillis())
-        )
+        )) {
+            val latest = cache.read(key)
+            return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: conflict.remoteRevision)
+        }
         cache.clearConflict(key)
         return SharedSyncResult(SharedSyncState.UPDATED_FROM_CORE, conflict.remoteRevision)
     }
@@ -103,9 +117,12 @@ class CoreRevisionSyncCoordinator(
             SharedSyncResult(SharedSyncState.UPDATED_FROM_CORE, saved.revision)
         } catch (conflictError: CoreRevisionConflictException) {
             val latest = remote.fetch(key)
+            if (latest.revision != conflictError.currentRevision) {
+                throw IllegalStateException("Core conflict revision did not match the subsequent authoritative read.")
+            }
             val next = conflict.copy(
                 baseRevision = conflict.remoteRevision,
-                remoteRevision = maxOf(conflictError.currentRevision, latest.revision),
+                remoteRevision = latest.revision,
                 remotePayload = latest.payload,
                 detectedAtMillis = nowMillis()
             )
