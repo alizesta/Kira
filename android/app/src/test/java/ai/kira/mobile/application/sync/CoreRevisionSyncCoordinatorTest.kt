@@ -86,6 +86,23 @@ class CoreRevisionSyncCoordinatorTest {
         assertNull(cache.readConflict(key))
     }
 
+    @Test
+    fun failedOptimisticWriteKeepsLocalDraftAndStoresAuthoritativeConflict() {
+        val cache = FakeCache().apply {
+            write(key, CachedSharedDocument(1, "old-local", false, 10))
+        }
+        val remote = FakeRemote(RevisionedPayload(2, "newer-remote", 20))
+        val coordinator = CoreRevisionSyncCoordinator(remote, cache) { 30 }
+
+        val result = coordinator.saveLocal(key, "edited-local")
+
+        assertEquals(SharedSyncState.CONFLICT, result.state)
+        assertEquals("edited-local", cache.read(key)?.payload)
+        assertTrue(cache.read(key)?.dirty == true)
+        assertEquals("newer-remote", cache.readConflict(key)?.remotePayload)
+        assertEquals(1L, cache.readConflict(key)?.baseRevision)
+    }
+
     private class FakeCache : SharedDocumentCache {
         private val documents = mutableMapOf<SharedDocumentKey, CachedSharedDocument>()
         private val conflicts = mutableMapOf<SharedDocumentKey, SharedDocumentConflict>()
