@@ -75,7 +75,7 @@ class AndroidTextToSpeechPlayer(context: Context) {
             return
         }
         stopInternal()
-
+        try {
         val locale = Locale.forLanguageTag(languageTag)
         val availability = engine.isLanguageAvailable(locale)
         if (availability < TextToSpeech.LANG_AVAILABLE) {
@@ -115,6 +115,10 @@ class AndroidTextToSpeechPlayer(context: Context) {
         val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId)
         if (result == TextToSpeech.ERROR) {
             finishUtterance(utteranceId, "شروع پخش گفتار ناموفق بود.")
+        }
+        } catch (_: Exception) {
+            stopInternal()
+            mutableState.value = SpeechPlaybackState.Failed("موتور گفتار نتوانست این متن را پخش کند.")
         }
     }
 
