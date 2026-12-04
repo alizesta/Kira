@@ -397,6 +397,12 @@ fn read_overlapped(
     if buffer.is_empty() {
         return Ok(0);
     }
+    if timeout_ms == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "Windows supervisor pipe read deadline expired",
+        ));
+    }
     let (mut overlapped, _event_guard) = new_overlapped_event()?;
     let mut transferred = 0_u32;
     let read = unsafe {
@@ -430,6 +436,12 @@ fn write_overlapped(
 ) -> io::Result<usize> {
     if buffer.is_empty() {
         return Ok(0);
+    }
+    if timeout_ms == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "Windows supervisor pipe write deadline expired",
+        ));
     }
     let (mut overlapped, _event_guard) = new_overlapped_event()?;
     let mut transferred = 0_u32;
