@@ -53,7 +53,7 @@ Backup evidence in a repair plan is a metadata receipt, not proof that the curre
 
 ## Owner verification and remaining work
 
-Sixteen focused regression tests are authored for allowlist boundaries, all five planning modes, backup requirements, config migration binding, owner approval gating, under-evidenced faults, logical scope, plan hash/hydration and schema shape. They are **not executed**. No Python tests, compile/import check, build, Clippy, GitHub Actions or Windows runtime validation was run for this task.
+Eighteen focused regression tests are authored for allowlist boundaries, all five planning modes, backup requirements, exact config-migration binding, owner approval gating, unknown/under-evidenced faults, protected logical scopes, plan hash/hydration and schema shape. They are **not executed**. No Python tests, compile/import check, build, Clippy, GitHub Actions or Windows runtime validation was run for this task.
 
 The exact Windows release packaging allowlist still needs a separate reviewed change to include the required KSE source/schema files; this plan registry must not be assumed to be installed or active in the current Windows release. No repair executor or elevated permission is enabled by this task.
 
