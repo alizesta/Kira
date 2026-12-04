@@ -1,0 +1,120 @@
+package ai.kira.mobile.platform.discovery
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** A local-network discovery result is untrusted metadata, never an authenticated PC session. */
+data class DiscoveredKiraPc(
+    val serviceName: String,
+    val hostAddress: String,
+    val port: Int,
+    val protocolVersion: String,
+    val pairingRequired: Boolean
+)
+
+class AndroidPcDiscovery(context: Context) {
+    private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val active = AtomicBoolean(false)
+    private var listener: NsdManager.DiscoveryListener? = null
+    private val resolving = HashSet<String>()
+
+    @Synchronized
+    fun start(
+        onFound: (DiscoveredKiraPc) -> Unit,
+        onStatus: (String) -> Unit
+    ) {
+        if (!active.compareAndSet(false, true)) return
+        val discovery = object : NsdManager.DiscoveryListener {
+            override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {
+                stop()
+                onStatus("شروع کشف رایانه ناموفق بود (کد $errorCode).")
+            }
+
+            override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {
+                stop()
+                onStatus("توقف کشف رایانه ناموفق بود (کد $errorCode).")
+            }
+
+            override fun onDiscoveryStarted(serviceType: String?) {
+                onStatus("در حال جست‌وجوی سرویس Kira روی شبکهٔ محلی…")
+            }
+
+            override fun onDiscoveryStopped(serviceType: String?) {
+                active.set(false)
+                onStatus("کشف شبکه متوقف شد.")
+            }
+
+            override fun onServiceFound(serviceInfo: NsdServiceInfo?) {
+                val candidate = serviceInfo ?: return
+                if (candidate.serviceType != SERVICE_TYPE) return
+                val key = candidate.serviceName.take(MAX_SERVICE_NAME_CHARS)
+                synchronized(resolving) {
+                    if (!resolving.add(key)) return
+                }
+                manager.resolveService(candidate, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {
+                        synchronized(resolving) { resolving.remove(key) }
+                    }
+
+                    override fun onServiceResolved(resolved: NsdServiceInfo?) {
+                        synchronized(resolving) { resolving.remove(key) }
+                        val host = resolved?.host ?: return
+                        if (!isPrivateLanAddress(host)) return
+                        val attributes = resolved.attributes
+                        val protocol = attributes["protocol"]?.toString(Charsets.UTF_8).orEmpty()
+                        val pairing = attributes["pairing_required"]?.toString(Charsets.UTF_8)
+                            ?.equals("true", ignoreCase = true) == true
+                        if (protocol != SUPPORTED_PROTOCOL || !pairing) return
+                        onFound(
+                            DiscoveredKiraPc(
+                                serviceName = resolved.serviceName.take(MAX_SERVICE_NAME_CHARS),
+                                hostAddress = host.hostAddress.orEmpty(),
+                                port = resolved.port,
+                                protocolVersion = protocol,
+                                pairingRequired = pairing
+                            )
+                        )
+                    }
+                })
+            }
+
+            override fun onServiceLost(serviceInfo: NsdServiceInfo?) = Unit
+        }
+        listener = discovery
+        try {
+            manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
+        } catch (error: RuntimeException) {
+            active.set(false)
+            listener = null
+            onStatus(error.message?.take(120) ?: "کشف شبکه در این دستگاه در دسترس نیست.")
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        val current = listener ?: return
+        listener = null
+        active.set(false)
+        try {
+            manager.stopServiceDiscovery(current)
+        } catch (_: IllegalArgumentException) {
+            // The platform may already have stopped this listener.
+        }
+        synchronized(resolving) { resolving.clear() }
+    }
+
+    private fun isPrivateLanAddress(address: InetAddress): Boolean =
+        !address.isAnyLocalAddress &&
+            !address.isLoopbackAddress &&
+            !address.isMulticastAddress &&
+            (address.isSiteLocalAddress || address.isLinkLocalAddress)
+
+    private companion object {
+        const val SERVICE_TYPE = "_kira-pc._tcp."
+        const val SUPPORTED_PROTOCOL = "1"
+        const val MAX_SERVICE_NAME_CHARS = 80
+    }
+}
