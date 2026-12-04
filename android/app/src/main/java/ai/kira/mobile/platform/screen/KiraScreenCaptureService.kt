@@ -193,10 +193,10 @@ class KiraScreenCaptureService : Service() {
                 redactionPaint
             )
 
-            val outputBitmap = if (visible.width > ScreenFramePolicy.MAX_CAPTURE_DIMENSION || visible.height > MAX_CAPTURE_DIMENSION) {
+            val outputBitmap = if (visible.width > ScreenFramePolicy.MAX_CAPTURE_DIMENSION || visible.height > ScreenFramePolicy.MAX_CAPTURE_DIMENSION) {
                 val factor = min(
-                    MAX_CAPTURE_DIMENSION.toFloat() / visible.width,
-                    MAX_CAPTURE_DIMENSION.toFloat() / visible.height
+                    ScreenFramePolicy.MAX_CAPTURE_DIMENSION.toFloat() / visible.width,
+                    ScreenFramePolicy.MAX_CAPTURE_DIMENSION.toFloat() / visible.height
                 )
                 Bitmap.createScaledBitmap(
                     visible,
@@ -216,7 +216,6 @@ class KiraScreenCaptureService : Service() {
             } finally {
                 outputBitmap.recycle()
             }
-        }
     }
 
     private fun createNotificationChannel() {
