@@ -288,9 +288,54 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<Option
     Ok(Some(value))
 }
 
+struct BoundedFrameWriter {
+    bytes: Vec<u8>,
+    exceeded: bool,
+}
+
+impl BoundedFrameWriter {
+    fn new() -> Self {
+        Self {
+            bytes: Vec::with_capacity(MAX_FRAME_BYTES.min(8_192)),
+            exceeded: false,
+        }
+    }
+}
+
+impl Write for BoundedFrameWriter {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        let Some(new_length) = self.bytes.len().checked_add(buffer.len()) else {
+            self.exceeded = true;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "IPC frame size overflow",
+            ));
+        };
+        if new_length > MAX_FRAME_BYTES {
+            self.exceeded = true;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "IPC frame exceeds the configured limit",
+            ));
+        }
+        self.bytes.extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<()> {
-    let bytes = serde_json::to_vec(value)?;
-    if bytes.is_empty() || bytes.len() > MAX_FRAME_BYTES {
+    let mut bounded = BoundedFrameWriter::new();
+    let serialization = serde_json::to_writer(&mut bounded, value);
+    if bounded.exceeded {
+        return Err(SupervisorError::FrameTooLarge);
+    }
+    serialization?;
+    let bytes = bounded.bytes;
+    if bytes.is_empty() {
         return Err(SupervisorError::FrameTooLarge);
     }
     let length = u32::try_from(bytes.len())
@@ -449,6 +494,17 @@ mod tests {
             read_frame::<_, Value>(&mut cursor),
             Err(SupervisorError::FrameTooLarge)
         ));
+    }
+
+    #[test]
+    fn frame_writer_rejects_oversized_json_before_writing_prefix() {
+        let value = json!({"payload": "x".repeat(MAX_FRAME_BYTES + 1)});
+        let mut output = Vec::new();
+        assert!(matches!(
+            write_frame(&mut output, &value),
+            Err(SupervisorError::FrameTooLarge)
+        ));
+        assert!(output.is_empty());
     }
 
     struct InterruptedOnce<R> {
