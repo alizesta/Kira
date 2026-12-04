@@ -44,6 +44,9 @@ pub struct FileEvidence {
     pub sha256: String,
 }
 
+pub const MAX_STAGED_FILE_BYTES: u64 = 67_108_864;
+pub const MAX_HASHED_FILE_BYTES: u64 = 1_073_741_824;
+
 pub fn validate_sandbox_plan(plan: &SandboxPlan) -> Result<()> {
     let limits = &plan.limits;
     if limits.max_duration_ms == 0
@@ -145,7 +148,7 @@ pub fn validate_stage_file(
         return Err(SupervisorError::UnsafePath);
     }
 
-    let hash = sha256_file(&canonical)?;
+    let hash = sha256_file_bounded(&canonical, MAX_STAGED_FILE_BYTES)?;
     if let Some(expected) = expected_sha256 {
         if !valid_sha256(expected) || !constant_time_hex_eq(&hash, expected) {
             return Err(SupervisorError::IntegrityFailure("staged file digest does not match"));
@@ -226,16 +229,42 @@ fn is_reserved_windows_device_component(component: &str) -> bool {
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
+    sha256_file_bounded(path, MAX_HASHED_FILE_BYTES)
+}
+
+/// Hash one regular file without reading beyond the caller's explicit byte budget.
+/// The size is checked before and after reading to detect concurrent size changes.
+pub fn sha256_file_bounded(path: &Path, max_bytes: u64) -> Result<String> {
+    if max_bytes == 0 {
+        return Err(SupervisorError::InvalidInput("file hash byte limit must be positive"));
+    }
     let file = File::open(path)?;
+    let initial_length = file.metadata()?.len();
+    if !file.metadata()?.is_file() || initial_length > max_bytes {
+        return Err(SupervisorError::InvalidInput("file exceeds the configured hash byte limit"));
+    }
+
     let mut reader = BufReader::new(file);
     let mut digest = Sha256::new();
+    let mut total = 0_u64;
     let mut buffer = [0_u8; 64 * 1024];
     loop {
         let read = reader.read(&mut buffer)?;
         if read == 0 {
             break;
         }
+        total = total
+            .checked_add(read as u64)
+            .ok_or(SupervisorError::IntegrityFailure("file hash byte count overflow"))?;
+        if total > max_bytes {
+            return Err(SupervisorError::InvalidInput("file grew beyond the configured hash byte limit"));
+        }
         digest.update(&buffer[..read]);
+    }
+
+    let final_length = reader.get_ref().metadata()?.len();
+    if total != initial_length || final_length != initial_length {
+        return Err(SupervisorError::IntegrityFailure("file size changed while hashing"));
     }
     Ok(encode_hex(&digest.finalize()))
 }
@@ -365,6 +394,17 @@ mod tests {
         }
         assert!(validate_relative_path("conifer/file.txt").is_ok());
         assert!(validate_relative_path("COM10/file.txt").is_ok());
+    }
+
+    #[test]
+    fn bounded_file_hash_rejects_oversized_input() {
+        let root = temporary_root();
+        let file = root.join("large.bin");
+        assert!(fs::write(&file, b"12345").is_ok());
+        assert!(sha256_file_bounded(&file, 4).is_err());
+        assert!(sha256_file_bounded(&file, 5).is_ok());
+        assert!(sha256_file_bounded(&file, 0).is_err());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
