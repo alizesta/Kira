@@ -329,7 +329,8 @@ TIER4_PREREQUISITES = MappingProxyType({
     "deployment.activate": frozenset({
         "KSE-04", "KSE-04A", "KSE-06.1", "KSE-06.2", "KSE-06.3",
         "KSE-08.1", "KSE-08.2", "KSE-08.3",
-        "KSE-10.1", "KSE-10.2", "KSE-10.3", "KSE-12",
+        "KSE-10.1", "KSE-10.2", "KSE-10.3",
+        "KSE-12", "KSE-13.3", "KSE-14.3",
     }),
 })
 
