@@ -5,6 +5,7 @@ import ai.kira.mobile.domain.model.ModelFailureKind
 import ai.kira.mobile.domain.model.ModelGatewayException
 import ai.kira.mobile.domain.model.ModelRequest
 import ai.kira.mobile.domain.repository.ModelGateway
+import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import ai.kira.mobile.domain.repository.ProviderRepository
 import ai.kira.mobile.domain.repository.ProviderTransport
 import kotlinx.coroutines.CancellationException
@@ -20,8 +21,13 @@ class RoutedModelGateway(
     private val selector: ProviderRouteSelector = ProviderRouteSelector()
 ) : ModelGateway {
     override fun stream(request: ModelRequest): Flow<ModelEvent> = flow {
+        DeviceModeCapabilityBoundary.requireLocalScope(request.accountId, request.deviceId)
         val routes = withContext(Dispatchers.IO) {
-            selector.select(repository.routes(request.accountId, request.deviceId)).take(MAX_ATTEMPTS)
+            val configuredRoutes = repository.routes(request.accountId, request.deviceId)
+            configuredRoutes.forEach { route ->
+                DeviceModeCapabilityBoundary.requireLocalRoute(route, request.accountId, request.deviceId)
+            }
+            selector.select(configuredRoutes).take(MAX_ATTEMPTS)
         }
         if (routes.isEmpty()) throw ModelGatewayException(
             ModelFailureKind.NO_ELIGIBLE_ROUTE, false,

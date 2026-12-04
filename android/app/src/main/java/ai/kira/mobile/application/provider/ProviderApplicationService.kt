@@ -5,6 +5,7 @@ import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.model.ProviderCatalog
 import ai.kira.mobile.domain.model.ProviderRoute
 import ai.kira.mobile.domain.policy.FreeModelPolicy
+import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import ai.kira.mobile.domain.repository.ProviderDiscoveryRepository
 import ai.kira.mobile.domain.repository.ProviderRepository
 import kotlinx.coroutines.Dispatchers
@@ -16,10 +17,17 @@ class ProviderApplicationService(
 ) {
     fun supportedProviders() = ProviderCatalog.all()
 
-    suspend fun routes(accountId: AccountId, deviceId: DeviceId): List<ProviderRoute> =
-        withContext(Dispatchers.IO) { repository.routes(accountId, deviceId) }
+    suspend fun routes(accountId: AccountId, deviceId: DeviceId): List<ProviderRoute> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
+        return withContext(Dispatchers.IO) {
+            repository.routes(accountId, deviceId).also { routes ->
+                routes.forEach { DeviceModeCapabilityBoundary.requireLocalRoute(it, accountId, deviceId) }
+            }
+        }
+    }
 
     suspend fun discoverModels(accountId: AccountId, deviceId: DeviceId, providerId: String, apiKey: String): List<String> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val id = ProviderCatalog.get(providerId).id
         val models = FreeModelPolicy.verifiedModels(id, discovery.discoverModels(id, validateApiKey(apiKey)))
         require(models.isNotEmpty()) { "No verified free chat model is available for this provider." }
@@ -28,6 +36,7 @@ class ProviderApplicationService(
     }
 
     suspend fun connect(accountId: AccountId, deviceId: DeviceId, providerId: String, modelId: String, apiKey: String): ProviderRoute {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val id = ProviderCatalog.get(providerId).id
         val available = withContext(Dispatchers.IO) { repository.cachedModels(accountId, deviceId, id) }
         require(modelId in available && FreeModelPolicy.isVerifiedFreeChatModel(id, modelId))
@@ -36,6 +45,7 @@ class ProviderApplicationService(
     }
 
     suspend fun refresh(accountId: AccountId, deviceId: DeviceId, providerId: String): List<String> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val id = ProviderCatalog.get(providerId).id
         val key = withContext(Dispatchers.IO) { repository.apiKey(accountId, deviceId, id) }
         val models = FreeModelPolicy.verifiedModels(id, discovery.discoverModels(id, key))
@@ -49,6 +59,7 @@ class ProviderApplicationService(
     }
 
     suspend fun selectModel(accountId: AccountId, deviceId: DeviceId, providerId: String, modelId: String) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val id = ProviderCatalog.get(providerId).id
         val available = withContext(Dispatchers.IO) { repository.cachedModels(accountId, deviceId, id) }
         require(modelId in available && FreeModelPolicy.isVerifiedFreeChatModel(id, modelId))
@@ -56,11 +67,13 @@ class ProviderApplicationService(
     }
 
     suspend fun setEnabled(accountId: AccountId, deviceId: DeviceId, providerId: String, enabled: Boolean) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val id = ProviderCatalog.get(providerId).id
         withContext(Dispatchers.IO) { repository.setEnabled(accountId, deviceId, id, enabled) }
     }
 
     suspend fun move(accountId: AccountId, deviceId: DeviceId, providerId: String, delta: Int) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         require(delta == -1 || delta == 1)
         val id = ProviderCatalog.get(providerId).id
         withContext(Dispatchers.IO) { repository.move(accountId, deviceId, id, delta) }

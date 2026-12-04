@@ -9,11 +9,13 @@ import ai.kira.mobile.domain.model.LocalMemoryKind
 import ai.kira.mobile.domain.model.NewLocalMemory
 import ai.kira.mobile.domain.model.SessionId
 import ai.kira.mobile.domain.repository.LocalMemoryRepository
+import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import java.util.UUID
 
 class SqliteLocalMemoryRepository(private val database: KiraLocalDatabase) : LocalMemoryRepository {
     @Synchronized
     override fun put(memory: NewLocalMemory): LocalMemoryEntry {
+        DeviceModeCapabilityBoundary.requireLocalScope(memory.accountId, memory.deviceId)
         val id = UUID.randomUUID().toString()
         database.writableDatabase.insertOrThrow("local_memory", null, ContentValues().apply {
             put("account_id", memory.accountId.value)
@@ -41,6 +43,7 @@ class SqliteLocalMemoryRepository(private val database: KiraLocalDatabase) : Loc
         nowMillis: Long,
         limit: Int
     ): List<LocalMemoryEntry> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         require(nowMillis >= 0L)
         val result = mutableListOf<LocalMemoryEntry>()
         database.readableDatabase.rawQuery(
@@ -78,6 +81,7 @@ class SqliteLocalMemoryRepository(private val database: KiraLocalDatabase) : Loc
         characterId: CharacterId,
         memoryId: String
     ): Boolean {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         require(memoryId.isNotBlank() && memoryId.length <= 128)
         return database.writableDatabase.delete(
             "local_memory",
@@ -92,22 +96,28 @@ class SqliteLocalMemoryRepository(private val database: KiraLocalDatabase) : Loc
         deviceId: DeviceId,
         characterId: CharacterId,
         sessionId: SessionId
-    ): Int = database.writableDatabase.delete(
-        "local_memory",
-        "account_id = ? AND device_id = ? AND character_id = ? AND kind = 'SESSION' AND session_id = ?",
-        arrayOf(accountId.value, deviceId.value, characterId.value, sessionId.value)
-    )
+    ): Int {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
+        return database.writableDatabase.delete(
+            "local_memory",
+            "account_id = ? AND device_id = ? AND character_id = ? AND kind = 'SESSION' AND session_id = ?",
+            arrayOf(accountId.value, deviceId.value, characterId.value, sessionId.value)
+        )
+    }
 
     @Synchronized
-    override fun clearCharacter(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId): Int =
-        database.writableDatabase.delete(
+    override fun clearCharacter(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId): Int {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
+        return database.writableDatabase.delete(
             "local_memory",
             "account_id = ? AND device_id = ? AND character_id = ?",
             arrayOf(accountId.value, deviceId.value, characterId.value)
         )
+    }
 
     @Synchronized
     override fun purgeExpired(accountId: AccountId, deviceId: DeviceId, nowMillis: Long): Int {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         require(nowMillis >= 0L)
         return database.writableDatabase.delete(
             "local_memory",
@@ -117,12 +127,14 @@ class SqliteLocalMemoryRepository(private val database: KiraLocalDatabase) : Loc
     }
 
     @Synchronized
-    override fun clearDevice(accountId: AccountId, deviceId: DeviceId): Int =
-        database.writableDatabase.delete(
+    override fun clearDevice(accountId: AccountId, deviceId: DeviceId): Int {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
+        return database.writableDatabase.delete(
             "local_memory",
             "account_id = ? AND device_id = ?",
             arrayOf(accountId.value, deviceId.value)
         )
+    }
 
     private companion object { const val MAX_QUERY_LIMIT = 200 }
 }

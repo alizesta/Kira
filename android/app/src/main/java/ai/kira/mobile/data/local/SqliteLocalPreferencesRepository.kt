@@ -5,10 +5,12 @@ import android.database.sqlite.SQLiteDatabase
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.repository.LocalPreferencesRepository
+import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 
 class SqliteLocalPreferencesRepository(private val database: KiraLocalDatabase) : LocalPreferencesRepository {
     @Synchronized
     override fun get(accountId: AccountId, deviceId: DeviceId, key: String): String? {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         validateKey(key)
         return database.readableDatabase.rawQuery(
             """
@@ -22,6 +24,7 @@ class SqliteLocalPreferencesRepository(private val database: KiraLocalDatabase) 
 
     @Synchronized
     override fun put(accountId: AccountId, deviceId: DeviceId, key: String, value: String) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         validateKey(key)
         require(value.length <= MAX_VALUE_LENGTH)
         val values = ContentValues().apply {

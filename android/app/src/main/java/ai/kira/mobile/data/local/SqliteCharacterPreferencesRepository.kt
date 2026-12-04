@@ -6,10 +6,12 @@ import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
+import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 
 class SqliteCharacterPreferencesRepository(private val database: KiraLocalDatabase) : CharacterPreferencesRepository {
     @Synchronized
     override fun get(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, key: String): String? {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         validateKey(key)
         return database.readableDatabase.rawQuery(
             """
@@ -23,6 +25,7 @@ class SqliteCharacterPreferencesRepository(private val database: KiraLocalDataba
 
     @Synchronized
     override fun put(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, key: String, value: String) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         validateKey(key)
         require(value.length <= MAX_VALUE_LENGTH) { "Preference value is too long." }
         val values = ContentValues().apply {

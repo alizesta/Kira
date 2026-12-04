@@ -7,6 +7,7 @@ import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.model.ProviderCatalog
 import ai.kira.mobile.domain.model.ProviderRoute
 import ai.kira.mobile.domain.policy.FreeModelPolicy
+import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import ai.kira.mobile.domain.repository.ProviderRepository
 
 class SqliteProviderRepository(private val database: KiraLocalDatabase) : ProviderRepository {
@@ -14,6 +15,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun routes(accountId: AccountId, deviceId: DeviceId): List<ProviderRoute> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val result = mutableListOf<ProviderRoute>()
         database.readableDatabase.rawQuery(
             """
@@ -40,6 +42,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun cachedModels(accountId: AccountId, deviceId: DeviceId, providerId: String): List<String> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         ProviderCatalog.get(providerId)
         val result = mutableListOf<String>()
         database.readableDatabase.rawQuery(
@@ -55,6 +58,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun apiKey(accountId: AccountId, deviceId: DeviceId, providerId: String): String {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val encrypted = database.readableDatabase.rawQuery(
             "SELECT encrypted_api_key FROM provider_routes WHERE account_id = ? AND device_id = ? AND provider_id = ? LIMIT 1",
             arrayOf(accountId.value, deviceId.value, ProviderCatalog.get(providerId).id)
@@ -65,6 +69,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun cacheModels(accountId: AccountId, deviceId: DeviceId, providerId: String, modelIds: List<String>) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val id = ProviderCatalog.get(providerId).id
         val models = FreeModelPolicy.verifiedModels(id, modelIds)
         require(models.isNotEmpty())
@@ -85,6 +90,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun saveRoute(accountId: AccountId, deviceId: DeviceId, providerId: String, modelId: String, apiKey: String?) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val definition = ProviderCatalog.get(providerId)
         require(modelId in cachedModels(accountId, deviceId, definition.id))
         val db = database.writableDatabase
@@ -108,6 +114,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun setEnabled(accountId: AccountId, deviceId: DeviceId, providerId: String, enabled: Boolean) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val changed = database.writableDatabase.update(
             "provider_routes", ContentValues().apply { put("enabled", if (enabled) 1 else 0) },
             "account_id = ? AND device_id = ? AND provider_id = ?",
@@ -118,6 +125,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun move(accountId: AccountId, deviceId: DeviceId, providerId: String, delta: Int) {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         require(delta == -1 || delta == 1)
         val ids = mutableListOf<String>()
         database.readableDatabase.rawQuery(

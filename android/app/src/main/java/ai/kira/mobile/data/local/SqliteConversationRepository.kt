@@ -12,11 +12,13 @@ import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.NewChatMessage
 import ai.kira.mobile.domain.model.SessionId
 import ai.kira.mobile.domain.repository.ConversationRepository
+import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import java.util.UUID
 
 class SqliteConversationRepository(private val database: KiraLocalDatabase) : ConversationRepository {
     @Synchronized
     override fun create(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, title: String, nowMillis: Long): ConversationSummary {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val safeTitle = title.trim()
         require(safeTitle.isNotEmpty() && safeTitle.length <= MAX_TITLE_LENGTH)
         val conversationId = ConversationId(UUID.randomUUID().toString())
@@ -42,6 +44,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
 
     @Synchronized
     override fun append(message: NewChatMessage): ChatMessageRecord {
+        DeviceModeCapabilityBoundary.requireLocalScope(message.accountId, message.deviceId)
         require(message.content.isNotBlank() && message.content.length <= MAX_MESSAGE_LENGTH)
         require(message.route.length <= MAX_ROUTE_LENGTH)
         val db = database.writableDatabase
@@ -123,6 +126,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
 
     @Synchronized
     override fun list(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, limit: Int): List<ConversationSummary> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val result = mutableListOf<ConversationSummary>()
         database.readableDatabase.rawQuery(
             """
@@ -150,6 +154,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
         beforeSequenceExclusive: Long?,
         limit: Int
     ): List<ChatMessageRecord> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         require(beforeSequenceExclusive == null || beforeSequenceExclusive > 0L)
         val db = database.readableDatabase
         val conversationExists = db.rawQuery(
@@ -201,6 +206,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
         conversationId: ConversationId,
         limit: Int
     ): List<ChatMessageRecord> {
+        DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val db = database.readableDatabase
         val conversationExists = db.rawQuery(
             """
