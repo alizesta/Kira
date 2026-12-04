@@ -320,7 +320,7 @@ TIER3_CAPABILITIES = frozenset({
     "repair.stateless_worker",
 })
 
-TIER4_PREREQUISITES: dict[str, frozenset[str]] = {
+TIER4_PREREQUISITES = MappingProxyType({
     "process.execute_bounded": frozenset({
         "KSE-04", "KSE-04A", "KSE-05.2", "KSE-06", "KSE-12",
     }),
@@ -330,7 +330,7 @@ TIER4_PREREQUISITES: dict[str, frozenset[str]] = {
     "recovery.execute": frozenset({
         "KSE-04", "KSE-06", "KSE-10",
     }),
-}
+})
 
 TIER3_PREREQUISITES = frozenset({"KSE-04", "KSE-06", "KSE-07", "KSE-10"})
 TIER2_CAPABILITIES = frozenset({"repository.stage_write", "update.download_approved"})
