@@ -141,7 +141,7 @@ impl DeploymentJournal {
                     "deployment journal sequence, chain or schema is invalid",
                 ));
             }
-            validate_transition(latest.as_ref(), &record)?;
+            validate_transition(latest.as_ref(), last_known_good.as_ref(), &record)?;
             let snapshot = DeploymentSnapshot {
                 bundle_id: record.bundle_id.clone(),
                 source_commit: record.source_commit.clone(),
@@ -207,7 +207,7 @@ impl DeploymentJournal {
             previous_sha256: self.previous_sha256.clone(),
             record_sha256: String::new(),
         };
-        validate_transition(self.latest.as_ref(), &record)?;
+        validate_transition(self.latest.as_ref(), self.last_known_good.as_ref(), &record)?;
         let mut record = record;
         record.record_sha256 = calculate_record_sha256(&record)?;
         let bytes = serde_json::to_vec(&record)?;
@@ -389,6 +389,7 @@ impl DeploymentJournal {
         pointer_path: &Path,
     ) -> Result<DeploymentRecovery> {
         let Some(latest) = self.latest.clone() else {
+            clear_active_pointer(pointer_path)?;
             return Ok(DeploymentRecovery::Empty);
         };
 
@@ -414,6 +415,21 @@ impl DeploymentJournal {
                 return Ok(DeploymentRecovery::UnactivatedCandidate {
                     bundle_id: latest.bundle_id,
                 });
+            }
+            DeploymentPhase::Abandoned => {
+                if let Some(known_good) = self.last_known_good.clone() {
+                    write_active_pointer(pointer_path, &known_good)?;
+                } else {
+                    clear_active_pointer(pointer_path)?;
+                }
+                self.append_phase(
+                    &latest.bundle_id,
+                    &latest.source_commit,
+                    DeploymentPhase::Reported,
+                )?;
+                Ok(DeploymentRecovery::UnactivatedCandidate {
+                    bundle_id: latest.bundle_id,
+                })
             }
             DeploymentPhase::ActivationPending
             | DeploymentPhase::ActiveCandidate
@@ -472,6 +488,7 @@ impl DeploymentJournal {
 
 fn validate_transition(
     current: Option<&DeploymentSnapshot>,
+    last_known_good: Option<&DeploymentSnapshot>,
     next: &DeploymentRecord,
 ) -> Result<()> {
     match current {
@@ -500,7 +517,11 @@ fn validate_transition(
         }
         Some(previous)
             if previous.phase == DeploymentPhase::RollbackPending
-                && next.phase == DeploymentPhase::KnownGoodActive =>
+                && next.phase == DeploymentPhase::KnownGoodActive
+                && last_known_good.is_some_and(|known_good| {
+                    known_good.bundle_id == next.bundle_id
+                        && known_good.source_commit == next.source_commit
+                }) =>
         {
             Ok(())
         }
