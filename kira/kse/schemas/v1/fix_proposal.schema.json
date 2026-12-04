@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/fix_proposal.schema.json",
+  "title": "KSE Approval-Gated Fix Proposal Contracts v1",
+  "$defs": {
+    "FixProposal": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "proposal_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+        "validation_report_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{7,64}$"
+        },
+        "finding_fingerprint": { "$ref": "common.schema.json#/$defs/Sha256" },
+        "finding_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+        },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
+        "priority_score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "mode": {
+          "type": "string",
+          "enum": ["REPORT_ONLY", "OWNER_APPROVED_STAGING"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["REPORT_ONLY", "AWAITING_STAGE_APPROVAL", "STAGED"]
+        },
+        "reason_codes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "plan": {
+          "oneOf": [
+            { "$ref": "workflow.schema.json#/$defs/ChangePlan" },
+            { "type": "null" }
+          ]
+        },
+        "plan_sha256": {
+          "oneOf": [
+            { "$ref": "common.schema.json#/$defs/Sha256" },
+            { "type": "null" }
+          ]
+        },
+        "patch_id": {
+          "oneOf": [
+            { "type": "string", "pattern": "^patch-[0-9a-f]{32}$" },
+            { "type": "null" }
+          ]
+        },
+        "patch_sha256": {
+          "oneOf": [
+            { "$ref": "common.schema.json#/$defs/Sha256" },
+            { "type": "null" }
+          ]
+        },
+        "staged_paths": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "correlation_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "audit_recorded": { "type": "boolean" },
+        "automatic_execution_enabled": { "const": false },
+        "proposal_sha256": { "$ref": "common.schema.json#/$defs/Sha256" }
+      },
+      "required": [
+        "schema_version",
+        "proposal_id",
+        "validation_report_id",
+        "source_revision",
+        "finding_fingerprint",
+        "finding_ids",
+        "severity",
+        "confidence",
+        "priority",
+        "priority_score",
+        "mode",
+        "status",
+        "reason_codes",
+        "plan",
+        "plan_sha256",
+        "patch_id",
+        "patch_sha256",
+        "staged_paths",
+        "correlation_id",
+        "created_at",
+        "updated_at",
+        "audit_recorded",
+        "automatic_execution_enabled",
+        "proposal_sha256"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": { "mode": { "const": "REPORT_ONLY" } },
+            "required": ["mode"]
+          },
+          "then": {
+            "properties": {
+              "status": { "const": "REPORT_ONLY" },
+              "plan": { "type": "null" },
+              "plan_sha256": { "type": "null" },
+              "patch_id": { "type": "null" },
+              "patch_sha256": { "type": "null" },
+              "staged_paths": { "maxItems": 0 }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "mode": { "const": "OWNER_APPROVED_STAGING" } },
+            "required": ["mode"]
+          },
+          "then": {
+            "properties": {
+              "status": { "enum": ["AWAITING_STAGE_APPROVAL", "STAGED"] },
+              "plan": { "type": "object" },
+              "plan_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
+              "audit_recorded": { "const": true }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "STAGED" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "mode": { "const": "OWNER_APPROVED_STAGING" },
+              "patch_id": { "type": "string", "pattern": "^patch-[0-9a-f]{32}$" },
+              "patch_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
+              "staged_paths": { "minItems": 1 }
+            }
+          },
+          "else": {
+            "properties": {
+              "patch_id": { "type": "null" },
+              "patch_sha256": { "type": "null" },
+              "staged_paths": { "maxItems": 0 }
+            }
+          }
+        }
+      ]
+    },
+    "FixStageApproval": {
+      "type": "object",
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "approval_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+        "purpose": { "const": "FIX_STAGE" },
+        "proposal_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+        "plan_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{7,64}$"
+        },
+        "correlation_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+        "expires_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      },
+      "required": [
+        "schema_version",
+        "approval_id",
+        "purpose",
+        "proposal_id",
+        "plan_sha256",
+        "source_revision",
+        "correlation_id",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
