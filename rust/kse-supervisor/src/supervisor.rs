@@ -1,16 +1,19 @@
 use crate::{
     audit::AuditJournal,
     ipc::{
-        read_frame, verify_client_hello, write_frame, AuthenticatedMessage,
-        AuthenticatedSession, ClientHello, LaunchSecret, ServerHello,
+        read_frame, read_frame_with_deadline, verify_client_hello, write_frame,
+        write_frame_with_deadline, AuthenticatedMessage, AuthenticatedSession, ClientHello,
+        IoDeadlineControl, LaunchSecret, ServerHello,
     },
     Result, SupervisorError,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{io::{Read, Write}, path::Path};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zeroize::Zeroize;
+
+const IPC_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +85,8 @@ impl<R: Read, W: Write> Write for DuplexIo<'_, R, W> {
         self.output.flush()
     }
 }
+
+impl<R: Read, W: Write> IoDeadlineControl for DuplexIo<'_, R, W> {}
 
 /// Serve the authenticated protocol over a Windows named pipe bound to an
 /// expected client SID and process ID. The client sends the 32-byte per-launch
@@ -180,23 +185,26 @@ pub fn serve_named_pipe_with_protected_audit(
     ))
 }
 
-fn serve_duplex_inner<S: Read + Write>(
+fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
     stream: &mut S,
     mut journal: Option<&mut AuditJournal>,
 ) -> Result<()> {
     let mut secret_bytes = [0_u8; 32];
-    stream.read_exact(&mut secret_bytes)?;
+    stream.set_io_deadline(Some(Instant::now() + IPC_FRAME_TIMEOUT));
+    let secret_read = stream.read_exact(&mut secret_bytes);
+    stream.set_io_deadline(None);
+    secret_read?;
     let secret = LaunchSecret::from_bytes(secret_bytes);
     secret_bytes.zeroize();
 
-    let hello: ClientHello = read_frame(stream)?
+    let hello: ClientHello = read_frame_with_deadline(stream, IPC_FRAME_TIMEOUT)?
         .ok_or(SupervisorError::InvalidProtocol("client hello is missing"))?;
     let server_hello: ServerHello = verify_client_hello(&secret, &hello)?;
-    write_frame(stream, &server_hello)?;
+    write_frame_with_deadline(stream, &server_hello, IPC_FRAME_TIMEOUT)?;
 
     let mut session = AuthenticatedSession::new(secret);
     loop {
-        let request: AuthenticatedMessage = match read_frame(stream)? {
+        let request: AuthenticatedMessage = match read_frame_with_deadline(stream, IPC_FRAME_TIMEOUT)? {
             Some(message) => message,
             None => break,
         };
@@ -225,7 +233,7 @@ fn serve_duplex_inner<S: Read + Write>(
             &request.operation,
             response_payload,
         )?;
-        write_frame(stream, &response)?;
+        write_frame_with_deadline(stream, &response, IPC_FRAME_TIMEOUT)?;
     }
     Ok(())
 }
