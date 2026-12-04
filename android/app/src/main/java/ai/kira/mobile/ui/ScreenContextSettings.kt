@@ -1,0 +1,135 @@
+package ai.kira.mobile.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import ai.kira.mobile.platform.screen.KiraScreenCaptureService
+import ai.kira.mobile.platform.screen.ScreenContextFrameBus
+import ai.kira.mobile.ui.components.KiraCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ScreenContextSettings() {
+    val context = LocalContext.current
+    val active by ScreenContextFrameBus.active.collectAsState()
+    val frame by ScreenContextFrameBus.latestFrame.collectAsState()
+    var preview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    val projectionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            try {
+                KiraScreenCaptureService.start(context, result.resultCode, data)
+                status = "درخواست شروع نشست صفحه ارسال شد."
+            } catch (_: Exception) {
+                status = "شروع نشست اشتراک صفحه ناموفق بود."
+            }
+        } else {
+            status = "درخواست اشتراک صفحه لغو شد؛ هیچ تصویری دریافت نشد."
+        }
+    }
+
+    fun requestProjectionConsent() {
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        if (manager == null) {
+            status = "قابلیت اشتراک صفحه در این دستگاه موجود نیست."
+            return
+        }
+        projectionLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) requestProjectionConsent()
+        else status = "برای نمایش اعلان دائمیِ وضعیت ضبط، اجازهٔ اعلان لازم است."
+    }
+
+    LaunchedEffect(frame?.capturedAtMillis) {
+        val current = frame
+        preview = if (current == null) null else withContext(Dispatchers.IO) {
+            BitmapFactory.decodeByteArray(current.jpegBytes, 0, current.jpegBytes.size)?.asImageBitmap()
+        }
+    }
+    LaunchedEffect(active) {
+        if (!active) preview = null
+    }
+
+    KiraCard {
+        Text("زمینهٔ صفحه · نشست اختیاری", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "اشتراک صفحه فقط پس از تأیید پنجرهٔ سیستمی اندروید شروع می‌شود. هنگام فعال‌بودن، اعلان دائمی و دکمهٔ توقف نمایش داده می‌شود؛ فریم‌ها در حافظه می‌مانند و به چت، Core یا شبکه ارسال نمی‌شوند.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            onClick = {
+                if (active) {
+                    KiraScreenCaptureService.stop(context)
+                    status = "درخواست توقف نشست صفحه ارسال شد."
+                } else if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    requestProjectionConsent()
+                }
+            }
+        ) { Text(if (active) "توقف اشتراک صفحه" else "شروع اشتراک صفحه") }
+        Text(
+            if (active) "نشست صفحه فعال است؛ برای توقف از همین‌جا یا اعلان دائمی استفاده کن."
+            else "نشست صفحه غیرفعال است.",
+            style = MaterialTheme.typography.labelSmall
+        )
+        if (frame != null) {
+            Text(
+                "آخرین فریم: \${frame!!.width}×\${frame!!.height} · \${frame!!.jpegBytes.size} بایت",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+        if (preview != null) {
+            Image(
+                bitmap = preview!!,
+                contentDescription = "پیش‌نمایش فریم پالایش‌شده از صفحه",
+                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(top = 8.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
+        if (status != null) Text(status!!, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "نوار بالای وضعیت و نوار پایین سیستم در فریم سیاه می‌شوند. تصویر روی دیسک ذخیره نمی‌شود و هیچ حلقهٔ پس‌زمینه‌ای مستقل از نشست تأییدشده اجرا نمی‌شود.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
