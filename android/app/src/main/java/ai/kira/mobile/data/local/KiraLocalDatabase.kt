@@ -111,6 +111,7 @@ class KiraLocalDatabase(context: Context) :
         db.execSQL("CREATE INDEX idx_conversations_scope_updated ON conversations(account_id, device_id, character_id, updated_at DESC)")
         createLocalMemoryTable(db)
         createCoreSharedCacheTables(db)
+        createCoreAccountSettingsCacheTable(db)
         db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
         db.execSQL("CREATE INDEX idx_sessions_character_activity ON sessions(account_id, device_id, character_id, last_active_at DESC)")
     }
@@ -130,15 +131,33 @@ class KiraLocalDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "kira_android.db"
-        const val DATABASE_VERSION = 4
+        const val DATABASE_VERSION = 5
         val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(
             2 to ::migrateToVersion2,
             3 to ::migrateToVersion3,
-            4 to ::migrateToVersion4
+            4 to ::migrateToVersion4,
+            5 to ::migrateToVersion5
         )
 
         private fun migrateToVersion4(db: SQLiteDatabase) {
             createCoreSharedCacheTables(db)
+        }
+
+        private fun migrateToVersion5(db: SQLiteDatabase) {
+            createCoreAccountSettingsCacheTable(db)
+        }
+
+        private fun createCoreAccountSettingsCacheTable(db: SQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS core_account_settings (
+                    account_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    revision INTEGER NOT NULL CHECK(revision >= 0),
+                    settings_json TEXT NOT NULL CHECK(length(settings_json) <= 256000),
+                    updated_at INTEGER NOT NULL CHECK(updated_at >= 0),
+                    PRIMARY KEY(account_id, device_id)
+                )
+            """.trimIndent())
         }
 
         private fun createCoreSharedCacheTables(db: SQLiteDatabase) {
