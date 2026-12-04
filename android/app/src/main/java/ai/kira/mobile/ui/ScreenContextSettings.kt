@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 internal fun ScreenContextSettings() {
     val context = LocalContext.current
     val active by ScreenContextFrameBus.active.collectAsState()
+    val sessionStatus by ScreenContextFrameBus.status.collectAsState()
     val frame by ScreenContextFrameBus.latestFrame.collectAsState()
     var preview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -125,6 +126,7 @@ internal fun ScreenContextSettings() {
                 contentScale = ContentScale.Fit
             )
         }
+        if (sessionStatus != null) Text(sessionStatus!!, style = MaterialTheme.typography.bodySmall)
         if (status != null) Text(status!!, style = MaterialTheme.typography.bodySmall)
         Text(
             "نوار بالای وضعیت و نوار پایین سیستم در فریم سیاه می‌شوند. تصویر روی دیسک ذخیره نمی‌شود و هیچ حلقهٔ پس‌زمینه‌ای مستقل از نشست تأییدشده اجرا نمی‌شود.",
