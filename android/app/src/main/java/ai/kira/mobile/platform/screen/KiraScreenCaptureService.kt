@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -28,7 +27,6 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import ai.kira.mobile.MainActivity
 import java.io.ByteArrayOutputStream
-import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -161,15 +159,27 @@ class KiraScreenCaptureService : Service() {
         val plane = image.planes.firstOrNull() ?: return null
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
-        if (pixelStride <= 0 || rowStride <= 0 || image.width <= 0 || image.height <= 0) return null
-        val paddedWidth = rowStride / pixelStride
-        if (paddedWidth < image.width || paddedWidth.toLong() * image.height > MAX_SOURCE_PIXELS) return null
+        if (pixelStride < 4 || rowStride < image.width * pixelStride || image.width <= 0 || image.height <= 0) return null
+        if (image.width.toLong() * image.height > MAX_SOURCE_PIXELS) return null
 
-        val raw = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
-        try {
-            plane.buffer.rewind()
-            raw.copyPixelsFromBuffer(plane.buffer)
-            val visible = Bitmap.createBitmap(raw, 0, 0, image.width, image.height)
+        val buffer = plane.buffer.duplicate()
+        val lastPixelEnd = (image.height - 1L) * rowStride + (image.width - 1L) * pixelStride + 4L
+        if (lastPixelEnd > buffer.limit()) return null
+        val pixels = IntArray(image.width * image.height)
+        for (y in 0 until image.height) {
+            val rowOffset = y * rowStride
+            val pixelRowOffset = y * image.width
+            for (x in 0 until image.width) {
+                val offset = rowOffset + x * pixelStride
+                val red = buffer.get(offset).toInt() and 0xff
+                val green = buffer.get(offset + 1).toInt() and 0xff
+                val blue = buffer.get(offset + 2).toInt() and 0xff
+                val alpha = buffer.get(offset + 3).toInt() and 0xff
+                pixels[pixelRowOffset + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        val visible = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
+        visible.setPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
             val canvas = Canvas(visible)
             val redactionPaint = Paint().apply { color = android.graphics.Color.BLACK }
             val topRedaction = ScreenFramePolicy.systemChromeInset(image.height)
@@ -183,7 +193,7 @@ class KiraScreenCaptureService : Service() {
                 redactionPaint
             )
 
-            val outputBitmap = if (visible.width > MAX_CAPTURE_DIMENSION || visible.height > MAX_CAPTURE_DIMENSION) {
+            val outputBitmap = if (visible.width > ScreenFramePolicy.MAX_CAPTURE_DIMENSION || visible.height > MAX_CAPTURE_DIMENSION) {
                 val factor = min(
                     MAX_CAPTURE_DIMENSION.toFloat() / visible.width,
                     MAX_CAPTURE_DIMENSION.toFloat() / visible.height
@@ -206,8 +216,6 @@ class KiraScreenCaptureService : Service() {
             } finally {
                 outputBitmap.recycle()
             }
-        } finally {
-            raw.recycle()
         }
     }
 
