@@ -920,7 +920,7 @@ class ToolAgent(AutonomyMixin):
             self._harness_paused[owner] = (pending, turn, state)
         if callable(emit):
             emit(text)
-        return self._final(turn.response, text, turn.capabilities.results, stopped=state.cancel.is_set() or None)
+        return self._final(turn.gateway.response, text, turn.capabilities.results, stopped=state.cancel.is_set() or None)
 
     def _run_fast(self, call, emit, on_tool):
         """Execute one unambiguous allow-listed command without a model round trip."""

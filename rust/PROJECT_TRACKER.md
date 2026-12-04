@@ -76,7 +76,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-001 — IN PROGRESS (@Claude; see docs/HARNESS_AUDIT.md) — Single source audit (merges 001–006).** Capability inventory, execution-loop traces, duplicate-ownership matrix, data stores, dependencies and threat/policy surface.
 - [x] **HNS-007 — Preserve historical task evidence.** Full former KSE tracker archived in `docs/KSE_TRACKER_ARCHIVE_2026-12-04.md`; old IDs remain historical.
 - [x] **HNS-008 — Record the single-owner architecture decision.** English/Persian target architecture exists; this tracker and package-layout section refine its execution plan. Architecture-boundary tests and owner acceptance remain pending.
-- [ ] **HNS-009 — Approve migration and rollback sequence.** Per-loop call-site/data migration, compatibility window, rollback checkpoint and no-double-execution plan.
+- [~] **HNS-009 — Migration and rollback sequence (@Claude, awaiting owner approval).** Order: tool turns → fast turns → index/complex → Kode → KSE. Each path moves behind `KIRA_HARNESS=1` (`start_kira_harness.bat`); rollback is `start_kira.bat`. A turn runs in exactly one loop; the old loop is removed only after HNS-172 shows no regression. No data migration yet (run state is in memory). Temporary chat bridge: `kira/harness/adapters_chat.py`.
 
 
 ### Phase 1 — Contract foundation and typed boundaries (HNS-010–HNS-024)
@@ -121,7 +121,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 4 — One model gateway and provider compatibility (HNS-052–HNS-061)
 
-- [ ] **HNS-052 — Create Harness ModelGateway adapter.** Route every Harness inference call through existing `HybridRouter`; add no second router.
+- [~] **HNS-052 — IN PROGRESS (@Claude): `kira/harness/gateway.py` over `HybridRouter`.** Open: streaming, native function calling.
 - [ ] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request.
 - [ ] **HNS-054 — Normalize streamed provider events.** Adapt `ResponseHandler` and provider chunks to one bounded stream protocol with one terminal outcome.
 - [ ] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation.
@@ -142,7 +142,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-067 — Adapt MCP registration and invocation.** Make `kira/mcp/registry.py`/`hub.py` expose descriptors; all calls dispatch through ACI.
 - [ ] **HNS-068 — Adapt plugin registration and invocation.** Make `kira/plugins` contribute descriptors only; plugin-specific dispatch is forbidden.
 - [ ] **HNS-069 — Adapt UI commands to ACI.** Route explicit UI/system commands through the same invocation validator and policy gate.
-- [ ] **HNS-070 — Implement canonical ACI dispatcher.** Converge text, native, MCP, plugin, built-in and UI-originated calls in one dispatch function.
+- [~] **HNS-070 — IN PROGRESS (@Claude): `kira/harness/dispatcher.py` for Harness runs.** Open: native, MCP, plugin and UI-originated calls.
 - [ ] **HNS-071 — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
 - [ ] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results.
 - [ ] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution.
@@ -152,7 +152,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)
 
 - [ ] **HNS-076 — Specify CapabilityPolicyEngine decision contract.** Define deterministic inputs, policy version, precedence and ALLOW/DENY/REQUIRE_APPROVAL.
-- [ ] **HNS-077 — Implement one policy decision authority.** Create a single policy engine for all ACI calls; agents/providers/plugins cannot make final grants.
+- [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Open: legacy loops, protected policy/stop/supervisor targets.
 - [ ] **HNS-078 — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution.
 - [ ] **HNS-079 — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
 - [ ] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization.
@@ -249,8 +249,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 - [~] **HNS-172 — IN PROGRESS (@Claude; tests/harness_eval, baseline run pending) — Real-task eval set.** 20–30 fixed everyday scenarios with success, latency and token scores; rerun after each major change.
 - [~] **HNS-173 — IN PROGRESS (@Claude; tool results traced in ToolRegistry; model/run correlation pending) — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
-- [ ] **HNS-174 — Latency budget and fast path.** Simple chat and Gemini Live skip unneeded planning/persistence; no speed regression.
-- [ ] **HNS-175 — Verify-after-action loop.** Check each action's postcondition; bounded retry or honest failure.
+- [~] **HNS-174 — IN PROGRESS (@Claude): fast turns bypass the Harness; model-turn latency is traced.** Open: measured baseline.
+- [~] **HNS-175 — IN PROGRESS (@Claude): verifier hook and blocked blind repeats in the dispatcher.** Open: per-tool postconditions.
 - [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.
 - [ ] **HNS-177 — Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
 - [ ] **HNS-178 — Broad PC access tiers.** Read/ordinary actions free; destructive, send, purchase and system changes need approval; passwords and banking excluded.

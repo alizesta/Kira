@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import os
 
-from ..tools import protocol
 from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
 from .contracts.run import RunInput, RunStatus as S
+from .gateway import ModelGateway
 from .runtime import HarnessRuntime
 
 
@@ -30,18 +30,9 @@ class ChatHarnessTurn:
     def __init__(self, agent, router, messages, system_prompt, temperature, plan, on_event):
         self.history = list(messages)
         prompt = system_prompt + "\n\n" + agent.tools_block(plan, last_round=False)
-        self.response = {}
         self.capabilities = _Capabilities(agent)
 
-        def model(run_messages):
-            gate = protocol.ToolGate(lambda _piece: None)      # no incremental streaming yet
-            self.response = router.chat_stream(self.history + run_messages[1:], prompt, temperature,
-                                               on_chunk=gate.feed, on_event=on_event)
-            gate.finish()
-            if self.response.get("interrupted"):
-                raise RuntimeError("ارتباط با مدل قطع شد")
-            return gate.raw if gate.is_call else gate.visible
-
+        self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event)
         self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1)
         session = SessionId(str(agent._turn_session_id or "default"))
         text = str(self.history[-1].get("content") or "") if self.history else ""

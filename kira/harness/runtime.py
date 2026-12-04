@@ -8,6 +8,7 @@ from ..request_trace import trace
 from ..tools import protocol
 from ..tools.registry import NEEDS_CONFIRM, OK, ERROR
 from .contracts.identity import RunId
+from .dispatcher import Dispatcher
 from .contracts.run import Run, RunInput, RunStatus as S
 from .lifecycle.state_machine import TERMINAL, transition
 
@@ -17,6 +18,7 @@ class RunState:
     run: Run
     messages: list = field(default_factory=list)
     cancel: threading.Event = field(default_factory=threading.Event)
+    dispatcher: object = None
     pending: dict | None = None          # {"tool", "args", "summary"} while paused
     output: str = ""
     error: str = ""
@@ -25,14 +27,16 @@ class RunState:
 
 
 class HarnessRuntime:
-    """model(messages) -> reply text; registry is the existing ToolRegistry (sole dispatch and policy gate)."""
+    """model(messages) -> reply text; actions go through Dispatcher into the existing ToolRegistry (sole policy gate)."""
 
-    def __init__(self, model, registry, max_turns: int = 6):
+    def __init__(self, model, registry, max_turns: int = 6, verifiers=None):
+        self.verifiers = verifiers
         self.model, self.registry, self.max_turns = model, registry, max_turns
 
     def submit(self, run_input: RunInput, cancel: threading.Event | None = None) -> RunState:
         state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}],
                          cancel if cancel is not None else threading.Event())
+        state.dispatcher = Dispatcher(self.registry, self.verifiers)
         with state.lock:
             self._to(state, S.ADMITTED)
             self._to(state, S.CONTEXT_READY)
@@ -117,7 +121,7 @@ class HarnessRuntime:
 
     def _execute(self, state, call, confirmed=False):
         name, args = call["tool"], call.get("args") or {}
-        result = self.registry.execute(name, args, confirmed=confirmed)
+        result = state.dispatcher.execute(name, args, confirmed=confirmed)
         if result.status == NEEDS_CONFIRM:
             state.pending = {"tool": result.tool, "args": dict(result.args), "summary": result.summary}
             self._to(state, S.APPROVAL_REQUIRED)
