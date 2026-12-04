@@ -1,4 +1,6 @@
 from dataclasses import replace
+import json
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -566,6 +568,25 @@ def test_journal_workflow_identity_must_match_plan(tmp_path):
     assert report.status is RepairExecutionStatus.AUDIT_UNAVAILABLE
     assert report.reason_code == "AUDIT_VERIFICATION_FAILED"
     assert not executor.calls
+
+
+def test_repair_execution_wire_schema_and_approval_scope_allowlist():
+    root = Path(__file__).parents[2] / "kira" / "kse" / "schemas" / "v1"
+    evidence = json.loads((root / "evidence.schema.json").read_text(encoding="utf-8"))
+    security = json.loads((root / "security.schema.json").read_text(encoding="utf-8"))
+    common = json.loads((root / "common.schema.json").read_text(encoding="utf-8"))
+
+    assert evidence["$defs"]["RepairExecutionReport"]["additionalProperties"] is False
+    assert evidence["$defs"]["RepairActionResultRecord"]["additionalProperties"] is False
+    assert evidence["$defs"]["RepairRollbackResultRecord"]["additionalProperties"] is False
+    assert security["$defs"]["ApprovalRecord"]["properties"]["scope"]["$ref"] == (
+        "common.schema.json#/$defs/ResourceScope"
+    )
+    approved_types = set(common["$defs"]["ResourceScope"]["properties"]["resource_type"]["enum"])
+    assert {
+        "GENERATED_CACHE", "DERIVED_INDEX", "NONSECRET_CACHE_METADATA",
+        "STATELESS_WORKER", "NONSECRET_APPLICATION_CONFIGURATION",
+    }.issubset(approved_types)
 
 
 def test_executor_exception_is_unknown_and_never_replayed(tmp_path):
