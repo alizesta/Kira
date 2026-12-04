@@ -138,7 +138,7 @@ class KiraScreenCaptureService : Service() {
             null
         } ?: return
         try {
-            if (ScreenContextFrameBus.frames.subscriptionCount.value == 0) return
+            if (!ScreenContextFrameBus.hasSubscribers) return
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameAtElapsed < FRAME_INTERVAL_MILLIS) return
             lastFrameAtElapsed = now
