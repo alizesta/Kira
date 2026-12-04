@@ -112,6 +112,7 @@ class KiraLocalDatabase(context: Context) :
         createLocalMemoryTable(db)
         createCoreSharedCacheTables(db)
         createCoreAccountSettingsCacheTable(db)
+        createChatOutboxTable(db)
         db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
         db.execSQL("CREATE INDEX idx_sessions_character_activity ON sessions(account_id, device_id, character_id, last_active_at DESC)")
     }
@@ -131,12 +132,13 @@ class KiraLocalDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "kira_android.db"
-        const val DATABASE_VERSION = 5
+        const val DATABASE_VERSION = 6
         val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(
             2 to ::migrateToVersion2,
             3 to ::migrateToVersion3,
             4 to ::migrateToVersion4,
-            5 to ::migrateToVersion5
+            5 to ::migrateToVersion5,
+            6 to ::migrateToVersion6
         )
 
         private fun migrateToVersion4(db: SQLiteDatabase) {
@@ -145,6 +147,34 @@ class KiraLocalDatabase(context: Context) :
 
         private fun migrateToVersion5(db: SQLiteDatabase) {
             createCoreAccountSettingsCacheTable(db)
+        }
+
+        private fun migrateToVersion6(db: SQLiteDatabase) {
+            createChatOutboxTable(db)
+        }
+
+        private fun createChatOutboxTable(db: SQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS chat_outbox (
+                    account_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                    request_id TEXT NOT NULL,
+                    execution_mode TEXT NOT NULL CHECK(execution_mode IN ('DEVICE','CONNECTED')),
+                    status TEXT NOT NULL CHECK(status IN ('PREPARED','IN_FLIGHT','COMPLETED','UNCERTAIN','ABANDONED','REJECTED')),
+                    request_text TEXT NOT NULL CHECK(length(request_text) BETWEEN 1 AND 120000),
+                    conversation_id TEXT,
+                    result_metadata TEXT NOT NULL DEFAULT '' CHECK(length(result_metadata) <= 8000),
+                    safe_error_code TEXT NOT NULL DEFAULT '' CHECK(length(safe_error_code) <= 80),
+                    created_at INTEGER NOT NULL CHECK(created_at >= 0),
+                    updated_at INTEGER NOT NULL CHECK(updated_at >= 0),
+                    PRIMARY KEY(account_id, device_id, request_id)
+                )
+            """.trimIndent())
+            db.execSQL("""
+                CREATE INDEX IF NOT EXISTS idx_chat_outbox_scope_status
+                ON chat_outbox(account_id, device_id, character_id, status, created_at DESC)
+            """.trimIndent())
         }
 
         private fun createCoreAccountSettingsCacheTable(db: SQLiteDatabase) {

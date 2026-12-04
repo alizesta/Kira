@@ -3,6 +3,7 @@ package ai.kira.mobile.application
 import android.content.Context
 import android.os.Build
 import ai.kira.mobile.data.local.KiraLocalDatabase
+import ai.kira.mobile.data.local.SqliteChatOutboxRepository
 import ai.kira.mobile.data.local.AndroidKeyStoreCoreSessionStore
 import ai.kira.mobile.data.local.SqliteCharacterPreferencesRepository
 import ai.kira.mobile.data.local.SqliteConversationRepository
@@ -13,6 +14,7 @@ import ai.kira.mobile.data.local.SqliteSharedDocumentCache
 import ai.kira.mobile.data.local.SqliteCoreAccountSettingsCache
 import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import ai.kira.mobile.domain.repository.ConversationRepository
+import ai.kira.mobile.domain.repository.ChatOutboxRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.LocalMemoryRepository
 import ai.kira.mobile.domain.repository.LocalPreferencesRepository
@@ -101,6 +103,9 @@ class KiraContainer(context: Context) {
         )
     val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteConversationRepository(localDatabase)
+    }
+    val chatOutboxRepository: ChatOutboxRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteChatOutboxRepository(localDatabase)
     }
     private val providerRepository: ProviderRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteProviderRepository(localDatabase)
