@@ -59,6 +59,7 @@ class AndroidPcDiscovery(context: Context) {
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo?) {
+                if (!active.get()) return
                 val candidate = serviceInfo ?: return
                 if (candidate.serviceType != SERVICE_TYPE) return
                 val key = sanitizeServiceName(candidate.serviceName)
@@ -80,7 +81,7 @@ class AndroidPcDiscovery(context: Context) {
                         if (!PcDiscoveryAddressPolicy.isAllowed(host)) return
                         if (service.port !in 1..MAX_PORT) return
                         val attributes = service.attributes
-                        if (attributes.size > MAX_SERVICE_ATTRIBUTES) return
+                        if (attributes.size > MAX_SERVICE_ATTRIBUTES || attributes.values.any { it.size > MAX_ATTRIBUTE_VALUE_BYTES }) return
                         val protocol = attributes["protocol"]?.toString(Charsets.UTF_8).orEmpty()
                         val pairing = attributes["pairing_required"]?.toString(Charsets.UTF_8)
                             ?.equals("true", ignoreCase = true) == true
