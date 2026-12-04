@@ -943,8 +943,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-14.2 — Extension Design, Implementation Plan & Supply-Chain Review
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Capability Engineer  
+**Status:** [~] — @Hana IN PROGRESS (design and supply-chain review; no extension implementation or new permissions authorized)  
+**Primary agent:** @Hana  
 **Depends on:** KSE-14.1, KSE-01, KSE-04, KSE-05  
 **Goal:** Design a minimal modular extension within approved Python/Rust ownership. Specify interfaces, permissions, failure behavior, dependency versions/licenses, Windows packaging, migration and rollback. No new permission, external account, dependency or network access without owner approval.
 
