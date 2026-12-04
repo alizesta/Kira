@@ -316,8 +316,8 @@ impl DeploymentJournal {
         };
         write_active_pointer(pointer_path, &candidate)?;
         self.append_phase(
-            &verified.bundle_id,
-            &verified.source_commit,
+            verified.bundle_id(),
+            verified.source_commit(),
             DeploymentPhase::ActiveCandidate,
         )?;
         Ok(())
@@ -339,13 +339,13 @@ impl DeploymentJournal {
             return Err(SupervisorError::SequenceViolation);
         }
         self.append_phase(
-            &verified.bundle_id,
-            &verified.source_commit,
+            verified.bundle_id(),
+            verified.source_commit(),
             DeploymentPhase::Healthy,
         )?;
         self.append_phase(
-            &verified.bundle_id,
-            &verified.source_commit,
+            verified.bundle_id(),
+            verified.source_commit(),
             DeploymentPhase::Reported,
         )?;
         Ok(())
