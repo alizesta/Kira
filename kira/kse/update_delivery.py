@@ -1,0 +1,349 @@
+"""Fail-closed staged update delivery through the KSE recovery supervisor.
+
+This module deliberately has no downloader, package manager, installer, or
+filesystem activation implementation. The injected Windows supervisor adapter
+must route activation to WindowsDeploymentStore.activate_staged_candidate,
+which re-verifies the bundle using the protected owner trust anchor and performs
+KSE-06 preflight, immutable materialization, journaling, and pointer activation.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+from pathlib import Path
+from typing import Mapping, Protocol
+
+from .update_planner import UpdateClass, UpdateDisposition, UpdatePlan
+
+
+_SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
+_BUNDLE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_COMMIT_RE = re.compile(r"^[a-f0-9]{40,64}$")
+
+
+class UpdateDeliveryError(RuntimeError):
+    """An update delivery request failed a trust, approval, or deployment gate."""
+
+
+class NetworkState(str, Enum):
+    ONLINE = "ONLINE"
+    OFFLINE = "OFFLINE"
+    UNKNOWN = "UNKNOWN"
+
+
+class DeliveryStatus(str, Enum):
+    BLOCKED = "BLOCKED"
+    WAITING_APPROVAL = "WAITING_APPROVAL"
+    ACTIVATION_REQUESTED = "ACTIVATION_REQUESTED"
+    ACTIVE = "ACTIVE"
+    FAILED = "FAILED"
+
+
+@dataclass(frozen=True)
+class VerifiedUpdateBundle:
+    bundle_id: str
+    source_commit: str
+    manifest_sha256: str
+    signature_sha256: str
+    trust_policy_sha256: str
+    channel: str
+    release_version: str
+    sequence: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.bundle_id, str) or not _BUNDLE_ID_RE.fullmatch(self.bundle_id):
+            raise ValueError("Verified bundle ID is invalid.")
+        if not isinstance(self.source_commit, str) or not _COMMIT_RE.fullmatch(self.source_commit):
+            raise ValueError("Verified source commit is invalid.")
+        for value in (self.manifest_sha256, self.signature_sha256, self.trust_policy_sha256):
+            if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
+                raise ValueError("Verified bundle digest is invalid.")
+        if self.channel not in {"stable", "preview", "recovery"}:
+            raise ValueError("Verified release channel is invalid.")
+        if not isinstance(self.release_version, str) or not self.release_version:
+            raise ValueError("Verified release version is missing.")
+        if isinstance(self.sequence, bool) or not isinstance(self.sequence, int) or self.sequence < 1:
+            raise ValueError("Verified release sequence is invalid.")
+
+
+@dataclass(frozen=True)
+class UpdateActivationApproval:
+    schema_version: str
+    approval_id: str
+    purpose: str
+    plan_id: str
+    plan_sha256: str
+    source_revision: str
+    target_revision: str
+    bundle_id: str
+    correlation_id: str
+    expires_at: str
+
+
+@dataclass(frozen=True)
+class ActiveUpdate:
+    bundle_id: str
+    source_commit: str
+    active_path: str
+
+
+@dataclass(frozen=True)
+class UpdateDeliveryResult:
+    status: DeliveryStatus
+    plan_id: str
+    correlation_id: str
+    network_state: NetworkState
+    bundle: VerifiedUpdateBundle | None
+    active_update: ActiveUpdate | None
+    reason_codes: tuple[str, ...]
+    audit_recorded: bool
+
+
+class UpdateBundleVerifier(Protocol):
+    def verify_staged_bundle(self, bundle_path: Path) -> VerifiedUpdateBundle:
+        """Verify the exact local bundle against the current protected trust anchor."""
+
+
+class UpdateActivationApprovalVerifier(Protocol):
+    def verify_and_consume(
+        self, approval: UpdateActivationApproval, plan: UpdatePlan,
+        bundle: VerifiedUpdateBundle,
+    ) -> bool:
+        """Authenticate the owner and atomically consume this exact approval once."""
+
+
+class KSE06DeploymentAdapter(Protocol):
+    def activate_staged_candidate(self, bundle_id: str) -> ActiveUpdate:
+        """Call the elevated supervisor IPC operation; never activate in Python."""
+
+
+class UpdateAuditJournal(Protocol):
+    def append(
+        self, *, event_type: str, correlation_id: str, source_revision: str,
+        patch_sha256s: tuple[str, ...] = (), details: Mapping[str, object],
+    ) -> object:
+        """Append and durably sync a KSE-05.3 audit event."""
+
+
+def _approval_payload(approval: UpdateActivationApproval) -> dict[str, object]:
+    return {
+        "schema_version": approval.schema_version,
+        "approval_id": approval.approval_id,
+        "purpose": approval.purpose,
+        "plan_id": approval.plan_id,
+        "plan_sha256": approval.plan_sha256,
+        "source_revision": approval.source_revision,
+        "target_revision": approval.target_revision,
+        "bundle_id": approval.bundle_id,
+        "correlation_id": approval.correlation_id,
+        "expires_at": approval.expires_at,
+    }
+
+
+def _valid_timestamp(value: str) -> datetime:
+    if not isinstance(value, str) or len(value) > 64:
+        raise UpdateDeliveryError("Approval expiry timestamp is invalid.")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise UpdateDeliveryError("Approval expiry timestamp is invalid.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise UpdateDeliveryError("Approval expiry must include a timezone.")
+    return parsed.astimezone(timezone.utc)
+
+
+class StagedUpdateDeliveryService:
+    """Approval-gated application delivery through the existing KSE supervisor."""
+
+    def __init__(
+        self,
+        *,
+        bundle_verifier: UpdateBundleVerifier | None = None,
+        approval_verifier: UpdateActivationApprovalVerifier | None = None,
+        deployment: KSE06DeploymentAdapter | None = None,
+        audit_journal: UpdateAuditJournal | None = None,
+    ) -> None:
+        self.bundle_verifier = bundle_verifier
+        self.approval_verifier = approval_verifier
+        self.deployment = deployment
+        self.audit_journal = audit_journal
+
+    def _audit(
+        self, event_type: str, *, plan: UpdatePlan, correlation_id: str,
+        details: Mapping[str, object], patch_sha256s: tuple[str, ...] = (),
+    ) -> None:
+        if self.audit_journal is None:
+            raise UpdateDeliveryError("Durable KSE audit journal is unavailable.")
+        self.audit_journal.append(
+            event_type=event_type,
+            correlation_id=correlation_id,
+            source_revision=plan.current_revision,
+            patch_sha256s=patch_sha256s,
+            details=dict(details),
+        )
+
+    def deliver(
+        self,
+        *,
+        plan: UpdatePlan,
+        bundle_path: Path,
+        approval: UpdateActivationApproval,
+        network_state: NetworkState,
+        current_revision: str,
+        correlation_id: str,
+    ) -> UpdateDeliveryResult:
+        """Verify and activate one local application bundle; never fetch from network."""
+        reasons: list[str] = []
+        bundle: VerifiedUpdateBundle | None = None
+        if not isinstance(plan, UpdatePlan):
+            raise UpdateDeliveryError("A typed update plan is required.")
+        if not isinstance(network_state, NetworkState):
+            raise UpdateDeliveryError("Network state must be explicit.")
+        if not isinstance(correlation_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", correlation_id
+        ):
+            raise UpdateDeliveryError("Workflow correlation ID is invalid.")
+        if plan.disposition is UpdateDisposition.BLOCKED:
+            return UpdateDeliveryResult(
+                DeliveryStatus.BLOCKED, plan.plan_id, correlation_id,
+                network_state, None, None, ("UPDATE_PLAN_BLOCKED",), False,
+            )
+        if plan.disposition is not UpdateDisposition.OWNER_APPROVAL_REQUIRED:
+            reasons.append("UPDATE_PLAN_NOT_APPROVAL_GATED")
+        if plan.current_revision != current_revision:
+            reasons.append("STALE_SOURCE_REVISION")
+        if len(plan.artifacts) != 1 or plan.artifacts[0].update_class is not UpdateClass.APPLICATION:
+            reasons.append("ONLY_SINGLE_APPLICATION_BUNDLE_SUPPORTED")
+        if not plan.target_revision or not _COMMIT_RE.fullmatch(plan.target_revision):
+            reasons.append("TARGET_REVISION_INVALID")
+        if self.bundle_verifier is None:
+            reasons.append("PROTECTED_BUNDLE_VERIFIER_UNAVAILABLE")
+        if self.approval_verifier is None:
+            reasons.append("TRUSTED_OWNER_APPROVAL_VERIFIER_UNAVAILABLE")
+        if self.deployment is None:
+            reasons.append("KSE06_SUPERVISOR_ADAPTER_UNAVAILABLE")
+        if self.audit_journal is None:
+            reasons.append("DURABLE_AUDIT_UNAVAILABLE")
+        if reasons:
+            return UpdateDeliveryResult(
+                DeliveryStatus.BLOCKED, plan.plan_id, correlation_id,
+                network_state, None, None, tuple(reasons), False,
+            )
+
+        path = Path(bundle_path)
+        try:
+            if not path.is_dir() or path.is_symlink():
+                raise UpdateDeliveryError("Staged update bundle must be an existing non-symlink directory.")
+            bundle = self.bundle_verifier.verify_staged_bundle(path)
+            if bundle.source_commit != plan.target_revision:
+                raise UpdateDeliveryError("Signed bundle source commit does not match the update plan.")
+            artifact = plan.artifacts[0]
+            if artifact.target_sha256 != bundle.manifest_sha256:
+                raise UpdateDeliveryError("Signed bundle manifest digest does not match the planned artifact.")
+            if artifact.provenance_verified is not True:
+                raise UpdateDeliveryError("The update plan does not carry verified application provenance.")
+            if not artifact.changelog.strip():
+                raise UpdateDeliveryError("Application update changelog is missing.")
+            if not isinstance(approval, UpdateActivationApproval):
+                raise UpdateDeliveryError("Typed owner activation approval is required.")
+            if set(_approval_payload(approval)) != {
+                "schema_version", "approval_id", "purpose", "plan_id", "plan_sha256",
+                "source_revision", "target_revision", "bundle_id", "correlation_id", "expires_at",
+            }:
+                raise UpdateDeliveryError("Owner approval does not match the strict v1 contract.")
+            if (
+                approval.schema_version != "1.0"
+                or approval.purpose != "APPLICATION_UPDATE_ACTIVATION"
+                or approval.plan_id != plan.plan_id
+                or approval.plan_sha256 != plan.plan_sha256
+                or approval.source_revision != plan.current_revision
+                or approval.target_revision != plan.target_revision
+                or approval.bundle_id != bundle.bundle_id
+                or approval.correlation_id != correlation_id
+            ):
+                raise UpdateDeliveryError("Owner approval is not bound to this exact update plan and bundle.")
+            if _valid_timestamp(approval.expires_at) <= datetime.now(timezone.utc):
+                raise UpdateDeliveryError("Owner activation approval has expired.")
+            self._audit(
+                "UPDATE_ACTIVATION_APPROVAL_PRESENTED",
+                plan=plan,
+                correlation_id=correlation_id,
+                details={
+                    "plan_id": plan.plan_id,
+                    "plan_sha256": plan.plan_sha256,
+                    "bundle_id": bundle.bundle_id,
+                    "manifest_sha256": bundle.manifest_sha256,
+                    "network_state": network_state.value,
+                },
+            )
+            if not self.approval_verifier.verify_and_consume(approval, plan, bundle):
+                self._audit(
+                    "UPDATE_ACTIVATION_APPROVAL_REJECTED",
+                    plan=plan,
+                    correlation_id=correlation_id,
+                    details={"plan_id": plan.plan_id, "bundle_id": bundle.bundle_id},
+                )
+                raise UpdateDeliveryError("Trusted owner activation approval was rejected.")
+            self._audit(
+                "UPDATE_ACTIVATION_INTENT",
+                plan=plan,
+                correlation_id=correlation_id,
+                details={
+                    "plan_id": plan.plan_id,
+                    "plan_sha256": plan.plan_sha256,
+                    "bundle_id": bundle.bundle_id,
+                    "source_commit": bundle.source_commit,
+                    "manifest_sha256": bundle.manifest_sha256,
+                    "signature_sha256": bundle.signature_sha256,
+                    "trust_policy_sha256": bundle.trust_policy_sha256,
+                    "channel": bundle.channel,
+                    "release_version": bundle.release_version,
+                    "sequence": bundle.sequence,
+                    "network_state": network_state.value,
+                },
+            )
+            active = self.deployment.activate_staged_candidate(bundle.bundle_id)
+            if active.bundle_id != bundle.bundle_id or active.source_commit != plan.target_revision:
+                raise UpdateDeliveryError("Supervisor active-version result does not match the approved candidate.")
+            self._audit(
+                "UPDATE_ACTIVATION_SUCCEEDED",
+                plan=plan,
+                correlation_id=correlation_id,
+                details={
+                    "plan_id": plan.plan_id,
+                    "bundle_id": active.bundle_id,
+                    "source_commit": active.source_commit,
+                    "active_path": active.active_path,
+                    "manifest_sha256": bundle.manifest_sha256,
+                },
+            )
+            return UpdateDeliveryResult(
+                DeliveryStatus.ACTIVE, plan.plan_id, correlation_id,
+                network_state, bundle, active, (), True,
+            )
+        except Exception as exc:
+            if bundle is not None:
+                try:
+                    self._audit(
+                        "UPDATE_ACTIVATION_FAILED",
+                        plan=plan,
+                        correlation_id=correlation_id,
+                        details={
+                            "plan_id": plan.plan_id,
+                            "bundle_id": bundle.bundle_id,
+                            "error_type": type(exc).__name__,
+                            "network_state": network_state.value,
+                            "recovery_required": True,
+                        },
+                    )
+                except Exception:
+                    pass
+            if isinstance(exc, UpdateDeliveryError):
+                raise
+            raise UpdateDeliveryError(
+                "Update activation failed; supervisor reconciliation and owner inspection are required."
+            ) from exc
