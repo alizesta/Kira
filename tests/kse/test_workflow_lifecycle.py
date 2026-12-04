@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from kira.kse.staged_patch import PatchManifestRecord, StagedPatchArtifact, StagedPatchService
+from kira.kse.staged_patch import PatchManifestRecord, StagedPatchArtifact, StagedPatchError, StagedPatchService
 from kira.kse.workflow_lifecycle import (
     AuditJournal, ToolCallAudit, WorkflowLifecycle, WorkflowLifecycleError,
 )
@@ -215,7 +215,7 @@ class AuditLifecycleTests(unittest.TestCase):
         target = stage / ".kse" / "staged-patches" / patch_id
         target.mkdir(parents=True)
         (target / "manifest.json").write_text('{"patch_id":"other"}', encoding="utf-8")
-        with self.assertRaisesRegex(Exception, "identity mismatch"):
+        with self.assertRaisesRegex(StagedPatchError, "identity mismatch"):
             StagedPatchService().cleanup_patch(patch_id, staging_worktree=stage)
 
 
