@@ -1,0 +1,387 @@
+use crate::{Result, SupervisorError};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{BufReader, Read},
+    path::{Component, Path, PathBuf},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SandboxProfile {
+    ReadOnly,
+    RestrictedWorker,
+    AppContainer,
+    DisposableVm,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceLimits {
+    pub max_duration_ms: u64,
+    pub max_output_bytes: u64,
+    pub max_memory_bytes: u64,
+    pub max_cpu_percent: u8,
+    pub max_processes: u16,
+    pub max_network_bytes: u64,
+    pub max_file_changes: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SandboxPlan {
+    pub profile: SandboxProfile,
+    pub limits: ResourceLimits,
+    pub network_enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEvidence {
+    pub relative_path: String,
+    pub length: u64,
+    pub sha256: String,
+}
+
+pub fn validate_sandbox_plan(plan: &SandboxPlan) -> Result<()> {
+    let limits = &plan.limits;
+    if limits.max_duration_ms == 0
+        || limits.max_duration_ms > 30_000
+        || limits.max_output_bytes > 1_048_576
+        || limits.max_memory_bytes > 536_870_912
+        || limits.max_cpu_percent == 0
+        || limits.max_cpu_percent > 25
+        || limits.max_processes != 1
+        || limits.max_network_bytes != 0
+        || limits.max_file_changes != 0
+    {
+        return Err(SupervisorError::InvalidInput("sandbox resource limits exceed the read-only ceiling"));
+    }
+    if plan.network_enabled {
+        return Err(SupervisorError::ProfileUnavailable("network egress is not enabled"));
+    }
+    if plan.profile != SandboxProfile::ReadOnly {
+        return Err(SupervisorError::ProfileUnavailable(
+            "Windows execution isolation is not installed or verified",
+        ));
+    }
+    Ok(())
+}
+
+/// Returns only the requested allowlisted variables; the host environment is never copied wholesale.
+pub fn filter_environment(
+    source: &BTreeMap<String, String>,
+    allowed_names: &[String],
+) -> Result<BTreeMap<String, String>> {
+    let mut allowed = BTreeSet::new();
+    for name in allowed_names {
+        if !valid_environment_name(name) || is_sensitive_environment_name(name) {
+            return Err(SupervisorError::InvalidInput("environment allowlist contains a forbidden name"));
+        }
+        allowed.insert(name.as_str());
+    }
+
+    let mut filtered = BTreeMap::new();
+    for (name, value) in source {
+        if !allowed.contains(name.as_str()) {
+            continue;
+        }
+        if value.len() > 4_096 || value.contains('\0') {
+            return Err(SupervisorError::InvalidInput("environment value exceeds the configured limit"));
+        }
+        filtered.insert(name.clone(), value.clone());
+    }
+    Ok(filtered)
+}
+
+pub fn canonical_directory(path: &Path) -> Result<PathBuf> {
+    reject_reparse_components(path)?;
+    let canonical = path.canonicalize()?;
+    let metadata = fs::symlink_metadata(&canonical)?;
+    if !metadata.is_dir() || is_reparse_point(&metadata) {
+        return Err(SupervisorError::UnsafePath);
+    }
+    Ok(canonical)
+}
+
+pub fn validate_stage_file(
+    staging_root: &Path,
+    editable_root: &Path,
+    relative_path: &str,
+    allowed_paths: &[String],
+    expected_sha256: Option<&str>,
+) -> Result<FileEvidence> {
+    let root = canonical_directory(staging_root)?;
+    let editable = canonical_directory(editable_root)?;
+    if root.starts_with(&editable) || editable.starts_with(&root) {
+        return Err(SupervisorError::UnsafePath);
+    }
+
+    let normalized = validate_relative_path(relative_path)?;
+    if allowed_paths.is_empty()
+        || !allowed_paths.iter().any(|allowed| {
+            validate_relative_path(allowed)
+                .map(|prefix| {
+                    normalized == prefix
+                        || normalized
+                            .strip_prefix(&prefix)
+                            .is_some_and(|suffix| suffix.starts_with('/'))
+                })
+                .unwrap_or(false)
+        })
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+
+    let candidate = root.join(&normalized);
+    reject_reparse_components(&candidate)?;
+    let canonical = candidate.canonicalize()?;
+    if !canonical.starts_with(&root) {
+        return Err(SupervisorError::UnsafePath);
+    }
+    let metadata = fs::symlink_metadata(&canonical)?;
+    if !metadata.is_file() || is_reparse_point(&metadata) {
+        return Err(SupervisorError::UnsafePath);
+    }
+
+    let hash = sha256_file(&canonical)?;
+    if let Some(expected) = expected_sha256 {
+        if !valid_sha256(expected) || !constant_time_hex_eq(&hash, expected) {
+            return Err(SupervisorError::IntegrityFailure("staged file digest does not match"));
+        }
+    }
+
+    Ok(FileEvidence {
+        relative_path: normalized,
+        length: metadata.len(),
+        sha256: hash,
+    })
+}
+
+pub fn canonical_file_under(root: &Path, relative_path: &str) -> Result<PathBuf> {
+    let canonical_root = canonical_directory(root)?;
+    let normalized = validate_relative_path(relative_path)?;
+    let candidate = canonical_root.join(normalized);
+    reject_reparse_components(&candidate)?;
+    let canonical = candidate.canonicalize()?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err(SupervisorError::UnsafePath);
+    }
+    let metadata = fs::symlink_metadata(&canonical)?;
+    if !metadata.is_file() || is_reparse_point(&metadata) {
+        return Err(SupervisorError::UnsafePath);
+    }
+    Ok(canonical)
+}
+
+pub fn validate_relative_path(raw: &str) -> Result<String> {
+    if raw.is_empty()
+        || raw.len() > 1_024
+        || raw.starts_with('/')
+        || raw.starts_with('\\')
+        || raw.contains('\\')
+        || raw.contains(':')
+        || raw.contains('\0')
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+    let path = Path::new(raw);
+    for component in path.components() {
+        match component {
+            Component::Normal(_) => {}
+            _ => return Err(SupervisorError::UnsafePath),
+        }
+    }
+    if raw.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+        return Err(SupervisorError::UnsafePath);
+    }
+    Ok(raw.to_owned())
+}
+
+pub fn sha256_file(path: &Path) -> Result<String> {
+    let file = File::open(path)?;
+    let mut reader = BufReader::new(file);
+    let mut digest = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        digest.update(&buffer[..read]);
+    }
+    Ok(encode_hex(&digest.finalize()))
+}
+
+pub fn sha256_bytes(bytes: &[u8]) -> String {
+    encode_hex(&Sha256::digest(bytes))
+}
+
+pub fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn reject_reparse_components(path: &Path) -> Result<()> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    if absolute
+        .components()
+        .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+    let mut current = PathBuf::new();
+    for component in absolute.components() {
+        current.push(component.as_os_str());
+        let metadata = fs::symlink_metadata(&current)?;
+        if metadata.file_type().is_symlink() || is_reparse_point(&metadata) {
+            return Err(SupervisorError::UnsafePath);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_attributes() & 0x0000_0400 != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_metadata: &fs::Metadata) -> bool {
+    false
+}
+
+fn valid_environment_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'A'..=b'Z' | b'_'))
+        && bytes.all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+        && name.len() <= 64
+}
+
+fn is_sensitive_environment_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    [
+        "PATH", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+        "HOMEDRIVE", "HOMEPATH", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL",
+        "COOKIE", "AUTH", "API_KEY", "PRIVATE_KEY",
+    ]
+    .iter()
+    .any(|forbidden| upper == *forbidden || upper.contains(forbidden))
+}
+
+fn constant_time_hex_eq(expected: &str, supplied: &str) -> bool {
+    if expected.len() != supplied.len() || !valid_sha256(supplied) {
+        return false;
+    }
+    let mut difference = 0_u8;
+    for (left, right) in expected.bytes().zip(supplied.bytes()) {
+        difference |= left.to_ascii_lowercase() ^ right.to_ascii_lowercase();
+    }
+    difference == 0
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut output, "{byte:02x}");
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs::{self, File},
+        io::Write,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn temporary_root() -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("kse-supervisor-{unique}"));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn traversal_and_absolute_paths_are_rejected() {
+        assert!(validate_relative_path("../outside").is_err());
+        assert!(validate_relative_path("safe/../../outside").is_err());
+        assert!(validate_relative_path("C:/outside").is_err());
+        assert!(validate_relative_path("/outside").is_err());
+        assert!(validate_relative_path("safe/file.txt").is_ok());
+    }
+
+    #[test]
+    fn stage_validation_requires_disjoint_roots_and_allowlisted_files() {
+        let root = temporary_root();
+        let staging = root.join("stage");
+        let editable = root.join("source");
+        fs::create_dir_all(&staging).unwrap();
+        fs::create_dir_all(&editable).unwrap();
+        let mut file = File::create(staging.join("src.rs")).unwrap();
+        file.write_all(b"safe staged content").unwrap();
+        let allowed = vec!["src.rs".to_owned()];
+        let evidence = validate_stage_file(
+            &staging,
+            &editable,
+            "src.rs",
+            &allowed,
+            None,
+        );
+        assert!(evidence.is_ok());
+        assert!(validate_stage_file(
+            &staging,
+            &editable,
+            "../source/private",
+            &allowed,
+            None
+        )
+        .is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn environment_filter_never_copies_unlisted_or_secret_variables() {
+        let mut source = BTreeMap::new();
+        source.insert("RUST_LOG".to_owned(), "warn".to_owned());
+        source.insert("GITHUB_TOKEN".to_owned(), "secret".to_owned());
+        let allow = vec!["RUST_LOG".to_owned()];
+        let filtered = filter_environment(&source, &allow).unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered.get("RUST_LOG").map(String::as_str), Some("warn"));
+        assert!(filter_environment(&source, &["GITHUB_TOKEN".to_owned()]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stage_validation_rejects_symlink_escape() {
+        use std::os::unix::fs::symlink;
+        let root = temporary_root();
+        let staging = root.join("stage");
+        let editable = root.join("source");
+        fs::create_dir_all(&staging).unwrap();
+        fs::create_dir_all(&editable).unwrap();
+        fs::write(editable.join("secret.txt"), b"secret").unwrap();
+        symlink(editable.join("secret.txt"), staging.join("link.txt")).unwrap();
+        assert!(validate_stage_file(
+            &staging,
+            &editable,
+            "link.txt",
+            &["link.txt".to_owned()],
+            None
+        )
+        .is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

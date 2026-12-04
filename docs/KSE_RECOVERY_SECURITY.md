@@ -1,0 +1,51 @@
+# KSE-04 — Recovery Supervisor Security Boundary
+
+## Status
+
+This is an independently buildable Rust prototype, not yet a production recovery boundary. It is intentionally fail-closed. It does not install a Windows service, create protected storage, launch Kira, activate a build, restore a snapshot, or execute model-generated commands.
+
+## Process and transport
+
+The binary accepts only `serve-stdio` and `--version`. The serving mode requires inherited stdin/stdout pipes and rejects terminal handles. The launcher must create anonymous pipes with non-inheritable handles by default, selectively inherit only the child ends, generate a fresh 256-bit secret per launch, write that secret to the child's stdin before protocol frames, and close the parent's duplicate child ends. Never pass the secret in argv, environment variables, logs, command lines, or Kira-visible files.
+
+IPC v1 uses a four-byte big-endian frame length, a 1 MiB maximum frame, strict JSON structures, a challenge-response handshake, HMAC-SHA-256 message authentication, direction-separated MAC domains, and monotonically increasing sequence numbers. The client must authenticate the server hello before sending requests. The server currently enables only `health`.
+
+## Capability policy
+
+The current supervisor has no command execution capability. It denies:
+- arbitrary process or shell execution;
+- deployment activation and recovery restore;
+- network egress and secret leases;
+- unknown operations.
+
+The read-only sandbox profile is the only profile accepted by policy validation. Resource ceilings are validated, but they are not an OS-enforced quota. Do not treat these validation primitives as a sandbox implementation.
+
+## Staging and path policy
+
+Staging and editable roots must be canonical, disjoint directories. Relative paths reject absolute paths, drive prefixes, backslashes, NUL, and traversal components. Files must resolve under the staging root, be regular files, avoid symlink/reparse points, and match optional SHA-256 evidence. Allowlist checks are explicit. Environment filtering copies only requested, syntactically valid, non-sensitive names; it does not inherit the host environment.
+
+These are defense-in-depth checks, not a race-free filesystem sandbox. A production backend must open handles with Windows reparse-point-safe flags, validate file identities, and perform operations through already-validated handles to close TOCTOU gaps.
+
+## Recovery manifests
+
+Manifest schema v1 records a bundle ID, a full Git commit identifier, creation timestamp, and relative file paths with lengths and SHA-256 digests. The verifier caps manifest size, file count and total bundle size, rejects duplicate paths, and checks each file before reporting a verified bundle.
+
+The manifest digest must come from supervisor-owned storage protected by Windows ACLs and not writable by the Kira agent. This crate accepts that digest as an explicit input; it does not load or protect the trust anchor itself. A digest stored beside a writable manifest is not a trust anchor.
+
+## Crash-loop and deployment state
+
+The policy enters safe mode after the first consecutive startup failure and halts for owner intervention at the configured threshold. Deployment phases are represented as a constrained transition graph. No activation or rollback engine is implemented.
+
+## Required Windows installation plan
+
+1. Install the supervisor binary, policy, trust-anchor database, and recovery bundles under a dedicated Program Files location with owner/SYSTEM write access only; the interactive Kira account receives read/execute only.
+2. Run under a dedicated low-privilege service identity. Do not request administrator elevation from the Kira UI.
+3. Use a Windows named pipe with an explicit DACL granting access only to the intended user/service SID. Verify client PID and token SID on connection; reject remote clients.
+4. Prefer a service-managed process lifecycle. If a worker backend is later added, use a restricted token plus Job Object limits (kill-on-close, active process limit, memory and CPU controls). AppContainer or a disposable VM may be used for stronger isolation.
+5. Keep staging on a dedicated volume or quota-controlled directory. Use handle-based path validation, deny reparse-point traversal, and avoid check-then-open sequences.
+6. Persist the last-known-good commit and manifest digest in protected storage. Journal each deployment phase durably; never trust a candidate-supplied rollback path.
+7. Test startup crashes, supervisor termination, pipe spoofing, replay, malformed frames, symlink/junction escapes, interrupted activation, corrupted manifests, and recovery from a known-good bundle on supported Windows versions.
+
+## Verification still required
+
+Rust unit tests, Cargo check, Clippy, Windows named-pipe ACL tests, restricted-token and Job Object integration, crash/rollback simulation, service lifecycle tests, and CI have not been run for this prototype. Do not mark KSE-04 accepted until these gates pass and the owner reviews the threat model.

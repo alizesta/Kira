@@ -1,0 +1,227 @@
+use crate::{
+    path_policy::{canonical_file_under, canonical_directory, sha256_bytes, sha256_file, valid_sha256},
+    Result,
+    SupervisorError,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, path::Path};
+
+pub const MAX_MANIFEST_BYTES: usize = 1_048_576;
+pub const MAX_MANIFEST_FILES: usize = 10_000;
+pub const MAX_RECOVERY_BYTES: u64 = 1_073_741_824;
+pub const MAX_STARTUP_FAILURES: u32 = 2;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryFile {
+    pub path: String,
+    pub length: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryManifest {
+    pub schema_version: String,
+    pub bundle_id: String,
+    pub source_commit: String,
+    pub created_at: String,
+    pub files: Vec<RecoveryFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRecoveryBundle {
+    pub bundle_id: String,
+    pub source_commit: String,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub manifest_sha256: String,
+}
+
+/// Verifies a manifest against a digest read from supervisor-owned, OS-protected state.
+/// The trust anchor MUST NOT be accepted from the Kira IPC client or model output.
+pub fn verify_recovery_bundle(
+    recovery_root: &Path,
+    manifest_bytes: &[u8],
+    trusted_manifest_sha256: &str,
+) -> Result<VerifiedRecoveryBundle> {
+    if manifest_bytes.is_empty() || manifest_bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(SupervisorError::IntegrityFailure("recovery manifest size is invalid"));
+    }
+    if !valid_sha256(trusted_manifest_sha256)
+        || !constant_time_hex_eq(&sha256_bytes(manifest_bytes), trusted_manifest_sha256)
+    {
+        return Err(SupervisorError::IntegrityFailure("recovery manifest trust anchor does not match"));
+    }
+
+    let root = canonical_directory(recovery_root)?;
+    let manifest: RecoveryManifest = serde_json::from_slice(manifest_bytes)?;
+    if manifest.schema_version != "1.0"
+        || !valid_identifier(&manifest.bundle_id)
+        || !valid_commit_id(&manifest.source_commit)
+        || manifest.created_at.is_empty()
+        || manifest.created_at.len() > 64
+        || manifest.files.is_empty()
+        || manifest.files.len() > MAX_MANIFEST_FILES
+    {
+        return Err(SupervisorError::IntegrityFailure("recovery manifest metadata is invalid"));
+    }
+
+    let mut total_bytes = 0_u64;
+    let mut seen_paths = BTreeSet::new();
+    for entry in &manifest.files {
+        let normalized_path = crate::path_policy::validate_relative_path(&entry.path)?;
+        if !seen_paths.insert(normalized_path.to_ascii_lowercase()) {
+            return Err(SupervisorError::IntegrityFailure("recovery manifest contains a duplicate path"));
+        }
+        if !valid_sha256(&entry.sha256) || entry.length > MAX_RECOVERY_BYTES {
+            return Err(SupervisorError::IntegrityFailure("recovery file metadata is invalid"));
+        }
+        total_bytes = total_bytes
+            .checked_add(entry.length)
+            .ok_or(SupervisorError::IntegrityFailure("recovery bundle size overflow"))?;
+        if total_bytes > MAX_RECOVERY_BYTES {
+            return Err(SupervisorError::IntegrityFailure("recovery bundle exceeds the size ceiling"));
+        }
+        let file = canonical_file_under(&root, &entry.path)?;
+        let metadata = std::fs::metadata(&file)?;
+        if metadata.len() != entry.length {
+            return Err(SupervisorError::IntegrityFailure("recovery file length does not match"));
+        }
+        let actual = sha256_file(&file)?;
+        if !constant_time_hex_eq(&actual, &entry.sha256) {
+            return Err(SupervisorError::IntegrityFailure("recovery file digest does not match"));
+        }
+    }
+
+    Ok(VerifiedRecoveryBundle {
+        bundle_id: manifest.bundle_id,
+        source_commit: manifest.source_commit,
+        file_count: manifest.files.len(),
+        total_bytes,
+        manifest_sha256: sha256_bytes(manifest_bytes),
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryMode {
+    Normal,
+    SafeMode,
+    HaltForOwner,
+}
+
+pub fn recovery_mode(consecutive_startup_failures: u32) -> RecoveryMode {
+    if consecutive_startup_failures == 0 {
+        RecoveryMode::Normal
+    } else if consecutive_startup_failures < MAX_STARTUP_FAILURES {
+        RecoveryMode::SafeMode
+    } else {
+        RecoveryMode::HaltForOwner
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeploymentPhase {
+    Prepared,
+    Verified,
+    Snapshotted,
+    ActivationPending,
+    ActiveCandidate,
+    Healthy,
+    RollbackPending,
+    KnownGoodActive,
+    Reported,
+}
+
+impl DeploymentPhase {
+    pub fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Prepared, Self::Verified)
+                | (Self::Verified, Self::Snapshotted)
+                | (Self::Snapshotted, Self::ActivationPending)
+                | (Self::ActivationPending, Self::ActiveCandidate)
+                | (Self::ActiveCandidate, Self::Healthy)
+                | (Self::ActiveCandidate, Self::RollbackPending)
+                | (Self::RollbackPending, Self::KnownGoodActive)
+                | (Self::KnownGoodActive, Self::Reported)
+        )
+    }
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+}
+
+fn constant_time_hex_eq(expected: &str, supplied: &str) -> bool {
+    if expected.len() != supplied.len() || !valid_sha256(supplied) {
+        return false;
+    }
+    let mut difference = 0_u8;
+    for (left, right) in expected.bytes().zip(supplied.bytes()) {
+        difference |= left.to_ascii_lowercase() ^ right.to_ascii_lowercase();
+    }
+    difference == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+
+    fn temporary_root() -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("kse-recovery-{unique}"));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn corrupted_manifest_is_rejected_before_file_access() {
+        let root = temporary_root();
+        let manifest = br#"{"schema_version":"1.0"}"#;
+        let result = verify_recovery_bundle(
+            &root,
+            manifest,
+            "0000000000000000000000000000000000000000000000000000000000000000",
+        );
+        assert!(result.is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failure_count_enters_safe_mode_then_stops() {
+        assert_eq!(recovery_mode(0), RecoveryMode::Normal);
+        assert_eq!(recovery_mode(1), RecoveryMode::SafeMode);
+        assert_eq!(recovery_mode(2), RecoveryMode::HaltForOwner);
+    }
+
+    #[test]
+    fn deployment_journal_rejects_skipped_phases() {
+        assert!(DeploymentPhase::Prepared.can_transition_to(DeploymentPhase::Verified));
+        assert!(!DeploymentPhase::Prepared.can_transition_to(DeploymentPhase::Healthy));
+        assert!(!DeploymentPhase::Healthy.can_transition_to(DeploymentPhase::RollbackPending));
+    }
+
+    #[test]
+    fn manifest_schema_is_strict() {
+        let value = json!({
+            "schema_version": "1.0",
+            "bundle_id": "bundle-1",
+            "source_commit": "0123456789abcdef",
+            "created_at": "2026-12-04T00:00:00Z",
+            "files": [{"path":"a.txt","length":1,"sha256":"0".repeat(64)}],
+            "unexpected_permission": true
+        });
+        assert!(serde_json::from_value::<RecoveryManifest>(value).is_err());
+    }
+}
