@@ -119,7 +119,7 @@ class KiraContainer(context: Context) {
     val chatOutboxRepository: ChatOutboxRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteChatOutboxRepository(localDatabase)
     }
-
+    val localDataPortability: LocalDataPortabilityService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {\n        LocalDataPortabilityService(localDatabase)\n    }\n
     private val recoveredOutboxDevices = mutableSetOf<String>()
 
     /** Recovery runs once per install for this process; later screens only read unresolved entries. */
