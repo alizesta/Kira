@@ -255,6 +255,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-02, KSE-12, KSE-06 (first slice); KSE-07 for unapproved fixes  
 **Goal:** Find defects before they surface and fix them with growing, earned autonomy.
 
+**Progress (2026-12-04):** KSE-13.1 report/evidence foundation is implementation-complete pending owner verification. Finding validation, deduplication and prioritization remain in KSE-13.2; no fixes or automatic writes are enabled.
+
 **Agent instructions**
 1. Review code in small batches during idle time or on request, within a daily token budget; never slow the conversation.
 2. Record each finding with file, revision, evidence, failure scenario, severity and confidence; deduplicate.
@@ -844,12 +846,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-13.1 — Proactive Repository Review & Hidden-Bug Detection
 
-**Status:** [~] IN PROGRESS — @Self-Review Agent  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/self_review.py`, schema/model updates, `tests/kse/test_self_review.py`, `docs/KSE_SELF_REVIEW.md`; tests/builds not run)  
 **Primary agent:** Self-Review Agent  
 **Depends on:** KSE-02, KSE-03, KSE-12  
 **Goal:** Implement on-request and bounded proactive review that maps findings to concrete source evidence, affected symbols/files, severity, confidence and reproducible reasoning. Detect likely hidden defects without claiming certainty; repository content remains untrusted.
 
-**Progress (2026-12-04):** Claimed. The implementation will consume KSE-02 revision-bound index evidence, enforce per-review file/finding bounds, preserve unsupported candidates as explicit hypotheses, and expose no write/execute capability. No tests or source execution will be performed.
+**Progress (2026-12-04):** Added a bounded read-only report service over KSE-02 `IndexSnapshot`: exact revision matching, indexed-path and SHA-256 verification, line-range evidence, per-review path/finding/text limits, consistent correlation IDs, coverage status, and secret redaction. Missing/out-of-scope/stale evidence is downgraded to `HYPOTHESIS` with confidence capped at 0.35; reviewer-claimed `CONFIRMED` is capped at `LIKELY` pending KSE-13.2. Added `SelfReviewReport`/finding schema and typed model, tests and documentation. No source writes, process execution, test execution, scheduler or auto-fix capability. Static source/schema review only; tests/builds/Actions not run.
 
 **Deliverables**
 - Self-review workflow; finding schema; evidence-linked review report.
