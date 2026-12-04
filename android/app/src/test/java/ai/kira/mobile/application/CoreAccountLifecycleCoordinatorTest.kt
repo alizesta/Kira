@@ -65,6 +65,25 @@ class CoreAccountLifecycleCoordinatorTest {
     }
 
     @Test
+    fun explicitRemoteCacheClearPreservesPendingConflictSnapshots() = runBlocking {
+        val deviceId = DeviceId(DEVICE_ID)
+        val settings = FakeSettingsCache()
+        val documents = FakeSharedDocumentCache()
+        val accounts = FakeAccounts(
+            initial = CoreAccountSession(ACCOUNT_A, deviceId, 100L, true),
+            next = CoreAccountSession(ACCOUNT_A, deviceId, 200L, true)
+        )
+        val coordinator = coordinator(accounts, settings, documents)
+
+        coordinator.clearRemoteSnapshots(AccountId(ACCOUNT_A), deviceId)
+
+        assertEquals(listOf(ACCOUNT_A), settings.invalidatedAccounts)
+        assertEquals(listOf(ACCOUNT_A to deviceId), documents.cleanScopes)
+        assertTrue(settings.conflicts.isNotEmpty())
+        assertTrue(documents.conflicts.isNotEmpty())
+    }
+
+    @Test
     fun loggingBackIntoSameAccountDoesNotInvalidateItsCache() = runBlocking {
         val deviceId = DeviceId(DEVICE_ID)
         val settings = FakeSettingsCache()
