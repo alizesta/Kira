@@ -79,6 +79,29 @@ class ChatContextComposerTest {
         assertTrue(result.estimatedInputTokens <= 256)
     }
 
+    @Test
+    fun truncationDoesNotSplitUnicodeSurrogatePairs() {
+        val repository = FakeConversationRepository(listOf(record(1, "A😀B")))
+        val composer = ChatContextComposer(
+            repository,
+            ChatContextBudget(
+                maxInputTokens = 256,
+                outputTokens = 16,
+                maxHistoryMessages = 10,
+                maxHistoryChars = 3,
+                maxMessageChars = 3,
+                pageSize = 10
+            )
+        )
+
+        val result = composer.compose(
+            account, device, CharacterId.KIRA, conversation, session, "sys"
+        )
+
+        assertEquals("😀B", result.history.single().content)
+        assertEquals(1, result.truncatedMessageCount)
+    }
+
     private fun record(
         sequence: Long,
         content: String,
