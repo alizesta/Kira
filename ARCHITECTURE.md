@@ -1,19 +1,23 @@
 # Kira Architecture
 
-**Current architecture source:** [docs/ARCHITECTURE_MASTER.md](docs/ARCHITECTURE_MASTER.md)  
+**Current architecture baseline:** [Architecture Master](docs/ARCHITECTURE_MASTER.md) describes the implemented system; [Kira Harness Architecture](docs/KIRA_HARNESS_ARCHITECTURE.md) is the canonical target for consolidating all agent execution into one Harness.  
 **Snapshot branch:** `new-main`  
-**Last synchronized:** 2026-12-02 — Gemini chat first-byte timeout, model cooldown and bounded 429 quota retry
+**Last synchronized:** 2026-12-04 — unified Harness architecture and 100-task implementation tracker
 
 This file is the short repository-level entry point. It intentionally contains no independent architecture claims; the linked documents below are the canonical records.
 
 ## Canonical architecture documents
 
-1. [Architecture Master](docs/ARCHITECTURE_MASTER.md) — verified current structure, runtime composition, dependency directions and subsystem boundaries.
-2. [Module Ownership](docs/MODULE_OWNERSHIP.md) — module owners, public contracts, allowed dependencies and forbidden coupling.
-3. [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md) — confirmed technical debt, extraction decisions and ordered next steps.
-4. [Architecture Implementation Handoff](docs/ARCHITECTURE_IMPLEMENTATION_HANDOFF_2026-11-18.md) — implementation evidence and reviewer checklist for TASK 017–020.
+1. [Kira Harness Architecture](docs/KIRA_HARNESS_ARCHITECTURE.md) · [Persian](docs/KIRA_HARNESS_ARCHITECTURE_FA.md) — the single target architecture for run lifecycle, context, model access, tools/ACI, policy, approvals, execution, persistence and recovery.
+2. [Architecture Master](docs/ARCHITECTURE_MASTER.md) — observed/implemented subsystem structure and current ownership; it is not a second Harness target.
+3. [Module Ownership](docs/MODULE_OWNERSHIP.md) — current module owners, public contracts, allowed dependencies and forbidden coupling.
+4. [Unified Harness Tracker](rust/PROJECT_TRACKER.md) — the only active Harness implementation plan (100 ordered tasks); prior KSE tasks are archived.
+5. [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md) — historical subsystem debt and previous migration evidence.
+6. [Architecture Implementation Handoff](docs/ARCHITECTURE_IMPLEMENTATION_HANDOFF_2026-11-18.md) — historical implementation evidence and reviewer checklist.
 
 ## Current architecture facts
+
+**Target-state warning:** the unified Harness is an approved architecture and task plan, not an implemented runtime yet. Until the migration is accepted, the existing Chat, ToolAgent, Kode and KSE code still contains separate execution/lifecycle responsibilities. See the active tracker; do not infer completion from this design document.
 
 - Product entry point: `kira/main.py`.
 - Production Qt Composition Root: `kira/ui/bootstrap.py`.
