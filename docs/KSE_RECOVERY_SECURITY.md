@@ -53,7 +53,7 @@ Rust unit tests, Cargo check, Clippy, Windows named-pipe ACL tests, restricted-t
 
 ## Decision audit journal primitive
 
-The Rust crate now includes a bounded append-only journal format. Each record is length-prefixed, schema-versioned and monotonically sequenced; reopening validates the entire existing stream and rejects truncated/corrupt tails rather than skipping them. Appends call `sync_data` before returning success. Records contain only request/correlation IDs, operation, outcome and timestamp; request payloads and secret values are not persisted.
+The Rust crate now includes a bounded append-only journal format (record schema 1.1). Each length-prefixed record is monotonically sequenced and contains the previous record's SHA-256 plus its own SHA-256 over the fixed record body. Reopening validates the full chain and rejects truncated, reordered or content-modified records rather than skipping them. This unkeyed hash chain detects accidental corruption and isolated modification; it is not an authenticity mechanism against an attacker able to rewrite the whole journal and recompute hashes. Appends call `sync_data` before returning success. Records contain only request/correlation IDs, operation, outcome and timestamp; request payloads and secret values are not persisted.
 
 The protocol service now exposes `serve_stdio_with_audit_journal`, which accepts this journal and appends each decision before sending the corresponding authenticated response. If append or `sync_data` fails, the session ends without acknowledging that request. The ordinary `serve_stdio` entrypoint remains a compatibility path that returns the audit event in the response but does not persist it.
 
