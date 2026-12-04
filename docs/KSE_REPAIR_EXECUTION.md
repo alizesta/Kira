@@ -12,7 +12,7 @@ KSE-07.3 supplies a bounded execution controller around the immutable five-handl
 
 The controller does not resolve logical target IDs to arbitrary paths and does not provide built-in filesystem, process, metadata or database executors. A composition root must inject a trusted RepairExecutor for a specific allowlisted handler, a policy/authorization verifier and the current-revision provider. Owner-gated plans additionally require an ApprovalVerifier that authenticates the owner and durably consumes the exact approval. Missing dependencies deny execution. No caller-supplied precondition, plan state, actor label or approval-shaped JSON is itself a capability.
 
-The plan's target and action are re-hydrated against the immutable registry before authorization. The executor receives the typed plan and a per-attempt idempotency key; it must still resolve the logical resource through a separate fixed allowlist and verify the actual backup bytes, path ACLs and protected-data boundary before performing a write.
+The plan's target and action are re-hydrated against the immutable registry before authorization. The executor receives the typed plan and a per-attempt idempotency key; it must still resolve the logical resource through a separate fixed allowlist and verify the actual backup bytes, path ACLs and protected-data boundary before performing a write. Its FAILED result is valid only when it can affirm that no target mutation was committed; any partial or uncertain side effect must be reported as UNKNOWN_OUTCOME so the controller latches the circuit instead of retrying.
 
 ## Exact health-probe contract
 
@@ -58,7 +58,7 @@ Owner-gated configuration plans remain AWAITING_OWNER_APPROVAL. The approval mus
 - identify a non-agent actor and a valid decision ID;
 - have an explicit, unexpired approval interval and remain unconsumed.
 
-The external ApprovalVerifier must authenticate the human owner and durably consume the one-time record. A display name or actor string in the approval document is not authentication. The existing ApprovalRecord ResourceScope schema now includes the five logical repair target types so approval can bind to the exact target without introducing path prefixes or caller-controlled physical paths.
+The external ApprovalVerifier must authenticate the human owner and durably consume the one-time record. The controller writes APPROVAL_CONSUMPTION_INTENT first, and does not invoke the verifier until the revision, exact-probe, authorization, budget and cooldown gates have passed. A display name or actor string in the approval document is not authentication. An interrupted approval-consumption sequence is not treated as an action attempt; the verifier must reject a previously consumed record, and the owner may need to issue a fresh approval. The existing ApprovalRecord ResourceScope schema now includes the five logical repair target types so approval can bind to the exact target without introducing path prefixes or caller-controlled physical paths.
 
 ## Evidence and outcomes
 
