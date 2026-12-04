@@ -608,25 +608,25 @@ pub fn read_active_pointer(path: &Path) -> Result<Option<(String, String)>> {
             "active version pointer exceeds its size limit",
         ));
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
-    let mut lines = text.lines();
-    let bundle_id = lines
-        .next()
-        .ok_or(SupervisorError::IntegrityFailure(
-            "active version pointer is missing its bundle ID",
-        ))?
-        .to_owned();
-    let source_commit = lines
-        .next()
-        .ok_or(SupervisorError::IntegrityFailure(
-            "active version pointer is missing its source commit",
-        ))?
-        .to_owned();
-    if lines.next().is_some() || !valid_bundle_id(&bundle_id) || !valid_commit_id(&source_commit) {
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(513).read_to_end(&mut bytes)?;
+    if bytes.len() > 512 {
         return Err(SupervisorError::IntegrityFailure(
-            "active version pointer content is invalid",
+            "active version pointer exceeds its size limit",
         ));
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(None);
+    };
+    let mut lines = text.lines();
+    let Some(bundle_id) = lines.next().map(str::to_owned) else {
+        return Ok(None);
+    };
+    let Some(source_commit) = lines.next().map(str::to_owned) else {
+        return Ok(None);
+    };
+    if lines.next().is_some() || !valid_bundle_id(&bundle_id) || !valid_commit_id(&source_commit) {
+        return Ok(None);
     }
     Ok(Some((bundle_id, source_commit)))
 }
