@@ -63,7 +63,7 @@ The policy enters safe mode after the first consecutive startup failure and halt
 
 ## Verification still required
 
-Forty-six Rust test cases are authored across the supervisor crate, including service pipe PID policy, protected audit/trust-anchor DACL masks and protocol/recovery behavior; none were executed. No Cargo check/build, Clippy, GitHub Actions, PowerShell execution, Windows service install, SCM lifecycle, named-pipe integration, service token/DACL, AppContainer/network denial, Job Object, worker execution, activation or rollback simulation has been run. KSE-04 is not accepted until the owner runs the Windows installer and verifies the service/launcher handshake, the worker isolation gates, and end-to-end failed-activation recovery.
+Forty-eight Rust test cases are authored across the supervisor crate, including service pipe PID policy, protected audit/trust-anchor DACL masks and protocol/recovery behavior; none were executed. No Cargo check/build, Clippy, GitHub Actions, PowerShell execution, Windows service install, SCM lifecycle, named-pipe integration, service token/DACL, AppContainer/network denial, Job Object, worker execution, activation or rollback simulation has been run. KSE-04 is not accepted until the owner runs the Windows installer and verifies the service/launcher handshake, the worker isolation gates, and end-to-end failed-activation recovery.
 
 
 ## Decision audit journal primitive
