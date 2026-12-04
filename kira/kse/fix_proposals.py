@@ -121,9 +121,15 @@ class FixProposalPolicy:
                 raise ValueError(f"{label} must be finite and within its supported range.")
         if self.min_confirmation_confidence > 1.0:
             raise ValueError("min_confirmation_confidence cannot exceed 1.0.")
-        if not 1 <= self.max_paths <= _MAX_PATHS:
-            raise ValueError(f"max_paths must be between 1 and {_MAX_PATHS}.")
-        if not 1 <= self.max_stage_files <= _MAX_PATHS:
+        if (
+            isinstance(self.max_paths, bool) or not isinstance(self.max_paths, int)
+            or not 1 <= self.max_paths <= _MAX_PATHS
+        ):
+            raise ValueError(f"max_paths must be an integer between 1 and {_MAX_PATHS}.")
+        if (
+            isinstance(self.max_stage_files, bool) or not isinstance(self.max_stage_files, int)
+            or not 1 <= self.max_stage_files <= _MAX_PATHS
+        ):
             raise ValueError(f"max_stage_files must be between 1 and {_MAX_PATHS}.")
 
 
@@ -365,6 +371,8 @@ class FixProposalService:
             raise TypeError("snapshot must be a KSE-02 IndexSnapshot.")
         if not _REVISION_RE.fullmatch(current_revision or ""):
             raise ValueError("Current source revision is invalid.")
+        _identifier(report.report_id, "validation report ID")
+        _identifier(report.correlation_id, "validation report correlation ID")
         if (
             report.source_revision != current_revision
             or snapshot.source_revision != current_revision
@@ -750,6 +758,12 @@ class FixProposalService:
     ) -> str:
         if not isinstance(approval, Mapping):
             raise FixProposalError("A trusted owner stage approval is required.")
+        if set(approval) != {
+            "schema_version", "approval_id", "purpose", "proposal_id",
+            "proposal_sha256", "plan_sha256", "source_revision",
+            "correlation_id", "expires_at",
+        }:
+            raise FixProposalError("Owner approval does not match the strict v1 approval contract.")
         if (
             approval.get("schema_version") != "1.0"
             or approval.get("purpose") != "FIX_STAGE"
