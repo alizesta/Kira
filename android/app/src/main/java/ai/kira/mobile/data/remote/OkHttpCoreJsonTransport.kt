@@ -47,10 +47,26 @@ class OkHttpCoreJsonTransport(
         path: String,
         body: JSONObject?,
         authenticated: Boolean
+    ): JSONObject = requestInternal(method, path, body, authenticated, emptyMap())
+
+    override fun requestWithQuery(
+        method: String,
+        path: String,
+        queryParameters: Map<String, String>,
+        body: JSONObject?,
+        authenticated: Boolean
+    ): JSONObject = requestInternal(method, path, body, authenticated, queryParameters)
+
+    private fun requestInternal(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        authenticated: Boolean,
+        queryParameters: Map<String, String>
     ): JSONObject {
         val normalizedMethod = method.uppercase()
         require(normalizedMethod in ALLOWED_METHODS) { "Unsupported Core HTTP method." }
-        val endpoint = buildEndpoint(path)
+        val endpoint = buildEndpoint(path, queryParameters)
         val token = if (authenticated) {
             accessToken()?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_TOKEN_CHARS }
                 ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, statusCode = 401, message = "A valid Core session is required.")
@@ -122,14 +138,27 @@ class OkHttpCoreJsonTransport(
         }
     }
 
-    private fun buildEndpoint(path: String): HttpUrl {
+    private fun buildEndpoint(path: String, queryParameters: Map<String, String>): HttpUrl {
         require(path.startsWith("/v1/") && path.length <= MAX_PATH_CHARS) { "Core paths must be versioned /v1/ endpoints." }
         require(path.none { it == '?' || it == '#' || it == '\\' || it.code < 0x20 }) { "Invalid Core endpoint path." }
         val segments = path.removePrefix("/").split("/")
         require(segments.all { it.isNotEmpty() && it != "." && it != ".." && it.matches(Regex("[A-Za-z0-9_.{}-]{1,100}")) }) {
             "Invalid Core endpoint path segment."
         }
-        return base.newBuilder().addPathSegments(path.removePrefix("/")).build()
+        require(queryParameters.size <= 2 && queryParameters.keys.all { it in ALLOWED_QUERY_KEYS }) {
+            "Unsupported Core query parameter."
+        }
+        queryParameters.forEach { (key, value) ->
+            require(value.length <= MAX_QUERY_VALUE_CHARS && value.none { it.isISOControl() }) {
+                "Invalid Core query parameter value."
+            }
+            if (key == "limit") require(value.matches(Regex("[1-9][0-9]{0,2}"))) {
+                "Invalid Core page limit."
+            }
+        }
+        return base.newBuilder().addPathSegments(path.removePrefix("/")).apply {
+            queryParameters.toSortedMap().forEach { (key, value) -> addQueryParameter(key, value) }
+        }.build()
     }
 
     private fun readBounded(input: java.io.InputStream?, maxBytes: Int): String {
@@ -153,6 +182,8 @@ class OkHttpCoreJsonTransport(
         const val API_VERSION = "1"
         const val MAX_TOKEN_CHARS = 8192
         const val MAX_PATH_CHARS = 512
+        const val MAX_QUERY_VALUE_CHARS = 1024
+        val ALLOWED_QUERY_KEYS = setOf("cursor", "limit")
         const val MAX_REQUEST_BYTES = 1 * 1024 * 1024
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
         const val MAX_ERROR_BYTES = 16 * 1024
