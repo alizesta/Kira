@@ -61,7 +61,7 @@ if (-not [string]::Equals($oldDigest, $ExpectedCurrentSha256, [StringComparison]
 }
 
 $service = Get-Service -Name $ServiceName -ErrorAction Stop
-if ($service.Status -ne [ServiceProcess.ServiceControllerStatus]::Running) {
+if ($service.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Running) {
     throw 'KSE recovery service must be running before trust-anchor rotation.'
 }
 
@@ -70,7 +70,7 @@ try {
     Stop-Service -Name $ServiceName -Force
     $service = Get-Service -Name $ServiceName
     $service.WaitForStatus(
-        [ServiceProcess.ServiceControllerStatus]::Stopped,
+        [System.ServiceProcess.ServiceControllerStatus]::Stopped,
         [TimeSpan]::FromSeconds(30)
     )
 
@@ -80,7 +80,7 @@ try {
     Start-Service -Name $ServiceName
     $service = Get-Service -Name $ServiceName
     $service.WaitForStatus(
-        [ServiceProcess.ServiceControllerStatus]::Running,
+        [System.ServiceProcess.ServiceControllerStatus]::Running,
         [TimeSpan]::FromSeconds(30)
     )
 
@@ -103,11 +103,11 @@ try {
     if ($changed) {
         try {
             $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-            if ($null -ne $service -and $service.Status -ne [ServiceProcess.ServiceControllerStatus]::Stopped) {
+            if ($null -ne $service -and $service.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
                 Stop-Service -Name $ServiceName -Force
                 $service = Get-Service -Name $ServiceName
                 $service.WaitForStatus(
-                    [ServiceProcess.ServiceControllerStatus]::Stopped,
+                    [System.ServiceProcess.ServiceControllerStatus]::Stopped,
                     [TimeSpan]::FromSeconds(30)
                 )
             }
@@ -115,7 +115,7 @@ try {
             Start-Service -Name $ServiceName
             $service = Get-Service -Name $ServiceName
             $service.WaitForStatus(
-                [ServiceProcess.ServiceControllerStatus]::Running,
+                [System.ServiceProcess.ServiceControllerStatus]::Running,
                 [TimeSpan]::FromSeconds(30)
             )
         } catch {
@@ -124,7 +124,7 @@ try {
     } else {
         try {
             $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-            if ($null -ne $service -and $service.Status -eq [ServiceProcess.ServiceControllerStatus]::Stopped) {
+            if ($null -ne $service -and $service.Status -eq [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
                 Start-Service -Name $ServiceName
             }
         } catch {
