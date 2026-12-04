@@ -215,6 +215,15 @@ def test_duplicate_artifact_ids_and_unsafe_paths_are_rejected():
         }))
 
 
+def test_wire_record_contains_schema_version_and_digest():
+    plan = make_plan(artifact())
+    wire = plan.to_wire()
+    assert wire["schema_version"] == "1.0"
+    assert wire["plan_sha256"] == plan.plan_sha256
+    assert wire["artifacts"][0]["update_class"] == "PYTHON_DEPENDENCY"
+    assert wire["required_disk_bytes"] == 1536
+
+
 def test_update_plan_is_read_only_and_deterministic():
     item = artifact()
     first = make_plan(item)
