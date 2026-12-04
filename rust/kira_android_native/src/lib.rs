@@ -18,7 +18,7 @@ pub use kira_voice_text::{
     clean_for_speech, normalize_fa, normalize_persian_tts_text, resolve_prosody,
 };
 
-/// Stable smoke-test symbol for the native Android library before JNI bindings land.
+/// Stable native ABI version used by the Kotlin facade before opening a session.
 #[unsafe(no_mangle)]
 pub extern "C" fn kira_android_native_abi_version() -> u32 {
     1
