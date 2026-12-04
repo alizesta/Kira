@@ -889,7 +889,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Verification and limits:** 10 focused regression tests are authored but not executed. The new JSON Schema passed a syntax parse only. Python imports, tests, type checks, package/build checks, GitHub Actions and Windows runtime were not run. No owner-hardware baseline/candidate measurements, peak-memory/error-rate collectors, accessibility drill or character-isolation run were performed. These require owner/authorized runner evidence; implementation does not claim measured performance improvement.
 ## KSE-10.1 — Maintenance State Machine & Approval Workflow
 
-**Status:** [~] IN PROGRESS — @Tina (2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; OWNER VERIFICATION PENDING  
 **Primary agent:** @Tina  
 **Depends on:** KSE-03, KSE-04, KSE-06  
 **Goal:** Implement scheduled/manual lifecycle: inspect, diagnose, propose, wait for approval, stage, validate, deploy, verify and report. Support owner pause, cancel, approve, deny and emergency stop. Never grant permissions, broaden capabilities, change security policy or run destructive actions autonomously.
@@ -900,15 +900,15 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Acceptance criteria**
 - Every transition is explicit; owner controls are effective; no deployment proceeds without required approval and validation.
 
-**Progress (2026-12-04):** Added a persisted SelfMaintenanceOrchestrator state machine backed by the KSE-04 append-only hash-chained AuditJournal. It models inspect → diagnose → propose → owner approval → stage → validate → ready → deploy → verify → report, with explicit pause/resume, deny, cancel, emergency-stop request and safe-stop acknowledgement. Staging requires a consumed one-time owner approval; deployment requires both approval and a passing content-addressed validation report. Audit append failure prevents in-memory state mutation. Restart recovery pauses safe pre-deployment phases; interrupted deployment/verification is marked outcome-uncertain and requires owner/KSE-06 reconciliation rather than resuming or retrying. Added 13 focused regression tests and public API exports. The orchestrator is a lifecycle controller only: no scheduler, tool runner, permission grant or deployment executor is enabled.
+**Progress (2026-12-04):** Completed the persisted SelfMaintenanceOrchestrator state machine backed by the KSE-04 append-only hash-chained AuditJournal. It models inspect → diagnose → propose → owner approval → stage → validate → ready → deploy → verify → report, with explicit pause/resume, deny, cancel, emergency-stop request and safe-stop acknowledgement. Staging requires a consumed one-time owner approval; deployment requires both approval and a passing content-addressed validation report. Audit append failure prevents in-memory state mutation. Restart recovery pauses safe pre-deployment phases; interrupted deployment/verification is marked outcome-uncertain and requires owner/KSE-06 reconciliation rather than resuming or retrying. Added 13 focused regression tests and public API exports. The orchestrator is a lifecycle controller only: no scheduler, tool runner, permission grant or deployment executor is enabled.
 
 **Verification and limits:** 13 focused tests are authored but not executed. Python imports/type checks, end-to-end owner approval integration, scheduler, process interruption/power-loss drills and live KSE-06 reconciliation were not run. The trusted one-time owner approval verifier remains an injected production dependency; absent verifier blocks approval and staging.
 
 
 ## KSE-10.2 — Budgets, Checkpoints & Single-Writer Coordination
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Tina (2026-12-04)  
+**Primary agent:** @Tina  
 **Depends on:** KSE-10.1, KSE-04, KSE-06, KSE-07, KSE-08  
 **Goal:** Enforce budgets for wall time, model tokens/cost, process count, disk use, retries and concurrency. Persist checkpoints/idempotency keys; enforce one active writer per repository/worktree, serialize conflicts and fence stale workers. Resume/restart must not duplicate migrations, deployments or external side effects.
 
@@ -917,6 +917,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 **Acceptance criteria**
 - Budget exhaustion/cancel leaves known state; interrupted tasks resume safely without duplicate side effects.
+
+**Progress (2026-12-04):** Started the budget/checkpoint/single-writer layer after completing KSE-10.1 source implementation. Preserve one active repository writer, bound execution budgets and make interrupted side effects reconcile before resume; no parallel writer or automatic deployment is enabled.
 
 ## KSE-10.3 — Recovery, Reporting & Orchestration Verification
 
