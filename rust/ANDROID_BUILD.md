@@ -26,7 +26,7 @@ NDK r29 is used because it supports the current Android toolchain and emits 16 K
 
 The wrapper has no Python runtime dependency. PyO3 is optional in the emotion and memory crates and their Python adapter modules are gated behind \`python-extension\`; Android builds use the default feature set and do not compile/link Python.
 
-The native library exports a stable ABI-version symbol plus the AND-035 JNI session lifecycle. The Kotlin facade checks ABI version, calls JNI only on `Dispatchers.IO`, and exposes typed version-1 request/response DTOs. Rust owns opaque character-scoped handles, serializes each session's operations, supports cooperative cancellation and deterministic destruction, maps stable error codes, and catches panics at JNI boundaries. `JNIEnv` and local references are never retained or passed between threads. Only the `health_check` operation exists at this boundary; Memory/Emotion/Voice domain calls are AND-036.
+The native library exports a stable ABI-version symbol plus the AND-035 JNI session lifecycle. The Kotlin facade checks ABI version, calls JNI only on `Dispatchers.IO`, and exposes typed version-1 request/response DTOs. Rust owns opaque character-scoped handles (maximum 16 active), bounds request JSON to 8 KiB, serializes each session's operations, supports cooperative cancellation and deterministic destruction, maps stable error codes, and catches panics at JNI boundaries. `JNIEnv` and local references are never retained or passed between threads. Only the `health_check` operation exists at this boundary; Memory/Emotion/Voice domain calls are AND-036.
 
 ## Portability and dependency boundary
 
