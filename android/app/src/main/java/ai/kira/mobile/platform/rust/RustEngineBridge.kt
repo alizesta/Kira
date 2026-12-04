@@ -13,6 +13,7 @@ internal enum class NativeBridgeErrorCode(val wireValue: String) {
     INVALID_ARGUMENT("invalid_argument"),
     NOT_FOUND("not_found"),
     CANCELLED("cancelled"),
+    RESOURCE_EXHAUSTED("resource_exhausted"),
     INTERNAL("internal");
 
     companion object {
