@@ -584,7 +584,7 @@ def list_conversations(
         {"id": row.id, "character_id": row.character_id, "title": row.title,
          "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat()}
         for row in page
-    ], "next_cursor": next_cursor, "has_more": has_more}
+    ], "next_cursor": next_cursor, "has_more": has_more, "pagination_version": "keyset-v1"}
 
 
 @app.post("/v1/conversations", status_code=201)
@@ -637,7 +637,7 @@ def list_messages(
         {"id": row.id, "role": row.role, "content": row.content, "route": row.route,
          "created_at": row.created_at.isoformat()}
         for row in page
-    ], "next_cursor": next_cursor, "has_more": has_more}
+    ], "next_cursor": next_cursor, "has_more": has_more, "pagination_version": "keyset-v1"}
 
 
 def _normalize_character_profile(character_id: str, profile: dict) -> dict:
