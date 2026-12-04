@@ -240,8 +240,9 @@ class StagedPatchService:
                 raise StagedPatchError(f"Replacement is not valid UTF-8 text: {path}") from exc
             if b"\x00" in new_bytes or len(new_bytes) > self.max_file_bytes:
                 raise StagedPatchError(f"Replacement contains NUL or exceeds the file size limit: {path}")
-            if b"\r\n" in new_bytes and b"\n" in new_bytes.replace(b"\r\n", b""):
-                raise StagedPatchError(f"Mixed line endings are not accepted: {path}")
+            bare_newlines = new_bytes.replace(b"\r\n", b"")
+            if b"\r" in bare_newlines or (b"\r\n" in new_bytes and b"\n" in bare_newlines):
+                raise StagedPatchError(f"Mixed or unsupported line endings are not accepted: {path}")
             self._validate_whitespace(new_text, path)
             if operation != "DELETE":
                 self._validate_syntax(path, new_text)
