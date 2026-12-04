@@ -39,7 +39,7 @@ class DeliveryStatus(str, Enum):
     BLOCKED = "BLOCKED"
     WAITING_APPROVAL = "WAITING_APPROVAL"
     ACTIVATION_REQUESTED = "ACTIVATION_REQUESTED"
-    ACTIVE = "ACTIVE"
+    ACTIVATED_PENDING_HEALTH = "ACTIVATED_PENDING_HEALTH"
     FAILED = "FAILED"
 
 
@@ -244,6 +244,11 @@ class StagedUpdateDeliveryService:
             artifact = plan.artifacts[0]
             if artifact.target_sha256 != bundle.manifest_sha256:
                 raise UpdateDeliveryError("Signed bundle manifest digest does not match the planned artifact.")
+            current_version = tuple(int(part) for part in artifact.current_version.split(".")) if re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", artifact.current_version) else None
+            target_version = tuple(int(part) for part in bundle.release_version.split(".")) if re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", bundle.release_version) else None
+            if current_version is None or target_version is None:
+                raise UpdateDeliveryError("Application version comparison requires canonical MAJOR.MINOR.PATCH values.")
+            is_downgrade = target_version < current_version
             if artifact.provenance_verified is not True:
                 raise UpdateDeliveryError("The update plan does not carry verified application provenance.")
             if not artifact.changelog.strip():
@@ -257,7 +262,7 @@ class StagedUpdateDeliveryService:
                 raise UpdateDeliveryError("Owner approval does not match the strict v1 contract.")
             if (
                 approval.schema_version != "1.0"
-                or approval.purpose != "APPLICATION_UPDATE_ACTIVATION"
+                or approval.purpose not in {"APPLICATION_UPDATE_ACTIVATION", "RECOVERY_DOWNGRADE"}
                 or approval.plan_id != plan.plan_id
                 or approval.plan_sha256 != plan.plan_sha256
                 or approval.source_revision != plan.current_revision
@@ -266,6 +271,12 @@ class StagedUpdateDeliveryService:
                 or approval.correlation_id != correlation_id
             ):
                 raise UpdateDeliveryError("Owner approval is not bound to this exact update plan and bundle.")
+            if is_downgrade and (
+                bundle.channel != "recovery" or approval.purpose != "RECOVERY_DOWNGRADE"
+            ):
+                raise UpdateDeliveryError("Recovery-channel owner approval is required for a downgrade.")
+            if not is_downgrade and approval.purpose != "APPLICATION_UPDATE_ACTIVATION":
+                raise UpdateDeliveryError("Recovery downgrade approval cannot authorize a normal update.")
             if _valid_timestamp(approval.expires_at) <= datetime.now(timezone.utc):
                 raise UpdateDeliveryError("Owner activation approval has expired.")
             self._audit(
@@ -322,7 +333,7 @@ class StagedUpdateDeliveryService:
                 },
             )
             return UpdateDeliveryResult(
-                DeliveryStatus.ACTIVE, plan.plan_id, correlation_id,
+                DeliveryStatus.ACTIVATED_PENDING_HEALTH, plan.plan_id, correlation_id,
                 network_state, bundle, active, (), True,
             )
         except Exception as exc:
