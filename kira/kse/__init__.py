@@ -1,5 +1,13 @@
 """Kira Self-Evolving Engine contracts and bounded runtime services."""
 
+from .review_validation import (
+    FindingAssessment,
+    FindingValidationService,
+    Priority,
+    ReviewEvidence,
+    ReviewValidationReport,
+    RiskFactors,
+)
 from .self_review import ReviewCandidate, ReviewScope, SelfReviewReport, SelfReviewService
 from .validation import (
     CheckStatus,
@@ -29,6 +37,12 @@ from .health import (
 )
 
 __all__ = [
+    "FindingAssessment",
+    "FindingValidationService",
+    "Priority",
+    "ReviewEvidence",
+    "ReviewValidationReport",
+    "RiskFactors",
     "ReviewCandidate",
     "ReviewScope",
     "SelfReviewReport",
