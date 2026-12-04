@@ -1015,6 +1015,34 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
             baseUrl = stored.first
             mode = MobileExecutionMode.fromStorage(stored.second)
             if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
+            Button(
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val result = container.coreAccountLifecycle(baseUrl).logout()
+                            routeSnapshot = "[]"
+                            credentialConsent = false
+                            credentialDeleteConfirmation = false
+                            coreApiKey = ""
+                            status = if (result.serverRevocationConfirmed) {
+                                "از حساب Core خارج شدی؛ داده‌های محلی و conflictهای حل‌نشده حفظ شدند."
+                            } else {
+                                "نشست محلی پاک شد؛ لغو نشست در سرور تأیید نشد. داده‌های محلی و conflictها حفظ شدند."
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            status = "خروج محلی از Core کامل نشد؛ وضعیت نشست را دوباره بررسی کن."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = !busy
+            ) { Text("خروج از حساب Core") }
+        }
+        if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
                 try {
                     val session = container.coreAccountRepository(baseUrl).currentSession()
                     if (session == null) {
@@ -1083,9 +1111,9 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
         status = null
         scope.launch {
             try {
-                val account = container.coreAccountRepository(endpoint)
-                if (shouldRegister) account.register(mail, secret, name)
-                else account.login(mail, secret)
+                val lifecycle = container.coreAccountLifecycle(endpoint)
+                if (shouldRegister) lifecycle.register(mail, secret, name)
+                else lifecycle.login(mail, secret)
                 val profile = container.coreAccountDataRepository(endpoint).accountProfile()
                 routeSnapshot = CoreConnectedServices(container.appContext, endpoint, container.localIdentityRepository)
                     .providerConfiguration.snapshot().cloudRoutesJson
