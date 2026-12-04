@@ -74,6 +74,8 @@ class CapabilityGapAnalyzerTests(unittest.TestCase):
         self.assertEqual(report.availability_status, "NOT_IMPLEMENTED")
         self.assertEqual(report.matches[0].tool_name, "search_files")
         self.assertIn("search files", report.matches[0].matched_operations)
+        self.assertIn("query", report.matches[0].parameter_names)
+        self.assertIn("files", report.matches[0].tool_categories)
         self.assertTrue(report.approval_required)
         self.assertEqual(registry.calls, 1)
 
