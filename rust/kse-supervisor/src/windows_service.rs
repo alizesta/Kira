@@ -132,9 +132,9 @@ pub fn run_service_mode() -> Result<()> {
     let mut args = env::args_os();
     let _program = args.next();
     let _command = args.next();
-    let client_sid = next_utf8_argument(&mut args, "client SID")?;
-    let service_sid = next_utf8_argument(&mut args, "service SID")?;
-    let audit_root = next_utf8_argument(&mut args, "protected audit root")?;
+    let client_sid = next_utf8_argument(&mut args)?;
+    let service_sid = next_utf8_argument(&mut args)?;
+    let audit_root = next_utf8_argument(&mut args)?;
     if args.next().is_some() {
         return Err(SupervisorError::InvalidInput(
             "service-run accepts exactly three installer-controlled arguments",
@@ -168,17 +168,13 @@ pub fn run_service_mode() -> Result<()> {
     Ok(())
 }
 
-fn next_utf8_argument(
-    args: &mut impl Iterator<Item = OsString>,
-    label: &'static str,
-) -> Result<String> {
+fn next_utf8_argument(args: &mut impl Iterator<Item = OsString>) -> Result<String> {
     let value = args
         .next()
         .ok_or(SupervisorError::InvalidInput("service configuration argument is missing"))?;
-    value.into_string().map_err(|_| {
-        let _ = label;
-        SupervisorError::InvalidInput("service configuration must use valid UTF-8")
-    })
+    value
+        .into_string()
+        .map_err(|_| SupervisorError::InvalidInput("service configuration must use valid UTF-8"))
 }
 
 unsafe extern "system" fn service_main(_argument_count: u32, _arguments: *mut *mut u16) {
@@ -192,7 +188,7 @@ unsafe extern "system" fn service_main(_argument_count: u32, _arguments: *mut *m
     if status_handle.is_null() {
         return;
     }
-    SERVICE_STATUS_HANDLE_VALUE.store(status_handle, Ordering::Release);
+    SERVICE_STATUS_HANDLE_VALUE.store(status_handle as isize, Ordering::Release);
     set_status(SERVICE_START_PENDING, 0, 0, 30_000);
 
     let stop_event = unsafe { CreateEventW(null_mut(), 1, 0, null_mut()) };
