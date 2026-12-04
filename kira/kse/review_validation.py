@@ -167,6 +167,8 @@ class FindingValidationService:
     """Validate evidence, collapse duplicates and calculate deterministic priorities."""
 
     def __init__(self, evidence_verifier=None) -> None:
+        if evidence_verifier is not None and not callable(evidence_verifier):
+            raise TypeError("evidence_verifier must be callable.")
         self._evidence_verifier = evidence_verifier
 
     def assess(
@@ -186,6 +188,10 @@ class FindingValidationService:
         if not isinstance(snapshot, IndexSnapshot):
             raise TypeError("snapshot must be a KSE-02 IndexSnapshot.")
         revision = _identifier(report.source_revision, "review source revision")
+        source_review_id = _identifier(report.review_id, "source review ID")
+        report_correlation = _identifier(report.correlation_id, "source review correlation ID")
+        if len(report.reviewed_paths) > 100 or len(set(report.reviewed_paths)) != len(report.reviewed_paths):
+            raise ValueError("Source review path scope is invalid.")
         if _identifier(current_revision, "current revision") != revision:
             raise ValueError("Finding validation requires the current source revision.")
         if (
@@ -202,6 +208,8 @@ class FindingValidationService:
             self._validate_finding(item)
             if item.get("source_revision") != revision:
                 raise ValueError("Finding source revision differs from its review report.")
+            if _identifier(str(item.get("correlation_id", "")), "finding correlation ID") != report_correlation:
+                raise ValueError("Finding correlation ID differs from its review report.")
         finding_ids = {
             _identifier(str(item.get("finding_id", "")), "finding_id")
             for item in findings
@@ -261,11 +269,11 @@ class FindingValidationService:
             assessments.append(self._assess_group(group, risk_map, risk_fallback))
         assessments.sort(key=lambda item: (-item.priority_score, item.fingerprint))
         now = _now()
-        correlation = _identifier(correlation_id or f"review-validation:{uuid.uuid4().hex}", "correlation_id")
+        correlation = _identifier(correlation_id or report_correlation, "correlation_id")
         return ReviewValidationReport(
             report_id=f"review-validation:{uuid.uuid4().hex}",
             source_revision=revision,
-            source_review_id=report.review_id,
+            source_review_id=source_review_id,
             status="COMPLETE" if report.coverage_complete else "PARTIAL",
             assessments=tuple(assessments),
             input_finding_count=len(findings),
@@ -279,6 +287,8 @@ class FindingValidationService:
     def _validate_finding(finding: Mapping[str, Any]) -> None:
         if not isinstance(finding, Mapping):
             raise TypeError("Each review finding must be a mapping.")
+        _identifier(str(finding.get("finding_id", "")), "finding_id")
+        _identifier(str(finding.get("correlation_id", "")), "finding correlation ID")
         if finding.get("severity") not in _SEVERITY_WEIGHT:
             raise ValueError("Finding severity is invalid.")
         if finding.get("status") not in {"CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"}:
@@ -293,6 +303,8 @@ class FindingValidationService:
         refs = finding.get("evidence_refs", ())
         if not isinstance(refs, (list, tuple)) or len(refs) > _MAX_EVIDENCE_PER_FINDING:
             raise ValueError("Finding evidence references are invalid.")
+        if any(not isinstance(ref, Mapping) for ref in refs):
+            raise ValueError("Finding evidence reference contains an invalid entry.")
         for field_name, limit in (("affected_paths", 32), ("affected_symbols", 64)):
             values = finding.get(field_name, ())
             if not isinstance(values, (list, tuple)) or len(values) > limit:
@@ -304,6 +316,9 @@ class FindingValidationService:
     def _source_evidence(finding: Mapping[str, Any], snapshot, revision: str, reviewed_paths: Sequence[str]) -> list[ReviewEvidence]:
         evidence: list[ReviewEvidence] = []
         indexed = {item.path: item for item in snapshot.files}
+        if len(indexed) != len(snapshot.files):
+            raise ValueError("KSE-02 snapshot contains duplicate source paths.")
+        reviewed = set(reviewed_paths)
         for ref in finding.get("evidence_refs", ()):
             if not isinstance(ref, Mapping) or ref.get("revision") != revision:
                 continue
@@ -317,7 +332,7 @@ class FindingValidationService:
                 file = indexed.get(path)
                 if (
                     file is None
-                    or path not in set(reviewed_paths)
+                    or path not in reviewed
                     or (finding.get("affected_paths") and path not in finding.get("affected_paths", ()))
                     or file.sha256.lower() != digest.lower()
                     or int(last) < int(first)
