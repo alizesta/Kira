@@ -952,6 +952,22 @@ mod tests {
             &floor_root, &manifest, &signature, &policy_bytes, &policy_digest, now,
         ).is_err());
         fs::remove_dir_all(floor_root).unwrap();
+
+        let version_floor_root = temporary_root();
+        let (manifest, signature, policy_bytes, policy_digest) = signed_test_bundle(
+            &version_floor_root, ReleaseChannel::Stable, 4, now - 60, now + 3600,
+            &stable_only, &key,
+        );
+        let mut older: SignedRecoveryManifest = serde_json::from_slice(&signature).unwrap();
+        older.release_version = "1.2.2".to_owned();
+        let payload = signed_payload_bytes(&stable_only, &older).unwrap();
+        older.signature_hex = hex_encode(key.sign(&payload).as_ref());
+        let older_version_signature = serde_json::to_vec(&older).unwrap();
+        assert!(verify_signed_recovery_bundle(
+            &version_floor_root, &manifest, &older_version_signature,
+            &policy_bytes, &policy_digest, now,
+        ).is_err());
+        fs::remove_dir_all(version_floor_root).unwrap();
     }
 
     #[test]
