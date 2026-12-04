@@ -276,6 +276,49 @@ pub fn sha256_file_evidence_bounded(path: &Path, max_bytes: u64) -> Result<(u64,
     Ok((initial_length, encode_hex(&digest.finalize())))
 }
 
+/// Open an existing regular file read-only without following its final
+/// reparse/symlink component or accepting multiple hard links.
+pub fn open_existing_file_read_safe(path: &Path) -> Result<File> {
+    reject_reparse_components(path)?;
+    open_file_without_following_reparse_points(path)
+}
+
+/// Open an existing regular file for read/write with the same final-component,
+/// regular-file and single-link checks used by evidence hashing.
+pub fn open_existing_file_read_write_safe(path: &Path) -> Result<File> {
+    reject_reparse_components(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        const FILE_SHARE_READ: u32 = 0x0000_0001;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        if !file.metadata()?.is_file() || is_reparse_point(&file.metadata()?) {
+            return Err(SupervisorError::UnsafePath);
+        }
+        reject_multiple_hard_links(&file)?;
+        Ok(file)
+    }
+    #[cfg(unix)]
+    {
+        let file = OpenOptions::new().read(true).write(true).open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(SupervisorError::UnsafePath);
+        }
+        reject_multiple_hard_links(&file)?;
+        Ok(file)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        Ok(OpenOptions::new().read(true).write(true).open(path)?)
+    }
+}
+
 fn open_file_without_following_reparse_points(path: &Path) -> Result<File> {
     #[cfg(windows)]
     {
