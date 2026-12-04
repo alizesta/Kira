@@ -7,11 +7,12 @@
 
 use crate::{
     audit::AuditJournal,
-    path_policy::canonical_directory,
+    path_policy::{canonical_directory, valid_sha256},
     Result, SupervisorError,
 };
 use std::{
     fs::File,
+    io::Read,
     mem::size_of,
     os::windows::{
         ffi::OsStrExt,
@@ -46,6 +47,9 @@ use windows_sys::Win32::{
 /// Fixed filename: callers cannot select an arbitrary path or alternate stream.
 pub const PROTECTED_AUDIT_FILENAME: &str = "supervisor-audit.ksej";
 
+/// Fixed installer-provisioned digest file for recovery-manifest trust.
+pub const PROTECTED_RECOVERY_TRUST_ANCHOR_FILENAME: &str = "recovery-manifest.sha256";
+
 /// Explicit service access: data + EA/attributes, READ_CONTROL, WRITE_DAC,
 /// and SYNCHRONIZE. No delete, WRITE_OWNER, or parent-directory access.
 pub const PROTECTED_AUDIT_SERVICE_ACCESS: u32 = 0x0016_019B;
@@ -68,6 +72,7 @@ pub fn open_protected_audit_journal(
     service_sid: &str,
 ) -> Result<AuditJournal> {
     validate_service_sid(service_sid)?;
+    ensure_service_sid_is_enabled(service_sid)?;
     // Keep the directory handle open without FILE_SHARE_DELETE until the
     // fixed journal file has been opened and secured, closing the check/open race.
     let (root, _root_guard) =
@@ -77,8 +82,6 @@ pub fn open_protected_audit_journal(
 
     let sddl = protected_audit_sddl(service_sid);
     let wide_sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
-    ensure_service_sid_is_enabled(service_sid)?;
-
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
     let converted = unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -172,6 +175,79 @@ pub fn open_protected_audit_journal(
     AuditJournal::from_file(file)
 }
 
+/// Load the installer-provisioned recovery-manifest digest from a fixed,
+/// read-only file under the same protected directory policy used by the audit
+/// journal. The helper never creates or repairs the trust-anchor file.
+pub fn read_protected_recovery_trust_anchor(
+    protected_directory: &Path,
+    service_sid: &str,
+) -> Result<String> {
+    validate_service_sid(service_sid)?;
+    ensure_service_sid_is_enabled(service_sid)?;
+    let (root, _root_guard) =
+        validate_protected_audit_directory(protected_directory, service_sid)?;
+    let path = root.join(PROTECTED_RECOVERY_TRUST_ANCHOR_FILENAME);
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+
+    let handle = unsafe {
+        CreateFileW(
+            wide_path.as_ptr(),
+            PROTECTED_TRUST_ANCHOR_FILE_ACCESS,
+            FILE_SHARE_READ,
+            null_mut(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let handle_guard = OwnedFileHandle(handle);
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let info_read = unsafe { GetFileInformationByHandle(handle_guard.0, &mut information) };
+    if info_read == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.dwFileAttributes
+        & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || information.nNumberOfLinks != 1
+        || information.nFileSizeHigh != 0
+        || information.nFileSizeLow != 64
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+
+    let actual_sddl = read_handle_dacl_sddl(handle_guard.0)?;
+    if actual_sddl != protected_recovery_trust_anchor_sddl(service_sid) {
+        return Err(SupervisorError::IntegrityFailure(
+            "recovery trust-anchor file DACL does not match the read-only service policy",
+        ));
+    }
+
+    let raw_handle = handle_guard.release();
+    // SAFETY: CreateFileW returned a valid synchronous file handle; ownership is
+    // transferred exactly once to std::fs::File.
+    let mut file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
+    let mut digest_bytes = [0_u8; 64];
+    file.read_exact(&mut digest_bytes)?;
+    let mut trailing = [0_u8; 1];
+    if file.read(&mut trailing)? != 0 {
+        return Err(SupervisorError::IntegrityFailure(
+            "recovery trust-anchor file contains trailing data",
+        ));
+    }
+    let digest = std::str::from_utf8(&digest_bytes)
+        .map_err(|_| SupervisorError::IntegrityFailure("recovery trust anchor is not ASCII hex"))?
+        .to_owned();
+    if !valid_sha256(&digest) {
+        return Err(SupervisorError::IntegrityFailure(
+            "recovery trust anchor is not a SHA-256 digest",
+        ));
+    }
+    Ok(digest)
+}
+
 
 /// The service can traverse and create files in the audit directory but cannot
 /// change its DACL, take ownership, remove entries or grant access to others.
@@ -212,10 +288,23 @@ fn validate_protected_audit_directory(
         return Err(SupervisorError::UnsafePath);
     }
 
+    let actual_sddl = read_handle_dacl_sddl(handle_guard.0)?;
+
+    if actual_sddl != protected_audit_directory_sddl(service_sid) {
+        return Err(SupervisorError::IntegrityFailure(
+            "audit directory DACL does not match the required protected service policy",
+        ));
+    }
+
+    drop(descriptor_guard);
+    Ok((root, handle_guard))
+}
+
+fn read_handle_dacl_sddl(handle: HANDLE) -> Result<String> {
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
     let security_result = unsafe {
         GetSecurityInfo(
-            handle_guard.0,
+            handle,
             SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION,
             null_mut(),
@@ -230,7 +319,7 @@ fn validate_protected_audit_directory(
     }
     if descriptor.is_null() {
         return Err(SupervisorError::IntegrityFailure(
-            "Windows returned a null audit-directory security descriptor",
+            "Windows returned a null protected-storage security descriptor",
         ));
     }
     let descriptor_guard = LocalAllocation(descriptor);
@@ -248,7 +337,7 @@ fn validate_protected_audit_directory(
     };
     if got_dacl == 0 || dacl_present == 0 || dacl.is_null() {
         return Err(SupervisorError::IntegrityFailure(
-            "audit directory has no explicit DACL",
+            "protected storage has no explicit DACL",
         ));
     }
 
@@ -271,7 +360,7 @@ fn validate_protected_audit_directory(
             unsafe { LocalFree(sddl_pointer as _) };
         }
         return Err(SupervisorError::IntegrityFailure(
-            "Windows returned an invalid audit-directory DACL representation",
+            "Windows returned an invalid protected-storage DACL representation",
         ));
     }
     let sddl_guard = LocalAllocation(sddl_pointer as PSECURITY_DESCRIPTOR);
@@ -281,17 +370,17 @@ fn validate_protected_audit_directory(
         actual_length += 1;
     }
     let actual_sddl = String::from_utf16(&sddl_units[..actual_length])
-        .map_err(|_| SupervisorError::IntegrityFailure("audit-directory DACL is not valid UTF-16"))?;
+        .map_err(|_| SupervisorError::IntegrityFailure("protected-storage DACL is not valid UTF-16"))?;
     drop(sddl_guard);
+    Ok(actual_sddl)
+}
 
-    if actual_sddl != protected_audit_directory_sddl(service_sid) {
-        return Err(SupervisorError::IntegrityFailure(
-            "audit directory DACL does not match the required protected service policy",
-        ));
-    }
+const PROTECTED_TRUST_ANCHOR_FILE_ACCESS: u32 = 0x0012_0089;
 
-    drop(descriptor_guard);
-    Ok((root, handle_guard))
+fn protected_recovery_trust_anchor_sddl(service_sid: &str) -> String {
+    format!(
+        "D:P(A;;RC;;;OW)(A;;0x{PROTECTED_TRUST_ANCHOR_FILE_ACCESS:08X};;;{service_sid})(A;;GA;;;SY)"
+    )
 }
 
 fn protected_audit_directory_sddl(service_sid: &str) -> String {
@@ -422,6 +511,21 @@ mod tests {
         assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0004_0000, 0); // no WRITE_DAC
         assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0008_0000, 0); // no WRITE_OWNER
         assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0001_0000, 0); // no DELETE
+    }
+
+    #[test]
+    fn recovery_trust_anchor_is_read_only_and_fixed_name() {
+        let sid = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
+        assert_eq!(
+            protected_recovery_trust_anchor_sddl(sid),
+            "D:P(A;;RC;;;OW)(A;;0x00120089;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
+        );
+        assert_eq!(PROTECTED_RECOVERY_TRUST_ANCHOR_FILENAME, "recovery-manifest.sha256");
+        assert!(PROTECTED_TRUST_ANCHOR_FILE_ACCESS & 0x0000_0001 != 0); // FILE_READ_DATA
+        assert_eq!(PROTECTED_TRUST_ANCHOR_FILE_ACCESS & 0x0000_0002, 0); // no FILE_WRITE_DATA
+        assert_eq!(PROTECTED_TRUST_ANCHOR_FILE_ACCESS & 0x0004_0000, 0); // no WRITE_DAC
+        assert_eq!(PROTECTED_TRUST_ANCHOR_FILE_ACCESS & 0x0008_0000, 0); // no WRITE_OWNER
+        assert_eq!(PROTECTED_TRUST_ANCHOR_FILE_ACCESS & 0x0001_0000, 0); // no DELETE
     }
 
     #[test]
