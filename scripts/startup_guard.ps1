@@ -37,6 +37,21 @@ function Stop-ProcessTree([int]$ProcessId) {
   }
 }
 
+# Collects all git output before reading $LASTEXITCODE: piping a native command
+# into "Select-Object -First 1" can stop it early and leave the exit code unset.
+function Invoke-Git([string[]]$GitArgs) {
+  $ErrorActionPreference = 'Continue'
+  $all = @(& git -C $script:RepoRoot @GitArgs 2>&1)
+  $code = $LASTEXITCODE
+  $out = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+  $err = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+  return [pscustomobject]@{
+    Code = $code
+    Text = ([string]($out | Select-Object -First 1)).Trim()
+    Error = (($err | ForEach-Object { $_.ToString() }) -join ' ')
+  }
+}
+
 function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [string]$CurrentBranch) {
   $backupRoot = Join-Path $script:RepoRoot 'backup_prev'
   $latestFile = Join-Path $backupRoot 'LATEST.txt'
@@ -103,8 +118,8 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
             if (Test-Path -LiteralPath $rollbackHelper) {
               & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $rollbackHelper -RepoRoot $script:RepoRoot -BackupRoot $backupRoot
               if ($LASTEXITCODE -eq 0) {
-                $candidate = (& git -C $script:RepoRoot rev-parse --verify HEAD 2>$null | Select-Object -First 1)
-                if ($LASTEXITCODE -eq 0 -and $candidate.Trim().ToLowerInvariant() -eq $previous) {
+                $candidate = Invoke-Git @('rev-parse', '--verify', 'HEAD')
+                if ($candidate.Code -eq 0 -and $candidate.Text.ToLowerInvariant() -eq $previous) {
                   $restoredRevision = $previous
                   $rollbackSucceeded = $true
                   $rollbackReason = 'Previous committed revision restored.'
@@ -184,14 +199,15 @@ try {
   $logDirectory = Split-Path -Parent $script:LogPath
   if (-not (Test-Path -LiteralPath $logDirectory)) { New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null }
 
-  $head = (& git -C $script:RepoRoot rev-parse --verify HEAD 2>$null | Select-Object -First 1)
-  if ($LASTEXITCODE -ne 0 -or -not $head -or $head.Trim() -notmatch '^[0-9a-fA-F]{40}$') {
-    throw 'A valid committed Git HEAD is required for guarded startup.'
+  $headResult = Invoke-Git @('rev-parse', '--verify', 'HEAD')
+  if ($headResult.Code -ne 0 -or $headResult.Text -notmatch '^[0-9a-fA-F]{40}$') {
+    throw "A valid committed Git HEAD is required for guarded startup. Folder: $($script:RepoRoot) (git exit $($headResult.Code)) $($headResult.Error)"
   }
-  $head = $head.Trim().ToLowerInvariant()
-  $branch = (& git -C $script:RepoRoot branch --show-current 2>$null | Select-Object -First 1)
-  if ($LASTEXITCODE -ne 0 -or $branch.Trim() -ne 'new-main') {
-    throw 'Guarded startup is restricted to the new-main worktree.'
+  $head = $headResult.Text.ToLowerInvariant()
+  $branchResult = Invoke-Git @('branch', '--show-current')
+  $branch = $branchResult.Text
+  if ($branchResult.Code -ne 0 -or $branch -ne 'new-main') {
+    throw "Guarded startup is restricted to the new-main worktree (current: '$branch')."
   }
 
   $blockFile = Join-Path $script:GuardDir 'BLOCKED.json'
@@ -309,7 +325,7 @@ try {
     revision = $head
     launch_revision = $launchRevision
     active_bundle_id = $activeBundleId
-    branch = $branch.Trim()
+    branch = $branch
     nonce = $nonce
     started_at = (Get-Date).ToUniversalTime().ToString('o')
   })
@@ -417,7 +433,7 @@ try {
 
   # Never taskkill an exited PID: Windows may already have reused it.
   if (-not $process.HasExited) { Stop-ProcessTree $process.Id }
-  Invoke-StartupRecovery $failureReason $head $branch.Trim()
+  Invoke-StartupRecovery $failureReason $head $branch
   exit 1
 } catch {
   $guardError = $_.Exception.Message
@@ -432,7 +448,7 @@ try {
   ) {
     try {
       if ($process -and -not $process.HasExited) { Stop-ProcessTree $process.Id }
-      Invoke-StartupRecovery ("Guard launch/monitor failure: " + $guardError) $head $branch.Trim()
+      Invoke-StartupRecovery ("Guard launch/monitor failure: " + $guardError) $head $branch
     } catch {
       Show-GuardMessage ("Startup guard failed and recovery could not complete: " + $_.Exception.Message)
     }
