@@ -572,11 +572,11 @@ class DataMigrationRecord(TypedDict):
     updated_at: Timestamp
     backup: MigrationBackupEvidence | None
     approval: MigrationApprovalRecord | None
-    before_sha256: NotRequired[Sha256]
-    after_sha256: NotRequired[Sha256]
-    verification_ref: NotRequired[str]
+    before_sha256: Sha256 | None
+    after_sha256: Sha256 | None
+    verification_ref: str | None
     rollback: MigrationRollbackEvidence | None
-    failure_code: NotRequired[str]
+    failure_code: str | None
 
 
 __all__ = [
