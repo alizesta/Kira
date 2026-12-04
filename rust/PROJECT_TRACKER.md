@@ -375,6 +375,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Progress (2026-12-04, @ChatGPT):** Extended portable relative-path validation to reject Windows device names (including extension aliases), trailing dots/spaces, control characters and Win32-forbidden filename characters before filesystem access. Marked supervisor audit-event deserialization as strict (`deny_unknown_fields`). Added focused Rust test source for reserved/ambiguous paths and unknown audit fields. Total new tests authored during this KSE-04 handoff: six; none run. Updated the Windows path rules in `docs/KSE_RECOVERY_SECURITY.md`. These checks reduce path ambiguity but do not close filesystem TOCTOU races; handle-based Windows validation is still required.
 
+**Progress (2026-12-04, @ChatGPT):** Added a fail-closed regression test for durable audit failure: when the caller provides a read-only journal handle, the supervisor must stop after the handshake and must not emit the authenticated reply for that request. Factored deterministic authenticated health-request construction into a test helper. Seven new focused Rust test cases are now authored across IPC, supervisor audit, path policy and journal integrity; all remain unexecuted per owner-managed verification rules.
+
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
 **Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
