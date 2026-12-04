@@ -20,8 +20,6 @@ use crate::events::{
 use crate::relationship::RelationshipState;
 #[cfg(feature = "python-extension")]
 use pyo3::prelude::*;
-#[cfg(feature = "python-extension")]
-use pyo3::types::{PyDict, PyList};
 
 #[derive(Clone)]
 #[cfg_attr(feature = "python-extension", pyclass)]
