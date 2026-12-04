@@ -56,6 +56,26 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::from(1),
             }
         }
+        (Some(command), None, None, None, None, None, None) if command == "client-health" => {
+            #[cfg(windows)]
+            {
+                return match kse_supervisor::windows_service::query_service_health() {
+                    Ok(response) => {
+                        println!("{}", response);
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("KSE supervisor health check failed: {error}");
+                        ExitCode::from(1)
+                    }
+                };
+            }
+            #[cfg(not(windows))]
+            {
+                eprintln!("Windows Service health checks are available only on Windows.");
+                return ExitCode::from(64);
+            }
+        }
         (
             Some(command),
             Some(_client_sid),
@@ -115,7 +135,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | service-run <client-sid> <service-sid> <audit-root> | --version");
+            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | service-run <client-sid> <service-sid> <audit-root> | client-health | --version");
             ExitCode::from(64)
         }
     }
