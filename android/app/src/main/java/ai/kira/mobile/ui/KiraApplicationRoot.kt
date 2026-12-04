@@ -782,6 +782,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                         " · " + selectedScreenFrame!!.jpegBytes.size + " بایت · فقط در حافظه",
                     style = MaterialTheme.typography.labelSmall
                 )
+                ScreenContextFramePreview(selectedScreenFrame!!)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = { attachScreenFrame = !attachScreenFrame },
