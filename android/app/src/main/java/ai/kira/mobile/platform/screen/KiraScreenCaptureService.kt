@@ -1,0 +1,307 @@
+package ai.kira.mobile.platform.screen
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import ai.kira.mobile.MainActivity
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * User-consented screen context session. Frames are redacted, bounded and published in RAM only.
+ * No frame is written to disk, uploaded or sent to a model by this service.
+ */
+class KiraScreenCaptureService : Service() {
+    private var projection: MediaProjection? = null
+    private var projectionCallback: MediaProjection.Callback? = null
+    private var imageReader: ImageReader? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var captureThread: HandlerThread? = null
+    private var captureHandler: Handler? = null
+    private var lastFrameAtElapsed = 0L
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSession()
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+            ACTION_START -> Unit
+            else -> {
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+        }
+
+        if (projection != null) return START_NOT_STICKY
+        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+        @Suppress("DEPRECATION")
+        val resultData = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+        if (resultCode != Activity.RESULT_OK || resultData == null) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+
+        try {
+            createNotificationChannel()
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            val manager = getSystemService(MediaProjectionManager::class.java)
+                ?: throw IllegalStateException("MediaProjection is unavailable.")
+            val mediaProjection = manager.getMediaProjection(resultCode, resultData)
+                ?: throw SecurityException("Screen capture consent is no longer valid.")
+            startCapture(mediaProjection)
+        } catch (_: Exception) {
+            stopSession()
+            stopSelfResult(startId)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startCapture(mediaProjection: MediaProjection) {
+        val metrics = resources.displayMetrics
+        val sourceWidth = metrics.widthPixels.coerceAtLeast(1)
+        val sourceHeight = metrics.heightPixels.coerceAtLeast(1)
+        val scale = min(1f, MAX_CAPTURE_DIMENSION.toFloat() / max(sourceWidth, sourceHeight))
+        val width = (sourceWidth * scale).toInt().coerceAtLeast(1)
+        val height = (sourceHeight * scale).toInt().coerceAtLeast(1)
+
+        val thread = HandlerThread("KiraScreenCapture").apply { start() }
+        captureThread = thread
+        val handler = Handler(thread.looper)
+        captureHandler = handler
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        imageReader = reader
+        reader.setOnImageAvailableListener(::processLatestImage, handler)
+
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopSession()
+                stopSelf()
+            }
+        }
+        projectionCallback = callback
+        mediaProjection.registerCallback(callback, Handler(mainLooper))
+        projection = mediaProjection
+        virtualDisplay = mediaProjection.createVirtualDisplay(
+            "KiraScreenContext",
+            width,
+            height,
+            metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader.surface,
+            null,
+            handler
+        ) ?: throw IllegalStateException("Could not start the screen capture display.")
+        ScreenContextFrameBus.setActive(true)
+    }
+
+    private fun processLatestImage(reader: ImageReader) {
+        val image = try {
+            reader.acquireLatestImage()
+        } catch (_: RuntimeException) {
+            null
+        } ?: return
+        try {
+            if (ScreenContextFrameBus.frames.subscriptionCount.value == 0) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastFrameAtElapsed < FRAME_INTERVAL_MILLIS) return
+            lastFrameAtElapsed = now
+            val frame = redactAndEncode(image) ?: return
+            ScreenContextFrameBus.publish(frame)
+        } catch (_: Exception) {
+            // A malformed/oversized frame is dropped; capture continues without retaining it.
+        } finally {
+            image.close()
+        }
+    }
+
+    private fun redactAndEncode(image: Image): ScreenContextFrame? {
+        val plane = image.planes.firstOrNull() ?: return null
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        if (pixelStride <= 0 || rowStride <= 0 || image.width <= 0 || image.height <= 0) return null
+        val paddedWidth = rowStride / pixelStride
+        if (paddedWidth < image.width || paddedWidth.toLong() * image.height > MAX_SOURCE_PIXELS) return null
+
+        val raw = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+        try {
+            plane.buffer.rewind()
+            raw.copyPixelsFromBuffer(plane.buffer)
+            val visible = Bitmap.createBitmap(raw, 0, 0, image.width, image.height)
+            val canvas = Canvas(visible)
+            val redactionPaint = Paint().apply { color = android.graphics.Color.BLACK }
+            val topRedaction = (image.height * SYSTEM_CHROME_REDACTION_FRACTION).toInt()
+            val bottomRedaction = (image.height * SYSTEM_CHROME_REDACTION_FRACTION).toInt()
+            canvas.drawRect(0f, 0f, image.width.toFloat(), topRedaction.toFloat(), redactionPaint)
+            canvas.drawRect(
+                0f,
+                (image.height - bottomRedaction).toFloat(),
+                image.width.toFloat(),
+                image.height.toFloat(),
+                redactionPaint
+            )
+
+            val outputBitmap = if (visible.width > MAX_CAPTURE_DIMENSION || visible.height > MAX_CAPTURE_DIMENSION) {
+                val factor = min(
+                    MAX_CAPTURE_DIMENSION.toFloat() / visible.width,
+                    MAX_CAPTURE_DIMENSION.toFloat() / visible.height
+                )
+                Bitmap.createScaledBitmap(
+                    visible,
+                    (visible.width * factor).toInt().coerceAtLeast(1),
+                    (visible.height * factor).toInt().coerceAtLeast(1),
+                    true
+                ).also { visible.recycle() }
+            } else visible
+
+            return try {
+                val bytes = ByteArrayOutputStream().use { output ->
+                    if (!outputBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) return null
+                    output.toByteArray()
+                }
+                if (bytes.size > MAX_FRAME_BYTES) return null
+                ScreenContextFrame(bytes, outputBitmap.width, outputBitmap.height, System.currentTimeMillis())
+            } finally {
+                outputBitmap.recycle()
+            }
+        } finally {
+            raw.recycle()
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "Kira screen context",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Visible indicator while the user-approved screen context session is active."
+                setShowBadge(false)
+            }
+        )
+    }
+
+    private fun buildNotification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this,
+            OPEN_REQUEST_CODE,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopService = PendingIntent.getService(
+            this,
+            STOP_REQUEST_CODE,
+            Intent(this, KiraScreenCaptureService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("Kira · اشتراک صفحه فعال است")
+            .setContentText("فریم‌ها فقط در حافظه پردازش می‌شوند؛ برای توقف لمس کن.")
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(0, "توقف", stopService)
+            .build()
+    }
+
+    private fun stopSession() {
+        val currentProjection = projection
+        projection = null
+        val callback = projectionCallback
+        projectionCallback = null
+        if (currentProjection != null) {
+            if (callback != null) {
+                runCatching { currentProjection.unregisterCallback(callback) }
+            }
+            runCatching { currentProjection.stop() }
+        }
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
+        runCatching { imageReader?.close() }
+        imageReader = null
+        captureHandler = null
+        captureThread?.quitSafely()
+        captureThread = null
+        lastFrameAtElapsed = 0L
+        ScreenContextFrameBus.setActive(false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() {
+        stopSession()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val ACTION_START = "ai.kira.mobile.screen.START"
+        private const val ACTION_STOP = "ai.kira.mobile.screen.STOP"
+        private const val EXTRA_RESULT_CODE = "screen_result_code"
+        private const val EXTRA_RESULT_DATA = "screen_result_data"
+        private const val CHANNEL_ID = "kira_screen_context"
+        private const val NOTIFICATION_ID = 3201
+        private const val OPEN_REQUEST_CODE = 3202
+        private const val STOP_REQUEST_CODE = 3203
+        private const val MAX_CAPTURE_DIMENSION = 1280
+        private const val MAX_SOURCE_PIXELS = 4_000_000L
+        private const val MAX_FRAME_BYTES = 512 * 1024
+        private const val FRAME_INTERVAL_MILLIS = 1_500L
+        private const val SYSTEM_CHROME_REDACTION_FRACTION = 0.055f
+        private const val JPEG_QUALITY = 65
+
+        fun start(context: Context, resultCode: Int, resultData: Intent) {
+            val intent = Intent(context, KiraScreenCaptureService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_RESULT_CODE, resultCode)
+                .putExtra(EXTRA_RESULT_DATA, resultData)
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            context.startService(
+                Intent(context, KiraScreenCaptureService::class.java).setAction(ACTION_STOP)
+            )
+        }
+    }
+}
