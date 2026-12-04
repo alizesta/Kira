@@ -347,10 +347,18 @@ class StagedPatchService:
             staged_files=tuple(sorted(staged_files, key=str.casefold)),
         )
 
-    def cleanup_patch(self, patch_id: str, *, staging_worktree: str | Path) -> bool:
+    def cleanup_patch(
+        self,
+        patch_id: str,
+        *,
+        staging_worktree: str | Path,
+        expected_patch_sha256: str | None = None,
+    ) -> bool:
         """Remove one unhanded-off patch artifact from its verified staging worktree."""
         if not re.fullmatch(r"patch-[0-9a-f]{32}", patch_id or ""):
             raise StagedPatchError("Patch identifier is invalid.")
+        if expected_patch_sha256 is not None and not _SHA256_RE.fullmatch(expected_patch_sha256):
+            raise StagedPatchError("Expected patch digest is invalid.")
         stage_root = self._trusted_directory(staging_worktree, "staging worktree")
         marker = stage_root / ".git"
         if self._is_link_or_junction(marker) or not (marker.is_file() or marker.is_dir()):
@@ -376,8 +384,15 @@ class StagedPatchService:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise StagedPatchError("Patch cleanup manifest is invalid.") from exc
-        if not isinstance(manifest, dict) or manifest.get("patch_id") != patch_id:
-            raise StagedPatchError("Patch cleanup manifest identity mismatch.")
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("patch_id") != patch_id
+            or (
+                expected_patch_sha256 is not None
+                and manifest.get("patch_sha256") != expected_patch_sha256
+            )
+        ):
+            raise StagedPatchError("Patch cleanup manifest identity or digest mismatch.")
         expected_entries = {"worktree", "change.patch", "manifest.json"}
         try:
             actual_entries = {item.name for item in artifact_root.iterdir()}
