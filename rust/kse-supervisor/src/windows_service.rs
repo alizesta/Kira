@@ -58,6 +58,12 @@ struct CandidateHealthReport {
     source_commit: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CandidateActivationRequest {
+    bundle_id: String,
+}
+
 static SERVICE_CONFIG: OnceLock<ServiceConfig> = OnceLock::new();
 static SERVICE_STATUS_HANDLE_VALUE: AtomicIsize = AtomicIsize::new(0);
 static SERVICE_STOP_EVENT: AtomicIsize = AtomicIsize::new(0);
@@ -113,7 +119,7 @@ pub fn query_service_health() -> Result<serde_json::Value> {
     let response = client.request("launcher-health", "health", serde_json::json!({}))?;
     if response["result"]["status"] != "READY"
         || response["result"]["process_execution"] != "DISABLED"
-        || response["result"]["deployment_activation"] != "DISABLED"
+        || response["result"]["deployment_activation"] != "OWNER_ADMIN_ONLY"
     {
         return Err(SupervisorError::IntegrityFailure(
             "KSE service health response does not match the fail-closed profile",
@@ -164,6 +170,23 @@ fn connect_to_running_service() -> Result<AuthenticatedPipeClient> {
     drop(service_guard);
     drop(manager_guard);
     Ok(client)
+}
+
+/// Activate a staged recovery bundle. The service independently checks that
+/// the connecting process has an enabled Administrators token before dispatch.
+pub fn request_service_activation(bundle_id: &str) -> Result<Value> {
+    let mut client = connect_to_running_service()?;
+    let response = client.request(
+        "launcher-activate",
+        "deployment.activate",
+        json!({"bundle_id": bundle_id}),
+    )?;
+    if response["result"]["status"] != "ACTIVATED" {
+        return Err(SupervisorError::IntegrityFailure(
+            "KSE supervisor did not confirm owner-authorized activation",
+        ));
+    }
+    Ok(response)
 }
 
 /// Ask the supervisor to roll back only to its already journaled known-good version.
@@ -353,6 +376,22 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         };
         let mut action_handler = |action: &str, payload: Value| -> Result<Value> {
             match action {
+                "activate" => {
+                    let request: CandidateActivationRequest = serde_json::from_value(payload)?;
+                    let active = deployment_store.activate_staged_candidate(
+                        &mut deployment.journal,
+                        &deployment.active_pointer_path,
+                        &request.bundle_id,
+                    )?;
+                    Ok(json!({
+                        "status": "ACTIVATED",
+                        "active_version": {
+                            "bundle_id": active.bundle_id,
+                            "source_commit": active.source_commit,
+                            "path": active.path.to_string_lossy().to_string()
+                        }
+                    }))
+                }
                 "rollback" => {
                     if !payload.as_object().is_some_and(|object| object.is_empty()) {
                         return Err(SupervisorError::InvalidInput("rollback request must be empty"));
@@ -361,18 +400,15 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
                         &mut deployment.journal,
                         &deployment.active_pointer_path,
                     )?;
-                    let restored = deployment_store.active_version(&deployment.active_pointer_path)?
-                        .ok_or(SupervisorError::IntegrityFailure(
-                            "rollback completed without an active known-good version",
-                        ))?;
+                    let restored = deployment_store.active_version(&deployment.active_pointer_path)?;
                     Ok(json!({
                         "status": "ROLLED_BACK",
                         "bundle_id": restored_bundle,
-                        "active_version": {
-                            "bundle_id": restored.bundle_id,
-                            "source_commit": restored.source_commit,
-                            "path": restored.path.to_string_lossy().to_string()
-                        }
+                        "active_version": restored.map(|version| json!({
+                            "bundle_id": version.bundle_id,
+                            "source_commit": version.source_commit,
+                            "path": version.path.to_string_lossy().to_string()
+                        }))
                     }))
                 }
                 "report-health" => {
