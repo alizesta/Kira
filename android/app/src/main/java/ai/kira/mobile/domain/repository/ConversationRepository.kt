@@ -13,7 +13,7 @@ interface ConversationRepository {
     fun create(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, title: String, nowMillis: Long): ConversationSummary
     fun append(message: NewChatMessage): ChatMessageRecord
     fun list(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, limit: Int = 50): List<ConversationSummary>
-    fun messages(accountId: AccountId, deviceId: DeviceId, conversationId: ConversationId, limit: Int = 100): List<ChatMessageRecord>
+    fun messages(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, conversationId: ConversationId, limit: Int = 100): List<ChatMessageRecord>
     fun messagesPage(
         accountId: AccountId,
         deviceId: DeviceId,
