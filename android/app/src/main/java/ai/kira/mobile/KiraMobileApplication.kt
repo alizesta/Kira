@@ -8,4 +8,9 @@ class KiraMobileApplication : Application() {
     val container: KiraContainer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         KiraContainer(applicationContext)
     }
+
+    override fun onTerminate() {
+        if (this::container.isInitialized) container.shutdownVoiceOutputIfInitialized()
+        super.onTerminate()
+    }
 }
