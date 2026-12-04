@@ -353,20 +353,60 @@ impl DeploymentJournal {
 
     /// Roll the active pointer back to the last durable Healthy bundle.
     pub fn rollback_to_last_known_good(&mut self, pointer_path: &Path) -> Result<String> {
-        let failed = self.latest.clone().ok_or(
-            SupervisorError::InvalidProtocol("there is no deployment to roll back"),
-        )?;
-        let Some(known_good) = self.last_known_good.clone() else {
-            if !matches!(
-                failed.phase,
-                DeploymentPhase::ActivationPending
-                    | DeploymentPhase::ActiveCandidate
-                    | DeploymentPhase::RollbackPending
-            ) {
-                return Err(SupervisorError::IntegrityFailure(
-                    "rollback has no active candidate or durable known-good revision",
-                ));
+        let Some(failed) = self.latest.clone() else {
+            clear_active_pointer(pointer_path)?;
+            return Ok("COMPATIBILITY_WORKTREE".to_owned());
+        };
+
+        if matches!(
+            failed.phase,
+            DeploymentPhase::Healthy | DeploymentPhase::KnownGoodActive | DeploymentPhase::Reported
+        ) {
+            if let Some(known_good) = self.last_known_good.clone() {
+                write_active_pointer(pointer_path, &known_good)?;
+                if failed.phase != DeploymentPhase::Reported {
+                    self.append_phase(
+                        &known_good.bundle_id,
+                        &known_good.source_commit,
+                        DeploymentPhase::Reported,
+                    )?;
+                }
+                return Ok(known_good.bundle_id);
             }
+            clear_active_pointer(pointer_path)?;
+            return Ok("COMPATIBILITY_WORKTREE".to_owned());
+        }
+
+        if matches!(
+            failed.phase,
+            DeploymentPhase::Prepared
+                | DeploymentPhase::Verified
+                | DeploymentPhase::Snapshotted
+                | DeploymentPhase::Abandoned
+        ) {
+            if failed.phase != DeploymentPhase::Abandoned {
+                self.append_phase(
+                    &failed.bundle_id,
+                    &failed.source_commit,
+                    DeploymentPhase::Abandoned,
+                )?;
+            }
+            let restored_bundle = if let Some(known_good) = self.last_known_good.clone() {
+                write_active_pointer(pointer_path, &known_good)?;
+                known_good.bundle_id
+            } else {
+                clear_active_pointer(pointer_path)?;
+                "COMPATIBILITY_WORKTREE".to_owned()
+            };
+            self.append_phase(
+                &failed.bundle_id,
+                &failed.source_commit,
+                DeploymentPhase::Reported,
+            )?;
+            return Ok(restored_bundle);
+        }
+
+        let Some(known_good) = self.last_known_good.clone() else {
             if failed.phase != DeploymentPhase::RollbackPending {
                 self.append_phase(
                     &failed.bundle_id,
@@ -387,6 +427,7 @@ impl DeploymentJournal {
             )?;
             return Ok("COMPATIBILITY_WORKTREE".to_owned());
         };
+
         if failed.phase != DeploymentPhase::RollbackPending {
             self.append_phase(
                 &failed.bundle_id,
