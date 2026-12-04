@@ -252,6 +252,11 @@ class MaintenanceRunReport:
 
     def to_dict(self) -> dict[str, Any]:
         result = self._payload()
+        expected = hashlib.sha256(
+            json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        if expected != self.report_sha256:
+            raise MaintenanceReportError("Maintenance report changed after its digest was calculated.")
         result["report_sha256"] = self.report_sha256
         return result
 
