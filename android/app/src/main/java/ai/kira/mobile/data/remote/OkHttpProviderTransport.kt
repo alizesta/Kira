@@ -22,6 +22,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import android.util.Base64
 import org.json.JSONObject
 import java.io.EOFException
 import java.net.ConnectException
@@ -153,6 +154,13 @@ class OkHttpProviderTransport(
     }.flowOn(Dispatchers.IO)
 
     private fun openAiBody(route: ProviderRoute, request: ModelRequest): JSONObject {
+        if (request.imageAttachments.isNotEmpty()) {
+            throw ModelGatewayException(
+                ModelFailureKind.REQUEST_REJECTED,
+                false,
+                "This provider transport does not accept image context."
+            )
+        }
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", request.systemInstruction))
         request.history.forEach { message ->
             messages.put(JSONObject()
@@ -169,10 +177,23 @@ class OkHttpProviderTransport(
 
     private fun geminiBody(request: ModelRequest): JSONObject {
         val contents = JSONArray()
-        request.history.forEach { message ->
+        request.history.forEachIndexed { index, message ->
+            val parts = JSONArray().put(JSONObject().put("text", message.content))
+            if (index == request.history.lastIndex && message.role == ModelMessageRole.USER) {
+                request.imageAttachments.forEach { attachment ->
+                    parts.put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", attachment.mimeType)
+                                .put("data", Base64.encodeToString(attachment.bytes, Base64.NO_WRAP))
+                        )
+                    )
+                }
+            }
             contents.put(JSONObject()
                 .put("role", if (message.role == ModelMessageRole.ASSISTANT) "model" else "user")
-                .put("parts", JSONArray().put(JSONObject().put("text", message.content))))
+                .put("parts", parts))
         }
         return JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", request.systemInstruction))))
