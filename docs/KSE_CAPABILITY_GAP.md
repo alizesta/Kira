@@ -19,7 +19,7 @@ The specification may be incomplete. Missing operations or acceptance criteria p
 
 The analyzer reads the current `ToolRegistry.all()` inventory and copies only metadata: tool name, description, categories, parameter names, access level, permission level and backend. It does not inspect handler internals, call handlers, or execute tools.
 
-A deterministic lexical matcher compares required operations, inputs and outputs against the registered tool metadata. It returns up to ten candidates, exact matched/unmatched operation labels, metadata and a bounded score. The result is a triage aid, not semantic proof:
+A deterministic lexical matcher compares required operations, inputs and outputs against the registered tool metadata. It returns up to ten candidates, exact matched/unmatched operation labels, matched inputs/outputs, tool categories, parameter names, access/permission levels, backend and a bounded score. The result is a triage aid, not semantic proof:
 - `REUSE_CANDIDATE`: every requested operation has a strong metadata match; inspect the actual tool contract before reuse.
 - `PARTIAL_REUSE`: some operations match; unmatched operations remain explicit.
 - `POTENTIAL_GAP`: no strong match was found. This never proves absence; dynamic integrations or semantic equivalents may not be represented in the current inventory.
