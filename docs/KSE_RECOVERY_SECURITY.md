@@ -8,7 +8,7 @@ This is an independently buildable Rust prototype, not yet a production recovery
 
 The binary accepts only `serve-stdio` and `--version`. The serving mode requires inherited stdin/stdout pipes and rejects terminal handles. The launcher must create anonymous pipes with non-inheritable handles by default, selectively inherit only the child ends, generate a fresh 256-bit secret per launch, write that secret to the child's stdin before protocol frames, and close the parent's duplicate child ends. Never pass the secret in argv, environment variables, logs, command lines, or Kira-visible files.
 
-IPC v1 uses a four-byte big-endian frame length, a 1 MiB maximum frame, strict JSON structures, a challenge-response handshake, HMAC-SHA-256 message authentication, direction-separated MAC domains, and monotonically increasing sequence numbers. The client must authenticate the server hello before sending requests. The server currently enables only `health`.
+IPC v1 uses a four-byte big-endian frame length, a 1 MiB maximum frame, strict JSON structures, a challenge-response handshake, HMAC-SHA-256 message authentication, direction-separated MAC domains, and monotonically increasing sequence numbers. HMAC generation and constant-time tag verification use the locked RustCrypto `hmac` crate version 0.13.0 (MIT OR Apache-2.0), reusing the workspace's existing resolved package rather than introducing a new transitive package. The previous hand-written HMAC implementation was removed. The wire format remains unchanged. The client must authenticate the server hello before sending requests. The server currently enables only `health`.
 
 ## Capability policy
 
