@@ -1,0 +1,71 @@
+package ai.kira.mobile.platform.notifications
+
+import android.app.Notification
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+/**
+ * Optional read-only notification adapter.
+ *
+ * It never invokes Notification.Action, PendingIntent, RemoteInput or content-intent APIs.
+ * Content is filtered and emitted in memory only; no notification text is logged or persisted.
+ */
+class KiraNotificationListenerService : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null || !NotificationCapabilityPreferences.isEnabled(this)) return
+        if (sbn.isOngoing || sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (sbn.packageName in BLOCKED_PACKAGES) return
+
+        val extras = sbn.notification.extras ?: return
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body = (
+            extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+                ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            ).orEmpty()
+        if (title.isBlank() && body.isBlank()) return
+
+        val safeTitle = title.trim().take(MAX_FIELD_CHARS)
+        val safeBody = body.trim().take(MAX_FIELD_CHARS)
+        if (!NotificationPrivacyFilter.isSafe(safeTitle, safeBody)) return
+
+        NotificationDigestBus.publish(
+            SafeNotificationDigest(
+                title = safeTitle,
+                body = safeBody,
+                receivedAtMillis = sbn.postTime
+            )
+        )
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = Unit
+
+    private companion object {
+        const val MAX_FIELD_CHARS = 240
+        val BLOCKED_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.google.android.gms",
+            "com.google.android.apps.authenticator2",
+            "com.google.android.apps.walletnfcrel"
+        )
+    }
+}
+
+internal object NotificationPrivacyFilter {
+    private val sensitiveContent = Regex(
+        """(?i)\b(otp|one[- ]time|verification|verify|password|passcode|security code|auth(?:entication)? code|bank|credit card|debit card|account balance|transaction|payment|medical|prescription|diagnosis|recovery code|social security)\b"""
+    )
+    private val emailAddress = Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}""", RegexOption.IGNORE_CASE)
+    private val phoneNumber = Regex("""(?<!\w)(?:\+?\d[\d .()-]{7,}\d)(?!\w)""")
+    private val longNumericToken = Regex("""(?<!\d)\d{4,}(?!\d)""")
+
+    fun isSafe(title: String, body: String): Boolean {
+        val content = "$title\n$body"
+        if (content.length > 2 * 240) return false
+        if (sensitiveContent.containsMatchIn(content)) return false
+        if (emailAddress.containsMatchIn(content)) return false
+        if (phoneNumber.containsMatchIn(content)) return false
+        if (longNumericToken.containsMatchIn(content)) return false
+        return true
+    }
+}
