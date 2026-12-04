@@ -3,6 +3,7 @@ package ai.kira.mobile.data.local
 import android.content.ContentValues
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.CachedCoreAccountSettings
+import ai.kira.mobile.domain.model.CoreAccountSettingsConflict
 import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
 
@@ -55,9 +56,71 @@ class SqliteCoreAccountSettingsCache(private val database: KiraLocalDatabase) : 
 
     @Synchronized
     override fun invalidate(accountId: AccountId, deviceId: DeviceId) {
+        // This deletes only the clean server snapshot. A pending conflict is durable and retained.
         database.writableDatabase.delete(
             "core_account_settings", "account_id = ? AND device_id = ?",
             arrayOf(accountId.value, deviceId.value)
+        )
+    }
+
+    @Synchronized
+    override fun readConflict(accountId: AccountId, deviceId: DeviceId): CoreAccountSettingsConflict? =
+        database.readableDatabase.rawQuery(
+            """
+            SELECT base_revision, local_settings_json, remote_revision, remote_settings_json, detected_at
+            FROM core_account_settings_conflicts
+            WHERE account_id = ? AND device_id = ? LIMIT 1
+            """.trimIndent(),
+            arrayOf(accountId.value, deviceId.value)
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else CoreAccountSettingsConflict(
+                baseRevision = cursor.getLong(0),
+                localSettingsJson = cursor.getString(1),
+                remoteRevision = cursor.getLong(2),
+                remoteSettingsJson = cursor.getString(3),
+                detectedAtMillis = cursor.getLong(4)
+            )
+        }
+
+    @Synchronized
+    override fun writeConflict(
+        accountId: AccountId,
+        deviceId: DeviceId,
+        conflict: CoreAccountSettingsConflict
+    ) {
+        database.writableDatabase.insertWithOnConflict(
+            "core_account_settings_conflicts", null,
+            ContentValues().apply {
+                put("account_id", accountId.value)
+                put("device_id", deviceId.value)
+                put("base_revision", conflict.baseRevision)
+                put("local_settings_json", conflict.localSettingsJson)
+                put("remote_revision", conflict.remoteRevision)
+                put("remote_settings_json", conflict.remoteSettingsJson)
+                put("detected_at", conflict.detectedAtMillis)
+            },
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    @Synchronized
+    override fun clearConflict(accountId: AccountId, deviceId: DeviceId) {
+        database.writableDatabase.delete(
+            "core_account_settings_conflicts",
+            "account_id = ? AND device_id = ?",
+            arrayOf(accountId.value, deviceId.value)
+        )
+    }
+
+    @Synchronized
+    override fun pruneExpired(nowMillis: Long, maxAgeMillis: Long): Int {
+        require(nowMillis >= 0L && maxAgeMillis >= 0L)
+        val cutoff = (nowMillis - maxAgeMillis).coerceAtLeast(0L)
+        // Conflict snapshots are in a separate table and are deliberately not deleted by TTL.
+        return database.writableDatabase.delete(
+            "core_account_settings",
+            "updated_at < ?",
+            arrayOf(cutoff.toString())
         )
     }
 }
