@@ -214,7 +214,7 @@ try {
     if (
       $supervisorHealth.result.status -ne 'READY' -or
       $supervisorHealth.result.process_execution -ne 'DISABLED' -or
-      $supervisorHealth.result.deployment_activation -ne 'DISABLED' -or
+      $supervisorHealth.result.deployment_activation -ne 'OWNER_ADMIN_ONLY' -or
       $supervisorHealth.audit_event.outcome -ne 'ALLOWED'
     ) {
       throw 'The KSE recovery supervisor health response did not match its required fail-closed profile.'
