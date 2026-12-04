@@ -14,7 +14,6 @@ import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
 import ai.kira.mobile.domain.model.CoreCharacterProfileDocument
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -34,7 +33,7 @@ class CoreAccountSettingsSyncCoordinatorTest {
         assertEquals(AccountSettingsSyncState.CONFLICT, result.state)
         assertEquals("""{"theme":"blue"}""", cache.readConflict(accountId, deviceId)?.localSettingsJson)
         assertEquals("""{"theme":"light"}""", cache.readConflict(accountId, deviceId)?.remoteSettingsJson)
-        assertEquals(1L, cache.read(accountId, deviceId)?.revision)
+        assertEquals(2L, cache.read(accountId, deviceId)?.revision)
     }
 
     @Test
