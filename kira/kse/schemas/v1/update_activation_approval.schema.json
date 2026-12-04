@@ -7,7 +7,7 @@
   "properties": {
     "schema_version": { "const": "1.0" },
     "approval_id": { "$ref": "common.schema.json#/$defs/Identifier" },
-    "purpose": { "const": "APPLICATION_UPDATE_ACTIVATION" },
+    "purpose": { "enum": ["APPLICATION_UPDATE_ACTIVATION", "RECOVERY_DOWNGRADE"] },
     "plan_id": { "$ref": "common.schema.json#/$defs/Identifier" },
     "plan_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
     "source_revision": { "type": "string", "pattern": "^[a-f0-9]{40,64}$" },
