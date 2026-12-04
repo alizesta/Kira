@@ -43,6 +43,30 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
   $restoredRevision = ''
   $rollbackSucceeded = $false
   $rollbackReason = 'No matching verified pre-update snapshot exists.'
+  $kseRollbackSucceeded = $false
+  $kseRestoredBundle = ''
+  $kseRollbackReason = 'No active immutable candidate was selected.'
+
+  if ($script:ActiveBundleId -and $script:SupervisorExe -and (Test-Path -LiteralPath $script:SupervisorExe -PathType Leaf)) {
+    try {
+      $rollbackText = (& $script:SupervisorExe client-rollback 2>&1 | Out-String).Trim()
+      $rollbackExit = $LASTEXITCODE
+      if ($rollbackExit -eq 0) {
+        $rollbackResponse = $rollbackText | ConvertFrom-Json -ErrorAction Stop
+        if ($rollbackResponse.result.status -eq 'ROLLED_BACK') {
+          $kseRollbackSucceeded = $true
+          $kseRestoredBundle = [string]$rollbackResponse.result.active_version.bundle_id
+          $kseRollbackReason = 'KSE restored the journaled known-good immutable version.'
+        } else {
+          $kseRollbackReason = 'The supervisor did not confirm a known-good version switch.'
+        }
+      } else {
+        $kseRollbackReason = 'The supervisor rollback request failed.'
+      }
+    } catch {
+      $kseRollbackReason = 'KSE rollback verification failed: ' + $_.Exception.GetType().Name
+    }
+  }
 
   try {
     if (Test-Path -LiteralPath $latestFile) {
@@ -99,6 +123,10 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
     restored_revision = $restoredRevision
     branch = $CurrentBranch
     rollback_succeeded = $rollbackSucceeded
+    active_bundle_id = $script:ActiveBundleId
+    kse_rollback_succeeded = $kseRollbackSucceeded
+    kse_restored_bundle = $kseRestoredBundle
+    kse_recovery = $kseRollbackReason
     reason = $Reason
     recovery = $rollbackReason
     recorded_at = (Get-Date).ToUniversalTime().ToString('o')
@@ -111,10 +139,12 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
   Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
   Write-GuardLog "STARTUP FAILURE: $Reason"
   Write-GuardLog "Recovery: $rollbackReason"
-  if ($rollbackSucceeded) {
-    $message = "Kira could not start safely. Previous known-good revision $restoredRevision was restored automatically." + [Environment]::NewLine + "Updates are blocked until the owner fixes/reverts GitHub and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
+  if ($kseRollbackSucceeded) {
+    $message = "Kira could not start safely. KSE restored known-good immutable bundle $kseRestoredBundle." + [Environment]::NewLine + "Updates remain blocked until the owner reviews the failure and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
+  } elseif ($rollbackSucceeded) {
+    $message = "Kira could not start safely. Previous known-good Git revision $restoredRevision was restored automatically." + [Environment]::NewLine + "Updates are blocked until the owner fixes/reverts GitHub and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
   } else {
-    $message = "Kira could not start safely and automatic rollback was not possible. No further update will be attempted." + [Environment]::NewLine + "Recovery detail: $rollbackReason" + [Environment]::NewLine + "Owner action is required. Block marker: " + (Join-Path $script:GuardDir 'BLOCKED.json')
+    $message = "Kira could not start safely and automatic rollback was not possible. No further update will be attempted." + [Environment]::NewLine + "KSE recovery: $kseRollbackReason" + [Environment]::NewLine + "Git recovery: $rollbackReason" + [Environment]::NewLine + "Owner action is required. Block marker: " + (Join-Path $script:GuardDir 'BLOCKED.json')
   }
   Show-GuardMessage $message
 }
@@ -124,6 +154,8 @@ try {
   $script:DataRoot = [IO.Path]::GetFullPath($DataRoot)
   $script:GuardDir = Join-Path $script:DataRoot 'startup_guard'
   $script:LogPath = [IO.Path]::GetFullPath($LogPath)
+  $script:ActiveBundleId = ''
+  $script:SupervisorExe = ''
   $script:PendingFile = Join-Path $script:GuardDir 'PENDING.json'
   $script:HealthFile = Join-Path $script:GuardDir 'HEALTHY.json'
   New-Item -ItemType Directory -Path $script:GuardDir -Force | Out-Null
@@ -144,12 +176,18 @@ try {
   $blockFile = Join-Path $script:GuardDir 'BLOCKED.json'
   if (Test-Path -LiteralPath $blockFile) {
     $block = Get-Content -LiteralPath $blockFile -Raw | ConvertFrom-Json
-    if (-not $block.rollback_succeeded -or -not $block.restored_revision -or $head -ne $block.restored_revision) {
+    $recoveryOkay = $false
+    if ($block.active_bundle_id) {
+      $recoveryOkay = [bool]$block.kse_rollback_succeeded
+    } else {
+      $recoveryOkay = [bool]$block.rollback_succeeded
+    }
+    if (-not $recoveryOkay -or ($block.restored_revision -and $head -ne $block.restored_revision)) {
       Write-GuardLog "START BLOCKED: failed revision $($block.failed_revision) requires owner recovery."
       Show-GuardMessage ("Kira startup is blocked because the failed revision has not been safely restored or cleared." + [Environment]::NewLine + "Fix/revert GitHub, then remove: " + $blockFile)
       exit 1
     }
-    Write-GuardLog "Starting restored known-good revision $head; GitHub updates remain blocked by BLOCKED.json."
+    Write-GuardLog "Starting restored known-good state; GitHub updates remain blocked by BLOCKED.json."
   }
 
   $launchRoot = $script:RepoRoot
@@ -161,6 +199,7 @@ try {
   # from supervisor-signed health metadata and the deterministic Versions path.
   $supervisorServiceName = 'KiraRecoverySupervisor'
   $supervisorExe = Join-Path $env:ProgramFiles 'Kira\KSE\Supervisor\kse-supervisor.exe'
+  $script:SupervisorExe = $supervisorExe
   $serviceQuery = & sc.exe query $supervisorServiceName 2>&1
   $serviceQueryExit = $LASTEXITCODE
   if ($serviceQueryExit -eq 0) {
@@ -185,6 +224,7 @@ try {
     $activeVersion = $supervisorHealth.result.active_version
     if ($null -ne $activeVersion) {
       $activeBundleId = [string]$activeVersion.bundle_id
+      $script:ActiveBundleId = $activeBundleId
       $activeSourceCommit = ([string]$activeVersion.source_commit).ToLowerInvariant()
       if (
         $activeBundleId -notmatch '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}
@@ -259,29 +299,49 @@ try {
   }
 
   if ($healthy) {
-    Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
-    Write-GuardLog "STARTUP HEALTHY: launch revision $launchRevision (worktree $head); process $($process.Id)."
-    # LAST_GOOD is recorded only after the crash window: recording it earlier
-    # makes recovery see the crashing revision as known-good and refuse rollback.
+    Write-GuardLog "STARTUP HEALTH SIGNAL: launch revision $launchRevision (worktree $head); process $($process.Id)."
+    # Do not mark the KSE candidate HEALTHY until it survives the full crash
+    # window. A failure before this point must still roll back to the previous
+    # journaled known-good version.
     $exitedInWindow = $process.WaitForExit($CrashWindowSeconds * 1000)
-    if (-not $exitedInWindow) {
-      [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
-      $process.WaitForExit()
-    }
     $process.Refresh()
     if ($exitedInWindow -and $process.ExitCode -ne 0) {
       $failureReason = "Kira exited with code $($process.ExitCode) within the $CrashWindowSeconds-second startup crash window."
     } else {
-      if ($exitedInWindow) {
+      if ($activeBundleId) {
+        $healthReportText = (& $script:SupervisorExe client-report-healthy $activeBundleId $launchRevision 2>&1 | Out-String).Trim()
+        $healthReportExit = $LASTEXITCODE
+        if ($healthReportExit -ne 0) {
+          $failureReason = 'The supervisor rejected the active candidate health report.'
+        } else {
+          try {
+            $healthReport = $healthReportText | ConvertFrom-Json -ErrorAction Stop
+            if ($healthReport.result.status -ne 'HEALTHY') {
+              $failureReason = 'The supervisor did not confirm the candidate HEALTHY transition.'
+            }
+          } catch {
+            $failureReason = 'The supervisor returned malformed candidate health confirmation.'
+          }
+        }
+      }
+      if (-not $failureReason) {
         [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+        if (-not $exitedInWindow) {
+          Write-GuardLog "KSE candidate $activeBundleId passed the $CrashWindowSeconds-second crash window and was marked HEALTHY."
+          $process.WaitForExit()
+          $process.Refresh()
+          if ($process.ExitCode -ne 0) {
+            Write-GuardLog "Application exited with code $($process.ExitCode) after the startup crash window; no automatic rollback."
+          } else {
+            Write-GuardLog "Application closed normally."
+          }
+        } else {
+          Write-GuardLog "Kira closed normally within the startup crash window and candidate health was confirmed."
+        }
+        Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+        exit 0
       }
-      if ($process.ExitCode -ne 0) {
-        Write-GuardLog "Application exited with code $($process.ExitCode) after the startup crash window; no automatic rollback."
-      } else {
-        Write-GuardLog "Application closed normally."
-      }
-      exit 0
     }
   }
 
