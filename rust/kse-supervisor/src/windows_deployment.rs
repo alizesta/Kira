@@ -912,8 +912,11 @@ impl WindowsDeploymentStore {
         journal: &mut DeploymentJournal,
         pointer_path: &Path,
     ) -> Result<String> {
-        if let Some(known_good) = journal.last_known_good().cloned() {
-            self.verify_immutable_version(&known_good.bundle_id, &known_good.source_commit)?;
+        if let Some(rollback_target) = journal.rollback_target().cloned() {
+            self.verify_immutable_version(
+                &rollback_target.bundle_id,
+                &rollback_target.source_commit,
+            )?;
         }
         journal.rollback_to_last_known_good(pointer_path)
     }
