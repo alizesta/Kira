@@ -22,7 +22,7 @@ The Windows matrix currently contains 15 cases marked NOT_RUN. KSE-11.2 includes
 | repair.cache_metadata | 3 | Same evidence gate; non-secret metadata only |
 | repair.stateless_worker | 3 | Same evidence gate; bounded restart only |
 | process.execute_bounded | 4 | All acceptance cases, KSE-04/04A/04.process-execution-broker/05.2/06.1/06.2/06.3/12 evidence, authenticated owner sign-off and verified Windows worker |
-| deployment.activate | 4 | All acceptance cases, KSE-04/04A/06.1/06.2/06.3/08.1/08.2/08.3/10.1/10.2/10.3/12 evidence and authenticated owner sign-off |
+| deployment.activate | 4 | All acceptance cases, KSE-04/04A/06.1/06.2/06.3/08.1/08.2/08.3/10.1/10.2/10.3/12/13.3/14.3 evidence and authenticated owner sign-off |
 | recovery.execute | DENY | Recovery/rollback stays on the separately authenticated supervisor owner path; it is not a generic autonomy capability |
 | network.egress | DENY | Requires a separate destination-scoped policy and broker; an autonomy tier never grants it |
 | secret.lease | DENY | Requires a separate secret broker and per-operation owner authorization |
