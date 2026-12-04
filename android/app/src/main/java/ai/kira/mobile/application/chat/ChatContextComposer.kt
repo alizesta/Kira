@@ -113,7 +113,6 @@ class ChatContextComposer(
                         stopPaging = true
                         break
                     }
-                    truncatedMessages++
                     fitting
                 }
 
