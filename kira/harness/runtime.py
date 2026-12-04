@@ -30,8 +30,9 @@ class HarnessRuntime:
     def __init__(self, model, registry, max_turns: int = 6):
         self.model, self.registry, self.max_turns = model, registry, max_turns
 
-    def submit(self, run_input: RunInput) -> RunState:
-        state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}])
+    def submit(self, run_input: RunInput, cancel: threading.Event | None = None) -> RunState:
+        state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}],
+                         cancel if cancel is not None else threading.Event())
         with state.lock:
             self._to(state, S.ADMITTED)
             self._to(state, S.CONTEXT_READY)

@@ -29,6 +29,7 @@ from .cancellation import cancellation_scope
 from .autonomy import AutonomyMixin
 from .access import PathPolicy
 from .builtin import build_registry
+from ..harness import adapters_chat as harness_bridge
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
 from . import fast_commands
 from ..webintel.session import CANCEL as WEB_CANCEL
@@ -145,6 +146,7 @@ class ToolAgent(AutonomyMixin):
         self._init_session_turn_states()
         self._pending_by_session: dict[str, Pending] = {}
         self._pending_new_sessions: set[str] = set()
+        self._harness_paused: dict = {}
         self._init_autonomy(data_dir)            # task plans, task state, user control of a running task
 
     def set_desktop_context_provider(self, provider):
@@ -577,6 +579,12 @@ class ToolAgent(AutonomyMixin):
         if normalized and words <= 8 and is_bare_confirmation(normalized):
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
+            paused = self._harness_paused.pop(owner, None)
+            if paused and paused[0] is pending:                     # resume the same Run
+                _, turn, state = paused
+                state.cancel.clear()
+                turn.runtime.resume(state, True)
+                return self._harness_outcome(turn, state, None)["text"]
             self.registry.access.grant(pending.tool, pending.args)
             result = self.registry.execute(pending.tool, pending.args, confirmed=True)
             tool_meta = self.registry.get(result.tool)
@@ -886,6 +894,8 @@ class ToolAgent(AutonomyMixin):
                 with scope:
                     if getattr(plan, "complex", False) and self.planning_enabled():
                         return self.run_planned(router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool)
+                    if harness_bridge.enabled() and not getattr(plan, "index_only", False) and not getattr(plan, "resume", False):
+                        return self._run_harness(router, messages, system_prompt, self.temperature(temperature), plan, on_chunk, on_event)
                     return self._run_simple(router, messages, system_prompt, self.temperature(temperature), plan, retry_index, on_chunk or (lambda s: None), on_event, on_tool)
             finally:
                 self._active_schema_scope.reset(schema_scope_token)
@@ -896,6 +906,21 @@ class ToolAgent(AutonomyMixin):
                 if web_locked:
                     WEB_CANCEL.deactivate(owner)
                     self._web_research_lock.release()
+
+    def _run_harness(self, router, messages, system_prompt, temp, plan, emit, on_event):
+        turn = harness_bridge.ChatHarnessTurn(self, router, messages, system_prompt, temp, plan, on_event)
+        return self._harness_outcome(turn, turn.start(self._cancel), emit)
+
+    def _harness_outcome(self, turn, state, emit):
+        owner, text = self._turn_session_id, turn.text(state)
+        if state.pending:
+            pending = Pending(state.pending["tool"], dict(state.pending["args"]), state.pending["summary"], session_id=owner)
+            self._pending_by_session[owner] = pending
+            self._pending_new_sessions.add(owner)
+            self._harness_paused[owner] = (pending, turn, state)
+        if callable(emit):
+            emit(text)
+        return self._final(turn.response, text, turn.capabilities.results, stopped=state.cancel.is_set() or None)
 
     def _run_fast(self, call, emit, on_tool):
         """Execute one unambiguous allow-listed command without a model round trip."""
