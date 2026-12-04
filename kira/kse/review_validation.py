@@ -18,7 +18,7 @@ Priority = Literal["P0", "P1", "P2", "P3"]
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA_RE = re.compile(r"^[a-fA-F0-9]{64}$")
-_WORD_RE = re.compile(r"[a-z0-9_]+")
+_WORD_RE = re.compile(r"[\\w]+", re.UNICODE)
 _SEVERITY_WEIGHT = {"CRITICAL": 1.0, "HIGH": 0.8, "MEDIUM": 0.6, "LOW": 0.35, "INFO": 0.1}
 _MAX_EVIDENCE_PER_FINDING = 128
 _MAX_ASSESSMENTS = 100
@@ -384,9 +384,11 @@ class FindingValidationService:
             status = "LIKELY"
         elif has_independent_support:
             status = "CONFIRMED"
-        elif "HYPOTHESIS" in original_statuses:
+        elif supports:
+            status = "LIKELY"
+        elif original_statuses == {"HYPOTHESIS"}:
             status = "HYPOTHESIS"
-        elif "REFUTED" in original_statuses:
+        elif original_statuses == {"REFUTED"}:
             status = "REFUTED"
         else:
             status = "LIKELY"
