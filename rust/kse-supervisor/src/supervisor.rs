@@ -92,7 +92,7 @@ pub fn serve_named_pipe(
     expected_client_pid: u32,
     expected_client_sid: &str,
 ) -> Result<()> {
-    let pipe = crate::windows_pipe::accept_expected_client(
+    let mut pipe = crate::windows_pipe::accept_expected_client(
         pipe_name,
         expected_client_pid,
         expected_client_sid,
@@ -122,7 +122,7 @@ pub fn serve_named_pipe_with_audit_journal(
     expected_client_sid: &str,
     journal: &mut AuditJournal,
 ) -> Result<()> {
-    let pipe = crate::windows_pipe::accept_expected_client(
+    let mut pipe = crate::windows_pipe::accept_expected_client(
         pipe_name,
         expected_client_pid,
         expected_client_sid,
