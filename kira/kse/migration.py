@@ -593,6 +593,29 @@ _MIGRATION_TRANSITIONS = {
 }
 
 
+def _validate_checkpoint_successor(
+    previous: MigrationRecord | None,
+    current: MigrationRecord,
+) -> None:
+    """Validate one checkpoint against the previously durable migration state."""
+    if previous is None:
+        if current.state is not MigrationState.BACKUP_REQUIRED:
+            raise ValueError("migration checkpoint history must begin with BACKUP_REQUIRED.")
+        return
+
+    if (
+        previous.plan.plan_sha256 != current.plan.plan_sha256
+        or previous.correlation_id != current.correlation_id
+        or _timestamp(current.created_at, "created_at") != _timestamp(previous.created_at, "created_at")
+        or _timestamp(current.updated_at, "updated_at") < _timestamp(previous.updated_at, "updated_at")
+    ):
+        raise ValueError("migration checkpoint identity or timestamps changed during persistence.")
+
+    same_checkpoint = current.state is previous.state and current.to_dict() == previous.to_dict()
+    if not same_checkpoint and current.state not in _MIGRATION_TRANSITIONS[previous.state]:
+        raise ValueError("migration checkpoint contains an invalid state transition.")
+
+
 def recover_migration_record(audit_journal, migration_id: str) -> MigrationRecord | None:
     """Replay the latest migration checkpoint from the existing verified KSE-05.3 journal.
 
@@ -621,20 +644,7 @@ def recover_migration_record(audit_journal, migration_id: str) -> MigrationRecor
         if getattr(event, "source_revision", None) != record.plan.source_revision:
             raise ValueError("migration audit event is not bound to the checkpoint source revision.")
 
-        if latest is None:
-            if record.state is not MigrationState.BACKUP_REQUIRED:
-                raise ValueError("migration replay does not begin with BACKUP_REQUIRED.")
-        else:
-            if (
-                latest.plan.plan_sha256 != record.plan.plan_sha256
-                or latest.correlation_id != record.correlation_id
-                or _timestamp(record.created_at, "created_at") != _timestamp(latest.created_at, "created_at")
-                or _timestamp(record.updated_at, "updated_at") < _timestamp(latest.updated_at, "updated_at")
-            ):
-                raise ValueError("migration checkpoint identity or timestamps changed during replay.")
-            same_checkpoint = record.state is latest.state and record.to_dict() == latest.to_dict()
-            if not same_checkpoint and record.state not in _MIGRATION_TRANSITIONS[latest.state]:
-                raise ValueError("migration checkpoint contains an invalid state transition.")
+        _validate_checkpoint_successor(latest, record)
         latest = record
     return latest
 
@@ -859,6 +869,12 @@ def persist_migration_record(record: MigrationRecord, audit_journal):
     # KSE-05.3 journals are scoped to one workflow correlation ID. Reuse that
     # workflow identity when appending a migration checkpoint; the migration's
     # own correlation ID remains inside the hash-chained checkpoint payload.
+    # Reject invalid state movement before it can become a durable but
+    # unrecoverable audit entry. Recovery validates the complete hash chain
+    # and the migration's existing checkpoint history.
+    latest = recover_migration_record(audit_journal, record.plan.migration_id)
+    _validate_checkpoint_successor(latest, record)
+
     existing_events = events()
     if existing_events:
         workflow_correlation = getattr(existing_events[-1], "correlation_id", None)
