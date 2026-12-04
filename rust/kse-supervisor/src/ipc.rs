@@ -587,4 +587,98 @@ mod tests {
         let mut reader = std::io::Cursor::new(bytes);
         assert!(read_frame::<_, Value>(&mut reader).is_err());
     }
+
+
+    #[test]
+    fn frame_reader_sets_and_clears_cumulative_deadline_on_success_and_error() {
+        struct TrackingReader {
+            inner: std::io::Cursor<Vec<u8>>,
+            deadline_set: bool,
+            deadline_cleared: bool,
+        }
+
+        impl Read for TrackingReader {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                self.inner.read(buffer)
+            }
+        }
+
+        impl IoDeadlineControl for TrackingReader {
+            fn set_io_deadline(&mut self, deadline: Option<Instant>) {
+                if deadline.is_some() {
+                    self.deadline_set = true;
+                } else {
+                    self.deadline_cleared = true;
+                }
+            }
+        }
+
+        let mut encoded = Vec::new();
+        write_frame(&mut encoded, &json!({"state":"READY"})).unwrap();
+        let mut success_reader = TrackingReader {
+            inner: std::io::Cursor::new(encoded),
+            deadline_set: false,
+            deadline_cleared: false,
+        };
+        let decoded: Option<Value> =
+            read_frame_with_deadline(&mut success_reader, Duration::from_secs(30)).unwrap();
+        assert_eq!(decoded, Some(json!({"state":"READY"})));
+        assert!(success_reader.deadline_set);
+        assert!(success_reader.deadline_cleared);
+
+        let mut error_reader = TrackingReader {
+            inner: std::io::Cursor::new(vec![0, 0]),
+            deadline_set: false,
+            deadline_cleared: false,
+        };
+        assert!(read_frame_with_deadline::<_, Value>(
+            &mut error_reader,
+            Duration::from_secs(30),
+        )
+        .is_err());
+        assert!(error_reader.deadline_set);
+        assert!(error_reader.deadline_cleared);
+    }
+
+    #[test]
+    fn frame_writer_sets_and_clears_cumulative_deadline() {
+        #[derive(Default)]
+        struct TrackingWriter {
+            bytes: Vec<u8>,
+            deadline_set: bool,
+            deadline_cleared: bool,
+        }
+
+        impl Write for TrackingWriter {
+            fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+                self.bytes.extend_from_slice(buffer);
+                Ok(buffer.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        impl IoDeadlineControl for TrackingWriter {
+            fn set_io_deadline(&mut self, deadline: Option<Instant>) {
+                if deadline.is_some() {
+                    self.deadline_set = true;
+                } else {
+                    self.deadline_cleared = true;
+                }
+            }
+        }
+
+        let mut writer = TrackingWriter::default();
+        write_frame_with_deadline(
+            &mut writer,
+            &json!({"state":"READY"}),
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        assert!(writer.deadline_set);
+        assert!(writer.deadline_cleared);
+        assert!(!writer.bytes.is_empty());
+    }
 }
