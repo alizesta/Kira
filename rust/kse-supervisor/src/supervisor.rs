@@ -48,7 +48,7 @@ pub fn serve_stdio<R: Read, W: Write>(
     output: &mut W,
 ) -> Result<()> {
     let mut stream = DuplexIo { input, output };
-    serve_duplex_inner(&mut stream, None)
+    serve_duplex_inner(&mut stream, None, None)
 }
 
 /// Serve IPC and durably append each decision before acknowledging it to the client.
@@ -62,7 +62,7 @@ pub fn serve_stdio_with_audit_journal<R: Read, W: Write>(
     journal: &mut AuditJournal,
 ) -> Result<()> {
     let mut stream = DuplexIo { input, output };
-    serve_duplex_inner(&mut stream, Some(journal))
+    serve_duplex_inner(&mut stream, Some(journal), None)
 }
 
 struct DuplexIo<'a, R: Read, W: Write> {
@@ -102,7 +102,7 @@ pub fn serve_named_pipe(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, None)
+    serve_duplex_inner(&mut pipe, None, None)
 }
 
 /// Windows named pipes are unavailable on non-Windows targets.
@@ -132,7 +132,26 @@ pub fn serve_named_pipe_with_audit_journal(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, Some(journal))
+    serve_duplex_inner(&mut pipe, Some(journal), None)
+}
+
+/// Serve the authenticated health operation with supervisor-derived active
+/// version metadata. The metadata is static for this IPC session; activation
+/// remains unavailable through IPC.
+#[cfg(windows)]
+pub fn serve_named_pipe_with_audit_journal_and_health_metadata(
+    pipe_name: &str,
+    expected_client_pid: u32,
+    expected_client_sid: &str,
+    journal: &mut AuditJournal,
+    health_metadata: Value,
+) -> Result<()> {
+    let mut pipe = crate::windows_pipe::accept_expected_client(
+        pipe_name,
+        expected_client_pid,
+        expected_client_sid,
+    )?;
+    serve_duplex_inner(&mut pipe, Some(journal), Some(&health_metadata))
 }
 
 #[cfg(not(windows))]
@@ -188,6 +207,7 @@ pub fn serve_named_pipe_with_protected_audit(
 fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
     stream: &mut S,
     mut journal: Option<&mut AuditJournal>,
+    health_metadata: Option<&Value>,
 ) -> Result<()> {
     let mut secret_bytes = [0_u8; 32];
     stream.set_io_deadline(Some(Instant::now() + IPC_FRAME_TIMEOUT));
@@ -210,7 +230,7 @@ fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
         };
         session.verify_request(&request)?;
 
-        let (payload, outcome) = dispatch(&request.operation, request.payload);
+        let (payload, outcome) = dispatch(&request.operation, request.payload, health_metadata);
         let audit = AuditEvent {
             schema_version: "1.0".to_owned(),
             event_type: "SUPERVISOR_DECISION".to_owned(),
@@ -238,23 +258,29 @@ fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
     Ok(())
 }
 
-fn dispatch(operation: &str, payload: Value) -> (Value, &'static str) {
+fn dispatch(
+    operation: &str,
+    payload: Value,
+    health_metadata: Option<&Value>,
+) -> (Value, &'static str) {
     match operation {
         "health" => {
             if serde_json::from_value::<EmptyRequest>(payload).is_err() {
                 return (denied("INVALID_REQUEST", "Health request must be empty"), "DENIED");
             }
-            (
-                json!({
-                    "status": "READY",
-                    "protocol": "kse.supervisor.ipc",
-                    "protocol_version": 1,
-                    "capabilities": ["health"],
-                    "process_execution": "DISABLED",
-                    "deployment_activation": "DISABLED"
-                }),
-                "ALLOWED",
-            )
+            let mut health = json!({
+                "status": "READY",
+                "protocol": "kse.supervisor.ipc",
+                "protocol_version": 1,
+                "capabilities": ["health"],
+                "process_execution": "DISABLED",
+                "deployment_activation": "DISABLED",
+                "active_version": null
+            });
+            if let Some(metadata) = health_metadata {
+                health["active_version"] = metadata.clone();
+            }
+            (health, "ALLOWED")
         }
         "process.execute" => (
             denied(
@@ -299,18 +325,18 @@ mod tests {
 
     #[test]
     fn unsupported_privileged_operations_are_denied() {
-        let (process, process_outcome) = dispatch("process.execute", json!({"command":"whoami"}));
+        let (process, process_outcome) = dispatch("process.execute", json!({"command":"whoami"}), None);
         assert_eq!(process["error_code"], "SANDBOX_UNAVAILABLE");
         assert_eq!(process_outcome, "DENIED");
 
-        let (deploy, deploy_outcome) = dispatch("deployment.activate", json!({}));
+        let (deploy, deploy_outcome) = dispatch("deployment.activate", json!({}), None);
         assert_eq!(deploy["status"], "DENIED");
         assert_eq!(deploy_outcome, "DENIED");
     }
 
     #[test]
     fn health_is_the_only_enabled_operation_and_requires_empty_payload() {
-        let (health, outcome) = dispatch("health", json!({}));
+        let (health, outcome) = dispatch("health", json!({}), None);
         assert_eq!(health["status"], "READY");
         assert_eq!(outcome, "ALLOWED");
 
