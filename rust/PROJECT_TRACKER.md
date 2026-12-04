@@ -588,8 +588,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-05.2 — Staged Patch Generation & Integrity
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] — @Hana IN PROGRESS  
+**Primary agent:** Hana  
 **Depends on:** KSE-05.1, KSE-04, KSE-12  
 **Goal:** Generate patches only inside a staging worktree. Enforce the plan's path allowlist. Validate applicability, whitespace, encoding, syntax-level invariants, unexpected additions/deletions and patch hashes. Keep the live source tree unchanged. Never execute generated code before sandbox and policy gates.
 
