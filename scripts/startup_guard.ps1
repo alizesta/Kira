@@ -48,7 +48,7 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
   $kseRestoredBundle = ''
   $kseRollbackReason = 'No active immutable candidate was selected.'
 
-  if ($script:ActiveBundleId -and $script:SupervisorExe -and (Test-Path -LiteralPath $script:SupervisorExe -PathType Leaf)) {
+  if ($script:SupervisorExe -and (Test-Path -LiteralPath $script:SupervisorExe -PathType Leaf)) {
     try {
       $rollbackText = (& $script:SupervisorExe client-rollback 2>&1 | Out-String).Trim()
       $rollbackExit = $LASTEXITCODE
@@ -189,17 +189,15 @@ try {
   $blockFile = Join-Path $script:GuardDir 'BLOCKED.json'
   if (Test-Path -LiteralPath $blockFile) {
     $block = Get-Content -LiteralPath $blockFile -Raw | ConvertFrom-Json
-    $recoveryOkay = $false
-    if ($block.active_bundle_id) {
-      $recoveryOkay = [bool]$block.kse_rollback_succeeded
-      if (-not $block.kse_restored_bundle) {
-        # Clearing an unbootstrapped KSE pointer falls back to the Git worktree,
-        # so the worktree must also have been restored and verified.
-        $recoveryOkay = $recoveryOkay -and [bool]$block.rollback_succeeded
-      } elseif ($block.git_rollback_attempted -and -not $block.rollback_succeeded) {
+    $recoveryOkay = [bool]$block.rollback_succeeded
+    if ($block.kse_rollback_succeeded -and $block.kse_restored_bundle) {
+      $recoveryOkay = $true
+      if ($block.git_rollback_attempted -and -not $block.rollback_succeeded) {
         $recoveryOkay = $false
       }
-    } else {
+    } elseif ($block.kse_rollback_succeeded) {
+      # Clearing an unbootstrapped KSE pointer falls back to the Git worktree,
+      # so the worktree must also have been restored and verified.
       $recoveryOkay = [bool]$block.rollback_succeeded
     }
     if (-not $recoveryOkay -or ($block.restored_revision -and $head -ne $block.restored_revision)) {
