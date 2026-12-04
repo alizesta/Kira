@@ -249,6 +249,7 @@ paths:
                   items: { type: array, items: { type: object } }
                   next_cursor: { type: [string, "null"], maxLength: 1024 }
                   has_more: { type: boolean }
+                  pagination_version: { type: string, enum: [keyset-v1] }
         "422": { description: Invalid limit or cursor }
     post:
       summary: Create a conversation for a character
@@ -291,6 +292,7 @@ paths:
                   items: { type: array, items: { type: object } }
                   next_cursor: { type: [string, "null"], maxLength: 1024 }
                   has_more: { type: boolean }
+                  pagination_version: { type: string, enum: [keyset-v1] }
         "404": { description: Conversation not found for this account }
         "422": { description: Invalid limit or cursor }
   /v1/chat/messages:
