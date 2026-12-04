@@ -87,6 +87,20 @@ from .repair_registry import (
     repair_plan_from_dict,
 )
 
+from .repair_execution import (
+    RepairActionResult,
+    RepairActionStatus,
+    RepairApprovalVerifier,
+    RepairAuthorizationVerifier,
+    RepairExecutionController,
+    RepairExecutionPolicy,
+    RepairExecutionReport,
+    RepairExecutionStatus,
+    RepairExecutor,
+    RepairRollbackResult,
+    RepairRollbackStatus,
+)
+
 from .migration import (
     MigrationApproval,
     MigrationBackupEvidence,
@@ -105,6 +119,17 @@ from .migration import (
 )
 
 __all__ = [
+    "RepairActionResult",
+    "RepairActionStatus",
+    "RepairApprovalVerifier",
+    "RepairAuthorizationVerifier",
+    "RepairExecutionController",
+    "RepairExecutionPolicy",
+    "RepairExecutionReport",
+    "RepairExecutionStatus",
+    "RepairExecutor",
+    "RepairRollbackResult",
+    "RepairRollbackStatus",
     "RepairAction",
     "RepairBackupEvidence",
     "RepairBackupPolicy",
