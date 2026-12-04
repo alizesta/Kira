@@ -23,7 +23,8 @@ use std::{
 use zeroize::Zeroize;
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING,
+        INVALID_HANDLE_VALUE,
     },
     Security::{
         PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
@@ -33,25 +34,17 @@ use windows_sys::Win32::{
         Cryptography::BCryptGenRandom,
     },
     Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
-        PIPE_ACCESS_DUPLEX,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
     },
-    System::{
-        IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
-        Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
-            PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
-        },
-        Threading::CreateEventW,
+    System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, SetNamedPipeHandleState,
+        PIPE_NOWAIT, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
     },
 };
 
 const PIPE_BUFFER_BYTES: u32 = 4_096;
 const PIPE_DEFAULT_TIMEOUT_MS: u32 = 1_000;
 const PIPE_CONNECT_TIMEOUT_MS: u32 = 10_000;
-const ERROR_IO_PENDING_CODE: u32 = 997;
-const ERROR_OPERATION_ABORTED_CODE: u32 = 995;
-const WAIT_TIMEOUT_CODE: u32 = 258;
 const BCRYPT_USE_SYSTEM_PREFERRED_RNG_FLAG: u32 = 0x0000_0002;
 // Explicit read/write data and metadata rights. GENERIC_WRITE expands to
 // FILE_APPEND_DATA == FILE_CREATE_PIPE_INSTANCE for named pipes.
@@ -271,8 +264,8 @@ pub fn accept_expected_client(
     let handle = unsafe {
         CreateNamedPipeW(
             wide_name.as_ptr(),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             PIPE_BUFFER_BYTES,
             PIPE_BUFFER_BYTES,
@@ -308,65 +301,46 @@ fn connect_pipe_with_timeout(
     pipe: windows_sys::Win32::Foundation::HANDLE,
     timeout_ms: u32,
 ) -> Result<()> {
-    // ConnectNamedPipe requires a valid manual-reset event when the handle is
-    // opened for overlapped I/O.
-    let event = unsafe { CreateEventW(null_mut(), 1, 0, null_mut()) };
-    if event.is_null() {
+    // PIPE_NOWAIT is limited to the initial accept phase. The connected handle
+    // is switched back to PIPE_WAIT before it is wrapped in std::fs::File.
+    let started = std::time::Instant::now();
+    let deadline = std::time::Duration::from_millis(u64::from(timeout_ms));
+
+    loop {
+        let connected = unsafe { ConnectNamedPipe(pipe, null_mut()) };
+        if connected != 0 {
+            break;
+        }
+
+        let error = unsafe { GetLastError() };
+        if error == ERROR_PIPE_CONNECTED {
+            break;
+        }
+        if error != ERROR_PIPE_LISTENING {
+            return Err(io::Error::from_raw_os_error(error as i32).into());
+        }
+
+        let elapsed = started.elapsed();
+        if elapsed >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Windows supervisor named-pipe connection timed out",
+            ).into());
+        }
+        let remaining = deadline.saturating_sub(elapsed);
+        std::thread::sleep(remaining.min(std::time::Duration::from_millis(10)));
+    }
+
+    // std::fs::File uses synchronous Read/Write operations. Keeping PIPE_NOWAIT
+    // only for ConnectNamedPipe avoids FILE_FLAG_OVERLAPPED handle misuse.
+    let mut mode = PIPE_WAIT;
+    let changed = unsafe {
+        SetNamedPipeHandleState(pipe, &mut mode, null_mut(), null_mut())
+    };
+    if changed == 0 {
         return Err(io::Error::last_os_error().into());
     }
-    let event_guard = OwnedPipeHandle(event);
-    let mut overlapped = OVERLAPPED::default();
-    overlapped.hEvent = event_guard.0;
-
-    let connected = unsafe { ConnectNamedPipe(pipe, &mut overlapped) };
-    if connected != 0 {
-        return Ok(());
-    }
-
-    let connect_error = unsafe { GetLastError() };
-    if connect_error == ERROR_PIPE_CONNECTED {
-        return Ok(());
-    }
-    if connect_error != ERROR_IO_PENDING_CODE {
-        return Err(io::Error::from_raw_os_error(connect_error as i32).into());
-    }
-
-    let mut transferred = 0_u32;
-    let completed = unsafe {
-        GetOverlappedResultEx(pipe, &overlapped, &mut transferred, timeout_ms, 0)
-    };
-    if completed != 0 {
-        return Ok(());
-    }
-
-    let wait_error = unsafe { GetLastError() };
-    if wait_error != WAIT_TIMEOUT_CODE {
-        return Err(io::Error::from_raw_os_error(wait_error as i32).into());
-    }
-
-    // Cancellation is asynchronous. Keep OVERLAPPED and its event alive until
-    // GetOverlappedResult confirms completion; the request may win the race.
-    // Cancellation is a request, not completion. Always drain the operation
-    // before the stack-backed OVERLAPPED structure and event are released.
-    let _ = unsafe { CancelIoEx(pipe, &overlapped) };
-
-    let completed_after_cancel = unsafe {
-        GetOverlappedResult(pipe, &overlapped, &mut transferred, 1)
-    };
-    if completed_after_cancel != 0 {
-        return Ok(());
-    }
-
-    let completion_error = unsafe { GetLastError() };
-    if completion_error != ERROR_OPERATION_ABORTED_CODE {
-        return Err(io::Error::from_raw_os_error(completion_error as i32).into());
-    }
-
-    Err(io::Error::new(
-        io::ErrorKind::TimedOut,
-        "Windows supervisor named-pipe connection timed out",
-    )
-    .into())
+    Ok(())
 }
 
 fn pipe_security_descriptor_sddl(client_sid: &str) -> String {
@@ -472,6 +446,25 @@ mod tests {
         assert!(!sddl.contains("GW"));
         assert!(!sddl.contains("0x0012019F"));
         assert_eq!(PIPE_CLIENT_ACCESS_MASK, 0x0012_019B);
+    }
+
+    #[test]
+    fn accept_expected_client_times_out_without_a_connection() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(1);
+        let pipe_name = format!("kse-{nonce:032x}");
+        let result = accept_expected_client(
+            &pipe_name,
+            std::process::id(),
+            "S-1-5-18",
+        );
+        assert!(matches!(
+            result,
+            Err(SupervisorError::Io(ref error))
+                if error.kind() == io::ErrorKind::TimedOut
+        ));
     }
 
     #[test]
