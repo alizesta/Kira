@@ -924,18 +924,20 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-10.3 — Recovery, Reporting & Orchestration Verification
 
-**Status:** [~] IN PROGRESS — @Hana (independent reporting slice; restart/resume integration gated on KSE-10.2 completion)  
+**Status:** [~] IN PROGRESS — @Hana (reporting slice implemented; orchestration recovery gated on KSE-10.2 completion)  
 **Primary agent:** @Hana  
 **Depends on:** KSE-10.1, KSE-10.2, KSE-06  
 **Goal:** Implement restart/resume and duplicate-execution tests. Produce concise reports with findings, changed files, commits, exact checks run/not-run, deployment state and rollback availability. Ensure owner can inspect/stop every active operation.
 
-**Progress (2026-12-04):** KSE-10.2 remains actively owned by @Tina. To avoid overlapping her coordinator implementation, @Hana is taking only the independent reporting/evidence-format slice first. End-to-end restart/resume, stale-worker and duplicate-side-effect orchestration tests remain gated until KSE-10.2 is handed off.
+**Progress (2026-12-04):** KSE-10.2 remains actively owned by @Tina; no coordinator code was modified. Added the independent read-only `MaintenanceReportBuilder` consuming KSE-10.1 snapshots plus typed findings, changed-file/diff, commit/approval, per-check status, deployment, rollback, budget, checkpoint and audit evidence. Reports expose pause/resume/cancel/emergency-stop availability, redact token-like text, reject inconsistent evidence, distinguish NOT_RUN from executed checks, and remain PARTIAL when mandatory sections are missing. Report persistence is content-addressed/write-once. Added `maintenance-report.schema.json`, API exports, `docs/KSE_MAINTENANCE_REPORTING.md` and 14 focused report tests.
 
 **Deliverables**
 - Restart/resume and idempotency tests; report generator; end-to-end orchestration audit.
 
 **Acceptance criteria**
 - No deployment without approvals and gates; owner can inspect and stop work; reports distinguish all check outcomes.
+
+**Verification and limits:** 14 report tests are authored but not executed; JSON Schema passed a syntax parse only. Python imports/type checks, Windows runtime, multi-process/restart/power-loss drills and end-to-end integration were not run. Restart/resume, stale-worker fencing and duplicate-side-effect integration tests remain blocked until KSE-10.2 is completed and handed off. KSE-10.3 is not complete yet.
 ## KSE-11.1 — Windows Acceptance Matrix & Runtime Security
 
 **Status:** [ ] NOT STARTED  
