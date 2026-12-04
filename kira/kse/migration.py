@@ -22,7 +22,7 @@ _SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:_-]{0,127}$")
 _CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 _SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
-_SECRET_SCOPE_RE = re.compile(r"(?i)(secret|credential|password|token|api[_-]?key|private[_-]?key)")
+_SECRET_SCOPE_RE = re.compile(r"(?i)((?<!non)(?<!non_)(?<!non-)secret|credential|password|token|api[_-]?key|private[_-]?key)")
 _CHARACTER_IDS = frozenset({"kira", "ren", "mika"})
 
 

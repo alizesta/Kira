@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from typing import Any, Callable
 
 from ..config import DB_PATH
 from .sqlite_schema import SqliteSchemaManager

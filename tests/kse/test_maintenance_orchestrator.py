@@ -155,7 +155,7 @@ def test_emergency_stop_requires_explicit_external_acknowledgement(tmp_path):
 
 
 def test_interrupted_staging_recovers_paused_not_running(tmp_path):
-    orchestrator, _ = make_orchestrator(tmp_path)
+    orchestrator, _ = make_orchestrator(tmp_path, approval=Approval())
     orchestrator.start_inspection()
     orchestrator.finish_inspection(DIGEST)
     orchestrator.finish_diagnosis(DIGEST)

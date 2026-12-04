@@ -420,9 +420,10 @@ class FindingValidationService:
             and math.isfinite(float(item.get("confidence", 0.0)))
         ]
         confidence = max(confidence_values, default=0.0)
+        confidence = min(0.99, max(0.0, confidence + 0.04 * min(len(supports), 3) - 0.12 * min(len(contradicts), 2)))
+        # Cap after the evidence bonus: without a source anchor it must not be exceeded.
         if not group.source_present:
             confidence = min(confidence, 0.35)
-        confidence = min(0.99, max(0.0, confidence + 0.04 * min(len(supports), 3) - 0.12 * min(len(contradicts), 2)))
 
         ids = [str(item["finding_id"]) for item in findings]
         risks = [risk_map.get(finding_id, fallback) for finding_id in ids]

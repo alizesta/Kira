@@ -106,8 +106,8 @@ def open_input_stream(
         stream = None
         callback_seen = threading.Event()
 
-        def on_audio(*args):
-            callback_seen.set()
+        def on_audio(*args, seen=callback_seen):
+            seen.set()
             callback(*args)
 
         try:

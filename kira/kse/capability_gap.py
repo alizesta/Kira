@@ -42,7 +42,7 @@ def _text(value: str, label: str, limit: int = _MAX_TEXT) -> str:
 
 def _tokens(value: str) -> set[str]:
     return {
-        token for token in _TOKEN_RE.findall(str(value or "").casefold())
+        token for token in _TOKEN_RE.findall(str(value or "").casefold().replace("_", " "))
         if len(token) > 1 and token not in _STOP_WORDS
     }
 

@@ -24,7 +24,7 @@ _PATH_PARTS = re.compile(r"[\x00-\x1f]")
 _SECRET_PATTERNS = (
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [REDACTED]"),
     (re.compile(r"(?i)\b(?:ghp|gho|github_pat|sk)-[A-Za-z0-9_-]{12,}"), "[REDACTED]"),
-    (re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*[^\s,;]+"), r"\1=[REDACTED]"),
+    (re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|token|password|secret)\s*[:=]\s*[^\s,;]+"), r"\1=[REDACTED]"),
 )
 _CHECK_STATES = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE", "WAIVED"}
 _FINDING_STATES = {"CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"}
