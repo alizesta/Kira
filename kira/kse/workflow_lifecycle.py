@@ -33,7 +33,8 @@ _SECRET_KEY_RE = re.compile(
 _SECRET_VALUE_RE = re.compile(
     r"(?i)\b(?:bearer\s+[A-Za-z0-9._~+/-]+=*|"
     r"(?:sk|ghp|gho|github_pat|xox[baprs])-[A-Za-z0-9_-]{12,}|"
-    r"AIza[0-9A-Za-z_-]{20,})"
+    r"AIza[0-9A-Za-z_-]{20,})|"
+    r"(?i)(?:api[_-]?key|access[_-]?token|password|secret)\\s*[:=]\\s*[^\\s,;]+"
 )
 _LIFECYCLE_STATES = frozenset({
     "CREATED", "RUNNING", "PAUSED", "CANCEL_REQUESTED",
@@ -178,6 +179,8 @@ class AuditJournal:
                 or not _ID_RE.fullmatch(item.status or "")
                 or not _SHA256_RE.fullmatch(item.arguments_sha256 or "")
                 or (item.result_sha256 is not None and not _SHA256_RE.fullmatch(item.result_sha256))
+                or (item.started_at is not None and _safe_timestamp(item.started_at) is None)
+                or (item.completed_at is not None and _safe_timestamp(item.completed_at) is None)
             ):
                 raise WorkflowLifecycleError("Tool-call audit metadata is invalid.")
         hashes = tuple(patch_sha256s)
@@ -484,7 +487,7 @@ class WorkflowLifecycle:
         details = dict(event.details)
         if event.event_type in {"WORKFLOW_STARTED", "WORKFLOW_RESUMED"}:
             self.state = "RUNNING"
-        elif event.event_type == "WORKFLOW_PAUSED":
+        elif event.event_type in {"WORKFLOW_PAUSED", "WORKFLOW_RECOVERED_PAUSED"}:
             self.state = "PAUSED"
         elif event.event_type == "CANCEL_REQUESTED":
             self.state = "CANCEL_REQUESTED"
@@ -563,24 +566,40 @@ def _event_from_dict(item: Mapping[str, Any]) -> AuditEvent:
 
 
 def _redact(value: Any, *, key: str = "", depth: int = 0) -> Any:
-    if depth > 8:
-        return "[TRUNCATED]"
-    if _SECRET_KEY_RE.search(key):
-        return "[REDACTED]"
-    if isinstance(value, Mapping):
-        result: dict[str, Any] = {}
-        for name, child in list(value.items())[:64]:
-            safe_key = str(name)[:128]
-            result[safe_key] = _redact(child, key=safe_key, depth=depth + 1)
-        return result
-    if isinstance(value, (list, tuple)):
-        return [_redact(item, depth=depth + 1) for item in list(value)[:64]]
-    if isinstance(value, str):
-        safe = value[:2048]
-        return _SECRET_VALUE_RE.sub("[REDACTED]", safe)
-    if value is None or isinstance(value, (bool, int, float)):
-        return value
-    return "[UNSUPPORTED_VALUE]"
+    budget = [0]
+
+    def visit(item: Any, item_key: str, item_depth: int) -> Any:
+        budget[0] += 1
+        if budget[0] > 1024 or item_depth > 8:
+            return "[TRUNCATED]"
+        if _SECRET_KEY_RE.search(item_key):
+            return "[REDACTED]"
+        if isinstance(item, Mapping):
+            result: dict[str, Any] = {}
+            for name, child in list(item.items())[:64]:
+                safe_key = str(name)[:128]
+                result[safe_key] = visit(child, safe_key, item_depth + 1)
+            return result
+        if isinstance(item, (list, tuple)):
+            return [visit(child, "", item_depth + 1) for child in list(item)[:64]]
+        if isinstance(item, str):
+            safe = item[:2048]
+            return _SECRET_VALUE_RE.sub("[REDACTED]", safe)
+        if item is None or isinstance(item, (bool, int, float)):
+            return item
+        return "[UNSUPPORTED_VALUE]"
+
+    return visit(value, key, depth)
+
+
+def _safe_timestamp(value: str) -> str | None:
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return value
 
 
 def _safe_label(value: str | None) -> str | None:
