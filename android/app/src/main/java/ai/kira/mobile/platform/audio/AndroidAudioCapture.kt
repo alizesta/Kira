@@ -88,7 +88,7 @@ class AndroidAudioCapture(context: Context) {
                     }
                 } else if (count == AudioRecord.ERROR_DEAD_OBJECT) {
                     throw IOException("Microphone capture was interrupted by Android.")
-                } else if (count < 0 && count != AudioRecord.ERROR_INVALID_OPERATION) {
+                } else if (count < 0) {
                     throw IOException("Microphone read failed (code $count).")
                 }
             }
