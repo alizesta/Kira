@@ -95,6 +95,84 @@ flowchart TB
 
 مسیر عادی هارنس داخل همان Modular Monolith برنامه اجرا می‌شود. فقط Worker ایزوله و Recovery Supervisor از مرز Process عبور می‌کنند. برای هر Tool Call یک Process جدید نمی‌سازیم. عملیات امن مرتبط می‌توانند در یک Job گروه‌بندی شوند، اما تک‌تک Invocationها همچنان Policy و Audit خود را دارند.
 
+## ۳.۱ ساختار واقعی پکیج هارنس
+
+ساختار زیر **چیدمان منطقی مقصد** برای تنها مالک Python در هارنس است. همهٔ این فایل‌ها هنوز وجود ندارند؛ هرکدام فقط هنگام شروع تسک HNS مربوط ساخته می‌شود. از قبل فایل خالی و اسکلت نمایشی تولید نمی‌کنیم.
+
+```text
+kira/harness/
+  __init__.py
+  api.py                    # تنها رابط submit/status/cancel/approve/resume
+  runtime.py                # تنها حلقهٔ سطح‌بالای Run/Model/Action
+  contracts/
+    identity.py              # شناسه‌های مستقل و نوع‌دار
+    run.py                   # Run، ورودی/خروجی، وضعیت و خطا
+    capability.py            # قرارداد Capability و Invocation
+    policy.py                # PolicyDecision و ApprovalTicket
+    events.py                # رویداد نسخه‌دار Run
+    budgets.py               # محدودیت منابع Run/Turn/Invocation
+  lifecycle/
+    state_machine.py         # تنها مرجع انتقال وضعیت Run
+    admission.py             # اعتبارسنجی و پذیرش درخواست
+    cancellation.py          # مهلت و لغو یکپارچه
+  profiles/
+    base.py                  # فقط تنظیمات پروفایل، نه حلقهٔ Agent
+    chat.py
+    coding.py
+    research.py
+    desktop.py
+    voice.py
+    kse.py
+  adapters/
+    context.py               # اتصال به ContextBuilder فعلی
+    model.py                 # اتصال به HybridRouter فعلی
+    tools.py                 # اتصال به ToolRegistry فعلی
+    chat.py                  # ChatApplicationService و Transcript
+    memory.py                # MemoryServiceAdapter
+    emotion.py               # MoodStateService
+    voice.py                 # VoiceApplicationService و Rust Voice
+    vision.py                # VisionApplicationService و DesktopContext
+    research.py              # WebIntel/WebSearch
+    kse.py                   # سرویس‌های KSE و درخواست به Supervisor
+    ui.py                    # نمایش رویداد و Approval در Qt
+  aci/
+    descriptors.py           # فرادادهٔ تایپ‌شدهٔ Capability
+    decoders.py              # فقط یکسان‌سازی پروتکل Native/Text
+    dispatcher.py            # تنها مسیر Dispatch ابزار
+    results.py               # نتیجهٔ یکپارچهٔ Capability
+  policy/
+    engine.py                # تنها مرجع ALLOW/DENY/REQUIRE_APPROVAL
+    approvals.py             # چرخهٔ تأیید یک‌بارمصرف و تغییرناپذیر
+    provenance.py             # برچسب اعتماد و انتقال Taint
+  planning/
+    models.py                # RunPlan و Step
+    adapter.py               # استفاده از منطق Planner فعلی
+  persistence/
+    protocol.py              # قرارداد یگانهٔ RunStore
+    sqlite_store.py          # تنها ذخیره‌ساز وضعیت Run/Task/Checkpoint
+    migrations/              # مهاجرت نسخه‌دار و مسیر Rollback
+  execution/
+    broker.py                # تنها مرز اجرای مجاز
+    worker_protocol.py       # IPC محدود و احراز هویت‌شده
+    workspace.py             # Adapter به Workspace فعلی
+```
+
+### مرز مالکیت و قواعد اتصال
+
+- `HarnessRuntime` یک سرویس واحد برنامه است که چند Run مستقل و ایزوله را مدیریت می‌کند؛ منظور این نیست که همهٔ چت‌ها و شخصیت‌ها باید پشت یک صف جهانی سری شوند. Sessionهای مستقل Kira/Ren/Mika می‌توانند هم‌زمان پیش بروند؛ نوشتن روی یک Repository/Workspace با Lease و قفل تک‌نویسنده کنترل می‌شود.
+- `ContextBuilder` در `kira/chat/context_builder.py` تنها سازندهٔ Context باقی می‌ماند. `adapters/context.py` فقط پل اتصال است، نه Prompt Builder یا Memory Retriever دوم.
+- `adapters/model.py` از `HybridRouter` در `kira/hybrid_ai.py` استفاده می‌کند و اجازهٔ پیاده‌سازی Route Selection، Failover یا Health/Cooldown دوم ندارد.
+- `adapters/tools.py` و `aci/dispatcher.py` از `kira/tools/registry.py` به‌عنوان تنها Registry و مرجع فراخوانی استفاده می‌کنند. MCP، Plugin، Function Calling بومی و پروتکل متنی `kira_tool` همگی Adapter همین مسیرند.
+- Transcript در `kira/chat/persistence.py`، حافظهٔ معنایی در Rust `memory_engine`، Emotion/Relationship/Learning در Rust `emotional_engine` و تنظیمات در Store فعلی خودشان می‌مانند. RunStore فقط وضعیت اجرای کار را نگه می‌دارد.
+- `kira/app/module_manager.py`، `DependencyContainer` و `kira/ui/bootstrap.py` همچنان مالک Composition و Startup/Shutdown سرویس‌های برنامه‌اند؛ این‌ها Agent Scheduler دوم نیستند و نباید در ابتدای کار جایگزین شوند.
+- Coding از `auto_agent_process.py`، `auto_agent_workspace.py` و سرویس‌های Patch/Validation فعلی استفاده می‌کند. حلقهٔ مستقل مدل/Run مهاجرت می‌کند؛ قابلیت اجرای محدود و شواهد مفید آن حفظ می‌شود.
+- Rust مالک دامنه‌های Memory، Emotion و Voice بلادرنگ، Primitiveهای مشترک و `rust/kse-supervisor` مورداعتماد باقی می‌ماند. **نباید** `rust/harness-runtime`، Scheduler دوم Rust یا Application Lifecycle موازی بسازیم.
+- Supervisor تنها Process بازیابی مورداعتماد است. Worker موردنیاز، Adapter اجرای محدود است؛ نه Agent و نه مرجع Orchestration دیگر.
+
+### قراردادهای مرزی
+
+رابط عمومی فقط یک RunInput تغییرناپذیر می‌پذیرد. شناسه‌های `run_id`، `turn_id`، `invocation_id`، `character_id`، `session_id`، `conversation_id`، `profile_id`، `workspace_id` و `correlation_id` مستقل و نوع‌دارند. هر پیشنهاد ابزار یک InvocationRequest می‌شود و یک Policy دقیقاً همان Digest را مجاز، رد یا متوقف می‌کند. هر Side Effect باید Idempotency Key و شواهد پایدار Intent/Result داشته باشد؛ نتیجهٔ نامعلوم قبل از Retry بررسی می‌شود. پروفایل‌ها فقط دسترسی را محدودتر می‌کنند؛ اجازهٔ ساخت Run تو‌در‌تو یا اعطای Permission ندارند.
+
 ## ۴. چرخهٔ واحد اجرای کار (Run Lifecycle)
 
 همهٔ کارهای کاربر، از پاسخ چت تا کدنویسی، تحقیق وب، Eye Mode، کنترل کامپیوتر و نگهداری KSE، وارد همین چرخه می‌شوند:
