@@ -1,5 +1,16 @@
 """Kira Self-Evolving Engine contracts and bounded runtime services."""
 
+from .validation import (
+    CheckStatus,
+    ReportStatus,
+    ValidationCheckDefinition,
+    ValidationCheckResult,
+    ValidationMode,
+    ValidationRegistry,
+    ValidationReport,
+    ValidationTier,
+    default_validation_tiers,
+)
 from .health import (
     DiagnosticRecord,
     HealthEvent,
@@ -17,6 +28,15 @@ from .health import (
 )
 
 __all__ = [
+    "CheckStatus",
+    "ReportStatus",
+    "ValidationCheckDefinition",
+    "ValidationCheckResult",
+    "ValidationMode",
+    "ValidationRegistry",
+    "ValidationReport",
+    "ValidationTier",
+    "default_validation_tiers",
     "DiagnosticRecord",
     "HealthEvent",
     "HealthProbe",
