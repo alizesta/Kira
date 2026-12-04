@@ -155,6 +155,9 @@ class OkHttpCoreJsonTransport(
             if (key == "limit") require(value.matches(Regex("[1-9][0-9]{0,2}"))) {
                 "Invalid Core page limit."
             }
+            if (key == "character_id") require(value.matches(Regex("[A-Za-z0-9_-]{1,80}"))) {
+                "Invalid Core character filter."
+            }
         }
         return base.newBuilder().addPathSegments(path.removePrefix("/")).apply {
             queryParameters.toSortedMap().forEach { (key, value) -> addQueryParameter(key, value) }
@@ -183,7 +186,7 @@ class OkHttpCoreJsonTransport(
         const val MAX_TOKEN_CHARS = 8192
         const val MAX_PATH_CHARS = 512
         const val MAX_QUERY_VALUE_CHARS = 1024
-        val ALLOWED_QUERY_KEYS = setOf("cursor", "limit")
+        val ALLOWED_QUERY_KEYS = setOf("character_id", "cursor", "limit")
         const val MAX_REQUEST_BYTES = 1 * 1024 * 1024
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
         const val MAX_ERROR_BYTES = 16 * 1024
