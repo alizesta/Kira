@@ -87,8 +87,12 @@ class AndroidVoiceInputController(
                                     SAMPLE_RATE,
                                     ShenavaModelVariant.KOOCHIK_INT8
                                 )
-                                if (mutableState.value is VoiceInputState.Recording) {
-                                    mutableState.value = VoiceInputState.Recording(partial, elapsedMillis)
+                                val latest = mutableState.value as? VoiceInputState.Recording
+                                if (latest != null) {
+                                    mutableState.value = VoiceInputState.Recording(
+                                        partial,
+                                        maxOf(latest.elapsedMillis, elapsedMillis)
+                                    )
                                 }
                             } catch (_: Exception) {
                                 // Partial decoding is best-effort; final decoding remains authoritative.
