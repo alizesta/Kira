@@ -1,7 +1,6 @@
 package ai.kira.mobile.application.chat
 
 import ai.kira.mobile.domain.model.ChatMessageRecord
-import ai.kira.mobile.domain.model.CharacterCatalog
 import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.ConversationSummary
 import ai.kira.mobile.domain.model.MessageRole
@@ -43,7 +42,8 @@ class ChatInteractor(
     private val identityRepository: LocalIdentityRepository,
     private val conversations: ConversationRepository,
     private val contextComposer: ChatContextComposer,
-    private val gateway: ModelGateway
+    private val gateway: ModelGateway,
+    private val characterContextResolver: CharacterContextResolver? = null
 ) {
     private val sendMutex = Mutex()
 
@@ -110,7 +110,10 @@ class ChatInteractor(
             }
             emit(ChatTurnEvent.Started(conversation, userMessage))
 
-            val profile = CharacterCatalog.get(characterId)
+            val profile = withContext(Dispatchers.IO) {
+                characterContextResolver?.resolve(identity.accountId, identity.deviceId, characterId)
+                    ?: ai.kira.mobile.domain.model.CharacterCatalog.get(characterId)
+            }
             val context = withContext(Dispatchers.IO) {
                 contextComposer.compose(
                     accountId = identity.accountId,
