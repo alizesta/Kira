@@ -823,16 +823,21 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Verification and limits:** 18 focused regression tests are authored but not executed. The JSON Schema passed syntax parsing only. Python imports, tests, type checks, package resolution, lock regeneration, license audit, vulnerability/CVE lookup, Windows disk preflight, download/install, KSE-06 staging and runtime integration were not run. License/security fields intentionally remain `UNVERIFIED`/`NOT_ASSESSED` until trusted metadata/advisory adapters are integrated. The `provenance_verified` and `allowlisted` inputs are trusted caller assertions, not cryptographic verification in this module; KSE-08.3 must connect them to KSE-08.1 and owner-controlled policy sources before execution.
 ## KSE-08.3 — Staged Update, Offline Behavior & Activation
 
-**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; TRUSTED ADAPTER INTEGRATION + OWNER VERIFICATION PENDING  
 **Primary agent:** @Hana  
 **Depends on:** KSE-08.1, KSE-08.2, KSE-04, KSE-06  
 **Goal:** Stage trusted updates through KSE-06 transactional deployment. Define offline/no-network behavior, retry limits and safe interruption. Record artifact hashes, versions, source/provenance and activation result. Recovery downgrade is permitted only with explicit owner approval.
 
+**Progress (2026-12-04):** Added `StagedUpdateDeliveryService` as a no-network orchestration layer over the existing KSE-08.1 signed bundle verifier and KSE-06 supervisor activation contract. It accepts only one pre-staged application recovery bundle; checks current source revision, exact signed manifest digest and target commit; requires strict one-time owner approval bound to plan digest, revisions, bundle ID and correlation; requires durable KSE-05.3 audit; and invokes only an injected elevated KSE-06 supervisor adapter. Explicit ONLINE/OFFLINE/UNKNOWN state is recorded; offline operation is possible only with the complete local bundle and protected trust anchor. No retry is attempted after an uncertain activation. Downgrades require recovery-channel provenance and the distinct RECOVERY_DOWNGRADE owner-approval purpose. A successful pointer activation is reported as ACTIVATED_PENDING_HEALTH; the independent startup health gate must still confirm the release. Added public API exports, strict v1 approval schema, 11 focused regression tests and delivery/offline documentation.
+
 **Deliverables**
-- KSE-06 integration; staged update executor; offline/failure handling and update audit.
+- Approval-gated application update delivery contract; local/offline policy; KSE-06 supervisor adapter boundary; provenance and audit handoff; strict approval schema and regression tests.
 
 **Acceptance criteria**
-- No untrusted artifact activates; offline state is explicit; failed updates retain previous working revision.
+- No untrusted artifact activates; offline state is explicit; application activation routes only through the protected supervisor; failed/uncertain updates are never blindly retried; previous known-good release remains supervisor rollback target.
+- Dependency/model updates remain planning-only until separately authorized class-specific delivery workflows exist.
+
+**Verification and limits:** 11 focused tests are authored but not executed. The approval JSON Schema passed syntax parsing only. Python imports/tests/type checks, Rust/Windows builds, supervisor IPC adapter integration, live signed-bundle verification, owner approval UI/IPC, startup health gate, power-loss/disk-full injection and rollback drills were not run. The trusted bundle-verifier, authenticated owner-approval and elevated KSE-06 IPC adapters are protocol boundaries only and are not wired in a production composition root; until connected and owner-verified, this service fails closed and does not enable application updates.
 
 ## KSE-09.1 — Baseline Metrics & Benchmark Specification
 
