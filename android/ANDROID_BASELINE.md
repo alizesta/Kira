@@ -75,7 +75,7 @@ No selected-tab global or implicit active-character singleton may be used as the
 |---|---:|---|
 | JDK | 17 | Required baseline in AGP 9.5 release compatibility information |
 | Android Gradle Plugin | 9.5.0 | Stable release supporting compile API 37 |
-| Gradle Wrapper | 9.9.1 | Current stable patch; AGP 9.5 requires Gradle 9.6.0 or newer |
+| Gradle Wrapper | 9.9.3 | Current stable patch with security fixes; AGP 9.5 requires Gradle 9.6.0 or newer |
 | Kotlin Compose compiler plugin | 2.4.21 | Stable Compose plugin release; do not use Kotlin 2.5.0 Compose plugin while the plugin portal lists 2.5.0 only as RC |
 | Compose BOM | 2026.09.00 | Stable BOM snapshot; keeps Compose artifacts aligned |
 | compileSdk | 37 | Supported by AGP 9.5 |
@@ -165,7 +165,7 @@ This command is the selected local build entry point, not a claim that it has ru
 - [Canonical desktop implementation tracker](../rust/PROJECT_TRACKER.md)
 - [Android Gradle Plugin 9.5 compatibility and API 37 support](https://developer.android.com/build/releases/agp-9-5-0-release-notes)
 - [AGP / Gradle compatibility matrix](https://developer.android.com/build/releases/about-agp)
-- [Gradle 9.9.1 release notes and security fixes](https://docs.gradle.org/9.9.1/release-notes.html)
+- [Gradle 9.9.3 release notes and security fixes](https://docs.gradle.org/9.9.3/release-notes.html) — distribution SHA-256: `4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b`
 - [Kotlin release history](https://kotlinlang.org/docs/releases.html)
 - [Compose BOM guidance](https://developer.android.com/develop/ui/compose/bom)
 - [OkHttp 4.12.0 Maven license metadata](https://central.sonatype.com/artifact/com.squareup.okhttp3/okhttp/4.12.0/bundle)
