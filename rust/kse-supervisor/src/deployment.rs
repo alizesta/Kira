@@ -261,6 +261,127 @@ impl DeploymentJournal {
         Ok(snapshot)
     }
 
+    /// Record the verified candidate intent and durable pre-activation gates.
+    /// The caller must obtain this value from the protected-anchor verifier.
+    pub fn prepare_verified_candidate(
+        &mut self,
+        verified: &VerifiedRecoveryBundle,
+    ) -> Result<()> {
+        self.append_phase(
+            &verified.bundle_id,
+            &verified.source_commit,
+            DeploymentPhase::Prepared,
+        )?;
+        self.append_phase(
+            &verified.bundle_id,
+            &verified.source_commit,
+            DeploymentPhase::Verified,
+        )?;
+        self.append_phase(
+            &verified.bundle_id,
+            &verified.source_commit,
+            DeploymentPhase::Snapshotted,
+        )?;
+        self.append_phase(
+            &verified.bundle_id,
+            &verified.source_commit,
+            DeploymentPhase::ActivationPending,
+        )?;
+        Ok(())
+    }
+
+    /// Switch the pre-provisioned active pointer only after durable intent has
+    /// been recorded. The pointer file is rewritten in place and synced; if a
+    /// power loss tears it, startup reconciliation restores the journaled
+    /// last-known-good revision before the service reports RUNNING.
+    pub fn activate_verified_candidate(
+        &mut self,
+        pointer_path: &Path,
+        verified: &VerifiedRecoveryBundle,
+    ) -> Result<()> {
+        let latest = self.latest.as_ref().ok_or(
+            SupervisorError::InvalidProtocol("deployment intent is missing"),
+        )?;
+        if latest.bundle_id != verified.bundle_id
+            || latest.source_commit != verified.source_commit
+            || latest.phase != DeploymentPhase::ActivationPending
+        {
+            return Err(SupervisorError::SequenceViolation);
+        }
+        let candidate = DeploymentSnapshot {
+            bundle_id: verified.bundle_id.clone(),
+            source_commit: verified.source_commit.clone(),
+            phase: DeploymentPhase::ActiveCandidate,
+            sequence: self.next_sequence,
+        };
+        write_active_pointer(pointer_path, &candidate)?;
+        self.append_phase(
+            &verified.bundle_id,
+            &verified.source_commit,
+            DeploymentPhase::ActiveCandidate,
+        )?;
+        Ok(())
+    }
+
+    /// Commit a candidate as known-good only after an external bounded health
+    /// check has succeeded. Health execution itself is owned by the caller.
+    pub fn mark_candidate_healthy(
+        &mut self,
+        verified: &VerifiedRecoveryBundle,
+    ) -> Result<()> {
+        let latest = self.latest.as_ref().ok_or(
+            SupervisorError::InvalidProtocol("active candidate is missing"),
+        )?;
+        if latest.bundle_id != verified.bundle_id
+            || latest.source_commit != verified.source_commit
+            || latest.phase != DeploymentPhase::ActiveCandidate
+        {
+            return Err(SupervisorError::SequenceViolation);
+        }
+        self.append_phase(
+            &verified.bundle_id,
+            &verified.source_commit,
+            DeploymentPhase::Healthy,
+        )?;
+        self.append_phase(
+            &verified.bundle_id,
+            &verified.source_commit,
+            DeploymentPhase::Reported,
+        )?;
+        Ok(())
+    }
+
+    /// Roll the active pointer back to the last durable Healthy bundle.
+    pub fn rollback_to_last_known_good(&mut self, pointer_path: &Path) -> Result<String> {
+        let failed = self.latest.clone().ok_or(
+            SupervisorError::InvalidProtocol("there is no deployment to roll back"),
+        )?;
+        let known_good = self.last_known_good.clone().ok_or(
+            SupervisorError::IntegrityFailure(
+                "rollback has no durable known-good revision",
+            ),
+        )?;
+        if failed.phase != DeploymentPhase::RollbackPending {
+            self.append_phase(
+                &failed.bundle_id,
+                &failed.source_commit,
+                DeploymentPhase::RollbackPending,
+            )?;
+        }
+        write_active_pointer(pointer_path, &known_good)?;
+        self.append_phase(
+            &known_good.bundle_id,
+            &known_good.source_commit,
+            DeploymentPhase::KnownGoodActive,
+        )?;
+        self.append_phase(
+            &known_good.bundle_id,
+            &known_good.source_commit,
+            DeploymentPhase::Reported,
+        )?;
+        Ok(known_good.bundle_id)
+    }
+
     /// Resolve an interrupted activation to the last durable Healthy revision.
     /// The fixed pointer file must already exist in supervisor-owned storage.
     pub fn reconcile_active_pointer(
@@ -282,6 +403,8 @@ impl DeploymentJournal {
                 )?;
                 if let Some(known_good) = self.last_known_good.clone() {
                     write_active_pointer(pointer_path, &known_good)?;
+                } else {
+                    clear_active_pointer(pointer_path)?;
                 }
                 self.append_phase(
                     &latest.bundle_id,
@@ -335,6 +458,7 @@ impl DeploymentJournal {
             }
             DeploymentPhase::Reported => {
                 let Some(known_good) = self.last_known_good.clone() else {
+                    clear_active_pointer(pointer_path)?;
                     return Ok(DeploymentRecovery::Empty);
                 };
                 write_active_pointer(pointer_path, &known_good)?;
@@ -396,6 +520,13 @@ fn write_active_pointer(path: &Path, snapshot: &DeploymentSnapshot) -> Result<()
     file.seek(SeekFrom::Start(0))?;
     writeln!(file, "{}", snapshot.bundle_id)?;
     writeln!(file, "{}", snapshot.source_commit)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+fn clear_active_pointer(path: &Path) -> Result<()> {
+    let file = crate::path_policy::open_existing_file_read_write_safe(path)?;
+    file.set_len(0)?;
     file.sync_all()?;
     Ok(())
 }
@@ -541,6 +672,53 @@ mod tests {
             read_active_pointer(&pointer_path).ok().flatten(),
             Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
         );
+        drop(journal);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn activation_and_health_commit_are_separate_durable_transitions() {
+        let (journal_path, file) = temp_file("commit");
+        let pointer_path = pointer_file("commit");
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        let verified = VerifiedRecoveryBundle {
+            bundle_id: BUNDLE_A.to_owned(),
+            source_commit: COMMIT_A.to_owned(),
+            file_count: 1,
+            total_bytes: 5,
+            manifest_sha256: "a".repeat(64),
+        };
+        journal.prepare_verified_candidate(&verified).unwrap();
+        journal.activate_verified_candidate(&pointer_path, &verified).unwrap();
+        assert_eq!(
+            journal.latest().map(|value| value.phase),
+            Some(DeploymentPhase::ActiveCandidate)
+        );
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        journal.mark_candidate_healthy(&verified).unwrap();
+        assert_eq!(
+            journal.last_known_good().map(|value| value.bundle_id.as_str()),
+            Some(BUNDLE_A)
+        );
+        drop(journal);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn first_install_abandoned_before_activation_clears_untrusted_pointer() {
+        let (journal_path, file) = temp_file("first-install");
+        let pointer_path = pointer_file("first-install");
+        assert!(fs::write(&pointer_path, b"untrusted\ninvalid\n").is_ok());
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        journal.append_phase(BUNDLE_A, COMMIT_A, DeploymentPhase::Prepared).unwrap();
+        let recovery = journal.reconcile_active_pointer(&pointer_path);
+        assert!(matches!(recovery, Ok(DeploymentRecovery::UnactivatedCandidate { .. })));
+        assert_eq!(fs::metadata(&pointer_path).map(|m| m.len()).ok(), Some(0));
         drop(journal);
         fs::remove_file(journal_path).unwrap();
         fs::remove_file(pointer_path).unwrap();
