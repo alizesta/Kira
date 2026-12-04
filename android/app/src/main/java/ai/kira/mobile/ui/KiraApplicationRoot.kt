@@ -65,8 +65,8 @@ fun KiraApplicationRoot(container: KiraContainer) {
     var destination by rememberSaveable { mutableStateOf(AppDestination.CHAT) }
     var selectedCharacter by rememberSaveable { mutableStateOf(CharacterId.KIRA.value) }
     var localIdentity by remember { mutableStateOf<LocalIdentity?>(null) }
-    var identityLoaded by remember(identity) { mutableStateOf(false) }
-    var storageError by remember(identity) { mutableStateOf<String?>(null) }
+    var identityLoaded by remember { mutableStateOf(false) }
+    var storageError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(container) {
         try {
@@ -282,7 +282,7 @@ private fun chatErrorMessage(error: Throwable): String = when (error) {
     is ModelGatewayException -> when (error.kind) {
         ModelFailureKind.NO_ELIGIBLE_ROUTE -> "هنوز هیچ مسیر رایگان و فعالی تنظیم نشده است."
         ModelFailureKind.UNAUTHORIZED -> "کلید ارائه‌دهنده معتبر نیست."
-        ModelFailureKind.RATE_LIMITED -> "سهمیهٔ مسیر فعلی تمام شده؛ مسیر رایگان بعدی بررسی شد."
+        ModelFailureKind.RATE_LIMITED -> "سهمیهٔ مسیر رایگان فعلی تمام شده و مسیر جایگزین پاسخ نداد."
         ModelFailureKind.REQUEST_REJECTED -> "ارائه‌دهنده درخواست را نپذیرفت."
         ModelFailureKind.PROVIDER_UNAVAILABLE -> "ارائه‌دهنده فعلاً در دسترس نیست."
         ModelFailureKind.NETWORK_UNCERTAIN -> "نتیجهٔ ارسال نامشخص است؛ برای جلوگیری از ارسال تکراری، خودکار تلاش مجدد نمی‌کنیم."
@@ -499,7 +499,7 @@ private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?)
                                 } finally { busy = false }
                             }
                         },
-                        enabled = identity != null && !busy && route.hasKey && route.verifiedFree
+                        enabled = identity != null && !busy && route.hasKey && (route.verifiedFree || route.enabled)
                     )
                     TextButton(
                         onClick = {
