@@ -374,7 +374,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
   - **Cancellation/lifecycle:** Native cancellation sets an atomic cooperative token; future long-running AND-036 operations must poll it. Destroy removes the handle and marks the session cancelled; stale handles return `not_found`. JNI panics are caught and mapped to `internal`; ABI mismatch, invalid argument, cancelled and not-found codes are stable.
   - **Scope boundary:** Only a health-check operation exists in AND-035. Rust does not own the Harness state machine, provider routing, UI, Android hardware lifecycle or audio devices. Domain operations are AND-036.
   - **Verification:** Added Rust session lifecycle/contract tests and Kotlin request DTO tests; not run. No cargo check/build, JNI library load, Gradle build, emulator or physical-device test was run. See [Android Rust build](../rust/ANDROID_BUILD.md).
-- [ ] **AND-036 — Integrate Rust Memory, Emotion and compatible Voice engines.** Kotlin adapters only; preserve Rust domain ownership and character isolation; Android continues to own hardware/audio-device lifecycle.
+- [~] **AND-036 — Integrate Rust Memory, Emotion and compatible Voice engines. IN PROGRESS — @Hana** Add bounded JNI operations and Kotlin adapters for persistent Memory, per-character Emotion snapshots/events, pure Voice text/prosody and ASR validation contracts; Android remains the microphone/speaker/device owner.
 
 **Phase 8 exit gate:** run native build/import checks and focused contract tests; verify ABI loading, thread safety, cancellation, lifecycle, memory pressure and graceful failure on an emulator and target device. Check for native crashes/resource leaks. Do not duplicate Rust domain logic in Kotlin.
 
