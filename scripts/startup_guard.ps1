@@ -56,8 +56,13 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
         $rollbackResponse = $rollbackText | ConvertFrom-Json -ErrorAction Stop
         if ($rollbackResponse.result.status -eq 'ROLLED_BACK') {
           $kseRollbackSucceeded = $true
-          $kseRestoredBundle = [string]$rollbackResponse.result.active_version.bundle_id
-          $kseRollbackReason = 'KSE restored the journaled known-good immutable version.'
+          if ($null -ne $rollbackResponse.result.active_version) {
+            $kseRestoredBundle = [string]$rollbackResponse.result.active_version.bundle_id
+            $kseRollbackReason = 'KSE restored the journaled known-good immutable version.'
+          } else {
+            $kseRestoredBundle = ''
+            $kseRollbackReason = 'KSE cleared the unbootstrapped pointer; compatibility worktree fallback selected.'
+          }
         } else {
           $kseRollbackReason = 'The supervisor did not confirm a known-good version switch.'
         }
