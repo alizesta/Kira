@@ -1,7 +1,6 @@
 """Read-only capability gap analysis against Kira's registered tools (KSE-14.1)."""
 from __future__ import annotations
 
-import math
 import re
 import uuid
 from dataclasses import dataclass
@@ -154,6 +153,7 @@ class CapabilityGapReport:
     matches: tuple[CapabilityMatch, ...]
     unmatched_operations: tuple[str, ...]
     approval_required: bool
+    approval_items: tuple[str, ...]
     reasons: tuple[str, ...]
     created_at: str
 
@@ -170,6 +170,7 @@ class CapabilityGapReport:
             "matches": [item.to_dict() for item in self.matches],
             "unmatched_operations": list(self.unmatched_operations),
             "approval_required": self.approval_required,
+            "approval_items": list(self.approval_items),
             "reasons": list(self.reasons),
             "created_at": self.created_at,
         }
@@ -256,9 +257,13 @@ class CapabilityGapAnalyzer:
             decision = "POTENTIAL_GAP"
             reasons = ("LOW_CONFIDENCE_TOOL_MATCHES", "ABSENCE_NOT_PROVEN")
 
-        approval_required = bool(
-            spec.permission_requirements or spec.external_services or spec.dependencies or spec.data_scope
+        approval_items = tuple(
+            [f"permission:{item}" for item in spec.permission_requirements]
+            + [f"external_service:{item}" for item in spec.external_services]
+            + [f"dependency:{item}" for item in spec.dependencies]
+            + [f"data_scope:{item}" for item in spec.data_scope]
         )
+        approval_required = bool(approval_items)
         return CapabilityGapReport(
             report_id=f"capability-gap:{uuid.uuid4().hex}",
             request_id=spec.request_id,
@@ -270,6 +275,7 @@ class CapabilityGapAnalyzer:
             matches=tuple(matches),
             unmatched_operations=unmatched,
             approval_required=approval_required,
+            approval_items=approval_items,
             reasons=reasons,
             created_at=_now(),
         )
