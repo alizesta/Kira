@@ -1524,6 +1524,378 @@
         "event_hash"
       ],
       "additionalProperties": false
+    },
+    "DataMigrationPlan": {
+      "type": "object",
+      "properties": {
+        "migration_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "store_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_schema_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
+        },
+        "target_schema_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$"
+        },
+        "data_scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "risk": {
+          "type": "string",
+          "enum": [
+            "REVERSIBLE",
+            "DESTRUCTIVE",
+            "IRREVERSIBLE"
+          ]
+        },
+        "transaction_mode": {
+          "type": "string",
+          "enum": [
+            "TRANSACTIONAL",
+            "IDEMPOTENT"
+          ]
+        },
+        "rollback_strategy": {
+          "type": "string",
+          "enum": [
+            "VERIFIED_BACKUP",
+            "COMPENSATING_MIGRATION"
+          ]
+        },
+        "character_id": {
+          "type": "string",
+          "enum": [
+            "kira",
+            "ren",
+            "mika"
+          ]
+        },
+        "owner_approval_required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "migration_id",
+        "store_id",
+        "source_schema_version",
+        "target_schema_version",
+        "source_revision",
+        "data_scope",
+        "risk",
+        "transaction_mode",
+        "rollback_strategy",
+        "owner_approval_required"
+      ],
+      "additionalProperties": false
+    },
+    "MigrationBackupEvidence": {
+      "type": "object",
+      "properties": {
+        "backup_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "migration_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "store_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_schema_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "data_scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "byte_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "file_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "integrity_verified": {
+          "type": "boolean"
+        },
+        "restore_tested": {
+          "type": "boolean"
+        },
+        "evidence_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "backup_id",
+        "migration_id",
+        "store_id",
+        "source_schema_version",
+        "data_scope",
+        "sha256",
+        "byte_count",
+        "file_count",
+        "integrity_verified",
+        "restore_tested",
+        "evidence_ref",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "MigrationApproval": {
+      "type": "object",
+      "properties": {
+        "approval_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "approver_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "approved": {
+          "type": "boolean"
+        },
+        "issued_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "approval_id",
+        "plan_sha256",
+        "approver_id",
+        "approved",
+        "issued_at",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "MigrationRollbackEvidence": {
+      "type": "object",
+      "properties": {
+        "rollback_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "migration_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "backup_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "RESTORED",
+            "PARTIAL",
+            "FAILED"
+          ]
+        },
+        "restored_sha256": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "out_of_scope_unchanged": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "rollback_id",
+        "migration_id",
+        "plan_sha256",
+        "backup_id",
+        "result",
+        "restored_sha256",
+        "evidence_ref",
+        "out_of_scope_unchanged",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "DataMigrationRecord": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "plan": {
+          "$ref": "#/$defs/DataMigrationPlan"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "BACKUP_REQUIRED",
+            "AWAITING_APPROVAL",
+            "READY",
+            "APPLYING",
+            "APPLIED",
+            "VERIFIED",
+            "ROLLBACK_PENDING",
+            "ROLLED_BACK",
+            "FAILED",
+            "BLOCKED"
+          ]
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "backup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MigrationBackupEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MigrationApproval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "before_sha256": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after_sha256": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verification_ref": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rollback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MigrationRollbackEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failure_code": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "plan",
+        "plan_sha256",
+        "state",
+        "correlation_id",
+        "created_at",
+        "updated_at",
+        "backup",
+        "approval",
+        "before_sha256",
+        "after_sha256",
+        "verification_ref",
+        "rollback",
+        "failure_code"
+      ],
+      "additionalProperties": false
     }
   }
 }
