@@ -162,7 +162,6 @@ try {
   $logDirectory = Split-Path -Parent $script:LogPath
   if (-not (Test-Path -LiteralPath $logDirectory)) { New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null }
 
-  if (-not (Test-Path -LiteralPath $Pythonw -PathType Leaf)) { throw 'The configured pythonw.exe does not exist.' }
   $head = (& git -C $script:RepoRoot rev-parse --verify HEAD 2>$null | Select-Object -First 1)
   if ($LASTEXITCODE -ne 0 -or -not $head -or $head.Trim() -notmatch '^[0-9a-fA-F]{40}$') {
     throw 'A valid committed Git HEAD is required for guarded startup.'
@@ -352,7 +351,10 @@ try {
 } catch {
   $guardError = $_.Exception.Message
   Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name)
-  if ($head -and $branch -and $script:PendingFile -and (Test-Path -LiteralPath $script:PendingFile)) {
+  if (
+    $head -and $branch -and $script:PendingFile -and
+    ((Test-Path -LiteralPath $script:PendingFile) -or $script:ActiveBundleId)
+  ) {
     try {
       if ($process -and -not $process.HasExited) { Stop-ProcessTree $process.Id }
       Invoke-StartupRecovery ("Guard launch/monitor failure: " + $guardError) $head $branch.Trim()
@@ -522,6 +524,10 @@ try {
     Write-GuardLog 'Independent recovery supervisor is not installed; retaining the KSE-04A startup guard path.'
   } else {
     throw "Could not query the KSE recovery service through SCM (exit $serviceQueryExit)."
+  }
+
+  if (-not (Test-Path -LiteralPath $Pythonw -PathType Leaf)) {
+    throw 'The configured pythonw.exe does not exist.'
   }
 
   $nonce = [guid]::NewGuid().ToString('N')
