@@ -402,6 +402,7 @@ class RepairExecutionController:
                     return self._report(
                         plan, RepairExecutionStatus.DENIED, "OWNER_APPROVAL_VERIFIER_UNAVAILABLE", pre=pre,
                     )
+            elif approval is not None:
                 return self._report(
                     plan, RepairExecutionStatus.DENIED, "UNEXPECTED_OWNER_APPROVAL", pre=pre,
                 )
