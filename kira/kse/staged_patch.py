@@ -370,7 +370,7 @@ class StagedPatchService:
             stored_manifest = resolved_manifest.read_bytes()
         except OSError as exc:
             raise StagedPatchError("Unable to read persisted patch artifacts.") from exc
-        expected_manifest_bytes = self._canonical_json(manifest.to_dict()) + b"\\n"
+        expected_manifest_bytes = self._canonical_json(manifest.to_dict()) + b"\n"
         if stored_diff != artifact.unified_diff.encode("utf-8") or stored_manifest != expected_manifest_bytes:
             raise StagedPatchError("Persisted patch artifact differs from its in-memory representation.")
         if not _REVISION_RE.fullmatch(manifest.base_revision or ""):
