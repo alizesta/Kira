@@ -56,6 +56,28 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::from(1),
             }
         }
+        (
+            Some(command),
+            Some(_client_sid),
+            Some(_service_sid),
+            Some(_audit_root),
+            None,
+            None,
+            None,
+        ) if command == "service-run" => {
+            #[cfg(windows)]
+            {
+                return match kse_supervisor::windows_service::run_service_mode() {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(_) => ExitCode::from(1),
+                };
+            }
+            #[cfg(not(windows))]
+            {
+                eprintln!("Windows Service Control Manager mode is available only on Windows.");
+                return ExitCode::from(64);
+            }
+        }
         (Some(command), None, None, None, None, None, None) if command == "--version" => {
             print_version();
             ExitCode::SUCCESS
@@ -93,7 +115,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | --version");
+            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | service-run <client-sid> <service-sid> <audit-root> | --version");
             ExitCode::from(64)
         }
     }
