@@ -38,9 +38,9 @@ class CharacterContextResolverTest {
             cache,
             SharedCharacterProfileDecoder { characterId, payload ->
                 SharedCharacterProfile(
-                    displayName = "$payload-name",
+                    displayName = "${payload}-name",
                     shortDescription = null,
-                    systemInstruction = "$payload-instruction"
+                    systemInstruction = "${payload}-instruction"
                 )
             }
         )
