@@ -4,7 +4,7 @@ use crate::{
     Result,
     SupervisorError,
 };
-use ring::signature::{self, KeyPair, UnparsedPublicKey};
+use ring::signature::{self, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::Path, time::{SystemTime, UNIX_EPOCH}};
 
@@ -266,6 +266,7 @@ impl ProtectedVerifiedRecoveryBundle {
                 file_count: 1,
                 total_bytes: 1,
                 manifest_sha256: "a".repeat(64),
+                provenance: None,
                 files: vec![RecoveryFile {
                     path: "fixture.bin".to_owned(),
                     length: 1,
@@ -485,7 +486,8 @@ pub fn verify_signed_recovery_bundle(
         return Err(SupervisorError::IntegrityFailure("candidate requires a newer recovery supervisor"));
     }
     if let Some(maximum) = &envelope.maximum_supervisor_version {
-        if installed_version > parse_semver(maximum)? {
+        let maximum_version = parse_semver(maximum)?;
+        if maximum_version < minimum_version || installed_version > maximum_version {
             return Err(SupervisorError::IntegrityFailure("candidate is incompatible with this recovery supervisor version"));
         }
     }
