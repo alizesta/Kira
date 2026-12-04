@@ -68,7 +68,10 @@ pub fn open_protected_audit_journal(
     service_sid: &str,
 ) -> Result<AuditJournal> {
     validate_service_sid(service_sid)?;
-    let root = validate_protected_audit_directory(protected_directory, service_sid)?;
+    // Keep the directory handle open without FILE_SHARE_DELETE until the
+    // fixed journal file has been opened and secured, closing the check/open race.
+    let (root, _root_guard) =
+        validate_protected_audit_directory(protected_directory, service_sid)?;
     let path = root.join(PROTECTED_AUDIT_FILENAME);
     let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
 
@@ -176,7 +179,10 @@ const PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS: u32 = 0x0012_00A3;
 
 /// Open the configured directory without following its final reparse point and
 /// require the exact non-inheriting installer DACL before opening any journal.
-fn validate_protected_audit_directory(directory: &Path, service_sid: &str) -> Result<std::path::PathBuf> {
+fn validate_protected_audit_directory(
+    directory: &Path,
+    service_sid: &str,
+) -> Result<(std::path::PathBuf, OwnedFileHandle)> {
     let root = canonical_directory(directory)?;
     let wide_path: Vec<u16> = root.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     let handle = unsafe {
@@ -285,8 +291,7 @@ fn validate_protected_audit_directory(directory: &Path, service_sid: &str) -> Re
     }
 
     drop(descriptor_guard);
-    drop(handle_guard);
-    Ok(root)
+    Ok((root, handle_guard))
 }
 
 fn protected_audit_directory_sddl(service_sid: &str) -> String {
