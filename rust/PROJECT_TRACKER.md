@@ -970,16 +970,20 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-13.3 — Approval-Gated Fix Proposals & Graduated Auto-Fix
 
-**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; OWNER VERIFICATION + TRUSTED ADAPTER INTEGRATION PENDING  
 **Primary agent:** @Hana  
 **Depends on:** KSE-13.1, KSE-13.2, KSE-05, KSE-04, KSE-06  
 **Goal:** Create bounded fix plans and patches through KSE-05 only. Define graduated behavior: report-only by default; owner-approved staging; any future low-risk auto-fix requires explicit allowlist, deterministic policy, isolated validation, rollback and audit. Never self-authorize or modify protected files/policy/supervisor.
 
+**Progress (2026-12-04):** Added `FixProposalService` with immutable proposal wire format and SHA-256 digest, conservative report-only defaults, a low-risk confirmed-finding staging tier, exact KSE-05 change-plan validation, and explicit refusal of automatic execution. Staging requires a complete/current KSE-02 snapshot, trusted KSE-13.2 assessment verifier, durable KSE-05.3 audit, and a one-time trusted owner approval bound to the proposal digest, plan digest, revision and workflow correlation. Only KSE-05.2 isolated-worktree staging is used; artifact integrity is rechecked, failure cleanup is attempted and audited, and the final staged-proposal digest plus patch digest are recorded. Exported the API from `kira.kse`, added the v1 JSON Schema, 13 owner-run regression tests and operating/security documentation.
+
 **Deliverables**
-- Fix proposal format; staged patch handoff; tier policy and audit.
+- Fix proposal model, strict approval schema, report-only/owner-approved tier policy, KSE-05 staging handoff, and KSE-05.3 audit integration.
 
 **Acceptance criteria**
-- No automatic write without explicit capability and acceptance; protected paths remain immutable; all fixes are reviewable/revertible.
+- No autonomous write, execution, commit or deployment. Staging only follows a trusted one-time owner approval; protected/private paths remain blocked; resulting diff and manifest remain reviewable and removable.
+
+**Verification and limits:** 13 focused regression tests are authored but not executed. The new JSON Schema passed a syntax parse only; Python imports, tests, type checks, package/build checks, GitHub Actions and Windows worktree/supervisor runtime were not run. The authenticated owner-approval adapter, trusted KSE-13.2 assessment-verification adapter and UI/IPC capture are not wired by this task; without those caller-supplied adapters the staging path is unavailable/fails closed. Tier-3 automatic fix execution and commit/deployment actions are intentionally not implemented.
 
 ## KSE-14.1 — Capability Request & Gap Analysis
 
