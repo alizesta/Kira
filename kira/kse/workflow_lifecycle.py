@@ -194,6 +194,11 @@ class AuditJournal:
             events = self._read_verified()
             if len(events) >= _MAX_EVENTS:
                 raise WorkflowLifecycleError("Audit journal reached its event limit.")
+            if events and (
+                events[-1]["correlation_id"] != correlation_id
+                or events[-1]["source_revision"] != source_revision
+            ):
+                raise WorkflowLifecycleError("Audit workflow correlation and source revision are immutable.")
             previous = events[-1]["event_hash"] if events else "0" * 64
             payload = {
                 "schema_version": "1.0",
@@ -346,6 +351,11 @@ class WorkflowLifecycle:
         self._patch_sha256: str | None = None
         self._owner_handoff = False
         events = journal.events()
+        if events and any(
+            event.source_revision != source_revision or event.correlation_id != correlation_id
+            for event in events
+        ):
+            raise WorkflowLifecycleError("Existing audit history belongs to a different source revision or correlation.")
         self.state = "CREATED"
         if not events:
             self._record("WORKFLOW_CREATED", details={"state": self.state})
@@ -400,6 +410,39 @@ class WorkflowLifecycle:
                 patch_sha256s=(artifact.patch_sha256,),
                 details={"patch_id": artifact.manifest.patch_id, "file_count": len(artifact.manifest.files)},
             )
+
+    def owner_handoff_paths(self) -> dict[str, str]:
+        """Resolve a previously recorded owner handoff after a process restart."""
+        with self._lock:
+            if not self._owner_handoff or self._patch_id is None or self._patch_sha256 is None:
+                raise WorkflowLifecycleError("No owner diff handoff is recorded for this workflow.")
+            patch_root = self.staging_worktree / ".kse" / "staged-patches" / self._patch_id
+            patch_path = patch_root / "change.patch"
+            manifest_path = patch_root / "manifest.json"
+            if (
+                StagedPatchService._is_link_or_junction(patch_root)
+                or StagedPatchService._is_link_or_junction(patch_path)
+                or StagedPatchService._is_link_or_junction(manifest_path)
+                or not patch_path.is_file()
+                or not manifest_path.is_file()
+            ):
+                raise WorkflowLifecycleError("Owner handoff artifact is missing or unsafe.")
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise WorkflowLifecycleError("Owner handoff manifest cannot be read.") from exc
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("patch_id") != self._patch_id
+                or manifest.get("patch_sha256") != self._patch_sha256
+            ):
+                raise WorkflowLifecycleError("Owner handoff manifest does not match the audit record.")
+            return {
+                "patch_id": self._patch_id,
+                "patch_sha256": self._patch_sha256,
+                "diff_path": str(patch_path),
+                "manifest_path": str(manifest_path),
+            }
 
     def owner_diff_handoff(self, artifact: StagedPatchArtifact) -> dict[str, str]:
         with self._lock:
