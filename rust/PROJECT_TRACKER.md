@@ -961,7 +961,9 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-11.2 — Adversarial Drills, Audit Redaction & Recovery Proof
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Hana (adversarial test authoring and evidence runbook; Windows execution owner-run)
+
+**Progress (2026-12-04):** @Hana claimed the non-runtime preparation slice: author adversarial regression coverage for audit redaction, untrusted tool payloads, hostile path inputs and recovery integrity, plus a target-Windows execution/evidence runbook. This is test/documentation preparation only; no drill or Windows acceptance is claimed. Actual execution and release decisions remain owner-run and gated on the KSE-11.1 matrix and KSE-04/KSE-06 target-Windows acceptance.  
 **Primary agent:** Release Captain + Owner  
 **Depends on:** KSE-11.1, KSE-04, KSE-06  
 **Goal:** Exercise safe/unsafe requests, prompt injection in repository files/logs, path traversal, symlink escape and malformed manifests. Verify audit records/exports redact secrets and private content. Simulate failed deployment and application crash; prove recovery and verify no privilege escalation or out-of-scope writes.
