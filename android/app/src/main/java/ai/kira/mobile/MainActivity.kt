@@ -9,7 +9,9 @@ import ai.kira.mobile.ui.theme.KiraTheme
 /** Thin Android entry point: lifecycle and Compose host only. */
 class MainActivity : ComponentActivity() {
     override fun onStop() {
-        (application as KiraMobileApplication).container.voiceInputController.stop()
+        val container = (application as KiraMobileApplication).container
+        container.voiceInputController.stop()
+        container.stopVoiceOutputIfInitialized()
         super.onStop()
     }
 
