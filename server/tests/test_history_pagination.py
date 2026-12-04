@@ -43,8 +43,8 @@ class HistoryCursorTests(unittest.TestCase):
         )
         self.db.add(self.account)
         self.db.commit()
-        self.addCleanup(self.db.close)
         self.addCleanup(self.engine.dispose)
+        self.addCleanup(self.db.close)
 
     def test_round_trip_preserves_position(self):
         cursor = _encode_history_cursor(
@@ -136,13 +136,14 @@ class HistoryCursorTests(unittest.TestCase):
 
     def test_message_history_is_account_scoped(self):
         other_account_id = str(uuid.uuid4())
+        self.db.add(Account(id=other_account_id, email="other-pagination@example.invalid", display_name="Other", password_hash="unused"))
+        self.db.flush()
         conversation = Conversation(
             id=str(uuid.uuid4()), account_id=other_account_id, character_id="kira",
             title="Other account", created_at=self.timestamp, updated_at=self.timestamp,
         )
         self.db.add(conversation)
         self.db.commit()
-        from fastapi import HTTPException
         with self.assertRaises(HTTPException) as error:
             list_messages(conversation.id, None, 10, self.account, self.db)
         self.assertEqual(error.exception.status_code, 404)
