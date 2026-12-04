@@ -251,7 +251,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 2 — Context, memory and character parity (AND-009–AND-012)
 
-- [ ] **AND-009 — Centralize bounded context assembly.** One context composer per execution path; explicit character/conversation/session scope, deterministic history ordering, pagination/truncation and token/size budgets.
+- [~] **AND-009 — Centralize bounded context assembly. — @Hana** One context composer per execution path; explicit character/conversation/session scope, deterministic history ordering, pagination/truncation and token/size budgets. Owner explicitly authorized proceeding while AND-008 remains blocked; Phase 1 exit gate stays pending and AND-008 is not waived.
 - [ ] **AND-010 — Implement device-scoped short- and long-term memory.** TTL-bound session context, character/account isolation, clear/delete semantics and no competing owner for shared semantic memory.
 - [ ] **AND-011 — Integrate shared Core memory and profile revisions.** Add revision-aware adapters/cache reconciliation and conflict handling without overwriting newer device-only preferences.
 - [ ] **AND-012 — Complete Kira/Ren/Mika context parity.** Ensure profile, preferences, history, memory and route context remain isolated across character switches, sessions and accounts.
