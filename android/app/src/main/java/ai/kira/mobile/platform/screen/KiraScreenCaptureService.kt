@@ -102,9 +102,10 @@ class KiraScreenCaptureService : Service() {
         val metrics = resources.displayMetrics
         val sourceWidth = metrics.widthPixels.coerceAtLeast(1)
         val sourceHeight = metrics.heightPixels.coerceAtLeast(1)
-        val scale = min(1f, MAX_CAPTURE_DIMENSION.toFloat() / max(sourceWidth, sourceHeight))
-        val width = (sourceWidth * scale).toInt().coerceAtLeast(1)
-        val height = (sourceHeight * scale).toInt().coerceAtLeast(1)
+        val captureSize = ScreenFramePolicy.captureSize(sourceWidth, sourceHeight)
+            ?: throw IllegalArgumentException("Display dimensions exceed the supported capture bounds.")
+        val width = captureSize.first
+        val height = captureSize.second
 
         val thread = HandlerThread("KiraScreenCapture").apply { start() }
         captureThread = thread
@@ -171,8 +172,8 @@ class KiraScreenCaptureService : Service() {
             val visible = Bitmap.createBitmap(raw, 0, 0, image.width, image.height)
             val canvas = Canvas(visible)
             val redactionPaint = Paint().apply { color = android.graphics.Color.BLACK }
-            val topRedaction = (image.height * SYSTEM_CHROME_REDACTION_FRACTION).toInt()
-            val bottomRedaction = (image.height * SYSTEM_CHROME_REDACTION_FRACTION).toInt()
+            val topRedaction = ScreenFramePolicy.systemChromeInset(image.height)
+            val bottomRedaction = topRedaction
             canvas.drawRect(0f, 0f, image.width.toFloat(), topRedaction.toFloat(), redactionPaint)
             canvas.drawRect(
                 0f,
@@ -200,7 +201,7 @@ class KiraScreenCaptureService : Service() {
                     if (!outputBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) return null
                     output.toByteArray()
                 }
-                if (bytes.size > MAX_FRAME_BYTES) return null
+                if (!ScreenFramePolicy.acceptsEncodedFrame(bytes.size)) return null
                 ScreenContextFrame(bytes, outputBitmap.width, outputBitmap.height, System.currentTimeMillis())
             } finally {
                 outputBitmap.recycle()
@@ -290,11 +291,8 @@ class KiraScreenCaptureService : Service() {
         private const val NOTIFICATION_ID = 3201
         private const val OPEN_REQUEST_CODE = 3202
         private const val STOP_REQUEST_CODE = 3203
-        private const val MAX_CAPTURE_DIMENSION = 1280
         private const val MAX_SOURCE_PIXELS = 4_000_000L
-        private const val MAX_FRAME_BYTES = 512 * 1024
         private const val FRAME_INTERVAL_MILLIS = 1_500L
-        private const val SYSTEM_CHROME_REDACTION_FRACTION = 0.055f
         private const val JPEG_QUALITY = 65
 
         fun start(context: Context, resultCode: Int, resultData: Intent) {
