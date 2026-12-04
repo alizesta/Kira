@@ -357,7 +357,11 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 8 — Shared Rust domain engines on Android (AND-034–AND-036)
 
-- [~] **AND-034 — Audit Rust portability and define Android native build. IN PROGRESS — @Hana** Audit the shared Rust workspace for Android-safe dependency/feature boundaries, filesystem and platform assumptions, FFI requirements and licenses; define pinned Rust/NDK/cargo-ndk and arm64-v8a-only native build.
+- [x] **AND-034 — Audit Rust portability and define Android native build. IMPLEMENTATION COMPLETE — PHASE GATE PENDING — @Hana** Portable Rust dependency closure, Python feature isolation, pinned Android toolchain and arm64-only Gradle native build are source-integrated.
+  - **Handoff (2026-12-05):** Pinned Rust 1.100.1, NDK 29.0.14206865, cargo-ndk 4.1.2, target `aarch64-linux-android`, ABI `arm64-v8a` and API floor 26. Gradle verifies the exact NDK/cargo-ndk versions and builds `kira-android-native` with `--release --locked` into generated `jniLibs`; x86_64 is intentionally excluded.
+  - **Portability:** Added `kira_android_native` as the Android-only aggregation crate for kira-core, emotional_engine, memory_engine, kira_voice_text and kira_voice_asr_protocol. PyO3 dependencies are optional and the emotion/memory Python adapter modules are feature-gated; Android default features do not link Python. CPAL device runtime, desktop host executables, live desktop bridge and kse-supervisor are excluded; Kotlin remains the Android audio/hardware owner.
+  - **Filesystem/FFI/license:** Persistence paths remain caller-provided; AND-035 must pass app-private `Context.filesDir` paths. Added a stable ABI-version smoke symbol; JNI contracts remain AND-035. First-party crates are marked proprietary and no new third-party Rust dependency was added; resolved transitive license inventory remains a release-gate audit item.
+  - **Verification:** Source/static checks only. No Cargo metadata/check/build, Gradle preBuild, APK packaging, NDK linker, ELF/16 KB alignment inspection, cargo-deny license scan or device load test was run. See [Android Rust build](../rust/ANDROID_BUILD.md).
 - [ ] **AND-035 — Establish narrow versioned JNI/UniFFI boundary.** Typed contracts, thread ownership, cancellation, error mapping and lifecycle; do not bind the Harness state machine.
 - [ ] **AND-036 — Integrate Rust Memory, Emotion and compatible Voice engines.** Kotlin adapters only; preserve Rust domain ownership and character isolation; Android continues to own hardware/audio-device lifecycle.
 
