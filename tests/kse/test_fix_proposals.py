@@ -400,6 +400,52 @@ class FixProposalServiceTests(unittest.TestCase):
             self.assertIn("FIX_PATCH_STAGED", event_types)
             self.assertEqual(self.approval_verifier.calls, 1)
 
+    def test_final_stage_audit_failure_cleans_isolated_patch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / "live"
+            staging = root / "staging"
+            source = repository / "kira" / "sample.py"
+            source.parent.mkdir(parents=True)
+            source.write_text(SOURCE_TEXT, encoding="utf-8")
+            staging.mkdir()
+            (staging / ".git").mkdir()
+            (staging / ".git" / "HEAD").write_text(
+                "ref: refs/heads/fix-staging\\n", encoding="utf-8",
+            )
+            journal = _AuditJournal(fail_on="FIX_PATCH_STAGED")
+            service = FixProposalService(
+                planner=SelfChangePlanner(),
+                patch_service=StagedPatchService(SelfChangePlanner()),
+                assessment_verifier=self.assessment_verifier,
+                stage_approval_verifier=self.approval_verifier,
+                audit_journal=journal,
+            )
+            proposal = service.create_proposal(
+                self.report, self.assessment, _intent(), self.snapshot,
+                current_revision=REVISION,
+            )
+            with self.assertRaisesRegex(FixProposalError, "no commit or activation"):
+                service.stage_approved_proposal(
+                    proposal,
+                    _approval(proposal),
+                    {"kira/sample.py": "def value():\\n    return 2\\n"},
+                    snapshot=self.snapshot,
+                    repository_root=str(repository),
+                    staging_worktree=str(staging),
+                    current_revision=REVISION,
+                    staging_revision=REVISION,
+                )
+            patch_root = staging / ".kse" / "staged-patches"
+            self.assertEqual(
+                tuple(patch_root.iterdir()) if patch_root.exists() else (),
+                (),
+            )
+            self.assertEqual(source.read_text(encoding="utf-8"), SOURCE_TEXT)
+            failed = [item for item in journal.events if item["event_type"] == "FIX_STAGE_FAILED"]
+            self.assertEqual(len(failed), 1)
+            self.assertTrue(failed[0]["details"]["cleanup_succeeded"])
+
     def test_stale_revision_blocks_staging_before_approval(self) -> None:
         proposal = self.create()
         with self.assertRaisesRegex(FixProposalError, "stale or incomplete"):
