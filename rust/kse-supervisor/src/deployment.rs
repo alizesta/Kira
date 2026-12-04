@@ -1576,6 +1576,74 @@ mod tests {
     }
 
     #[test]
+    fn crash_after_active_pointer_switch_before_health_commit_restores_known_good() {
+        for stop_after_active_candidate in [false, true] {
+            let label = if stop_after_active_candidate {
+                "crash-after-active-candidate"
+            } else {
+                "crash-after-pointer-switch"
+            };
+            let (journal_path, file) = temp_file(label);
+            let pointer_path = pointer_file(label);
+            let mut journal = DeploymentJournal::from_file(file).unwrap();
+            append_stable_release(&mut journal, &pointer_path, BUNDLE_A, COMMIT_A);
+
+            for phase in [
+                DeploymentPhase::Prepared,
+                DeploymentPhase::Verified,
+                DeploymentPhase::Snapshotted,
+                DeploymentPhase::ActivationPending,
+            ] {
+                journal.append_phase(BUNDLE_B, COMMIT_B, phase).unwrap();
+            }
+
+            // Simulate power loss after the durable pointer switch but before
+            // the ActiveCandidate/Healthy journal records can be committed.
+            let switched_pointer = DeploymentSnapshot {
+                bundle_id: BUNDLE_B.to_owned(),
+                source_commit: COMMIT_B.to_owned(),
+                phase: DeploymentPhase::ActiveCandidate,
+                sequence: journal.latest().unwrap().sequence + 1,
+            };
+            assert!(write_active_pointer(&pointer_path, &switched_pointer).is_ok());
+            if stop_after_active_candidate {
+                journal.append_phase(
+                    BUNDLE_B,
+                    COMMIT_B,
+                    DeploymentPhase::ActiveCandidate,
+                ).unwrap();
+            }
+            drop(journal);
+
+            let reopened = OpenOptions::new().read(true).append(true).open(&journal_path).unwrap();
+            let mut recovered = DeploymentJournal::from_file(reopened).unwrap();
+            assert_eq!(
+                recovered.reconcile_active_pointer(&pointer_path).ok(),
+                Some(DeploymentRecovery::RestoredKnownGood {
+                    bundle_id: BUNDLE_A.to_owned(),
+                })
+            );
+            assert_eq!(
+                read_active_pointer(&pointer_path).ok().flatten(),
+                Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+            );
+            drop(recovered);
+
+            let reopened = OpenOptions::new().read(true).append(true).open(&journal_path).unwrap();
+            let mut recovered_again = DeploymentJournal::from_file(reopened).unwrap();
+            assert_eq!(
+                recovered_again.reconcile_active_pointer(&pointer_path).ok(),
+                Some(DeploymentRecovery::KeptKnownGood {
+                    bundle_id: BUNDLE_A.to_owned(),
+                })
+            );
+            drop(recovered_again);
+            fs::remove_file(journal_path).unwrap();
+            fs::remove_file(pointer_path).unwrap();
+        }
+    }
+
+    #[test]
     fn invalid_transition_and_bundle_identity_are_rejected() {
         let (path, file) = temp_file("transition");
         let mut journal = DeploymentJournal::from_file(file).unwrap();
