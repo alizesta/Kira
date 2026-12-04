@@ -936,11 +936,30 @@ mod tests {
             &root, &manifest, &signature, &policy_bytes, &policy_digest, now,
         ).is_err());
 
-        let (_manifest, _signature, _policy, _digest) = signed_test_bundle(
-            &root, ReleaseChannel::Stable, 4, now - 60, now + 3600, &policy, &key,
-        );
         assert!(verify_signed_recovery_bundle(
             &root, &manifest, &signature, &policy_bytes, &"0".repeat(64), now,
+        ).is_err());
+
+        let (valid_manifest, valid_signature, valid_policy, valid_digest) = signed_test_bundle(
+            &root, ReleaseChannel::Stable, 4, now - 60, now + 3600, &policy, &key,
+        );
+        let mut envelope: SignedRecoveryManifest =
+            serde_json::from_slice(&valid_signature).unwrap();
+        envelope.minimum_supervisor_version = "99.0.0".to_owned();
+        let payload = signed_payload_bytes(&policy, &envelope).unwrap();
+        envelope.signature_hex = hex_encode(key.sign(&payload).as_ref());
+        let incompatible_minimum = serde_json::to_vec(&envelope).unwrap();
+        assert!(verify_signed_recovery_bundle(
+            &root, &valid_manifest, &incompatible_minimum, &valid_policy, &valid_digest, now,
+        ).is_err());
+
+        envelope.minimum_supervisor_version = "0.1.0".to_owned();
+        envelope.maximum_supervisor_version = Some("0.0.9".to_owned());
+        let payload = signed_payload_bytes(&policy, &envelope).unwrap();
+        envelope.signature_hex = hex_encode(key.sign(&payload).as_ref());
+        let incompatible_maximum = serde_json::to_vec(&envelope).unwrap();
+        assert!(verify_signed_recovery_bundle(
+            &root, &valid_manifest, &incompatible_maximum, &valid_policy, &valid_digest, now,
         ).is_err());
         fs::remove_dir_all(root).unwrap();
     }
