@@ -34,6 +34,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         .build()
     private val downloadLock = Any()
     private val inferenceLock = Any()
+    @Volatile private var verifiedBundleSignature: String? = null
 
     override fun isModelDownloaded(variant: ShenavaModelVariant): Boolean {
         val directory = modelDirectory(variant)
@@ -43,11 +44,11 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         if (!model.isFile || model.length() !in variant.minimumModelBytes..variant.maximumModelBytes) return false
         if (!tokens.isFile || tokens.length() !in MIN_TOKENS_BYTES..MAX_TOKENS_BYTES) return false
         if (!manifest.isFile) return false
-        val properties = runCatching { Properties().apply { manifest.inputStream().use(::load) } }.getOrNull()
+        val properties = runCatching { Properties().apply { manifest.inputStream().use { load(it) } } }.getOrNull()
             ?: return false
         return properties.getProperty("revision") == variant.revision &&
-            properties.getProperty("model_sha256") == sha256(model) &&
-            properties.getProperty("tokens_sha256") == sha256(tokens)
+            properties.getProperty("model_length") == model.length().toString() &&
+            properties.getProperty("tokens_length") == tokens.length().toString()
     }
 
     override fun downloadModel(variant: ShenavaModelVariant, onProgress: (percent: Int) -> Unit) {
@@ -89,6 +90,8 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
                     setProperty("revision", variant.revision)
                     setProperty("model_sha256", sha256(modelPart))
                     setProperty("tokens_sha256", sha256(tokensPart))
+                    setProperty("model_length", modelPart.length().toString())
+                    setProperty("tokens_length", tokensPart.length().toString())
                 }.let { properties ->
                     FileOutputStream(manifestPart, false).use { output ->
                         properties.store(output, "Verified local Shenava bundle")
@@ -98,7 +101,9 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
                 replaceBundle(
                     listOf(modelPart to model, tokensPart to tokens, manifestPart to File(directory, MANIFEST_FILE))
                 )
-                check(isModelDownloaded(variant)) { "Downloaded Shenava bundle failed local integrity checks." }
+                check(isModelDownloaded(variant) && verifyBundle(variant)) {
+                    "Downloaded Shenava bundle failed local integrity checks."
+                }
                 onProgress(100)
             } catch (error: Exception) {
                 modelPart.delete()
@@ -120,6 +125,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         check(isModelDownloaded(variant)) { "Download the selected Shenava model before offline transcription." }
 
         return synchronized(inferenceLock) {
+            check(verifyBundle(variant)) { "The local Shenava model bundle failed its SHA-256 integrity check." }
             val directory = modelDirectory(variant)
             val model = File(directory, variant.modelFileName)
             val tokens = File(directory, variant.tokensFileName)
@@ -188,6 +194,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
 
     private fun replaceBundle(replacements: List<Pair<File, File>>) {
         val backups = replacements.map { (_, destination) -> File(destination.parentFile, destination.name + ".backup") }
+        val installed = BooleanArray(replacements.size)
         backups.forEach(File::delete)
         try {
             replacements.forEachIndexed { index, (_, destination) ->
@@ -197,15 +204,35 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
             }
             replacements.forEachIndexed { index, (source, destination) ->
                 if (!source.renameTo(destination)) throw IOException("Unable to install a verified Shenava artifact.")
-                if (index == replacements.lastIndex) backups.forEach(File::delete)
+                installed[index] = true
             }
+            backups.forEach(File::delete)
+            verifiedBundleSignature = null
         } catch (error: Exception) {
-            replacements.forEach { (_, destination) -> destination.delete() }
+            replacements.forEachIndexed { index, (_, destination) ->
+                if (installed[index]) destination.delete()
+            }
             backups.forEachIndexed { index, backup ->
                 if (backup.exists()) backup.renameTo(replacements[index].second)
             }
             throw error
         }
+    }
+
+    private fun verifyBundle(variant: ShenavaModelVariant): Boolean {
+        val directory = modelDirectory(variant)
+        val model = File(directory, variant.modelFileName)
+        val tokens = File(directory, variant.tokensFileName)
+        val manifest = File(directory, MANIFEST_FILE)
+        if (!model.isFile || !tokens.isFile || !manifest.isFile) return false
+        val signature = "${variant.revision}:${model.length()}:${model.lastModified()}:${tokens.length()}:${tokens.lastModified()}"
+        if (verifiedBundleSignature == signature) return true
+        val properties = runCatching { Properties().apply { manifest.inputStream().use { load(it) } } }.getOrNull()
+            ?: return false
+        val valid = properties.getProperty("model_sha256") == sha256(model) &&
+            properties.getProperty("tokens_sha256") == sha256(tokens)
+        if (valid) verifiedBundleSignature = signature
+        return valid
     }
 
     private fun modelDirectory(variant: ShenavaModelVariant) = File(modelRoot, variant.storageKey)
@@ -223,7 +250,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
                 if (count > 0) digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     private companion object {
