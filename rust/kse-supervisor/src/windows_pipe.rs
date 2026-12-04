@@ -27,18 +27,25 @@ use windows_sys::Win32::{
         INVALID_HANDLE_VALUE,
     },
     Security::{
-        PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        CheckTokenMembership, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+        SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, TOKEN_QUERY,
     },
     Security::{
-        Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
+        Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+            SDDL_REVISION_1,
+        },
         Cryptography::BCryptGenRandom,
     },
     Storage::FileSystem::{
         CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
     },
-    System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, SetNamedPipeHandleState,
-        PIPE_NOWAIT, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    System::{
+        Pipes::{
+            ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, SetNamedPipeHandleState,
+            PIPE_NOWAIT, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+        },
+        Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
 
@@ -291,6 +298,9 @@ pub fn accept_expected_client(
     if actual_client_pid != expected_client_pid {
         return Err(SupervisorError::AuthenticationFailed);
     }
+    // The DACL restricts who can connect, while this token check independently
+    // verifies that the PID bound to the pipe actually holds the expected SID.
+    verify_client_process_sid(actual_client_pid, expected_client_sid)?;
 
     let raw_handle = handle_guard.release();
     // SAFETY: the successful CreateNamedPipeW handle is now owned by File.
@@ -340,6 +350,55 @@ fn connect_pipe_with_timeout(
     if changed == 0 {
         return Err(io::Error::last_os_error().into());
     }
+    Ok(())
+}
+
+fn verify_client_process_sid(process_id: u32, expected_sid: &str) -> Result<()> {
+    validate_sid_string(expected_sid)?;
+    if process_id == 0 {
+        return Err(SupervisorError::InvalidInput("expected client PID must be nonzero"));
+    }
+
+    let wide_sid: Vec<u16> = expected_sid.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sid: PSID = null_mut();
+    let converted = unsafe { ConvertStringSidToSidW(wide_sid.as_ptr(), &mut sid) };
+    if converted == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if sid.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a null expected client SID",
+        ));
+    }
+    let sid_guard = LocalAllocation(sid as PSECURITY_DESCRIPTOR);
+
+    let process = unsafe {
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id)
+    };
+    if process.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    let process_guard = OwnedPipeHandle(process);
+
+    let mut token = null_mut();
+    let opened = unsafe { OpenProcessToken(process_guard.0, TOKEN_QUERY, &mut token) };
+    if opened == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    let token_guard = OwnedPipeHandle(token);
+
+    let mut is_member = 0;
+    let checked = unsafe { CheckTokenMembership(token_guard.0, sid, &mut is_member) };
+    if checked == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if is_member == 0 {
+        return Err(SupervisorError::AuthenticationFailed);
+    }
+
+    drop(token_guard);
+    drop(process_guard);
+    drop(sid_guard);
     Ok(())
 }
 
