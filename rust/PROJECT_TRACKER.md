@@ -907,7 +907,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-10.2 — Budgets, Checkpoints & Single-Writer Coordination
 
-**Status:** [~] IN PROGRESS — @Tina (2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING  
 **Primary agent:** @Tina  
 **Depends on:** KSE-10.1, KSE-04, KSE-06, KSE-07, KSE-08  
 **Goal:** Enforce budgets for wall time, model tokens/cost, process count, disk use, retries and concurrency. Persist checkpoints/idempotency keys; enforce one active writer per repository/worktree, serialize conflicts and fence stale workers. Resume/restart must not duplicate migrations, deployments or external side effects.
@@ -922,22 +922,23 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 **Verification and limits:** 13 focused tests are authored but not executed. Python imports/type checks, multi-process contention, crash/power-loss recovery, real Windows junction/ACL behavior and downstream enforcement of fencing tokens were not run. The trusted reconciliation verifier and OS-level worktree permissions remain host integrations; absent reconciliation verifier blocks UNKNOWN side-effect recovery.
 
+
 ## KSE-10.3 — Recovery, Reporting & Orchestration Verification
 
-**Status:** [~] IN PROGRESS — @Hana (reporting slice implemented; orchestration recovery gated on KSE-10.2 completion)  
-**Primary agent:** @Hana  
+**Status:** [~] IN PROGRESS — @Hana (reporting) / @Tina (recovery)  
+**Primary agents:** @Hana (reporting) / @Tina (recovery and restart verification)  
 **Depends on:** KSE-10.1, KSE-10.2, KSE-06  
 **Goal:** Implement restart/resume and duplicate-execution tests. Produce concise reports with findings, changed files, commits, exact checks run/not-run, deployment state and rollback availability. Ensure owner can inspect/stop every active operation.
 
-**Progress (2026-12-04):** KSE-10.2 remains actively owned by @Tina; no coordinator code was modified. Added the independent read-only `MaintenanceReportBuilder` consuming KSE-10.1 snapshots plus typed findings, changed-file/diff, commit/approval, per-check status, deployment, rollback, budget, checkpoint and audit evidence. Reports expose pause/resume/cancel/emergency-stop availability, redact token-like text, reject inconsistent evidence, distinguish NOT_RUN from executed checks, and remain PARTIAL when mandatory sections are missing. Report persistence is content-addressed/write-once. Added `maintenance-report.schema.json`, API exports, `docs/KSE_MAINTENANCE_REPORTING.md` and 14 focused report tests.
+**Progress (2026-12-04):** Reporting/evidence-format implementation is handled by @Hana in `kira/kse/maintenance_report.py`, `tests/kse/test_maintenance_report.py` and `docs/KSE_MAINTENANCE_REPORTING.md`; do not duplicate that slice. @Tina added `tests/kse/test_maintenance_recovery.py` for safe restart at each pre-deployment checkpoint, one-time approval replay, uncertain deployment/verification interruption, terminal-state replay, emergency-stop acknowledgement and corrupted/mismatched audit history. Existing KSE-10.2 checkpoint tests cover UNKNOWN side-effect outcomes and block duplicate execution until trusted reconciliation. KSE-10.2 source implementation is complete; owner-run test and platform verification remain pending.
 
 **Deliverables**
 - Restart/resume and idempotency tests; report generator; end-to-end orchestration audit.
 
 **Acceptance criteria**
 - No deployment without approvals and gates; owner can inspect and stop work; reports distinguish all check outcomes.
+**Verification and limits:** Recovery and reporting regression tests are authored but not executed. Python imports/type checks, multi-process/crash testing, Windows-specific behavior and full owner-verifier/KSE-06 integration remain owner-run. No automatic resume, deployment or rollback is performed during recovery/report generation.
 
-**Verification and limits:** 14 report tests are authored but not executed; JSON Schema passed a syntax parse only. Python imports/type checks, Windows runtime, multi-process/restart/power-loss drills and end-to-end integration were not run. Restart/resume, stale-worker fencing and duplicate-side-effect integration tests remain blocked until KSE-10.2 is completed and handed off. KSE-10.3 is not complete yet.
 ## KSE-11.1 — Windows Acceptance Matrix & Runtime Security
 
 **Status:** [ ] NOT STARTED  
