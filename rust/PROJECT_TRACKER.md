@@ -89,7 +89,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
 
 - [~] **HNS-025 — IN PROGRESS (@Claude; transition graph in state_machine.py) — Specify the Run state transition graph.** Define legal transitions including approval pause, cancellation, expiry, safe-stop and uncertain outcome.
-- [~] **HNS-026 — IN PROGRESS (@Claude; validator and tests added) — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates.
+- [~] **HNS-026 — IN PROGRESS (@Claude; validator and tests added) — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates. Pending approvals persist across restart (`kira/harness/store.py`); full run checkpoints open.
 - [~] **HNS-027 — IN PROGRESS (@Claude; kira/harness/runtime.py, not wired) — Implement single HarnessRuntime shell.** Create the only top-level runtime entry and lifecycle owner under `kira/harness/runtime.py`.
 - [~] **HNS-028 — IN PROGRESS (@Claude; bounded loop with approval pause/resume; fake-model tests) — Implement bounded model/action loop.** Add one model→proposal→policy→execution→result loop with explicit turn/invocation caps; profiles cannot recurse.
 - [ ] **HNS-029 — Implement Run admission.** Validate input, identities, profile, budgets and policy version before a Run becomes active.

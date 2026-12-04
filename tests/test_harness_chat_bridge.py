@@ -50,3 +50,14 @@ class BridgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoreTests(unittest.TestCase):
+    def test_pending_round_trip(self):
+        from kira.harness.store import PendingStore
+        with tempfile.TemporaryDirectory() as folder:
+            store = PendingStore(folder)
+            store.save("s", {"tool": "t", "args": {}, "summary": "x", "created": 1})
+            self.assertIn("s", PendingStore(folder).load())
+            store.forget("s")
+            self.assertEqual(store.load(), {})

@@ -30,6 +30,7 @@ from .autonomy import AutonomyMixin
 from .access import PathPolicy
 from .builtin import build_registry
 from ..harness import adapters_chat as harness_bridge
+from ..harness.store import PendingStore
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
 from . import fast_commands
 from ..webintel.session import CANCEL as WEB_CANCEL
@@ -148,6 +149,7 @@ class ToolAgent(AutonomyMixin):
         self._pending_new_sessions: set[str] = set()
         self._harness_paused: dict = {}
         self._init_autonomy(data_dir)            # task plans, task state, user control of a running task
+        self._restore_harness_pending(data_dir)
 
     def set_desktop_context_provider(self, provider):
         """Inject the UI-owned, privacy-filtered local desktop summary into screen_look."""
@@ -564,6 +566,9 @@ class ToolAgent(AutonomyMixin):
         pending = self._pending_by_session.get(owner)
         if pending is None:
             return None
+        store = getattr(self, "_harness_store", None)
+        if store:
+            store.forget(owner)                                    # every branch below consumes or drops it
         if time.time() - pending.created > CONFIRM_TTL:
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
@@ -907,6 +912,18 @@ class ToolAgent(AutonomyMixin):
                     WEB_CANCEL.deactivate(owner)
                     self._web_research_lock.release()
 
+    def _restore_harness_pending(self, data_dir):
+        self._harness_store = PendingStore(data_dir)
+        if not harness_bridge.enabled():
+            return
+        for owner, item in self._harness_store.load().items():
+            try:
+                pending = Pending(str(item["tool"]), dict(item["args"]), str(item["summary"]), float(item["created"]), session_id=owner)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if time.time() - pending.created <= CONFIRM_TTL:       # still needs the user's explicit confirmation
+                self._pending_by_session[owner] = pending
+
     def _run_harness(self, router, messages, system_prompt, temp, plan, emit, on_event):
         turn = harness_bridge.ChatHarnessTurn(self, router, messages, system_prompt, temp, plan, on_event, emit)
         return self._harness_outcome(turn, turn.start(self._cancel), emit)
@@ -918,6 +935,8 @@ class ToolAgent(AutonomyMixin):
             self._pending_by_session[owner] = pending
             self._pending_new_sessions.add(owner)
             self._harness_paused[owner] = (pending, turn, state)
+            self._harness_store.save(owner, {"tool": pending.tool, "args": pending.args,
+                                             "summary": pending.summary, "created": pending.created})
         if callable(emit) and not (state.output and turn.gateway.streamed.strip() == state.output.strip()):
             emit(text)
         turn.gateway.on_chunk = None                     # a resumed run returns its text instead of streaming
