@@ -67,6 +67,7 @@ val buildRustAndroid by tasks.registering(Exec::class) {
             throw GradleException("Install the pinned cargo-ndk 4.1.2 tool with: cargo install cargo-ndk --version 4.1.2 --locked")
         }
         environment("ANDROID_NDK_HOME", pinnedNdk.absolutePath)
+        environment("ANDROID_NDK_ROOT", pinnedNdk.absolutePath)
         rustJniLibsDir.get().asFile.mkdirs()
     }
     commandLine(
