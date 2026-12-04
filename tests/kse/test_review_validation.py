@@ -95,6 +95,37 @@ class FindingValidationTests(unittest.TestCase):
         self.assertIn("INDEPENDENT_TEST_OR_FAULT_SUPPORT", result.assessments[0].rationale)
         self.assertEqual(result.ignored_evidence_count, 0)
 
+    def test_existing_test_source_is_not_mistaken_for_an_executed_test_result(self) -> None:
+        index, report = source_report(ReviewCandidate(
+            summary="Potential cancellation leak.",
+            severity="HIGH",
+            confidence=0.82,
+            source_path="kira/sample.py",
+            line_start=10,
+            line_end=14,
+            file_sha256=FILE_HASH,
+        ))
+        finding_id = report.findings[0]["finding_id"]
+        test_source = ReviewEvidence(
+            ref_id="file:test-source",
+            kind="file",
+            revision=REVISION,
+            sha256="e" * 64,
+            uri="repo://tests/test_sample.py#L20-L28",
+            evidence_type="TEST_SOURCE",
+            relation="SUPPORTS",
+        )
+        verifier = lambda _evidence, _snapshot, _finding: True
+        result = FindingValidationService(verifier).assess(
+            report,
+            index,
+            evidence_by_finding={finding_id: (test_source,)},
+            current_revision=REVISION,
+        )
+        self.assertEqual(result.assessments[0].status, "LIKELY")
+        self.assertIn("TEST_SOURCE", result.assessments[0].evidence_types)
+        self.assertNotIn("TEST_RESULT", result.assessments[0].evidence_types)
+
     def test_unverified_or_untrusted_corroboration_is_ignored(self) -> None:
         index, report = source_report(ReviewCandidate(
             summary="Potential cancellation leak.",
