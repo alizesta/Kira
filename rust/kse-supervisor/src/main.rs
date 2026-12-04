@@ -1,5 +1,4 @@
 use kse_supervisor::{supervisor::serve_stdio, SupervisorError};
-use zeroize::Zeroize;
 use std::{
     env,
     io::{self, IsTerminal},
