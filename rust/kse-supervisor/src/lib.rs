@@ -18,6 +18,8 @@ pub mod windows_audit;
 pub mod windows_service;
 #[cfg(windows)]
 pub mod windows_sandbox;
+#[cfg(windows)]
+pub mod windows_deployment;
 
 use std::io;
 
