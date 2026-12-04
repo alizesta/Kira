@@ -58,6 +58,8 @@ const STAGING_ROOT_CLIENT_ACCESS: u32 = 0x0013_01FF;
 const VERSION_READ_EXECUTE_ACCESS: u32 = 0x0012_00A9;
 const MAX_VERSION_FILES: usize = 10_000;
 const IMMUTABLE_MANIFEST_DIGEST_FILENAME: &str = "manifest.sha256";
+const IMMUTABLE_SIGNATURE_FILENAME: &str = "manifest.signature.json";
+const IMMUTABLE_TRUST_POLICY_FILENAME: &str = "recovery-trust-policy.json";
 const MAX_VALIDATION_REPORT_BYTES: u64 = 1_048_576;
 const REQUIRED_VALIDATION_CHECKS: [&str; 7] = [
     "static.diff_check",
@@ -539,6 +541,11 @@ impl WindowsDeploymentStore {
             || verified.files().len() > MAX_VERSION_FILES
             || verified.manifest_bytes().is_empty()
             || verified.manifest_bytes().len() > MAX_MANIFEST_BYTES
+            || verified.signature_bytes().is_empty()
+            || verified.signature_bytes().len() > crate::recovery::MAX_SIGNED_ENVELOPE_BYTES
+            || verified.trust_policy_bytes().is_empty()
+            || verified.trust_policy_bytes().len() > crate::recovery::MAX_TRUST_POLICY_BYTES
+            || verified.provenance().is_none()
             || sha256_bytes(verified.manifest_bytes()) != verified.manifest_sha256()
         {
             return Err(SupervisorError::IntegrityFailure(
@@ -560,9 +567,7 @@ impl WindowsDeploymentStore {
         let mut has_supported_entrypoint = false;
         for entry in verified.files() {
             let relative = validate_relative_path(&entry.path)?;
-            if relative.eq_ignore_ascii_case("manifest.json")
-                || relative.eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
-            {
+            if is_reserved_deployment_metadata(&relative) {
                 return Err(SupervisorError::InvalidInput(
                     "candidate cannot replace supervisor-owned deployment metadata",
                 ));
@@ -630,9 +635,13 @@ impl WindowsDeploymentStore {
             ));
         }
 
+        let signed_metadata_bytes = verified.signature_bytes().len()
+            .checked_add(verified.trust_policy_bytes().len())
+            .ok_or(SupervisorError::IntegrityFailure("signed metadata size overflow"))?;
         let required_free_bytes = required_deployment_free_space(
             payload_bytes,
             verified.manifest_bytes().len(),
+            signed_metadata_bytes,
             verified.files().len(),
         )?;
         let available_free_bytes = available_disk_bytes(&self.versions_root)?;
@@ -667,9 +676,15 @@ impl WindowsDeploymentStore {
         }
         let manifest_path = canonical_file_under(&staging_path, "manifest.json")?;
         let manifest_bytes = read_bounded_manifest(&manifest_path)?;
+        let signature_path = canonical_file_under(&staging_path, IMMUTABLE_SIGNATURE_FILENAME)?;
+        let signature_bytes = read_bounded_sidecar(
+            &signature_path,
+            crate::recovery::MAX_SIGNED_ENVELOPE_BYTES,
+        )?;
         let verified = verify_recovery_bundle_with_protected_anchor(
             &staging_path,
             &manifest_bytes,
+            &signature_bytes,
             &self.protected_audit_root,
             &self.service_sid,
         )?;
@@ -781,11 +796,17 @@ impl WindowsDeploymentStore {
                 "immutable manifest does not match its supervisor-owned digest record",
             ));
         }
+        let signature_path = canonical_file_under(&version_root, IMMUTABLE_SIGNATURE_FILENAME)?;
+        let signature_bytes = read_bounded_sidecar(
+            &signature_path,
+            crate::recovery::MAX_SIGNED_ENVELOPE_BYTES,
+        )?;
         let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
         self.verify_version_tree_dacls(&version_root, &manifest)?;
         let verified = verify_recovery_bundle_with_protected_anchor(
             &version_root,
             &manifest_bytes,
+            &signature_bytes,
             &self.protected_audit_root,
             &self.service_sid,
         )?;
@@ -987,9 +1008,7 @@ impl WindowsDeploymentStore {
                 ));
             }
             let relative = validate_relative_path(&entry.path)?;
-            if relative.eq_ignore_ascii_case("manifest.json")
-                || relative.eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
-            {
+            if is_reserved_deployment_metadata(&relative) {
                 return Err(SupervisorError::IntegrityFailure(
                     "manifest contains a reserved supervisor metadata path",
                 ));
@@ -1050,9 +1069,7 @@ impl WindowsDeploymentStore {
         let mut files = Vec::with_capacity(verified.files().len() + 1);
         for entry in verified.files() {
             let relative = validate_relative_path(&entry.path)?;
-            if relative.eq_ignore_ascii_case("manifest.json")
-                || relative.eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
-            {
+            if is_reserved_deployment_metadata(&relative) {
                 return Err(SupervisorError::InvalidInput(
                     "recovery bundle cannot replace supervisor-owned metadata files",
                 ));
@@ -1088,6 +1105,26 @@ impl WindowsDeploymentStore {
             output.sync_all()?;
             files.push(destination);
         }
+
+        let signature_path = destination_root.join(IMMUTABLE_SIGNATURE_FILENAME);
+        let mut signature_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&signature_path)?;
+        signature_file.write_all(verified.signature_bytes())?;
+        signature_file.flush()?;
+        signature_file.sync_all()?;
+        files.push(signature_path);
+
+        let trust_policy_path = destination_root.join(IMMUTABLE_TRUST_POLICY_FILENAME);
+        let mut trust_policy_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&trust_policy_path)?;
+        trust_policy_file.write_all(verified.trust_policy_bytes())?;
+        trust_policy_file.flush()?;
+        trust_policy_file.sync_all()?;
+        files.push(trust_policy_path);
 
         let manifest_path = destination_root.join("manifest.json");
         let mut manifest_file = OpenOptions::new()
@@ -1141,17 +1178,23 @@ impl WindowsDeploymentStore {
 fn required_deployment_free_space(
     payload_bytes: u64,
     manifest_bytes: usize,
+    signed_metadata_bytes: usize,
     file_count: usize,
 ) -> Result<u64> {
-    if payload_bytes == 0 || payload_bytes > MAX_RECOVERY_BYTES || file_count == 0 {
+    if payload_bytes == 0 || payload_bytes > MAX_RECOVERY_BYTES || file_count == 0
+        || signed_metadata_bytes == 0
+        || signed_metadata_bytes > crate::recovery::MAX_SIGNED_ENVELOPE_BYTES
+            + crate::recovery::MAX_TRUST_POLICY_BYTES
+    {
         return Err(SupervisorError::IntegrityFailure(
             "candidate size or file count is outside the deployment ceiling",
         ));
     }
     let file_count = u64::try_from(file_count)
         .map_err(|_| SupervisorError::IntegrityFailure("candidate file count conversion failed"))?;
-    // Two additional immutable files are written for the manifest and its digest.
-    let allocation_count = file_count.checked_add(2).ok_or(
+    // Four additional immutable files are written: manifest, digest,
+    // detached signature envelope and trust-policy snapshot.
+    let allocation_count = file_count.checked_add(4).ok_or(
         SupervisorError::IntegrityFailure("candidate allocation count overflow"),
     )?;
     let allocation_overhead = allocation_count
@@ -1161,7 +1204,10 @@ fn required_deployment_free_space(
         ))?;
     let metadata_bytes = u64::try_from(manifest_bytes)
         .map_err(|_| SupervisorError::IntegrityFailure("candidate metadata size overflow"))?
-        .checked_add(64)
+        .checked_add(u64::try_from(signed_metadata_bytes).map_err(|_| {
+            SupervisorError::IntegrityFailure("signed metadata size conversion failed")
+        })?)
+        .and_then(|value| value.checked_add(64))
         .ok_or(SupervisorError::IntegrityFailure(
             "candidate metadata size overflow",
         ))?;
@@ -1210,6 +1256,31 @@ fn read_bounded_digest(path: &Path) -> Result<String> {
         ));
     }
     Ok(digest)
+}
+
+fn is_reserved_deployment_metadata(path: &str) -> bool {
+    path.eq_ignore_ascii_case("manifest.json")
+        || path.eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
+        || path.eq_ignore_ascii_case(IMMUTABLE_SIGNATURE_FILENAME)
+        || path.eq_ignore_ascii_case(IMMUTABLE_TRUST_POLICY_FILENAME)
+}
+
+fn read_bounded_sidecar(path: &Path, maximum: usize) -> Result<Vec<u8>> {
+    let mut file = open_existing_file_read_safe(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > maximum as u64 {
+        return Err(SupervisorError::IntegrityFailure(
+            "recovery signature metadata type or size is invalid",
+        ));
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(maximum as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() > maximum {
+        return Err(SupervisorError::IntegrityFailure(
+            "recovery signature metadata exceeds its configured size ceiling",
+        ));
+    }
+    Ok(bytes)
 }
 
 fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
