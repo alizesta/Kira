@@ -391,7 +391,7 @@ impl WindowsDeploymentStore {
         }
         if manifest.files.is_empty() || manifest.files.len() > MAX_VERSION_FILES {
             return Err(SupervisorError::IntegrityFailure(
-                "known-good manifest file count is outside the deployment ceiling",
+                "immutable manifest file count is outside the deployment ceiling",
             ));
         }
         let mut total_bytes = 0_u64;
@@ -399,10 +399,10 @@ impl WindowsDeploymentStore {
         for entry in &manifest.files {
             total_bytes = total_bytes
                 .checked_add(entry.length)
-                .ok_or(SupervisorError::IntegrityFailure("known-good version size overflow"))?;
+                .ok_or(SupervisorError::IntegrityFailure("immutable version size overflow"))?;
             if total_bytes > MAX_RECOVERY_BYTES {
                 return Err(SupervisorError::IntegrityFailure(
-                    "known-good version exceeds the recovery byte ceiling",
+                    "immutable version exceeds the recovery byte ceiling",
                 ));
             }
             let relative = validate_relative_path(&entry.path)?;
@@ -421,7 +421,7 @@ impl WindowsDeploymentStore {
             }
             if let Some(parent) = file_path.parent() {
                 let mut current = parent.to_path_buf();
-                while current != version_root {
+                while current.as_path() != version_root {
                     directories.insert(current.clone());
                     current = current.parent().ok_or(SupervisorError::UnsafePath)?.to_path_buf();
                 }
