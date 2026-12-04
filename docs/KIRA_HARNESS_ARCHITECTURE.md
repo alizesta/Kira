@@ -87,6 +87,84 @@ flowchart TB
 
 This is a **single-process modular monolith** for Kira's normal application/harness path. Only concrete isolation/recovery boundaries cross processes: the on-demand worker and the independent Rust supervisor. A process is not created per tool call. Related safe operations can be batched in one worker job, while every invocation is still policy-checked and audited.
 
+## 3.1 Concrete target package layout
+
+The following is the **logical target layout** for the one Python Harness owner. These files do not all exist yet. Create them incrementally only when their HNS task starts; do not generate empty scaffolding in advance.
+
+```text
+kira/harness/
+  __init__.py
+  api.py                    # the only public submit/status/cancel/approve/resume facade
+  runtime.py                # the single top-level Run/model/action loop
+  contracts/
+    identity.py              # typed run/turn/invocation/character/session/workspace IDs
+    run.py                   # Run, RunInput/Output, RunStatus, RunError
+    capability.py            # CapabilityDescriptor and Invocation contracts
+    policy.py                # PolicyDecision and ApprovalTicket contracts
+    events.py                # versioned RunEvent envelope
+    budgets.py               # run/turn/invocation resource limits
+  lifecycle/
+    state_machine.py         # only Run transition authority
+    admission.py             # validation and creation of a Run
+    cancellation.py          # deadline and cancellation propagation
+  profiles/
+    base.py                  # profile configuration; never an agent loop
+    chat.py
+    coding.py
+    research.py
+    desktop.py
+    voice.py
+    kse.py
+  adapters/
+    context.py               # delegates composition to existing ContextBuilder
+    model.py                 # delegates inference to existing HybridRouter
+    tools.py                 # delegates catalogue/validation to existing ToolRegistry
+    chat.py                  # ChatApplicationService and transcript adapter
+    memory.py                # MemoryServiceAdapter
+    emotion.py               # MoodStateService
+    voice.py                 # VoiceApplicationService / Rust Voice facade
+    vision.py                # VisionApplicationService / DesktopContext
+    research.py              # WebIntel/WebSearch
+    kse.py                   # KSE domain services and supervisor requests
+    ui.py                    # Qt event/approval projection
+  aci/
+    descriptors.py           # typed capability metadata
+    decoders.py              # native/text protocol normalization only
+    dispatcher.py            # the one invocation dispatch path
+    results.py               # normalized capability results
+  policy/
+    engine.py                # the only final ALLOW/DENY/REQUIRE_APPROVAL decision
+    approvals.py             # immutable, one-use approval lifecycle
+    provenance.py             # trust labels and taint propagation
+  planning/
+    models.py                # RunPlan and Step
+    adapter.py               # reuse current planner logic
+  persistence/
+    protocol.py              # canonical RunStore contract
+    sqlite_store.py          # the sole Run/Task/checkpoint state backend
+    migrations/              # versioned import/rollback steps
+  execution/
+    broker.py                # the only authorized execution boundary
+    worker_protocol.py       # bounded authenticated worker IPC
+    workspace.py             # adapter to existing workspace implementation
+```
+
+### Ownership and integration constraints
+
+- `HarnessRuntime` is one application service capable of managing multiple isolated Run instances. It does **not** mean all characters or chats must be serialized behind one global conversation. Independent Kira/Ren/Mika sessions may progress concurrently; same-workspace/repository writes are leased and serialized.
+- `ContextBuilder` remains the only context composer at `kira/chat/context_builder.py`. `adapters/context.py` is a thin integration seam, not a second prompt builder, memory retriever or context cache.
+- `adapters/model.py` wraps `HybridRouter` from `kira/hybrid_ai.py`; it must not implement provider selection, fallback or another health/cooldown table.
+- `adapters/tools.py` and `aci/dispatcher.py` use `kira/tools/registry.py` as the one catalogue and invocation authority. MCP, plugins, native function calls and `kira_tool` text are adapters into it.
+- Chat transcript data remains in `kira/chat/persistence.py`; semantic memory remains in Rust `memory_engine`; emotion/relationship/learning remains in Rust `emotional_engine`; settings remain in the existing settings store. RunStore stores execution lifecycle only.
+- Existing `kira/app/module_manager.py`, `DependencyContainer` and `kira/ui/bootstrap.py` continue to own application composition and service startup/shutdown. They are not another agent scheduler and are not replaced as a preliminary step.
+- Coding reuses `auto_agent_process.py`, `auto_agent_workspace.py` and KSE staged-patch/validation services through the broker. Their independent model/run loops are migrated; their useful bounded execution and evidence logic is retained.
+- Rust remains authoritative for Memory, Emotion and real-time Voice domains, low-level shared primitives and the existing trusted `rust/kse-supervisor`. Do **not** create `rust/harness-runtime`, a second Rust task scheduler, or a duplicate Rust application lifecycle.
+- The independent supervisor is the sole trusted recovery process. The on-demand worker is a constrained compute adapter, not an agent or another orchestration authority.
+
+### Canonical contracts at the boundary
+
+The public facade accepts one immutable RunInput. Internally, typed contracts keep `run_id`, `turn_id`, `invocation_id`, `character_id`, `session_id`, `conversation_id`, `profile_id`, `workspace_id` and `correlation_id` distinct. Every capability proposal becomes one InvocationRequest; one policy decision authorizes, denies or interrupts that exact digest. Every external side effect has an idempotency key and durable intent/result evidence. An unknown outcome is reconciled before retry. Profiles can narrow capability access but cannot grant permissions or create nested runs.
+
 ## 4. Canonical run lifecycle
 
 All user work—chat answer, multi-step PC task, code edit, web research, Eye Mode request or KSE maintenance—enters the same lifecycle.
