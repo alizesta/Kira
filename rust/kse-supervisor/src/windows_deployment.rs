@@ -381,7 +381,6 @@ fn verify_deployment_validation_report(
     }
     let mut bytes = Vec::with_capacity(entry.length as usize);
     report_file
-        .by_ref()
         .take(MAX_VALIDATION_REPORT_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 != entry.length
