@@ -129,7 +129,7 @@ class LocalDataPortabilityService(
 
     /** Imports additively under the current installation identity; existing records are never overwritten. */
     @Synchronized
-    fun import(
+    fun importArchive(
         bytes: ByteArray,
         accountId: AccountId,
         deviceId: DeviceId,
