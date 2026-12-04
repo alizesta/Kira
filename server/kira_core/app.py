@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -216,10 +217,10 @@ def _encode_history_cursor(kind: str, account_id: str, scope: str, timestamp: da
 
 def _decode_history_cursor(cursor: str, kind: str, account_id: str, scope: str) -> tuple[datetime, str]:
     """Validate cursor integrity and bind it to the authenticated account/resource."""
-    if not cursor or len(cursor) > 1024 or cursor.count(".") != 1:
+    if not cursor or len(cursor) > 1024 or not re.fullmatch(r"[A-Za-z0-9_-]{1,900}\\.[A-Za-z0-9_-]{43}", cursor):
         raise HTTPException(status_code=422, detail="Invalid history cursor.")
     encoded, supplied_signature = cursor.split(".", 1)
-    expected_signature = _b64(hmac.new(_token_secret(), encoded.encode("ascii", "strict"), hashlib.sha256).digest())
+    expected_signature = _b64(hmac.new(_token_secret(), encoded.encode("ascii"), hashlib.sha256).digest())
     if not hmac.compare_digest(supplied_signature, expected_signature):
         raise HTTPException(status_code=422, detail="Invalid history cursor.")
     try:
@@ -235,7 +236,7 @@ def _decode_history_cursor(cursor: str, kind: str, account_id: str, scope: str) 
             timestamp = timestamp.astimezone(timezone.utc)
         row_id = str(uuid.UUID(payload["id"]))
         return timestamp, row_id
-    except (ValueError, TypeError, KeyError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (ValueError, TypeError, KeyError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error) as exc:
         raise HTTPException(status_code=422, detail="Invalid history cursor.") from exc
 
 
