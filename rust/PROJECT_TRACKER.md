@@ -1051,7 +1051,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-14.3 — Staged Capability Delivery & Demonstration
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] — @Claude2 IN PROGRESS (capability: Gemini daily usage report)  
 **Primary agent:** Capability Engineer  
 **Depends on:** KSE-14.1, KSE-14.2, KSE-05, KSE-06, KSE-12  
 **Goal:** Build the requested ability in the staging worktree, add focused tests and documentation, produce full diff and acceptance evidence, obtain owner approval, commit through KSE-12, update installed copy from GitHub and demonstrate the requested outcome. Preserve rollback path; never patch installed local source directly.
