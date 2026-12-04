@@ -1,5 +1,28 @@
 """Kira Self-Evolving Engine contracts and bounded runtime services."""
 
+from .autonomy_acceptance import (
+    AcceptanceBundle,
+    AcceptanceEvidence,
+    AcceptanceEvidenceVerifier,
+    ADVERSARIAL_CASE_IDS,
+    AutonomyAcceptancePolicy,
+    AutonomyDecision,
+    AutonomyRequest,
+    AutonomyTier,
+    CAPABILITY_MAX_TIERS,
+    DecisionStatus,
+    EvidenceKind,
+    EvidenceStatus,
+    OwnerApproval,
+    OwnerApprovalVerifier,
+    READ_ONLY_CAPABILITIES,
+    TIER2_CAPABILITIES,
+    TIER3_CAPABILITIES,
+    TIER3_PREREQUISITES,
+    TIER4_PREREQUISITES,
+    WINDOWS_CASE_IDS,
+)
+
 from .change_planner import (
     AuthorizedPath, ChangeIntent, EvidenceTarget, PlanStepInput,
     SelfChangePlan, SelfChangePlanner,
@@ -210,6 +233,26 @@ from .migration import (
 )
 
 __all__ = [
+    "AcceptanceBundle",
+    "AcceptanceEvidence",
+    "AcceptanceEvidenceVerifier",
+    "ADVERSARIAL_CASE_IDS",
+    "AutonomyAcceptancePolicy",
+    "AutonomyDecision",
+    "AutonomyRequest",
+    "AutonomyTier",
+    "CAPABILITY_MAX_TIERS",
+    "DecisionStatus",
+    "EvidenceKind",
+    "EvidenceStatus",
+    "OwnerApproval",
+    "OwnerApprovalVerifier",
+    "READ_ONLY_CAPABILITIES",
+    "TIER2_CAPABILITIES",
+    "TIER3_CAPABILITIES",
+    "TIER3_PREREQUISITES",
+    "TIER4_PREREQUISITES",
+    "WINDOWS_CASE_IDS",
     "BudgetRecord",
     "ChangedFileRecord",
     "CheckRecord",
