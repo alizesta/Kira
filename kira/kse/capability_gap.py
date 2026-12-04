@@ -81,7 +81,7 @@ class CapabilitySpec:
         object.__setattr__(self, "user_outcome", _text(self.user_outcome, "user_outcome"))
         object.__setattr__(self, "trigger", _text(self.trigger, "trigger", 512))
         for field_name, required in (
-            ("required_operations", True),
+            ("required_operations", False),
             ("inputs", False),
             ("outputs", False),
             ("permission_requirements", False),
@@ -89,7 +89,7 @@ class CapabilitySpec:
             ("external_services", False),
             ("dependencies", False),
             ("threat_considerations", False),
-            ("acceptance_criteria", True),
+            ("acceptance_criteria", False),
         ):
             object.__setattr__(self, field_name, _items(getattr(self, field_name), field_name, required=required))
 
@@ -123,6 +123,7 @@ class CapabilityMatch:
     matched_operations: tuple[str, ...]
     unmatched_operations: tuple[str, ...]
     matched_inputs: tuple[str, ...]
+    matched_outputs: tuple[str, ...]
     access_level: int
     permission: int
     backend: str
@@ -134,6 +135,7 @@ class CapabilityMatch:
             "matched_operations": list(self.matched_operations),
             "unmatched_operations": list(self.unmatched_operations),
             "matched_inputs": list(self.matched_inputs),
+            "matched_outputs": list(self.matched_outputs),
             "access_level": self.access_level,
             "permission": self.permission,
             "backend": self.backend,
@@ -191,13 +193,13 @@ class CapabilityGapAnalyzer:
             raise ValueError("Tool inventory contains duplicate names.")
 
         matches: list[CapabilityMatch] = []
-        all_operations = set(spec.required_operations)
         for tool in descriptors:
             corpus = " ".join((tool.name, tool.description, *tool.categories, *tool.parameter_names))
             tool_tokens = _tokens(corpus)
+            name_tokens = _tokens(tool.name)
             matched_operations = tuple(
                 operation for operation in spec.required_operations
-                if self._operation_match(operation, tool_tokens)
+                if self._operation_match(operation, name_tokens, tool_tokens)
             )
             unmatched_operations = tuple(
                 operation for operation in spec.required_operations if operation not in matched_operations
@@ -205,11 +207,20 @@ class CapabilityGapAnalyzer:
             matched_inputs = tuple(
                 field for field in spec.inputs if self._field_match(field, tool.parameter_names, tool_tokens)
             )
+            matched_outputs = tuple(
+                field for field in spec.outputs if self._field_match(field, tool.parameter_names, tool_tokens)
+            )
             operation_coverage = len(matched_operations) / max(1, len(spec.required_operations))
             input_coverage = len(matched_inputs) / max(1, len(spec.inputs)) if spec.inputs else 0.0
-            request_tokens = _tokens(" ".join((spec.user_outcome, spec.trigger, *spec.required_operations)))
+            output_coverage = len(matched_outputs) / max(1, len(spec.outputs)) if spec.outputs else 0.0
+            request_tokens = _tokens(" ".join((spec.user_outcome, spec.trigger, *spec.required_operations, *spec.outputs)))
             text_overlap = len(request_tokens & tool_tokens) / max(1, len(request_tokens))
-            score = 0.70 * operation_coverage + 0.20 * input_coverage + 0.10 * min(1.0, text_overlap * 2.0)
+            score = (
+                0.60 * operation_coverage
+                + 0.15 * input_coverage
+                + 0.15 * output_coverage
+                + 0.10 * min(1.0, text_overlap * 2.0)
+            )
             if score >= 0.10:
                 matches.append(CapabilityMatch(
                     tool_name=tool.name,
@@ -217,6 +228,7 @@ class CapabilityGapAnalyzer:
                     matched_operations=matched_operations,
                     unmatched_operations=unmatched_operations,
                     matched_inputs=matched_inputs,
+                    matched_outputs=matched_outputs,
                     access_level=tool.access_level,
                     permission=tool.permission,
                     backend=tool.backend,
@@ -263,11 +275,14 @@ class CapabilityGapAnalyzer:
         )
 
     @staticmethod
-    def _operation_match(operation: str, tool_tokens: set[str]) -> bool:
+    def _operation_match(operation: str, name_tokens: set[str], tool_tokens: set[str]) -> bool:
         tokens = _tokens(operation)
         if not tokens:
             return False
-        return len(tokens & tool_tokens) / len(tokens) >= 0.5
+        overlap = tokens & tool_tokens
+        if len(tokens) == 1:
+            return bool(tokens & name_tokens)
+        return len(overlap) / len(tokens) >= 0.75
 
     @staticmethod
     def _field_match(field: str, parameter_names: Sequence[str], tool_tokens: set[str]) -> bool:
