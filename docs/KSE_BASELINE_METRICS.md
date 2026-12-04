@@ -12,4 +12,4 @@ Implementation: `kira/kse/benchmark.py`. Reports are content-addressed, write-on
 | model_routing_latency | ms | 10 | request to provider selection, excluding model time |
 | ui_response_latency | ms | 10 | input to visible response |
 
-Missing or short samples are `UNAVAILABLE`. Compare only reports with the same origin, environment and temperature. No automatic collectors are wired in and no baseline has been recorded yet; owner hardware numbers must come from the owner's PC.
+Each measured sample set records median (P50), P95 and P99. Missing or short samples are `UNAVAILABLE`. Compare only reports with the same origin, environment and temperature. No automatic collectors are wired in and no baseline has been recorded yet; owner hardware numbers must come from the owner's PC.
