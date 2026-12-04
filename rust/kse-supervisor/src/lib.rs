@@ -1,8 +1,9 @@
 //! KSE independent recovery supervisor prototype.
 //!
-//! Only the authenticated health operation is enabled. Privileged execution,
-//! activation, restoration, network egress and secret leasing fail closed until
-//! a verified Windows security backend is installed.
+//! Authenticated health, rollback and candidate-health reporting are available
+//! through the protected service. Candidate activation requires an elevated
+//! Administrators token. Arbitrary execution, direct restore, network egress and
+//! secret leasing remain fail-closed pending Windows runtime verification.
 
 pub mod audit;
 pub mod deployment;
