@@ -244,7 +244,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     }
 
     LaunchedEffect(selectedScreenFrame?.capturedAtMillis) {
-        if (selectedScreenFrame == null) attachScreenFrame = false
+        attachScreenFrame = false
+    }
+    LaunchedEffect(executionMode) {
+        if (executionMode == MobileExecutionMode.CONNECTED) attachScreenFrame = false
     }
 
     DisposableEffect(voiceController, voiceOutputController) {
