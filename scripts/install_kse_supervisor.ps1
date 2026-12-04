@@ -1648,7 +1648,7 @@ try {
         }
         if ($floor.channel -notin @('stable', 'preview', 'recovery') -or
             $floor.minimum_sequence -is [bool] -or
-            $floor.minimum_sequence -isnot [ValueType] -or
+            ($floor.minimum_sequence -isnot [int] -and $floor.minimum_sequence -isnot [long]) -or
             [long]$floor.minimum_sequence -lt 1 -or
             $floorChannels -contains $floor.channel) {
             throw 'Recovery channel sequence floor is invalid.'
