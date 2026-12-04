@@ -417,9 +417,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             color = if (executionMode == MobileExecutionMode.CONNECTED && !coreConnectivity)
                 MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (executionMode == MobileExecutionMode.CONNECTED) {
-            Text("وضعیت همگام‌سازی: " + coreSyncStatus, style = MaterialTheme.typography.labelSmall)
-        }
+        Text(
+            "وضعیت ذخیره‌سازی/همگام‌سازی: " + coreSyncStatus,
+            style = MaterialTheme.typography.labelSmall
+        )
         if (executionMode == MobileExecutionMode.CONNECTED) {
             Text(
                 if (coreRouteSnapshot == "[]") "تنظیم مسیر ابری: در Core مسیر ابری ثبت نشده است."
