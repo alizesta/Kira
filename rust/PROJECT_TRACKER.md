@@ -618,13 +618,20 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-05.3 — Audit, Lifecycle & Safe Cancellation
 
-**Status:** [~] — @Hana IN PROGRESS  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING  
 **Primary agent:** Hana  
 **Depends on:** KSE-05.1, KSE-05.2, KSE-04, KSE-12  
 **Goal:** Record provider/model, prompt/template version, source revision, tool calls and patch hashes without secrets. Implement pause/resume/cancel and cleanup for interrupted work. Ensure final delivery is a GitHub commit through KSE-12, never a local installation edit.
 
 **Deliverables**
-- Audit record integration; pause/resume/cancel lifecycle; cleanup behavior; owner diff handoff.
+- `kira/kse/workflow_lifecycle.py`: hash-chained append-only audit journal, typed audit events, correlated workflow lifecycle, pause/resume/cancel, interrupted-run recovery and owner diff handoff.
+- `kira/kse/staged_patch.py`: bounded, identity-checked cleanup of one staged patch artifact under the supervisor-provisioned worktree.
+- `kira/kse/models.py` and `kira/kse/schemas/v1/workflow.schema.json`: workflow lifecycle and audit wire contracts.
+- `tests/kse/test_workflow_lifecycle.py`: 14 focused audit, redaction, tamper, transition, recovery, cleanup and handoff tests authored.
+- `docs/KSE_WORKFLOW_LIFECYCLE.md`: API usage, trust boundaries, lifecycle and recovery semantics.
+- Public exports from `kira.kse`; no new runtime dependencies.
+
+**Progress (2026-12-04):** @Hana implemented per-workflow append-only JSONL audit with canonical SHA-256 hash chaining, sequence/correlation/source-revision pinning, bounded records, secret-key/value redaction, and tool argument/result digest recording (raw tool payloads are not persisted). Added provider/model and prompt/template version metadata, patch digest tracking, lifecycle transition validation, pause/resume, cancel-request/cleanup/cancel flow, terminal-state safeguards, crash recovery (interrupted RUNNING becomes PAUSED after cleaning unhanded-off staged artifacts; interrupted cancellation retries cleanup), and restart-safe owner diff path resolution with manifest/diff digest verification. Staged cleanup refuses links/junctions, wrong worktree/patch identity, unexpected layout and oversized targets. Owner handoff preserves the full diff for inspection/export; this module exposes no activation or local-install operation and leaves GitHub delivery to KSE-12. Static source/schema review only; 14 tests authored but not executed, and no local tests/builds/CI/GitHub Actions run. The audit hash chain detects edits but is not a hardware-backed signature; one lifecycle writer per workflow is required (cross-process locking is not implemented). Supervisor provisioning of the isolated worktree and KSE-12 delivery integration remain external dependencies.
 
 **Acceptance criteria**
 - Interrupted work leaves no partial live changes; audit is correlated and secret-redacted; owner can inspect/export full diff before activation.
