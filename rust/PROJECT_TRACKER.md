@@ -427,7 +427,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-03, KSE-04A, KSE-12 (first slice); KSE-04, KSE-05 (full task)  
 **Goal:** Prove a candidate change is safe enough to activate and recover reliably.
 
-**Progress (2026-12-04):** KSE-06.1 and KSE-06.2 are implementation-complete pending owner verification. KSE-06.2 adds preflight capacity/rollback checks, durable PREPARED-before-copy ordering, immutable snapshot materialization, a two-slot recoverable active pointer, startup-size compatibility and operational documentation. KSE-06.3 remains NOT STARTED and owns the remaining migration/power-loss/fault-injection evidence.
+**Progress (2026-12-04):** KSE-06.1 and KSE-06.2 are implementation-complete pending owner verification. KSE-06.2 adds owner-local validation-report gating (all seven mandatory baseline checks, evidence and exact source revision), preflight capacity/rollback checks, durable PREPARED-before-copy ordering, immutable snapshot materialization, a two-slot recoverable active pointer, startup-size compatibility and deployment documentation. KSE-06.3 remains NOT STARTED and owns the remaining migration/power-loss/fault-injection evidence.
 
 **First slice (phase 3, before KSE-04/05):** record the commit before update, run a startup health check after update, and on failure restore the previous revision and offer a revert commit. Supervisor-based activation follows in phase 4.
 
@@ -664,27 +664,28 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-06.2 — Pre-Deployment Snapshot & Transactional Activation
 
-**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`rust/kse-supervisor/src/deployment.rs`, `windows_deployment.rs`, `windows_audit.rs`, `docs/KSE_DEPLOYMENT_ROLLBACK.md`, `docs/KSE_RECOVERY_SECURITY.md`; 7 focused regression tests authored; tests/builds/Clippy/Windows execution not run)  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`rust/kse-supervisor/src/deployment.rs`, `windows_deployment.rs`, `windows_audit.rs`, `docs/KSE_DEPLOYMENT_ROLLBACK.md`, `docs/KSE_RECOVERY_SECURITY.md`, `docs/KSE_VALIDATION_PIPELINE.md`; 11 focused regression tests authored; tests/builds/Clippy/Windows execution not run)  
 **Primary agent:** @Tina  
 **Depends on:** KSE-06.1, KSE-04, KSE-04A, KSE-12  
 **Goal:** Create immutable pre-deployment snapshot/manifest. Verify disk space, version compatibility and rollback availability. Implement two-phase deployment: prepare candidate, atomically switch version pointer/launch target, run bounded health checks, then commit or rollback. Keep user data separate from application binaries.
 
-**Progress (2026-12-04):** Added fail-closed preflight for manifest identity/schema, safe paths, required `kira/main.py` entry point, non-terminal deployment state, unique immutable destination, known-good manifest/hash/DACL re-verification, and available disk capacity. The free-space budget includes payload, manifest/digest metadata, per-file allocation overhead and a 64 MiB reserve. Candidate PREPARED intent is now synced before materialization; copied files are re-hashed and synced, the immutable tree is ACL-hardened and re-verified, and failed pre-activation copies are journaled as ABANDONED. Replaced truncating active-pointer writes with two checksummed 320-byte slots (640 bytes total), monotonic generations and legacy two-line migration; service startup now accepts the v2 pointer size. Added focused regression-test source and deployment/recovery documentation. No dependencies or permissions were added.
+**Progress (2026-12-04):** Added fail-closed validation evidence gating: each candidate must contain a manifest-listed `validation-report.json`, re-read from a safe handle and re-hashed against the verified manifest; it must use `OWNER_LOCAL`/ `PASS`, match the exact source commit, and contain all seven default baseline checks as mandatory, evidence-backed PASS (including owner-only Windows hardware acceptance). Missing, stale, failed, blocked, not-run, inconclusive or mandatory-waived evidence blocks activation. Added preflight for manifest identity/schema, safe paths, required `kira/main.py` entry point, non-terminal deployment state, unique immutable destination, known-good manifest/hash/DACL re-verification, and available disk capacity. The free-space budget includes payload, manifest/digest metadata, per-file allocation overhead and a 64 MiB reserve. Candidate PREPARED intent is synced before materialization; copied files are re-hashed and synced, the immutable tree is ACL-hardened and re-verified, and failed pre-activation copies are journaled as ABANDONED. Replaced truncating active-pointer writes with two checksummed 320-byte slots (640 bytes total), monotonic generations and legacy two-line migration; service startup accepts the v2 pointer size. Added focused regression-test source and deployment/validation documentation. No dependencies or permissions were added.
 
 **Deliverables**
-- Snapshot/manifest manager; two-phase activation integrated with supervisor; deployment journal.
-- Preflight record for free-space and rollback readiness.
+- Snapshot/manifest manager; two-phase activation integrated with the supervisor; durable deployment journal.
+- Manifest-bound owner validation report gate and preflight record for free-space and rollback readiness.
 - Tear-resilient active-version pointer and legacy migration path.
-- `docs/KSE_DEPLOYMENT_ROLLBACK.md` and recovery-boundary documentation update.
+- `docs/KSE_DEPLOYMENT_ROLLBACK.md` and recovery/validation boundary documentation updates.
 
 **Acceptance criteria**
-- No candidate activates after failed mandatory gates; activation is atomic or recoverable; no user data is included in application rollback.
+- No candidate activates unless the owner-local validation report passes all seven mandatory KSE-06.1 baseline checks with evidence and exactly matches the candidate source revision.
+- No candidate activates after a failed mandatory gate; activation is atomic or recoverable; no user data is included in application rollback.
 - An existing known-good version is verified before a new candidate is materialized or activated; a first install is explicitly limited to the guarded compatibility fallback.
 - The journal records PREPARED before materialization; incomplete candidates remain inactive and are abandoned/reconciled.
 - A torn pointer-slot write leaves the previous valid generation readable; a pointer with no valid generation fails closed.
 - The owner startup-health gate, not the file-copy operation, commits a candidate as HEALTHY.
 
-**Verification and limits:** Seven focused Rust regression tests are authored but not executed. No Cargo test/check/build, Clippy, PowerShell parse/execution, GitHub Actions, Windows MSVC build, service installation, ACL/token integration, disk-full injection, power-loss simulation, live activation, startup health-gate or rollback drill has been run. Owner verification on the target Windows installation remains mandatory.
+**Verification and limits:** Eleven focused Rust regression tests are authored but not executed. No Cargo test/check/build, Clippy, PowerShell parse/execution, GitHub Actions, Windows MSVC build, service installation, ACL/token integration, disk-full injection, power-loss simulation, live activation, startup health-gate or rollback drill has been run. Owner verification on the target Windows installation remains mandatory.
   
 ## KSE-06.3 — Crash Recovery, Migration Safety & Rollback Evidence
 
