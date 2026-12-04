@@ -24,6 +24,13 @@ class NotificationPrivacyFilterTest {
     }
 
     @Test
+    fun rejectsPersianAuthenticationAndPhoneContent() {
+        assertFalse(NotificationPrivacyFilter.isSafe("پیام", "کد تأیید شما ۱۲۳۴۵۶ است"))
+        assertFalse(NotificationPrivacyFilter.isSafe("بانک", "تراکنش جدید ثبت شد"))
+        assertFalse(NotificationPrivacyFilter.isSafe("پیام", "با شماره ۰۹۱۲۳۴۵۶۷۸۹ تماس بگیر"))
+    }
+
+    @Test
     fun rejectsDirectIdentifiersAndNumericTokens() {
         assertFalse(NotificationPrivacyFilter.isSafe("Message", "Contact user@example.com"))
         assertFalse(NotificationPrivacyFilter.isSafe("Message", "Call +1 (201) 555-0188"))
