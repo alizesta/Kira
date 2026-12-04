@@ -48,7 +48,8 @@ class CoreAccountLifecycleCoordinator(
 
     suspend fun logout(): CoreLogoutResult = withContext(Dispatchers.IO) {
         val deviceId = identity.getOrCreate().deviceId
-        val previous = accounts.currentSession()
+        val previous = runCatching { accounts.currentSession() }.getOrNull()
+        // Repository logout still clears local ciphertext even when reading it failed.
         val result = accounts.logout()
         previous?.accountId?.let { accountId ->
             cleanRemoteSnapshots(accountId, deviceId.value)
