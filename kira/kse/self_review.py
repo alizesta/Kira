@@ -203,7 +203,16 @@ class SelfReviewService:
         if len(candidates) > scope.max_findings:
             raise ValueError("Candidate count exceeds the review scope limit.")
 
-        indexed = {item.path: item for item in snapshot.files}
+        if not _SHA256_RE.fullmatch(snapshot.snapshot_id):
+            raise ValueError("Index snapshot ID must be a SHA-256 digest.")
+        indexed: dict[str, Any] = {}
+        for item in snapshot.files:
+            safe_path = _safe_path(item.path)
+            if not _SHA256_RE.fullmatch(item.sha256):
+                raise ValueError(f"Indexed file has an invalid SHA-256: {safe_path}")
+            if safe_path in indexed:
+                raise ValueError(f"Index snapshot contains a duplicate path: {safe_path}")
+            indexed[safe_path] = item
         if scope.paths:
             missing_paths = set(scope.paths) - set(indexed)
             reviewed = tuple(path for path in scope.paths if path in indexed)[:scope.max_files]
@@ -213,6 +222,7 @@ class SelfReviewService:
             scope_complete = len(indexed) <= scope.max_files
         reviewed_set = set(reviewed)
         started = _now()
+        correlation = _safe_identifier(correlation_id or f"review:{uuid.uuid4().hex}", "correlation_id")
         findings: list[dict[str, Any]] = []
 
         for candidate in candidates:
@@ -263,7 +273,7 @@ class SelfReviewService:
                 "source_revision": revision,
                 "evidence_refs": [evidence_ref],
                 "created_at": _now(),
-                "correlation_id": _safe_identifier(correlation_id or f"review:{uuid.uuid4().hex}", "correlation_id"),
+                "correlation_id": correlation,
             }
             if candidate.affected_components:
                 finding["affected_components"] = list(candidate.affected_components)
@@ -287,7 +297,7 @@ class SelfReviewService:
             read_only=True,
             started_at=started,
             completed_at=_now(),
-            correlation_id=_safe_identifier(correlation_id or f"review:{uuid.uuid4().hex}", "correlation_id"),
+            correlation_id=correlation,
         )
 
 
