@@ -98,8 +98,10 @@ class AndroidAudioCapture(context: Context) {
                         nextPartialAt += PARTIAL_INTERVAL_SAMPLES
                     }
                 } else if (count == AudioRecord.ERROR_DEAD_OBJECT) {
+                    if (stopRequested.get()) break
                     throw IOException("Microphone capture was interrupted by Android.")
                 } else if (count < 0) {
+                    if (stopRequested.get()) break
                     throw IOException("Microphone read failed (code $count).")
                 }
             }
