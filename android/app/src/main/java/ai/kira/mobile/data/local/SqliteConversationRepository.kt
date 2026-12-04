@@ -11,7 +11,6 @@ import ai.kira.mobile.domain.model.MessageId
 import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.NewChatMessage
 import ai.kira.mobile.domain.model.SessionId
-import ai.kira.mobile.domain.model.SessionId
 import ai.kira.mobile.domain.repository.ConversationRepository
 import java.util.UUID
 
@@ -195,22 +194,44 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
     }
 
     @Synchronized
-    override fun messages(accountId: AccountId, deviceId: DeviceId, conversationId: ConversationId, limit: Int): List<ChatMessageRecord> {
-        val result = mutableListOf<ChatMessageRecord>()
-        database.readableDatabase.rawQuery(
+    override fun messages(
+        accountId: AccountId,
+        deviceId: DeviceId,
+        characterId: CharacterId,
+        conversationId: ConversationId,
+        limit: Int
+    ): List<ChatMessageRecord> {
+        val db = database.readableDatabase
+        val conversationExists = db.rawQuery(
             """
-            SELECT character_id, session_id, message_id, turn_id, role, content, route, sequence, created_at
-            FROM messages WHERE account_id = ? AND device_id = ? AND conversation_id = ?
+            SELECT 1 FROM conversations
+            WHERE account_id = ? AND device_id = ? AND character_id = ? AND conversation_id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(accountId.value, deviceId.value, characterId.value, conversationId.value)
+        ).use { cursor -> cursor.moveToFirst() }
+        if (!conversationExists) {
+            throw SecurityException("Conversation history scope does not match the requested account/device/character.")
+        }
+
+        val result = mutableListOf<ChatMessageRecord>()
+        db.rawQuery(
+            """
+            SELECT session_id, message_id, turn_id, role, content, route, sequence, created_at
+            FROM messages
+            WHERE account_id = ? AND device_id = ? AND character_id = ? AND conversation_id = ?
             ORDER BY sequence DESC LIMIT ?
             """.trimIndent(),
-            arrayOf(accountId.value, deviceId.value, conversationId.value, limit.coerceIn(1, MAX_QUERY_LIMIT).toString())
+            arrayOf(
+                accountId.value, deviceId.value, characterId.value, conversationId.value,
+                limit.coerceIn(1, MAX_QUERY_LIMIT).toString()
+            )
         ).use { cursor ->
             while (cursor.moveToNext()) result += ChatMessageRecord(
-                accountId, deviceId,
-                CharacterId.fromValue(cursor.getString(0)) ?: throw IllegalStateException("Persisted character ID is invalid."),
-                conversationId, SessionId(cursor.getString(1)), MessageId(cursor.getString(2)), cursor.getString(3),
-                MessageRole.fromStorage(cursor.getString(4)), cursor.getString(5), cursor.getString(6),
-                cursor.getLong(7), cursor.getLong(8)
+                accountId, deviceId, characterId, conversationId, SessionId(cursor.getString(0)),
+                MessageId(cursor.getString(1)), cursor.getString(2),
+                MessageRole.fromStorage(cursor.getString(3)), cursor.getString(4), cursor.getString(5),
+                cursor.getLong(6), cursor.getLong(7)
             )
         }
         return result.asReversed()
