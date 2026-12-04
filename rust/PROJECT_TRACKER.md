@@ -606,10 +606,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-06.1 — Validation Tiers & Machine-Readable Reports
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Validation Agent  
+**Primary agent:** Validation Agent  
 **Depends on:** KSE-03, KSE-04A, KSE-12  
 **Goal:** Define validation tiers: static checks, import/syntax checks, focused tests, broad regression tests, package/build checks and owner-only hardware checks. Respect owner-managed verification: author commands/tests but do not execute without explicit owner authorization. Report passed, failed, not-run, blocked and waived distinctly.
+
+**Progress (2026-12-04):** Claimed for implementation. Existing KSE `ValidationReport` schema is being extended additively to capture tier, mandatory status, command/evidence metadata and explicit per-check `WAIVED`; stdlib validation registry/report evaluator will fail closed for missing mandatory results and disallow mandatory waivers. No validation commands, tests, builds or CI will be executed by the implementation agent.
 
 **Deliverables**
 - Validation tier registry; machine-readable report schema; exact command/evidence fields.
