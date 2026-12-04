@@ -12,9 +12,9 @@ use crate::{
         valid_sha256, validate_relative_path,
     },
     recovery::{
-        verify_recovery_bundle_with_protected_anchor, DeploymentPhase,
-        ProtectedVerifiedRecoveryBundle, verify_recovery_bundle, RecoveryManifest,
-        MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
+        verify_recovery_bundle_with_protected_anchor, verify_signed_recovery_bundle,
+        DeploymentPhase, ProtectedVerifiedRecoveryBundle, verify_recovery_bundle,
+        RecoveryManifest, SignedRecoveryManifest, MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
     },
     Result, SupervisorError,
 };
@@ -842,14 +842,61 @@ impl WindowsDeploymentStore {
                 "known-good manifest does not match its supervisor-owned digest record",
             ));
         }
-        let verified = verify_recovery_bundle(&path, &manifest_bytes, &stored_digest)?;
-        if verified.bundle_id != bundle_id || verified.source_commit != source_commit {
-            return Err(SupervisorError::IntegrityFailure(
-                "known-good immutable manifest identity does not match the deployment journal",
-            ));
-        }
         let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
         self.verify_version_tree_dacls(&path, &manifest)?;
+
+        let signature_path = path.join(IMMUTABLE_SIGNATURE_FILENAME);
+        let policy_path = path.join(IMMUTABLE_TRUST_POLICY_FILENAME);
+        let signature_exists = match fs::symlink_metadata(&signature_path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        let policy_exists = match fs::symlink_metadata(&policy_path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        if signature_exists != policy_exists {
+            return Err(SupervisorError::IntegrityFailure(
+                "known-good signed provenance sidecars are incomplete",
+            ));
+        }
+
+        let verified = if signature_exists {
+            // Revalidate using the immutable trust-policy snapshot that was
+            // checked against the installer trust anchor when this version
+            // was activated. Use its issue time so later expiry/revocation
+            // does not make a legitimate rollback impossible.
+            let signature_bytes = read_bounded_sidecar(
+                &canonical_file_under(&path, IMMUTABLE_SIGNATURE_FILENAME)?,
+                crate::recovery::MAX_SIGNED_ENVELOPE_BYTES,
+            )?;
+            let policy_bytes = read_bounded_sidecar(
+                &canonical_file_under(&path, IMMUTABLE_TRUST_POLICY_FILENAME)?,
+                crate::recovery::MAX_TRUST_POLICY_BYTES,
+            )?;
+            let envelope: SignedRecoveryManifest =
+                serde_json::from_slice(&signature_bytes)?;
+            let policy_digest = sha256_bytes(&policy_bytes);
+            verify_signed_recovery_bundle(
+                &path,
+                &manifest_bytes,
+                &signature_bytes,
+                &policy_bytes,
+                &policy_digest,
+                envelope.issued_at_unix,
+            )?
+        } else {
+            // Compatibility for releases installed before detached signatures:
+            // retain their per-version supervisor-owned manifest digest.
+            verify_recovery_bundle(&path, &manifest_bytes, &stored_digest)?
+        };
+        if verified.bundle_id != bundle_id || verified.source_commit != source_commit {
+            return Err(SupervisorError::IntegrityFailure(
+                "known-good immutable release identity does not match the deployment journal",
+            ));
+        }
         Ok(path)
     }
 
@@ -993,8 +1040,16 @@ impl WindowsDeploymentStore {
         }
         let signature_path = version_root.join(IMMUTABLE_SIGNATURE_FILENAME);
         let policy_path = version_root.join(IMMUTABLE_TRUST_POLICY_FILENAME);
-        let signature_exists = fs::symlink_metadata(&signature_path).is_ok();
-        let policy_exists = fs::symlink_metadata(&policy_path).is_ok();
+        let signature_exists = match fs::symlink_metadata(&signature_path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        let policy_exists = match fs::symlink_metadata(&policy_path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
         if signature_exists != policy_exists {
             return Err(SupervisorError::IntegrityFailure(
                 "immutable signed provenance sidecars are incomplete",
