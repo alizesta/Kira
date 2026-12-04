@@ -167,11 +167,11 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     ) { granted ->
         if (granted) voiceController.start() else voiceController.permissionDenied()
     }
-    var selectedDocument by remember(identity?.accountId, identity?.deviceId, characterId) {
+    var selectedDocument by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) {
         mutableStateOf<SelectedDocumentContext?>(null)
     }
-    var documentBusy by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(false) }
-    var documentStatus by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<String?>(null)}
+    var documentBusy by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf(false) }
+    var documentStatus by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<String?>(null) }
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
