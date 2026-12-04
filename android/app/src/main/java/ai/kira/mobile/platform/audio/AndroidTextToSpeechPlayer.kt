@@ -152,7 +152,7 @@ class AndroidTextToSpeechPlayer(context: Context) {
         activeUtteranceId = null
         releaseAudioFocus()
         if (!disposed) {
-            mutableState.value = failure?.let(SpeechPlaybackState::Failed) ?: SpeechPlaybackState.Idle
+            mutableState.value = failure?.let { SpeechPlaybackState.Failed(it) } ?: SpeechPlaybackState.Idle
         }
     }
 
