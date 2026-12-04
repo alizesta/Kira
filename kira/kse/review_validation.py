@@ -226,7 +226,7 @@ class FindingValidationService:
                 if not isinstance(evidence, ReviewEvidence):
                     raise TypeError("Evidence values must be ReviewEvidence objects.")
                 accepted = False
-                if evidence.verified and evidence.revision == revision and self._evidence_verifier is not None:
+                if evidence.evidence_type not in {"SOURCE", "INDEX_CONTEXT"} and evidence.verified and evidence.revision == revision and self._evidence_verifier is not None:
                     try:
                         accepted = bool(self._evidence_verifier(evidence, snapshot, finding))
                     except Exception:
