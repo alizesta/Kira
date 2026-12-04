@@ -145,7 +145,7 @@ class OkHttpCoreJsonTransport(
         require(segments.all { it.isNotEmpty() && it != "." && it != ".." && it.matches(Regex("[A-Za-z0-9_.{}-]{1,100}")) }) {
             "Invalid Core endpoint path segment."
         }
-        require(queryParameters.size <= 2 && queryParameters.keys.all { it in ALLOWED_QUERY_KEYS }) {
+        require(queryParameters.size <= 3 && queryParameters.keys.all { it in ALLOWED_QUERY_KEYS }) {
             "Unsupported Core query parameter."
         }
         queryParameters.forEach { (key, value) ->
