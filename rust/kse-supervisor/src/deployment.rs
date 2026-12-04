@@ -5,7 +5,7 @@
 
 use crate::{
     path_policy::sha256_bytes,
-    recovery::{DeploymentPhase, VerifiedRecoveryBundle},
+    recovery::{DeploymentPhase, ProtectedVerifiedRecoveryBundle},
     Result, SupervisorError,
 };
 use serde::{Deserialize, Serialize};
@@ -265,26 +265,26 @@ impl DeploymentJournal {
     /// The caller must obtain this value from the protected-anchor verifier.
     pub fn prepare_verified_candidate(
         &mut self,
-        verified: &VerifiedRecoveryBundle,
+        verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<()> {
         self.append_phase(
-            &verified.bundle_id,
-            &verified.source_commit,
+            verified.bundle_id(),
+            verified.source_commit(),
             DeploymentPhase::Prepared,
         )?;
         self.append_phase(
-            &verified.bundle_id,
-            &verified.source_commit,
+            verified.bundle_id(),
+            verified.source_commit(),
             DeploymentPhase::Verified,
         )?;
         self.append_phase(
-            &verified.bundle_id,
-            &verified.source_commit,
+            verified.bundle_id(),
+            verified.source_commit(),
             DeploymentPhase::Snapshotted,
         )?;
         self.append_phase(
-            &verified.bundle_id,
-            &verified.source_commit,
+            verified.bundle_id(),
+            verified.source_commit(),
             DeploymentPhase::ActivationPending,
         )?;
         Ok(())
@@ -297,20 +297,20 @@ impl DeploymentJournal {
     pub fn activate_verified_candidate(
         &mut self,
         pointer_path: &Path,
-        verified: &VerifiedRecoveryBundle,
+        verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<()> {
         let latest = self.latest.as_ref().ok_or(
             SupervisorError::InvalidProtocol("deployment intent is missing"),
         )?;
-        if latest.bundle_id != verified.bundle_id
-            || latest.source_commit != verified.source_commit
+        if latest.bundle_id != verified.bundle_id()
+            || latest.source_commit != verified.source_commit()
             || latest.phase != DeploymentPhase::ActivationPending
         {
             return Err(SupervisorError::SequenceViolation);
         }
         let candidate = DeploymentSnapshot {
-            bundle_id: verified.bundle_id.clone(),
-            source_commit: verified.source_commit.clone(),
+            bundle_id: verified.bundle_id().to_owned(),
+            source_commit: verified.source_commit().to_owned(),
             phase: DeploymentPhase::ActiveCandidate,
             sequence: self.next_sequence,
         };
@@ -327,13 +327,13 @@ impl DeploymentJournal {
     /// check has succeeded. Health execution itself is owned by the caller.
     pub fn mark_candidate_healthy(
         &mut self,
-        verified: &VerifiedRecoveryBundle,
+        verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<()> {
         let latest = self.latest.as_ref().ok_or(
             SupervisorError::InvalidProtocol("active candidate is missing"),
         )?;
-        if latest.bundle_id != verified.bundle_id
-            || latest.source_commit != verified.source_commit
+        if latest.bundle_id != verified.bundle_id()
+            || latest.source_commit != verified.source_commit()
             || latest.phase != DeploymentPhase::ActiveCandidate
         {
             return Err(SupervisorError::SequenceViolation);
@@ -703,13 +703,7 @@ mod tests {
         let (journal_path, file) = temp_file("commit");
         let pointer_path = pointer_file("commit");
         let mut journal = DeploymentJournal::from_file(file).unwrap();
-        let verified = VerifiedRecoveryBundle {
-            bundle_id: BUNDLE_A.to_owned(),
-            source_commit: COMMIT_A.to_owned(),
-            file_count: 1,
-            total_bytes: 5,
-            manifest_sha256: "a".repeat(64),
-        };
+        let verified = ProtectedVerifiedRecoveryBundle::test_fixture(BUNDLE_A, COMMIT_A);
         journal.prepare_verified_candidate(&verified).unwrap();
         journal.activate_verified_candidate(&pointer_path, &verified).unwrap();
         assert_eq!(
