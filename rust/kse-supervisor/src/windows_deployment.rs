@@ -359,10 +359,10 @@ impl WindowsDeploymentStore {
         Ok(verified)
     }
 
-    /// Verify the directory policy for a previously healthy immutable version.
-    /// Its original manifest was checked before HEALTHY was journaled; rollback
-    /// relies on that durable decision and the non-writable version DACL.
-    pub fn verify_known_good(&self, bundle_id: &str, source_commit: &str) -> Result<PathBuf> {
+    /// Re-hash an immutable version against its supervisor-owned per-version
+    /// digest and verify the exact DACL tree. This remains valid after the
+    /// current owner trust anchor rotates to a newer release.
+    pub fn verify_immutable_version(&self, bundle_id: &str, source_commit: &str) -> Result<PathBuf> {
         let path = self.version_path(bundle_id)?;
         self.verify_version_directory(bundle_id)?;
         let manifest_path = canonical_file_under(&path, Path::new("manifest.json"))?;
@@ -460,7 +460,7 @@ impl WindowsDeploymentStore {
         pointer_path: &Path,
     ) -> Result<String> {
         if let Some(known_good) = journal.last_known_good().cloned() {
-            self.verify_known_good(&known_good.bundle_id, &known_good.source_commit)?;
+            self.verify_immutable_version(&known_good.bundle_id, &known_good.source_commit)?;
         }
         journal.rollback_to_last_known_good(pointer_path)
     }
@@ -482,7 +482,7 @@ impl WindowsDeploymentStore {
                     "active pointer does not match the durable known-good deployment",
                 ));
             }
-            self.verify_known_good(&bundle_id, &source_commit)?;
+            self.verify_immutable_version(&bundle_id, &source_commit)?;
         }
         Ok(recovery)
     }
@@ -491,7 +491,7 @@ impl WindowsDeploymentStore {
         let Some((bundle_id, source_commit)) = read_active_pointer(pointer_path)? else {
             return Ok(None);
         };
-        let path = self.verify_known_good(&bundle_id, &source_commit)?;
+        let path = self.verify_immutable_version(&bundle_id, &source_commit)?;
         Ok(Some(ActiveVersion {
             bundle_id,
             source_commit,
