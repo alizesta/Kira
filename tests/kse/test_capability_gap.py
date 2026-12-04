@@ -149,13 +149,12 @@ class CapabilityGapAnalyzerTests(unittest.TestCase):
             FakeTool("search_files", "Find files by name.", params=(FakeParam("query"),)),
             FakeTool("search_web", "Search web pages.", categories=("web",)),
         ))
-        report = self.analyzer.analyze(spec(), registry)
-        self.assertTrue(all(0.0 <= item.score <= 1.0 for item in report.matches))
+        first = self.analyzer.analyze(spec(), registry)
+        second = self.analyzer.analyze(spec(), registry)
+        self.assertTrue(all(0.0 <= item.score <= 1.0 for item in first.matches))
         self.assertEqual(
-            [item.tool_name for item in report.matches],
-            sorted([item.tool_name for item in report.matches], key=lambda name: next(
-                -match.score for match in report.matches if match.tool_name == name
-            )) if len(report.matches) < 2 else [item.tool_name for item in report.matches],
+            [item.tool_name for item in first.matches],
+            [item.tool_name for item in second.matches],
         )
 
 
