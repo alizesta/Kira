@@ -241,6 +241,13 @@ def _decode_history_cursor(cursor: str, kind: str, account_id: str, scope: str) 
         raise HTTPException(status_code=422, detail="Invalid history cursor.") from exc
 
 
+def _cursor_timestamp_for_database(db: Session, timestamp: datetime) -> datetime:
+    """SQLite stores timezone-aware DateTime values as naive UTC; normalize cursor binds to match."""
+    if db.get_bind().dialect.name == "sqlite" and timestamp.tzinfo is not None:
+        return timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+    return timestamp
+
+
 def _hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000)
@@ -570,6 +577,7 @@ def list_conversations(
         query = query.where(Conversation.character_id == character_id)
     if cursor is not None:
         timestamp, row_id = _decode_history_cursor(cursor, "conversations", account.id, character_id or "*")
+        timestamp = _cursor_timestamp_for_database(db, timestamp)
         query = query.where(or_(
             Conversation.created_at < timestamp,
             and_(Conversation.created_at == timestamp, Conversation.id < row_id),
@@ -623,6 +631,7 @@ def list_messages(
     )
     if cursor is not None:
         timestamp, row_id = _decode_history_cursor(cursor, "messages", account.id, conversation_uuid)
+        timestamp = _cursor_timestamp_for_database(db, timestamp)
         query = query.where(or_(
             Message.created_at > timestamp,
             and_(Message.created_at == timestamp, Message.id > row_id),
