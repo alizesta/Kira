@@ -115,6 +115,20 @@ from .fix_proposals import (
     StagedFixProposal,
 )
 
+from .update_planner import (
+    DependencyRecord,
+    UpdateArtifact,
+    UpdateClass,
+    UpdateDisposition,
+    UpdatePlan,
+    UpdatePlanError,
+    UpdatePlanner,
+    UpdatePolicy,
+    load_dependency_inventory,
+    normalize_package_name,
+    parse_dependency_file,
+)
+
 from .migration import (
     MigrationApproval,
     MigrationBackupEvidence,
@@ -133,6 +147,17 @@ from .migration import (
 )
 
 __all__ = [
+    "DependencyRecord",
+    "UpdateArtifact",
+    "UpdateClass",
+    "UpdateDisposition",
+    "UpdatePlan",
+    "UpdatePlanError",
+    "UpdatePlanner",
+    "UpdatePolicy",
+    "load_dependency_inventory",
+    "normalize_package_name",
+    "parse_dependency_file",
     "FixProposal",
     "FixProposalAuditJournal",
     "FixProposalError",
