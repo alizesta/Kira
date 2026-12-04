@@ -53,12 +53,12 @@ val buildRustAndroid by tasks.registering(Exec::class) {
             ?: System.getenv("ANDROID_HOME")
             ?: localProperties.getProperty("sdk.dir")
             ?: throw GradleException("Set ANDROID_SDK_ROOT or sdk.dir in android/local.properties.")
-        val pinnedNdk = file("$sdkRoot/ndk/29.0.14206865")
+        val pinnedNdk = project.file("$sdkRoot/ndk/29.0.14206865")
         if (!pinnedNdk.isDirectory) {
             throw GradleException("Android NDK 29.0.14206865 is required at $pinnedNdk.")
         }
         val cargoNdkVersion = java.io.ByteArrayOutputStream()
-        exec {
+        project.exec {
             workingDir(rustWorkspaceDir)
             commandLine("cargo", "ndk", "--version")
             standardOutput = cargoNdkVersion
