@@ -8,6 +8,20 @@ from .staged_patch import (
     PatchFileRecord, PatchManifestRecord, StagedPatchArtifact,
     StagedPatchError, StagedPatchService,
 )
+from .maintenance_coordination import (
+    BudgetExceeded,
+    BudgetLimits,
+    BudgetSnapshot,
+    Checkpoint,
+    CoordinationError,
+    Lease,
+    LeaseConflict,
+    MaintenanceCoordinator,
+    MaintenanceReconciliationVerifier,
+    ReconciliationRequired,
+    StaleWorker,
+)
+
 from .maintenance_orchestrator import (
     MaintenanceApprovalVerifier,
     MaintenanceError,
@@ -181,6 +195,17 @@ from .migration import (
 )
 
 __all__ = [
+    "BudgetExceeded",
+    "BudgetLimits",
+    "BudgetSnapshot",
+    "Checkpoint",
+    "CoordinationError",
+    "Lease",
+    "LeaseConflict",
+    "MaintenanceCoordinator",
+    "MaintenanceReconciliationVerifier",
+    "ReconciliationRequired",
+    "StaleWorker",
     "MaintenanceApprovalVerifier",
     "MaintenanceError",
     "MaintenanceSnapshot",

@@ -918,7 +918,9 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Acceptance criteria**
 - Budget exhaustion/cancel leaves known state; interrupted tasks resume safely without duplicate side effects.
 
-**Progress (2026-12-04):** Started the budget/checkpoint/single-writer layer after completing KSE-10.1 source implementation. Preserve one active repository writer, bound execution budgets and make interrupted side effects reconcile before resume; no parallel writer or automatic deployment is enabled.
+**Progress (2026-12-04):** Added the first coordinator implementation in `kira/kse/maintenance_coordination.py`: persistent SQLite budgets for wall time, model tokens/cost, process/concurrency slots, disk reservations and retries; transactional worktree leases with monotonic fencing tokens; durable idempotent step checkpoints; and UNKNOWN-state reconciliation for interrupted side effects through a trusted one-time owner verifier. All state mutations require KSE-04 AuditJournal append; stale leases cannot commit checkpoints; committed idempotency keys cannot be executed twice. Added 13 focused regression tests, API exports and `docs/KSE_MAINTENANCE_COORDINATION.md`. No process runner, migration executor, deployment trigger or automatic concurrency is enabled.
+
+**Verification and limits:** 13 focused tests are authored but not executed. Python imports/type checks, multi-process contention, crash/power-loss recovery, real Windows junction/ACL behavior and downstream enforcement of fencing tokens were not run. The trusted reconciliation verifier and OS-level worktree permissions remain host integrations; absent reconciliation verifier blocks UNKNOWN side-effect recovery.
 
 ## KSE-10.3 — Recovery, Reporting & Orchestration Verification
 
