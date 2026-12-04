@@ -10,4 +10,4 @@ Implementation: `kira/kse/repair_policy.py`. Eligibility only; no repair is exec
 | WORKER_CRASH_RECOVERABLE | PROBE_WORKER_EXITED, WORKER_CRASHED | exit_record, restart_history | 0.90 / 1 | stateless, restart budget, no unknown outcome |
 | CONFIG_SCHEMA_MISMATCH | CONFIG_SCHEMA_MISMATCH | schema_validation, migration_registered | 1.00 / 1 | reversible migration, verified backup, owner approval |
 
-Unknown, ambiguous, inactive or under-evidenced faults are `REPORT_ONLY`. Preconditions are caller assertions; KSE-07.3 must verify them before executing anything. Reason codes other than `PROBE_WORKER_EXITED` have no detector emitting them yet (KSE-07.2).
+Unknown, ambiguous, inactive or under-evidenced faults are `REPORT_ONLY`. Preconditions are caller assertions; KSE-07.3 must verify them before executing anything. Reason codes other than `PROBE_WORKER_EXITED` have no detector emitting them yet. KSE-07.2 now defines the immutable plan/handler allowlist in [KSE Repair Plans](KSE_REPAIR_PLANS.md); actual detection remains a separate implementation boundary.
