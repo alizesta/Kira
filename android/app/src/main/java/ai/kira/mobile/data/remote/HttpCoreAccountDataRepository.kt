@@ -104,7 +104,7 @@ internal class HttpCoreAccountDataRepository(
                 )
             }
         }
-        CoreConversationPage(conversations, truncatedAtServerLimit = items.length() == MAX_CONVERSATIONS)
+        CoreConversationPage(conversations, mayBeTruncatedAtServerLimit = items.length() == MAX_CONVERSATIONS)
     }
 
     override suspend fun messages(conversationId: String): CoreMessagePage = io {
