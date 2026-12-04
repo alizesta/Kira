@@ -43,6 +43,9 @@ def test_trusted_release_channels_and_ed25519_sizes_are_explicit():
         "^[a-fA-F0-9]{128}$"
     )
     assert definitions["SignedRecoveryManifest"]["properties"]["sequence"]["minimum"] == 1
+    assert definitions["RecoveryChannelFloor"]["properties"]["minimum_release_version"]["pattern"]
+    assert "minimum_release_version" in definitions["RecoveryChannelFloor"]["required"]
+    assert len(definitions["RecoveryTrustPolicy"]["allOf"]) == 3
 
 
 def test_existing_release_zip_manifest_is_not_declared_a_signed_recovery_artifact():
