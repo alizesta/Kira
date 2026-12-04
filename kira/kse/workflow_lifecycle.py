@@ -10,6 +10,7 @@ import hmac
 import json
 import os
 import re
+import stat
 import threading
 import uuid
 from dataclasses import dataclass
@@ -130,7 +131,7 @@ class AuditJournal:
         self._lock = threading.RLock()
         self._ensure_safe_parent()
         if self._is_link(self.path):
-            raise WorkflowLifecycleError("Audit journal must not be a symbolic link.")
+            raise WorkflowLifecycleError("Audit journal must not be a symbolic link or hard link.")
         if not self.path.exists():
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
             flags |= getattr(os, "O_BINARY", 0)
@@ -311,7 +312,14 @@ class AuditJournal:
             if path.is_symlink():
                 return True
             is_junction = getattr(path, "is_junction", None)
-            return bool(callable(is_junction) and is_junction())
+            if callable(is_junction) and is_junction():
+                return True
+            metadata = path.lstat()
+            # A hard-linked JSONL file can make audit appends modify a second,
+            # out-of-policy path. Directory link counts are intentionally ignored.
+            return stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1
+        except FileNotFoundError:
+            return False
         except OSError as exc:
             raise WorkflowLifecycleError("Unable to inspect audit path safely.") from exc
 

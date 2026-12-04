@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -261,6 +262,18 @@ class AuditLifecycleTests(unittest.TestCase):
         self.assertTrue(StagedPatchService().cleanup_patch(patch_id, staging_worktree=self.staging))
         self.assertFalse(target.exists())
         self.assertTrue((self.staging / ".git" / "HEAD").is_file())
+
+    def test_audit_journal_rejects_hard_link_alias_before_append(self) -> None:
+        self.audit_path.parent.mkdir(parents=True, exist_ok=True)
+        outside = self.root / "outside-audit-sentinel.jsonl"
+        outside.write_text("must not be appended to", encoding="utf-8")
+        try:
+            os.link(outside, self.audit_path)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"hard-link creation is unavailable on this filesystem: {type(exc).__name__}")
+        with self.assertRaisesRegex(WorkflowLifecycleError, "symbolic link or hard link"):
+            AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "must not be appended to")
 
     def test_audit_journal_can_append_after_verified_restart(self) -> None:
         first = AuditJournal(self.audit_path, workflow_id=self.workflow_id)

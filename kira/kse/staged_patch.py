@@ -635,7 +635,13 @@ class StagedPatchService:
             is_junction = getattr(path, "is_junction", None)
             if callable(is_junction) and is_junction():
                 return True
-            attributes = getattr(path.lstat(), "st_file_attributes", 0)
+            metadata = path.lstat()
+            # NTFS hard links are regular files, not reparse points. Reject them
+            # in the staged tree so a second name outside the worktree cannot
+            # alias a staged path and bypass the containment model.
+            if stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1:
+                return True
+            attributes = getattr(metadata, "st_file_attributes", 0)
             reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
             return bool(reparse_flag and attributes & reparse_flag)
         except FileNotFoundError:

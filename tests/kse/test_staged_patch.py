@@ -1,6 +1,7 @@
 """Owner-run security tests for KSE-05.2 staged patch generation."""
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -206,6 +207,21 @@ class StagedPatchServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(StagedPatchError, "linked directory"):
             self.service.verify_artifact(artifact)
         self.assertEqual((outside / "sentinel.txt").read_text(encoding="utf-8"), "outside")
+
+    def test_hard_link_escape_inside_staged_worktree_is_rejected(self) -> None:
+        artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
+        worktree = Path(artifact.export_path).parent / "worktree"
+        outside = Path(self.temp.name) / "outside-hardlink-sentinel.txt"
+        outside.write_text("outside sentinel remains unchanged", encoding="utf-8")
+        alias = worktree / "kira" / "hardlink.py"
+        try:
+            os.link(outside, alias)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"hard-link creation is unavailable on this filesystem: {type(exc).__name__}")
+        with self.assertRaisesRegex(StagedPatchError, "linked or non-regular file"):
+            self.service.verify_artifact(artifact)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "outside sentinel remains unchanged")
+        self.assertEqual(self.source.read_text(encoding="utf-8"), self.original)
 
     def test_persisted_patch_tampering_is_detected(self) -> None:
         artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
