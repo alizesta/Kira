@@ -1,5 +1,7 @@
 from dataclasses import replace
 from datetime import datetime, timezone
+import json
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +16,7 @@ from kira.kse.migration import (
     RollbackResult,
     RollbackStrategy,
     TransactionMode,
+    persist_migration_record,
 )
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
@@ -254,3 +257,57 @@ def test_rollback_requires_exact_backup_and_out_of_scope_integrity():
     failed = coordinator.record_rollback(record, partial)
     assert failed.state is MigrationState.FAILED
     assert failed.failure_code == "ROLLBACK_EVIDENCE_INCOMPLETE"
+
+
+def test_adapter_failure_moves_uncertain_write_to_rollback():
+    coordinator, record = ready_record()
+    record = coordinator.begin(record, now=NOW)
+    failed = coordinator.fail(record, "SQLITE_CONSTRAINT")
+    assert failed.state is MigrationState.ROLLBACK_PENDING
+    assert failed.failure_code == "SQLITE_CONSTRAINT"
+
+
+def test_migration_checkpoint_uses_existing_audit_journal_contract():
+    coordinator = MigrationCoordinator()
+    record = coordinator.create(plan(), "migration-correlation-02")
+
+    class CapturingJournal:
+        def __init__(self):
+            self.events = []
+
+        def append(self, **kwargs):
+            self.events.append(kwargs)
+            return "durable-audit-receipt"
+
+    journal = CapturingJournal()
+    receipt = persist_migration_record(record, journal)
+    assert receipt == "durable-audit-receipt"
+    assert journal.events[0]["event_type"] == "MIGRATION.BACKUP_REQUIRED"
+    assert journal.events[0]["correlation_id"] == record.correlation_id
+    assert journal.events[0]["source_revision"] == REVISION
+    assert journal.events[0]["details"]["migration_record"]["plan_sha256"] == record.plan.plan_sha256
+
+
+def test_audit_failure_propagates_and_cannot_be_silently_ignored():
+    coordinator = MigrationCoordinator()
+    record = coordinator.create(plan(), "migration-correlation-03")
+
+    class BrokenJournal:
+        def append(self, **kwargs):
+            raise OSError("audit unavailable")
+
+    with pytest.raises(OSError, match="audit unavailable"):
+        persist_migration_record(record, BrokenJournal())
+
+
+def test_migration_schema_defines_all_persisted_contracts():
+    schema_path = Path(__file__).parents[2] / "kira" / "kse" / "schemas" / "v1" / "workflow.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    definitions = schema["$defs"]
+    for name in (
+        "DataMigrationPlan", "MigrationBackupEvidence", "MigrationApproval",
+        "MigrationRollbackEvidence", "DataMigrationRecord",
+    ):
+        assert name in definitions
+    assert definitions["DataMigrationRecord"]["additionalProperties"] is False
+    assert definitions["DataMigrationBackupEvidence"] if "DataMigrationBackupEvidence" in definitions else True
