@@ -632,6 +632,7 @@ fn constant_time_hex_eq(expected: &str, supplied: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
     use serde_json::json;
     use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
 
@@ -723,6 +724,197 @@ mod tests {
         let encoded = encoded.unwrap();
         let trusted_digest = sha256_bytes(&encoded);
         assert!(verify_recovery_bundle(&root, &encoded, &trusted_digest).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn hex_encode(bytes: &[u8]) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut result = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            result.push(HEX[(byte >> 4) as usize] as char);
+            result.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+        result
+    }
+
+    fn test_signing_key() -> Ed25519KeyPair {
+        Ed25519KeyPair::from_seed_unchecked(&[7_u8; 32]).unwrap()
+    }
+
+    fn test_trust_policy(public_key_hex: String) -> RecoveryTrustPolicy {
+        RecoveryTrustPolicy {
+            schema_version: "1.0".to_owned(),
+            policy_id: "owner-release-policy".to_owned(),
+            minimum_supervisor_version: "0.1.0".to_owned(),
+            channel_floors: vec![
+                RecoveryChannelFloor { channel: ReleaseChannel::Stable, minimum_sequence: 4 },
+                RecoveryChannelFloor { channel: ReleaseChannel::Preview, minimum_sequence: 2 },
+                RecoveryChannelFloor { channel: ReleaseChannel::Recovery, minimum_sequence: 1 },
+            ],
+            keys: vec![TrustedReleaseKey {
+                key_id: "release-ed25519-2026".to_owned(),
+                public_key_hex,
+                channels: vec![ReleaseChannel::Stable],
+            }],
+            revoked_key_ids: Vec::new(),
+        }
+    }
+
+    fn signed_test_bundle(
+        root: &Path,
+        channel: ReleaseChannel,
+        sequence: u64,
+        issued_at: u64,
+        expires_at: u64,
+        policy: &RecoveryTrustPolicy,
+        key: &Ed25519KeyPair,
+    ) -> (Vec<u8>, Vec<u8>, Vec<u8>, String) {
+        let contents = b"signed recovery release payload";
+        fs::write(root.join("app.bin"), contents).unwrap();
+        let manifest = RecoveryManifest {
+            schema_version: "1.0".to_owned(),
+            bundle_id: "signed-bundle-2026-12".to_owned(),
+            source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            created_at: "2026-12-04T00:00:00Z".to_owned(),
+            files: vec![RecoveryFile {
+                path: "app.bin".to_owned(),
+                length: contents.len() as u64,
+                sha256: sha256_bytes(contents),
+            }],
+        };
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let manifest_digest = sha256_bytes(&manifest_bytes);
+        let policy_bytes = serde_json::to_vec(policy).unwrap();
+        let policy_digest = sha256_bytes(&policy_bytes);
+        let mut envelope = SignedRecoveryManifest {
+            schema_version: "1.0".to_owned(),
+            key_id: "release-ed25519-2026".to_owned(),
+            channel,
+            release_version: "1.2.3".to_owned(),
+            sequence,
+            bundle_id: manifest.bundle_id,
+            source_commit: manifest.source_commit,
+            manifest_sha256: manifest_digest,
+            trust_policy_sha256: policy_digest.clone(),
+            platform: std::env::consts::OS.to_owned(),
+            architecture: std::env::consts::ARCH.to_owned(),
+            minimum_supervisor_version: "0.1.0".to_owned(),
+            maximum_supervisor_version: Some("9.9.9".to_owned()),
+            issued_at_unix: issued_at,
+            expires_at_unix: expires_at,
+            signature_hex: String::new(),
+        };
+        let payload = signed_payload_bytes(policy, &envelope).unwrap();
+        envelope.signature_hex = hex_encode(key.sign(&payload).as_ref());
+        let signature_bytes = serde_json::to_vec(&envelope).unwrap();
+        (manifest_bytes, signature_bytes, policy_bytes, policy_digest)
+    }
+
+    #[test]
+    fn signed_recovery_bundle_accepts_valid_ed25519_provenance() {
+        let root = temporary_root();
+        let key = test_signing_key();
+        let policy = test_trust_policy(hex_encode(key.public_key().as_ref()));
+        let now = 1_798_000_000_u64;
+        let (manifest, signature, policy_bytes, policy_digest) = signed_test_bundle(
+            &root, ReleaseChannel::Stable, 4, now - 60, now + 3600, &policy, &key,
+        );
+
+        let verified = verify_signed_recovery_bundle(
+            &root, &manifest, &signature, &policy_bytes, &policy_digest, now,
+        ).unwrap();
+
+        let provenance = verified.provenance.unwrap();
+        assert_eq!(provenance.channel, ReleaseChannel::Stable);
+        assert_eq!(provenance.release_version, "1.2.3");
+        assert_eq!(provenance.sequence, 4);
+        assert_eq!(provenance.key_id, "release-ed25519-2026");
+        assert_eq!(provenance.bundle_id, "signed-bundle-2026-12");
+        assert_eq!(provenance.manifest_sha256, sha256_bytes(&manifest));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn signed_recovery_bundle_rejects_manifest_tampering_and_bad_signature() {
+        let root = temporary_root();
+        let key = test_signing_key();
+        let policy = test_trust_policy(hex_encode(key.public_key().as_ref()));
+        let now = 1_798_000_000_u64;
+        let (manifest, signature, policy_bytes, policy_digest) = signed_test_bundle(
+            &root, ReleaseChannel::Stable, 4, now - 60, now + 3600, &policy, &key,
+        );
+
+        let mut tampered_manifest = manifest.clone();
+        tampered_manifest.push(b' ');
+        assert!(verify_signed_recovery_bundle(
+            &root, &tampered_manifest, &signature, &policy_bytes, &policy_digest, now,
+        ).is_err());
+
+        let mut tampered_signature: SignedRecoveryManifest =
+            serde_json::from_slice(&signature).unwrap();
+        tampered_signature.signature_hex.replace_range(0..2, "ff");
+        let bad_signature = serde_json::to_vec(&tampered_signature).unwrap();
+        assert!(verify_signed_recovery_bundle(
+            &root, &manifest, &bad_signature, &policy_bytes, &policy_digest, now,
+        ).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn signed_recovery_bundle_rejects_revoked_key_wrong_channel_and_old_sequence() {
+        let key = test_signing_key();
+        let now = 1_798_000_000_u64;
+
+        let revoked_root = temporary_root();
+        let mut revoked_policy = test_trust_policy(hex_encode(key.public_key().as_ref()));
+        revoked_policy.revoked_key_ids.push("release-ed25519-2026".to_owned());
+        let (manifest, signature, policy_bytes, policy_digest) = signed_test_bundle(
+            &revoked_root, ReleaseChannel::Stable, 4, now - 60, now + 3600, &revoked_policy, &key,
+        );
+        assert!(verify_signed_recovery_bundle(
+            &revoked_root, &manifest, &signature, &policy_bytes, &policy_digest, now,
+        ).is_err());
+        fs::remove_dir_all(revoked_root).unwrap();
+
+        let channel_root = temporary_root();
+        let stable_only = test_trust_policy(hex_encode(key.public_key().as_ref()));
+        let (manifest, signature, policy_bytes, policy_digest) = signed_test_bundle(
+            &channel_root, ReleaseChannel::Preview, 2, now - 60, now + 3600, &stable_only, &key,
+        );
+        assert!(verify_signed_recovery_bundle(
+            &channel_root, &manifest, &signature, &policy_bytes, &policy_digest, now,
+        ).is_err());
+        fs::remove_dir_all(channel_root).unwrap();
+
+        let floor_root = temporary_root();
+        let (manifest, signature, policy_bytes, policy_digest) = signed_test_bundle(
+            &floor_root, ReleaseChannel::Stable, 3, now - 60, now + 3600, &stable_only, &key,
+        );
+        assert!(verify_signed_recovery_bundle(
+            &floor_root, &manifest, &signature, &policy_bytes, &policy_digest, now,
+        ).is_err());
+        fs::remove_dir_all(floor_root).unwrap();
+    }
+
+    #[test]
+    fn signed_recovery_bundle_rejects_expired_policy_mismatch_and_bad_supervisor_range() {
+        let root = temporary_root();
+        let key = test_signing_key();
+        let policy = test_trust_policy(hex_encode(key.public_key().as_ref()));
+        let now = 1_798_000_000_u64;
+        let (manifest, signature, policy_bytes, policy_digest) = signed_test_bundle(
+            &root, ReleaseChannel::Stable, 4, now - 7200, now - 60, &policy, &key,
+        );
+        assert!(verify_signed_recovery_bundle(
+            &root, &manifest, &signature, &policy_bytes, &policy_digest, now,
+        ).is_err());
+
+        let (_manifest, _signature, _policy, _digest) = signed_test_bundle(
+            &root, ReleaseChannel::Stable, 4, now - 60, now + 3600, &policy, &key,
+        );
+        assert!(verify_signed_recovery_bundle(
+            &root, &manifest, &signature, &policy_bytes, &"0".repeat(64), now,
+        ).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 
