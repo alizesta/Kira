@@ -860,6 +860,258 @@
         "operator_action_required"
       ],
       "additionalProperties": false
+    },
+    "ReleaseChannel": {
+      "type": "string",
+      "enum": [
+        "stable",
+        "preview",
+        "recovery"
+      ]
+    },
+    "TrustedReleaseKey": {
+      "type": "object",
+      "properties": {
+        "key_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "public_key_hex": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReleaseChannel"
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "key_id",
+        "public_key_hex",
+        "channels"
+      ],
+      "additionalProperties": false
+    },
+    "RecoveryChannelFloor": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/ReleaseChannel"
+        },
+        "minimum_sequence": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "channel",
+        "minimum_sequence"
+      ],
+      "additionalProperties": false
+    },
+    "RecoveryTrustPolicy": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "policy_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "minimum_supervisor_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "channel_floors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecoveryChannelFloor"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrustedReleaseKey"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "revoked_key_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema_version",
+        "policy_id",
+        "minimum_supervisor_version",
+        "channel_floors",
+        "keys",
+        "revoked_key_ids"
+      ],
+      "additionalProperties": false
+    },
+    "SignedRecoveryManifest": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "key_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "channel": {
+          "$ref": "#/$defs/ReleaseChannel"
+        },
+        "release_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bundle_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_commit": {
+          "type": "string",
+          "pattern": "^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$"
+        },
+        "manifest_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "trust_policy_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "windows"
+          ]
+        },
+        "architecture": {
+          "type": "string",
+          "enum": [
+            "x86_64",
+            "aarch64"
+          ]
+        },
+        "minimum_supervisor_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "maximum_supervisor_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issued_at_unix": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at_unix": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "signature_hex": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{128}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "key_id",
+        "channel",
+        "release_version",
+        "sequence",
+        "bundle_id",
+        "source_commit",
+        "manifest_sha256",
+        "trust_policy_sha256",
+        "platform",
+        "architecture",
+        "minimum_supervisor_version",
+        "maximum_supervisor_version",
+        "issued_at_unix",
+        "expires_at_unix",
+        "signature_hex"
+      ],
+      "additionalProperties": false
+    },
+    "ReleaseProvenance": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/ReleaseChannel"
+        },
+        "release_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "key_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "bundle_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_commit": {
+          "type": "string",
+          "pattern": "^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$"
+        },
+        "manifest_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "signature_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "trust_policy_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "issued_at_unix": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at_unix": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "channel",
+        "release_version",
+        "sequence",
+        "key_id",
+        "bundle_id",
+        "source_commit",
+        "manifest_sha256",
+        "signature_sha256",
+        "trust_policy_sha256",
+        "issued_at_unix",
+        "expires_at_unix"
+      ],
+      "additionalProperties": false
     }
   }
 }
