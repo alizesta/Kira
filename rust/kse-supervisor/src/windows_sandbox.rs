@@ -467,20 +467,36 @@ impl AppContainerWorkspace {
 
         let assigned = unsafe { AssignProcessToJobObject(job_handle.0, process_handle.0) };
         if assigned == 0 {
+            let error = std::io::Error::last_os_error();
             unsafe { TerminateProcess(process_handle.0, 1) };
-            return Err(std::io::Error::last_os_error().into());
+            let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+            return Err(error.into());
         }
         let resumed = unsafe { ResumeThread(thread_handle.0) };
         if resumed == u32::MAX {
+            let error = std::io::Error::last_os_error();
             unsafe { TerminateJobObject(job_handle.0, 1) };
-            return Err(std::io::Error::last_os_error().into());
+            let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+            return Err(error.into());
         }
 
         let started = Instant::now();
         let mut output = Vec::new();
         loop {
-            let _ = read_available_output(output_read.0, &mut output, job_handle.0)?;
-            if scan_workspace_usage(&self.workspace)? > MAX_WORKER_WORKSPACE_BYTES {
+            if let Err(error) = read_available_output(output_read.0, &mut output, job_handle.0) {
+                unsafe { TerminateJobObject(job_handle.0, 1) };
+                let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                return Err(error);
+            }
+            let workspace_usage = match scan_workspace_usage(&self.workspace) {
+                Ok(value) => value,
+                Err(error) => {
+                    unsafe { TerminateJobObject(job_handle.0, 1) };
+                    let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                    return Err(error);
+                }
+            };
+            if workspace_usage > MAX_WORKER_WORKSPACE_BYTES {
                 unsafe { TerminateJobObject(job_handle.0, 1) };
                 let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
                 return Err(SupervisorError::ProfileUnavailable(
@@ -493,8 +509,10 @@ impl AppContainerWorkspace {
                 break;
             }
             if waited != WAIT_TIMEOUT {
+                let error = std::io::Error::last_os_error();
                 unsafe { TerminateJobObject(job_handle.0, 1) };
-                return Err(std::io::Error::last_os_error().into());
+                let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                return Err(error.into());
             }
             if started.elapsed() >= Duration::from_millis(MAX_WORKER_WALL_MS as u64) {
                 unsafe { TerminateJobObject(job_handle.0, WORKER_EXIT_TIMEOUT) };
