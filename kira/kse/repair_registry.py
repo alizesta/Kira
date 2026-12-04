@@ -36,6 +36,10 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _REVISION_RE = re.compile(r"^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$")
 _SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 _SECRET_RE = re.compile(r"(?i)(secret|credential|password|token|api[_-]?key|private[_-]?key)")
+_PROTECTED_SCOPE_RE = re.compile(
+    r"(?i)(user[_-]?(?:authored|content|preferences)|conversation(?:[_-]?history)?|"
+    r"chat[_-]?history|character[_-]?(?:identity|personality|preferences|memory)|provider[_-]?secret)"
+)
 
 
 class RepairAction(str, Enum):
@@ -90,8 +94,12 @@ class RepairTargetScope:
         if not isinstance(self.resource_type, RepairTargetType):
             raise TypeError("resource_type must be a RepairTargetType.")
         resource_id = str(self.resource_id or "").strip()
-        if not _IDENTIFIER_RE.fullmatch(resource_id) or _SECRET_RE.search(resource_id):
-            raise ValueError("resource_id must be a bounded non-secret logical identifier.")
+        if (
+            not _IDENTIFIER_RE.fullmatch(resource_id)
+            or _SECRET_RE.search(resource_id)
+            or _PROTECTED_SCOPE_RE.search(resource_id)
+        ):
+            raise ValueError("resource_id must be a bounded logical identifier outside protected user/character data.")
         object.__setattr__(self, "resource_id", resource_id)
 
     def to_dict(self) -> dict[str, str]:
@@ -122,8 +130,12 @@ class RepairBackupEvidence:
             raise ValueError("backup_id must be a bounded identifier.")
         if not isinstance(self.resource_type, RepairTargetType):
             raise TypeError("resource_type must be a RepairTargetType.")
-        if not _IDENTIFIER_RE.fullmatch(resource_id) or _SECRET_RE.search(resource_id):
-            raise ValueError("backup resource_id must be non-secret.")
+        if (
+            not _IDENTIFIER_RE.fullmatch(resource_id)
+            or _SECRET_RE.search(resource_id)
+            or _PROTECTED_SCOPE_RE.search(resource_id)
+        ):
+            raise ValueError("backup resource_id must be outside protected user/character data.")
         if not _SHA256_RE.fullmatch(digest):
             raise ValueError("backup sha256 must be a SHA-256 digest.")
         for label, count in (("byte_count", self.byte_count), ("file_count", self.file_count)):
@@ -727,6 +739,10 @@ def _backup_from_migration(
         or plan.source_revision != source_revision
         or plan.store_id != target.resource_id
         or backup is None
+        or backup.migration_id != plan.migration_id
+        or backup.store_id != plan.store_id
+        or backup.source_schema_version != plan.source_schema_version
+        or backup.data_scope != plan.data_scope
         or not backup.integrity_verified
         or not backup.restore_tested
     ):
