@@ -15,10 +15,13 @@ For existing documents, both language files are kept side by side. Update the En
 - [User Guide](USER_GUIDE.md) — installation, first launch, settings, and everyday workflows.
 - [Language Settings](LANGUAGE_SETTINGS.md) — English default, Persian selection, persistence, and RTL behavior.
 - [Architecture Entry Point](ARCHITECTURE.md) — canonical architecture references.
+- [Kira Harness Architecture](KIRA_HARNESS_ARCHITECTURE.md) and [Persian version](KIRA_HARNESS_ARCHITECTURE_FA.md) — single target architecture and runtime consolidation decisions.
+- [Unified Harness Tracker](../rust/PROJECT_TRACKER.md) — only active implementation plan with 100 ordered tasks.
+- [Archived KSE Tracker](KSE_TRACKER_ARCHIVE_2026-12-04.md) — preserved previous task statuses and handoffs; history only.
 - [Architecture Master](ARCHITECTURE_MASTER.md) — current subsystem boundaries and composition.
 - [Module Ownership](MODULE_OWNERSHIP.md) — ownership and dependency contracts.
 - [Architecture Roadmap](ARCHITECTURE_ROADMAP.md) — confirmed technical debt and ordered engineering work.
-- [Kira Self-Evolving Engine](KIRA_SELF_EVOLVING_ARCHITECTURE.md) — controlled self-inspection, repair, update, deployment and recovery architecture.
+- [Kira Self-Evolving Engine](KIRA_SELF_EVOLVING_ARCHITECTURE.md) — KSE capabilities as a profile of the unified Harness.
 - [UI Tracker Archive](UI_TRACKER_ARCHIVE_2026-12-03.md) and [Voice Runtime Tracker Archive](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) — completed workstream history.
 
 ## English and Persian document pairs
