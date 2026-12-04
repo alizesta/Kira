@@ -35,6 +35,9 @@ Existing relevant source-level coverage remains in:
 - rust/kse-supervisor/src/audit.rs — tamper, truncation, sequence and event-boundary checks.
 - rust/kse-supervisor/src/windows_pipe.rs, windows_audit.rs, windows_sandbox.rs — Windows-only transport, protected audit and worker controls.
 
+- `tests/kse/test_staged_patch.py` — allowlist, source drift, syntax, patch integrity, traversal/drive/UNC/alternate-stream/reserved-name rejection, malformed persisted manifest rejection, and staged file/directory symlink escape sentinel preservation.
+- `rust/kse-supervisor/src/recovery.rs` — recovery-manifest parsing with a matching trust digest, duplicate JSON object-key rejection, and traversal/drive/alternate-stream path rejection.
+
 These are authored checks/source coverage, not proof of target-Windows behavior. Rust tests, Python tests and PowerShell scripts must be run by the owner under the repository's verification policy.
 
 ## Evidence and disposition rules

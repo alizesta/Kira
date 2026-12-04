@@ -749,6 +749,62 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn malformed_json_with_matching_trust_digest_is_rejected() {
+        let root = temporary_root();
+        let malformed = br#"{"schema_version":"1.0","files":["#;
+        let trusted_digest = sha256_bytes(malformed);
+        assert!(verify_recovery_bundle(&root, malformed, &trusted_digest).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn duplicate_json_object_keys_are_rejected_even_with_matching_digest() {
+        let root = temporary_root();
+        let manifest = br#"{
+            "schema_version":"1.0",
+            "schema_version":"1.0",
+            "bundle_id":"bundle-duplicate-json-key",
+            "source_commit":"0123456789abcdef0123456789abcdef01234567",
+            "created_at":"2026-12-04T00:00:00Z",
+            "files":[{"path":"app.bin","length":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}]
+        }"#;
+        let trusted_digest = sha256_bytes(manifest);
+        assert!(verify_recovery_bundle(&root, manifest, &trusted_digest).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recovery_manifest_rejects_traversal_drive_and_alternate_stream_paths() {
+        let root = temporary_root();
+        for hostile_path in [
+            "../outside.bin",
+            "nested/../../outside.bin",
+            "C:/Windows/win.ini",
+            "/etc/passwd",
+            "safe/file.bin:alternate-stream",
+        ] {
+            let manifest = RecoveryManifest {
+                schema_version: "1.0".to_owned(),
+                bundle_id: "bundle-hostile-path".to_owned(),
+                source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+                created_at: "2026-12-04T00:00:00Z".to_owned(),
+                files: vec![RecoveryFile {
+                    path: hostile_path.to_owned(),
+                    length: 1,
+                    sha256: "0".repeat(64),
+                }],
+            };
+            let encoded = serde_json::to_vec(&manifest).unwrap();
+            let trusted_digest = sha256_bytes(&encoded);
+            assert!(
+                verify_recovery_bundle(&root, &encoded, &trusted_digest).is_err(),
+                "hostile manifest path should be rejected: {hostile_path}",
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     fn hex_encode(bytes: &[u8]) -> String {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut result = String::with_capacity(bytes.len() * 2);

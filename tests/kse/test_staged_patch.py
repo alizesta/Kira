@@ -151,6 +151,62 @@ class StagedPatchServiceTests(unittest.TestCase):
                 current_revision=self.revision, staging_revision=self.revision,
             )
 
+    def test_hostile_repository_paths_are_rejected_before_staging(self) -> None:
+        hostile_paths = (
+            "../outside.py",
+            "kira/../../outside.py",
+            "/etc/passwd",
+            "C:/Windows/win.ini",
+            "C:relative.py",
+            r"\\server\share\secret.py",
+            "kira/example.py:alternate-stream",
+            "kira/CON.txt",
+            "kira/trailing.py.",
+            "kira/trailing.py ",
+        )
+        for path in hostile_paths:
+            with self.subTest(path=path):
+                with self.assertRaises(StagedPatchError):
+                    self.service._safe_path(path)
+
+    def test_malformed_persisted_manifest_is_rejected(self) -> None:
+        artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
+        manifest_path = Path(artifact.manifest_path)
+        manifest_path.write_bytes(b'{"schema_version":"1.0","files":[')
+        with self.assertRaisesRegex(StagedPatchError, "Persisted patch artifact differs"):
+            self.service.verify_artifact(artifact)
+        self.assertEqual(self.source.read_text(encoding="utf-8"), self.original)
+
+    def test_symlink_escape_inside_staged_worktree_is_rejected(self) -> None:
+        artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
+        worktree = Path(artifact.export_path).parent / "worktree"
+        outside = Path(self.temp.name) / "outside-secret.txt"
+        outside.write_text("synthetic outside sentinel", encoding="utf-8")
+        link = worktree / "kira" / "escape.py"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink creation is unavailable in this test environment: {type(exc).__name__}")
+        with self.assertRaisesRegex(StagedPatchError, "linked or non-regular file"):
+            self.service.verify_artifact(artifact)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "synthetic outside sentinel")
+        self.assertEqual(self.source.read_text(encoding="utf-8"), self.original)
+
+    def test_symlinked_staged_directory_is_rejected_without_following_it(self) -> None:
+        artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
+        worktree = Path(artifact.export_path).parent / "worktree"
+        outside = Path(self.temp.name) / "outside-directory"
+        outside.mkdir()
+        (outside / "sentinel.txt").write_text("outside", encoding="utf-8")
+        link = worktree / "escape-directory"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"directory symlink creation is unavailable: {type(exc).__name__}")
+        with self.assertRaisesRegex(StagedPatchError, "linked directory"):
+            self.service.verify_artifact(artifact)
+        self.assertEqual((outside / "sentinel.txt").read_text(encoding="utf-8"), "outside")
+
     def test_persisted_patch_tampering_is_detected(self) -> None:
         artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
         Path(artifact.export_path).write_text("tampered", encoding="utf-8")
