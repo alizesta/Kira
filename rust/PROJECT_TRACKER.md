@@ -924,17 +924,18 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-10.3 — Recovery, Reporting & Orchestration Verification
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Hana (independent reporting slice; restart/resume integration gated on KSE-10.2 completion)  
+**Primary agent:** @Hana  
 **Depends on:** KSE-10.1, KSE-10.2, KSE-06  
 **Goal:** Implement restart/resume and duplicate-execution tests. Produce concise reports with findings, changed files, commits, exact checks run/not-run, deployment state and rollback availability. Ensure owner can inspect/stop every active operation.
+
+**Progress (2026-12-04):** KSE-10.2 remains actively owned by @Tina. To avoid overlapping her coordinator implementation, @Hana is taking only the independent reporting/evidence-format slice first. End-to-end restart/resume, stale-worker and duplicate-side-effect orchestration tests remain gated until KSE-10.2 is handed off.
 
 **Deliverables**
 - Restart/resume and idempotency tests; report generator; end-to-end orchestration audit.
 
 **Acceptance criteria**
 - No deployment without approvals and gates; owner can inspect and stop work; reports distinguish all check outcomes.
-
 ## KSE-11.1 — Windows Acceptance Matrix & Runtime Security
 
 **Status:** [ ] NOT STARTED  
