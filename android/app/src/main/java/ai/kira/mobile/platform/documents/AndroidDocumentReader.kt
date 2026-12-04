@@ -43,7 +43,7 @@ class AndroidDocumentReader(
         }
 
         val metadata = queryMetadata(uri)
-        require(metadata.second <= MAX_DOCUMENT_BYTES || metadata.second < 0L) {
+        require(metadata.second <= MAX_DOCUMENT_BYTES.toLong() || metadata.second < 0L) {
             "حجم فایل از سقف ۵۱۲ کیلوبایت بیشتر است."
         }
 
