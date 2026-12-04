@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val MAX_VISIBLE_NOTIFICATION_DIGESTS = 5
+private const val MAX_DISCOVERED_PCS = 16
 
 private enum class AppDestination(val label: String, val symbol: String) {
     CHAT("گفت‌وگو", "◉"), CHARACTERS("شخصیت‌ها", "✦"), SETTINGS("تنظیمات", "⚙")
@@ -1117,11 +1118,19 @@ private fun PcDiscoverySettings() {
                     scanning = true
                     discovery.start(
                         onFound = { candidate ->
-                            if (candidates.none { it.hostAddress == candidate.hostAddress && it.port == candidate.port }) {
+                            if (candidates.size < MAX_DISCOVERED_PCS &&
+                                candidates.none { it.hostAddress == candidate.hostAddress && it.port == candidate.port }
+                            ) {
                                 candidates.add(candidate)
                             }
                         },
-                        onStatus = { message -> status = message }
+                        onStatus = { message ->
+                            status = message
+                            if (message.contains("ناموفق") || message.contains("متوقف")) scanning = false
+                        },
+                        onLost = { serviceName ->
+                            candidates.removeAll { it.serviceName == serviceName }
+                        }
                     )
                 }
             }
