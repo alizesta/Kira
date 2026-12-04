@@ -24,6 +24,8 @@ Device mode derives `AccountId("local:<device-id>")`. This prevents two devices'
 - `device_preferences`: non-secret app/device-scoped preferences keyed by account, device and preference key. Credentials are never stored here; use Keystore-backed secret storage.
 - `character_preferences`: character-scoped preferences keyed by account, device, character and preference key.
 - `provider_models` and `provider_routes`: device/account-scoped verified-free model cache and route priorities; API keys are encrypted through the Android Keystore vault.
+- `local_memory`: device-local SESSION and LONG_TERM entries. SESSION rows require a matching session and future expiry; LONG_TERM rows are character-scoped and sessionless.
+- `core_shared_documents` and `core_shared_conflicts`: revisioned Core memory/profile cache and durable conflict snapshots, each keyed by account, device, character and document type. These tables are separate from device-only preference tables.
 
 Composite foreign keys ensure a message's account/device/character/conversation/session match its parent records. Query APIs require account and device scope; conversation history is always requested with an explicit character/account/device context.
 
