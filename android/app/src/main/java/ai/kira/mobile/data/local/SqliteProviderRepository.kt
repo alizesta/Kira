@@ -48,7 +48,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
             WHERE account_id = ? AND device_id = ? AND provider_id = ? AND supports_chat = 1 AND verified_free = 1
             ORDER BY model_id
             """.trimIndent(),
-            arrayOf(accountId.value, deviceId.value, providerId)
+            arrayOf(accountId.value, deviceId.value, ProviderCatalog.get(providerId).id)
         ).use { cursor -> while (cursor.moveToNext()) result += cursor.getString(0) }
         return FreeModelPolicy.verifiedModels(providerId, result)
     }
@@ -57,10 +57,10 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
     override fun apiKey(accountId: AccountId, deviceId: DeviceId, providerId: String): String {
         val encrypted = database.readableDatabase.rawQuery(
             "SELECT encrypted_api_key FROM provider_routes WHERE account_id = ? AND device_id = ? AND provider_id = ? LIMIT 1",
-            arrayOf(accountId.value, deviceId.value, providerId)
+            arrayOf(accountId.value, deviceId.value, ProviderCatalog.get(providerId).id)
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
             ?: throw IllegalStateException("Provider route is not configured.")
-        return vault.decrypt(encrypted)
+        return vault.decrypt(providerId, encrypted)
     }
 
     @Synchronized
@@ -86,13 +86,13 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
     @Synchronized
     override fun saveRoute(accountId: AccountId, deviceId: DeviceId, providerId: String, modelId: String, apiKey: String?) {
         val definition = ProviderCatalog.get(providerId)
-        require(modelId in cachedModels(accountId, deviceId, providerId))
+        require(modelId in cachedModels(accountId, deviceId, definition.id))
         val db = database.writableDatabase
         val existing = db.rawQuery(
-            "SELECT encrypted_api_key, priority FROM provider_routes WHERE account_id = ? AND device_id = ? AND provider_id = ? LIMIT 1",
+            "SELECT encrypted_api_key, priority, enabled FROM provider_routes WHERE account_id = ? AND device_id = ? AND provider_id = ? LIMIT 1",
             arrayOf(accountId.value, deviceId.value, providerId)
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) to cursor.getInt(1) else null }
-        val encryptedKey = apiKey?.let(vault::encrypt) ?: existing?.first
+        val encryptedKey = apiKey?.let { vault.encrypt(definition.id, it) } ?: existing?.first
             ?: throw IllegalArgumentException("Provider API key is required.")
         val priority = existing?.second ?: db.rawQuery(
             "SELECT COUNT(*) FROM provider_routes WHERE account_id = ? AND device_id = ?",
@@ -100,8 +100,8 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
         db.insertWithOnConflict("provider_routes", null, ContentValues().apply {
             put("account_id", accountId.value); put("device_id", deviceId.value)
-            put("provider_id", providerId); put("model_id", modelId); put("base_url", definition.baseUrl)
-            put("enabled", 1); put("priority", priority); put("encrypted_api_key", encryptedKey)
+            put("provider_id", definition.id); put("model_id", modelId); put("base_url", definition.baseUrl)
+            put("enabled", existing?.third ?: 1); put("priority", priority); put("encrypted_api_key", encryptedKey)
             put("updated_at", System.currentTimeMillis())
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }

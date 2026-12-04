@@ -243,7 +243,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 - [x] **AND-004 — Build the Android application foundation.** Native Gradle/Compose shell, design system module, process composition root and lifecycle-saveable navigation added. Build/device verification remains at the Phase 1 gate.
 - [x] **AND-005 — Implement character-aware domain and local persistence.** Typed account/device/character/conversation/session/message IDs, character-scoped SQLite schema/repositories, persisted character selection and non-destructive migration policy added. See [DATA_MODEL.md](DATA_MODEL.md). Phase 1 verification remains pending.
-- [~] **AND-006 — Unify provider/model gateway and routing. @Hana** Define one provider-neutral request/result/stream/cancellation contract; adapt verified legacy providers/discovery, route priorities, compatibility and bounded failover.
+- [x] **AND-006 — Unify provider/model gateway and routing.** Provider-neutral streaming contract, explicit provider discovery, Keystore-encrypted route persistence, free-only route selection and bounded safe failover added. See [PROVIDER_ROUTING.md](PROVIDER_ROUTING.md). Phase 1 verification remains pending.
 - [~] **AND-007 — Deliver end-to-end text chat. @Hana** Compose → application interactor/context → one selected gateway → persisted user/assistant messages; include visible provider/model/route and duplicate-send protection.
 - [ ] **AND-008 — Complete first debug APK and runtime baseline.** Build/install/launch locally; capture exact commands, artifact identity, supported API/device and known limitations. No Actions.
 

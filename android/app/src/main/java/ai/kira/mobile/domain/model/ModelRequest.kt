@@ -20,9 +20,12 @@ data class ModelRequest(
         require(systemInstruction.isNotBlank() && systemInstruction.length <= 32_000)
         require(history.size <= 100)
         require(history.all { it.content.isNotBlank() && it.content.length <= 100_000 })
+        require(history.sumOf { it.content.length.toLong() } <= MAX_HISTORY_CHARS)
         require(temperature in 0.0..2.0)
         require(maxOutputTokens in 1..8192)
     }
+
+    private companion object { const val MAX_HISTORY_CHARS = 500_000 }
 }
 
 sealed interface ModelEvent {

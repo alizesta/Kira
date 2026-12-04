@@ -44,10 +44,13 @@ class OkHttpProviderTransport(
     override fun stream(route: ProviderRoute, apiKey: String, request: ModelRequest): Flow<ModelEvent> = flow {
         require(apiKey.isNotBlank())
         val definition = ProviderCatalog.get(route.providerId)
+        if (route.baseUrl != definition.baseUrl) {
+            throw ModelGatewayException(ModelFailureKind.REQUEST_REJECTED, false, "Provider endpoint does not match the trusted catalog.")
+        }
         val endpoint = if (definition.apiStyle == ProviderApiStyle.GEMINI) {
-            route.baseUrl.trimEnd('/') + "/models/" +
+            definition.baseUrl.trimEnd('/') + "/models/" +
                 URLEncoder.encode(route.modelId, StandardCharsets.UTF_8.name()) + ":streamGenerateContent?alt=sse"
-        } else route.baseUrl.trimEnd('/') + "/chat/completions"
+        } else definition.baseUrl.trimEnd('/') + "/chat/completions"
 
         val body = if (definition.apiStyle == ProviderApiStyle.GEMINI) geminiBody(request) else openAiBody(route, request)
         val builder = Request.Builder()
