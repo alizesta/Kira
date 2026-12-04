@@ -39,9 +39,9 @@ The parity JSON describes a two-native-client/one-shared-Core target. It is a us
 
 | Capability | Evidence in legacy Android source | Core/backend evidence | Recommended status interpretation |
 |---|---|---|---|
-| Account/session | Core client and encrypted session store exist, but are not wired into the Android `KiraContainer` composition root | Auth/account endpoints exist | **Client adapter present; app integration pending** |
-| Kira/Ren/Mika characters | Local character selection and local context exist | Account-owned profile API exists | **Device-local feature present; shared profile integration pending** |
-| Conversation/chat | Local chat and persistence exist | Complete-response Core chat exists | **Local chat present; Connected chat is transitional; no streaming/Harness parity** |
+| Account/session | AND-018 now wires account lifecycle and Keystore session storage; AND-019 adds authenticated account profile/settings reads | Auth/account endpoints exist | **Client integration present; live server and device acceptance pending** |
+| Kira/Ren/Mika characters | AND-019 exposes profile listing and the authenticated revision-sync factory; existing character-keyed cache feeds context resolution | Account-owned profile API exists | **Shared profile client path integrated; live sync and phase gate pending** |
+| Conversation/chat | AND-019 exposes bounded typed reads for Core conversations and messages; these remain separate from device-local transcript rows | Complete-response Core chat exists | **Shared history read path integrated; server cursor pagination is missing; Connected chat remains transitional** |
 | Provider routes | Local provider discovery, free-model filtering and priority ordering exist | Shared settings and encrypted credential endpoints exist; Core router builds its own route view | **Local route manager present; shared account synchronization pending** |
 | Memory | Local character-keyed memory exists | Account/character-scoped revisioned memory exists | **Local memory present; shared-memory adapter integration pending** |
 | Voice | Shenava offline ASR and Gemini Live audio session source exist | No Core voice runtime endpoint | **Android-native voice source present; platform-specific acceptance pending** |
