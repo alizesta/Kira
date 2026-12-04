@@ -33,8 +33,8 @@ _SECRET_KEY_RE = re.compile(
 _SECRET_VALUE_RE = re.compile(
     r"(?i)\b(?:bearer\s+[A-Za-z0-9._~+/-]+=*|"
     r"(?:sk|ghp|gho|github_pat|xox[baprs])-[A-Za-z0-9_-]{12,}|"
-    r"AIza[0-9A-Za-z_-]{20,})|"
-    r"(?i)(?:api[_-]?key|access[_-]?token|password|secret)\\s*[:=]\\s*[^\\s,;]+"
+    r"AIza[0-9A-Za-z_-]{20,}|"
+    r"(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*[^\s,;]+)"
 )
 _LIFECYCLE_STATES = frozenset({
     "CREATED", "RUNNING", "PAUSED", "CANCEL_REQUESTED",
