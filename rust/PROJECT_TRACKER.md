@@ -66,7 +66,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 4. **Jarvis capabilities:** Phase 9, then Phase 12.
 5. **Verify and cut over:** Phases 10–11. Each loop is retired only after HNS-172 shows no regression.
 
-**Languages:** Python for harness, tools, model gateway and UI; Rust stays for memory, emotion, voice and supervisor. No new rewrite.
+**Languages (owner decision):** Harness core (run state, policy, stop, persistence) in Rust (`rust/kira_harness_core`; run transitions moved); tools, model gateway and UI in Python; Rust stays for memory, emotion, voice and supervisor. No new rewrite.
 
 ## Ordered implementation plan
 

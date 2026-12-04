@@ -235,6 +235,24 @@ if errorlevel 1 (
 )
 popd
 
+rem Build and install the native Harness core.
+pushd rust\kira_harness_core
+"%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%" --out target/wheels
+if errorlevel 1 (
+    popd
+    echo ERROR: Harness core wheel build failed.
+    exit /b 1
+)
+set "KIRA_HARNESS_WHEEL="
+for %%F in (target\wheels\kira_harness_core-*.whl) do set "KIRA_HARNESS_WHEEL=%%F"
+"%KIRA_PYTHON%" -m pip install --force-reinstall "%KIRA_HARNESS_WHEEL%"
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not install the Harness core wheel.
+    exit /b 1
+)
+popd
+
 rem Build the process-isolated Persian ezafe worker (pinned ORT 1.22 + fast-tokenizer offsets).
 pushd rust\kira_voice_ezafe_host
 cargo clean -p kira-voice-ezafe-host

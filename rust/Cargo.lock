@@ -1058,19 +1058,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kse-supervisor"
-version = "0.1.0"
-dependencies = [
- "hmac",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
 name = "kira-core"
 version = "0.1.0"
 dependencies = [
@@ -1087,6 +1074,13 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kira-harness-core"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
 ]
 
 [[package]]
@@ -1179,6 +1173,19 @@ dependencies = [
  "kira-voice-runtime",
  "pyo3",
  "serde_json",
+]
+
+[[package]]
+name = "kse-supervisor"
+version = "0.1.0"
+dependencies = [
+ "hmac",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

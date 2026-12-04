@@ -93,6 +93,7 @@ PROTECTED_PREFIXES = (
     "rust/recovery_supervisor/",
     "rust/recovery-supervisor/",
     "rust/kse-supervisor/",
+    "rust/kira_harness_core/",
 )
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$", re.I)
 
