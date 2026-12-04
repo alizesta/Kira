@@ -1,0 +1,80 @@
+package ai.kira.mobile.data.remote
+
+import ai.kira.mobile.application.sync.CoreRevisionConflictException
+import ai.kira.mobile.application.sync.CoreRevisionedApi
+import ai.kira.mobile.domain.model.RevisionedPayload
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Authenticated JSON transport supplied by the connected-mode transport layer. */
+interface CoreJsonTransport {
+    fun request(method: String, path: String, body: JSONObject? = null): JSONObject
+}
+
+/** Maps the existing Core memory/profile endpoints into revisioned domain payloads. */
+class HttpCoreRevisionedApi(
+    private val transport: CoreJsonTransport,
+    private val nowMillis: () -> Long = System::currentTimeMillis
+) : CoreRevisionedApi {
+    override fun getMemory(characterId: String): RevisionedPayload {
+        val response = transport.request("GET", "/v1/memory/${pathSegment(characterId)}")
+        val items = response.optJSONArray("items")
+            ?: throw IllegalStateException("Core memory response is missing its items array.")
+        return RevisionedPayload(
+            response.optLong("revision", -1L).also { require(it >= 0L) },
+            items.toString(),
+            nowMillis()
+        )
+    }
+
+    override fun putMemory(characterId: String, expectedRevision: Long, payload: String): RevisionedPayload {
+        require(expectedRevision >= 0L)
+        val items = JSONArray(payload)
+        val response = transport.request(
+            "PUT",
+            "/v1/memory/${pathSegment(characterId)}",
+            JSONObject().put("revision", expectedRevision).put("items", items)
+        )
+        val revision = response.optLong("revision", -1L)
+        require(revision > expectedRevision) { "Core did not advance the memory revision after update." }
+        return RevisionedPayload(revision, items.toString(), nowMillis())
+    }
+
+    override fun getCharacterProfile(characterId: String): RevisionedPayload {
+        val response = transport.request("GET", "/v1/characters")
+        val items = response.optJSONArray("items")
+            ?: throw IllegalStateException("Core character response is missing its items array.")
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            if (item.optString("id") != characterId) continue
+            val profile = JSONObject(item.toString()).apply { remove("revision") }
+            val revision = item.optLong("revision", -1L)
+            require(revision >= 0L)
+            return RevisionedPayload(revision, profile.toString(), nowMillis())
+        }
+        throw IllegalArgumentException("Core does not expose the requested character profile.")
+    }
+
+    override fun putCharacterProfile(
+        characterId: String,
+        expectedRevision: Long,
+        payload: String
+    ): RevisionedPayload {
+        require(expectedRevision >= 0L)
+        val profile = JSONObject(payload)
+        val response = transport.request(
+            "PUT",
+            "/v1/characters/${pathSegment(characterId)}",
+            JSONObject().put("revision", expectedRevision).put("profile", profile)
+        )
+        val revision = response.optLong("revision", -1L)
+        require(revision > expectedRevision) { "Core did not advance the character profile revision after update." }
+        val savedProfile = response.optJSONObject("profile") ?: profile
+        return RevisionedPayload(revision, savedProfile.toString(), nowMillis())
+    }
+
+    private fun pathSegment(value: String): String {
+        require(value.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid Core character identifier." }
+        return value
+    }
+}
