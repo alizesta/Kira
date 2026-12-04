@@ -1,6 +1,6 @@
 package ai.kira.mobile.data.remote
 
-import android.util.Base64
+import java.util.Base64
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.ConversationId
@@ -34,6 +34,6 @@ class GeminiImageRequestTest {
         assertEquals("What is on my screen?", parts.getJSONObject(0).getString("text"))
         val inlineData = parts.getJSONObject(1).getJSONObject("inline_data")
         assertEquals("image/jpeg", inlineData.getString("mime_type"))
-        assertEquals(Base64.encodeToString(bytes, Base64.NO_WRAP), inlineData.getString("data"))
+        assertEquals(Base64.getEncoder().encodeToString(bytes), inlineData.getString("data"))
     }
 }
