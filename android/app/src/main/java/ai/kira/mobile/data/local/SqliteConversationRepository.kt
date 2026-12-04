@@ -11,6 +11,7 @@ import ai.kira.mobile.domain.model.MessageId
 import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.NewChatMessage
 import ai.kira.mobile.domain.model.SessionId
+import ai.kira.mobile.domain.model.SessionId
 import ai.kira.mobile.domain.repository.ConversationRepository
 import java.util.UUID
 
@@ -146,7 +147,7 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
         deviceId: DeviceId,
         characterId: CharacterId,
         conversationId: ConversationId,
-        sessionId: ai.kira.mobile.domain.model.SessionId,
+        sessionId: SessionId,
         beforeSequenceExclusive: Long?,
         limit: Int
     ): List<ChatMessageRecord> {
