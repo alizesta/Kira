@@ -11,7 +11,7 @@ pub const MAX_MANIFEST_FILES: usize = 10_000;
 pub const MAX_RECOVERY_BYTES: u64 = 1_073_741_824;
 pub const MAX_STARTUP_FAILURES: u32 = 2;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryFile {
     pub path: String,
