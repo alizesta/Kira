@@ -303,7 +303,6 @@ fn validate_protected_audit_directory(
         ));
     }
 
-    drop(descriptor_guard);
     Ok((root, handle_guard))
 }
 
