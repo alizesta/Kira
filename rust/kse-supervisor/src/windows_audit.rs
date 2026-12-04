@@ -327,7 +327,7 @@ const PROTECTED_TRUST_ANCHOR_FILE_ACCESS: u32 = 0x0012_0089;
 
 fn protected_recovery_trust_anchor_sddl(service_sid: &str) -> String {
     format!(
-        "D:P(A;;RC;;;OW)(A;;0x{PROTECTED_TRUST_ANCHOR_FILE_ACCESS:08X};;;{service_sid})(A;;GA;;;SY)"
+        "D:P(A;;RC;;;OW)(A;;GA;;;BA)(A;;0x{PROTECTED_TRUST_ANCHOR_FILE_ACCESS:08X};;;{service_sid})(A;;GA;;;SY)"
     )
 }
 
