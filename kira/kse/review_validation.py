@@ -206,10 +206,15 @@ class FindingValidationService:
         if unknown_evidence or unknown_risk:
             raise ValueError("Evidence or risk factors refer to unknown finding IDs.")
 
+        for finding_id, risk in risk_map.items():
+            if not isinstance(risk, RiskFactors):
+                raise TypeError(f"Risk factors for {finding_id} must be RiskFactors.")
         groups: dict[str, _FindingGroup] = {}
+        ignored_evidence_count = 0
         for finding in findings:
+            self._validate_finding(finding)
             finding_id = str(finding["finding_id"])
-            source_refs = self._source_evidence(finding, revision)
+            source_refs = self._source_evidence(finding, snapshot, revision)
             supplied = list(evidence_map.get(finding_id, ()))
             if len(supplied) + len(source_refs) > _MAX_EVIDENCE_PER_FINDING:
                 raise ValueError("Finding evidence count exceeds the supported bound.")
@@ -217,8 +222,16 @@ class FindingValidationService:
             for evidence in supplied:
                 if not isinstance(evidence, ReviewEvidence):
                     raise TypeError("Evidence values must be ReviewEvidence objects.")
-                if evidence.verified and evidence.revision == revision:
+                accepted = bool(
+                    evidence.verified
+                    and evidence.revision == revision
+                    and self._evidence_verifier is not None
+                    and self._evidence_verifier(evidence, snapshot, finding)
+                )
+                if accepted:
                     valid_evidence.append(evidence)
+                else:
+                    ignored_evidence_count += 1
             fingerprint = self._fingerprint(finding)
             group = groups.setdefault(
                 fingerprint,
@@ -251,29 +264,72 @@ class FindingValidationService:
             deduplicated_finding_count=len(findings) - len(assessments),
             correlation_id=correlation,
             created_at=now,
+            ignored_evidence_count=ignored_evidence_count,
         )
 
     @staticmethod
-    def _source_evidence(finding: Mapping[str, Any], revision: str) -> list[ReviewEvidence]:
+    def _validate_finding(finding: Mapping[str, Any]) -> None:
+        if not isinstance(finding, Mapping):
+            raise TypeError("Each review finding must be a mapping.")
+        if finding.get("severity") not in _SEVERITY_WEIGHT:
+            raise ValueError("Finding severity is invalid.")
+        if finding.get("status") not in {"CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"}:
+            raise ValueError("Finding status is invalid.")
+        confidence = finding.get("confidence")
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+            raise ValueError("Finding confidence must be numeric.")
+        if not math.isfinite(float(confidence)) or not 0.0 <= float(confidence) <= 1.0:
+            raise ValueError("Finding confidence must be finite and between 0 and 1.")
+        if not str(finding.get("summary") or "").strip() or len(str(finding["summary"])) > 1024:
+            raise ValueError("Finding summary is invalid.")
+
+    @staticmethod
+    def _source_evidence(finding: Mapping[str, Any], snapshot, revision: str) -> list[ReviewEvidence]:
         evidence: list[ReviewEvidence] = []
+        indexed = {item.path: item for item in snapshot.files}
         for ref in finding.get("evidence_refs", ()):
-            if not isinstance(ref, Mapping):
-                continue
-            if ref.get("kind") != "file" or ref.get("revision") != revision:
+            if not isinstance(ref, Mapping) or ref.get("revision") != revision:
                 continue
             digest = str(ref.get("sha256") or "")
-            if not _SHA_RE.fullmatch(digest):
-                continue
-            evidence.append(ReviewEvidence(
-                ref_id=str(ref.get("ref_id") or ""),
-                kind="file",
-                revision=revision,
-                sha256=digest,
-                uri=str(ref.get("uri") or ""),
-                evidence_type="SOURCE",
-                relation="NEUTRAL",
-                verified=True,
-            ))
+            uri = str(ref.get("uri") or "")
+            if ref.get("kind") == "file":
+                match = re.fullmatch(r"repo://(.+)#L([1-9][0-9]*)-L([1-9][0-9]*)", uri)
+                if not match:
+                    continue
+                path, first, last = match.groups()
+                file = indexed.get(path)
+                if (
+                    file is None
+                    or file.sha256.lower() != digest.lower()
+                    or int(last) < int(first)
+                    or int(last) - int(first) > 500
+                ):
+                    continue
+                evidence.append(ReviewEvidence(
+                    ref_id=str(ref.get("ref_id") or ""),
+                    kind="file",
+                    revision=revision,
+                    sha256=digest,
+                    uri=uri,
+                    evidence_type="SOURCE",
+                    relation="NEUTRAL",
+                    verified=True,
+                ))
+            elif (
+                ref.get("kind") == "event"
+                and uri == f"kse-index://{snapshot.snapshot_id}"
+                and digest == snapshot.snapshot_id
+            ):
+                evidence.append(ReviewEvidence(
+                    ref_id=str(ref.get("ref_id") or ""),
+                    kind="event",
+                    revision=revision,
+                    sha256=digest,
+                    uri=uri,
+                    evidence_type="INDEX_CONTEXT",
+                    relation="NEUTRAL",
+                    verified=True,
+                ))
         return evidence
 
     @staticmethod
