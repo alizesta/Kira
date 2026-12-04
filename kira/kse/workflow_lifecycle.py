@@ -416,6 +416,8 @@ class WorkflowLifecycle:
         with self._lock:
             if not self._owner_handoff or self._patch_id is None or self._patch_sha256 is None:
                 raise WorkflowLifecycleError("No owner diff handoff is recorded for this workflow.")
+            if not re.fullmatch(r"patch-[0-9a-f]{32}", self._patch_id):
+                raise WorkflowLifecycleError("Recorded owner handoff patch identifier is invalid.")
             patch_root = self.staging_worktree / ".kse" / "staged-patches" / self._patch_id
             patch_path = patch_root / "change.patch"
             manifest_path = patch_root / "manifest.json"
@@ -428,15 +430,36 @@ class WorkflowLifecycle:
             ):
                 raise WorkflowLifecycleError("Owner handoff artifact is missing or unsafe.")
             try:
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest_bytes = manifest_path.read_bytes()
+                patch_bytes = patch_path.read_bytes()
+                manifest = json.loads(manifest_bytes.decode("utf-8", errors="strict"))
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                raise WorkflowLifecycleError("Owner handoff manifest cannot be read.") from exc
+                raise WorkflowLifecycleError("Owner handoff manifest or diff cannot be read.") from exc
             if (
                 not isinstance(manifest, dict)
                 or manifest.get("patch_id") != self._patch_id
                 or manifest.get("patch_sha256") != self._patch_sha256
+                or len(patch_bytes) > self.patch_service.max_patch_bytes
             ):
                 raise WorkflowLifecycleError("Owner handoff manifest does not match the audit record.")
+            payload = dict(manifest)
+            claimed_digest = payload.pop("patch_sha256", None)
+            try:
+                canonical_manifest = json.dumps(
+                    payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+                ).encode("utf-8", errors="strict")
+                canonical_record = json.dumps(
+                    manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+                ).encode("utf-8", errors="strict") + b"\\n"
+            except (TypeError, ValueError, UnicodeEncodeError) as exc:
+                raise WorkflowLifecycleError("Owner handoff manifest is not canonical JSON.") from exc
+            actual_digest = hashlib.sha256(canonical_manifest + b"\\0" + patch_bytes).hexdigest()
+            if (
+                manifest_bytes != canonical_record
+                or not isinstance(claimed_digest, str)
+                or not hmac.compare_digest(actual_digest, self._patch_sha256)
+            ):
+                raise WorkflowLifecycleError("Owner handoff patch content failed integrity verification.")
             return {
                 "patch_id": self._patch_id,
                 "patch_sha256": self._patch_sha256,
