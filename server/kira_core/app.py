@@ -234,7 +234,8 @@ def _decode_history_cursor(cursor: str, kind: str, account_id: str, scope: str) 
             timestamp = timestamp.replace(tzinfo=timezone.utc)
         else:
             timestamp = timestamp.astimezone(timezone.utc)
-        row_id = str(uuid.UUID(payload["id"]))
+        row_id = payload["id"]
+        uuid.UUID(row_id)
         return timestamp, row_id
     except (ValueError, TypeError, KeyError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error) as exc:
         raise HTTPException(status_code=422, detail="Invalid history cursor.") from exc
