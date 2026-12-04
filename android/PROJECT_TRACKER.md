@@ -357,7 +357,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 8 — Shared Rust domain engines on Android (AND-034–AND-036)
 
-- [ ] **AND-034 — Audit Rust portability and define Android native build.** Review crate dependencies/filesystem assumptions/FFI/license; pin NDK/toolchain and build only required ABI(s), initially arm64-v8a.
+- [~] **AND-034 — Audit Rust portability and define Android native build. IN PROGRESS — @Hana** Audit the shared Rust workspace for Android-safe dependency/feature boundaries, filesystem and platform assumptions, FFI requirements and licenses; define pinned Rust/NDK/cargo-ndk and arm64-v8a-only native build.
 - [ ] **AND-035 — Establish narrow versioned JNI/UniFFI boundary.** Typed contracts, thread ownership, cancellation, error mapping and lifecycle; do not bind the Harness state machine.
 - [ ] **AND-036 — Integrate Rust Memory, Emotion and compatible Voice engines.** Kotlin adapters only; preserve Rust domain ownership and character isolation; Android continues to own hardware/audio-device lifecycle.
 
