@@ -570,16 +570,16 @@ def list_conversations(
     if cursor is not None:
         timestamp, row_id = _decode_history_cursor(cursor, "conversations", account.id, character_id or "*")
         query = query.where(or_(
-            Conversation.updated_at < timestamp,
-            and_(Conversation.updated_at == timestamp, Conversation.id < row_id),
+            Conversation.created_at < timestamp,
+            and_(Conversation.created_at == timestamp, Conversation.id < row_id),
         ))
-    rows = db.scalars(query.order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(limit + 1)).all()
+    rows = db.scalars(query.order_by(Conversation.created_at.desc(), Conversation.id.desc()).limit(limit + 1)).all()
     has_more = len(rows) > limit
     page = rows[:limit]
     next_cursor = None
     if has_more and page:
         last = page[-1]
-        next_cursor = _encode_history_cursor("conversations", account.id, character_id or "*", last.updated_at, last.id)
+        next_cursor = _encode_history_cursor("conversations", account.id, character_id or "*", last.created_at, last.id)
     return {"items": [
         {"id": row.id, "character_id": row.character_id, "title": row.title,
          "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat()}
