@@ -7,6 +7,7 @@ import ai.kira.mobile.domain.model.ConversationId
 import ai.kira.mobile.domain.model.ConversationSummary
 import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.model.NewChatMessage
+import ai.kira.mobile.domain.model.SessionId
 
 interface ConversationRepository {
     fun create(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, title: String, nowMillis: Long): ConversationSummary
@@ -18,7 +19,7 @@ interface ConversationRepository {
         deviceId: DeviceId,
         characterId: CharacterId,
         conversationId: ConversationId,
-        sessionId: ai.kira.mobile.domain.model.SessionId,
+        sessionId: SessionId,
         beforeSequenceExclusive: Long? = null,
         limit: Int = 50
     ): List<ChatMessageRecord>
