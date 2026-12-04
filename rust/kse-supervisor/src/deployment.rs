@@ -225,6 +225,23 @@ impl DeploymentJournal {
         self.previous_known_good.as_ref()
     }
 
+    /// Select the version that a rollback must restore.
+    ///
+    /// For an uncommitted candidate this is the current last-known-good
+    /// release. When the latest journal entry is itself the active known-good
+    /// release, rollback means the preceding known-good release instead.
+    pub fn rollback_target(&self) -> Option<&DeploymentSnapshot> {
+        let latest = self.latest.as_ref()?;
+        let latest_is_last_known_good = self.last_known_good.as_ref().is_some_and(|known| {
+            known.bundle_id == latest.bundle_id && known.source_commit == latest.source_commit
+        });
+        if latest_is_last_known_good {
+            self.previous_known_good.as_ref()
+        } else {
+            self.last_known_good.as_ref()
+        }
+    }
+
     /// Append a monotonic state transition and sync it before returning.
     pub fn append_phase(
         &mut self,
@@ -501,18 +518,71 @@ impl DeploymentJournal {
             failed.phase,
             DeploymentPhase::Healthy | DeploymentPhase::KnownGoodActive | DeploymentPhase::Reported
         ) {
-            if let Some(known_good) = self.last_known_good.clone() {
-                write_active_pointer(pointer_path, &known_good)?;
-                if failed.phase != DeploymentPhase::Reported {
-                    self.append_phase(
-                        &known_good.bundle_id,
-                        &known_good.source_commit,
-                        DeploymentPhase::Reported,
-                    )?;
+            let current_is_last_known_good = self.last_known_good.as_ref().is_some_and(|known| {
+                known.bundle_id == failed.bundle_id && known.source_commit == failed.source_commit
+            });
+            let Some(target) = self.rollback_target().cloned() else {
+                if current_is_last_known_good {
+                    return Err(SupervisorError::InvalidProtocol(
+                        "no previous known-good deployment is available",
+                    ));
                 }
-                return Ok(known_good.bundle_id);
+                clear_active_pointer(pointer_path)?;
+                return Ok("COMPATIBILITY_WORKTREE".to_owned());
+            };
+
+            self.append_phase(
+                &failed.bundle_id,
+                &failed.source_commit,
+                DeploymentPhase::RollbackPending,
+            )?;
+            write_active_pointer(pointer_path, &target)?;
+            self.append_phase(
+                &target.bundle_id,
+                &target.source_commit,
+                DeploymentPhase::KnownGoodActive,
+            )?;
+            self.append_phase(
+                &target.bundle_id,
+                &target.source_commit,
+                DeploymentPhase::Reported,
+            )?;
+            return Ok(target.bundle_id);
+        }
+
+        if failed.phase == DeploymentPhase::RollbackPending {
+            if let Some(target) = self.rollback_target().cloned() {
+                write_active_pointer(pointer_path, &target)?;
+                self.append_phase(
+                    &target.bundle_id,
+                    &target.source_commit,
+                    DeploymentPhase::KnownGoodActive,
+                )?;
+                self.append_phase(
+                    &target.bundle_id,
+                    &target.source_commit,
+                    DeploymentPhase::Reported,
+                )?;
+                return Ok(target.bundle_id);
             }
+            if self.last_known_good.as_ref().is_some_and(|known| {
+                known.bundle_id == failed.bundle_id && known.source_commit == failed.source_commit
+            }) {
+                return Err(SupervisorError::InvalidProtocol(
+                    "no previous known-good deployment is available",
+                ));
+            }
+            self.append_phase(
+                &failed.bundle_id,
+                &failed.source_commit,
+                DeploymentPhase::Abandoned,
+            )?;
             clear_active_pointer(pointer_path)?;
+            self.append_phase(
+                &failed.bundle_id,
+                &failed.source_commit,
+                DeploymentPhase::Reported,
+            )?;
             return Ok("COMPATIBILITY_WORKTREE".to_owned());
         }
 
@@ -640,7 +710,7 @@ impl DeploymentJournal {
             DeploymentPhase::ActivationPending
             | DeploymentPhase::ActiveCandidate
             | DeploymentPhase::RollbackPending => {
-                if let Some(known_good) = self.last_known_good.clone() {
+                if let Some(known_good) = self.rollback_target().cloned() {
                     if latest.phase != DeploymentPhase::RollbackPending {
                         self.append_phase(
                             &latest.bundle_id,
@@ -1349,6 +1419,160 @@ mod tests {
         let reopened = OpenOptions::new().read(true).append(true).open(&path).unwrap();
         assert!(DeploymentJournal::from_file(reopened).is_err());
         fs::remove_file(path).unwrap();
+    }
+
+    fn append_stable_release(
+        journal: &mut DeploymentJournal,
+        pointer_path: &Path,
+        bundle_id: &str,
+        source_commit: &str,
+    ) {
+        for phase in [
+            DeploymentPhase::Prepared,
+            DeploymentPhase::Verified,
+            DeploymentPhase::Snapshotted,
+            DeploymentPhase::ActivationPending,
+            DeploymentPhase::ActiveCandidate,
+            DeploymentPhase::Healthy,
+            DeploymentPhase::Reported,
+        ] {
+            journal.append_phase(bundle_id, source_commit, phase).unwrap();
+        }
+        let known_good = journal.last_known_good().unwrap().clone();
+        assert!(write_active_pointer(pointer_path, &known_good).is_ok());
+    }
+
+    #[test]
+    fn explicit_rollback_of_reported_release_uses_previous_known_good() {
+        let (journal_path, file) = temp_file("stable-rollback");
+        let pointer_path = pointer_file("stable-rollback");
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        append_stable_release(&mut journal, &pointer_path, BUNDLE_A, COMMIT_A);
+        append_stable_release(&mut journal, &pointer_path, BUNDLE_B, COMMIT_B);
+
+        assert_eq!(
+            journal.rollback_target().map(|value| value.bundle_id.as_str()),
+            Some(BUNDLE_A)
+        );
+        assert_eq!(
+            journal.rollback_to_last_known_good(&pointer_path).ok().as_deref(),
+            Some(BUNDLE_A)
+        );
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        assert_eq!(
+            journal.latest().map(|value| value.phase),
+            Some(DeploymentPhase::Reported)
+        );
+
+        drop(journal);
+        let reopened = OpenOptions::new().read(true).append(true).open(&journal_path).unwrap();
+        let recovered = DeploymentJournal::from_file(reopened).unwrap();
+        assert_eq!(
+            recovered.last_known_good().map(|value| value.bundle_id.as_str()),
+            Some(BUNDLE_A)
+        );
+        assert!(recovered.previous_known_good().is_none());
+        drop(recovered);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn stable_rollback_without_previous_release_fails_without_changing_pointer() {
+        let (journal_path, file) = temp_file("stable-rollback-no-previous");
+        let pointer_path = pointer_file("stable-rollback-no-previous");
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        append_stable_release(&mut journal, &pointer_path, BUNDLE_A, COMMIT_A);
+
+        assert!(journal.rollback_to_last_known_good(&pointer_path).is_err());
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        assert_eq!(
+            journal.latest().map(|value| value.phase),
+            Some(DeploymentPhase::Reported)
+        );
+
+        drop(journal);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn crash_after_stable_rollback_intent_recovers_previous_known_good_idempotently() {
+        let (journal_path, file) = temp_file("stable-rollback-crash");
+        let pointer_path = pointer_file("stable-rollback-crash");
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        append_stable_release(&mut journal, &pointer_path, BUNDLE_A, COMMIT_A);
+        append_stable_release(&mut journal, &pointer_path, BUNDLE_B, COMMIT_B);
+        journal.append_phase(
+            BUNDLE_B,
+            COMMIT_B,
+            DeploymentPhase::RollbackPending,
+        ).unwrap();
+        drop(journal);
+
+        let reopened = OpenOptions::new().read(true).append(true).open(&journal_path).unwrap();
+        let mut recovered = DeploymentJournal::from_file(reopened).unwrap();
+        assert_eq!(
+            recovered.reconcile_active_pointer(&pointer_path).ok(),
+            Some(DeploymentRecovery::RestoredKnownGood {
+                bundle_id: BUNDLE_A.to_owned()
+            })
+        );
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        drop(recovered);
+
+        let reopened = OpenOptions::new().read(true).append(true).open(&journal_path).unwrap();
+        let mut recovered = DeploymentJournal::from_file(reopened).unwrap();
+        assert_eq!(
+            recovered.reconcile_active_pointer(&pointer_path).ok(),
+            Some(DeploymentRecovery::KeptKnownGood {
+                bundle_id: BUNDLE_A.to_owned()
+            })
+        );
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        drop(recovered);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn interrupted_partial_candidate_preserves_previous_known_good() {
+        let (journal_path, file) = temp_file("partial-candidate-with-known-good");
+        let pointer_path = pointer_file("partial-candidate-with-known-good");
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        append_stable_release(&mut journal, &pointer_path, BUNDLE_A, COMMIT_A);
+        journal.append_phase(BUNDLE_B, COMMIT_B, DeploymentPhase::Prepared).unwrap();
+        journal.append_phase(BUNDLE_B, COMMIT_B, DeploymentPhase::Verified).unwrap();
+        journal.append_phase(BUNDLE_B, COMMIT_B, DeploymentPhase::Snapshotted).unwrap();
+        drop(journal);
+
+        let reopened = OpenOptions::new().read(true).append(true).open(&journal_path).unwrap();
+        let mut recovered = DeploymentJournal::from_file(reopened).unwrap();
+        assert_eq!(
+            recovered.reconcile_active_pointer(&pointer_path).ok(),
+            Some(DeploymentRecovery::UnactivatedCandidate {
+                bundle_id: BUNDLE_B.to_owned()
+            })
+        );
+        assert_eq!(
+            read_active_pointer(&pointer_path).ok().flatten(),
+            Some((BUNDLE_A.to_owned(), COMMIT_A.to_owned()))
+        );
+        drop(recovered);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
     }
 
     #[test]
