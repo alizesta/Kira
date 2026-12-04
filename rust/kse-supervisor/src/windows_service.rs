@@ -121,7 +121,7 @@ unsafe extern "system" fn service_main(_argument_count: u32, _arguments: *mut *m
         return;
     }
     SERVICE_STATUS_HANDLE_VALUE.store(status_handle, Ordering::Release);
-    set_status(SERVICE_START_PENDING, 0, 0, 3_000);
+    set_status(SERVICE_START_PENDING, 0, 0, 30_000);
 
     let stop_event = unsafe { CreateEventW(null_mut(), 1, 0, null_mut()) };
     if stop_event.is_null() {
@@ -131,7 +131,7 @@ unsafe extern "system" fn service_main(_argument_count: u32, _arguments: *mut *m
     SERVICE_STOP_EVENT.store(stop_event as isize, Ordering::Release);
 
     let result = run_service_loop(stop_event);
-    set_status(SERVICE_STOP_PENDING, 0, 0, 3_000);
+    set_status(SERVICE_STOP_PENDING, 0, 0, 35_000);
     SERVICE_STOP_EVENT.store(0, Ordering::Release);
     unsafe {
         CloseHandle(stop_event);
@@ -164,10 +164,27 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
             &config.client_sid,
             &mut journal,
         );
-        // A failed pipe session is not silently retried: it may indicate an
-        // audit durability or protocol integrity failure. SCM recovery policy
-        // can restart the service after the owner has configured it.
-        session?;
+        match session {
+            Ok(()) => {}
+            Err(SupervisorError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut => {
+                // No client connected within the bounded pipe deadline, or a
+                // connected client stalled. Re-open a fresh single pipe instance.
+            }
+            Err(
+                SupervisorError::AuthenticationFailed
+                | SupervisorError::InvalidProtocol(_)
+                | SupervisorError::SequenceViolation
+                | SupervisorError::FrameTooLarge
+                | SupervisorError::Json(_),
+            ) => {
+                // Reject malformed/unauthenticated clients without stopping
+                // the service. Audit persistence/integrity errors still stop it.
+            }
+            Err(error) => return Err(error),
+        }
+        if unsafe { WaitForSingleObject(stop_event, 250) } == WAIT_OBJECT_0 {
+            return Ok(());
+        }
     }
 }
 
@@ -178,7 +195,7 @@ unsafe extern "system" fn service_control_handler(
     _context: *mut c_void,
 ) -> u32 {
     if control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN {
-        set_status(SERVICE_STOP_PENDING, 0, 0, 3_000);
+        set_status(SERVICE_STOP_PENDING, 0, 0, 35_000);
         let event = SERVICE_STOP_EVENT.load(Ordering::Acquire);
         if event != 0 {
             let _ = unsafe { SetEvent(event as HANDLE) };
