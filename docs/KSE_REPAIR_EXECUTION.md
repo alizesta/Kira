@@ -47,7 +47,7 @@ A failed health recheck appends rollback intent/outcome and a second exact-probe
 
 If the process stops after ACTION_INTENT but before a final ACTION_OUTCOME, the attempt is UNKNOWN_OUTCOME. The controller never invokes the executor again for that fault/target while the intent remains unresolved and opens a latched circuit for owner intervention. If a failure threshold is reached, CIRCUIT_OPEN is persisted. No automatic circuit reset API is provided; an owner-reviewed reset must be a separate explicit operation.
 
-The journal remains subject to KSE-05.3's single-writer requirement. The plan's correlation ID and source revision must match the active workflow journal; a journal from a different workflow/revision is rejected.
+The journal remains subject to KSE-05.3's single-writer requirement. Controllers sharing the same AuditJournal object reuse its re-entrant lock, serializing in-process budget checks, intent writes and outcomes. This is not a cross-process/distributed lock; one journal writer per workflow remains mandatory, and KSE-10.2 owns durable cross-process coordination. The plan's correlation ID and source revision must match the active workflow journal; a journal from a different workflow/revision is rejected.
 
 ## Approval contract
 
