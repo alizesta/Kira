@@ -78,7 +78,7 @@ const ALL_APPLICATION_PACKAGES_SID: &str = "S-1-15-2-1";
 const WORKER_PARENT_SERVICE_ACCESS: u32 = 0x0012_00A0;
 const WORKER_ROOT_SERVICE_ACCESS: u32 = 0x0012_00E4;
 const WORKER_ROOT_APP_TRAVERSE: u32 = 0x0010_0020;
-const WORKSPACE_PACKAGE_ACCESS: u32 = 0x0013_01FF;
+const WORKSPACE_PACKAGE_ACCESS: u32 = 0x0013_00EF;
 const MAX_WORKER_ARGUMENTS: usize = 32;
 const MAX_WORKER_ARGUMENT_UNITS: usize = 4_096;
 const MAX_WORKER_COMMAND_UNITS: usize = 32_000;
@@ -368,12 +368,19 @@ impl AppContainerWorkspace {
             }
             self.materialized_files.insert(relative);
         }
+        let workspace_usage = match scan_workspace_usage(&self.workspace) {
+            Ok(value) => value,
+            Err(error) => {
+                self.poisoned = true;
+                return Err(error);
+            }
+        };
         if self.materialized_files.len() != verified.files().len()
-            || scan_workspace_usage(&self.workspace)? > MAX_WORKER_WORKSPACE_BYTES
+            || workspace_usage > MAX_WORKER_WORKSPACE_BYTES
         {
             self.poisoned = true;
             return Err(SupervisorError::IntegrityFailure(
-                "materialized file count does not match the verified manifest",
+                "materialized workspace does not match the verified manifest or resource ceiling",
             ));
         }
         Ok(())
@@ -1079,7 +1086,9 @@ mod tests {
         let sddl = worker_root_sddl(sid);
         assert!(sddl.contains("(A;;0x00100020;;;S-1-15-2-1)"));
         assert!(!sddl.contains("(A;;0x00100024;;;S-1-15-2-1)"));
-        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0004_0000, 0);
-        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0008_0000, 0);
+        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0000_0010, 0); // no WRITE_EA
+        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0000_0100, 0); // no WRITE_ATTRIBUTES/reparse changes
+        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0004_0000, 0); // no WRITE_DAC
+        assert_eq!(WORKSPACE_PACKAGE_ACCESS & 0x0008_0000, 0); // no WRITE_OWNER
     }
 }
