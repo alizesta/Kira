@@ -128,6 +128,32 @@ def test_read_only_tiers_are_available_without_any_acceptance_evidence():
         assert decision.reason_code == "READ_ONLY_DEFAULT_POLICY"
 
 
+def test_write_capabilities_cannot_claim_observe_or_recommend_tier():
+    policy = AutonomyAcceptancePolicy()
+    for capability in ("repository.stage_write", "update.download_approved"):
+        for tier in (AutonomyTier.OBSERVE, AutonomyTier.RECOMMEND):
+            decision = policy.evaluate(
+                _request(capability, tier),
+                current_revision=REVISION,
+                current_artifact_sha256=ARTIFACT,
+                now=NOW,
+            )
+            assert decision.status is DecisionStatus.DENIED
+            assert decision.reason_code == "CAPABILITY_NOT_READ_ONLY"
+
+
+def test_decision_wire_format_omits_absent_optional_fields():
+    decision = AutonomyAcceptancePolicy().evaluate(
+        _request("repository.read", AutonomyTier.OBSERVE),
+        current_revision=REVISION,
+        current_artifact_sha256=ARTIFACT,
+        now=NOW,
+    )
+    payload = decision.to_dict()
+    assert "approval_id" not in payload
+    assert "acceptance_bundle_sha256" not in payload
+
+
 def test_unknown_and_sensitive_capabilities_fail_closed():
     policy = AutonomyAcceptancePolicy()
     for capability in ("unknown.action", "network.egress", "secret.lease"):
