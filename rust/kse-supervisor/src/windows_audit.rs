@@ -47,6 +47,8 @@ pub const PROTECTED_AUDIT_FILENAME: &str = "supervisor-audit.ksej";
 
 /// Fixed installer-provisioned digest file for recovery-manifest trust.
 pub const PROTECTED_RECOVERY_TRUST_ANCHOR_FILENAME: &str = "recovery-manifest.sha256";
+/// Owner-pinned Ed25519 public keys and release-channel policy.
+pub const PROTECTED_RECOVERY_TRUST_POLICY_FILENAME: &str = "recovery-trust-policy.json";
 
 /// Fixed deployment journal and active-version pointer; neither is user-selected.
 pub const PROTECTED_DEPLOYMENT_JOURNAL_FILENAME: &str = "deployment-journal.ksej";
@@ -196,6 +198,71 @@ pub fn read_protected_recovery_trust_anchor(
     Ok(digest)
 }
 
+
+/// Load the bounded owner-pinned release signing policy from the fixed,
+/// read-only protected audit directory. The SHA-256 trust anchor is checked by
+/// the recovery verifier before any policy field is trusted.
+pub fn read_protected_recovery_trust_policy(
+    protected_directory: &Path,
+    service_sid: &str,
+) -> Result<Vec<u8>> {
+    validate_service_sid(service_sid)?;
+    ensure_service_sid_is_enabled(service_sid)?;
+    let (root, _root_guard) =
+        validate_protected_audit_directory(protected_directory, service_sid)?;
+    let path = root.join(PROTECTED_RECOVERY_TRUST_POLICY_FILENAME);
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+
+    let handle = unsafe {
+        CreateFileW(
+            wide_path.as_ptr(),
+            PROTECTED_TRUST_ANCHOR_FILE_ACCESS,
+            FILE_SHARE_READ,
+            null_mut(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let handle_guard = OwnedFileHandle(handle);
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let info_read = unsafe { GetFileInformationByHandle(handle_guard.0, &mut information) };
+    if info_read == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.dwFileAttributes
+        & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || information.nNumberOfLinks != 1
+        || information.nFileSizeHigh != 0
+        || information.nFileSizeLow == 0
+        || information.nFileSizeLow > crate::recovery::MAX_TRUST_POLICY_BYTES as u32
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+
+    if read_handle_dacl_sddl(handle_guard.0)? != protected_recovery_trust_anchor_sddl(service_sid) {
+        return Err(SupervisorError::IntegrityFailure(
+            "recovery trust-policy file DACL does not match the read-only service policy",
+        ));
+    }
+
+    let raw_handle = handle_guard.release();
+    // SAFETY: CreateFileW returned a valid synchronous file handle; ownership is
+    // transferred exactly once to std::fs::File.
+    let mut file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
+    let mut bytes = Vec::with_capacity(information.nFileSizeLow as usize);
+    file.take(crate::recovery::MAX_TRUST_POLICY_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() > crate::recovery::MAX_TRUST_POLICY_BYTES {
+        return Err(SupervisorError::IntegrityFailure(
+            "recovery trust-policy file exceeds its configured size ceiling",
+        ));
+    }
+    Ok(bytes)
+}
 
 /// The service can traverse/list the audit directory and read attributes, but
 /// cannot create, remove, rename or change its DACL. The installer pre-creates
