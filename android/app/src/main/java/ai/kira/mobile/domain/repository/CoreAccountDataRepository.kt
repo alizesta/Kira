@@ -6,6 +6,9 @@ import ai.kira.mobile.domain.model.CoreCharacterProfileDocument
 import ai.kira.mobile.domain.model.CoreConversationPage
 import ai.kira.mobile.domain.model.CoreMessagePage
 
+class CoreAccountRevisionConflictException(val currentRevision: Long?) :
+    IllegalStateException("Core account settings changed on another client.")
+
 interface CoreAccountDataRepository {
     suspend fun accountProfile(): CoreAccountProfile
     suspend fun getSettings(): CoreAccountSettings
