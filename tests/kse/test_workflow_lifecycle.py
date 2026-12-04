@@ -140,12 +140,16 @@ class AuditLifecycleTests(unittest.TestCase):
             details={
                 "diagnostic": f"key={aws_access_key}; session={jwt}; github={github_token}",
                 "certificate": pem,
+                "private key": "unarmored-private-material",
+                "jwt": "sensitive-jwt-claim",
                 "safe": "redaction remains selective",
             },
         )
 
         raw = self.audit_path.read_text(encoding="utf-8")
         self.assertNotIn("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", raw)
+        self.assertNotIn("unarmored-private-material", raw)
+        self.assertNotIn("sensitive-jwt-claim", raw)
         self.assertNotIn(aws_access_key, raw)
         self.assertNotIn(github_token, raw)
         self.assertNotIn(jwt, raw)
