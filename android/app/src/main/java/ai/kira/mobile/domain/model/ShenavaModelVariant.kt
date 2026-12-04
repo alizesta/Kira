@@ -14,7 +14,8 @@ enum class ShenavaModelVariant(
     KOOCHIK_INT8(
         storageKey = "koochik-int8",
         repositoryId = "SajjadMajdi/shenava-koochik-fa-int8",
-        revision = "main",
+        // Immutable Hugging Face commit; never resolve model artifacts from a mutable branch.
+        revision = "82f4f9f4035f0812a8e7818c71e65d63dcb96347",
         modelFileName = "model.int8.onnx",
         approximateSizeMb = 126,
         minimumModelBytes = 100L * 1024L * 1024L,
