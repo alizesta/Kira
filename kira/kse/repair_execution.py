@@ -409,6 +409,19 @@ class RepairExecutionController:
                     return self._report(
                         plan, RepairExecutionStatus.DENIED, "OWNER_APPROVAL_VERIFICATION_FAILED", pre=pre,
                     )
+                if not self._append(plan, "APPROVAL_ACCEPTED", {
+                    "plan_sha256": plan.plan_sha256,
+                    "approval_id": approval["approval_id"],
+                    "actor_id": approval["actor_id"],
+                    "decision_id": approval["decision_id"],
+                    "approved_actions": [plan.action.value],
+                    "scope": _scope_for_plan(plan),
+                    "expires_at": approval["expires_at"],
+                }):
+                    return self._report(
+                        plan, RepairExecutionStatus.AUDIT_UNAVAILABLE,
+                        "APPROVAL_CONSUMPTION_RECEIPT_NOT_DURABLE", pre=pre, operator=True,
+                    )
             elif approval is not None:
                 return self._report(
                     plan, RepairExecutionStatus.DENIED, "UNEXPECTED_OWNER_APPROVAL", pre=pre,
@@ -420,7 +433,13 @@ class RepairExecutionController:
                 )
 
             budget_key = self._budget_key(plan)
-            budget = self._budget_snapshot(events, plan, budget_key, now)
+            try:
+                budget = self._budget_snapshot(events, plan, budget_key, now)
+            except Exception:
+                return self._report(
+                    plan, RepairExecutionStatus.AUDIT_UNAVAILABLE,
+                    "REPAIR_BUDGET_HISTORY_INVALID", pre=pre, operator=True,
+                )
             if budget.unresolved_attempt_id is not None:
                 self._open_circuit(plan, budget_key, budget.unresolved_attempt_id, "UNKNOWN_OUTCOME")
                 return self._report(
@@ -811,6 +830,8 @@ class RepairExecutionController:
         for event in intents:
             occurred = _parse_timestamp(event.occurred_at, "repair intent timestamp")
             age = (now - occurred).total_seconds()
+            if age < -30:
+                raise ValueError("repair journal contains a future-dated intent.")
             if 0 <= age <= self.policy.window_seconds:
                 recent.append((occurred, event))
         latest = max((item[0] for item in recent), default=None)
@@ -838,25 +859,33 @@ class RepairExecutionController:
         return self._budget_snapshot(events, plan, budget_key, self._now()).failure_streak
 
     def _maybe_open_circuit(self, plan: RepairPlan, budget_key: str, attempt_id: str) -> None:
-        if self._failure_streak(plan, budget_key) >= self.policy.circuit_breaker_failures:
-            self._open_circuit(plan, budget_key, attempt_id, "FAILURE_THRESHOLD_REACHED")
+        try:
+            if self._failure_streak(plan, budget_key) >= self.policy.circuit_breaker_failures:
+                self._open_circuit(plan, budget_key, attempt_id, "FAILURE_THRESHOLD_REACHED")
+        except Exception:
+            # The verified outcome remains durable; a later caller recomputes
+            # the breaker from the journal and fails closed if it cannot.
+            return
 
     def _open_circuit(self, plan: RepairPlan, budget_key: str, attempt_id: str, reason: str) -> None:
-        events = self._verified_events_for_plan(plan)
-        if any(
-            getattr(event, "event_type", None) == "REPAIR.CIRCUIT_OPEN"
-            and isinstance(getattr(event, "details", None), Mapping)
-            and event.details.get("budget_key") == budget_key
-            for event in events
-        ):
+        try:
+            events = self._verified_events_for_plan(plan)
+            if any(
+                getattr(event, "event_type", None) == "REPAIR.CIRCUIT_OPEN"
+                and isinstance(getattr(event, "details", None), Mapping)
+                and event.details.get("budget_key") == budget_key
+                for event in events
+            ):
+                return
+            self._append(plan, "CIRCUIT_OPEN", {
+                "attempt_id": attempt_id,
+                "budget_key": budget_key,
+                "plan_sha256": plan.plan_sha256,
+                "reason_code": reason,
+                "operator_action_required": True,
+            })
+        except Exception:
             return
-        self._append(plan, "CIRCUIT_OPEN", {
-            "attempt_id": attempt_id,
-            "budget_key": budget_key,
-            "plan_sha256": plan.plan_sha256,
-            "reason_code": reason,
-            "operator_action_required": True,
-        })
 
     @staticmethod
     def _budget_key(plan: RepairPlan) -> str:
