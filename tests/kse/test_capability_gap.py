@@ -123,6 +123,9 @@ class CapabilityGapAnalyzerTests(unittest.TestCase):
             FakeRegistry(()),
         )
         self.assertTrue(report.approval_required)
+        self.assertIn("permission:network.egress", report.approval_items)
+        self.assertIn("external_service:approved image API", report.approval_items)
+        self.assertIn("dependency:image-client>=1.0", report.approval_items)
 
     def test_inventory_duplicates_and_excessive_size_are_rejected(self) -> None:
         duplicate = FakeRegistry((
