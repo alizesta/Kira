@@ -19,6 +19,7 @@ $StateRoot = Join-Path $env:ProgramData 'KiraKSE'
 $RecoveryRoot = Join-Path $StateRoot 'Recovery'
 $AuditRoot = Join-Path $RecoveryRoot 'Audit'
 $WorkerRoot = Join-Path $StateRoot 'Workers'
+$VersionsRoot = Join-Path $StateRoot 'Versions'
 $TrustAnchor = Join-Path $AuditRoot 'recovery-manifest.sha256'
 $AuditJournal = Join-Path $AuditRoot 'supervisor-audit.ksej'
 $DeploymentJournal = Join-Path $AuditRoot 'deployment-journal.ksej'
@@ -84,6 +85,7 @@ try {
     Copy-Item -LiteralPath $source -Destination $InstalledExe
     New-Item -ItemType Directory -Path $AuditRoot -Force | Out-Null
     New-Item -ItemType Directory -Path $WorkerRoot -Force | Out-Null
+    New-Item -ItemType Directory -Path $VersionsRoot -Force | Out-Null
 
     # Create the service first so Windows can resolve its unique service SID.
     # It is not started until the real SID and protected storage are configured.
@@ -103,7 +105,7 @@ try {
     # AppContainers receive traverse-only access through these ancestors;
     # each task directory later grants its unique package SID its own DACL.
     # This does not grant listing, file reads, creation or writes at parent level.
-    $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A0;;;$serviceSid)(A;;0x00100020;;;S-1-15-2-1)"
+    $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A0;;;$serviceSid)(A;;0x00100020;;;S-1-15-2-1)(A;;0x00100020;;;$InteractiveUserSid)"
     Set-DirectoryDacl $StateRoot $parentSddl
     Set-DirectoryDacl $RecoveryRoot $parentSddl
 
@@ -111,6 +113,11 @@ try {
     # may traverse this root but cannot list or create entries there.
     $workerRootSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200E4;;;$serviceSid)(A;;0x00100020;;;S-1-15-2-1)"
     Set-DirectoryDacl $WorkerRoot $workerRootSddl
+
+    # Kira may read/list active immutable versions but cannot create or modify
+    # version directories. The service can create/remove version directories.
+    $versionsRootSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200E4;;;$serviceSid)(A;;0x001200A9;;;$InteractiveUserSid)(A;;0x00100020;;;S-1-15-2-1)"
+    Set-DirectoryDacl $VersionsRoot $versionsRootSddl
 
     # The digest is owner supplied and immutable to the service. Refuse to
     # silently rotate an existing trust anchor during an ordinary installation.
