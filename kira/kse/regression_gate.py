@@ -77,7 +77,7 @@ def _change(before: float, after: float) -> float:
 def evaluate_before_after(
     baseline: Mapping[str, Any], candidate: Mapping[str, Any], *,
     validation_report: Mapping[str, Any] | None,
-    guardrails: Mapping[str, bool | None],
+    guardrails: Mapping[str, Mapping[str, Any] | None],
     regression_tolerance_percent: float = 5.0,
 ) -> RegressionEvaluation:
     """Only complete, same-environment evidence can pass; no measurements are run here."""
@@ -126,13 +126,47 @@ def evaluate_before_after(
         reasons.append("NO_COMPARABLE_MEASUREMENTS")
     guard_status = {}
     for name in _REQUIRED:
-        value = guardrails.get(name)
-        guard_status[name] = "PASS" if value is True else ("FAIL" if value is False else "BLOCKED")
-        if value is False:
+        evidence = guardrails.get(name)
+        status = evidence.get("status") if isinstance(evidence, Mapping) else None
+        refs = evidence.get("evidence_refs") if isinstance(evidence, Mapping) else None
+        valid_refs = (
+            isinstance(refs, Sequence) and not isinstance(refs, (str, bytes))
+            and len(refs) > 0
+            and all(
+                isinstance(ref, Mapping)
+                and isinstance(ref.get("ref_id"), str) and bool(ref.get("ref_id"))
+                and isinstance(ref.get("kind"), str) and bool(ref.get("kind"))
+                and isinstance(ref.get("sha256"), str)
+                and re.fullmatch(r"[a-fA-F0-9]{64}", ref["sha256"]) is not None
+                for ref in refs
+            )
+        )
+        if status == "PASS" and valid_refs:
+            guard_status[name] = "PASS"
+        elif status == "FAIL":
+            guard_status[name] = "FAIL"
             reasons.append(f"GUARDRAIL_FAILED:{name}")
-        elif value is not True:
+        else:
+            guard_status[name] = "BLOCKED"
             reasons.append(f"GUARDRAIL_EVIDENCE_MISSING:{name}")
-    validation_status = str(validation_report.get("status")) if isinstance(validation_report, Mapping) else "MISSING"
+    validation_status = "MISSING"
+    if isinstance(validation_report, Mapping):
+        validation_status = str(validation_report.get("status"))
+        checks = validation_report.get("checks")
+        valid_checks = (
+            isinstance(checks, Sequence) and not isinstance(checks, (str, bytes))
+            and len(checks) > 0
+            and all(
+                isinstance(check, Mapping)
+                and check.get("status") == "PASS"
+                and isinstance(check.get("evidence_refs"), Sequence)
+                and not isinstance(check.get("evidence_refs"), (str, bytes))
+                and len(check["evidence_refs"]) > 0
+                for check in checks
+            )
+        )
+        if validation_status == "PASS" and not valid_checks:
+            validation_status = "INVALID_EVIDENCE"
     if validation_status != "PASS":
         reasons.append("VALIDATION_NOT_PASS")
     failed = any(x.startswith(("PERFORMANCE_REGRESSION:", "GUARDRAIL_FAILED:")) for x in reasons)
