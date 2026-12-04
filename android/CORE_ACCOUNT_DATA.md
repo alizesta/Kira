@@ -8,7 +8,7 @@
 - `GET /v1/settings`: revisioned shared settings. Credential values are not read or cached.
 - `PUT /v1/settings`: optimistic revision write; HTTP 409 is converted to a domain conflict and never silently overwritten.
 - `GET /v1/characters`: only the built-in Kira/Ren/Mika profiles are returned to the Android character domain. Each profile retains its server revision and can be synchronized through the existing `CoreRevisionSyncCoordinator`.
-- `GET /v1/conversations` and `GET /v1/conversations/{id}/messages`: typed, bounded account-wide history reads. Character filtering is performed locally because the current server implementation does not provide a reliable cursor/filter contract.
+- `GET /v1/conversations` and `GET /v1/conversations/{id}/messages`: typed, bounded account-wide history reads with server-side `character_id` filtering and signed continuation cursors.
 
 The app composition root exposes `coreAccountDataRepository(baseUrl)`, `coreAccountSettingsSync(baseUrl)`, and `coreRevisionSync(baseUrl)`. These factories share the same encrypted session store and hardened transport boundary as account authentication.
 
