@@ -429,6 +429,24 @@ mod tests {
     }
 
     #[test]
+    fn server_responses_are_authenticated_and_tamper_evident() {
+        let secret = LaunchSecret::from_bytes([5_u8; 32]);
+        let response = sign_message(
+            &secret,
+            Direction::ServerToClient,
+            1,
+            "req-2",
+            "health",
+            json!({"status":"READY"}),
+        );
+        assert!(response.is_ok());
+        let mut response = response.unwrap();
+        assert!(verify_server_message(&secret, &response).is_ok());
+        response.payload = json!({"status":"COMPROMISED"});
+        assert!(verify_server_message(&secret, &response).is_err());
+    }
+
+    #[test]
     fn frame_reader_rejects_oversized_lengths() {
         let mut bytes = (MAX_FRAME_BYTES as u32 + 1).to_be_bytes().to_vec();
         let mut cursor = std::io::Cursor::new(std::mem::take(&mut bytes));

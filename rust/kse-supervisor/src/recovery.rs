@@ -213,6 +213,59 @@ mod tests {
     }
 
     #[test]
+    fn verified_bundle_checks_manifest_and_file_hashes() {
+        let root = temporary_root();
+        let contents = b"known-good recovery payload";
+        assert!(fs::write(root.join("app.bin"), contents).is_ok());
+        let manifest = RecoveryManifest {
+            schema_version: "1.0".to_owned(),
+            bundle_id: "bundle-1".to_owned(),
+            source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            created_at: "2026-12-04T00:00:00Z".to_owned(),
+            files: vec![RecoveryFile {
+                path: "app.bin".to_owned(),
+                length: contents.len() as u64,
+                sha256: sha256_bytes(contents),
+            }],
+        };
+        let encoded = serde_json::to_vec(&manifest);
+        assert!(encoded.is_ok());
+        let encoded = encoded.unwrap();
+        let trusted_digest = sha256_bytes(&encoded);
+        let verified = verify_recovery_bundle(&root, &encoded, &trusted_digest);
+        assert!(verified.is_ok());
+        let verified = verified.unwrap();
+        assert_eq!(verified.file_count, 1);
+        assert_eq!(verified.total_bytes, contents.len() as u64);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn duplicate_recovery_paths_are_rejected() {
+        let root = temporary_root();
+        let contents = b"payload";
+        assert!(fs::write(root.join("app.bin"), contents).is_ok());
+        let entry = RecoveryFile {
+            path: "app.bin".to_owned(),
+            length: contents.len() as u64,
+            sha256: sha256_bytes(contents),
+        };
+        let manifest = RecoveryManifest {
+            schema_version: "1.0".to_owned(),
+            bundle_id: "bundle-duplicate".to_owned(),
+            source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            created_at: "2026-12-04T00:00:00Z".to_owned(),
+            files: vec![entry.clone(), entry],
+        };
+        let encoded = serde_json::to_vec(&manifest);
+        assert!(encoded.is_ok());
+        let encoded = encoded.unwrap();
+        let trusted_digest = sha256_bytes(&encoded);
+        assert!(verify_recovery_bundle(&root, &encoded, &trusted_digest).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn manifest_schema_is_strict() {
         let value = json!({
             "schema_version": "1.0",
