@@ -14,7 +14,7 @@ Plans are proposals, not permissions. \`repository.stage_write\` describes a lat
 
 ## Fail-closed validation
 
-Planning is blocked when the index is incomplete, the caller's current revision differs from the snapshot, evidence is missing, a requested symbol cannot be resolved, or a source hash is malformed. MODIFY/DELETE require direct evidence for that exact path. ADD requires an absent target under a directory represented by tracked evidence. Duplicate/case-colliding paths, traversal, absolute paths, backslashes, drive prefixes, wildcards, sensitive path names and protected supervisor/policy paths are rejected.
+Planning is blocked when the index is incomplete, the caller's current revision differs from the snapshot, evidence is missing, a requested symbol cannot be resolved, or a source hash is malformed. MODIFY/DELETE require direct evidence for that exact path. ADD requires an absent target under a directory represented by tracked evidence. Duplicate/case-colliding paths, traversal, absolute paths, backslashes, drive prefixes, wildcards, sensitive/private path names, Git metadata, Windows reserved device names, update/recovery scripts and protected supervisor/policy paths are rejected.
 
 The plan digest is SHA-256 over canonical UTF-8 JSON with sorted keys. Validation rechecks the digest, snapshot ID, source revision, file hashes, symbol references, path operations, capability list and approval gates. A changed repository must be re-indexed and re-planned; plans are not silently rebased.
 

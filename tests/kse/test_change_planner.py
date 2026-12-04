@@ -107,6 +107,20 @@ class SelfChangePlannerTests(unittest.TestCase):
                         self.snapshot, current_revision=self.revision,
                     )
 
+    def test_git_metadata_windows_reserved_names_and_case_collisions_are_rejected(self) -> None:
+        for path in (".git/config", "docs/CON", "docs/COM1.txt", "docs/trailing."):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError):
+                    self.planner.create_plan(
+                        self.intent(authorized_paths=(AuthorizedPath(path, "ADD"),)),
+                        self.snapshot, current_revision=self.revision,
+                    )
+        with self.assertRaisesRegex(ValueError, "collides by case"):
+            self.planner.create_plan(
+                self.intent(authorized_paths=(AuthorizedPath("docs/architecture.md", "ADD"),)),
+                self.snapshot, current_revision=self.revision,
+            )
+
     def test_secret_material_is_rejected_from_plan_text(self) -> None:
         with self.assertRaisesRegex(ValueError, "secret material"):
             self.planner.create_plan(

@@ -42,6 +42,9 @@ _PRIVATE_SEGMENTS = frozenset({
 })
 _WINDOWS_RESERVED_RE = re.compile(r"(?i)^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$")
 _PROTECTED_PREFIXES = (
+    ".git",
+    ".hg",
+    ".svn",
     ".github",
     ".github/workflows",
     "rust/kse-supervisor",
@@ -56,6 +59,8 @@ _PROTECTED_FILES = frozenset({
     "docs/KSE_RECOVERY_SECURITY.md",
     "update_kira.bat",
     "rollback.bat",
+    "scripts/backup_update.ps1",
+    "scripts/rollback_update.ps1",
 })
 
 
