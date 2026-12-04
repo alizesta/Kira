@@ -1,0 +1,197 @@
+"""Security and lifecycle tests for KSE-05.3 (owner-run; not auto-executed)."""
+from __future__ import annotations
+
+import hashlib
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+from kira.kse.staged_patch import PatchManifestRecord, StagedPatchArtifact, StagedPatchService
+from kira.kse.workflow_lifecycle import (
+    AuditJournal, ToolCallAudit, WorkflowLifecycle, WorkflowLifecycleError,
+)
+
+
+class _FakePatchService:
+    def __init__(self) -> None:
+        self.cleaned: list[tuple[str, str]] = []
+
+    def verify_artifact(self, artifact: StagedPatchArtifact) -> None:
+        if artifact.manifest.patch_sha256 != hashlib.sha256(b"patch").hexdigest():
+            raise AssertionError("Unexpected patch digest.")
+
+    def cleanup_patch(self, patch_id: str, *, staging_worktree: str | Path) -> bool:
+        self.cleaned.append((patch_id, str(staging_worktree)))
+        return True
+
+
+class AuditLifecycleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.audit_path = self.root / ".kse" / "workflows" / "wf-test" / "audit.jsonl"
+        self.staging = self.root / "staging"
+        self.staging.mkdir()
+        (self.staging / ".git").mkdir()
+        (self.staging / ".git" / "HEAD").write_text("ref: refs/heads/staging\n", encoding="utf-8")
+        self.workflow_id = "wf-test"
+        self.correlation_id = "corr-test"
+        self.revision = "a" * 40
+
+    def make_workflow(self, patch_service=None) -> WorkflowLifecycle:
+        journal = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        return WorkflowLifecycle(
+            journal=journal,
+            source_revision=self.revision,
+            correlation_id=self.correlation_id,
+            staging_worktree=self.staging,
+            provider="openrouter",
+            model="deepseek-v4",
+            prompt_version="prompt-7",
+            template_version="template-3",
+            patch_service=patch_service,
+        )
+
+    def make_artifact(self) -> StagedPatchArtifact:
+        digest = hashlib.sha256(b"patch").hexdigest()
+        manifest = PatchManifestRecord(
+            schema_version="1.0", patch_id="patch-" + "b" * 32,
+            base_revision=self.revision, head_revision=self.revision,
+            files=(), patch_sha256=digest, protected_paths_touched=(),
+            created_at="2026-12-04T00:00:00Z", correlation_id=self.correlation_id,
+        )
+        return StagedPatchArtifact(
+            manifest=manifest, unified_diff="diff", diff_preview="diff",
+            export_path=str(self.staging / ".kse" / "staged-patches" / manifest.patch_id / "change.patch"),
+            manifest_path=str(self.staging / ".kse" / "staged-patches" / manifest.patch_id / "manifest.json"),
+            staged_files=(),
+        )
+
+    def test_audit_journal_is_correlated_and_hash_chained(self) -> None:
+        journal = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        event = journal.append(
+            event_type="TEST_EVENT", correlation_id=self.correlation_id,
+            source_revision=self.revision,
+            tool_calls=(ToolCallAudit(
+                tool_id="shell.inspect", status="SUCCEEDED",
+                arguments_sha256=hashlib.sha256(b"args").hexdigest(),
+            ),),
+        )
+        self.assertEqual(event.sequence, 1)
+        self.assertEqual(event.correlation_id, self.correlation_id)
+        self.assertTrue(journal.verify())
+        self.assertEqual(len(journal.events()), 1)
+
+    def test_secrets_are_redacted_and_raw_tool_payload_is_never_written(self) -> None:
+        journal = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        journal.append(
+            event_type="REDACTION_TEST", correlation_id=self.correlation_id,
+            source_revision=self.revision,
+            details={
+                "api_key": "do-not-store-this",
+                "message": "Authorization: Bearer abcdefghijklmnopqrstuvwxyz",
+                "safe": "normal diagnostic",
+            },
+        )
+        raw = self.audit_path.read_text(encoding="utf-8")
+        self.assertNotIn("do-not-store-this", raw)
+        self.assertNotIn("abcdefghijklmnopqrstuvwxyz", raw)
+        self.assertIn("[REDACTED]", raw)
+        self.assertIn("normal diagnostic", raw)
+
+    def test_tampered_audit_record_fails_closed(self) -> None:
+        journal = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        journal.append(
+            event_type="TEST_EVENT", correlation_id=self.correlation_id,
+            source_revision=self.revision,
+        )
+        raw = self.audit_path.read_text(encoding="utf-8").replace("TEST_EVENT", "ALTERED_EVENT")
+        self.audit_path.write_text(raw, encoding="utf-8")
+        with self.assertRaisesRegex(WorkflowLifecycleError, "hash verification"):
+            journal.verify()
+
+    def test_pause_resume_and_terminal_state_rules(self) -> None:
+        workflow = self.make_workflow()
+        self.assertEqual(workflow.start(), "RUNNING")
+        self.assertEqual(workflow.pause("owner_requested"), "PAUSED")
+        self.assertEqual(workflow.resume(), "RUNNING")
+        self.assertEqual(workflow.complete(), "COMPLETED")
+        with self.assertRaisesRegex(WorkflowLifecycleError, "terminal"):
+            workflow.cancel()
+
+    def test_cancel_cleans_unhanded_off_staged_patch(self) -> None:
+        cleanup = _FakePatchService()
+        workflow = self.make_workflow(cleanup)
+        workflow.start()
+        artifact = self.make_artifact()
+        workflow.attach_patch(artifact)
+        self.assertEqual(workflow.cancel(), "CANCELLED")
+        self.assertEqual(cleanup.cleaned, [(artifact.manifest.patch_id, str(self.staging))])
+
+    def test_owner_handoff_preserves_patch_on_cancel(self) -> None:
+        cleanup = _FakePatchService()
+        workflow = self.make_workflow(cleanup)
+        workflow.start()
+        artifact = self.make_artifact()
+        workflow.attach_patch(artifact)
+        handoff = workflow.owner_diff_handoff(artifact)
+        self.assertEqual(handoff["patch_sha256"], artifact.patch_sha256)
+        self.assertEqual(workflow.cancel(), "CANCELLED")
+        self.assertEqual(cleanup.cleaned, [])
+
+    def test_interrupted_running_work_recovers_paused_and_cleans_patch(self) -> None:
+        cleanup = _FakePatchService()
+        first = self.make_workflow(cleanup)
+        first.start()
+        artifact = self.make_artifact()
+        first.attach_patch(artifact)
+        recovered = self.make_workflow(cleanup)
+        self.assertEqual(recovered.state, "PAUSED")
+        self.assertEqual(len(cleanup.cleaned), 1)
+        self.assertEqual(recovered.resume(), "RUNNING")
+
+    def test_interrupted_cancel_finishes_cancellation(self) -> None:
+        cleanup = _FakePatchService()
+        first = self.make_workflow(cleanup)
+        first.start()
+        first.attach_patch(self.make_artifact())
+        first._transition("CANCEL_REQUESTED", "CANCEL_REQUESTED")
+        recovered = self.make_workflow(cleanup)
+        self.assertEqual(recovered.state, "CANCELLED")
+        self.assertEqual(len(cleanup.cleaned), 1)
+
+    def test_tool_call_records_hashes_not_arguments_or_results(self) -> None:
+        workflow = self.make_workflow()
+        workflow.start()
+        workflow.record_tool_call(
+            tool_id="repo.read", status="SUCCEEDED",
+            arguments={"path": "src/main.py", "token": "secret-value"},
+            result={"content": "private source"},
+        )
+        raw = self.audit_path.read_text(encoding="utf-8")
+        self.assertNotIn("secret-value", raw)
+        self.assertNotIn("private source", raw)
+        self.assertIn("arguments_sha256", raw)
+        self.assertIn("result_sha256", raw)
+
+    def test_invalid_transition_does_not_append_event(self) -> None:
+        workflow = self.make_workflow()
+        before = len(workflow.journal.events())
+        with self.assertRaisesRegex(WorkflowLifecycleError, "Invalid lifecycle transition"):
+            workflow.pause()
+        self.assertEqual(len(workflow.journal.events()), before)
+
+    def test_staged_patch_cleanup_rejects_wrong_manifest_identity(self) -> None:
+        stage = self.staging
+        patch_id = "patch-" + "c" * 32
+        target = stage / ".kse" / "staged-patches" / patch_id
+        target.mkdir(parents=True)
+        (target / "manifest.json").write_text('{"patch_id":"other"}', encoding="utf-8")
+        with self.assertRaisesRegex(Exception, "identity mismatch"):
+            StagedPatchService().cleanup_patch(patch_id, staging_worktree=stage)
+
+
+if __name__ == "__main__":
+    unittest.main()
