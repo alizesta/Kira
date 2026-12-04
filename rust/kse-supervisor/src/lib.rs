@@ -9,6 +9,8 @@ pub mod ipc;
 pub mod path_policy;
 pub mod recovery;
 pub mod supervisor;
+#[cfg(windows)]
+pub mod windows_pipe;
 
 use std::io;
 
