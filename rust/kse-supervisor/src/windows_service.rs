@@ -366,7 +366,7 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
             return Ok(());
         }
         let active_version = deployment_store.active_version(&deployment.active_pointer_path)?;
-        let health_metadata = match active_version {
+        let active_metadata = match active_version {
             Some(version) => json!({
                 "bundle_id": version.bundle_id,
                 "source_commit": version.source_commit,
@@ -374,6 +374,13 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
             }),
             None => Value::Null,
         };
+        let deployment_phase = deployment.journal.latest()
+            .map(|snapshot| format!("{:?}", snapshot.phase))
+            .unwrap_or_else(|| "EMPTY".to_owned());
+        let health_metadata = json!({
+            "active_version": active_metadata,
+            "deployment_phase": deployment_phase
+        });
         let mut action_handler = |action: &str, payload: Value| -> Result<Value> {
             match action {
                 "activate" => {
