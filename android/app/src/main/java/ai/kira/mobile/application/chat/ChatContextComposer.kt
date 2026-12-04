@@ -70,8 +70,11 @@ class ChatContextComposer(
             "Character system instruction exceeds the configured context limit."
         }
 
+        val memoryNow = nowMillis().also { require(it >= 0L) { "Clock returned a negative timestamp." } }
+        // Opportunistic, bounded cleanup: expired session memories are never exposed to the model.
+        localMemory?.purgeExpired(accountId, deviceId, memoryNow)
         val memoryBlock = buildMemoryBlock(
-            localMemory?.active(accountId, deviceId, characterId, sessionId, nowMillis(), MAX_MEMORY_ENTRIES).orEmpty()
+            localMemory?.active(accountId, deviceId, characterId, sessionId, memoryNow, MAX_MEMORY_ENTRIES).orEmpty()
         )
         val composedSystemInstruction = if (memoryBlock.isEmpty()) systemInstruction else {
             systemInstruction + "\n\n" + memoryBlock
@@ -173,12 +176,23 @@ class ChatContextComposer(
             val prefix = if (entry.kind == ai.kira.mobile.domain.model.LocalMemoryKind.LONG_TERM) "\n- " else "\n- [session] "
             val available = remaining - prefix.length
             if (available <= 0) break
-            val content = if (entry.content.length <= available) entry.content else entry.content.take(available)
+            val content = safePrefix(entry.content, available)
             output.append(prefix).append(content)
             remaining -= prefix.length + content.length
             if (content.length < entry.content.length) break
         }
         return output.toString()
+    }
+
+    private fun safePrefix(value: String, maxChars: Int): String {
+        if (value.length <= maxChars) return value
+        var end = maxChars
+        if (end > 0 && Character.isHighSurrogate(value[end - 1]) && end < value.length &&
+            Character.isLowSurrogate(value[end])
+        ) {
+            end--
+        }
+        return value.substring(0, end)
     }
 
     private fun validatePage(
