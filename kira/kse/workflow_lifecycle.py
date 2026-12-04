@@ -514,14 +514,16 @@ class WorkflowLifecycle:
             if self._patch_id is not None and not self._owner_handoff:
                 try:
                     self.patch_service.cleanup_patch(
-                        self._patch_id, staging_worktree=self.staging_worktree,
-                    expected_patch_sha256=self._patch_sha256,
+                        self._patch_id,
+                        staging_worktree=self.staging_worktree,
                         expected_patch_sha256=self._patch_sha256,
                     )
                 except StagedPatchError as exc:
                     self._record("CLEANUP_BLOCKED", details={"reason": str(exc)[:240]})
                     raise WorkflowLifecycleError("Cancellation is pending; staged artifact cleanup was blocked.") from exc
                 self._record("STAGED_ARTIFACT_CLEANED", details={"patch_id": self._patch_id})
+                self._patch_id = None
+                self._patch_sha256 = None
             self._transition("CANCELLED", "WORKFLOW_CANCELLED")
             return self.state
 
@@ -538,7 +540,9 @@ class WorkflowLifecycle:
             if self._patch_id is not None and not self._owner_handoff:
                 try:
                     self.patch_service.cleanup_patch(
-                        self._patch_id, staging_worktree=self.staging_worktree,
+                        self._patch_id,
+                        staging_worktree=self.staging_worktree,
+                        expected_patch_sha256=self._patch_sha256,
                     )
                 except StagedPatchError as exc:
                     self._record("FAILURE_CLEANUP_BLOCKED", details={"reason": str(exc)[:240]})
@@ -609,7 +613,11 @@ class WorkflowLifecycle:
         if self.state == "RUNNING":
             if self._patch_id is not None and not self._owner_handoff:
                 try:
-                    self.patch_service.cleanup_patch(self._patch_id, staging_worktree=self.staging_worktree)
+                    self.patch_service.cleanup_patch(
+                        self._patch_id,
+                        staging_worktree=self.staging_worktree,
+                        expected_patch_sha256=self._patch_sha256,
+                    )
                 except StagedPatchError as exc:
                     self._record("RECOVERY_CLEANUP_BLOCKED", details={"reason": str(exc)[:240]})
                     self.state = "PAUSED"
