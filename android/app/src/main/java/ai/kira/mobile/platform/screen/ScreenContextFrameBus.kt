@@ -16,10 +16,12 @@ object ScreenContextFrameBus {
     private val mutableActive = MutableStateFlow(false)
     private val mutableStatus = MutableStateFlow<String?>(null)
     private val mutableLatestFrame = MutableStateFlow<ScreenContextFrame?>(null)
+    private val mutableSelectedFrame = MutableStateFlow<ScreenContextFrame?>(null)
 
     val active: StateFlow<Boolean> = mutableActive.asStateFlow()
     val status: StateFlow<String?> = mutableStatus.asStateFlow()
     val latestFrame: StateFlow<ScreenContextFrame?> = mutableLatestFrame.asStateFlow()
+    val selectedFrame: StateFlow<ScreenContextFrame?> = mutableSelectedFrame.asStateFlow()
 
     internal fun setActive(value: Boolean) {
         mutableActive.value = value
@@ -33,7 +35,15 @@ object ScreenContextFrameBus {
         mutableLatestFrame.value = frame
     }
 
-    internal fun clear() {
+    internal fun pinLatestFrame() {
+        mutableLatestFrame.value?.let { mutableSelectedFrame.value = it }
+    }
+
+    internal fun clearLatestFrame() {
         mutableLatestFrame.value = null
+    }
+
+    internal fun clearSelectedFrame() {
+        mutableSelectedFrame.value = null
     }
 }
