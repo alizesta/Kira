@@ -55,7 +55,7 @@ class ReviewEvidence:
             raise ValueError("Evidence SHA-256 is invalid.")
         if not self.uri or len(self.uri) > 2048 or any(ord(char) < 32 for char in self.uri):
             raise ValueError("Evidence URI is invalid.")
-        if self.evidence_type not in {"SOURCE", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"}:
+        if self.evidence_type not in {"SOURCE", "INDEX_CONTEXT", "TEST_RESULT", "CALL_SITE", "CONTRACT", "FAULT"}:
             raise ValueError("Unsupported evidence type.")
         if self.relation not in {"SUPPORTS", "CONTRADICTS", "NEUTRAL"}:
             raise ValueError("Unsupported evidence relation.")
@@ -195,6 +195,8 @@ class FindingValidationService:
         findings = list(report.findings)
         for item in findings:
             self._validate_finding(item)
+            if item.get("source_revision") != revision:
+                raise ValueError("Finding source revision differs from its review report.")
         finding_ids = {
             _identifier(str(item.get("finding_id", "")), "finding_id")
             for item in findings
@@ -283,6 +285,9 @@ class FindingValidationService:
             raise ValueError("Finding confidence must be finite and between 0 and 1.")
         if not str(finding.get("summary") or "").strip() or len(str(finding["summary"])) > 1024:
             raise ValueError("Finding summary is invalid.")
+        refs = finding.get("evidence_refs", ())
+        if not isinstance(refs, (list, tuple)) or len(refs) > _MAX_EVIDENCE_PER_FINDING:
+            raise ValueError("Finding evidence references are invalid.")
         for field_name, limit in (("affected_paths", 32), ("affected_symbols", 64)):
             values = finding.get(field_name, ())
             if not isinstance(values, (list, tuple)) or len(values) > limit:
