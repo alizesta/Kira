@@ -1,0 +1,548 @@
+"""Fail-closed data-migration planning and recovery protocol for KSE-06.3.
+
+This module owns policy and lifecycle transitions only. It never opens user
+files, runs SQL, invokes migration callbacks, restores backups, or grants
+capabilities. A separately authorized adapter must perform each side effect
+and return evidence to this coordinator.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import uuid
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from enum import Enum
+
+
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+_SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
+_SECRET_SCOPE_RE = re.compile(r"(?i)(secret|credential|password|token|api[_-]?key|private[_-]?key)")
+_CHARACTER_IDS = frozenset({"kira", "ren", "mika"})
+
+
+class MigrationRisk(str, Enum):
+    REVERSIBLE = "REVERSIBLE"
+    DESTRUCTIVE = "DESTRUCTIVE"
+    IRREVERSIBLE = "IRREVERSIBLE"
+
+
+class TransactionMode(str, Enum):
+    TRANSACTIONAL = "TRANSACTIONAL"
+    IDEMPOTENT = "IDEMPOTENT"
+
+
+class RollbackStrategy(str, Enum):
+    VERIFIED_BACKUP = "VERIFIED_BACKUP"
+    COMPENSATING_MIGRATION = "COMPENSATING_MIGRATION"
+
+
+class MigrationState(str, Enum):
+    BACKUP_REQUIRED = "BACKUP_REQUIRED"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    READY = "READY"
+    APPLYING = "APPLYING"
+    APPLIED = "APPLIED"
+    VERIFIED = "VERIFIED"
+    ROLLBACK_PENDING = "ROLLBACK_PENDING"
+    ROLLED_BACK = "ROLLED_BACK"
+    FAILED = "FAILED"
+    BLOCKED = "BLOCKED"
+
+
+class RollbackResult(str, Enum):
+    RESTORED = "RESTORED"
+    PARTIAL = "PARTIAL"
+    FAILED = "FAILED"
+
+
+def _identifier(value: str, label: str) -> str:
+    candidate = str(value or "").strip()
+    if not _ID_RE.fullmatch(candidate):
+        raise ValueError(f"{label} must be a bounded identifier.")
+    return candidate
+
+
+def _version(value: str, label: str) -> str:
+    candidate = str(value or "").strip()
+    if not _VERSION_RE.fullmatch(candidate):
+        raise ValueError(f"{label} must be a bounded schema version.")
+    return candidate
+
+
+def _digest(value: str, label: str) -> str:
+    candidate = str(value or "").strip().lower()
+    if not _SHA256_RE.fullmatch(candidate):
+        raise ValueError(f"{label} must be a SHA-256 digest.")
+    return candidate
+
+
+def _scope(values: tuple[str, ...], label: str = "data_scope") -> tuple[str, ...]:
+    if not isinstance(values, (tuple, list)) or not values or len(values) > 32:
+        raise ValueError(f"{label} must contain between 1 and 32 entries.")
+    normalized = []
+    for value in values:
+        item = _identifier(value, label)
+        if _SECRET_SCOPE_RE.search(item):
+            raise ValueError("Credentials and secret-bearing data are outside migration scope.")
+        normalized.append(item)
+    if len({item.casefold() for item in normalized}) != len(normalized):
+        raise ValueError(f"{label} must not contain duplicates.")
+    return tuple(sorted(normalized, key=str.casefold))
+
+
+def _timestamp(value: str, label: str) -> datetime:
+    candidate = str(value or "").strip()
+    try:
+        parsed = datetime.fromisoformat(candidate.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{label} must be an RFC 3339 timestamp.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{label} must include an explicit timezone.")
+    return parsed.astimezone(timezone.utc)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _safe_reference(value: str, label: str = "evidence_ref") -> str:
+    candidate = str(value or "").strip()
+    if not candidate or len(candidate) > 512 or any(ord(char) < 32 for char in candidate):
+        raise ValueError(f"{label} must be non-empty bounded reference metadata.")
+    if _SECRET_SCOPE_RE.search(candidate):
+        raise ValueError(f"{label} must not contain secret-bearing labels.")
+    return candidate
+
+
+@dataclass(frozen=True)
+class MigrationPlan:
+    migration_id: str
+    store_id: str
+    source_schema_version: str
+    target_schema_version: str
+    source_revision: str
+    data_scope: tuple[str, ...]
+    risk: MigrationRisk
+    transaction_mode: TransactionMode
+    rollback_strategy: RollbackStrategy
+    character_id: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "migration_id", _identifier(self.migration_id, "migration_id"))
+        object.__setattr__(self, "store_id", _identifier(self.store_id, "store_id"))
+        object.__setattr__(
+            self, "source_schema_version",
+            _version(self.source_schema_version, "source_schema_version"),
+        )
+        object.__setattr__(
+            self, "target_schema_version",
+            _version(self.target_schema_version, "target_schema_version"),
+        )
+        if self.source_schema_version == self.target_schema_version:
+            raise ValueError("A migration must change the schema version.")
+        revision = str(self.source_revision or "").strip()
+        if len(revision) not in (40, 64) or not re.fullmatch(r"[a-fA-F0-9]+", revision):
+            raise ValueError("source_revision must be a full Git commit identifier.")
+        object.__setattr__(self, "source_revision", revision.lower())
+        object.__setattr__(self, "data_scope", _scope(self.data_scope))
+        if not isinstance(self.risk, MigrationRisk):
+            raise TypeError("risk must be a MigrationRisk.")
+        if not isinstance(self.transaction_mode, TransactionMode):
+            raise TypeError("transaction_mode must be a TransactionMode.")
+        if not isinstance(self.rollback_strategy, RollbackStrategy):
+            raise TypeError("rollback_strategy must be a RollbackStrategy.")
+
+        character_scoped = any(
+            item == "character_data" or item.startswith("character_")
+            for item in self.data_scope
+        )
+        if character_scoped:
+            if self.character_id not in _CHARACTER_IDS:
+                raise ValueError("Character-scoped migrations require one explicit character_id.")
+        elif self.character_id is not None:
+            raise ValueError("character_id is valid only for a character-scoped migration.")
+
+    @property
+    def owner_approval_required(self) -> bool:
+        # Application metadata may be migrated without an interactive approval
+        # only when the change is reversible; user/character data is always gated.
+        return (
+            self.risk is not MigrationRisk.REVERSIBLE
+            or any(item != "application_metadata" for item in self.data_scope)
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "migration_id": self.migration_id,
+            "store_id": self.store_id,
+            "source_schema_version": self.source_schema_version,
+            "target_schema_version": self.target_schema_version,
+            "source_revision": self.source_revision,
+            "data_scope": list(self.data_scope),
+            "risk": self.risk.value,
+            "transaction_mode": self.transaction_mode.value,
+            "rollback_strategy": self.rollback_strategy.value,
+            "character_id": self.character_id,
+            "owner_approval_required": self.owner_approval_required,
+        }
+
+    @property
+    def plan_sha256(self) -> str:
+        payload = json.dumps(
+            self.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+            allow_nan=False,
+        ).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+
+@dataclass(frozen=True)
+class MigrationBackupEvidence:
+    backup_id: str
+    migration_id: str
+    store_id: str
+    source_schema_version: str
+    data_scope: tuple[str, ...]
+    sha256: str
+    byte_count: int
+    file_count: int
+    integrity_verified: bool
+    restore_tested: bool
+    evidence_ref: str
+    created_at: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "backup_id", _identifier(self.backup_id, "backup_id"))
+        object.__setattr__(self, "migration_id", _identifier(self.migration_id, "migration_id"))
+        object.__setattr__(self, "store_id", _identifier(self.store_id, "store_id"))
+        object.__setattr__(
+            self, "source_schema_version",
+            _version(self.source_schema_version, "source_schema_version"),
+        )
+        object.__setattr__(self, "data_scope", _scope(self.data_scope))
+        object.__setattr__(self, "sha256", _digest(self.sha256, "backup sha256"))
+        for name, value in (("byte_count", self.byte_count), ("file_count", self.file_count)):
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
+        if not isinstance(self.integrity_verified, bool) or not isinstance(self.restore_tested, bool):
+            raise TypeError("backup verification flags must be booleans.")
+        object.__setattr__(self, "evidence_ref", _safe_reference(self.evidence_ref))
+        _timestamp(self.created_at, "created_at")
+
+
+@dataclass(frozen=True)
+class MigrationApproval:
+    approval_id: str
+    plan_sha256: str
+    approver_id: str
+    approved: bool
+    issued_at: str
+    expires_at: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "approval_id", _identifier(self.approval_id, "approval_id"))
+        object.__setattr__(self, "plan_sha256", _digest(self.plan_sha256, "approval plan_sha256"))
+        approver = _identifier(self.approver_id, "approver_id")
+        if approver.casefold() in {"model", "assistant", "agent", "kira"}:
+            raise ValueError("A model or agent cannot act as migration approver.")
+        object.__setattr__(self, "approver_id", approver)
+        if not isinstance(self.approved, bool):
+            raise TypeError("approved must be a boolean.")
+        issued = _timestamp(self.issued_at, "issued_at")
+        expires = _timestamp(self.expires_at, "expires_at")
+        if expires <= issued:
+            raise ValueError("Approval expiry must be later than issue time.")
+
+
+@dataclass(frozen=True)
+class MigrationRollbackEvidence:
+    rollback_id: str
+    migration_id: str
+    plan_sha256: str
+    backup_id: str
+    result: RollbackResult
+    restored_sha256: str | None
+    evidence_ref: str
+    out_of_scope_unchanged: bool
+    created_at: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rollback_id", _identifier(self.rollback_id, "rollback_id"))
+        object.__setattr__(self, "migration_id", _identifier(self.migration_id, "migration_id"))
+        object.__setattr__(self, "plan_sha256", _digest(self.plan_sha256, "rollback plan_sha256"))
+        object.__setattr__(self, "backup_id", _identifier(self.backup_id, "backup_id"))
+        if not isinstance(self.result, RollbackResult):
+            raise TypeError("result must be a RollbackResult.")
+        if self.restored_sha256 is not None:
+            object.__setattr__(
+                self, "restored_sha256",
+                _digest(self.restored_sha256, "restored_sha256"),
+            )
+        object.__setattr__(self, "evidence_ref", _safe_reference(self.evidence_ref))
+        if not isinstance(self.out_of_scope_unchanged, bool):
+            raise TypeError("out_of_scope_unchanged must be a boolean.")
+        _timestamp(self.created_at, "created_at")
+
+
+@dataclass(frozen=True)
+class MigrationRecord:
+    plan: MigrationPlan
+    state: MigrationState
+    correlation_id: str
+    created_at: str
+    updated_at: str
+    backup: MigrationBackupEvidence | None = None
+    approval: MigrationApproval | None = None
+    before_sha256: str | None = None
+    after_sha256: str | None = None
+    verification_ref: str | None = None
+    rollback: MigrationRollbackEvidence | None = None
+    failure_code: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.plan, MigrationPlan):
+            raise TypeError("plan must be a MigrationPlan.")
+        if not isinstance(self.state, MigrationState):
+            raise TypeError("state must be a MigrationState.")
+        object.__setattr__(self, "correlation_id", _identifier(self.correlation_id, "correlation_id"))
+        _timestamp(self.created_at, "created_at")
+        _timestamp(self.updated_at, "updated_at")
+        if self.before_sha256 is not None:
+            object.__setattr__(self, "before_sha256", _digest(self.before_sha256, "before_sha256"))
+        if self.after_sha256 is not None:
+            object.__setattr__(self, "after_sha256", _digest(self.after_sha256, "after_sha256"))
+        if self.verification_ref is not None:
+            object.__setattr__(self, "verification_ref", _safe_reference(self.verification_ref))
+        if self.failure_code is not None:
+            object.__setattr__(self, "failure_code", _identifier(self.failure_code, "failure_code"))
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "schema_version": "1.0",
+            "plan": self.plan.to_dict(),
+            "plan_sha256": self.plan.plan_sha256,
+            "state": self.state.value,
+            "correlation_id": self.correlation_id,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "backup": None if self.backup is None else {
+                "backup_id": self.backup.backup_id,
+                "store_id": self.backup.store_id,
+                "source_schema_version": self.backup.source_schema_version,
+                "data_scope": list(self.backup.data_scope),
+                "sha256": self.backup.sha256,
+                "byte_count": self.backup.byte_count,
+                "file_count": self.backup.file_count,
+                "integrity_verified": self.backup.integrity_verified,
+                "restore_tested": self.backup.restore_tested,
+                "evidence_ref": self.backup.evidence_ref,
+                "created_at": self.backup.created_at,
+            },
+            "approval": None if self.approval is None else {
+                "approval_id": self.approval.approval_id,
+                "plan_sha256": self.approval.plan_sha256,
+                "approver_id": self.approval.approver_id,
+                "approved": self.approval.approved,
+                "issued_at": self.approval.issued_at,
+                "expires_at": self.approval.expires_at,
+            },
+            "before_sha256": self.before_sha256,
+            "after_sha256": self.after_sha256,
+            "verification_ref": self.verification_ref,
+            "rollback_id": None if self.rollback is None else self.rollback.rollback_id,
+            "failure_code": self.failure_code,
+        }
+
+
+class MigrationCoordinator:
+    """Pure fail-closed migration state transitions; never runs a migration."""
+
+    @staticmethod
+    def _updated(record: MigrationRecord, state: MigrationState, **changes: object) -> MigrationRecord:
+        return replace(record, state=state, updated_at=_now(), **changes)
+
+    def create(self, plan: MigrationPlan, correlation_id: str | None = None) -> MigrationRecord:
+        if not isinstance(plan, MigrationPlan):
+            raise TypeError("plan must be a MigrationPlan.")
+        now = _now()
+        return MigrationRecord(
+            plan=plan,
+            state=MigrationState.BACKUP_REQUIRED,
+            correlation_id=_identifier(correlation_id or f"migration:{uuid.uuid4().hex}", "correlation_id"),
+            created_at=now,
+            updated_at=now,
+        )
+
+    def attach_backup(
+        self, record: MigrationRecord, backup: MigrationBackupEvidence
+    ) -> MigrationRecord:
+        if record.state is not MigrationState.BACKUP_REQUIRED:
+            raise ValueError("A backup can only be attached while BACKUP_REQUIRED.")
+        plan = record.plan
+        checks = (
+            (backup.migration_id == plan.migration_id, "BACKUP_MIGRATION_MISMATCH"),
+            (backup.store_id == plan.store_id, "BACKUP_STORE_MISMATCH"),
+            (backup.source_schema_version == plan.source_schema_version, "BACKUP_SCHEMA_MISMATCH"),
+            (backup.data_scope == plan.data_scope, "BACKUP_SCOPE_MISMATCH"),
+            (backup.integrity_verified, "BACKUP_INTEGRITY_UNVERIFIED"),
+            (backup.restore_tested, "BACKUP_RESTORE_UNTESTED"),
+        )
+        failure = next((code for passed, code in checks if not passed), None)
+        if failure is not None:
+            return self._updated(record, MigrationState.BLOCKED, failure_code=failure)
+        state = (
+            MigrationState.AWAITING_APPROVAL
+            if plan.owner_approval_required else MigrationState.READY
+        )
+        return self._updated(record, state, backup=backup)
+
+    def approve(
+        self,
+        record: MigrationRecord,
+        approval: MigrationApproval,
+        *,
+        now: datetime | None = None,
+    ) -> MigrationRecord:
+        if record.state is not MigrationState.AWAITING_APPROVAL:
+            raise ValueError("Migration is not awaiting owner approval.")
+        if not isinstance(approval, MigrationApproval):
+            raise TypeError("approval must be a MigrationApproval.")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must include an explicit timezone.")
+        if not approval.approved:
+            return self._updated(record, MigrationState.BLOCKED, failure_code="OWNER_DENIED")
+        if approval.plan_sha256 != record.plan.plan_sha256:
+            return self._updated(record, MigrationState.BLOCKED, failure_code="STALE_APPROVAL")
+        if not (_timestamp(approval.issued_at, "issued_at") <= current.astimezone(timezone.utc)
+                < _timestamp(approval.expires_at, "expires_at")):
+            return self._updated(record, MigrationState.BLOCKED, failure_code="APPROVAL_EXPIRED")
+        return self._updated(record, MigrationState.READY, approval=approval)
+
+    def begin(
+        self, record: MigrationRecord, *, now: datetime | None = None
+    ) -> MigrationRecord:
+        if record.state is not MigrationState.READY:
+            raise ValueError("Migration is not ready to begin.")
+        backup = record.backup
+        if backup is None or not backup.integrity_verified or not backup.restore_tested:
+            return self._updated(record, MigrationState.BLOCKED, failure_code="BACKUP_NOT_RESTORABLE")
+        if record.plan.owner_approval_required:
+            approval = record.approval
+            if approval is None or not approval.approved:
+                return self._updated(record, MigrationState.BLOCKED, failure_code="OWNER_APPROVAL_MISSING")
+            current = now or datetime.now(timezone.utc)
+            if current.tzinfo is None or current.utcoffset() is None:
+                raise ValueError("now must include an explicit timezone.")
+            if not (_timestamp(approval.issued_at, "issued_at") <= current.astimezone(timezone.utc)
+                    < _timestamp(approval.expires_at, "expires_at")):
+                return self._updated(record, MigrationState.BLOCKED, failure_code="APPROVAL_EXPIRED")
+        return self._updated(record, MigrationState.APPLYING)
+
+    def mark_applied(
+        self,
+        record: MigrationRecord,
+        *,
+        before_sha256: str,
+        after_sha256: str,
+    ) -> MigrationRecord:
+        if record.state is not MigrationState.APPLYING:
+            raise ValueError("Migration must be APPLYING before recording an applied result.")
+        before = _digest(before_sha256, "before_sha256")
+        after = _digest(after_sha256, "after_sha256")
+        if record.backup is None or before != record.backup.sha256:
+            return self._updated(
+                record, MigrationState.ROLLBACK_PENDING,
+                before_sha256=before, after_sha256=after,
+                failure_code="PRE_MIGRATION_STATE_MISMATCH",
+            )
+        return self._updated(
+            record, MigrationState.APPLIED,
+            before_sha256=before, after_sha256=after,
+        )
+
+    def verify(
+        self,
+        record: MigrationRecord,
+        *,
+        observed_schema_version: str,
+        observed_sha256: str,
+        evidence_ref: str,
+    ) -> MigrationRecord:
+        if record.state is not MigrationState.APPLIED:
+            raise ValueError("Only an APPLIED migration can be verified.")
+        observed_schema = _version(observed_schema_version, "observed_schema_version")
+        observed_digest = _digest(observed_sha256, "observed_sha256")
+        reference = _safe_reference(evidence_ref)
+        if observed_schema != record.plan.target_schema_version:
+            return self._updated(
+                record, MigrationState.ROLLBACK_PENDING,
+                verification_ref=reference, failure_code="TARGET_SCHEMA_MISMATCH",
+            )
+        if record.after_sha256 is None or observed_digest != record.after_sha256:
+            return self._updated(
+                record, MigrationState.ROLLBACK_PENDING,
+                verification_ref=reference, failure_code="POST_MIGRATION_DIGEST_MISMATCH",
+            )
+        return self._updated(
+            record, MigrationState.VERIFIED, verification_ref=reference,
+        )
+
+    def recover_interrupted(self, record: MigrationRecord) -> MigrationRecord:
+        """Restart recovery never resumes an uncertain write; it requires restore."""
+        if record.state not in {MigrationState.APPLYING, MigrationState.APPLIED}:
+            return record
+        backup = record.backup
+        if backup is None or not backup.integrity_verified or not backup.restore_tested:
+            return self._updated(
+                record, MigrationState.BLOCKED, failure_code="INTERRUPTED_WITHOUT_RESTORABLE_BACKUP",
+            )
+        return self._updated(
+            record, MigrationState.ROLLBACK_PENDING, failure_code="INTERRUPTED_MIGRATION",
+        )
+
+    def record_rollback(
+        self,
+        record: MigrationRecord,
+        evidence: MigrationRollbackEvidence,
+    ) -> MigrationRecord:
+        if record.state is not MigrationState.ROLLBACK_PENDING:
+            raise ValueError("Rollback evidence is accepted only while ROLLBACK_PENDING.")
+        if not isinstance(evidence, MigrationRollbackEvidence):
+            raise TypeError("evidence must be MigrationRollbackEvidence.")
+        backup = record.backup
+        matches = (
+            backup is not None
+            and evidence.migration_id == record.plan.migration_id
+            and evidence.plan_sha256 == record.plan.plan_sha256
+            and evidence.backup_id == backup.backup_id
+        )
+        restored = (
+            matches
+            and evidence.result is RollbackResult.RESTORED
+            and evidence.restored_sha256 == backup.sha256
+            and evidence.out_of_scope_unchanged
+        )
+        if not restored:
+            return self._updated(
+                record, MigrationState.FAILED, rollback=evidence,
+                failure_code="ROLLBACK_EVIDENCE_INCOMPLETE",
+            )
+        return self._updated(record, MigrationState.ROLLED_BACK, rollback=evidence)
+
+
+__all__ = [
+    "MigrationApproval",
+    "MigrationBackupEvidence",
+    "MigrationCoordinator",
+    "MigrationPlan",
+    "MigrationRecord",
+    "MigrationRisk",
+    "MigrationRollbackEvidence",
+    "MigrationState",
+    "RollbackResult",
+    "RollbackStrategy",
+    "TransactionMode",
+]
