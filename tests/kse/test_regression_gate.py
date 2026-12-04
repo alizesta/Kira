@@ -17,13 +17,19 @@ ENVIRONMENT = {
     "python": "3.13.0",
     "logical_cpus": 8,
 }
+_EVIDENCE = [{
+    "ref_id": "evidence:regression-test",
+    "kind": "validation",
+    "sha256": "a" * 64,
+}]
 GUARDRAILS = {
-    "correctness": True,
-    "reliability": True,
-    "accessibility": True,
-    "character_isolation": True,
+    name: {"status": "PASS", "evidence_refs": _EVIDENCE}
+    for name in ("correctness", "reliability", "accessibility", "character_isolation")
 }
-VALIDATION = {"status": "PASS"}
+VALIDATION = {
+    "status": "PASS",
+    "checks": [{"status": "PASS", "evidence_refs": _EVIDENCE}],
+}
 
 
 def _report(revision: str, *, multiplier: float = 1.0) -> dict:
@@ -85,7 +91,7 @@ def test_missing_character_isolation_evidence_blocks_gate():
 
 def test_failed_accessibility_guardrail_fails_gate():
     guardrails = dict(GUARDRAILS)
-    guardrails["accessibility"] = False
+    guardrails["accessibility"] = {"status": "FAIL", "evidence_refs": _EVIDENCE}
     result = _evaluate(guardrails=guardrails)
     assert result.status == "FAIL"
     assert "GUARDRAIL_FAILED:accessibility" in result.reason_codes
