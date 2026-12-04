@@ -59,6 +59,7 @@ PROTECTED_EXACT = frozenset({
     "kira/kse/validation.py",
     "kira/kse/self_review.py",
     "kira/kse/review_validation.py",
+    "kira/kse/capability_gap.py",
     "kira/kse/models.py",
     "kira/kse/schemas/v1/common.schema.json",
     "kira/kse/schemas/v1/security.schema.json",
