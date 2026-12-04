@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ai.kira.mobile.application.KiraContainer
 import ai.kira.mobile.application.CoreConnectedServices
+import ai.kira.mobile.application.routing.ProviderRouteSelector
 import androidx.compose.material3.Checkbox
 import ai.kira.mobile.domain.model.CharacterCatalog
 import ai.kira.mobile.domain.model.CharacterId
@@ -310,7 +311,14 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             val snapshot = container.chatInteractor.openLatest(character)
             conversation = snapshot?.conversation
             messages = snapshot?.messages.orEmpty()
-            lastRoute = messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.route.orEmpty()
+            val recentRoute = messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.route.orEmpty()
+            val selectedDeviceRoute = withContext(Dispatchers.IO) {
+                ProviderRouteSelector().select(container.providers.routes(identity.accountId, identity.deviceId)).firstOrNull()
+            }
+            lastRoute = recentRoute.ifBlank {
+                selectedDeviceRoute?.let { it.providerId + "/" + it.modelId + " · Device" }
+                    ?: "هیچ مسیر Device واجدشرایطی تنظیم نشده است."
+            }
             errorText = null
         } catch (error: CancellationException) {
             throw error
@@ -413,6 +421,14 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         )
         if (executionMode == MobileExecutionMode.CONNECTED) {
             Text("وضعیت همگام‌سازی: " + coreSyncStatus, style = MaterialTheme.typography.labelSmall)
+        }
+        if (executionMode == MobileExecutionMode.CONNECTED) {
+            Text(
+                if (coreRouteSnapshot == "[]") "تنظیم مسیر ابری: در Core مسیر ابری ثبت نشده است."
+                else "تنظیم مسیر ابری: از Core دریافت شد؛ انتخاب نهایی سمت سرور انجام می‌شود.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         if (lastRoute.isNotBlank()) {
             Text("مسیر فعال: " + lastRoute, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
