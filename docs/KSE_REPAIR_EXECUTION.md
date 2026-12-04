@@ -39,9 +39,9 @@ The default policy is:
 
 The attempt budget key binds the fault ID, component, reason code, handler ID and exact logical resource scope. A cooldown/budget decision is recomputed from verified journal entries after restart. Reusing the same plan digest is rejected after it has an execution intent.
 
-Every attempt uses the ordering below:
+After all revision, health, authorization, cooldown and budget checks pass, an owner-gated attempt uses the ordering below:
 
-APPROVAL_ACCEPTED (when required) → ACTION_INTENT → ACTION_APPLIED → PROBE_RECHECK → ACTION_OUTCOME
+APPROVAL_CONSUMPTION_INTENT → external one-time owner verification/consumption → APPROVAL_ACCEPTED → ACTION_INTENT → ACTION_APPLIED → PROBE_RECHECK → ACTION_OUTCOME
 
 A failed health recheck appends rollback intent/outcome and a second exact-probe record before the final action outcome. The audit journal is re-verified before each append; append failure prevents the next protected side effect.
 
@@ -68,6 +68,6 @@ An action is never promoted into a new handler or policy rule by success. KSE-07
 
 ## Verification and remaining integration
 
-Sixteen focused execution regression tests are authored for exact-probe success, stale-fault blocking, missing authorization, revision mismatch, unresolved intent replay, cooldown/budget reconstruction, circuit opening, rollback verification, unknown outcomes, owner-gated approval and audit failure. Three additional exact-probe tests are authored in tests/kse/test_health.py. Tests are **not executed**.
+Eighteen focused execution regression tests are authored for exact-probe success, stale-fault blocking, missing authorization, revision mismatch, unresolved intent replay, cooldown/budget reconstruction, circuit opening, rollback verification, unknown outcomes, owner-gated approval, approval-consumption ordering and audit failure. Three additional exact-probe tests are authored in tests/kse/test_health.py. Tests are **not executed**.
 
 No Python tests, compile/import check, GitHub Actions, build, lint, Windows runtime, real file/cache/index/worker executor, policy/authorization verifier, owner approval service, backup validator or recovery adapter has been wired or tested. Until trusted composition-root dependencies are implemented and owner-verified, no production repair action is enabled. KSE-07.3 is source/contract implementation only; it is not proof of an active autonomous repair capability.
