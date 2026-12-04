@@ -129,6 +129,18 @@ def test_pass_or_fail_check_requires_evidence():
         full_report_with_checks((CheckRecord("tests", "Tests", "PASS"),))
 
 
+def test_unknown_evidence_kind_is_rejected():
+    bad_refs = ({"ref_id": "evidence:1", "kind": "custom", "sha256": DIGEST},)
+    with pytest.raises(MaintenanceReportError, match="outside the v1 contract"):
+        MaintenanceReportBuilder().build(
+            snapshot(),
+            findings=(FindingRecord("finding:1", "LOW", "LIKELY", "Finding", bad_refs),),
+            checks=(CheckRecord("not-run", "Not run", "NOT_RUN"),),
+            deployment=DeploymentRecord("NOT_STARTED"),
+            rollback=RollbackRecord("UNKNOWN", reason="Not deployed."),
+        )
+
+
 def test_changed_file_path_traversal_is_rejected():
     with pytest.raises(MaintenanceReportError, match="repository-relative"):
         MaintenanceReportBuilder().build(
