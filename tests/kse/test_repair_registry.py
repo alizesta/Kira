@@ -264,6 +264,21 @@ def test_unknown_or_under_evidenced_fault_remains_report_only():
     assert "INSUFFICIENT_OCCURRENCES" in error.value.assessment.reasons
 
 
+def test_unknown_fault_is_structured_report_only_without_a_handler():
+    fault = _fault("UNREGISTERED_FAILURE", confidence=1.0, occurrences=10)
+    with pytest.raises(RepairPlanRejected) as error:
+        RepairRegistry().build_plan(
+            fault=fault,
+            evidence=(),
+            satisfied_preconditions=(),
+            target_scope=RepairTargetScope(RepairTargetType.GENERATED_CACHE, "cache-one"),
+            source_revision=REVISION,
+            correlation_id="workflow-unknown-fault",
+        )
+    assert error.value.assessment.decision == "REPORT_ONLY"
+    assert error.value.assessment.reasons == ("UNKNOWN_FAULT",)
+
+
 def test_plan_rejects_foreign_evidence_and_invalid_resource_scope():
     fault = _fault("CACHE_CORRUPT", confidence=0.99, occurrences=3)
     foreign = (RepairEvidence("other-fault", "integrity_check", DIGEST, True),)
