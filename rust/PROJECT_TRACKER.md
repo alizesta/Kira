@@ -6,7 +6,7 @@
 **Historical work ledger:** [Kira Work History](../docs/PROJECT_WORK_HISTORY_2026-12-04.md)  
 **Original archived plans:** [KSE](../docs/KSE_TRACKER_ARCHIVE_2026-12-04.md) · [UI](../docs/UI_TRACKER_ARCHIVE_2026-12-03.md) · [Voice](../docs/VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md)
 
-> This is the **only active implementation tracker** for Harness consolidation. All new work uses HNS IDs. Historical KSE/UI/Voice task IDs are read-only archive references. The tracker contains 172 small, ordered tasks; completion is evidence-based and never inferred from documentation alone.
+> This is the **only active implementation tracker** for Harness consolidation. All new work uses HNS IDs. Historical KSE/UI/Voice task IDs are read-only archive references. The tracker contains 150 ordered tasks (merged IDs are noted on each line); completion is evidence-based and never inferred from documentation alone.
 
 ## Mission
 
@@ -49,7 +49,7 @@ A test authored is not a test run. A source scan is not an import/build. A workf
 16. The Harness must not modify Supervisor trust roots or recovery assets.
 17. Preserve current behavior and data during migration. No source file, old store or adapter is removed before call-site migration, data migration, parity, rollback and owner acceptance.
 18. Work only on `new-main`; inspect branch HEAD and target blob SHA before every write. Never force-push, reset destructively, overwrite other agents or commit to `main`/`کیرا-rust`.
-19. Do not run local tests, builds, CI or GitHub Actions unless the owner explicitly authorizes them. Record tests authored, tests actually run and owner/Windows acceptance separately.
+19. Focused local tests are allowed. Never run, dispatch or rerun GitHub Actions. Record tests authored, tests actually run and owner/Windows acceptance separately.
 20. Work is **sequential**: one primary HNS task active at a time. Read-only inspection may be batched. Do not parallelize implementation tracks or edit files owned by another active task.
 21. Each task handoff names exact files, changed contract, compatibility/data impact, failure/rollback, tests authored/run, Windows acceptance and next task.
 22. No placeholders, `todo!`, `unimplemented!`, silent fallback or success claims without evidence. Rust production code contains no `.unwrap()`/`.expect()`.
@@ -58,17 +58,22 @@ A test authored is not a test run. A source scan is not an import/build. A workf
 
 The detailed proposed package structure and integration seams live in [Kira Harness Architecture §3.1](../docs/KIRA_HARNESS_ARCHITECTURE.md#31-concrete-target-package-layout). The `kira/harness/` package is a **new logical owner to be introduced incrementally**, not a claim that files already exist. Existing domain packages stay in place and are adapted; they are not duplicated under Harness.
 
-## Ordered implementation plan — 172 tasks
+## Execution order (overrides phase numbering)
+
+1. **Measure first:** HNS-001, 009, 172, 173.
+2. **Thin vertical slice:** chat → Gemini → one tool → policy → result, using the minimum of HNS-010–037, 052, 070, 077 plus HNS-174 and 175.
+3. **Widen:** remaining Phases 1–8.
+4. **Jarvis capabilities:** Phase 9, then Phase 12.
+5. **Verify and cut over:** Phases 10–11. Each loop is retired only after HNS-172 shows no regression.
+
+**Languages:** Python for harness, tools, model gateway and UI; Rust stays for memory, emotion, voice and supervisor. No new rewrite.
+
+## Ordered implementation plan
 
 ### Phase 0 — Baseline and preservation (HNS-000–HNS-009)
 
 - [x] **HNS-000 — Capture the remote Harness baseline.** `new-main` HEAD/tree and key tracker/architecture blob hashes recorded at `062f192...` / `d1d2ec...`; local working-tree state remains unknown.
-- [ ] **HNS-001 — Complete the source capability inventory.** File/symbol/call-site map for Chat, coding, tools, UI, Voice, Vision, Game, Research, Memory, Emotion, Skills, MCP, plugins and KSE.
-- [ ] **HNS-002 — Trace every current execution loop.** End-to-end entry→model→tool→approval→persistence→completion trace for Chat, ToolAgent, Kode, planner/tasks and KSE.
-- [ ] **HNS-003 — Build the duplicate-ownership matrix.** One current/target owner and overlap list for lifecycle, routing, registry, policy, planning, stores, execution, scheduling, audit and recovery.
-- [ ] **HNS-004 — Map authoritative data stores.** Schemas, writers/readers, identity scope, backup and migration for transcript, settings, memory, emotion, TaskStore, KSE journals and workspace.
-- [ ] **HNS-005 — Audit dependencies and platform contracts.** Python/Rust/Cargo/PyO3, Qt, Windows process/security, packaging, update, native engine and network/secret boundaries.
-- [ ] **HNS-006 — Complete threat-surface and policy map.** ToolRegistry, AccessManager, autonomy gates, approvals, taint, paths, MCP/plugins, workers, supervisor and update trust.
+- [ ] **HNS-001 — Single source audit (merges 001–006).** Capability inventory, execution-loop traces, duplicate-ownership matrix, data stores, dependencies and threat/policy surface.
 - [x] **HNS-007 — Preserve historical task evidence.** Full former KSE tracker archived in `docs/KSE_TRACKER_ARCHIVE_2026-12-04.md`; old IDs remain historical.
 - [x] **HNS-008 — Record the single-owner architecture decision.** English/Persian target architecture exists; this tracker and package-layout section refine its execution plan. Architecture-boundary tests and owner acceptance remain pending.
 - [ ] **HNS-009 — Approve migration and rollback sequence.** Per-loop call-site/data migration, compatibility window, rollback checkpoint and no-double-execution plan.
@@ -76,21 +81,10 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 1 — Contract foundation and typed boundaries (HNS-010–HNS-024)
 
-- [ ] **HNS-010 — Define the Harness package boundary.** Create only `kira/harness/` public skeleton; importing it must not start providers, tools, workers or Qt.
-- [ ] **HNS-011 — Define typed identity primitives.** Add validated immutable `run_id`, `turn_id`, `invocation_id`, `character_id`, `session_id`, `conversation_id`, `profile_id`, `workspace_id` and `correlation_id`.
-- [ ] **HNS-012 — Define canonical Run contract.** Define versioned Run, RunInput, RunOutput, RunStatus and RunError; require deterministic serialization.
-- [ ] **HNS-013 — Define invocation and capability contracts.** Define CapabilityDescriptor, InvocationRequest and InvocationResult with schema version, side-effect class, scope, limits and idempotency.
-- [ ] **HNS-014 — Define policy and approval contracts.** Define PolicyDecision, ApprovalTicket and ApprovalEvidence bound to immutable invocation digest and expiry.
-- [ ] **HNS-015 — Define run budget contract.** Bound tokens, turns, wall time, tool calls, output, worker resources, disk and cost; define deterministic exhaustion outcomes.
-- [ ] **HNS-016 — Define canonical run event envelope.** Define versioned RunEvent with sequence, timestamp, run/turn/invocation IDs, trace ID and typed payload.
-- [ ] **HNS-017 — Define typed failure taxonomy.** Distinguish provider, denial, invalid input, timeout, cancellation, uncertain side effect, persistence, worker and recovery faults.
-- [ ] **HNS-018 — Define adapter protocols.** Specify ModelGateway, CapabilityCatalog, PolicyAuthority, RunStore, ExecutionBroker, ContextSource and ProfileAdapter protocols.
-- [ ] **HNS-019 — Define profile contract.** Profiles may declare capabilities, context sources, budgets and outputs; they cannot own a loop, store or policy.
-- [ ] **HNS-020 — Define public Harness facade.** Expose one submit/status/cancel/approve/resume/result interface; keep runtime internals private.
-- [ ] **HNS-021 — Define serialization and schema evolution.** Add canonical JSON serialization, schema versions and safe compatibility rules; reject ambiguous security-sensitive fields.
-- [ ] **HNS-022 — Define contract-level invariants.** Make identity, state ownership, idempotency and error guarantees executable assertions/contract tests.
-- [ ] **HNS-023 — Add import and dependency boundary checks.** Harness core must not import Qt, provider SDKs, feature implementations or supervisor internals.
-- [ ] **HNS-024 — Review and freeze v1 contracts.** Review API, compatibility, persistence and Windows constraints before implementing against contracts.
+- [ ] **HNS-010 — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
+- [ ] **HNS-013 — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
+- [ ] **HNS-018 — Adapter, profile and facade protocols (merges 018–020).**
+- [ ] **HNS-021 — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
 
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
 
@@ -179,16 +173,10 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-092 — Define RunStore protocol.** Specify transactions for Run, Plan, Step, checkpoint, approval ref, budget, lease, idempotency, worker and artifact metadata.
 - [ ] **HNS-093 — Define RunStore schema and migrations.** Version schema, constraints, indices and upgrade/rollback rules; preserve SQLite portability.
 - [ ] **HNS-094 — Implement single RunStore backend.** Reuse current SQLite facilities after transaction review; add no second database/service.
-- [ ] **HNS-095 — Add read-only TaskStore inventory/importer.** Read `kira/tools/tasks.py` formats without changing source records; report counts, versions and invalid records.
-- [ ] **HNS-096 — Migrate TaskStore records transactionally.** Import active/completed plans with character/session identity, hashes and provenance; preserve originals.
-- [ ] **HNS-097 — Migrate KSE lifecycle state.** Map WorkflowLifecycle/MaintenanceOrchestrator execution state to RunState; preserve original audit records.
-- [ ] **HNS-098 — Migrate KSE checkpoints, budgets and leases.** Move live coordination state from `maintenance_coordination.py` to RunStore with fencing and rollback.
-- [ ] **HNS-099 — Implement RunStore writer leases.** Guarantee one active writer per Run and one code writer per repo/workspace; reject stale holders.
-- [ ] **HNS-100 — Implement durable invocation idempotency ledger.** Persist intended/started/finished/uncertain states before/after side effects; reconcile uncertainty before replay.
-- [ ] **HNS-101 — Implement Run-linked artifact references.** Store hashes, provenance and workspace references without duplicating artifact contents.
-- [ ] **HNS-102 — Implement RunStore backup/restore.** Reuse backup/recovery facilities; verify integrity and restore from copied data.
-- [ ] **HNS-103 — Implement data migration rollback.** Define and exercise rollback preserving source evidence and new-store consistency.
-- [ ] **HNS-104 — Test crash recovery and partial transaction states.** Inject interrupted writes, stale checkpoints, duplicate events and schema faults; require deterministic reconciliation.
+- [ ] **HNS-095 — TaskStore inventory and transactional import (merges 095–096).**
+- [ ] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).**
+- [ ] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).**
+- [ ] **HNS-102 — Backup, rollback and crash-recovery tests (merges 102–104).**
 
 ### Phase 8 — Execution broker, coding and KSE integration (HNS-105–HNS-124)
 
@@ -238,24 +226,12 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 10 — Verification, security, performance and Windows (HNS-145–HNS-162)
 
-- [ ] **HNS-145 — Create deterministic Harness fixtures.** Build fake providers, capabilities, approvals, stores and workers with controlled time and no real side effects.
-- [ ] **HNS-146 — Test Run contracts and state transitions.** Cover identity validation, transitions, terminal uniqueness, pause/resume, timeout and cancellation.
-- [ ] **HNS-147 — Test ACI and capability registry.** Cover protocol adapters, schema rejection, scope filtering, result normalization and dispatch-once.
-- [ ] **HNS-148 — Test policy and approval adversarial cases.** Cover deny precedence, taint, confused deputy, expired/substituted/replayed approval and character isolation.
-- [ ] **HNS-149 — Build golden end-to-end Run corpus.** Include chat, multi-tool, approval, provider failure, cancellation, coding, KSE, restart and isolation.
-- [ ] **HNS-150 — Implement deterministic simulation/replay.** Replay stored events without shell, network, messaging, Git mutation or user-data writes.
-- [ ] **HNS-151 — Fault-inject RunStore and worker failures.** Test partial transaction, process crash, hung worker, malformed IPC, uncertain side effect and rollback.
-- [ ] **HNS-152 — Test prompt injection and untrusted content.** Attack via repository, web, clipboard, OCR, tool result, skill, MCP, logs and model output.
-- [ ] **HNS-153 — Stress session and writer concurrency.** Race sessions, duplicate invocations, stale leases, repeated approvals and two writers to one workspace.
-- [ ] **HNS-154 — Verify Windows worker isolation.** Measure selected Windows token/ACL/Job Object/AppContainer or disposable VM profile; no silent broad-host fallback.
-- [ ] **HNS-155 — Verify Rust supervisor security boundary.** Test authenticated IPC, manifest trust, protected assets, updater restart, path policy and recovery.
-- [ ] **HNS-156 — Verify secret handling and network egress.** Test destination allowlists, TLS/redirect, scoped credentials, environment scrub and log redaction.
-- [ ] **HNS-157 — Record performance baselines.** Measure startup, admission, first token, tool round trip, context size, RAM, worker startup and resume on target hardware.
-- [ ] **HNS-158 — Run soak and resource exhaustion drills.** Measure long sessions, multiple characters, queue pressure, memory growth, cancellations and shutdown.
-- [ ] **HNS-159 — Audit dependencies, licenses and supply chain.** Verify Python/Rust/native dependencies, model licenses and provenance; add nothing without approved evidence.
-- [ ] **HNS-160 — Write operator and recovery runbooks.** Document status meanings, restore/retry actions, denials, Windows diagnosis and safe rollback.
-- [ ] **HNS-161 — Unify metrics and protected audit reporting.** Expose run metrics, invocation outcomes, policy decisions and recovery evidence without a second logger.
-- [ ] **HNS-162 — Complete pre-cutover readiness review.** Produce signed matrix for parity, executed tests, Windows checks, migration rollback, security and performance.
+- [ ] **HNS-145 — Fixtures and contract tests (merges 145–148).** Fake providers/tools; state, ACI, policy and approval cases.
+- [ ] **HNS-149 — Golden corpus and replay (merges 149–150).** Extends the HNS-172 scenarios.
+- [ ] **HNS-151 — Fault, injection and concurrency tests (merges 151–153).**
+- [ ] **HNS-154 — Personal-PC security check (merges 154–156, 159).** Job Object/restricted worker, supervisor boundary, secrets, egress, dependencies.
+- [ ] **HNS-157 — Performance and soak (merges 157–158).**
+- [ ] **HNS-160 — Runbook, run metrics and cutover readiness (merges 160–162).**
 
 ### Phase 11 — Controlled cutover and retirement (HNS-163–HNS-171)
 
@@ -269,6 +245,21 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-170 — Complete Windows data migration and recovery acceptance.** Use copied real Kira/Ren/Mika data; verify backup, restore, restart, recovery and no cross-character leakage.
 - [ ] **HNS-171 — Owner acceptance and architecture freeze.** Confirm all features retained, one execution/policy/store/dispatch authority active, retirements reversible and gates documented.
 
+### Phase 12 — Harness quality and Jarvis capabilities (HNS-172–HNS-183)
+
+- [ ] **HNS-172 — Real-task eval set.** 20–30 fixed everyday scenarios with success, latency and token scores; rerun after each major change.
+- [ ] **HNS-173 — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
+- [ ] **HNS-174 — Latency budget and fast path.** Simple chat and Gemini Live skip unneeded planning/persistence; no speed regression.
+- [ ] **HNS-175 — Verify-after-action loop.** Check each action's postcondition; bounded retry or honest failure.
+- [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.
+- [ ] **HNS-177 — Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
+- [ ] **HNS-178 — Broad PC access tiers.** Read/ordinary actions free; destructive, send, purchase and system changes need approval; passwords and banking excluded.
+- [ ] **HNS-179 — Self-knowledge.** Kira reads her own source, docs and capability catalogue at the running revision.
+- [ ] **HNS-180 — GitHub-only self-update.** Change → local tests → owner approval → push → deploy with rollback; never edit installed files directly; policy, stop and supervisor are not self-editable.
+- [ ] **HNS-181 — Brain self-tuning.** Propose prompt, tool-description and model-route changes, accepted only if HNS-172 improves and owner approves.
+- [ ] **HNS-182 — Background and scheduled tasks.** Admitted into the same Run lifecycle, with notifications and quiet hours.
+- [ ] **HNS-183 — Proactive assistant behaviour.** Consent-based suggestions from perception, memory and schedule.
+
 ## Required task handoff format
 
 Every task claim/completion records: **Agent/status/exact paths; current owner and overlap; implementation and public contract; data migration/compatibility; failure behavior and rollback; tests authored; tests actually run; Windows/owner acceptance; next HNS ID.**
@@ -279,4 +270,4 @@ Do not claim completion based on file creation or a test file alone. Static sour
 
 Kira has exactly one top-level Run lifecycle and one active model/action orchestration path; one ACI dispatcher and ToolRegistry authority; one final policy decision authority; one RunStore for resumable execution state; one ExecutionBroker; one ModelGateway implementation; and one trusted Rust Recovery Supervisor. Every existing user-facing feature remains accessible through the same Harness contract. Kira/Ren/Mika remain isolated. Chat transcript, semantic memory, emotional state, settings, voice/audio and workspace domains retain their correct authorities. Runs pause/resume/recover without duplicate external side effects. Legacy loops are retired only after evidence-backed parity and owner approval.
 
-**Current disposition:** HNS-000, HNS-007 and HNS-008 are documented source/documentation deliverables. HNS-001–006 and HNS-009–171 are NOT STARTED. The target Harness is not implemented. This planning update did not run tests, builds, CI or Windows runtime checks.
+**Current disposition:** HNS-000, HNS-007 and HNS-008 are documented source/documentation deliverables. All other listed tasks are NOT STARTED. The target Harness is not implemented. This planning update did not run tests, builds, CI or Windows runtime checks.

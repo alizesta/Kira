@@ -321,3 +321,7 @@ Trace Context واحد است. Logger ساخت‌یافتهٔ فعلی همچن�
 - [OpenAI Agents SDK — Handoff در همان Run سطح بالا](https://openai.github.io/openai-agents-python/sandbox/guide/)
 - [LangGraph — مرجع Orchestration پایدار و Stateful](https://docs.langchain.com/oss/python/langgraph/overview)
 - [OpenHands — Software Agent SDK](https://github.com/OpenHands/software-agent-sdk)
+
+## ۱۴. الزامات کیفیت هارنس و جارویس (2026-12-04)
+
+موارد الزامی (HNS-172 تا 183): اول ارزیابی با کارهای واقعی و ردگیری؛ اول یک مسیر کامل باریک و بعد گسترش؛ بودجهٔ تأخیر و مسیر سریع؛ تأیید نتیجه بعد از هر اقدام؛ فشرده‌سازی کانتکست و prompt caching؛ توقف سراسری؛ دسترسی گسترده ولی سطح‌بندی‌شده به PC؛ خودشناسی؛ خودآپدیت فقط از گیت‌هاب و تنظیم مغز با ارزیابی و تأیید مالک؛ کارهای پس‌زمینه و پیش‌دستانه داخل همان Run. سیاست، دکمهٔ توقف و supervisor توسط خود کیرا قابل تغییر نیستند.

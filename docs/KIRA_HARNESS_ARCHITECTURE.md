@@ -315,3 +315,7 @@ No user-visible capability is removed in the architecture phase. Old execution l
 - OpenAI Agents SDK, [Handoff remains in one top-level run](https://openai.github.io/openai-agents-python/sandbox/guide/).
 - LangGraph, [Low-level stateful orchestration reference](https://docs.langchain.com/oss/python/langgraph/overview).
 - OpenHands, [Software Agent SDK architecture](https://github.com/OpenHands/software-agent-sdk).
+
+## 14. Harness quality and Jarvis requirements (2026-12-04)
+
+Binding additions, tracked as HNS-172–183: real-task evals and tracing first; thin vertical slice before widening; latency budget with a fast path; verify-after-action; context compaction and prompt caching; global stop; broad but tiered PC access; self-knowledge; GitHub-only self-update and eval-gated brain tuning with owner approval; background and proactive work inside the same Run. Policy, stop control and supervisor are never self-editable.
