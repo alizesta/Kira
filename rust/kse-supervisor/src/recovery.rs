@@ -40,6 +40,7 @@ pub struct TrustedReleaseKey {
 pub struct RecoveryChannelFloor {
     pub channel: ReleaseChannel,
     pub minimum_sequence: u64,
+    pub minimum_release_version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,7 +409,10 @@ fn validate_trust_policy(policy: &RecoveryTrustPolicy) -> Result<()> {
     }
     let mut floors = BTreeSet::new();
     for item in &policy.channel_floors {
-        if item.minimum_sequence == 0 || !floors.insert(item.channel) {
+        if item.minimum_sequence == 0
+            || !floors.insert(item.channel)
+            || parse_semver(&item.minimum_release_version)? == (0, 0, 0)
+        {
             return Err(SupervisorError::IntegrityFailure("recovery channel floor is invalid or duplicated"));
         }
     }
@@ -520,12 +524,14 @@ pub fn verify_signed_recovery_bundle(
     if !key.channels.contains(&envelope.channel) {
         return Err(SupervisorError::IntegrityFailure("release signing key is not authorized for this channel"));
     }
-    let minimum_sequence = policy.channel_floors.iter()
+    let channel_floor = policy.channel_floors.iter()
         .find(|item| item.channel == envelope.channel)
-        .map(|item| item.minimum_sequence)
-        .ok_or(SupervisorError::IntegrityFailure("release channel has no minimum sequence"))?;
-    if envelope.sequence < minimum_sequence {
+        .ok_or(SupervisorError::IntegrityFailure("release channel has no minimum floor"))?;
+    if envelope.sequence < channel_floor.minimum_sequence {
         return Err(SupervisorError::IntegrityFailure("release sequence is below the trusted channel floor"));
+    }
+    if release_version < parse_semver(&channel_floor.minimum_release_version)? {
+        return Err(SupervisorError::IntegrityFailure("release version is below the trusted channel floor"));
     }
 
     let manifest: RecoveryManifest = serde_json::from_slice(manifest_bytes)?;
@@ -763,9 +769,18 @@ mod tests {
             policy_id: "owner-release-policy".to_owned(),
             minimum_supervisor_version: "0.1.0".to_owned(),
             channel_floors: vec![
-                RecoveryChannelFloor { channel: ReleaseChannel::Stable, minimum_sequence: 4 },
-                RecoveryChannelFloor { channel: ReleaseChannel::Preview, minimum_sequence: 2 },
-                RecoveryChannelFloor { channel: ReleaseChannel::Recovery, minimum_sequence: 1 },
+                RecoveryChannelFloor {
+                    channel: ReleaseChannel::Stable, minimum_sequence: 4,
+                    minimum_release_version: "1.2.3".to_owned(),
+                },
+                RecoveryChannelFloor {
+                    channel: ReleaseChannel::Preview, minimum_sequence: 2,
+                    minimum_release_version: "0.9.0".to_owned(),
+                },
+                RecoveryChannelFloor {
+                    channel: ReleaseChannel::Recovery, minimum_sequence: 1,
+                    minimum_release_version: "1.0.0".to_owned(),
+                },
             ],
             keys: vec![TrustedReleaseKey {
                 key_id: "release-ed25519-2026".to_owned(),
