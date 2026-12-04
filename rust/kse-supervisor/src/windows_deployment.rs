@@ -9,11 +9,11 @@ use crate::{
     deployment::{read_active_pointer, DeploymentJournal, DeploymentRecovery},
     path_policy::{
         canonical_directory, canonical_file_under, open_existing_file_read_safe, sha256_bytes,
-        validate_relative_path,
+        valid_sha256, validate_relative_path,
     },
     recovery::{
         verify_recovery_bundle_with_protected_anchor, ProtectedVerifiedRecoveryBundle,
-        RecoveryManifest, MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
+        verify_recovery_bundle, RecoveryManifest, MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
     },
     Result, SupervisorError,
 };
@@ -54,6 +54,7 @@ const STAGING_ROOT_SERVICE_ACCESS: u32 = 0x0012_00A9;
 const STAGING_ROOT_CLIENT_ACCESS: u32 = 0x0013_01FF;
 const VERSION_READ_EXECUTE_ACCESS: u32 = 0x0012_00A9;
 const MAX_VERSION_FILES: usize = 10_000;
+const IMMUTABLE_MANIFEST_DIGEST_FILENAME: &str = "manifest.sha256";
 
 struct OwnedHandle(HANDLE);
 
@@ -332,6 +333,16 @@ impl WindowsDeploymentStore {
             ));
         }
         let manifest_bytes = read_bounded_manifest(&manifest_path)?;
+        let stored_digest_path = canonical_file_under(
+            &version_root,
+            Path::new(IMMUTABLE_MANIFEST_DIGEST_FILENAME),
+        )?;
+        let stored_digest = read_bounded_digest(&stored_digest_path)?;
+        if stored_digest != sha256_bytes(&manifest_bytes) {
+            return Err(SupervisorError::IntegrityFailure(
+                "immutable manifest does not match its supervisor-owned digest record",
+            ));
+        }
         let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
         self.verify_version_tree_dacls(&version_root, &manifest)?;
         let verified = verify_recovery_bundle_with_protected_anchor(
@@ -362,12 +373,23 @@ impl WindowsDeploymentStore {
             ));
         }
         let manifest_bytes = read_bounded_manifest(&manifest_path)?;
-        let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
-        if manifest.bundle_id != bundle_id || manifest.source_commit != source_commit {
+        let digest_path = canonical_file_under(
+            &path,
+            Path::new(IMMUTABLE_MANIFEST_DIGEST_FILENAME),
+        )?;
+        let stored_digest = read_bounded_digest(&digest_path)?;
+        if stored_digest != sha256_bytes(&manifest_bytes) {
+            return Err(SupervisorError::IntegrityFailure(
+                "known-good manifest does not match its supervisor-owned digest record",
+            ));
+        }
+        let verified = verify_recovery_bundle(&path, &manifest_bytes, &stored_digest)?;
+        if verified.bundle_id != bundle_id || verified.source_commit != source_commit {
             return Err(SupervisorError::IntegrityFailure(
                 "known-good immutable manifest identity does not match the deployment journal",
             ));
         }
+        let manifest: RecoveryManifest = serde_json::from_slice(&manifest_bytes)?;
         self.verify_version_tree_dacls(&path, &manifest)?;
         Ok(path)
     }
@@ -482,13 +504,15 @@ impl WindowsDeploymentStore {
         version_root: &Path,
         manifest: &RecoveryManifest,
     ) -> Result<()> {
-        let manifest_path = canonical_file_under(version_root, Path::new("manifest.json"))?;
-        if read_path_dacl_sddl(&manifest_path, false)?
-            != immutable_version_file_sddl(&self.service_sid, &self.client_sid)
-        {
-            return Err(SupervisorError::IntegrityFailure(
-                "immutable manifest file DACL is not exact",
-            ));
+        for metadata_name in ["manifest.json", IMMUTABLE_MANIFEST_DIGEST_FILENAME] {
+            let metadata_path = canonical_file_under(version_root, Path::new(metadata_name))?;
+            if read_path_dacl_sddl(&metadata_path, false)?
+                != immutable_version_file_sddl(&self.service_sid, &self.client_sid)
+            {
+                return Err(SupervisorError::IntegrityFailure(
+                    "immutable supervisor metadata file DACL is not exact",
+                ));
+            }
         }
         if manifest.files.is_empty() || manifest.files.len() > MAX_VERSION_FILES {
             return Err(SupervisorError::IntegrityFailure(
@@ -507,7 +531,9 @@ impl WindowsDeploymentStore {
                 ));
             }
             let relative = validate_relative_path(&entry.path)?;
-            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json") {
+            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json")
+                || relative.to_string_lossy().eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
+            {
                 return Err(SupervisorError::IntegrityFailure(
                     "manifest contains a reserved supervisor metadata path",
                 ));
@@ -568,9 +594,11 @@ impl WindowsDeploymentStore {
         let mut files = Vec::with_capacity(verified.files().len() + 1);
         for entry in verified.files() {
             let relative = validate_relative_path(&entry.path)?;
-            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json") {
+            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json")
+                || relative.to_string_lossy().eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
+            {
                 return Err(SupervisorError::InvalidInput(
-                    "recovery bundle cannot replace the supervisor-owned manifest file",
+                    "recovery bundle cannot replace supervisor-owned metadata files",
                 ));
             }
             total_bytes = total_bytes
@@ -615,6 +643,16 @@ impl WindowsDeploymentStore {
         manifest_file.sync_all()?;
         files.push(manifest_path);
 
+        let digest_path = destination_root.join(IMMUTABLE_MANIFEST_DIGEST_FILENAME);
+        let mut digest_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&digest_path)?;
+        digest_file.write_all(verified.manifest_sha256().as_bytes())?;
+        digest_file.flush()?;
+        digest_file.sync_all()?;
+        files.push(digest_path);
+
         // Files are hardened first; directories are then hardened bottom-up.
         for file in &files {
             apply_path_dacl(
@@ -642,6 +680,25 @@ impl WindowsDeploymentStore {
             &immutable_version_directory_sddl(&self.service_sid, &self.client_sid),
         )
     }
+}
+
+fn read_bounded_digest(path: &Path) -> Result<String> {
+    let mut file = open_existing_file_read_safe(path)?;
+    let mut bytes = Vec::with_capacity(65);
+    file.take(65).read_to_end(&mut bytes)?;
+    if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
+        return Err(SupervisorError::IntegrityFailure(
+            "immutable manifest digest record must contain exactly 64 ASCII hex characters",
+        ));
+    }
+    let digest = String::from_utf8(bytes)
+        .map_err(|_| SupervisorError::IntegrityFailure("immutable manifest digest is not ASCII"))?;
+    if !valid_sha256(&digest) {
+        return Err(SupervisorError::IntegrityFailure(
+            "immutable manifest digest record is malformed",
+        ));
+    }
+    Ok(digest)
 }
 
 fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
