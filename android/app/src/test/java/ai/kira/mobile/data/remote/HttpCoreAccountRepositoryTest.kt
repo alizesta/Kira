@@ -1,0 +1,118 @@
+package ai.kira.mobile.data.remote
+
+import ai.kira.mobile.data.local.CoreSessionTokenStore
+import ai.kira.mobile.data.local.StoredCoreSessionTokens
+import ai.kira.mobile.domain.model.AccountId
+import ai.kira.mobile.domain.model.DeviceId
+import ai.kira.mobile.domain.model.LocalIdentity
+import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HttpCoreAccountRepositoryTest {
+    @Test
+    fun loginPersistsRotatedTokensAndRegistersStableDevice() = runBlocking {
+        val store = FakeTokenStore()
+        val transport = FakeTransport()
+        transport.responses["/v1/auth/login"] = JSONObject()
+            .put("access_token", "access-1")
+            .put("refresh_token", "refresh-1")
+            .put("account_id", "account-1")
+            .put("expires_in", 3600)
+        transport.responses["/v1/devices"] = JSONObject()
+        val session = repository(store, transport).login("owner@example.com", "correct-horse-battery")
+
+        assertEquals("account-1", session.accountId)
+        assertEquals(DeviceId("device-1"), session.deviceId)
+        assertTrue(session.deviceRegistered)
+        assertEquals("access-1", store.tokens?.accessToken)
+        assertEquals("refresh-1", store.tokens?.refreshToken)
+        assertEquals(listOf("/v1/auth/login", "/v1/devices"), transport.paths)
+        assertFalse(transport.authenticated.first())
+        assertTrue(transport.authenticated.last())
+    }
+
+    @Test
+    fun refreshReplacesBothTokensBeforeRegisteringDevice() = runBlocking {
+        val store = FakeTokenStore().apply {
+            tokens = StoredCoreSessionTokens("old-access", "old-refresh", "account-1", 100L, true)
+        }
+        val transport = FakeTransport()
+        transport.responses["/v1/auth/refresh"] = JSONObject()
+            .put("access_token", "new-access")
+            .put("refresh_token", "new-refresh")
+            .put("account_id", "account-1")
+            .put("expires_in", 7200)
+        transport.responses["/v1/devices"] = JSONObject()
+        val session = repository(store, transport).refresh()
+
+        assertEquals("new-access", store.tokens?.accessToken)
+        assertEquals("new-refresh", store.tokens?.refreshToken)
+        assertEquals("account-1", session.accountId)
+        assertTrue(session.deviceRegistered)
+        assertEquals("/v1/auth/refresh", transport.paths.first())
+        assertFalse(transport.authenticated.first())
+    }
+
+    @Test
+    fun logoutClearsLocalTokensEvenWhenServerRevocationFails() = runBlocking {
+        val store = FakeTokenStore().apply {
+            tokens = StoredCoreSessionTokens("access", "refresh", "account-1", null)
+        }
+        val transport = FakeTransport().apply { failPaths += "/v1/auth/logout" }
+
+        val result = repository(store, transport).logout()
+
+        assertTrue(result.localSessionCleared)
+        assertFalse(result.serverRevocationConfirmed)
+        assertTrue(store.clearCount > 0)
+        assertEquals(null, store.tokens)
+    }
+
+    private fun repository(store: FakeTokenStore, transport: FakeTransport) =
+        HttpCoreAccountRepository(
+            baseUrl = "https://core.example.com/",
+            tokenStore = store,
+            identity = object : LocalIdentityRepository {
+                override fun getOrCreate() = LocalIdentity(AccountId("local-device-1"), DeviceId("device-1"))
+            },
+            deviceName = { "Test Android" },
+            appVersion = { "0.1.0" },
+            transport = transport,
+            nowSeconds = { 1_800_000_000L }
+        )
+
+    private class FakeTokenStore : CoreSessionTokenStore {
+        var tokens: StoredCoreSessionTokens? = null
+        var clearCount = 0
+        override fun read() = tokens
+        override fun save(tokens: StoredCoreSessionTokens) { this.tokens = tokens }
+        override fun accessToken() = tokens?.accessToken
+        override fun clear() { tokens = null; clearCount++ }
+    }
+
+    private class FakeTransport : CoreJsonTransport {
+        val responses = mutableMapOf<String, JSONObject>()
+        val paths = mutableListOf<String>()
+        val authenticated = mutableListOf<Boolean>()
+        val failPaths = mutableSetOf<String>()
+
+        override fun request(
+            method: String,
+            path: String,
+            body: JSONObject?,
+            authenticated: Boolean
+        ): JSONObject {
+            paths += path
+            this.authenticated += authenticated
+            if (path in failPaths) throw CoreTransportException(
+                CoreFailureKind.SERVER_UNAVAILABLE, 503, message = "offline"
+            )
+            return responses[path] ?: JSONObject()
+        }
+    }
+}
