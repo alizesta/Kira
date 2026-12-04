@@ -1,5 +1,6 @@
 package ai.kira.mobile.platform.rust
 
+import androidx.annotation.Keep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -65,6 +66,7 @@ internal data class NativeBridgeRequest(
  * JNI is called only from Dispatchers.IO. JNIEnv and local references never escape a call.
  * Handles are opaque, character-scoped and explicitly cancelled/destroyed by the owner.
  */
+@Keep
 internal object RustEngineBridge {
     private const val EXPECTED_ABI_VERSION = 1
 
@@ -76,10 +78,15 @@ internal object RustEngineBridge {
         }
     }
 
+    @Keep
     @JvmStatic private external fun nativeAbiVersion(): Int
+    @Keep
     @JvmStatic private external fun nativeCreateSession(characterId: String): String
+    @Keep
     @JvmStatic private external fun nativeInvoke(handle: Long, requestJson: String): String
+    @Keep
     @JvmStatic private external fun nativeCancelSession(handle: Long): String
+    @Keep
     @JvmStatic private external fun nativeDestroySession(handle: Long): String
 
     suspend fun openSession(characterId: String): RustEngineSession = withContext(Dispatchers.IO) {
