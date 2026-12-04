@@ -167,6 +167,9 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     ) { granted ->
         if (granted) voiceController.start() else voiceController.permissionDenied()
     }
+    var executionMode by remember(identity?.accountId, identity?.deviceId) {
+        mutableStateOf(MobileExecutionMode.DEVICE)
+    }
     var selectedDocument by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) {
         mutableStateOf<SelectedDocumentContext?>(null)
     }
@@ -192,9 +195,6 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         }
     }
 
-    var executionMode by remember(identity?.accountId, identity?.deviceId) {
-        mutableStateOf(MobileExecutionMode.DEVICE)
-    }
     var coreBaseUrl by remember(identity?.accountId, identity?.deviceId) { mutableStateOf("") }
     var modeLoaded by remember(identity?.accountId, identity?.deviceId) { mutableStateOf(false) }
     var coreConnectivity by remember(identity?.accountId, identity?.deviceId) { mutableStateOf(false) }
