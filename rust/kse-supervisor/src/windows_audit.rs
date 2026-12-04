@@ -13,14 +13,16 @@ use crate::{
 use std::{
     fs::File,
     mem::size_of,
-    os::{windows::{ffi::OsStrExt, io::{FromRawHandle, RawHandle}}, windows::io::AsRawHandle},
+    os::windows::{
+        ffi::OsStrExt,
+        io::{FromRawHandle, RawHandle},
+    },
     path::Path,
     ptr::null_mut,
 };
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, GetLastError, LocalFree, GENERIC_READ, GENERIC_WRITE, HANDLE,
-        INVALID_HANDLE_VALUE,
+        CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE,
     },
     Security::{
         GetSecurityDescriptorDacl, PACL, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
@@ -113,7 +115,7 @@ pub fn open_protected_audit_journal(
     let handle = unsafe {
         CreateFileW(
             wide_path.as_ptr(),
-            PROTECTED_AUDIT_SERVICE_ACCESS | GENERIC_READ | GENERIC_WRITE,
+            PROTECTED_AUDIT_SERVICE_ACCESS,
             FILE_SHARE_READ,
             &mut security_attributes,
             OPEN_ALWAYS,
