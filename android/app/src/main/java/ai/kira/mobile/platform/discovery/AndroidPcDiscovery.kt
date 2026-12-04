@@ -19,7 +19,7 @@ data class DiscoveredKiraPc(
 )
 
 class AndroidPcDiscovery(context: Context) {
-    private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val manager = context.applicationContext.getSystemService(NsdManager::class.java)
     private val active = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var listener: NsdManager.DiscoveryListener? = null
@@ -32,6 +32,12 @@ class AndroidPcDiscovery(context: Context) {
         onLost: (String) -> Unit = {}
     ) {
         if (!active.compareAndSet(false, true)) return
+        val nsdManager = manager
+        if (nsdManager == null) {
+            active.set(false)
+            onStatus("سرویس کشف شبکه در این دستگاه موجود نیست.")
+            return
+        }
         val discovery = object : NsdManager.DiscoveryListener {
             override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {
                 stop()
@@ -60,7 +66,7 @@ class AndroidPcDiscovery(context: Context) {
                 synchronized(resolving) {
                     if (resolving.size >= MAX_CONCURRENT_RESOLVES || !resolving.add(key)) return
                 }
-                manager.resolveService(candidate, object : NsdManager.ResolveListener {
+                nsdManager.resolveService(candidate, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {
                         synchronized(resolving) { resolving.remove(key) }
                     }
@@ -130,6 +136,7 @@ class AndroidPcDiscovery(context: Context) {
         const val MAX_SERVICE_NAME_CHARS = 80
         const val MAX_CONCURRENT_RESOLVES = 16
         const val MAX_SERVICE_ATTRIBUTES = 8
+        const val MAX_ATTRIBUTE_VALUE_BYTES = 128
         const val MAX_PORT = 65_535
     }
 
