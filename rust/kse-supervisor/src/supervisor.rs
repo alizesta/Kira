@@ -115,7 +115,8 @@ pub fn serve_named_pipe(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, None, None, None, pipe.client_is_admin())
+    let client_is_admin = pipe.client_is_admin();
+    serve_duplex_inner(&mut pipe, None, None, None, client_is_admin)
 }
 
 /// Windows named pipes are unavailable on non-Windows targets.
@@ -145,12 +146,13 @@ pub fn serve_named_pipe_with_audit_journal(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, Some(journal), None, None, pipe.client_is_admin())
+    let client_is_admin = pipe.client_is_admin();
+    serve_duplex_inner(&mut pipe, Some(journal), None, None, client_is_admin)
 }
 
 /// Serve the authenticated health operation with supervisor-derived active
-/// version metadata. The metadata is static for this IPC session; activation
-/// remains unavailable through IPC.
+/// version metadata. The metadata is static for this IPC session; owner
+/// activation is exposed only through the elevated action handler.
 #[cfg(windows)]
 pub fn serve_named_pipe_with_audit_journal_and_health_metadata(
     pipe_name: &str,
@@ -164,12 +166,13 @@ pub fn serve_named_pipe_with_audit_journal_and_health_metadata(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, Some(journal), Some(&health_metadata), None, pipe.client_is_admin())
+    let client_is_admin = pipe.client_is_admin();
+    serve_duplex_inner(&mut pipe, Some(journal), Some(&health_metadata), None, client_is_admin)
 }
 
 /// Serve the authenticated health and deployment recovery operations.
 /// The only mutating operation exposed is rollback to the already journaled
-/// known-good version; activation and arbitrary execution remain disabled.
+/// known-good version. Candidate activation requires an elevated Administrators token.
 #[cfg(windows)]
 pub fn serve_named_pipe_with_audit_journal_and_actions(
     pipe_name: &str,
@@ -184,12 +187,13 @@ pub fn serve_named_pipe_with_audit_journal_and_actions(
         expected_client_pid,
         expected_client_sid,
     )?;
+    let client_is_admin = pipe.client_is_admin();
     serve_duplex_inner(
         &mut pipe,
         Some(journal),
         Some(&health_metadata),
         Some(action_handler),
-        pipe.client_is_admin(),
+        client_is_admin,
     )
 }
 
