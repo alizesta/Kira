@@ -249,9 +249,10 @@ pub fn read_protected_recovery_trust_anchor(
 }
 
 
-/// The service can traverse and create files in the audit directory but cannot
-/// change its DACL, take ownership, remove entries or grant access to others.
-const PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS: u32 = 0x0012_00A3;
+/// The service can traverse/list the audit directory and read attributes, but
+/// cannot create, remove, rename or change its DACL. The installer pre-creates
+/// the fixed journal file; a missing journal therefore fails closed.
+const PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS: u32 = 0x0012_00A1;
 
 /// Open the configured directory without following its final reparse point and
 /// require the exact non-inheriting installer DACL before opening any journal.
@@ -504,9 +505,10 @@ mod tests {
         let sid = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
         assert_eq!(
             protected_audit_directory_sddl(sid),
-            "D:P(A;;RC;;;OW)(A;;0x001200A3;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
+            "D:P(A;;RC;;;OW)(A;;0x001200A1;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
         );
-        assert!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0000_0002 != 0); // FILE_ADD_FILE
+        assert!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0000_0001 != 0); // FILE_LIST_DIRECTORY
+        assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0000_0002, 0); // no FILE_ADD_FILE
         assert!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0000_0020 != 0); // FILE_TRAVERSE
         assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0004_0000, 0); // no WRITE_DAC
         assert_eq!(PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS & 0x0008_0000, 0); // no WRITE_OWNER
