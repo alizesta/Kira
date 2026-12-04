@@ -188,7 +188,7 @@ class ChatContextComposer(
     private fun safeSuffix(value: String, maxChars: Int): String {
         if (value.length <= maxChars) return value
         var start = value.length - maxChars
-        if (start > 0 && value[start].isLowSurrogate() && value[start - 1].isHighSurrogate()) {
+        if (start > 0 && Character.isLowSurrogate(value[start]) && Character.isHighSurrogate(value[start - 1])) {
             start++
         }
         return value.substring(start)
