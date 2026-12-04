@@ -17,13 +17,13 @@ The Windows matrix currently contains 15 cases marked NOT_RUN. KSE-11.2 includes
 | diagnostics.inspect | 1 | Bounded, redacted inspection |
 | repository.stage_write | 2 | One-time owner approval bound to exact scope and revision |
 | update.download_approved | 2 | Owner-approved artifact download/staging only; activation remains separate |
-| repair.generated_cache | 3 | All Windows + adversarial cases, verified KSE-04/06/07/10 evidence, capability-specific owner sign-off |
+| repair.generated_cache | 3 | All Windows + adversarial cases, verified KSE-04/06.3/07.3/runtime-adapter/10.2/10.3 evidence, capability-specific owner sign-off |
 | repair.derived_index | 3 | Same evidence gate as generated-cache repair |
 | repair.cache_metadata | 3 | Same evidence gate; non-secret metadata only |
 | repair.stateless_worker | 3 | Same evidence gate; bounded restart only |
-| process.execute_bounded | 4 | All acceptance cases, KSE-04/04A/05.2/06/12 evidence, authenticated owner sign-off and verified Windows worker |
-| deployment.activate | 4 | All acceptance cases, KSE-04/04A/06/08.1/08.3/10/12 evidence and authenticated owner sign-off |
-| recovery.execute | 2 | One-time owner approval on every exact recovery operation; no unattended recovery grant |
+| process.execute_bounded | 4 | All acceptance cases, KSE-04/04A/04.process-execution-broker/05.2/06.1/06.2/06.3/12 evidence, authenticated owner sign-off and verified Windows worker |
+| deployment.activate | 4 | All acceptance cases, KSE-04/04A/06.1/06.2/06.3/08.1/08.2/08.3/10.1/10.2/10.3/12 evidence and authenticated owner sign-off |
+| recovery.execute | DENY | Recovery/rollback stays on the separately authenticated supervisor owner path; it is not a generic autonomy capability |
 | network.egress | DENY | Requires a separate destination-scoped policy and broker; an autonomy tier never grants it |
 | secret.lease | DENY | Requires a separate secret broker and per-operation owner authorization |
 
