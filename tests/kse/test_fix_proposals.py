@@ -211,6 +211,10 @@ class FixProposalServiceTests(unittest.TestCase):
             self.journal.events[0]["details"]["plan_sha256"],
             proposal.plan.plan_sha256,
         )
+        self.assertEqual(
+            self.journal.events[0]["details"]["proposal_sha256"],
+            proposal.proposal_sha256,
+        )
         self.assertEqual(proposal._digest_payload(), proposal.proposal_sha256)
 
     def test_unconfirmed_or_high_risk_findings_remain_report_only(self) -> None:
