@@ -970,8 +970,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-13.3 — Approval-Gated Fix Proposals & Graduated Auto-Fix
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Self-Review Agent  
+**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
+**Primary agent:** @Hana  
 **Depends on:** KSE-13.1, KSE-13.2, KSE-05, KSE-04, KSE-06  
 **Goal:** Create bounded fix plans and patches through KSE-05 only. Define graduated behavior: report-only by default; owner-approved staging; any future low-risk auto-fix requires explicit allowlist, deterministic policy, isolated validation, rollback and audit. Never self-authorize or modify protected files/policy/supervisor.
 
