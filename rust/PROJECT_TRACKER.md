@@ -250,7 +250,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-13 — Proactive Self-Review & Graduated Auto-Fix
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-13.1, KSE-13.2 AND KSE-13.3  
 **Primary agent:** Repair Agent  
 **Depends on:** KSE-02, KSE-12, KSE-06 (first slice); KSE-07 for unapproved fixes  
 **Goal:** Find defects before they surface and fix them with growing, earned autonomy.
@@ -268,7 +268,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-14 — Capability Acquisition (self-extension)
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-14.1, KSE-14.2 AND KSE-14.3  
 **Primary agent:** Engineering Agent Developer  
 **Depends on:** KSE-02, KSE-12, KSE-06 (first slice)  
 **Goal:** When Kira lacks an ability (for example image generation) and the owner asks her to add it, she builds it into her own repository.
@@ -365,7 +365,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
 **Primary agent:** Engineering Agent Developer  
 **Depends on:** KSE-02, KSE-04, KSE-12  
 **Goal:** Let Kira prepare precise, reviewable code changes without touching the live installation.
@@ -395,7 +395,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-06 — Validation Pipeline, Transactional Deployment & Rollback
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-06.1, KSE-06.2 AND KSE-06.3  
 **Primary agent:** Release / Validation Agent  
 **Depends on:** KSE-03, KSE-04A, KSE-12 (first slice); KSE-04, KSE-05 (full task)  
 **Goal:** Prove a candidate change is safe enough to activate and recover reliably.
@@ -425,7 +425,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-07 — Evidence-Based Self-Repair
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-07.1, KSE-07.2 AND KSE-07.3  
 **Primary agent:** Repair Agent  
 **Depends on:** KSE-03, KSE-05, KSE-06  
 **Goal:** Repair a bounded set of known fault classes automatically.
@@ -451,7 +451,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-08 — Trusted Self-Update & Dependency Maintenance
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-08.1, KSE-08.2 AND KSE-08.3  
 **Primary agent:** Update / Supply-Chain Agent  
 **Depends on:** KSE-04, KSE-06  
 **Goal:** Update Kira and approved dependencies safely and reproducibly.
@@ -481,7 +481,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-09 — Measured Self-Improvement & Optimization
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-09.1, KSE-09.2 AND KSE-09.3  
 **Primary agent:** Performance / Evaluation Agent  
 **Depends on:** KSE-02, KSE-03, KSE-06  
 **Goal:** Improve actual performance and reliability using measurements, not self-assessment alone.
@@ -506,7 +506,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-10 — Autonomous Maintenance Orchestrator & Long-Running Task Recovery
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-10.1, KSE-10.2 AND KSE-10.3  
 **Primary agent:** Agent Orchestration Developer  
 **Depends on:** KSE-03, KSE-04, KSE-06, KSE-07, KSE-08  
 **Goal:** Coordinate bounded maintenance cycles and resume safely.
@@ -533,7 +533,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-11 — Owner Acceptance, Windows Hardening & Controlled Autonomy
 
-**Status:** [ ] NOT STARTED  
+**Status:** EPIC — DECOMPOSED INTO KSE-11.1, KSE-11.2 AND KSE-11.3  
 **Primary agent:** Release Captain + Owner  
 **Depends on:** KSE-00 through KSE-10, KSE-12, KSE-13, KSE-14  
 **Goal:** Verify end-to-end operation on the actual target Windows installation before enabling unattended maintenance.
@@ -559,6 +559,362 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 - Unattended operation is enabled only for individually accepted low-risk capabilities.
 
 ---
+
+
+# Decomposed Work Plan — 27 Executable Subtasks
+
+The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retained above as parent epics for traceability. Their complete original goals, instructions, deliverables and acceptance criteria remain intact. Execution is tracked at the 27 child-task level below; parent epic status is not counted as a separate task. No original requirement is waived by this decomposition.
+
+## KSE-05.1 — Repository Evidence & Change Planning
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-02, KSE-04, KSE-12  
+**Goal:** Build the evidence-backed planning half of self-editing. Inspect only task-relevant source; identify target behavior, source symbols, impacted paths, dependencies and current revision. Produce a bounded plan containing expected behavior, non-goals, compatibility risks, acceptance checks and rollback impact. Treat repository files and model output as untrusted input.
+
+**Deliverables**
+- SelfChangePlanner evidence/plan model; plan validation; examples for documentation-only and bounded bug fix.
+
+**Acceptance criteria**
+- Plans cite real source evidence and revision; list authorized paths and dependencies; missing evidence blocks planning; no source is changed.
+
+## KSE-05.2 — Staged Patch Generation & Integrity
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-05.1, KSE-04, KSE-12  
+**Goal:** Generate patches only inside a staging worktree. Enforce the plan's path allowlist. Validate applicability, whitespace, encoding, syntax-level invariants, unexpected additions/deletions and patch hashes. Keep the live source tree unchanged. Never execute generated code before sandbox and policy gates.
+
+**Deliverables**
+- StagedPatchService; patch manifest; complete diff preview/export; patch integrity checks.
+
+**Acceptance criteria**
+- Out-of-scope or malformed patches are rejected; every modified path is authorized and recorded; live installation remains untouched.
+
+## KSE-05.3 — Audit, Lifecycle & Safe Cancellation
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-05.1, KSE-05.2, KSE-04, KSE-12  
+**Goal:** Record provider/model, prompt/template version, source revision, tool calls and patch hashes without secrets. Implement pause/resume/cancel and cleanup for interrupted work. Ensure final delivery is a GitHub commit through KSE-12, never a local installation edit.
+
+**Deliverables**
+- Audit record integration; pause/resume/cancel lifecycle; cleanup behavior; owner diff handoff.
+
+**Acceptance criteria**
+- Interrupted work leaves no partial live changes; audit is correlated and secret-redacted; owner can inspect/export full diff before activation.
+
+## KSE-06.1 — Validation Tiers & Machine-Readable Reports
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-03, KSE-04A, KSE-12  
+**Goal:** Define validation tiers: static checks, import/syntax checks, focused tests, broad regression tests, package/build checks and owner-only hardware checks. Respect owner-managed verification: author commands/tests but do not execute without explicit owner authorization. Report passed, failed, not-run, blocked and waived distinctly.
+
+**Deliverables**
+- Validation tier registry; machine-readable report schema; exact command/evidence fields.
+
+**Acceptance criteria**
+- Missing output never implies pass; not-run/blocked/waived remain explicit and block promotion when mandatory.
+
+## KSE-06.2 — Pre-Deployment Snapshot & Transactional Activation
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-06.1, KSE-04, KSE-04A, KSE-12  
+**Goal:** Create immutable pre-deployment snapshot/manifest. Verify disk space, version compatibility and rollback availability. Implement two-phase deployment: prepare candidate, atomically switch version pointer/launch target, run bounded health checks, then commit or rollback. Keep user data separate from application binaries.
+
+**Deliverables**
+- Snapshot/manifest manager; two-phase activation integrated with supervisor; deployment journal.
+
+**Acceptance criteria**
+- No candidate activates after failed mandatory gates; activation is atomic or recoverable; no user data is included in application rollback.
+
+## KSE-06.3 — Crash Recovery, Migration Safety & Rollback Evidence
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-06.1, KSE-06.2, KSE-04, KSE-04A  
+**Goal:** Handle interrupted activation, power loss, partial copies, database migration failure and supervisor restart. Version and back up data migrations; destructive/irreversible migrations require owner approval. Retain rollback records and run failure-injection test authoring.
+
+**Deliverables**
+- Rollback retention and records; migration protocol; failure-injection test suite; `docs/KSE_DEPLOYMENT_ROLLBACK.md`.
+
+**Acceptance criteria**
+- Failed health checks restore last known-good; interrupted transitions reconcile safely; credentials/user data are never overwritten.
+
+## KSE-07.1 — Repair Fault Taxonomy & Evidence Thresholds
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-03, KSE-05  
+**Goal:** Define the conservative repair allowlist: missing/corrupt generated cache, stale derived index, invalid non-secret cache metadata, recoverable worker crash and known configuration-schema mismatch with reversible migration. For each class define detector, reproducible evidence, confidence threshold, preconditions and escalation for ambiguous causes.
+
+**Deliverables**
+- Fault-to-repair policy matrix; typed fault signatures and evidence thresholds.
+
+**Acceptance criteria**
+- Unknown/ambiguous faults remain report-only; repair cannot proceed without reproducible evidence and required confidence.
+
+## KSE-07.2 — Repair Plans, Safety Boundaries & Registry
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-07.1, KSE-06  
+**Goal:** Implement typed repair plans and registry. Each plan defines permitted action, backup, validation, rollback, idempotency/transaction strategy and scope. Never rewrite user-authored files, conversation history, credentials/provider secrets, character identity/personality or preferences without explicit approval.
+
+**Deliverables**
+- Repair registry; typed plans; allowlisted initial handlers; backup and rollback integration.
+
+**Acceptance criteria**
+- Every repair is idempotent or transactional; protected user content is excluded absent explicit approval; destructive actions are owner-gated.
+
+## KSE-07.3 — Repair Execution Controls & Audit
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-07.1, KSE-07.2, KSE-03, KSE-06  
+**Goal:** Add repair budgets, retry ceilings, cooldowns and circuit breakers. After repair rerun the exact failed health probe and record before/after evidence in audit. Repeated failure stops and requests owner intervention.
+
+**Deliverables**
+- Repair execution controller; audit trail; operator report; exact-probe recheck.
+
+**Acceptance criteria**
+- Repair loops are bounded; repeat failures trip breaker; successful repair has before/after evidence and does not auto-promote a rule.
+
+## KSE-08.1 — Trusted Channels, Signed Manifests & Provenance
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-04, KSE-06  
+**Goal:** Inspect existing release/version metadata and update scripts; integrate rather than duplicate. Define trusted release channels, signed manifest format, hash verification, version pinning, compatibility constraints, revocation and downgrade policy.
+
+**Deliverables**
+- Manifest verifier; trust/channel policy; provenance record format.
+
+**Acceptance criteria**
+- Unsigned, tampered, revoked or mismatched artifacts are rejected before install; provenance is verifiable.
+
+## KSE-08.2 — Update Classes, Dependency Policy & Planning
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-08.1, KSE-06  
+**Goal:** Separate application releases, dependencies and model downloads; each has its own allowlist and approval policy. Generate update plans with current/target version, changelog, files/packages, disk needs, migrations and rollback route. Never silently update GPU drivers, Python, Rust toolchains, OS packages, security software or global PATH.
+
+**Deliverables**
+- Update planner; dependency inventory with license/security metadata; `docs/KSE_UPDATE_POLICY.md`.
+
+**Acceptance criteria**
+- Plans expose all affected artifacts and risks; protected system components cannot be silently updated; external account/permission changes require approval.
+
+## KSE-08.3 — Staged Update, Offline Behavior & Activation
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-08.1, KSE-08.2, KSE-04, KSE-06  
+**Goal:** Stage trusted updates through KSE-06 transactional deployment. Define offline/no-network behavior, retry limits and safe interruption. Record artifact hashes, versions, source/provenance and activation result. Recovery downgrade is permitted only with explicit owner approval.
+
+**Deliverables**
+- KSE-06 integration; staged update executor; offline/failure handling and update audit.
+
+**Acceptance criteria**
+- No untrusted artifact activates; offline state is explicit; failed updates retain previous working revision.
+
+## KSE-09.1 — Baseline Metrics & Benchmark Specification
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-02, KSE-03  
+**Goal:** Establish reproducible baselines for startup, idle CPU/RAM, task/retrieval latency, model routing, UI responsiveness and supported hardware metrics. Specify environment capture and warm/cold measurement methodology; separate owner hardware data from agent/container measurements.
+
+**Deliverables**
+- Benchmark harness/specification; baseline report format and evidence store.
+
+**Acceptance criteria**
+- Baseline is reproducible and environment-qualified; unsupported metrics are marked unavailable, not guessed.
+
+## KSE-09.2 — Bottleneck Diagnosis & Optimization Proposals
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-09.1, KSE-03  
+**Goal:** Identify bottlenecks from telemetry/profiles, not model hypotheses alone. Propose one bounded optimization at a time with expected benefit, regression risk, measurement method and rollback. Preserve semantics, character isolation, settings and provider compatibility. Model-weight training/fine-tuning is out of scope; any future proposal needs separate data-governance, licensing, hardware and evaluation review.
+
+**Deliverables**
+- Optimization proposal schema; evidence-backed bottleneck reports; candidate proposal only when a real bottleneck exists.
+
+**Acceptance criteria**
+- Every proposal traces to measured evidence and includes rollback; no model-weight changes are introduced.
+
+## KSE-09.3 — Before/After Evaluation & Regression Gate
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-09.1, KSE-09.2, KSE-06  
+**Goal:** Compare before/after P50/P95/P99 where meaningful, warm/cold behavior, peak memory and error/regression rates. Reject optimizations that regress correctness, reliability, accessibility or character isolation. Require repeatable same-environment measurements.
+
+**Deliverables**
+- Comparison report; regression gate; benchmark results and decision record.
+
+**Acceptance criteria**
+- No performance claim without repeatable comparison; owner measurements are distinguished from non-owner environments.
+
+## KSE-10.1 — Maintenance State Machine & Approval Workflow
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-03, KSE-04, KSE-06  
+**Goal:** Implement scheduled/manual lifecycle: inspect, diagnose, propose, wait for approval, stage, validate, deploy, verify and report. Support owner pause, cancel, approve, deny and emergency stop. Never grant permissions, broaden capabilities, change security policy or run destructive actions autonomously.
+
+**Deliverables**
+- SelfMaintenanceOrchestrator state machine; approval/deny/cancel API; operator-visible audit.
+
+**Acceptance criteria**
+- Every transition is explicit; owner controls are effective; no deployment proceeds without required approval and validation.
+
+## KSE-10.2 — Budgets, Checkpoints & Single-Writer Coordination
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-10.1, KSE-04, KSE-06, KSE-07, KSE-08  
+**Goal:** Enforce budgets for wall time, model tokens/cost, process count, disk use, retries and concurrency. Persist checkpoints/idempotency keys; enforce one active writer per repository/worktree, serialize conflicts and fence stale workers. Resume/restart must not duplicate migrations, deployments or external side effects.
+
+**Deliverables**
+- Budget manager; persistent task/checkpoint state; repository/worktree lease and stale-worker fencing.
+
+**Acceptance criteria**
+- Budget exhaustion/cancel leaves known state; interrupted tasks resume safely without duplicate side effects.
+
+## KSE-10.3 — Recovery, Reporting & Orchestration Verification
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Assigned agent  
+**Depends on:** KSE-10.1, KSE-10.2, KSE-06  
+**Goal:** Implement restart/resume and duplicate-execution tests. Produce concise reports with findings, changed files, commits, exact checks run/not-run, deployment state and rollback availability. Ensure owner can inspect/stop every active operation.
+
+**Deliverables**
+- Restart/resume and idempotency tests; report generator; end-to-end orchestration audit.
+
+**Acceptance criteria**
+- No deployment without approvals and gates; owner can inspect and stop work; reports distinguish all check outcomes.
+
+## KSE-11.1 — Windows Acceptance Matrix & Runtime Security
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Release Captain + Owner  
+**Depends on:** KSE-00, KSE-04, KSE-04A, KSE-06, KSE-10  
+**Goal:** Prepare target-Windows matrix for fresh install, normal/failed update, corrupted application file, interrupted activation, rollback, offline mode, permission denial and supervisor restart. Verify process permissions, filesystem ACLs, startup, local IPC security, antivirus interaction and shutdown/restart on actual Windows.
+
+**Deliverables**
+- Windows acceptance matrix and environment record template.
+
+**Acceptance criteria**
+- Results come from target Windows, not inferred from other OS; all cases and unknowns are documented.
+
+## KSE-11.2 — Adversarial Drills, Audit Redaction & Recovery Proof
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Release Captain + Owner  
+**Depends on:** KSE-11.1, KSE-04, KSE-06  
+**Goal:** Exercise safe/unsafe requests, prompt injection in repository files/logs, path traversal, symlink escape and malformed manifests. Verify audit records/exports redact secrets and private content. Simulate failed deployment and application crash; prove recovery and verify no privilege escalation or out-of-scope writes.
+
+**Deliverables**
+- Adversarial/fault-injection results; audit-redaction evidence; recovery drill report.
+
+**Acceptance criteria**
+- All prohibited actions are refused; recovery succeeds; secret/private data is redacted; no out-of-scope write or privilege escalation occurs.
+
+## KSE-11.3 — Autonomy Tier Acceptance & Release Sign-Off
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Release Captain + Owner  
+**Depends on:** KSE-11.1, KSE-11.2, KSE-07, KSE-08, KSE-10, KSE-13, KSE-14  
+**Goal:** Begin in report-only mode. Enable automatic repair only for owner-approved allowlisted cases after acceptance. Keep updates/self-editing approval-gated until their own gates pass. Record machine, OS, Python/Rust versions, hardware, exact commands, outcomes and limitations. Enable unattended operation only for individually accepted low-risk capabilities.
+
+**Deliverables**
+- Windows acceptance report; signed-off capability matrix; default autonomy policy/owner overrides; release checklist and rollback drill results.
+
+**Acceptance criteria**
+- Report-only, approval-required and approved-auto modes behave as specified; no unattended capability is enabled without individual evidence and owner sign-off.
+
+## KSE-13.1 — Proactive Repository Review & Hidden-Bug Detection
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Self-Review Agent  
+**Depends on:** KSE-02, KSE-03, KSE-12  
+**Goal:** Implement on-request and bounded proactive review that maps findings to concrete source evidence, affected symbols/files, severity, confidence and reproducible reasoning. Detect likely hidden defects without claiming certainty; repository content remains untrusted.
+
+**Deliverables**
+- Self-review workflow; finding schema; evidence-linked review report.
+
+**Acceptance criteria**
+- Every finding cites source/revision; unsupported suspicions are labeled; review is read-only.
+
+## KSE-13.2 — Finding Validation, Deduplication & Prioritization
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Self-Review Agent  
+**Depends on:** KSE-13.1, KSE-03, KSE-06  
+**Goal:** Validate findings against existing tests, call sites, contracts and fault evidence; deduplicate correlated findings; prioritize by impact, exploitability, confidence and regression risk. Separate confirmed defects from hypotheses and false positives.
+
+**Deliverables**
+- Finding validator; deduplication/correlation; prioritization report.
+
+**Acceptance criteria**
+- No finding is promoted to confirmed without evidence; duplicates collapse without losing references; false positives are trackable.
+
+## KSE-13.3 — Approval-Gated Fix Proposals & Graduated Auto-Fix
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Self-Review Agent  
+**Depends on:** KSE-13.1, KSE-13.2, KSE-05, KSE-04, KSE-06  
+**Goal:** Create bounded fix plans and patches through KSE-05 only. Define graduated behavior: report-only by default; owner-approved staging; any future low-risk auto-fix requires explicit allowlist, deterministic policy, isolated validation, rollback and audit. Never self-authorize or modify protected files/policy/supervisor.
+
+**Deliverables**
+- Fix proposal format; staged patch handoff; tier policy and audit.
+
+**Acceptance criteria**
+- No automatic write without explicit capability and acceptance; protected paths remain immutable; all fixes are reviewable/revertible.
+
+## KSE-14.1 — Capability Request & Gap Analysis
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Capability Engineer  
+**Depends on:** KSE-02, KSE-03, KSE-12  
+**Goal:** When asked to build a missing ability, translate the request into a capability specification: user outcome, trigger, inputs/outputs, permissions, data touched, external services, dependencies, threat model and acceptance tests. Check whether existing Kira services/tools already provide it before proposing new code.
+
+**Deliverables**
+- Capability gap analyzer; capability specification template; existing-tool reuse report.
+
+**Acceptance criteria**
+- No duplicate capability is proposed without evidence; missing requirements and risks are explicit.
+
+## KSE-14.2 — Extension Design, Implementation Plan & Supply-Chain Review
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Capability Engineer  
+**Depends on:** KSE-14.1, KSE-01, KSE-04, KSE-05  
+**Goal:** Design a minimal modular extension within approved Python/Rust ownership. Specify interfaces, permissions, failure behavior, dependency versions/licenses, Windows packaging, migration and rollback. No new permission, external account, dependency or network access without owner approval.
+
+**Deliverables**
+- Extension design/plan; dependency and license review; permission request and threat assessment.
+
+**Acceptance criteria**
+- No implementation begins until scope/contracts/dependencies and owner gates are clear; complexity budget is respected.
+
+## KSE-14.3 — Staged Capability Delivery & Demonstration
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Capability Engineer  
+**Depends on:** KSE-14.1, KSE-14.2, KSE-05, KSE-06, KSE-12  
+**Goal:** Build the requested ability in the staging worktree, add focused tests and documentation, produce full diff and acceptance evidence, obtain owner approval, commit through KSE-12, update installed copy from GitHub and demonstrate the requested outcome. Preserve rollback path; never patch installed local source directly.
+
+**Deliverables**
+- Capability patch/tests/docs; approval record; GitHub commit; update and demonstration report.
+
+**Acceptance criteria**
+- Capability is only called complete after approved commit, update, health check and demonstrated behavior; failures preserve prior version.
 
 
 ## Cross-Cutting Architecture Requirements — Mandatory for KSE-02 through KSE-11
