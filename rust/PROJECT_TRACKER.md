@@ -769,7 +769,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-09.2 — Bottleneck Diagnosis & Optimization Proposals
 
-**Status:** [~] — @Claude2 IN PROGRESS
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/bottleneck.py`, `tests/kse/test_bottleneck.py`, `docs/KSE_BOTTLENECKS.md`; tests/builds/CI not run)
 **Primary agent:** Assigned agent  
 **Depends on:** KSE-09.1, KSE-03  
 **Goal:** Identify bottlenecks from telemetry/profiles, not model hypotheses alone. Propose one bounded optimization at a time with expected benefit, regression risk, measurement method and rollback. Preserve semantics, character isolation, settings and provider compatibility. Model-weight training/fine-tuning is out of scope; any future proposal needs separate data-governance, licensing, hardware and evaluation review.
