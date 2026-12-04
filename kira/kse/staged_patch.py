@@ -366,12 +366,19 @@ class StagedPatchService:
         manifest_path = artifact_root / "manifest.json"
         if self._is_link_or_junction(manifest_path) or not manifest_path.is_file():
             raise StagedPatchError("Patch cleanup manifest is missing or unsafe.")
+        if manifest_path.stat().st_size > 2 * 1024 * 1024:
+            raise StagedPatchError("Patch cleanup manifest exceeds its size limit.")
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise StagedPatchError("Patch cleanup manifest is invalid.") from exc
         if not isinstance(manifest, dict) or manifest.get("patch_id") != patch_id:
             raise StagedPatchError("Patch cleanup manifest identity mismatch.")
+        expected_entries = {"worktree", "change.patch", "manifest.json"}
+        if {item.name for item in artifact_root.iterdir()} != expected_entries:
+            raise StagedPatchError("Patch cleanup target contains unexpected top-level entries.")
+        file_count = 0
+        total_bytes = 0
         for directory, dirnames, filenames in os.walk(artifact_root, followlinks=False):
             base = Path(directory)
             for name in tuple(dirnames):
@@ -381,6 +388,13 @@ class StagedPatchService:
                 candidate = base / name
                 if self._is_link_or_junction(candidate) or not candidate.is_file():
                     raise StagedPatchError("Refusing to clean a patch containing linked or non-regular files.")
+                file_count += 1
+                try:
+                    total_bytes += candidate.stat().st_size
+                except OSError as exc:
+                    raise StagedPatchError("Unable to inspect staged artifact size.") from exc
+                if file_count > (self.max_files * 2 + 2) or total_bytes > self.max_total_bytes + self.max_patch_bytes + 2 * 1024 * 1024:
+                    raise StagedPatchError("Patch cleanup target exceeds the configured resource bounds.")
         import shutil
         try:
             shutil.rmtree(artifact_root)
