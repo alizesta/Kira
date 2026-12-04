@@ -445,9 +445,18 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         );
         match session {
             Ok(()) => {}
-            Err(SupervisorError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut => {
-                // No client connected within the bounded pipe deadline, or a
-                // connected client stalled. Re-open a fresh single pipe instance.
+            Err(SupervisorError::Io(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::UnexpectedEof
+                ) =>
+            {
+                // A client disconnected or stalled. Re-open a fresh single pipe
+                // instance; a peer must not be able to stop the SCM service by
+                // closing an incomplete handshake.
             }
             Err(
                 SupervisorError::AuthenticationFailed
