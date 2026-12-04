@@ -121,7 +121,10 @@ fn invoke(handle: jlong, request_json: String) -> String {
     {
         return failure(None, "invalid_argument", "Native request fields are incomplete.");
     }
-    let version = object.get("contract_version").and_then(Value::as_u64).unwrap_or(0);
+    let version = match object.get("contract_version").and_then(Value::as_u64) {
+        Some(value) => value,
+        None => return failure(None, "invalid_argument", "Missing native contract version."),
+    };
     let request_id = match object.get("request_id").and_then(Value::as_str) {
         Some(value) if valid_request_id(value) => value,
         _ => return failure(None, "invalid_argument", "Invalid native request identifier."),
@@ -148,6 +151,9 @@ fn invoke(handle: jlong, request_json: String) -> String {
         Ok(value) => value,
         Err(_) => return failure(Some(request_id), "internal", "Native session lock is unavailable."),
     };
+    if session.cancelled.load(Ordering::Acquire) {
+        return failure(Some(request_id), "cancelled", "Native session has been cancelled.");
+    }
     if session.cancelled.load(Ordering::Acquire) {
         return failure(Some(request_id), "cancelled", "Native session has been cancelled.");
     }
@@ -192,10 +198,12 @@ fn destroy_session(handle: jlong) -> String {
 
 fn safe_jni_response<F>(env: &mut JNIEnv<'_>, operation: F) -> jstring
 where
-    F: FnOnce() -> String,
+    F: FnOnce(&mut JNIEnv<'_>) -> String,
 {
-    let result = catch_unwind(AssertUnwindSafe(operation))
-        .unwrap_or_else(|_| failure(None, "internal", "Native Rust bridge panicked."));
+    let result = match catch_unwind(AssertUnwindSafe(|| operation(env))) {
+        Ok(value) => value,
+        Err(_) => failure(None, "internal", "Native Rust bridge panicked."),
+    };
     write_java_string(env, result)
 }
 
@@ -213,7 +221,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     _class: JClass<'_>,
     character_id: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, || match read_java_string(&mut env, &character_id) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &character_id) {
         Ok(value) => create_session(value),
         Err(_) => failure(None, "invalid_argument", "Character identifier is not valid UTF-8."),
     })
@@ -226,7 +234,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     handle: jlong,
     request_json: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, || match read_java_string(&mut env, &request_json) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json) {
         Ok(value) => invoke(handle, value),
         Err(_) => failure(None, "invalid_argument", "Native request is not valid UTF-8."),
     })
@@ -238,7 +246,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     _class: JClass<'_>,
     handle: jlong,
 ) -> jstring {
-    safe_jni_response(&mut env, || cancel_session(handle))
+    safe_jni_response(&mut env, |_env| cancel_session(handle))
 }
 
 #[no_mangle]
@@ -247,5 +255,5 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     _class: JClass<'_>,
     handle: jlong,
 ) -> jstring {
-    safe_jni_response(&mut env, || destroy_session(handle))
+    safe_jni_response(&mut env, |_env| destroy_session(handle))
 }
