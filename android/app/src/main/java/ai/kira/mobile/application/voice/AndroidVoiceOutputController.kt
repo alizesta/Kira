@@ -29,12 +29,16 @@ class AndroidVoiceOutputController(
     val state: StateFlow<SpeechPlaybackState> = player.state
 
     fun preferences(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId): CharacterVoicePreferences {
-        fun read(key: String): String? = preferences.get(accountId, deviceId, characterId, key)
+        val stored = preferences.get(accountId, deviceId, characterId, SETTINGS_KEY)
+            ?.split('|')
+        if (stored == null || stored.size != 4 || stored[0] !in setOf("0", "1")) {
+            return CharacterVoicePreferences()
+        }
         return CharacterVoicePreferences(
-            autoplay = read(AUTOPLAY_KEY)?.toBooleanStrictOrNull() ?: false,
-            rate = read(RATE_KEY)?.toFloatOrNull()?.coerceIn(MIN_RATE, MAX_RATE) ?: 1.0f,
-            pitch = read(PITCH_KEY)?.toFloatOrNull()?.coerceIn(MIN_PITCH, MAX_PITCH) ?: 1.0f,
-            languageTag = read(LANGUAGE_KEY)?.takeIf { it in SUPPORTED_LANGUAGES }
+            autoplay = stored[0] == "1",
+            rate = stored[1].toFloatOrNull()?.takeIf { it in MIN_RATE..MAX_RATE } ?: 1.0f,
+            pitch = stored[2].toFloatOrNull()?.takeIf { it in MIN_PITCH..MAX_PITCH } ?: 1.0f,
+            languageTag = stored[3].takeIf { it in SUPPORTED_LANGUAGES }
                 ?: CharacterVoicePreferences.DEFAULT_LANGUAGE
         )
     }
@@ -47,10 +51,13 @@ class AndroidVoiceOutputController(
     ) {
         require(value.rate in MIN_RATE..MAX_RATE && value.pitch in MIN_PITCH..MAX_PITCH)
         require(value.languageTag in SUPPORTED_LANGUAGES)
-        preferences.put(accountId, deviceId, characterId, AUTOPLAY_KEY, value.autoplay.toString())
-        preferences.put(accountId, deviceId, characterId, RATE_KEY, value.rate.toString())
-        preferences.put(accountId, deviceId, characterId, PITCH_KEY, value.pitch.toString())
-        preferences.put(accountId, deviceId, characterId, LANGUAGE_KEY, value.languageTag)
+        val encoded = listOf(
+            if (value.autoplay) "1" else "0",
+            value.rate.toString(),
+            value.pitch.toString(),
+            value.languageTag
+        ).joinToString("|")
+        preferences.put(accountId, deviceId, characterId, SETTINGS_KEY, encoded)
     }
 
     fun speak(
@@ -68,10 +75,7 @@ class AndroidVoiceOutputController(
     fun shutdown() = player.shutdown()
 
     private companion object {
-        const val AUTOPLAY_KEY = "voice.autoplay"
-        const val RATE_KEY = "voice.rate"
-        const val PITCH_KEY = "voice.pitch"
-        const val LANGUAGE_KEY = "voice.language"
+        const val SETTINGS_KEY = "voice.settings"
         const val MIN_RATE = 0.5f
         const val MAX_RATE = 2.0f
         const val MIN_PITCH = 0.5f
