@@ -235,12 +235,12 @@ class CapabilityGapAnalyzer:
                     backend=tool.backend,
                 ))
         matches.sort(key=lambda item: (-item.score, item.tool_name.casefold()))
-        matches = matches[:_MAX_MATCHES]
         matched = {
             operation for item in matches for operation in item.matched_operations
         }
         unmatched = tuple(operation for operation in spec.required_operations if operation not in matched)
         best_score = matches[0].score if matches else 0.0
+        matches = matches[:_MAX_MATCHES]
         if not spec.acceptance_criteria or not spec.required_operations:
             decision: CapabilityDecision = "NEEDS_CLARIFICATION"
             reasons = ("CAPABILITY_SPEC_INCOMPLETE",)
