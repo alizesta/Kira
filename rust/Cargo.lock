@@ -1074,6 +1074,7 @@ dependencies = [
 name = "kira-android-native"
 version = "0.1.0"
 dependencies = [
+ "jni",
  "kira-core",
  "kira-emotional-engine",
  "kira-memory-engine",
