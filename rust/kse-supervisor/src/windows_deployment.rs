@@ -7,7 +7,10 @@
 
 use crate::{
     deployment::{read_active_pointer, DeploymentJournal, DeploymentRecovery},
-    path_policy::{canonical_directory, canonical_file_under, sha256_bytes, validate_relative_path},
+    path_policy::{
+        canonical_directory, canonical_file_under, open_existing_file_read_safe, sha256_bytes,
+        validate_relative_path,
+    },
     recovery::{
         verify_recovery_bundle_with_protected_anchor, ProtectedVerifiedRecoveryBundle,
         RecoveryManifest, MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
@@ -559,7 +562,7 @@ impl WindowsDeploymentStore {
                 ));
             }
             let source_path = canonical_file_under(source_root, &relative)?;
-            let mut source = File::open(&source_path)?;
+            let mut source = open_existing_file_read_safe(&source_path)?;
             let metadata = source.metadata()?;
             if !metadata.is_file() || metadata.len() != entry.length {
                 return Err(SupervisorError::IntegrityFailure(
@@ -622,7 +625,7 @@ impl WindowsDeploymentStore {
 }
 
 fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
-    let mut file = File::open(path)?;
+    let mut file = open_existing_file_read_safe(path)?;
     let mut bytes = Vec::with_capacity(MAX_MANIFEST_BYTES.min(64 * 1024));
     file.take(MAX_MANIFEST_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.is_empty() || bytes.len() > MAX_MANIFEST_BYTES {
