@@ -124,7 +124,7 @@ fun KiraApplicationRoot(container: KiraContainer) {
     ) { contentPadding ->
         Surface(Modifier.fillMaxSize().padding(contentPadding), color = MaterialTheme.colorScheme.background) {
             when (destination) {
-                AppDestination.CHAT -> ChatLanding(container, selectedCharacter)
+                AppDestination.CHAT -> ChatLanding(container, selectedCharacter, localIdentity)
                 AppDestination.CHARACTERS -> CharacterPicker(
                     selectedCharacter,
                     canChange = localIdentity != null,
@@ -137,20 +137,24 @@ fun KiraApplicationRoot(container: KiraContainer) {
 }
 
 @Composable
-private fun ChatLanding(container: KiraContainer, characterId: String) {
+private fun ChatLanding(container: KiraContainer, characterId: String, identity: LocalIdentity?) {
     val character = CharacterId.fromValue(characterId) ?: CharacterId.KIRA
     val profile = CharacterCatalog.get(character)
     val scope = rememberCoroutineScope()
-    var conversation by remember(characterId) { mutableStateOf<ConversationSummary?>(null) }
-    var messages by remember(characterId) { mutableStateOf(emptyList<ChatMessageRecord>()) }
-    var input by rememberSaveable(characterId) { mutableStateOf("") }
-    var draftResponse by remember(characterId) { mutableStateOf("") }
-    var sending by remember(characterId) { mutableStateOf(false) }
-    var loadingHistory by remember(characterId) { mutableStateOf(true) }
-    var lastRoute by remember(characterId) { mutableStateOf("") }
-    var errorText by remember(characterId) { mutableStateOf<String?>(null) }
+    var conversation by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<ConversationSummary?>(null) }
+    var messages by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(emptyList<ChatMessageRecord>()) }
+    var input by rememberSaveable(identity?.accountId?.value, identity?.deviceId?.value, characterId) { mutableStateOf("") }
+    var draftResponse by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf("") }
+    var sending by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(false) }
+    var loadingHistory by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(true) }
+    var lastRoute by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf("") }
+    var errorText by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(container, character) {
+    LaunchedEffect(container, identity?.accountId, identity?.deviceId, character) {
+        if (identity == null) {
+            loadingHistory = false
+            return@LaunchedEffect
+        }
         loadingHistory = true
         try {
             val snapshot = container.chatInteractor.openLatest(character)
@@ -169,7 +173,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String) {
 
     fun sendMessage() {
         val text = input.trim()
-        if (text.isEmpty() || sending) return
+        if (text.isEmpty() || sending || identity == null) return
         input = ""
         sending = true
         draftResponse = ""
@@ -240,7 +244,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String) {
                 placeholder = { Text("پیامت رو بنویس…") },
                 maxLines = 4
             )
-            Button(onClick = ::sendMessage, enabled = !sending && input.isNotBlank()) {
+            Button(onClick = ::sendMessage, enabled = identity != null && !sending && input.isNotBlank()) {
                 if (sending) CircularProgressIndicator()
                 else Text("ارسال")
             }
