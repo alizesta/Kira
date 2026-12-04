@@ -138,7 +138,7 @@ try {
     } else {
         [IO.File]::WriteAllText($TrustAnchor, $normalizedDigest, [Text.Encoding]::ASCII)
     }
-    $trustSddl = "D:P(A;;RC;;;OW)(A;;0x00120089;;;$serviceSid)(A;;GA;;;SY)"
+    $trustSddl = "D:P(A;;RC;;;OW)(A;;GA;;;BA)(A;;0x00120089;;;$serviceSid)(A;;GA;;;SY)"
     Set-FileDacl $TrustAnchor $trustSddl
 
     # Pre-create and secure the journal before restricting the audit directory.
