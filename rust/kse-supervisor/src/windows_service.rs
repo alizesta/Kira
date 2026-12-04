@@ -12,7 +12,6 @@ use crate::{
 use std::{
     env,
     ffi::{c_void, OsString},
-    os::windows::ffi::OsStringExt,
     path::PathBuf,
     ptr::null_mut,
     sync::{
@@ -25,7 +24,7 @@ use windows_sys::Win32::{
     System::{
         Services::{
             RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW,
-            LPHANDLER_FUNCTION_EX, LPSERVICE_MAIN_FUNCTIONW, SERVICE_ACCEPT_SHUTDOWN,
+            SERVICE_ACCEPT_SHUTDOWN,
             SERVICE_ACCEPT_STOP, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP,
             SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE,
             SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW,
@@ -83,7 +82,7 @@ pub fn run_service_mode() -> Result<()> {
     let mut table = [
         SERVICE_TABLE_ENTRYW {
             lpServiceName: SERVICE_NAME.as_ptr() as *mut u16,
-            lpServiceProc: service_main as LPSERVICE_MAIN_FUNCTIONW,
+            lpServiceProc: Some(service_main),
         },
         SERVICE_TABLE_ENTRYW {
             lpServiceName: null_mut(),
