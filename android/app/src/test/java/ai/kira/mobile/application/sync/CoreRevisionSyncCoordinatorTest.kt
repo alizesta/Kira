@@ -20,6 +20,22 @@ class CoreRevisionSyncCoordinatorTest {
     )
 
     @Test
+    fun authenticatedAccountMismatchIsRejectedBeforeRemoteDocumentAccess() {
+        val cache = FakeCache()
+        val remote = FakeRemote(RevisionedPayload(1, "remote", 1))
+        val coordinator = CoreRevisionSyncCoordinator(remote, cache)
+        val wrongScope = key.copy(accountId = AccountId("account-2"))
+
+        try {
+            coordinator.refresh(wrongScope)
+            throw AssertionError("Expected account scope mismatch to be rejected.")
+        } catch (_: SecurityException) {
+            assertEquals(0, remote.fetchCount)
+            assertNull(cache.read(wrongScope))
+        }
+    }
+
+    @Test
     fun characterDocumentsRemainIsolatedWithinTheSameAccountAndDevice() {
         val kiraKey = key.copy(characterId = CharacterId.KIRA)
         val renKey = key.copy(characterId = CharacterId.REN)
@@ -137,7 +153,7 @@ class CoreRevisionSyncCoordinatorTest {
     private class FakeRemote(var document: RevisionedPayload) : CoreRevisionedDataSource {
         override fun authenticatedAccountId() = "account-1"
         var lastExpectedRevision: Long? = null
-        override fun fetch(key: SharedDocumentKey) = document
+        override fun fetch(key: SharedDocumentKey): RevisionedPayload { fetchCount++; return document }
         override fun update(key: SharedDocumentKey, expectedRevision: Long, payload: String): RevisionedPayload {
             lastExpectedRevision = expectedRevision
             if (expectedRevision != document.revision) throw CoreRevisionConflictException(document.revision)
