@@ -106,6 +106,47 @@ class SelfHealthServiceTests(unittest.TestCase):
         self.assertEqual(service.collect_metrics()[0].name, "process_uptime_seconds")
         release.set()
 
+    def test_exact_probe_recheck_uses_the_same_registered_component(self) -> None:
+        service = SelfHealthService(rate_limit_seconds=0)
+        self.addCleanup(service.close)
+        outcomes = iter((
+            ProbeResult("UNHEALTHY", "CACHE_CORRUPT"),
+            ProbeResult("HEALTHY", "CACHE_REBUILT"),
+        ))
+        service.register_probe("storage.cache", lambda: next(outcomes), timeout_seconds=0.5)
+
+        before = service.check_probe("storage.cache", correlation_id="repair-before")
+        after = service.check_probe("storage.cache", correlation_id="repair-after")
+
+        self.assertEqual((before.component_id, before.status, before.reason_code),
+                         ("storage.cache", "UNHEALTHY", "CACHE_CORRUPT"))
+        self.assertEqual((after.component_id, after.status, after.reason_code),
+                         ("storage.cache", "HEALTHY", "CACHE_REBUILT"))
+        self.assertFalse(any(item.active for item in service.diagnostic_history()))
+        self.assertTrue(all(event.correlation_id in {"repair-before", "repair-after"}
+                            for event in service.event_history()))
+
+    def test_exact_probe_recheck_rejects_unregistered_components(self) -> None:
+        service = SelfHealthService()
+        self.addCleanup(service.close)
+        with self.assertRaisesRegex(KeyError, "not registered"):
+            service.check_probe("missing.probe")
+
+    def test_exact_probe_recheck_respects_existing_busy_worker_and_timeout(self) -> None:
+        service = SelfHealthService()
+        self.addCleanup(service.close)
+        release = threading.Event()
+        service.register_probe(
+            "worker.stuck",
+            lambda: (release.wait(0.2), ProbeResult("HEALTHY", "LATE_RESULT"))[1],
+            timeout_seconds=0.05,
+        )
+        first = service.check_probe("worker.stuck")
+        second = service.check_probe("worker.stuck")
+        self.assertEqual(first.reason_code, "PROBE_TIMEOUT")
+        self.assertEqual(second.reason_code, "PROBE_STILL_RUNNING")
+        release.set()
+
     def test_repeated_faults_are_deduplicated_but_first_last_and_count_are_kept(self) -> None:
         service = SelfHealthService(rate_limit_seconds=60)
         self.addCleanup(service.close)
