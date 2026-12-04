@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from "react";
 import { AvatarSlot } from "./components/AvatarSlot.jsx";
 import { PAGE_REGISTRY, resolvePage } from "./navigation/pageRegistry.js";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
-import { GlassSwitch, GlassSegmented } from "@kira/glass";
+import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
@@ -29,9 +29,6 @@ const fontScaleOptions = [
 function AppContent() {
   const {
     locale, setLocale,
-    highContrast, setHighContrast,
-    reduceTransparency, setReduceTransparency,
-    reduceMotion, setReduceMotion,
     fontScale, setFontScale
   } = useI18n();
   const [activePage, setActivePage] = useState("chat");
@@ -114,9 +111,6 @@ function AppContent() {
         activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><div className="kira-settings-wrap">
           <div className="kira-ui-prefs">
             <GlassSegmented label={fa ? "زبان" : "Language"} value={locale} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} onChange={setLocale} />
-            <GlassSwitch checked={highContrast} onChange={setHighContrast} label={fa ? "کنتراست بالا" : "High contrast"} />
-            <GlassSwitch checked={reduceTransparency} onChange={setReduceTransparency} label={fa ? "کاهش شفافیت" : "Reduce transparency"} />
-            <GlassSwitch checked={reduceMotion} onChange={setReduceMotion} label={fa ? "کاهش حرکت" : "Reduce motion"} />
             <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} options={fontScaleOptions} onChange={value => setFontScale(Number(value))} />
           </div>
           <SettingsPage lang={locale} /></div></Suspense> :
