@@ -1,0 +1,179 @@
+//! Windows local named-pipe transport for the KSE supervisor.
+//!
+//! The pipe is created with a protected DACL for one expected client SID,
+//! rejects remote clients, reserves the first pipe instance, and verifies the
+//! connected client PID before returning the stream. This module does not
+//! install a Windows service or create protected audit/recovery storage.
+
+use crate::{Result, SupervisorError};
+use std::{
+    fs::File,
+    io,
+    mem::size_of,
+    os::windows::io::{FromRawHandle, RawHandle},
+    ptr::null_mut,
+};
+use windows_sys::Win32::{
+    Foundation::{
+        CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
+    },
+    Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES},
+    Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    },
+    Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX},
+    System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
+        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    },
+};
+
+const PIPE_BUFFER_BYTES: u32 = 4_096;
+const PIPE_DEFAULT_TIMEOUT_MS: u32 = 1_000;
+
+/// Create a private, single-instance pipe and accept only the designated client.
+///
+/// The pipe_name is the suffix after the Windows named-pipe prefix. The caller
+/// must pass the exact PID and account SID of the client process it launched.
+/// A different process, even under the same account, is rejected after connection.
+pub fn accept_expected_client(
+    pipe_name: &str,
+    expected_client_pid: u32,
+    expected_client_sid: &str,
+) -> Result<File> {
+    validate_pipe_name(pipe_name)?;
+    validate_sid_string(expected_client_sid)?;
+    if expected_client_pid == 0 {
+        return Err(SupervisorError::InvalidInput("expected client PID must be nonzero"));
+    }
+
+    let full_name = format!(r"\\.\pipe\{pipe_name}");
+    let wide_name: Vec<u16> = full_name.encode_utf16().chain(std::iter::once(0)).collect();
+
+    // The SID is restricted to ASCII digits and hyphens before interpolation,
+    // so it cannot inject additional SDDL ACEs or alter the DACL structure.
+    let sddl = format!("D:P(A;;GRGW;;;{expected_client_sid})(A;;GA;;;SY)");
+    let wide_sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
+
+    let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+    let converted = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide_sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        )
+    };
+    if converted == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if descriptor.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a null pipe security descriptor",
+        ));
+    }
+    let descriptor_guard = LocalAllocation(descriptor);
+
+    let mut security_attributes = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor,
+        bInheritHandle: 0,
+    };
+
+    let handle = unsafe {
+        CreateNamedPipeW(
+            wide_name.as_ptr(),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            PIPE_BUFFER_BYTES,
+            PIPE_BUFFER_BYTES,
+            PIPE_DEFAULT_TIMEOUT_MS,
+            &mut security_attributes,
+        )
+    };
+    drop(descriptor_guard);
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error().into());
+    }
+    let handle_guard = OwnedPipeHandle(handle);
+
+    let connected = unsafe { ConnectNamedPipe(handle_guard.0, null_mut()) };
+    if connected == 0 {
+        let error = unsafe { GetLastError() };
+        if error != ERROR_PIPE_CONNECTED {
+            return Err(io::Error::from_raw_os_error(error as i32).into());
+        }
+    }
+
+    let mut actual_client_pid = 0_u32;
+    let pid_read = unsafe {
+        GetNamedPipeClientProcessId(handle_guard.0, &mut actual_client_pid)
+    };
+    if pid_read == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if actual_client_pid != expected_client_pid {
+        return Err(SupervisorError::AuthenticationFailed);
+    }
+
+    let raw_handle = handle_guard.release();
+    // SAFETY: the successful CreateNamedPipeW handle is now owned by File.
+    Ok(unsafe { File::from_raw_handle(raw_handle as RawHandle) })
+}
+
+fn validate_pipe_name(value: &str) -> Result<()> {
+    if value.is_empty()
+        || value.len() > 64
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    {
+        return Err(SupervisorError::InvalidInput("named-pipe suffix is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_sid_string(value: &str) -> Result<()> {
+    if value.len() < 7
+        || value.len() > 184
+        || !value.starts_with("S-1-")
+        || !value.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
+        || value.split('-').any(str::is_empty)
+    {
+        return Err(SupervisorError::InvalidInput("expected client SID string is invalid"));
+    }
+    Ok(())
+}
+
+struct LocalAllocation(PSECURITY_DESCRIPTOR);
+
+impl Drop for LocalAllocation {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                LocalFree(self.0);
+            }
+        }
+    }
+}
+
+struct OwnedPipeHandle(windows_sys::Win32::Foundation::HANDLE);
+
+impl OwnedPipeHandle {
+    fn release(self) -> windows_sys::Win32::Foundation::HANDLE {
+        let handle = self.0;
+        std::mem::forget(self);
+        handle
+    }
+}
+
+impl Drop for OwnedPipeHandle {
+    fn drop(&mut self) {
+        if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
