@@ -111,6 +111,7 @@ pub fn verify_recovery_bundle(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtectedVerifiedRecoveryBundle {
     verified: VerifiedRecoveryBundle,
+    manifest_bytes: Vec<u8>,
     _private: (),
 }
 
@@ -132,6 +133,11 @@ impl ProtectedVerifiedRecoveryBundle {
         &self.verified.files
     }
 
+    /// Exact manifest bytes covered by the protected trust-anchor digest.
+    pub fn manifest_bytes(&self) -> &[u8] {
+        &self.manifest_bytes
+    }
+
     #[cfg(test)]
     pub(crate) fn test_fixture(bundle_id: &str, source_commit: &str) -> Self {
         Self {
@@ -147,6 +153,7 @@ impl ProtectedVerifiedRecoveryBundle {
                     sha256: "a".repeat(64),
                 }],
             },
+            manifest_bytes: Vec::new(),
             _private: (),
         }
     }
@@ -174,6 +181,7 @@ pub fn verify_recovery_bundle_with_protected_anchor(
     )?;
     Ok(ProtectedVerifiedRecoveryBundle {
         verified,
+        manifest_bytes: manifest_bytes.to_vec(),
         _private: (),
     })
 }
