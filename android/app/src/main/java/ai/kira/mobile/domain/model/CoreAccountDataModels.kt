@@ -51,11 +51,15 @@ data class CoreMessageDocument(
 data class CoreConversationPage(
     val items: List<CoreConversationDocument>,
     val mayBeTruncatedAtServerLimit: Boolean,
-    val cursorPaginationAvailable: Boolean = false
+    val cursorPaginationAvailable: Boolean,
+    val nextCursor: String?,
+    val hasMore: Boolean
 )
 
 data class CoreMessagePage(
     val items: List<CoreMessageDocument>,
     val mayBeTruncatedAtServerLimit: Boolean,
-    val cursorPaginationAvailable: Boolean = false
+    val cursorPaginationAvailable: Boolean,
+    val nextCursor: String?,
+    val hasMore: Boolean
 )
