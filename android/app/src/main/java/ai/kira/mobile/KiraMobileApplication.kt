@@ -5,12 +5,13 @@ import ai.kira.mobile.application.KiraContainer
 
 /** Owns the single process-scoped Android composition root. */
 class KiraMobileApplication : Application() {
-    val container: KiraContainer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    private val containerDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         KiraContainer(applicationContext)
     }
+    val container: KiraContainer get() = containerDelegate.value
 
     override fun onTerminate() {
-        if (this::container.isInitialized) container.shutdownVoiceOutputIfInitialized()
+        if (containerDelegate.isInitialized()) container.shutdownVoiceOutputIfInitialized()
         super.onTerminate()
     }
 }
