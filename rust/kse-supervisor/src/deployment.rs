@@ -19,6 +19,7 @@ use std::{
 pub const MAX_DEPLOYMENT_JOURNAL_BYTES: u64 = 16_777_216;
 pub const MAX_DEPLOYMENT_RECORD_BYTES: usize = 8_192;
 pub const ACTIVE_VERSION_POINTER_FILENAME: &str = "active-version.txt";
+const MAX_KNOWN_GOOD_HISTORY: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +80,8 @@ pub struct DeploymentJournal {
     previous_sha256: String,
     latest: Option<DeploymentSnapshot>,
     last_known_good: Option<DeploymentSnapshot>,
+    previous_known_good: Option<DeploymentSnapshot>,
+    known_good_history: Vec<DeploymentSnapshot>,
     poisoned: bool,
 }
 
@@ -97,6 +100,8 @@ impl DeploymentJournal {
         let mut previous_sha256 = "0".repeat(64);
         let mut latest: Option<DeploymentSnapshot> = None;
         let mut last_known_good: Option<DeploymentSnapshot> = None;
+        let mut previous_known_good: Option<DeploymentSnapshot> = None;
+        let mut known_good_history: Vec<DeploymentSnapshot> = Vec::new();
 
         while consumed < metadata.len() {
             if metadata.len().saturating_sub(consumed) < 4 {
@@ -141,16 +146,47 @@ impl DeploymentJournal {
                     "deployment journal sequence, chain or schema is invalid",
                 ));
             }
-            validate_transition(latest.as_ref(), last_known_good.as_ref(), &record)?;
+            validate_transition(
+                latest.as_ref(),
+                last_known_good.as_ref(),
+                previous_known_good.as_ref(),
+                &record,
+            )?;
             let snapshot = DeploymentSnapshot {
                 bundle_id: record.bundle_id.clone(),
                 source_commit: record.source_commit.clone(),
                 phase: record.phase,
                 sequence: record.sequence,
             };
-            if matches!(record.phase, DeploymentPhase::Healthy | DeploymentPhase::KnownGoodActive) {
-                last_known_good = Some(snapshot.clone());
+            match record.phase {
+                DeploymentPhase::Healthy => {
+                    known_good_history.push(snapshot.clone());
+                    if known_good_history.len() > MAX_KNOWN_GOOD_HISTORY {
+                        known_good_history.remove(0);
+                    }
+                    last_known_good = Some(snapshot.clone());
+                }
+                DeploymentPhase::KnownGoodActive => {
+                    if !last_known_good.as_ref().is_some_and(|known| {
+                        known.bundle_id == snapshot.bundle_id
+                            && known.source_commit == snapshot.source_commit
+                    }) {
+                        if previous_known_good.as_ref().is_some_and(|known| {
+                            known.bundle_id == snapshot.bundle_id
+                                && known.source_commit == snapshot.source_commit
+                        }) {
+                            known_good_history.pop();
+                            last_known_good = Some(snapshot.clone());
+                        }
+                    }
+                }
+                _ => {}
             }
+            previous_known_good = known_good_history
+                .len()
+                .checked_sub(2)
+                .and_then(|index| known_good_history.get(index))
+                .cloned();
             latest = Some(snapshot);
             previous_sha256.clone_from(&record.record_sha256);
             expected_sequence = expected_sequence
@@ -167,6 +203,8 @@ impl DeploymentJournal {
             previous_sha256,
             latest,
             last_known_good,
+            previous_known_good,
+            known_good_history,
             poisoned: false,
         })
     }
@@ -177,6 +215,10 @@ impl DeploymentJournal {
 
     pub fn last_known_good(&self) -> Option<&DeploymentSnapshot> {
         self.last_known_good.as_ref()
+    }
+
+    pub fn previous_known_good(&self) -> Option<&DeploymentSnapshot> {
+        self.previous_known_good.as_ref()
     }
 
     /// Append a monotonic state transition and sync it before returning.
@@ -207,7 +249,12 @@ impl DeploymentJournal {
             previous_sha256: self.previous_sha256.clone(),
             record_sha256: String::new(),
         };
-        validate_transition(self.latest.as_ref(), self.last_known_good.as_ref(), &record)?;
+        validate_transition(
+            self.latest.as_ref(),
+            self.last_known_good.as_ref(),
+            self.previous_known_good.as_ref(),
+            &record,
+        )?;
         let mut record = record;
         record.record_sha256 = calculate_record_sha256(&record)?;
         let bytes = serde_json::to_vec(&record)?;
@@ -247,9 +294,35 @@ impl DeploymentJournal {
             phase: record.phase,
             sequence: record.sequence,
         };
-        if matches!(phase, DeploymentPhase::Healthy | DeploymentPhase::KnownGoodActive) {
-            self.last_known_good = Some(snapshot.clone());
+        match phase {
+            DeploymentPhase::Healthy => {
+                self.known_good_history.push(snapshot.clone());
+                if self.known_good_history.len() > MAX_KNOWN_GOOD_HISTORY {
+                    self.known_good_history.remove(0);
+                }
+                self.last_known_good = Some(snapshot.clone());
+            }
+            DeploymentPhase::KnownGoodActive => {
+                if !self.last_known_good.as_ref().is_some_and(|known| {
+                    known.bundle_id == snapshot.bundle_id
+                        && known.source_commit == snapshot.source_commit
+                }) {
+                    if self.previous_known_good.as_ref().is_some_and(|known| {
+                        known.bundle_id == snapshot.bundle_id
+                            && known.source_commit == snapshot.source_commit
+                    }) {
+                        self.known_good_history.pop();
+                        self.last_known_good = Some(snapshot.clone());
+                    }
+                }
+            }
+            _ => {}
         }
+        self.previous_known_good = self.known_good_history
+            .len()
+            .checked_sub(2)
+            .and_then(|index| self.known_good_history.get(index))
+            .cloned();
         self.latest = Some(snapshot.clone());
         self.previous_sha256 = record.record_sha256;
         self.next_sequence = self
