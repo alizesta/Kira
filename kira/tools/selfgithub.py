@@ -44,6 +44,8 @@ PRIVATE_DIRS = frozenset({
 })
 PROTECTED_EXACT = frozenset({
     "kira/tools/selfgithub.py",
+    "kira/tools/plugin_loader.py",
+    "kira/plugins/__init__.py",
     "kira/tools/registry.py",
     "kira/tools/sysaccess.py",
     "kira/tools/access.py",

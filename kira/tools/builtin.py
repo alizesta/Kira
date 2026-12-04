@@ -128,7 +128,7 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("content", "string", "full text, only for a NEW file"),
                        Param("message", "string", "short commit message", True)),
                       SENSITIVE, ("selfdiag",), confirm_summary=github.summary, precheck=github.precheck, backend="python", max_chars=24000))
-    reg.register(Tool("kira_github_batch_commit", "prepare up to ten source-file changes and publish them in ONE atomic GitHub commit after approval of the complete diff",
+    reg.register(Tool("kira_github_batch_commit", "prepare up to ten source-file changes and publish them in ONE atomic GitHub commit after approval of the complete diff; to add a new ability create kira/plugins/<name>.py (format: read kira/plugins/__init__.py)",
                       github.commit_batch,
                       (Param("files", "array", "array of {path, old, new} updates or {path, content} new files; maximum ten files", True),
                        Param("message", "string", "short commit message", True)),
@@ -170,6 +170,10 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
 
     # ---------------- File System Agent (T5-A): create / copy / rename / write / organise / batch / undo, all path-controlled ----------------
     register_file_agent(reg, policy)
+
+    # ---------------- Kira's own read-only tools (kira/plugins) ----------------
+    from .plugin_loader import register_plugins
+    register_plugins(reg)
 
     # ---------------- level 3: sensitive (always confirmed by the user first) ----------------
     reg.register(Tool("delete_file", "move ONE file to the Windows Recycle Bin (recoverable)", files.delete_file,

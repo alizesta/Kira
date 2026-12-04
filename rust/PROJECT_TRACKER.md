@@ -26,6 +26,8 @@ Kira must **know herself, improve herself and update herself**. She reads her ow
 
 Until KSE-04 is done, Kira never executes code she wrote; she only commits it after owner approval.
 
+**Owner exception (2026-12-04):** Kira may add tools in `kira/plugins/`. They run unsandboxed inside Kira after the owner approves the diff, commits it and updates. The owner accepted this risk; plugins are intended to be read-only, which is not technically enforced.
+
 ### Phase exit gates
 
 | Phase | Passes only when the owner has seen |
@@ -1054,7 +1056,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-14.3 — Staged Capability Delivery & Demonstration
 
-**Status:** [~] — @Claude2 IN PROGRESS (capability: Gemini daily usage report)  
+**Status:** [~] — @Claude2 IN PROGRESS (plugin loader added; waiting for Kira to write the Gemini usage plugin herself, then update and demonstration)  
 **Primary agent:** Capability Engineer  
 **Depends on:** KSE-14.1, KSE-14.2, KSE-05, KSE-06, KSE-12  
 **Goal:** Build the requested ability in the staging worktree, add focused tests and documentation, produce full diff and acceptance evidence, obtain owner approval, commit through KSE-12, update installed copy from GitHub and demonstrate the requested outcome. Preserve rollback path; never patch installed local source directly.
