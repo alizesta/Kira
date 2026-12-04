@@ -20,7 +20,7 @@ class HttpCoreChatRepositoryTest {
         val repository = HttpCoreChatRepository(transport)
 
         val conversation = repository.createConversation(CharacterId.MIKA, "سلام")
-        val result = repository.sendMessage(conversation, DeviceId(DEVICE_ID), "متن کاربر")
+        val result = repository.sendMessage(conversation, DeviceId(DEVICE_ID), "متن کاربر", REQUEST_ID)
 
         assertEquals(CONVERSATION_ID, conversation.id)
         assertEquals("پاسخ", result.content)
@@ -34,6 +34,8 @@ class HttpCoreChatRepositoryTest {
         assertFalse(body.has("history"))
         assertFalse(body.has("api_key"))
         assertEquals(false, body.getBoolean("approved_screen_context"))
+        assertEquals(REQUEST_ID, body.getString("client_request_id"))
+        assertEquals(listOf(REQUEST_ID), transport.idempotencyKeys)
     }
 
     @Test
@@ -75,14 +77,26 @@ class HttpCoreChatRepositoryTest {
         val responses = mutableMapOf<String, JSONObject>()
         val paths = mutableListOf<String>()
         val bodies = mutableListOf<JSONObject?>()
+        val idempotencyKeys = mutableListOf<String>()
         override fun request(method: String, path: String, body: JSONObject?, authenticated: Boolean): JSONObject {
             paths += path
             bodies += body
             return responses["$method:$path"] ?: JSONObject()
         }
+        override fun requestWithIdempotency(
+            method: String,
+            path: String,
+            body: JSONObject?,
+            idempotencyKey: String,
+            authenticated: Boolean
+        ): JSONObject {
+            idempotencyKeys += idempotencyKey
+            return request(method, path, body, authenticated)
+        }
     }
 
     private companion object {
+        const val REQUEST_ID = "550e8400-e29b-41d4-a716-446655440004"
         const val CONVERSATION_ID = "550e8400-e29b-41d4-a716-446655440000"
         const val DEVICE_ID = "550e8400-e29b-41d4-a716-446655440001"
         const val UUID_USER = "550e8400-e29b-41d4-a716-446655440002"

@@ -80,6 +80,56 @@ class OkHttpCoreJsonTransportTest {
     }
 
     @Test
+    fun sendsValidatedIdempotencyKeyOnCoreRequest() {
+        var captured: okhttp3.Request? = null
+        val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            captured = chain.request()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("""{"accepted":true}""".toResponseBody("application/json".toMediaType()))
+                .build()
+        }).build()
+        val transport = OkHttpCoreJsonTransport(
+            baseUrl = "https://core.example.com/",
+            accessToken = { "session-token" },
+            client = client
+        )
+        val key = "550e8400-e29b-41d4-a716-446655440004"
+
+        val response = transport.requestWithIdempotency(
+            "POST",
+            "/v1/chat/messages",
+            JSONObject().put("client_request_id", key),
+            key
+        )
+
+        assertEquals(true, response.getBoolean("accepted"))
+        assertEquals(key, captured?.header("Idempotency-Key"))
+        assertEquals("Bearer session-token", captured?.header("Authorization"))
+    }
+
+    @Test
+    fun rejectsMalformedIdempotencyKeysBeforeNetworkAccess() {
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            calls++
+            chain.proceed(chain.request())
+        }).build()
+        val transport = OkHttpCoreJsonTransport(
+            baseUrl = "https://core.example.com/",
+            accessToken = { "token" },
+            client = client
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            transport.requestWithIdempotency("POST", "/v1/chat/messages", JSONObject(), "../bad-key")
+        }
+        assertEquals(0, calls)
+    }
+
+    @Test
     fun sendsOnlyValidatedHistoryQueryParameters() {
         var captured: okhttp3.Request? = null
         val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
