@@ -349,6 +349,8 @@ try {
     $env:KIRA_STARTUP_NONCE = $nonce
     $env:KIRA_STARTUP_REVISION = $launchRevision
     $process = Start-Process -FilePath $Pythonw -ArgumentList @('-m', 'kira.main') -WorkingDirectory $launchRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $script:DataRoot 'logs\startup.stdout.log') -RedirectStandardError (Join-Path $script:DataRoot 'logs\startup.stderr.log')
+    # Windows PowerShell leaves ExitCode empty unless the handle is cached while the process runs.
+    $null = $process.Handle
   } finally {
     $env:KIRA_STARTUP_HEALTH_FILE = $oldHealth
     $env:KIRA_STARTUP_GUARD_DIR = $oldGuard
