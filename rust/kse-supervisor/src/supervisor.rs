@@ -1,4 +1,5 @@
 use crate::{
+    audit::AuditJournal,
     ipc::{
         read_frame, verify_client_hello, write_frame, AuthenticatedMessage,
         AuthenticatedSession, ClientHello, LaunchSecret, ServerHello,
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
+use zeroize::Zeroize;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditEvent {
@@ -33,15 +35,39 @@ fn now_unix_ms() -> Result<u128> {
 }
 
 /// Serve over inherited anonymous stdin/stdout pipes only.
-/// The first 32 bytes on stdin are the one-launch secret; they are not an argv/env value.
+///
+/// This compatibility entry point returns audit events in the authenticated response
+/// but does not persist them. Use [serve_stdio_with_audit_journal] when the launcher
+/// can provide a journal handle opened from supervisor-owned, ACL-protected storage.
 pub fn serve_stdio<R: Read, W: Write>(
     input: &mut R,
     output: &mut W,
 ) -> Result<()> {
+    serve_stdio_inner(input, output, None)
+}
+
+/// Serve IPC and durably append each decision before acknowledging it to the client.
+///
+/// If the journal append or sync fails, the connection is terminated without sending
+/// the corresponding response. The caller must open the journal from trusted storage;
+/// this function does not create or validate Windows ACLs.
+pub fn serve_stdio_with_audit_journal<R: Read, W: Write>(
+    input: &mut R,
+    output: &mut W,
+    journal: &mut AuditJournal,
+) -> Result<()> {
+    serve_stdio_inner(input, output, Some(journal))
+}
+
+fn serve_stdio_inner<R: Read, W: Write>(
+    input: &mut R,
+    output: &mut W,
+    mut journal: Option<&mut AuditJournal>,
+) -> Result<()> {
     let mut secret_bytes = [0_u8; 32];
     input.read_exact(&mut secret_bytes)?;
     let secret = LaunchSecret::from_bytes(secret_bytes);
-    secret_bytes.fill(0);
+    secret_bytes.zeroize();
 
     let hello: ClientHello = read_frame(input)?
         .ok_or(SupervisorError::InvalidProtocol("client hello is missing"))?;
@@ -66,6 +92,10 @@ pub fn serve_stdio<R: Read, W: Write>(
             outcome: outcome.to_owned(),
             occurred_at_unix_ms: now_unix_ms()?,
         };
+        // Persist before acknowledgment. A storage failure stops this session.
+        if let Some(journal) = journal.as_mut() {
+            journal.append(&audit)?;
+        }
         let response_payload = json!({
             "result": payload,
             "audit_event": audit
@@ -170,5 +200,55 @@ mod tests {
         let (result, outcome) = dispatch("arbitrary.shell", json!({}));
         assert_eq!(result["error_code"], "UNKNOWN_TOOL");
         assert_eq!(outcome, "DENIED");
+    }
+
+    #[test]
+    fn durable_audit_is_written_before_response() {
+        use std::{
+            fs::{self, OpenOptions},
+            io::Cursor,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("kse-supervisor-audit-{nonce}.log"));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .append(true)
+            .open(&path)
+            .unwrap();
+        let mut journal = AuditJournal::from_file(file).unwrap();
+
+        let secret_bytes = [42_u8; 32];
+        let secret = LaunchSecret::from_bytes(secret_bytes);
+        let mut request_stream = secret_bytes.to_vec();
+        let hello = ClientHello::new(&secret, [9_u8; 32]);
+        crate::ipc::write_frame(&mut request_stream, &hello).unwrap();
+        let request = crate::ipc::sign_client_message(
+            &secret,
+            1,
+            "req-audit-1",
+            "health",
+            json!({}),
+        )
+        .unwrap();
+        crate::ipc::write_frame(&mut request_stream, &request).unwrap();
+
+        let mut response_stream = Vec::new();
+        serve_stdio_with_audit_journal(
+            &mut Cursor::new(request_stream),
+            &mut response_stream,
+            &mut journal,
+        )
+        .unwrap();
+
+        assert!(!response_stream.is_empty());
+        assert!(fs::metadata(&path).unwrap().len() > 0);
+        drop(journal);
+        fs::remove_file(path).unwrap();
     }
 }
