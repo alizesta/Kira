@@ -20,6 +20,7 @@ $RecoveryRoot = Join-Path $StateRoot 'Recovery'
 $AuditRoot = Join-Path $RecoveryRoot 'Audit'
 $WorkerRoot = Join-Path $StateRoot 'Workers'
 $VersionsRoot = Join-Path $StateRoot 'Versions'
+$StagingRoot = Join-Path $RecoveryRoot 'Staging'
 $TrustAnchor = Join-Path $AuditRoot 'recovery-manifest.sha256'
 $AuditJournal = Join-Path $AuditRoot 'supervisor-audit.ksej'
 $DeploymentJournal = Join-Path $AuditRoot 'deployment-journal.ksej'
@@ -86,6 +87,7 @@ try {
     New-Item -ItemType Directory -Path $AuditRoot -Force | Out-Null
     New-Item -ItemType Directory -Path $WorkerRoot -Force | Out-Null
     New-Item -ItemType Directory -Path $VersionsRoot -Force | Out-Null
+    New-Item -ItemType Directory -Path $StagingRoot -Force | Out-Null
 
     # Create the service first so Windows can resolve its unique service SID.
     # It is not started until the real SID and protected storage are configured.
@@ -108,6 +110,12 @@ try {
     $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A0;;;$serviceSid)(A;;0x00100020;;;S-1-15-2-1)(A;;0x00100020;;;$InteractiveUserSid)"
     Set-DirectoryDacl $StateRoot $parentSddl
     Set-DirectoryDacl $RecoveryRoot $parentSddl
+
+    # Staging is explicitly untrusted. The interactive user may submit files;
+    # the service can read them but cannot modify them. Only verified manifest
+    # content is copied into the immutable Versions store.
+    $stagingRootSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;OICI;0x001200A9;;;$serviceSid)(A;OICI;0x001301FF;;;$InteractiveUserSid)(A;;0x00100020;;;S-1-15-2-1)"
+    Set-DirectoryDacl $StagingRoot $stagingRootSddl
 
     # Only the service can create/remove task directories. All AppContainers
     # may traverse this root but cannot list or create entries there.
