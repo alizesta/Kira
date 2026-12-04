@@ -54,6 +54,16 @@ PROTECTED_EXACT = frozenset({
     "kira/tools/autonomy.py",
     "kira/tools/cancellation.py",
     "kira/kse/tools.py",
+    "kira/kse/introspection.py",
+    "kira/kse/health.py",
+    "kira/kse/validation.py",
+    "kira/kse/self_review.py",
+    "kira/kse/review_validation.py",
+    "kira/kse/models.py",
+    "kira/kse/schemas/v1/common.schema.json",
+    "kira/kse/schemas/v1/security.schema.json",
+    "kira/kse/schemas/v1/workflow.schema.json",
+    "kira/kse/schemas/v1/evidence.schema.json",
     "kira/startup_health.py",
     "kira/ui/bootstrap.py",
     "kira/main.py",
@@ -74,6 +84,7 @@ PROTECTED_PREFIXES = (
     ".github/",
     "rust/recovery_supervisor/",
     "rust/recovery-supervisor/",
+    "rust/kse-supervisor/",
 )
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$", re.I)
 
