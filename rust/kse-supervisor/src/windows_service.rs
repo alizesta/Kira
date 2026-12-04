@@ -199,9 +199,11 @@ pub fn request_service_rollback() -> Result<Value> {
         "deployment.rollback",
         json!({}),
     )?;
-    if response["result"]["status"] != "ROLLED_BACK" {
+    if response["result"]["status"] != "ROLLED_BACK"
+        && response["result"]["status"] != "NO_PENDING_CANDIDATE"
+    {
         return Err(SupervisorError::IntegrityFailure(
-            "KSE supervisor did not confirm known-good rollback",
+            "KSE supervisor did not confirm rollback or stable state",
         ));
     }
     Ok(response)
