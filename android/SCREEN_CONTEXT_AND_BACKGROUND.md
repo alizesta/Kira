@@ -10,7 +10,9 @@
 - Frames are downscaled to a maximum 1280-pixel dimension, bounded to 4 million source pixels and 512 KiB encoded JPEG, sampled no faster than every 1.5 seconds, and dropped if validation/encoding fails.
 - The top and bottom 5.5% of each frame are blacked out as a conservative status/navigation chrome redaction. This does not claim OCR-based redaction of sensitive content inside the app being captured.
 - Only the latest frame is retained in a single in-process state holder. It is cleared when the session stops. No screenshot file, URI, database row, log entry, analytics event or network upload is created.
-- Settings can preview the latest frame while the session is active. The current Android ModelRequest and Core chat contracts are text-only, so this first slice deliberately does not attach or send the image to Kira, Core or a provider.
+- Settings can preview the live or pinned frame. After stopping the session, the last frame is pinned in RAM. In chat the user must explicitly choose **Attach to next message** and then press Send; the image is attached only to that Device-mode turn and only to a verified free Gemini vision route. No image is sent automatically.
+- The Android request contract accepts at most one JPEG attachment up to 512 KiB and adds it as Gemini `inline_data` on the current user turn. Other provider transports reject image requests; routing does not silently fall back to a text-only provider. Connected/Core remains text-only and the UI blocks image sends in that mode.
+- The image bytes are not written to the conversation transcript or durable outbox. Only the user-authored text is persisted; a successful turn clears the pinned image. If the request fails, the image remains selected for an explicit retry or removal.
 
 ## Background and scheduling policy
 
@@ -21,7 +23,7 @@
 
 ## Remaining integration
 
-The frame is available only to the local preview/state boundary. A future multimodal request contract must define provider capability checks, Connected/Core support, payload bounds, explicit per-turn user confirmation and image-retention semantics before any frame can be sent to a model. Do not silently turn screen capture into model upload.
+Connected/Core multimodal support remains open. Any future provider integration must retain explicit per-turn confirmation, provider capability checks, bounded payloads and no binary persistence. Do not silently enable image sharing in Connected mode.
 
 ## Verification boundary
 
