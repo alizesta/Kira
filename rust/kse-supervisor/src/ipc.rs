@@ -3,7 +3,10 @@ use hmac::{Hmac, Mac};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use sha2::Sha256;
-use std::io::{Read, Write};
+use std::{
+    io::{Read, Write},
+    time::{Duration, Instant},
+};
 use zeroize::Zeroize;
 
 pub const PROTOCOL_NAME: &str = "kse.supervisor.ipc";
@@ -269,6 +272,44 @@ impl AuthenticatedSession {
             .ok_or(SupervisorError::SequenceViolation)?;
         Ok(message)
     }
+}
+
+/// Optional deadline control for transports that support bounded individual I/O.
+pub trait IoDeadlineControl {
+    fn set_io_deadline(&mut self, _deadline: Option<Instant>) {}
+}
+
+fn deadline_after(timeout: Duration) -> Result<Instant> {
+    Instant::now()
+        .checked_add(timeout)
+        .ok_or(SupervisorError::InvalidInput("IPC frame timeout is invalid"))
+}
+
+/// Read one complete frame within a single cumulative deadline.
+///
+/// The transport may also enforce a shorter per-system-call timeout. This
+/// cumulative deadline prevents a peer from extending a frame forever by
+/// sending occasional bytes just before each individual I/O timeout.
+pub fn read_frame_with_deadline<R: Read + IoDeadlineControl, T: DeserializeOwned>(
+    reader: &mut R,
+    timeout: Duration,
+) -> Result<Option<T>> {
+    reader.set_io_deadline(Some(deadline_after(timeout)?));
+    let result = read_frame(reader);
+    reader.set_io_deadline(None);
+    result
+}
+
+/// Serialize and write one complete frame within a single cumulative deadline.
+pub fn write_frame_with_deadline<W: Write + IoDeadlineControl, T: Serialize>(
+    writer: &mut W,
+    value: &T,
+    timeout: Duration,
+) -> Result<()> {
+    writer.set_io_deadline(Some(deadline_after(timeout)?));
+    let result = write_frame(writer, value);
+    writer.set_io_deadline(None);
+    result
 }
 
 pub fn read_frame<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<Option<T>> {
