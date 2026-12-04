@@ -23,6 +23,11 @@ use std::{
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     os::windows::fs::MetadataExt,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -50,7 +55,7 @@ use windows_sys::Win32::{
         FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ, OPEN_EXISTING,
     },
     System::{
-        Pipes::{CreatePipe, PeekNamedPipe},
+        Pipes::CreatePipe,
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
             TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -89,6 +94,18 @@ const WORKER_EXIT_TIMEOUT: u32 = 0xC000_013A;
 struct OwnedHandle(HANDLE);
 
 impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+struct SendHandle(HANDLE);
+
+unsafe impl Send for SendHandle {}
+
+impl Drop for SendHandle {
     fn drop(&mut self) {
         if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
             unsafe { CloseHandle(self.0) };
@@ -506,47 +523,70 @@ impl AppContainerWorkspace {
             return Err(error.into());
         }
 
+        let output_overflow = Arc::new(AtomicBool::new(false));
+        let reader_overflow = Arc::clone(&output_overflow);
+        let raw_output_read = output_read.0;
+        std::mem::forget(output_read);
+        let output_reader = thread::spawn(move || {
+            read_worker_output(SendHandle(raw_output_read), reader_overflow)
+        });
+
         let started = Instant::now();
-        let mut output = Vec::new();
         loop {
-            if let Err(error) = read_available_output(output_read.0, &mut output, job_handle.0) {
-                unsafe { TerminateJobObject(job_handle.0, 1) };
-                let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
-                return Err(error);
-            }
             let workspace_usage = match scan_workspace_usage(&self.workspace) {
                 Ok(value) => value,
                 Err(error) => {
                     unsafe { TerminateJobObject(job_handle.0, 1) };
                     let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                    let _ = output_reader.join();
                     return Err(error);
                 }
             };
             if workspace_usage > MAX_WORKER_WORKSPACE_BYTES {
                 unsafe { TerminateJobObject(job_handle.0, 1) };
                 let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                let _ = output_reader.join();
                 return Err(SupervisorError::ProfileUnavailable(
                     "AppContainer worker exceeded its workspace storage ceiling",
                 ));
             }
+            if output_overflow.load(Ordering::Acquire) {
+                unsafe { TerminateJobObject(job_handle.0, 1) };
+                let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                let _ = output_reader.join();
+                return Err(SupervisorError::FrameTooLarge);
+            }
             let waited = unsafe { WaitForSingleObject(process_handle.0, 25) };
             if waited == WAIT_OBJECT_0 {
-                while read_available_output(output_read.0, &mut output, job_handle.0)? {}
                 break;
             }
             if waited != WAIT_TIMEOUT {
                 let error = std::io::Error::last_os_error();
                 unsafe { TerminateJobObject(job_handle.0, 1) };
                 let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                let _ = output_reader.join();
                 return Err(error.into());
             }
             if started.elapsed() >= Duration::from_millis(MAX_WORKER_WALL_MS as u64) {
                 unsafe { TerminateJobObject(job_handle.0, WORKER_EXIT_TIMEOUT) };
                 let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                let _ = output_reader.join();
                 return Err(SupervisorError::ProfileUnavailable(
                     "AppContainer worker exceeded its wall-clock deadline and was terminated",
                 ));
             }
+        }
+        let output = match output_reader.join() {
+            Ok(Ok(bytes)) => bytes,
+            Ok(Err(error)) => return Err(error),
+            Err(_) => {
+                return Err(SupervisorError::ProfileUnavailable(
+                    "worker output collector terminated unexpectedly",
+                ));
+            }
+        };
+        if output_overflow.load(Ordering::Acquire) {
+            return Err(SupervisorError::FrameTooLarge);
         }
         let mut exit_code = 0_u32;
         let exit_read = unsafe { GetExitCodeProcess(process_handle.0, &mut exit_code) };
@@ -615,44 +655,37 @@ fn create_worker_stdio() -> Result<(OwnedHandle, OwnedHandle, OwnedHandle)> {
     Ok((read_handle, write_handle, OwnedHandle(nul)))
 }
 
-/// Drain only currently available bytes; never block waiting for a worker write.
-fn read_available_output(pipe: HANDLE, output: &mut Vec<u8>, job: HANDLE) -> Result<bool> {
-    let mut available = 0_u32;
-    let peeked = unsafe {
-        PeekNamedPipe(pipe, null_mut(), 0, null_mut(), &mut available, null_mut())
-    };
-    if peeked == 0 {
-        let error = unsafe { GetLastError() };
-        if error == ERROR_BROKEN_PIPE {
-            return Ok(false);
+fn read_worker_output(pipe: SendHandle, overflow: Arc<AtomicBool>) -> Result<Vec<u8>> {
+    let mut output = Vec::with_capacity(64 * 1024);
+    let mut buffer = [0_u8; 16 * 1024];
+    loop {
+        let mut read = 0_u32;
+        let result = unsafe {
+            ReadFile(
+                pipe.0,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                &mut read,
+                null_mut(),
+            )
+        };
+        if result == 0 {
+            let error = unsafe { GetLastError() };
+            if error == ERROR_BROKEN_PIPE {
+                break;
+            }
+            return Err(std::io::Error::from_raw_os_error(error as i32).into());
         }
-        return Err(std::io::Error::from_raw_os_error(error as i32).into());
-    }
-    if available == 0 {
-        return Ok(false);
-    }
-    let requested = (available as usize).min(16_384);
-    if output.len().saturating_add(requested) > MAX_WORKER_OUTPUT_BYTES {
-        unsafe { TerminateJobObject(job, 1) };
-        return Err(SupervisorError::FrameTooLarge);
-    }
-    let mut buffer = vec![0_u8; requested];
-    let mut read = 0_u32;
-    let read_result = unsafe {
-        ReadFile(pipe, buffer.as_mut_ptr(), requested as u32, &mut read, null_mut())
-    };
-    if read_result == 0 {
-        let error = unsafe { GetLastError() };
-        if error == ERROR_BROKEN_PIPE {
-            return Ok(false);
+        if read == 0 {
+            break;
         }
-        return Err(std::io::Error::from_raw_os_error(error as i32).into());
+        if output.len().saturating_add(read as usize) > MAX_WORKER_OUTPUT_BYTES {
+            overflow.store(true, Ordering::Release);
+        } else if !overflow.load(Ordering::Acquire) {
+            output.extend_from_slice(&buffer[..read as usize]);
+        }
     }
-    if read == 0 {
-        return Ok(false);
-    }
-    output.extend_from_slice(&buffer[..read as usize]);
-    Ok(true)
+    Ok(output)
 }
 
 fn scan_workspace_usage(root: &Path) -> Result<u64> {
