@@ -656,6 +656,39 @@
               "failure_code"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "NO_CHANGE"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "evidence_sha256"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "APPLIED",
+                  "NO_CHANGE"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "failure_code"
+              ]
+            }
+          }
         }
       ],
       "additionalProperties": false
@@ -716,6 +749,22 @@
             "required": [
               "failure_code"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "RESTORED"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "failure_code"
+              ]
+            }
           }
         }
       ],
