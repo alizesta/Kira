@@ -1,12 +1,15 @@
 # KSE Reference Architecture & Design Decisions
 
-**Status:** Architecture baseline — implementation not implied  
+**Status:** Historical KSE design reference; implementation is not implied. Its run/orchestration ownership is superseded by the unified Harness.  
 **Reviewed:** 2026-12-04  
 **Target branch:** new-main  
-**Canonical architecture:** [KSE architecture](KIRA_SELF_EVOLVING_ARCHITECTURE.md) · [Persian](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md)  
-**Execution plan:** [Project tracker](../rust/PROJECT_TRACKER.md), especially KSE-00.5 and KSE-01
+**Canonical architecture:** [Kira Harness](KIRA_HARNESS_ARCHITECTURE.md) · [Persian](KIRA_HARNESS_ARCHITECTURE_FA.md)  
+**KSE domain scope:** [KSE capability specification](KIRA_SELF_EVOLVING_ARCHITECTURE.md) · [Persian](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md)  
+**Active execution plan:** [Unified Harness tracker](../rust/PROJECT_TRACKER.md); old KSE task IDs are archived.
 
 ## 1. Executive decision
+
+**Harness ownership override:** this reference retains its security, ACI, isolation, recovery and evidence requirements, but it no longer defines a separate KSE runner, approval lifecycle, scheduler, task store or model/tool loop. Those responsibilities belong to the single Kira Harness. KSE is a profile and capability set executed by that Harness.
 
 No single reviewed project provides the complete KSE capability set. KSE should combine proven architectural patterns while preserving Kira's existing Python application and narrow Rust recovery boundary.
 
