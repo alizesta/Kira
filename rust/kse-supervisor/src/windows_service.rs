@@ -124,6 +124,84 @@ pub fn query_service_health() -> Result<serde_json::Value> {
     Ok(response)
 }
 
+fn connect_to_running_service() -> Result<AuthenticatedPipeClient> {
+    let manager = unsafe { OpenSCManagerW(null_mut(), null_mut(), SC_MANAGER_CONNECT) };
+    if manager.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let manager_guard = OwnedServiceHandle(manager);
+    let service = unsafe {
+        OpenServiceW(
+            manager_guard.0,
+            SERVICE_NAME.as_ptr(),
+            SERVICE_QUERY_STATUS,
+        )
+    };
+    if service.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let service_guard = OwnedServiceHandle(service);
+    let mut status = SERVICE_STATUS_PROCESS::default();
+    let mut bytes_needed = 0_u32;
+    let queried = unsafe {
+        QueryServiceStatusEx(
+            service_guard.0,
+            SC_STATUS_PROCESS_INFO,
+            &mut status as *mut SERVICE_STATUS_PROCESS as *mut u8,
+            size_of::<SERVICE_STATUS_PROCESS>() as u32,
+            &mut bytes_needed,
+        )
+    };
+    if queried == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if status.dwCurrentState != SERVICE_RUNNING || status.dwProcessId == 0 {
+        return Err(SupervisorError::ProfileUnavailable(
+            "KSE recovery service is not running",
+        ));
+    }
+    let client = AuthenticatedPipeClient::connect(SERVICE_PIPE_NAME, status.dwProcessId)?;
+    drop(service_guard);
+    drop(manager_guard);
+    Ok(client)
+}
+
+/// Ask the supervisor to roll back only to its already journaled known-good version.
+pub fn request_service_rollback() -> Result<Value> {
+    let mut client = connect_to_running_service()?;
+    let response = client.request(
+        "launcher-rollback",
+        "deployment.rollback",
+        json!({}),
+    )?;
+    if response["result"]["status"] != "ROLLED_BACK" {
+        return Err(SupervisorError::IntegrityFailure(
+            "KSE supervisor did not confirm known-good rollback",
+        ));
+    }
+    Ok(response)
+}
+
+/// Commit a candidate as HEALTHY only after the launcher has observed its
+/// authenticated Kira startup signal and crash-window policy.
+pub fn report_service_candidate_healthy(bundle_id: &str, source_commit: &str) -> Result<Value> {
+    let mut client = connect_to_running_service()?;
+    let response = client.request(
+        "launcher-report-health",
+        "deployment.report-health",
+        json!({
+            "bundle_id": bundle_id,
+            "source_commit": source_commit
+        }),
+    )?;
+    if response["result"]["status"] != "HEALTHY" {
+        return Err(SupervisorError::IntegrityFailure(
+            "KSE supervisor rejected the candidate health report",
+        ));
+    }
+    Ok(response)
+}
+
 struct OwnedServiceHandle(windows_sys::Win32::System::Services::SC_HANDLE);
 
 impl Drop for OwnedServiceHandle {
