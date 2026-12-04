@@ -1,4 +1,4 @@
-//! Minimal Android aggregation library. JNI exports are added by AND-035.
+//! Android aggregation library and versioned JNI boundary; domain calls are integrated by AND-036.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod jni_bridge;
