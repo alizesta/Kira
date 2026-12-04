@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
@@ -270,6 +270,7 @@ class AutonomyDecision:
     artifact_sha256: str
     acceptance_bundle_sha256: str | None = None
     approval_id: str | None = None
+    policy_version: str = "1.0"
 
     def to_dict(self) -> dict[str, object]:
         result: dict[str, object] = {
@@ -280,6 +281,7 @@ class AutonomyDecision:
             "reason_code": self.reason_code,
             "source_revision": self.source_revision.lower(),
             "artifact_sha256": self.artifact_sha256,
+            "policy_version": self.policy_version,
         }
         if self.acceptance_bundle_sha256 is not None:
             result["acceptance_bundle_sha256"] = self.acceptance_bundle_sha256
@@ -300,7 +302,6 @@ CAPABILITY_MAX_TIERS = MappingProxyType({
     "diagnostics.inspect": AutonomyTier.RECOMMEND,
     "repository.stage_write": AutonomyTier.OWNER_APPROVED_STAGING,
     "update.download_approved": AutonomyTier.OWNER_APPROVED_STAGING,
-    "recovery.execute": AutonomyTier.OWNER_APPROVED_STAGING,
     "repair.generated_cache": AutonomyTier.APPROVED_AUTO_REPAIR,
     "repair.derived_index": AutonomyTier.APPROVED_AUTO_REPAIR,
     "repair.cache_metadata": AutonomyTier.APPROVED_AUTO_REPAIR,
@@ -322,19 +323,21 @@ TIER3_CAPABILITIES = frozenset({
 
 TIER4_PREREQUISITES = MappingProxyType({
     "process.execute_bounded": frozenset({
-        "KSE-04", "KSE-04A", "KSE-05.2", "KSE-06", "KSE-12",
+        "KSE-04", "KSE-04A", "KSE-04.process-execution-broker",
+        "KSE-05.2", "KSE-06.1", "KSE-06.2", "KSE-06.3", "KSE-12",
     }),
     "deployment.activate": frozenset({
-        "KSE-04", "KSE-04A", "KSE-06", "KSE-08.1", "KSE-08.3", "KSE-10", "KSE-12",
+        "KSE-04", "KSE-04A", "KSE-06.1", "KSE-06.2", "KSE-06.3",
+        "KSE-08.1", "KSE-08.2", "KSE-08.3",
+        "KSE-10.1", "KSE-10.2", "KSE-10.3", "KSE-12",
     }),
 })
 
-TIER3_PREREQUISITES = frozenset({"KSE-04", "KSE-06", "KSE-07", "KSE-10"})
-TIER2_CAPABILITIES = frozenset({
-    "repository.stage_write",
-    "update.download_approved",
-    "recovery.execute",
+TIER3_PREREQUISITES = frozenset({
+    "KSE-04", "KSE-06.3", "KSE-07.3", "KSE-07.3.runtime-adapter",
+    "KSE-10.2", "KSE-10.3",
 })
+TIER2_CAPABILITIES = frozenset({"repository.stage_write", "update.download_approved"})
 
 
 class AutonomyAcceptancePolicy:
@@ -512,6 +515,7 @@ class AutonomyAcceptancePolicy:
             artifact_sha256=request.artifact_sha256,
             acceptance_bundle_sha256=acceptance.bundle_sha256 if acceptance else None,
             approval_id=approval.approval_id if approval else None,
+            policy_version=AutonomyAcceptancePolicy.policy_version,
         )
 
 
