@@ -221,12 +221,23 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 0 — Baseline and architecture audit (AND-000–AND-003)
 
-- [ ] **AND-000 — Establish branch and source baseline.** Record active/base/legacy branch SHAs, relevant source hashes and repository state; no source changes.
-- [ ] **AND-001 — Audit and classify legacy Android implementation.** Inventory app/build structure, Compose/navigation, composition root, chat, provider/model routing, persistence, Core client, Shenava/voice, floating assistant and existing tests; classify each reusable area KEEP / ADAPT / REWRITE / DROP with evidence.
+- [x] **AND-000 — Establish branch and source baseline.** Baseline recorded below; no source changes.
+- [~] **AND-001 — Audit and classify legacy Android implementation. @Hana** Inventory app/build structure, Compose/navigation, composition root, chat, provider/model routing, persistence, Core client, Shenava/voice, floating assistant and existing tests; classify each reusable area KEEP / ADAPT / REWRITE / DROP with evidence.
 - [ ] **AND-002 — Audit Core backend and shared contracts.** Verify actual endpoints, auth/session lifecycle, DB migrations, chat path vs Harness, credentials, errors, streaming, idempotency, pagination, rate limits and deployment/security gaps.
 - [ ] **AND-003 — Freeze first-slice architecture, dependencies and acceptance matrix.** Confirm Kotlin/AGP/Compose/SDK/NDK/ABI versions, licenses, minimum Android API, supported devices, package boundaries, first-slice behavior and reproducible local build commands.
 
 **Phase 0 exit gate — required before Phase 1:** review the branch/source baseline; reconcile the legacy audit with actual source; validate Core/OpenAPI assumptions; review dependency/license and architecture decisions; confirm the minimum device/API matrix and build path. Record audit evidence and unresolved blockers. Do not run GitHub Actions.
+
+
+**AND-000 baseline evidence (2026-12-04):**
+
+- Active branch `feature/android-harness`: `a52f553d471092c87b3a1a1c0a66da787007e97b` (tree `a52f553d471092c87b3a1a1c0a66da787007e97b`).
+- Base `new-main`: `61b1a4205ebd03b2e003948592a4274bf82aadc2`.
+- Read-only legacy reference `feature/android-ai-assistant`: `28bf4fa19bf45436578132acb05faa24471b2620`; Android subtree `85906c7ff656207ccb9da0d8de6452cf6d95ed36`.
+- Active branch contains only `android/PROJECT_TRACKER.md` under `android/`; no Android Gradle project or app source is present yet.
+- Legacy reference contains 93 files under `android/` (78 app files, 4 core/designsystem files, 11 build/docs/wrapper files); full tree response was not truncated.
+- Critical legacy source blob hashes: `app/build.gradle.kts` `96e8ff43d282afaed331f8fd0f23a4dacc4c4300`; `app/src/main/AndroidManifest.xml` `02783c3e867255c382f6fdf7b73de48b8beda113`; `KiraApplicationRoot.kt` `067dce2b3aecdbc730f7c1c905333c1dc7867069`; `application/KiraContainer.kt` `e4ce738dfc095297f5cdfdfef95200302ec65d63`; `application/chat/ChatInteractor.kt` `b35f4a7009dc915cab7edc5fbcb90a170cbbf527`; `data/local/SqliteKiraStore.kt` `65bef3f185baf6e12b7ae3315d3a397593de4249`; `data/remote/KiraCoreClient.kt` `032075a11e6f7cecc0a0337e0784659fe01086df`; `application/voice/ShenavaOfflineSpeechFeature.kt` `3cf073424bf559146a80dff733c639eb2926f7c9`; `data/voice/ShenavaOfflineSpeechRepository.kt` `10fa6ccff300f95eb6772796aca8bed0ab7aca22`.
+- No files were copied or changed in this baseline task. `new-main` and the legacy branch remain untouched.
 
 ### Phase 1 — Native foundation and first working chat (AND-004–AND-008)
 
