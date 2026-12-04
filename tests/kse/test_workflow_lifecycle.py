@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import tempfile
 import unittest
 from dataclasses import replace
@@ -62,10 +63,19 @@ class AuditLifecycleTests(unittest.TestCase):
             files=(), patch_sha256=digest, protected_paths_touched=(),
             created_at="2026-12-04T00:00:00Z", correlation_id=self.correlation_id,
         )
+        artifact_root = self.staging / ".kse" / "staged-patches" / manifest.patch_id
+        artifact_root.mkdir(parents=True, exist_ok=True)
+        patch_bytes = b"diff"
+        (artifact_root / "change.patch").write_bytes(patch_bytes)
+        manifest_payload = manifest.to_dict()
+        manifest_bytes = json.dumps(
+            manifest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8") + b"\\n"
+        (artifact_root / "manifest.json").write_bytes(manifest_bytes)
         return StagedPatchArtifact(
             manifest=manifest, unified_diff="diff", diff_preview="diff",
-            export_path=str(self.staging / ".kse" / "staged-patches" / manifest.patch_id / "change.patch"),
-            manifest_path=str(self.staging / ".kse" / "staged-patches" / manifest.patch_id / "manifest.json"),
+            export_path=str(artifact_root / "change.patch"),
+            manifest_path=str(artifact_root / "manifest.json"),
             staged_files=(),
         )
 
@@ -129,6 +139,18 @@ class AuditLifecycleTests(unittest.TestCase):
         workflow.attach_patch(artifact)
         self.assertEqual(workflow.cancel(), "CANCELLED")
         self.assertEqual(cleanup.cleaned, [(artifact.manifest.patch_id, str(self.staging))])
+
+    def test_owner_handoff_can_be_reopened_and_integrity_checked(self) -> None:
+        cleanup = _FakePatchService()
+        workflow = self.make_workflow(cleanup)
+        workflow.start()
+        artifact = self.make_artifact()
+        workflow.attach_patch(artifact)
+        workflow.owner_diff_handoff(artifact)
+        reopened = self.make_workflow(cleanup)
+        handoff = reopened.owner_handoff_paths()
+        self.assertEqual(handoff["patch_sha256"], artifact.patch_sha256)
+        self.assertEqual(Path(handoff["diff_path"]).read_text(encoding="utf-8"), "diff")
 
     def test_owner_handoff_preserves_patch_on_cancel(self) -> None:
         cleanup = _FakePatchService()
