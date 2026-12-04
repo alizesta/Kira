@@ -593,6 +593,224 @@
         "plan_sha256"
       ],
       "additionalProperties": false
+    },
+    "RepairActionResultRecord": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "APPLIED",
+            "NO_CHANGE",
+            "FAILED",
+            "UNKNOWN_OUTCOME"
+          ]
+        },
+        "evidence_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "before_evidence_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "after_evidence_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "failure_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "APPLIED"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "evidence_sha256",
+              "before_evidence_sha256",
+              "after_evidence_sha256"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "FAILED",
+                  "UNKNOWN_OUTCOME"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "failure_code"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "RepairRollbackResultRecord": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "RESTORED",
+            "PARTIAL",
+            "FAILED"
+          ]
+        },
+        "evidence_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "restored_state_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "failure_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        }
+      },
+      "required": [
+        "status",
+        "evidence_sha256"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "RESTORED"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "restored_state_sha256"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "PARTIAL",
+                  "FAILED"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "failure_code"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "RepairExecutionReport": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCEEDED",
+            "ALREADY_HEALTHY",
+            "DENIED",
+            "BLOCKED",
+            "COOLDOWN",
+            "BUDGET_EXHAUSTED",
+            "CIRCUIT_OPEN",
+            "DUPLICATE_PLAN",
+            "FAILED",
+            "ROLLED_BACK",
+            "ROLLBACK_FAILED",
+            "UNKNOWN_OUTCOME",
+            "AUDIT_UNAVAILABLE"
+          ]
+        },
+        "reason_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        },
+        "attempt_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "attempts_in_window": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "pre_probe_status": {
+          "type": "string",
+          "enum": [
+            "HEALTHY",
+            "DEGRADED",
+            "UNHEALTHY",
+            "UNKNOWN"
+          ]
+        },
+        "pre_probe_reason": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "post_probe_status": {
+          "type": "string",
+          "enum": [
+            "HEALTHY",
+            "DEGRADED",
+            "UNHEALTHY",
+            "UNKNOWN"
+          ]
+        },
+        "post_probe_reason": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "action_evidence_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "before_state_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "after_state_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "rollback_evidence_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "operator_action_required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "plan_sha256",
+        "status",
+        "reason_code",
+        "attempts_in_window",
+        "operator_action_required"
+      ],
+      "additionalProperties": false
     }
   }
 }
