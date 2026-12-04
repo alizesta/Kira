@@ -1,7 +1,5 @@
 package ai.kira.mobile.domain.model
 
-import java.util.UUID
-
 enum class LocalMemoryKind { SESSION, LONG_TERM }
 
 data class LocalMemoryEntry(
