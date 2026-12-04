@@ -22,7 +22,10 @@ class _FakePatchService:
         if len(artifact.manifest.patch_sha256) != 64:
             raise AssertionError("Unexpected patch digest.")
 
-    def cleanup_patch(self, patch_id: str, *, staging_worktree: str | Path) -> bool:
+    def cleanup_patch(
+        self, patch_id: str, *, staging_worktree: str | Path,
+        expected_patch_sha256: str | None = None,
+    ) -> bool:
         self.cleaned.append((patch_id, str(staging_worktree)))
         return True
 
