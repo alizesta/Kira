@@ -8,8 +8,6 @@ import ai.kira.mobile.domain.repository.CoreAccountDataRepository
 import ai.kira.mobile.domain.repository.CoreAccountSettingsCache
 import ai.kira.mobile.domain.repository.CoreAccountRevisionConflictException
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.lock
-import kotlinx.coroutines.sync.unlock
 
 enum class AccountSettingsSyncState { UP_TO_DATE, UPDATED_FROM_CORE, LOCAL_SAVED, CONFLICT, REMOTE_STALE }
 
