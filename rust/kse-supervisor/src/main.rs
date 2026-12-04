@@ -14,8 +14,9 @@ fn main() -> ExitCode {
         arguments.next(),
         arguments.next(),
         arguments.next(),
+        arguments.next(),
     ) {
-        (Some(command), None, None, None) if command == "serve-stdio" => {
+        (Some(command), None, None, None, None) if command == "serve-stdio" => {
             let stdin = io::stdin();
             let stdout = io::stdout();
             if stdin.is_terminal() || stdout.is_terminal() {
@@ -30,7 +31,7 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::from(1),
             }
         }
-        (Some(command), Some(pipe_name), Some(client_pid), Some(client_sid))
+        (Some(command), Some(pipe_name), Some(client_pid), Some(client_sid), None)
             if command == "serve-named-pipe" =>
         {
             let expected_client_pid = match client_pid.to_string_lossy().parse::<u32>() {
@@ -52,8 +53,8 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::from(1),
             }
         }
-        (Some(command), None, None, None) if command == "--version" => {
-            println!("kse-supervisor 0.1.0 (IPC v1; Windows named pipe available; execution disabled)");
+        (Some(command), None, None, None, None) if command == "--version" => {
+            print_version();
             ExitCode::SUCCESS
         }
         _ => {
@@ -61,4 +62,15 @@ fn main() -> ExitCode {
             ExitCode::from(64)
         }
     }
+}
+
+
+#[cfg(windows)]
+fn print_version() {
+    println!("kse-supervisor 0.1.0 (IPC v1; Windows named-pipe backend enabled; privileged execution disabled)");
+}
+
+#[cfg(not(windows))]
+fn print_version() {
+    println!("kse-supervisor 0.1.0 (IPC v1; Windows named-pipe backend unavailable on this target; privileged execution disabled)");
 }
