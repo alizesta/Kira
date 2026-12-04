@@ -37,7 +37,10 @@ class KiraContainer(context: Context) {
     val localPreferencesRepository: LocalPreferencesRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteLocalPreferencesRepository(localDatabase)
     }
-    val localMemoryRepository: LocalMemoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {\n        SqliteLocalMemoryRepository(localDatabase)\n    }\n    val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    val localMemoryRepository: LocalMemoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteLocalMemoryRepository(localDatabase)
+    }
+    val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteConversationRepository(localDatabase)
     }
     private val providerRepository: ProviderRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
