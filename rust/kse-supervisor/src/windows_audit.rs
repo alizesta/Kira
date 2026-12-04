@@ -25,13 +25,15 @@ use windows_sys::Win32::{
         CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE,
     },
     Security::{
-        GetSecurityDescriptorDacl, PACL, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-        DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+        CheckTokenMembership, GetSecurityDescriptorDacl, PACL, PSID, PSECURITY_DESCRIPTOR,
+        SECURITY_ATTRIBUTES, TOKEN_QUERY, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION,
     },
     Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetSecurityInfo,
-        SDDL_REVISION_1, SE_FILE_OBJECT,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+        SetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
     },
+    System::Threading::{GetCurrentProcess, OpenProcessToken},
     Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -70,6 +72,8 @@ pub fn open_protected_audit_journal(
 
     let sddl = protected_audit_sddl(service_sid);
     let wide_sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
+    ensure_service_sid_is_enabled(service_sid)?;
+
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
     let converted = unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -164,18 +168,61 @@ pub fn open_protected_audit_journal(
 }
 
 fn protected_audit_sddl(service_sid: &str) -> String {
-    format!("D:P(A;;0x0016019B;;;{service_sid})(A;;GA;;;SY)")
+    // OW limits the object's owner to READ_CONTROL, removing its implicit
+    // WRITE_DAC. The service SID gets WRITE_DAC only through its explicit ACE.
+    format!("D:P(A;;RC;;;OW)(A;;0x0016019B;;;{service_sid})(A;;GA;;;SY)")
 }
 
 fn validate_service_sid(value: &str) -> Result<()> {
-    if value.len() < 7
-        || value.len() > 184
-        || !value.starts_with("S-1-")
-        || !value.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
-        || value.split('-').any(str::is_empty)
+    let parts: Vec<&str> = value.split('-').collect();
+    if parts.len() != 9
+        || parts[0] != "S"
+        || parts[1] != "1"
+        || parts[2] != "5"
+        || parts[3] != "80"
+        || parts[4..].iter().any(|part| {
+            part.is_empty() || part.len() > 10 || part.parse::<u32>().is_err()
+        })
     {
-        return Err(SupervisorError::InvalidInput("service SID is invalid"));
+        return Err(SupervisorError::InvalidInput(
+            "service SID must use the S-1-5-80 service SID format",
+        ));
     }
+    Ok(())
+}
+
+fn ensure_service_sid_is_enabled(service_sid: &str) -> Result<()> {
+    validate_service_sid(service_sid)?;
+    let wide_sid: Vec<u16> = service_sid.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sid: PSID = null_mut();
+    let converted = unsafe { ConvertStringSidToSidW(wide_sid.as_ptr(), &mut sid) };
+    if converted == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if sid.is_null() {
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows returned a null service SID",
+        ));
+    }
+    let sid_guard = LocalAllocation(sid as PSECURITY_DESCRIPTOR);
+
+    let mut token: HANDLE = null_mut();
+    let opened = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+    if opened == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let token_guard = OwnedFileHandle(token);
+
+    let mut is_member = 0;
+    let checked = unsafe { CheckTokenMembership(token_guard.0, sid, &mut is_member) };
+    if checked == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if is_member == 0 {
+        return Err(SupervisorError::AuthenticationFailed);
+    }
+    drop(token_guard);
+    drop(sid_guard);
     Ok(())
 }
 
@@ -222,16 +269,19 @@ mod tests {
             sddl,
             "D:P(A;;0x0016019B;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
         );
-        assert!(sddl.starts_with("D:P"));
+        assert!(sddl.starts_with("D:P(A;;RC;;;OW)"));
+        assert!(sddl.contains("(A;;0x0016019B;;;S-1-5-80-"));
+        assert!(sddl.ends_with("(A;;GA;;;SY)"));
+        assert!(!sddl.contains("(A;;GA;;;OW)"));
         assert!(!sddl.contains("WD"));
         assert!(!sddl.contains("AU"));
     }
 
     #[test]
     fn service_sid_validation_rejects_sddl_injection() {
-        assert!(validate_service_sid("S-1-5-80-123-456-789").is_ok());
-        assert!(validate_service_sid("S-1-5-21-1-2-3-1001").is_ok());
-        assert!(validate_service_sid("S-1-5-21)(A;;GA;;;WD").is_err());
+        assert!(validate_service_sid("S-1-5-80-123-456-789-101-112").is_ok());
+        assert!(validate_service_sid("S-1-5-21-1-2-3-1001").is_err());
+        assert!(validate_service_sid("S-1-5-80-123-456)(A;;GA;;;WD").is_err());
         assert!(validate_service_sid("S-1--5").is_err());
         assert!(validate_service_sid("Everyone").is_err());
     }
@@ -239,7 +289,9 @@ mod tests {
     #[test]
     fn audit_file_name_is_fixed_and_not_user_supplied() {
         assert_eq!(PROTECTED_AUDIT_FILENAME, "supervisor-audit.ksej");
-        assert!(PROTECTED_AUDIT_SERVICE_ACCESS & 0x0001_0000 == 0);
-        assert!(PROTECTED_AUDIT_SERVICE_ACCESS & 0x0008_0000 == 0);
+        let required = 0x0000_0001 | 0x0000_0002 | 0x0002_0000 | 0x0004_0000 | 0x0010_0000;
+        let forbidden = 0x0000_0004 | 0x0001_0000 | 0x0008_0000;
+        assert_eq!(PROTECTED_AUDIT_SERVICE_ACCESS & required, required);
+        assert_eq!(PROTECTED_AUDIT_SERVICE_ACCESS & forbidden, 0);
     }
 }
