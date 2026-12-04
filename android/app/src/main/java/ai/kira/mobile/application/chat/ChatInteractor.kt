@@ -71,9 +71,9 @@ class ChatInteractor(
         characterId: CharacterId,
         currentConversation: ConversationSummary?,
         rawText: String,
-        imageAttachments: List<ModelImageAttachment> = emptyList(),
         requestId: String = UUID.randomUUID().toString(),
-        beforeDispatch: suspend () -> Unit = {}
+        beforeDispatch: suspend () -> Unit = {},
+        imageAttachments: List<ModelImageAttachment> = emptyList()
     ): Flow<ChatTurnEvent> = flow {
         require(requestId.length == 36 &&
             runCatching { UUID.fromString(requestId).toString() == requestId.lowercase() }.getOrDefault(false)
