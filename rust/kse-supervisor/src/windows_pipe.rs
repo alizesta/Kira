@@ -18,6 +18,7 @@ use std::{
     io::{self, Read, Write},
     mem::size_of,
     ptr::null_mut,
+    thread,
     time::{Duration, Instant},
 };
 use zeroize::Zeroize;
@@ -44,7 +45,7 @@ use windows_sys::Win32::{
     System::{
         IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
         Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
+            ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, WaitNamedPipeW, PIPE_READMODE_BYTE,
             PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
         },
         Threading::{CreateEventW, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
@@ -189,20 +190,50 @@ pub fn connect_expected_server(
 
     let full_name = format!(r"\\.\pipe\{pipe_name}");
     let wide_name: Vec<u16> = full_name.encode_utf16().chain(std::iter::once(0)).collect();
-    let handle = unsafe {
-        CreateFileW(
-            wide_name.as_ptr(),
-            PIPE_CLIENT_ACCESS_MASK,
-            0,
-            null_mut(),
-            OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
-            null_mut(),
-        )
+    let connect_deadline = Instant::now() + Duration::from_secs(10);
+    let handle = loop {
+        let candidate = unsafe {
+            CreateFileW(
+                wide_name.as_ptr(),
+                PIPE_CLIENT_ACCESS_MASK,
+                0,
+                null_mut(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                null_mut(),
+            )
+        };
+        if candidate != INVALID_HANDLE_VALUE {
+            break candidate;
+        }
+
+        let error = unsafe { GetLastError() };
+        if error != windows_sys::Win32::Foundation::ERROR_PIPE_BUSY
+            && error != windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND
+        {
+            return Err(io::Error::from_raw_os_error(error as i32).into());
+        }
+
+        let remaining = connect_deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "KSE supervisor pipe was not available before the connection deadline",
+            ).into());
+        }
+        let wait_ms = remaining.as_millis().clamp(1, 1_000) as u32;
+        let waited = unsafe { WaitNamedPipeW(wide_name.as_ptr(), wait_ms) };
+        if waited == 0 {
+            let wait_error = unsafe { GetLastError() };
+            if wait_error != windows_sys::Win32::Foundation::ERROR_SEM_TIMEOUT
+                && wait_error != windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND
+                && wait_error != windows_sys::Win32::Foundation::ERROR_PIPE_BUSY
+            {
+                return Err(io::Error::from_raw_os_error(wait_error as i32).into());
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
     };
-    if handle == INVALID_HANDLE_VALUE {
-        return Err(io::Error::last_os_error().into());
-    }
     let handle_guard = OwnedPipeHandle(handle);
 
     let mut actual_server_pid = 0_u32;
