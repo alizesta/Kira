@@ -24,7 +24,7 @@ Character profile and shared-memory documents continue to use the existing accou
 
 The active branch now includes the Core service and OpenAPI contract with signed keyset pagination:
 
-- Conversations are ordered by `updated_at DESC, id DESC`, with a maximum page size of 200.
+- Conversations are ordered by immutable `created_at DESC, id DESC`, with a maximum page size of 200.
 - Messages are ordered by `created_at ASC, id ASC`, with a maximum page size of 500.
 - Responses include `pagination_version: keyset-v1`, `has_more`, and an opaque `next_cursor` when another page exists.
 - Cursors are HMAC-signed with the Core token secret and bound to the authenticated account plus the conversation endpoint/filter scope. Reuse across accounts, characters, conversations or endpoint types is rejected.
