@@ -339,10 +339,12 @@ fn dispatch(
                 "capabilities": capabilities,
                 "process_execution": "DISABLED",
                 "deployment_activation": deployment_activation,
-                "active_version": null
+                "active_version": null,
+                "deployment_phase": "UNKNOWN"
             });
             if let Some(metadata) = health_metadata {
-                health["active_version"] = metadata.clone();
+                health["active_version"] = metadata["active_version"].clone();
+                health["deployment_phase"] = metadata["deployment_phase"].clone();
             }
             (health, "ALLOWED")
         }
