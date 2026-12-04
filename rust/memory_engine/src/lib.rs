@@ -6,6 +6,7 @@ pub mod index;
 pub mod ingest;
 pub mod lifecycle;
 pub mod prompt;
+#[cfg(feature = "python-extension")]
 pub mod python;
 pub mod retrieve;
 pub mod store;
