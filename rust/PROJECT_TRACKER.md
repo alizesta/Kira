@@ -255,7 +255,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-02, KSE-12, KSE-06 (first slice); KSE-07 for unapproved fixes  
 **Goal:** Find defects before they surface and fix them with growing, earned autonomy.
 
-**Progress (2026-12-04):** KSE-13.1 report/evidence foundation is implementation-complete pending owner verification. Finding validation, deduplication and prioritization remain in KSE-13.2; no fixes or automatic writes are enabled.
+**Progress (2026-12-04):** KSE-13.1 and KSE-13.2 are implementation-complete pending owner verification. The evidence-backed review report, finding assessment, deduplication and priority layers are in place. Approval-gated fix proposals remain KSE-13.3 and depend on KSE-04/05/06; no fixes or automatic writes are enabled.
 
 **Agent instructions**
 1. Review code in small batches during idle time or on request, within a daily token budget; never slow the conversation.
@@ -861,12 +861,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-13.2 — Finding Validation, Deduplication & Prioritization
 
-**Status:** [~] IN PROGRESS — @Finding Validation Agent  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/review_validation.py`, schema/model/export updates, `tests/kse/test_review_validation.py`, `docs/KSE_FINDING_VALIDATION.md`; tests/builds not run)  
 **Primary agent:** Self-Review Agent  
 **Depends on:** KSE-13.1, KSE-03, KSE-06  
 **Goal:** Validate findings against existing tests, call sites, contracts and fault evidence; deduplicate correlated findings; prioritize by impact, exploitability, confidence and regression risk. Separate confirmed defects from hypotheses and false positives.
 
-**Progress (2026-12-04):** Claimed. The assessor will require revision-matched evidence, keep test execution separate from test-source inspection, merge correlated findings without dropping evidence references, and emit deterministic severity/risk priorities. It will not execute tests or mutate source.
+**Progress (2026-12-04):** Added revision- and snapshot-bound evidence assessment with exact indexed file-hash/path/line checks. Additional test-source, executed-test, call-site, contract and fault evidence is accepted only through an injected trusted verifier; caller-asserted source/index evidence is rejected. Test source is distinguished from executed test results; only independently verified test-result/fault support plus source evidence can confirm a finding. Contradictions downgrade to `LIKELY` or mark `REFUTED`; unsupported items remain `HYPOTHESIS`. Correlated findings merge by stable Unicode-aware fingerprints while retaining all verified references and finding IDs. Added deterministic 0–100 priority score using severity, impact, exploitability, confidence and regression risk; added typed/schema report, tests and docs. Extended KSE-12 protected paths to cover KSE evidence/validation services, schemas and Rust supervisor. No tests, builds, evidence execution or Actions run; static source/schema review only.
 
 **Deliverables**
 - Finding validator; deduplication/correlation; prioritization report.
