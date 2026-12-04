@@ -146,7 +146,7 @@ def test_offline_delivery_uses_local_bundle_without_network_fetch(tmp_path):
         current_revision=CURRENT,
         correlation_id="corr:update-42",
     )
-    assert result.status is DeliveryStatus.ACTIVE
+    assert result.status is DeliveryStatus.ACTIVATED_PENDING_HEALTH
     assert result.network_state is NetworkState.OFFLINE
     assert result.active_update.bundle_id == BUNDLE_ID
     assert deployment.calls == [BUNDLE_ID]
@@ -322,6 +322,56 @@ def test_supervisor_result_must_match_approved_target(tmp_path):
             correlation_id="corr:update-42",
         )
 
+
+def test_downgrade_requires_recovery_channel_and_dedicated_owner_approval(tmp_path):
+    plan = make_plan()
+    original_artifact = plan.artifacts[0]
+    downgraded = UpdateArtifact(**{
+        **original_artifact.__dict__,
+        "current_version": "1.2.3",
+        "target_version": "1.2.2",
+    })
+    downgrade_plan = UpdatePlanner().create_plan(
+        plan_id="update:kira-downgrade",
+        current_revision=CURRENT,
+        target_revision=TARGET,
+        artifacts=(downgraded,),
+        available_disk_bytes=1024 * 1024,
+        disk_safety_margin_bytes=4096,
+        rollback_route="KSE-06 known-good rollback",
+        changelog="Owner-requested recovery downgrade.",
+        created_at="2026-12-04T00:00:00Z",
+    )
+    class RecoveryVerifier(BundleVerifier):
+        def verify_staged_bundle(self, bundle_path):
+            verified = super().verify_staged_bundle(bundle_path)
+            return VerifiedUpdateBundle(
+                verified.bundle_id, verified.source_commit, verified.manifest_sha256,
+                verified.signature_sha256, verified.trust_policy_sha256,
+                "recovery", "1.2.2", 41,
+            )
+    class RecoveryApprovalVerifier:
+        def verify_and_consume(self, approval, plan, bundle):
+            return approval.purpose == "RECOVERY_DOWNGRADE" and bundle.channel == "recovery"
+    approval = UpdateActivationApproval(
+        "1.0", "approval:recovery-1", "RECOVERY_DOWNGRADE",
+        downgrade_plan.plan_id, downgrade_plan.plan_sha256,
+        CURRENT, TARGET, BUNDLE_ID, "corr:update-42",
+        (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+    )
+    bundle_dir = tmp_path / "recovery"
+    bundle_dir.mkdir()
+    result = StagedUpdateDeliveryService(
+        bundle_verifier=RecoveryVerifier(),
+        approval_verifier=RecoveryApprovalVerifier(),
+        deployment=Deployment(),
+        audit_journal=Journal(),
+    ).deliver(
+        plan=downgrade_plan, bundle_path=bundle_dir, approval=approval,
+        network_state=NetworkState.OFFLINE, current_revision=CURRENT,
+        correlation_id="corr:update-42",
+    )
+    assert result.status is DeliveryStatus.ACTIVATED_PENDING_HEALTH
 
 def test_unknown_network_state_is_explicit_in_audit(tmp_path):
     plan = make_plan()
