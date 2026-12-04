@@ -42,6 +42,7 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
   $latestFile = Join-Path $backupRoot 'LATEST.txt'
   $restoredRevision = ''
   $rollbackSucceeded = $false
+  $gitRollbackAttempted = $false
   $rollbackReason = 'No matching verified pre-update snapshot exists.'
   $kseRollbackSucceeded = $false
   $kseRestoredBundle = ''
@@ -83,6 +84,7 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
         $fullSnapshot = if (Test-Path -LiteralPath $fullSnapshotFile) { (Get-Content -LiteralPath $fullSnapshotFile -Raw).Trim() } else { '0' }
 
         if ($updated -eq $FailedRevision -and $updatedBranch -eq $CurrentBranch -and $previous -match '^[0-9a-f]{40}$') {
+          $gitRollbackAttempted = $true
           $lastGoodFile = Join-Path $script:GuardDir 'LAST_GOOD.txt'
           $lastGood = if (Test-Path -LiteralPath $lastGoodFile) { (Get-Content -LiteralPath $lastGoodFile -Raw).Trim().ToLowerInvariant() } else { '' }
           if (-not $lastGood -or $lastGood -eq $previous) {
@@ -123,6 +125,7 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
     restored_revision = $restoredRevision
     branch = $CurrentBranch
     rollback_succeeded = $rollbackSucceeded
+    git_rollback_attempted = $gitRollbackAttempted
     active_bundle_id = $script:ActiveBundleId
     kse_rollback_succeeded = $kseRollbackSucceeded
     kse_restored_bundle = $kseRestoredBundle
@@ -180,6 +183,13 @@ try {
     $recoveryOkay = $false
     if ($block.active_bundle_id) {
       $recoveryOkay = [bool]$block.kse_rollback_succeeded
+      if (-not $block.kse_restored_bundle) {
+        # Clearing an unbootstrapped KSE pointer falls back to the Git worktree,
+        # so the worktree must also have been restored and verified.
+        $recoveryOkay = $recoveryOkay -and [bool]$block.rollback_succeeded
+      } elseif ($block.git_rollback_attempted -and -not $block.rollback_succeeded) {
+        $recoveryOkay = $false
+      }
     } else {
       $recoveryOkay = [bool]$block.rollback_succeeded
     }
