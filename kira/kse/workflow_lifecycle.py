@@ -403,13 +403,14 @@ class WorkflowLifecycle:
                 raise WorkflowLifecycleError("Patch base revision differs from the workflow source revision.")
             if artifact.manifest.correlation_id != self.correlation_id:
                 raise WorkflowLifecycleError("Patch correlation ID differs from the workflow.")
-            self._patch_id = artifact.manifest.patch_id
-            self._patch_sha256 = artifact.patch_sha256
-            return self._record(
+            event = self._record(
                 "PATCH_STAGED",
                 patch_sha256s=(artifact.patch_sha256,),
                 details={"patch_id": artifact.manifest.patch_id, "file_count": len(artifact.manifest.files)},
             )
+            self._patch_id = artifact.manifest.patch_id
+            self._patch_sha256 = artifact.patch_sha256
+            return event
 
     def owner_handoff_paths(self) -> dict[str, str]:
         """Resolve a previously recorded owner handoff after a process restart."""
