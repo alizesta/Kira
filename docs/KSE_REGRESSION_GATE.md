@@ -18,7 +18,7 @@ All four independent guardrails are mandatory:
 - accessibility
 - Kira/Ren/Mika character isolation
 
-Each must be explicitly \`true\`. A failed guardrail makes the evaluation FAIL; missing evidence makes it BLOCKED. The supplied validation report must have status \`PASS\`; any other or absent status blocks promotion.
+Each guardrail must carry status PASS plus at least one evidence reference containing a reference ID, kind and SHA-256. A failed guardrail makes the evaluation FAIL; missing or malformed evidence makes it BLOCKED. The supplied validation report must have status PASS, at least one check, and evidence references for every passing check; any other or absent status blocks promotion.
 
 Result semantics:
 - \`PASS\`: comparable measurements, no percentile regression beyond tolerance, all four guardrails pass, and validation status is PASS.
