@@ -40,6 +40,8 @@ import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.ModelGatewayException
 import ai.kira.mobile.domain.model.ModelFailureKind
 import ai.kira.mobile.domain.model.ProviderRoute
+import ai.kira.mobile.domain.model.ModelImageAttachment
+import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -178,6 +180,8 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     val scope = rememberCoroutineScope()
     val voiceController = container.voiceInputController
     val voiceState by voiceController.state.collectAsState()
+    val selectedScreenFrame by ScreenContextFrameBus.selectedFrame.collectAsState()
+    var attachScreenFrame by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(false) }
     val voiceOutputController = container.voiceOutputController
     val playbackState by voiceOutputController.state.collectAsState()
     val context = LocalContext.current
@@ -237,6 +241,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     var errorText by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<String?>(null) }
     var unresolvedOutbox by remember(identity?.accountId, identity?.deviceId, characterId) {
         mutableStateOf(emptyList<ChatOutboxEntry>())
+    }
+
+    LaunchedEffect(selectedScreenFrame?.capturedAtMillis) {
+        if (selectedScreenFrame == null) attachScreenFrame = false
     }
 
     DisposableEffect(voiceController, voiceOutputController) {
@@ -416,6 +424,17 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             return
         }
         if (text.isEmpty() || sending || identity == null || !modeLoaded) return
+        if (attachScreenFrame && executionMode == MobileExecutionMode.CONNECTED) {
+            errorText = "ارسال تصویر صفحه از مسیر Connected پشتیبانی نمی‌شود؛ برای استفاده از فریم باید خودت حالت Device را انتخاب کنی."
+            return
+        }
+        val imageAttachments = if (attachScreenFrame) {
+            selectedScreenFrame?.let { listOf(ModelImageAttachment("image/jpeg", it.jpegBytes)) }.orEmpty()
+        } else emptyList()
+        if (attachScreenFrame && imageAttachments.isEmpty()) {
+            errorText = "فریم انتخاب‌شده دیگر در حافظه موجود نیست؛ دوباره صفحه را ثبت کن."
+            return
+        }
         if (executionMode == MobileExecutionMode.CONNECTED && !coreConnectivity) {
             errorText = "حالت Connected انتخاب شده اما Core در دسترس نیست؛ برای تغییر مسیر، حالت Device را خودت در تنظیمات انتخاب کن."
             return
@@ -537,6 +556,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                         character,
                         conversation,
                         text,
+                        imageAttachments = imageAttachments,
                         requestId = requestId,
                         beforeDispatch = {
                             withContext(Dispatchers.IO) {
@@ -554,6 +574,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                             is ChatTurnEvent.Delta -> draftResponse += event.text
                             is ChatTurnEvent.Completed -> {
                                 messages = messages + event.assistantMessage
+                                if (imageAttachments.isNotEmpty()) {
+                                    ScreenContextFrameBus.clearSelectedFrame()
+                                    attachScreenFrame = false
+                                }
                                 draftResponse = ""
                                 lastRoute = event.providerId + "/" + event.modelId
                                 withContext(Dispatchers.IO) {
