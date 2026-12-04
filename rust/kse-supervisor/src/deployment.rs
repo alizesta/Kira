@@ -1230,6 +1230,35 @@ mod tests {
     }
 
     #[test]
+    fn candidate_intent_precedes_materialization_and_can_be_abandoned() {
+        let (journal_path, file) = temp_file("candidate-abandon");
+        let verified = ProtectedVerifiedRecoveryBundle::test_fixture(BUNDLE_A, COMMIT_A);
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+
+        assert!(journal.begin_verified_candidate(&verified).is_ok());
+        assert_eq!(
+            journal.latest().map(|snapshot| snapshot.phase),
+            Some(DeploymentPhase::Prepared)
+        );
+        assert!(journal.abandon_prepared_candidate(&verified).is_ok());
+        assert_eq!(
+            journal.latest().map(|snapshot| snapshot.phase),
+            Some(DeploymentPhase::Reported)
+        );
+        assert!(journal.last_known_good().is_none());
+
+        drop(journal);
+        let reopened = OpenOptions::new().read(true).append(true).open(&journal_path).unwrap();
+        let recovered = DeploymentJournal::from_file(reopened).unwrap();
+        assert_eq!(
+            recovered.latest().map(|snapshot| snapshot.phase),
+            Some(DeploymentPhase::Reported)
+        );
+        drop(recovered);
+        fs::remove_file(journal_path).unwrap();
+    }
+
+    #[test]
     fn active_pointer_keeps_previous_generation_when_new_slot_is_torn() {
         let pointer_path = pointer_file("dual-slot-torn");
         let first = DeploymentSnapshot {
