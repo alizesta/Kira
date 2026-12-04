@@ -319,7 +319,12 @@ class UpdatePlanner:
         risks: list[str] = []
         migration_ids: list[str] = []
         for artifact in selected:
-            normalized = normalize_package_name(artifact.name)
+            normalized = (
+                normalize_package_name(artifact.name)
+                if artifact.update_class is not UpdateClass.SYSTEM_COMPONENT
+                and _NAME_RE.fullmatch(artifact.name)
+                else artifact.name.strip().lower().replace("_", "-").replace(" ", "-")
+            )
             if artifact.update_class is UpdateClass.SYSTEM_COMPONENT or normalized in _PROTECTED_NAMES:
                 if self.policy.block_protected_system_components:
                     blocked.append(f"PROTECTED_SYSTEM_COMPONENT:{artifact.name}")
