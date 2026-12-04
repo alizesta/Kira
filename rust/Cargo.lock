@@ -1071,6 +1071,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-android-native"
+version = "0.1.0"
+dependencies = [
+ "kira-core",
+ "kira-emotional-engine",
+ "kira-memory-engine",
+ "kira-voice-asr-protocol",
+ "kira-voice-text",
+]
+
+[[package]]
 name = "kira-core"
 version = "0.1.0"
 dependencies = [
