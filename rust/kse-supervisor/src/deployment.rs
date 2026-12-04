@@ -785,6 +785,57 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_first_activation_falls_back_to_compatibility_worktree() {
+        let (journal_path, file) = temp_file("first-activation-interrupted");
+        let pointer_path = pointer_file("first-activation-interrupted");
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        let verified = ProtectedVerifiedRecoveryBundle::test_fixture(BUNDLE_A, COMMIT_A);
+        journal.prepare_verified_candidate(&verified).unwrap();
+        journal.activate_verified_candidate(&pointer_path, &verified).unwrap();
+
+        let recovery = journal.reconcile_active_pointer(&pointer_path);
+        assert_eq!(
+            recovery.ok(),
+            Some(DeploymentRecovery::UnactivatedCandidate {
+                bundle_id: BUNDLE_A.to_owned()
+            })
+        );
+        assert_eq!(read_active_pointer(&pointer_path).ok().flatten(), None);
+        assert_eq!(
+            journal.latest().map(|value| value.phase),
+            Some(DeploymentPhase::Reported)
+        );
+        assert!(journal.last_known_good().is_none());
+
+        drop(journal);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
+    fn explicit_rollback_without_baseline_clears_active_pointer() {
+        let (journal_path, file) = temp_file("first-activation-rollback");
+        let pointer_path = pointer_file("first-activation-rollback");
+        let mut journal = DeploymentJournal::from_file(file).unwrap();
+        let verified = ProtectedVerifiedRecoveryBundle::test_fixture(BUNDLE_A, COMMIT_A);
+        journal.prepare_verified_candidate(&verified).unwrap();
+        journal.activate_verified_candidate(&pointer_path, &verified).unwrap();
+
+        let restored = journal.rollback_to_last_known_good(&pointer_path);
+        assert_eq!(restored.ok().as_deref(), Some("COMPATIBILITY_WORKTREE"));
+        assert_eq!(read_active_pointer(&pointer_path).ok().flatten(), None);
+        assert_eq!(
+            journal.latest().map(|value| value.phase),
+            Some(DeploymentPhase::Reported)
+        );
+        assert!(journal.last_known_good().is_none());
+
+        drop(journal);
+        fs::remove_file(journal_path).unwrap();
+        fs::remove_file(pointer_path).unwrap();
+    }
+
+    #[test]
     fn torn_or_corrupt_deployment_journal_fails_closed() {
         let (path, file) = temp_file("corrupt");
         drop(file);
