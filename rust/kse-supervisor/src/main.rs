@@ -3,6 +3,7 @@ use std::{
     env,
     io::{self, IsTerminal},
     process::ExitCode,
+    path::PathBuf,
 };
 
 fn main() -> ExitCode {
@@ -15,8 +16,10 @@ fn main() -> ExitCode {
         arguments.next(),
         arguments.next(),
         arguments.next(),
+        arguments.next(),
+        arguments.next(),
     ) {
-        (Some(command), None, None, None, None) if command == "serve-stdio" => {
+        (Some(command), None, None, None, None, None, None) if command == "serve-stdio" => {
             let stdin = io::stdin();
             let stdout = io::stdout();
             if stdin.is_terminal() || stdout.is_terminal() {
@@ -31,7 +34,7 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::from(1),
             }
         }
-        (Some(command), Some(pipe_name), Some(client_pid), Some(client_sid), None)
+        (Some(command), Some(pipe_name), Some(client_pid), Some(client_sid), None, None, None)
             if command == "serve-named-pipe" =>
         {
             let expected_client_pid = match client_pid.to_string_lossy().parse::<u32>() {
@@ -53,12 +56,44 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::from(1),
             }
         }
-        (Some(command), None, None, None, None) if command == "--version" => {
+        (Some(command), None, None, None, None, None, None) if command == "--version" => {
             print_version();
             ExitCode::SUCCESS
         }
+        (
+            Some(command),
+            Some(pipe_name),
+            Some(client_pid),
+            Some(client_sid),
+            Some(audit_root),
+            Some(service_sid),
+            None,
+        ) if command == "serve-named-pipe-with-protected-audit" => {
+            let expected_client_pid = match client_pid.to_string_lossy().parse::<u32>() {
+                Ok(value) if value > 0 => value,
+                _ => {
+                    eprintln!("Expected client PID must be a positive integer.");
+                    return ExitCode::from(64);
+                }
+            };
+            let pipe_name = pipe_name.to_string_lossy();
+            let client_sid = client_sid.to_string_lossy();
+            let service_sid = service_sid.to_string_lossy();
+            let audit_root = PathBuf::from(audit_root);
+            match kse_supervisor::supervisor::serve_named_pipe_with_protected_audit(
+                &pipe_name,
+                expected_client_pid,
+                &client_sid,
+                &audit_root,
+                &service_sid,
+            ) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(SupervisorError::AuthenticationFailed) => ExitCode::from(77),
+                Err(_) => ExitCode::from(1),
+            }
+        }
         _ => {
-            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | --version");
+            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | --version");
             ExitCode::from(64)
         }
     }
