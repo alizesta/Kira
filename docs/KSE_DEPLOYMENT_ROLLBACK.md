@@ -43,6 +43,16 @@ The `PREPARED` intent is durable **before** the destination version tree is crea
 
 If materialization fails before activation, the journal records `ABANDONED → REPORTED`. A partially ACL-hardened orphan is never launched or activated; owner cleanup is required rather than weakening immutable permissions for automatic deletion. An interrupted PREPARED/VERIFIED/SNAPSHOTTED candidate is abandoned during supervisor startup reconciliation.
 
+## Signed release provenance (KSE-08.1)
+
+Newly staged recovery candidates require an Ed25519 detached envelope at `manifest.signature.json`. The signature binds the exact `manifest.json` hash, the owner-pinned trust-policy digest, release key/channel/version/sequence, bundle ID, source commit, platform/architecture, supervisor compatibility interval and issue/expiry times. The current fixed trust-anchor file pins `recovery-trust-policy.json`, which defines trusted public keys, allowed channels, revocations and per-channel minimum sequence floors.
+
+The supervisor verifies this signature and payload manifest before materialization. It writes the exact signature envelope and the policy snapshot alongside the immutable `manifest.json` and supervisor-owned `manifest.sha256` record, and applies the same exact immutable DACLs to all metadata sidecars. A later rollback revalidates a signed release against its immutable policy snapshot as of its signed issuance time; older versions installed before signed sidecars existed remain rollback-compatible through their per-version manifest digest. A half-present signature/policy sidecar pair fails closed.
+
+The legacy trust-anchor filename `recovery-manifest.sha256` is retained but its value now pins the trust-policy bytes, not a candidate manifest. Initial installation and owner rotation require an explicit owner-provisioned trust policy. New releases must advance the owner-pinned channel sequence floor before signing; the signature alone is not a latest-version or downgrade oracle. See [KSE Trusted Releases](KSE_TRUSTED_RELEASES.md) for the v1.0 payload and signer contract.
+
+The normal source ZIP manifest produced by `scripts/build_release.py` is still an allowlist/integrity inventory; this signed recovery envelope applies to the protected KSE recovery-deployment path and does not retroactively sign ordinary ZIP packages.
+
 ## Active-version pointer
 
 The fixed `active-version.txt` file now uses two 320-byte slots (640 bytes total). Each slot includes a format marker, monotonically increasing generation, bundle ID, source commit, and SHA-256 checksum. The writer updates and syncs only the inactive/older slot; it does not truncate the currently valid generation first. The reader chooses the newest valid slot and ignores a torn inactive slot when the other slot remains valid. If neither slot is valid, it fails closed and the deployment journal drives reconciliation.
