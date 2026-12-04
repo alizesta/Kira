@@ -1,0 +1,104 @@
+package ai.kira.mobile.data.local
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteOpenHelper
+
+/** Device-local database; the legacy kira_local_core.db is never opened or modified here. */
+class KiraLocalDatabase(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
+
+    init { setWriteAheadLoggingEnabled(true) }
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE app_metadata(metadata_key TEXT PRIMARY KEY NOT NULL, metadata_value TEXT NOT NULL)")
+        db.execSQL(
+            """
+            CREATE TABLE sessions (
+                account_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                session_id TEXT NOT NULL, started_at INTEGER NOT NULL, last_active_at INTEGER NOT NULL,
+                PRIMARY KEY(account_id, device_id, session_id),
+                UNIQUE(account_id, device_id, character_id, session_id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE conversations (
+                account_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                conversation_id TEXT NOT NULL, session_id TEXT NOT NULL,
+                title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 120),
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                PRIMARY KEY(account_id, device_id, conversation_id),
+                UNIQUE(account_id, device_id, character_id, conversation_id, session_id),
+                FOREIGN KEY(account_id, device_id, character_id, session_id)
+                    REFERENCES sessions(account_id, device_id, character_id, session_id)
+                    ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE messages (
+                account_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                conversation_id TEXT NOT NULL, session_id TEXT NOT NULL, message_id TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('user','assistant','system')),
+                content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 100000),
+                route TEXT NOT NULL DEFAULT '', sequence INTEGER NOT NULL CHECK(sequence > 0),
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY(account_id, device_id, message_id),
+                UNIQUE(account_id, device_id, conversation_id, sequence),
+                FOREIGN KEY(account_id, device_id, character_id, conversation_id, session_id)
+                    REFERENCES conversations(account_id, device_id, character_id, conversation_id, session_id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY(account_id, device_id, character_id, session_id)
+                    REFERENCES sessions(account_id, device_id, character_id, session_id)
+                    ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE character_preferences (
+                account_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                preference_key TEXT NOT NULL CHECK(length(preference_key) BETWEEN 1 AND 64),
+                preference_value TEXT NOT NULL CHECK(length(preference_value) <= 4096),
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(account_id, device_id, character_id, preference_key)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX idx_conversations_scope_updated ON conversations(account_id, device_id, character_id, updated_at DESC)")
+        db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
+        db.execSQL("CREATE INDEX idx_sessions_character_activity ON sessions(account_id, device_id, character_id, last_active_at DESC)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (newVersion < oldVersion) throw SQLiteException("Database downgrade is not supported.")
+        for (targetVersion in (oldVersion + 1)..newVersion) {
+            val migration = MIGRATIONS[targetVersion]
+                ?: throw SQLiteException("Missing safe migration to database version $targetVersion.")
+            migration(db)
+        }
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        throw SQLiteException("Refusing destructive database downgrade from $oldVersion to $newVersion.")
+    }
+
+    private companion object {
+        const val DATABASE_NAME = "kira_android.db"
+        const val DATABASE_VERSION = 1
+        val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = emptyMap()
+    }
+}

@@ -1,0 +1,39 @@
+# Android local identity and persistence model
+
+**Owner task:** AND-005  
+**Database:** `kira_android.db`, schema version 1  
+**Legacy database:** `kira_local_core.db` is not opened, altered or deleted by this implementation.
+
+## Identity scopes
+
+- `AccountId`: authenticated Core account or a device-local namespace.
+- `DeviceId`: stable UUID stored in `app_metadata`; generated once per installation/database.
+- `CharacterId`: closed set `kira`, `ren`, `mika`.
+- `ConversationId`: unique conversation identity.
+- `SessionId`: explicit context/session identity associated with one conversation.
+- `MessageId`: unique message identity.
+
+Device mode derives `AccountId("local:<device-id>")`. This prevents two devices' local records from colliding and does not pretend that local data belongs to a shared Core account. Core account linking/sync must be explicit and revision-aware.
+
+## Tables
+
+- `app_metadata`: installation-scoped device identity.
+- `sessions`: account/device/character-scoped session lifecycle.
+- `conversations`: account/device/character/session ownership and timestamps.
+- `messages`: account/device/character/conversation/session-scoped transcript with stable IDs and monotonic per-conversation sequence.
+- `character_preferences`: device-scoped preferences keyed by account, device, character and preference key.
+
+Composite foreign keys ensure a message's account/device/character/conversation/session match its parent records. Query APIs require account and device scope; conversation history is always requested with an explicit character/account/device context.
+
+## Migration and preservation policy
+
+- The new database uses a distinct filename, so the legacy database is preserved untouched.
+- Schema version is explicit. Every future upgrade must add one sequential migration; missing migrations fail closed.
+- Downgrades fail rather than dropping tables or data.
+- No destructive fallback, automatic legacy import or silent cross-account merge is allowed.
+- Legacy import is a later explicit, previewable, non-destructive workflow after schema parity and owner approval.
+- SQLite access is synchronous at the repository boundary. Callers must dispatch database work off the main thread; the initial Compose root does so with `Dispatchers.IO`.
+
+## Scope not claimed
+
+This task provides local identity, character preferences, conversations and message persistence contracts. It does not implement semantic long-term memory, shared Core synchronization, provider routing, chat orchestration, backup/export or conflict resolution; those remain in their ordered tasks.

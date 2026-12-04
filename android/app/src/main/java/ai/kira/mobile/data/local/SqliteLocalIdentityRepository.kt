@@ -1,0 +1,41 @@
+package ai.kira.mobile.data.local
+
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import ai.kira.mobile.domain.model.AccountId
+import ai.kira.mobile.domain.model.DeviceId
+import ai.kira.mobile.domain.model.LocalIdentity
+import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import java.util.UUID
+
+class SqliteLocalIdentityRepository(private val database: KiraLocalDatabase) : LocalIdentityRepository {
+    @Synchronized
+    override fun getOrCreate(): LocalIdentity {
+        val db = database.writableDatabase
+        db.beginTransaction()
+        try {
+            val stored = db.rawQuery(
+                "SELECT metadata_value FROM app_metadata WHERE metadata_key = ? LIMIT 1",
+                arrayOf(DEVICE_ID_KEY)
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+            val deviceId = stored?.let { runCatching { DeviceId(it) }.getOrNull() }
+                ?: DeviceId(UUID.randomUUID().toString())
+
+            db.insertWithOnConflict(
+                "app_metadata", null,
+                ContentValues().apply {
+                    put("metadata_key", DEVICE_ID_KEY)
+                    put("metadata_value", deviceId.value)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+            db.setTransactionSuccessful()
+            return LocalIdentity(AccountId("local:${deviceId.value}"), deviceId)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private companion object { const val DEVICE_ID_KEY = "device_id" }
+}

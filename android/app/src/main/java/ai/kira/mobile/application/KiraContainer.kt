@@ -1,13 +1,27 @@
 package ai.kira.mobile.application
 
 import android.content.Context
+import ai.kira.mobile.data.local.KiraLocalDatabase
+import ai.kira.mobile.data.local.SqliteCharacterPreferencesRepository
+import ai.kira.mobile.data.local.SqliteConversationRepository
+import ai.kira.mobile.data.local.SqliteLocalIdentityRepository
+import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
+import ai.kira.mobile.domain.repository.ConversationRepository
+import ai.kira.mobile.domain.repository.LocalIdentityRepository
 
-/**
- * Single dependency-composition root for the Android process.
- *
- * Feature repositories and interactors are added here by their owning implementation
- * tasks. UI code receives this container and never constructs infrastructure itself.
- */
+/** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
     val appContext: Context = context.applicationContext
+    private val localDatabase: KiraLocalDatabase by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        KiraLocalDatabase(appContext)
+    }
+    val localIdentityRepository: LocalIdentityRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteLocalIdentityRepository(localDatabase)
+    }
+    val characterPreferencesRepository: CharacterPreferencesRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteCharacterPreferencesRepository(localDatabase)
+    }
+    val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteConversationRepository(localDatabase)
+    }
 }
