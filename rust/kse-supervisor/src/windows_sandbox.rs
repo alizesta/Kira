@@ -184,9 +184,14 @@ pub struct AppContainerWorkspace {
 impl AppContainerWorkspace {
     /// Create a unique per-run AppContainer identity and task directory.
     /// The worker root must be provisioned by the trusted installer.
-    pub fn create(worker_root: &Path, service_sid: &str) -> Result<Self> {
+    pub fn create(
+        worker_root: &Path,
+        service_sid: &str,
+        client_sid: &str,
+    ) -> Result<Self> {
         crate::windows_audit::validate_service_sid(service_sid)?;
         crate::windows_audit::ensure_service_sid_is_enabled(service_sid)?;
+        crate::windows_deployment::validate_interactive_sid(client_sid)?;
         let root = canonical_directory(worker_root)?;
         if root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Workers")) {
             return Err(SupervisorError::UnsafePath);
@@ -205,7 +210,7 @@ impl AppContainerWorkspace {
             &recovery_root,
             READ_CONTROL | FILE_READ_ATTRIBUTES,
         )?;
-        let expected_parent_dacl = worker_parent_sddl(service_sid);
+        let expected_parent_dacl = worker_parent_sddl(service_sid, client_sid);
         if read_handle_dacl_sddl(state_handle.0)? != expected_parent_dacl
             || read_handle_dacl_sddl(recovery_handle.0)? != expected_parent_dacl
         {
@@ -971,9 +976,9 @@ fn sid_to_string(sid: PSID) -> Result<String> {
     result
 }
 
-fn worker_parent_sddl(service_sid: &str) -> String {
+fn worker_parent_sddl(service_sid: &str, client_sid: &str) -> String {
     format!(
-        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x{WORKER_PARENT_SERVICE_ACCESS:08X};;;{service_sid})(A;;0x{WORKER_ROOT_APP_TRAVERSE:08X};;;{ALL_APPLICATION_PACKAGES_SID})"
+        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x{WORKER_PARENT_SERVICE_ACCESS:08X};;;{service_sid})(A;;0x{WORKER_ROOT_APP_TRAVERSE:08X};;;{ALL_APPLICATION_PACKAGES_SID})(A;;0x{WORKER_ROOT_APP_TRAVERSE:08X};;;{client_sid})"
     )
 }
 
