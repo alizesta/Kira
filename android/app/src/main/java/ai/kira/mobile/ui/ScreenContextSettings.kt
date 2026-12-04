@@ -40,6 +40,8 @@ internal fun ScreenContextSettings() {
     val active by ScreenContextFrameBus.active.collectAsState()
     val sessionStatus by ScreenContextFrameBus.status.collectAsState()
     val frame by ScreenContextFrameBus.latestFrame.collectAsState()
+    val selectedFrame by ScreenContextFrameBus.selectedFrame.collectAsState()
+    val displayFrame = frame ?: selectedFrame
     var preview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
 
@@ -75,20 +77,16 @@ internal fun ScreenContextSettings() {
         else status = "برای نمایش اعلان دائمیِ وضعیت ضبط، اجازهٔ اعلان لازم است."
     }
 
-    LaunchedEffect(frame?.capturedAtMillis) {
-        val current = frame
+    LaunchedEffect(displayFrame?.capturedAtMillis) {
+        val current = displayFrame
         preview = if (current == null) null else withContext(Dispatchers.IO) {
             BitmapFactory.decodeByteArray(current.jpegBytes, 0, current.jpegBytes.size)?.asImageBitmap()
         }
     }
-    LaunchedEffect(active) {
-        if (!active) preview = null
-    }
-
     KiraCard {
         Text("زمینهٔ صفحه · نشست اختیاری", style = MaterialTheme.typography.titleMedium)
         Text(
-            "اشتراک صفحه فقط پس از تأیید پنجرهٔ سیستمی اندروید شروع می‌شود. هنگام فعال‌بودن، اعلان دائمی و دکمهٔ توقف نمایش داده می‌شود؛ فریم‌ها در حافظه می‌مانند و به چت، Core یا شبکه ارسال نمی‌شوند.",
+            "اشتراک صفحه فقط پس از تأیید پنجرهٔ سیستمی اندروید شروع می‌شود. فریم‌ها فقط در حافظه می‌مانند؛ ارسال به مدل فقط با پیوست دستی در چت Device و فشردن ارسال انجام می‌شود. Connected فعلاً تصویر نمی‌پذیرد.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -112,11 +110,18 @@ internal fun ScreenContextSettings() {
             else "نشست صفحه غیرفعال است.",
             style = MaterialTheme.typography.labelSmall
         )
-        if (frame != null) {
+        if (displayFrame != null) {
             Text(
-                "آخرین فریم: " + frame!!.width + "×" + frame!!.height + " · " + frame!!.jpegBytes.size + " بایت",
+                (if (selectedFrame != null) "فریم انتخاب‌شده: " else "آخرین فریم زنده: ") +
+                    displayFrame!!.width + "×" + displayFrame!!.height + " · " +
+                    displayFrame!!.jpegBytes.size + " بایت",
                 style = MaterialTheme.typography.labelSmall
             )
+        }
+        if (selectedFrame != null) {
+            TextButton(onClick = { ScreenContextFrameBus.clearSelectedFrame() }) {
+                Text("پاک کردن فریم انتخاب‌شده")
+            }
         }
         if (preview != null) {
             Image(
@@ -129,7 +134,7 @@ internal fun ScreenContextSettings() {
         if (sessionStatus != null) Text(sessionStatus!!, style = MaterialTheme.typography.bodySmall)
         if (status != null) Text(status!!, style = MaterialTheme.typography.bodySmall)
         Text(
-            "نوار بالای وضعیت و نوار پایین سیستم در فریم سیاه می‌شوند. تصویر روی دیسک ذخیره نمی‌شود و هیچ حلقهٔ پس‌زمینه‌ای مستقل از نشست تأییدشده اجرا نمی‌شود.",
+            "نوار وضعیت و نوار پایین سیستم سیاه می‌شوند. تصویر روی دیسک ذخیره نمی‌شود؛ فریم انتخاب‌شده فقط پس از پیوست دستی و ارسال پیام به Gemini Vision در Device فرستاده می‌شود.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
