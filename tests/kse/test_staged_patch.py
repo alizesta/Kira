@@ -127,7 +127,7 @@ class StagedPatchServiceTests(unittest.TestCase):
     def test_tampered_patch_digest_is_rejected(self) -> None:
         artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
         tampered = replace(artifact, unified_diff=artifact.unified_diff.replace("return 2", "return 3"))
-        with self.assertRaisesRegex(StagedPatchError, "Persisted patch artifact"):
+        with self.assertRaisesRegex(StagedPatchError, "Diff preview differs"):
             self.service.verify_artifact(tampered)
 
     def test_delete_requires_none_replacement(self) -> None:

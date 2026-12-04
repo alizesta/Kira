@@ -520,6 +520,8 @@ class StagedUpdateDeliveryService:
             )
 
         path = Path(bundle_path)
+        activation_started = False
+        approval_rejected = False
         try:
             if not path.is_dir() or path.is_symlink():
                 raise UpdateDeliveryError("Staged update bundle must be an existing non-symlink directory.")
@@ -591,6 +593,7 @@ class StagedUpdateDeliveryService:
                     correlation_id=correlation_id,
                     details={"plan_id": plan.plan_id, "bundle_id": bundle.bundle_id},
                 )
+                approval_rejected = True
                 raise UpdateDeliveryError("Trusted owner activation approval was rejected.")
             self._audit(
                 "UPDATE_ACTIVATION_INTENT",
@@ -610,6 +613,7 @@ class StagedUpdateDeliveryService:
                     "network_state": network_state.value,
                 },
             )
+            activation_started = True
             active = self.deployment.activate_staged_candidate(bundle.bundle_id)
             if active.bundle_id != bundle.bundle_id or active.source_commit != plan.target_revision:
                 raise UpdateDeliveryError("Supervisor active-version result does not match the approved candidate.")
@@ -630,7 +634,7 @@ class StagedUpdateDeliveryService:
                 network_state, bundle, active, (), True,
             )
         except Exception as exc:
-            if bundle is not None:
+            if bundle is not None and not approval_rejected:
                 try:
                     self._audit(
                         "UPDATE_ACTIVATION_FAILED",
@@ -641,7 +645,8 @@ class StagedUpdateDeliveryService:
                             "bundle_id": bundle.bundle_id,
                             "error_type": type(exc).__name__,
                             "network_state": network_state.value,
-                            "recovery_required": True,
+                            # Only an attempted activation can leave state to recover.
+                            "recovery_required": activation_started,
                         },
                     )
                 except Exception:

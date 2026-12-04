@@ -291,7 +291,7 @@ def test_plan_rejects_foreign_evidence_and_invalid_resource_scope():
             source_revision=REVISION,
             correlation_id="workflow-repair-foreign",
         )
-    with pytest.raises(ValueError, match="resource_type"):
+    with pytest.raises(TypeError, match="resource_type"):
         RepairTargetScope("USER_PREFERENCES", "user-settings")
 
 
@@ -310,7 +310,7 @@ def test_plan_rejects_secret_identifiers_and_unapproved_handler_scope():
             fault=fault,
             evidence=_evidence(fault, "integrity_check", "source_available"),
             satisfied_preconditions=("path_is_generated_cache", "no_user_data", "regenerable"),
-            target_scope=RepairTargetScope(RepairTargetType.DERIVED_INDEX, "memory-index"),
+            target_scope=RepairTargetScope(RepairTargetType.DERIVED_INDEX, "embedding-index"),
             source_revision=REVISION,
             correlation_id="workflow-repair-scope",
         )

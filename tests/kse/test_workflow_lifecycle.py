@@ -276,7 +276,7 @@ class AuditLifecycleTests(unittest.TestCase):
         target = stage / ".kse" / "staged-patches" / patch_id
         target.mkdir(parents=True)
         (target / "manifest.json").write_text('{"patch_id":"other"}', encoding="utf-8")
-        with self.assertRaisesRegex(StagedPatchError, "identity mismatch"):
+        with self.assertRaisesRegex(StagedPatchError, "identity or digest mismatch"):
             StagedPatchService().cleanup_patch(patch_id, staging_worktree=stage)
 
 

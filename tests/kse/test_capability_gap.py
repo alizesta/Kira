@@ -155,7 +155,7 @@ class CapabilityGapAnalyzerTests(unittest.TestCase):
         schema_path = Path(__file__).parents[2] / "kira" / "kse" / "schemas" / "v1" / "workflow.schema.json"
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         report = schema["$defs"]["CapabilityGapReport"]
-        self.assertIs(
+        self.assertEqual(
             report["properties"]["availability_status"]["const"],
             "NOT_IMPLEMENTED",
         )

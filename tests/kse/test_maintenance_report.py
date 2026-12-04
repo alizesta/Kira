@@ -102,7 +102,7 @@ def test_missing_report_sections_produce_partial_not_pass():
     assert report.report_status == "PARTIAL"
     assert set(report.missing_sections) == {
         "CHECK_RESULTS", "DEPLOYMENT_STATE", "ROLLBACK_AVAILABILITY",
-        "BUDGET_SNAPSHOT", "CHECKPOINTS",
+        "BUDGET_SNAPSHOT", "CHECKPOINTS", "AUDIT_EVENTS",
     }
 
 
@@ -126,7 +126,7 @@ def full_report_with_checks(checks):
 
 
 def test_pass_or_fail_check_requires_evidence():
-    with pytest.raises(MaintenanceReportError, match="require evidence"):
+    with pytest.raises(MaintenanceReportError, match="require execution timestamps"):
         full_report_with_checks((CheckRecord("tests", "Tests", "PASS"),))
 
 
@@ -143,7 +143,7 @@ def test_unknown_evidence_kind_is_rejected():
 
 
 def test_changed_file_path_traversal_is_rejected():
-    with pytest.raises(MaintenanceReportError, match="repository-relative"):
+    with pytest.raises(MaintenanceReportError, match="traversal"):
         MaintenanceReportBuilder().build(
             snapshot(),
             changed_files=(ChangedFileRecord("../outside.py", "MODIFY", DIGEST),),

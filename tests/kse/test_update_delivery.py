@@ -30,6 +30,12 @@ SIGNATURE = "2" * 64
 POLICY = "3" * 64
 
 
+@pytest.fixture(autouse=True)
+def _staged_bundle(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "staging" / "bundle-kira").mkdir(parents=True)
+
+
 def make_plan(*, target_sha=MANIFEST, target_version="1.2.3", provenance=True):
     artifact = UpdateArtifact(
         artifact_id="application:kira",
@@ -178,8 +184,9 @@ def test_verified_bundle_activates_only_after_consumed_owner_approval_and_audit(
 def test_plan_digest_and_target_artifact_binding_are_enforced():
     service, _, _, deployment, _ = make_service()
     plan = make_plan()
-    with pytest.raises(UpdateDeliveryError, match="digest"):
-        deliver(service, replace(plan, plan_sha256="0" * 64))
+    tampered = deliver(service, replace(plan, plan_sha256="0" * 64))
+    assert tampered.status is DeliveryStatus.BLOCKED
+    assert "UPDATE_PLAN_DIGEST_MISMATCH" in tampered.reason_codes
     assert deployment.calls == []
 
     service, _, _, deployment, _ = make_service(bundle=make_bundle(manifest_sha256="9" * 64))
@@ -209,7 +216,7 @@ def test_owner_approval_is_consumed_before_supervisor_activation():
 def test_audit_unavailable_blocks_activation_before_owner_approval():
     plan = make_plan()
     service, _, owner, deployment, _ = make_service(audit_fail="UPDATE_ACTIVATION_APPROVAL_PRESENTED")
-    with pytest.raises(UpdateDeliveryError, match="audit journal"):
+    with pytest.raises(UpdateDeliveryError, match="reconciliation"):
         deliver(service, plan)
     assert owner.calls == []
     assert deployment.calls == []
@@ -255,7 +262,7 @@ def test_recovery_downgrade_requires_recovery_channel_and_distinct_owner_purpose
         bundle=make_bundle(channel="stable", release_version="1.2.1")
     )
     approval = make_approval(plan, purpose="RECOVERY_DOWNGRADE")
-    with pytest.raises(UpdateDeliveryError, match="recovery-channel"):
+    with pytest.raises(UpdateDeliveryError, match="Recovery-channel"):
         deliver(service, plan, approval=approval)
     assert deployment.calls == []
 

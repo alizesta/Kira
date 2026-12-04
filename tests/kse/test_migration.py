@@ -88,8 +88,8 @@ def ready_record(migration_plan=None):
 
 
 def test_plan_digest_is_deterministic_and_data_changes_bind_approval():
-    first = plan(data_scope=("conversation_history", "character_metadata"))
-    second = plan(data_scope=("character_metadata", "conversation_history"))
+    first = plan(data_scope=("conversation_history", "character_metadata"), character_id="kira")
+    second = plan(data_scope=("character_metadata", "conversation_history"), character_id="kira")
     assert first.plan_sha256 == second.plan_sha256
     assert first.plan_sha256 != plan(target_schema_version="3").plan_sha256
 
@@ -319,9 +319,15 @@ def test_begin_revalidates_approval_binding_before_starting():
 
 
 def test_mismatched_rollback_evidence_is_retained_as_failed_audit_record(tmp_path):
-    coordinator, record = ready_record()
-    record = coordinator.begin(record, now=NOW)
-    record = coordinator.recover_interrupted(record)
+    coordinator = MigrationCoordinator()
+    migration_plan = plan()
+    history = [coordinator.create(migration_plan, "migration-correlation-01")]
+    history.append(coordinator.attach_backup(history[-1], backup(migration_plan)))
+    if history[-1].state is MigrationState.AWAITING_APPROVAL:
+        history.append(coordinator.approve(history[-1], approval(migration_plan), now=NOW))
+    history.append(coordinator.begin(history[-1], now=NOW))
+    history.append(coordinator.recover_interrupted(history[-1]))
+    record = history[-1]
     invalid = MigrationRollbackEvidence(
         rollback_id="rollback-wrong-migration",
         migration_id="other-migration",
@@ -336,7 +342,8 @@ def test_mismatched_rollback_evidence_is_retained_as_failed_audit_record(tmp_pat
     failed = coordinator.record_rollback(record, invalid)
     assert failed.state is MigrationState.FAILED
     journal = AuditJournal(tmp_path / "migration-failed-rollback.jsonl", workflow_id=record.plan.migration_id)
-    persist_migration_record(record, journal)
+    for item in history:
+        persist_migration_record(item, journal)
     persist_migration_record(failed, journal)
 
     reopened = AuditJournal(journal.path, workflow_id=record.plan.migration_id)

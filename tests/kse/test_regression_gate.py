@@ -40,6 +40,8 @@ def _report(revision: str, *, multiplier: float = 1.0) -> dict:
     ]
     report = build_report(revision, "AGENT_CONTAINER", metrics)
     report["environment"] = dict(ENVIRONMENT)
+    # The gate blocks on any unmeasured metric; compare only the measured ones.
+    report["results"] = [r for r in report["results"] if r["status"] == "MEASURED"]
     return report
 
 

@@ -462,7 +462,7 @@ def test_unknown_executor_outcome_opens_breaker_and_is_never_retried(tmp_path):
 
     assert first.status is RepairExecutionStatus.UNKNOWN_OUTCOME
     assert first.operator_action_required
-    assert second.status is RepairExecutionStatus.UNKNOWN_OUTCOME
+    assert second.status is RepairExecutionStatus.CIRCUIT_OPEN
     assert len(executor.calls) == 1
 
 
