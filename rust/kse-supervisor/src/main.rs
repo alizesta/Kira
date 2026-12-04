@@ -56,6 +56,59 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::from(1),
             }
         }
+        (Some(command), None, None, None, None, None, None) if command == "client-rollback" => {
+            #[cfg(windows)]
+            {
+                return match kse_supervisor::windows_service::request_service_rollback() {
+                    Ok(response) => {
+                        println!("{}", response);
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("KSE supervisor rollback failed: {error}");
+                        ExitCode::from(1)
+                    }
+                };
+            }
+            #[cfg(not(windows))]
+            {
+                eprintln!("Windows Service rollback is available only on Windows.");
+                return ExitCode::from(64);
+            }
+        }
+        (
+            Some(command),
+            Some(bundle_id),
+            Some(source_commit),
+            None,
+            None,
+            None,
+            None,
+        ) if command == "client-report-healthy" => {
+            #[cfg(windows)]
+            {
+                let bundle_id = bundle_id.to_string_lossy();
+                let source_commit = source_commit.to_string_lossy();
+                return match kse_supervisor::windows_service::report_service_candidate_healthy(
+                    &bundle_id,
+                    &source_commit,
+                ) {
+                    Ok(response) => {
+                        println!("{}", response);
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("KSE candidate health report failed: {error}");
+                        ExitCode::from(1)
+                    }
+                };
+            }
+            #[cfg(not(windows))]
+            {
+                eprintln!("Windows Service candidate health is available only on Windows.");
+                return ExitCode::from(64);
+            }
+        }
         (Some(command), None, None, None, None, None, None) if command == "client-health" => {
             #[cfg(windows)]
             {
@@ -135,7 +188,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | service-run <client-sid> <service-sid> <audit-root> | client-health | --version");
+            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | service-run <client-sid> <service-sid> <audit-root> | client-health | client-rollback | client-report-healthy <bundle-id> <source-commit> | --version");
             ExitCode::from(64)
         }
     }
