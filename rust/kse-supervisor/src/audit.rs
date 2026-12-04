@@ -19,7 +19,27 @@ pub const MAX_AUDIT_JOURNAL_BYTES: u64 = 67_108_864;
 struct AuditRecord {
     schema_version: String,
     sequence: u64,
+    previous_sha256: String,
     event: AuditEvent,
+    record_sha256: String,
+}
+
+#[derive(Serialize)]
+struct AuditRecordDigest<'a> {
+    schema_version: &'a str,
+    sequence: u64,
+    previous_sha256: &'a str,
+    event: &'a AuditEvent,
+}
+
+fn calculate_record_sha256(record: &AuditRecord) -> Result<String> {
+    let digest_payload = AuditRecordDigest {
+        schema_version: &record.schema_version,
+        sequence: record.sequence,
+        previous_sha256: &record.previous_sha256,
+        event: &record.event,
+    };
+    Ok(crate::path_policy::sha256_bytes(&serde_json::to_vec(&digest_payload)?))
 }
 
 /// Owns the only writable handle to an audit journal.
@@ -30,6 +50,7 @@ struct AuditRecord {
 pub struct AuditJournal {
     file: File,
     next_sequence: u64,
+    tail_sha256: String,
     poisoned: bool,
 }
 
@@ -43,6 +64,7 @@ impl AuditJournal {
         file.seek(SeekFrom::Start(0))?;
         let mut consumed = 0_u64;
         let mut expected_sequence = 1_u64;
+        let mut previous_sha256 = "0".repeat(64);
         while consumed < metadata.len() {
             let remaining = metadata.len().saturating_sub(consumed);
             if remaining < 4 {
@@ -65,12 +87,16 @@ impl AuditJournal {
             let mut bytes = vec![0_u8; length];
             file.read_exact(&mut bytes)?;
             let record: AuditRecord = serde_json::from_slice(&bytes)?;
-            if record.schema_version != "1.0"
+            if record.schema_version != "1.1"
                 || record.sequence != expected_sequence
+                || record.previous_sha256 != previous_sha256
+                || !valid_sha256(&record.record_sha256)
+                || calculate_record_sha256(&record)? != record.record_sha256
                 || !valid_event(&record.event)
             {
-                return Err(SupervisorError::IntegrityFailure("audit journal sequence or schema is invalid"));
+                return Err(SupervisorError::IntegrityFailure("audit journal sequence, chain or schema is invalid"));
             }
+            previous_sha256.clone_from(&record.record_sha256);
             expected_sequence = expected_sequence
                 .checked_add(1)
                 .ok_or(SupervisorError::IntegrityFailure("audit journal sequence exhausted"))?;
@@ -80,6 +106,7 @@ impl AuditJournal {
         Ok(Self {
             file,
             next_sequence: expected_sequence,
+            tail_sha256: previous_sha256,
             poisoned: false,
         })
     }
@@ -101,11 +128,14 @@ impl AuditJournal {
         let following_sequence = self.next_sequence
             .checked_add(1)
             .ok_or(SupervisorError::IntegrityFailure("audit journal sequence exhausted"))?;
-        let record = AuditRecord {
-            schema_version: "1.0".to_owned(),
+        let mut record = AuditRecord {
+            schema_version: "1.1".to_owned(),
             sequence: self.next_sequence,
+            previous_sha256: self.tail_sha256.clone(),
             event: event.clone(),
+            record_sha256: String::new(),
         };
+        record.record_sha256 = calculate_record_sha256(&record)?;
         let bytes = serde_json::to_vec(&record)?;
         if bytes.is_empty() || bytes.len() > MAX_AUDIT_RECORD_BYTES {
             return Err(SupervisorError::FrameTooLarge);
@@ -132,6 +162,7 @@ impl AuditJournal {
 
         let sequence = self.next_sequence;
         self.next_sequence = following_sequence;
+        self.tail_sha256.clone_from(&record.record_sha256);
         Ok(sequence)
     }
 }
@@ -217,6 +248,20 @@ mod tests {
         let offset = bytes.windows(marker.len()).position(|window| window == marker).unwrap();
         bytes[offset + marker.len() - 1] = b'9';
         fs::write(&path, bytes).unwrap();
+        let file = OpenOptions::new().read(true).append(true).open(&path).unwrap();
+        assert!(AuditJournal::from_file(file).is_err());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn journal_rejects_valid_json_payload_tampering() {
+        let (path, file) = journal_file();
+        let mut journal = AuditJournal::from_file(file).unwrap();
+        journal.append(&event()).unwrap();
+        drop(journal);
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("\"health\""));
+        fs::write(&path, raw.replacen("\"health\"", "\"stealth\"", 1)).unwrap();
         let file = OpenOptions::new().read(true).append(true).open(&path).unwrap();
         assert!(AuditJournal::from_file(file).is_err());
         fs::remove_file(path).unwrap();
