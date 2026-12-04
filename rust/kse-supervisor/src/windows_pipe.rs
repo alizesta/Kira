@@ -123,13 +123,15 @@ pub fn accept_expected_client(
 }
 
 fn validate_pipe_name(value: &str) -> Result<()> {
-    if value.is_empty()
-        || value.len() > 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    // Require a random 128-bit suffix to make local pipe-name preemption
+    // less predictable; the DACL and client-PID check remain the real controls.
+    if value.len() != 36
+        || !value.starts_with("kse-")
+        || !value[4..].bytes().all(|byte| byte.is_ascii_hexdigit())
     {
-        return Err(SupervisorError::InvalidInput("named-pipe suffix is invalid"));
+        return Err(SupervisorError::InvalidInput(
+            "named-pipe suffix must be kse- followed by 32 hexadecimal characters",
+        ));
     }
     Ok(())
 }
@@ -152,7 +154,7 @@ impl Drop for LocalAllocation {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe {
-                LocalFree(self.0);
+                let _ = LocalFree(self.0);
             }
         }
     }
@@ -175,5 +177,28 @@ impl Drop for OwnedPipeHandle {
                 CloseHandle(self.0);
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pipe_name_requires_a_128_bit_hex_suffix() {
+        assert!(validate_pipe_name("kse-0123456789abcdef0123456789abcdef").is_ok());
+        assert!(validate_pipe_name("kse-short").is_err());
+        assert!(validate_pipe_name("kse-0123456789abcdef0123456789abcdeg").is_err());
+        assert!(validate_pipe_name(r"kse-0123456789abcdef0123456789abcdef\\evil").is_err());
+    }
+
+    #[test]
+    fn sid_validation_rejects_sddl_injection_and_malformed_values() {
+        assert!(validate_sid_string("S-1-5-21-100-200-300-1001").is_ok());
+        assert!(validate_sid_string("S-1-5-18").is_ok());
+        assert!(validate_sid_string("S-1-5-21)(A;;GA;;;WD").is_err());
+        assert!(validate_sid_string("S-1--5").is_err());
+        assert!(validate_sid_string("Everyone").is_err());
     }
 }
