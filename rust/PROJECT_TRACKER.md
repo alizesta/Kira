@@ -379,6 +379,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Progress (2026-12-04, @ChatGPT):** Added bounded file hashing: staged source files are capped at 64 MiB per file; recovery files use the existing 1 GiB bundle ceiling. The hash reader counts bytes, rejects growth beyond the limit, and compares initial/read/final lengths. Recovery verification now calls the bounded hash API. Added a focused Rust test source for over-limit rejection. Eight new focused Rust tests are now authored during this handoff; none were run. Updated the recovery-security documentation. These byte budgets do not replace filesystem quotas, timeouts or Windows Job Object limits.
 
+**Progress (2026-12-04, @ChatGPT):** Replaced the hand-written HMAC-SHA-256 implementation with the existing locked RustCrypto `hmac` crate `0.13.0`, using `Mac::verify_slice` for tag verification. `ClientHello::new` now returns a typed `Result` instead of assuming HMAC construction cannot fail; internal call sites were updated. The IPC wire format and domain separation remain unchanged. `hmac` was already present in the workspace lockfile, so this adds only a direct dependency to `kse-supervisor`, with no new resolved package; license is MIT OR Apache-2.0. Added one focused test source for uppercase-hex acceptance and invalid-hex rejection. Nine new focused Rust tests have now been authored during this KSE-04 handoff; none were executed. Updated the recovery-security dependency/license record. Cargo check, tests and Clippy remain unrun by owner policy.
+
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
 **Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
