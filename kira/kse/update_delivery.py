@@ -261,7 +261,10 @@ class StagedUpdateDeliveryService:
             }:
                 raise UpdateDeliveryError("Owner approval does not match the strict v1 contract.")
             if (
-                approval.schema_version != "1.0"
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", approval.approval_id)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", approval.plan_id)
+                or not _SHA256_RE.fullmatch(approval.plan_sha256)
+                or approval.schema_version != "1.0"
                 or approval.purpose not in {"APPLICATION_UPDATE_ACTIVATION", "RECOVERY_DOWNGRADE"}
                 or approval.plan_id != plan.plan_id
                 or approval.plan_sha256 != plan.plan_sha256
