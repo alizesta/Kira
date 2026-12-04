@@ -94,3 +94,16 @@ The fixed active-version pointer now uses two 320-byte checksummed slots (640 by
 Before materialization, the supervisor also requires a manifest-listed `validation-report.json` bound to the exact source commit. The report must be OWNER_LOCAL/PASS and contain evidence-backed PASS results for all seven required KSE-06.1 baseline checks. The report file is re-hashed from a safe handle against its signed-manifest entry; missing, stale or incomplete evidence blocks activation. See [KSE-06.2 Deployment & Rollback](KSE_DEPLOYMENT_ROLLBACK.md).
 
 The SHA-256 slot checksum is corruption detection, not a trust anchor. New deployment authenticity derives from the owner-pinned trust-policy digest, Ed25519 release signature, protected supervisor state, immutable payload hashes and exact Windows DACL validation. Pre-signature versions remain verifiable through their protected per-version manifest digest. See [KSE-06.2 Deployment & Rollback](KSE_DEPLOYMENT_ROLLBACK.md) for owner verification steps and the unrun Windows acceptance matrix.
+
+
+## Signed release trust policy (KSE-08.1)
+
+The protected `recovery-manifest.sha256` filename is retained for compatibility, but its value now pins the SHA-256 of the fixed `recovery-trust-policy.json` file. The policy contains Ed25519 public keys, per-key channel permissions, stable/preview/recovery minimum sequence floors, a minimum supervisor version and a revocation list. The service reads it from the fixed protected audit directory through a safe file handle and checks its exact DACL and bounded size.
+
+Every newly staged recovery candidate must contain `manifest.json` and detached `manifest.signature.json`. The signature binds the exact manifest digest, trust-policy digest, release channel/version/sequence, bundle ID, source commit, platform/architecture, supervisor compatibility interval and validity interval. Verification is performed before immutable materialization. Unsigned staging bundles are rejected.
+
+The immutable version retains the signature and the exact trust-policy snapshot alongside `manifest.json` and `manifest.sha256`. New signed versions are reverified from this snapshot for rollback; versions installed before signed provenance existed retain compatibility through their per-version supervisor-owned manifest digest. A partial sidecar pair is rejected.
+
+Installer provisioning now requires `-RecoveryTrustPolicySha256` and `-RecoveryTrustPolicyPath` (the former legacy parameter name remains an alias). Owner rotation uses `scripts/rotate_kse_trust_anchor.ps1` to validate and replace the policy bytes and pinned digest together, restart the service, verify its protected health profile and attempt restoration of the old pair on failure. The release authority must advance the channel's owner-pinned sequence floor for a new release before signing it; otherwise the previous floor remains the downgrade boundary.
+
+The ordinary ZIP release inventory remains an allowlist/integrity manifest and is not automatically a signed KSE recovery artifact. No release private key is stored in this repository, and the external offline signer/release-pipeline integration remains a separate owner-controlled operation. See [KSE Trusted Releases](KSE_TRUSTED_RELEASES.md) for the precise signed payload contract.
