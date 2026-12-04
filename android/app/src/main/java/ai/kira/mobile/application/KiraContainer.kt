@@ -28,6 +28,8 @@ import ai.kira.mobile.data.local.SqliteProviderRepository
 import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
 import ai.kira.mobile.data.remote.HttpCoreAccountRepository
 import ai.kira.mobile.data.remote.HttpCoreAccountDataRepository
+import ai.kira.mobile.data.remote.HttpCoreRevisionedApi
+import ai.kira.mobile.data.remote.OkHttpCoreJsonTransport
 import ai.kira.mobile.application.provider.ProviderApplicationService
 import ai.kira.mobile.application.chat.ChatInteractor
 import ai.kira.mobile.application.chat.ChatContextComposer
@@ -73,6 +75,14 @@ class KiraContainer(context: Context) {
         CoreAccountSettingsSyncCoordinator(coreAccountDataRepository(baseUrl), coreAccountSettingsCache)
     fun coreRevisionSync(api: CoreRevisionedApi): CoreRevisionSyncCoordinator =
         CoreRevisionSyncCoordinator(CoreRevisionedDataSourceAdapter(api), sharedDocumentCache)
+    fun coreRevisionSync(baseUrl: String): CoreRevisionSyncCoordinator {
+        val tokenStore = AndroidKeyStoreCoreSessionStore(appContext)
+        val transport = OkHttpCoreJsonTransport(baseUrl, tokenStore::accessToken)
+        return CoreRevisionSyncCoordinator(
+            CoreRevisionedDataSourceAdapter(HttpCoreRevisionedApi(transport)),
+            sharedDocumentCache
+        )
+    }
     fun coreAccountRepository(baseUrl: String): CoreAccountRepository =
         HttpCoreAccountRepository(
             baseUrl = baseUrl,
