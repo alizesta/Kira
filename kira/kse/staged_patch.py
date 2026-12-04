@@ -34,7 +34,9 @@ _PROTECTED_SEGMENTS = frozenset({
     ".git", ".hg", ".svn", ".github", "data", "storage", "logs",
     "attachments", "backups", "models", "downloads", "cache", "caches",
     "secrets", "credentials", "memory", "memories", "persona", "personas",
-    "profile", "profiles", "sessions", "conversations", "private",
+    "profile", "profiles", "sessions", "conversations", "private", ".ssh",
+    ".aws", ".azure", ".kube", ".docker", ".config", "user_data", "userdata",
+    "user-data", "snapshots", "exports",
 })
 _SENSITIVE_NAME = re.compile(
     r"(?i)(?:^\.env(?:\..*)?$|\.pem$|\.key$|\.pfx$|\.p12$|\.kdbx?$|"
