@@ -664,8 +664,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-06.2 — Pre-Deployment Snapshot & Transactional Activation
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @ChatGPT (owner-directed, 2026-12-04)  
+**Primary agent:** @ChatGPT  
 **Depends on:** KSE-06.1, KSE-04, KSE-04A, KSE-12  
 **Goal:** Create immutable pre-deployment snapshot/manifest. Verify disk space, version compatibility and rollback availability. Implement two-phase deployment: prepare candidate, atomically switch version pointer/launch target, run bounded health checks, then commit or rollback. Keep user data separate from application binaries.
 
