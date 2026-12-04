@@ -2,26 +2,54 @@ use jni::objects::{JClass, JString};
 use jni::sys::{jint, jlong, jstring};
 use jni::JNIEnv;
 use kira_core::CharacterId;
+use kira_emotional_engine::{
+    load_native_checkpoint, save_native_checkpoint, CharacterProfile, CharacterRegistry,
+    CharacterState, EmotionEvent, EventApplyOutcome,
+};
+use kira_memory_engine::{
+    retrieve::DEFAULT_TERM_DF_CAP, FactDraft, MemoryStore,
+};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const ABI_VERSION: jint = 1;
-const MAX_REQUEST_JSON_BYTES: usize = 8 * 1024;
-const MAX_ACTIVE_SESSIONS: usize = 16;
+const MAX_REQUEST_BYTES: usize = 128 * 1024;
+const MAX_EVENT_BYTES: usize = 64 * 1024;
+const MAX_RETRIEVAL_QUERY_CHARS: usize = 500;
+const MAX_RETRIEVAL_ITEMS: usize = 6;
+const MAX_NOTE_CHARS: usize = 200;
+const MAX_TTS_CHARS: usize = 20_000;
+
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<u64, Arc<NativeSession>>>> = OnceLock::new();
+static RUNTIMES: OnceLock<Mutex<HashMap<String, Weak<Mutex<NativeCharacterRuntime>>>>> =
+    OnceLock::new();
+
+struct NativeCharacterRuntime {
+    memory: MemoryStore,
+    characters: CharacterRegistry,
+    emotion_directory: PathBuf,
+}
 
 struct NativeSession {
     character_id: CharacterId,
+    runtime: Arc<Mutex<NativeCharacterRuntime>>,
     cancelled: AtomicBool,
     operation_lock: Mutex<()>,
 }
 
 fn sessions() -> &'static Mutex<HashMap<u64, Arc<NativeSession>>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn runtimes() -> &'static Mutex<HashMap<String, Weak<Mutex<NativeCharacterRuntime>>>> {
+    RUNTIMES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn response(
@@ -50,20 +78,8 @@ fn failure(request_id: Option<&str>, code: &str, message: &str) -> String {
     response(request_id, false, code, Some(message), Value::Null)
 }
 
-fn read_java_string<'local>(
-    env: &mut JNIEnv<'local>,
-    value: &JString<'local>,
-    max_chars: usize,
-) -> Result<String, ()> {
-    let length = env.get_string_length(value).map_err(|_| ())?;
-    if length < 0 || length as usize > max_chars {
-        return Err(());
-    }
-    let text: String = env.get_string(value).map_err(|_| ())?.into();
-    if text.len() > max_chars {
-        return Err(());
-    }
-    Ok(text)
+fn read_java_string<'local>(env: &mut JNIEnv<'local>, value: &JString<'local>) -> Result<String, ()> {
+    env.get_string(value).map(|value| value.into()).map_err(|_| ())
 }
 
 fn write_java_string<'local>(env: &mut JNIEnv<'local>, value: String) -> jstring {
@@ -81,6 +97,73 @@ fn valid_request_id(value: &str) -> bool {
         })
 }
 
+fn now_unix_seconds() -> Result<(f64, i64), &'static str> {
+    let duration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "clock")?;
+    let seconds = i64::try_from(duration.as_secs()).map_err(|_| "clock")?;
+    Ok((duration.as_secs_f64(), seconds))
+}
+
+fn default_profile(character_id: &CharacterId) -> CharacterProfile {
+    let display_name = match character_id.as_str() {
+        "kira" => "Kira",
+        "ren" => "Ren",
+        "mika" => "Mika",
+        _ => "Assistant",
+    };
+    CharacterProfile {
+        id: character_id.clone(),
+        display_name: display_name.to_owned(),
+        identity_version: 1,
+        baseline_traits: BTreeMap::new(),
+    }
+}
+
+fn open_runtime(
+    character_id: &CharacterId,
+    data_directory: &str,
+) -> Result<Arc<Mutex<NativeCharacterRuntime>>, &'static str> {
+    if data_directory.trim().is_empty() || data_directory.len() > 4096 {
+        return Err("invalid_path");
+    }
+    let input_path = Path::new(data_directory);
+    if !input_path.is_absolute() {
+        return Err("invalid_path");
+    }
+    fs::create_dir_all(input_path).map_err(|_| "storage")?;
+    let canonical_directory = fs::canonicalize(input_path).map_err(|_| "storage")?;
+    let runtime_key = format!("{}::{}", canonical_directory.to_string_lossy(), character_id.as_str());
+    let mut cache = runtimes().lock().map_err(|_| "internal")?;
+    if let Some(existing) = cache.get(&runtime_key).and_then(Weak::upgrade) {
+        return Ok(existing);
+    }
+
+    let memory = MemoryStore::open(&canonical_directory, character_id).map_err(|_| "storage")?;
+    let emotion_directory = canonical_directory.join("emotion_engine");
+    let mut characters = CharacterRegistry::default();
+    let (now, _) = now_unix_seconds()?;
+    match load_native_checkpoint(&emotion_directory, character_id).map_err(|_| "storage")? {
+        Some((_captured_at, checkpoint)) => {
+            characters
+                .restore_aggregate_json(character_id, &checkpoint, now)
+                .map_err(|_| "storage")?;
+        }
+        None => {
+            let state = CharacterState::new(default_profile(character_id)).map_err(|_| "internal")?;
+            characters.insert(state).map_err(|_| "internal")?;
+        }
+    }
+
+    let runtime = Arc::new(Mutex::new(NativeCharacterRuntime {
+        memory,
+        characters,
+        emotion_directory,
+    }));
+    cache.insert(runtime_key, Arc::downgrade(&runtime));
+    Ok(runtime)
+}
+
 fn get_session(handle: jlong) -> Result<Arc<NativeSession>, &'static str> {
     if handle <= 0 {
         return Err("not_found");
@@ -92,27 +175,35 @@ fn get_session(handle: jlong) -> Result<Arc<NativeSession>, &'static str> {
         .ok_or("not_found")
 }
 
-fn create_session(character_id: String) -> String {
+fn create_session(character_id: String, data_directory: String) -> String {
     let character_id = match CharacterId::new(character_id) {
-        Ok(value) => value,
-        Err(_) => return failure(None, "invalid_argument", "Invalid character identifier."),
+        Ok(value) if matches!(value.as_str(), "kira" | "ren" | "mika") => value,
+        _ => return failure(None, "invalid_argument", "Invalid character identifier."),
     };
-    let mut guard = match sessions().lock() {
+    let runtime = match open_runtime(&character_id, &data_directory) {
         Ok(value) => value,
-        Err(_) => return failure(None, "internal", "Native session registry is unavailable."),
+        Err("invalid_path") => {
+            return failure(None, "invalid_argument", "A valid app-private absolute data path is required.")
+        }
+        Err("storage") => {
+            return failure(None, "internal", "Native character storage could not be opened safely.")
+        }
+        Err(_) => return failure(None, "internal", "Native character runtime is unavailable."),
     };
-    if guard.len() >= MAX_ACTIVE_SESSIONS {
-        return failure(None, "resource_exhausted", "Too many native sessions are active.");
-    }
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     if handle == 0 || handle > i64::MAX as u64 {
         return failure(None, "internal", "Native session handle space is exhausted.");
     }
     let session = Arc::new(NativeSession {
         character_id: character_id.clone(),
+        runtime,
         cancelled: AtomicBool::new(false),
         operation_lock: Mutex::new(()),
     });
+    let mut guard = match sessions().lock() {
+        Ok(value) => value,
+        Err(_) => return failure(None, "internal", "Native session registry is unavailable."),
+    };
     guard.insert(handle, session);
     success(
         None,
@@ -123,23 +214,248 @@ fn create_session(character_id: String) -> String {
     )
 }
 
+fn request_payload<'a>(object: &'a serde_json::Map<String, Value>) -> Result<&'a Value, &'static str> {
+    match object.get("payload") {
+        Some(value) if value.is_object() => Ok(value),
+        Some(_) => Err("invalid_argument"),
+        None => Err("invalid_argument"),
+    }
+}
+
+fn snapshot_and_persist(
+    runtime: &mut NativeCharacterRuntime,
+    character_id: &CharacterId,
+) -> Result<Value, &'static str> {
+    let (now, _) = now_unix_seconds()?;
+    let mut next_characters = runtime.characters.clone();
+    let snapshot_json = next_characters
+        .aggregate_snapshot_json(character_id, now)
+        .map_err(|_| "emotion")?;
+    let snapshot: Value = serde_json::from_str(&snapshot_json).map_err(|_| "emotion")?;
+    let captured_at = snapshot
+        .get("captured_at")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .ok_or("emotion")?;
+    save_native_checkpoint(
+        &runtime.emotion_directory,
+        character_id,
+        captured_at,
+        &snapshot_json,
+    )
+    .map_err(|_| "storage")?;
+    runtime.characters = next_characters;
+    Ok(snapshot)
+}
+
+fn emotion_apply_event(
+    session: &NativeSession,
+    request_id: &str,
+    payload: &Value,
+) -> String {
+    let event_value = match payload.get("event") {
+        Some(value) if value.is_object() => value.clone(),
+        _ => return failure(Some(request_id), "invalid_argument", "A typed emotion event is required."),
+    };
+    let event_json = match serde_json::to_vec(&event_value) {
+        Ok(value) if value.len() <= MAX_EVENT_BYTES => value,
+        _ => return failure(Some(request_id), "invalid_argument", "Emotion event exceeds the input limit."),
+    };
+    let event: EmotionEvent = match serde_json::from_slice(&event_json) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "invalid_argument", "Emotion event schema is invalid."),
+    };
+    if event.character_id != session.character_id.as_str() {
+        return failure(Some(request_id), "invalid_argument", "Emotion event character scope does not match the session.");
+    }
+    let mut runtime = match session.runtime.lock() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Native character runtime lock is unavailable."),
+    };
+    let mut next_characters = runtime.characters.clone();
+    let state = match next_characters.get_mut(&session.character_id) {
+        Some(value) => value,
+        None => return failure(Some(request_id), "internal", "Native character state is unavailable."),
+    };
+    let outcome = match state.apply_event(&session.character_id, event) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "invalid_argument", "Emotion event was rejected by the Rust domain engine."),
+    };
+    let (now, _) = match now_unix_seconds() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "System clock is unavailable."),
+    };
+    let snapshot_json = match next_characters.aggregate_snapshot_json(&session.character_id, now) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Emotion snapshot could not be produced."),
+    };
+    let snapshot: Value = match serde_json::from_str(&snapshot_json) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Emotion snapshot serialization failed."),
+    };
+    let captured_at = match snapshot.get("captured_at").and_then(Value::as_f64) {
+        Some(value) if value.is_finite() && value >= 0.0 => value,
+        _ => return failure(Some(request_id), "internal", "Emotion snapshot timestamp is invalid."),
+    };
+    if save_native_checkpoint(
+        &runtime.emotion_directory,
+        &session.character_id,
+        captured_at,
+        &snapshot_json,
+    )
+    .is_err()
+    {
+        return failure(Some(request_id), "internal", "Emotion checkpoint could not be committed.");
+    }
+    runtime.characters = next_characters;
+    let outcome_name = match outcome {
+        EventApplyOutcome::Applied => "applied",
+        EventApplyOutcome::Duplicate => "duplicate",
+    };
+    success(
+        Some(request_id),
+        json!({ "outcome": outcome_name, "snapshot": snapshot }),
+    )
+}
+
+fn emotion_snapshot(session: &NativeSession, request_id: &str) -> String {
+    let mut runtime = match session.runtime.lock() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Native character runtime lock is unavailable."),
+    };
+    match snapshot_and_persist(&mut runtime, &session.character_id) {
+        Ok(snapshot) => success(Some(request_id), json!({ "snapshot": snapshot })),
+        Err("storage") => failure(Some(request_id), "internal", "Emotion checkpoint could not be committed."),
+        Err(_) => failure(Some(request_id), "internal", "Emotion snapshot could not be produced."),
+    }
+}
+
+fn memory_retrieve(
+    session: &NativeSession,
+    request_id: &str,
+    payload: &Value,
+) -> String {
+    let query = match payload.get("query").and_then(Value::as_str) {
+        Some(value)
+            if !value.trim().is_empty()
+                && value.chars().count() <= MAX_RETRIEVAL_QUERY_CHARS => value,
+        _ => return failure(Some(request_id), "invalid_argument", "Memory query is empty or too long."),
+    };
+    let limit = match payload.get("limit").and_then(Value::as_u64) {
+        Some(value) if (1..=MAX_RETRIEVAL_ITEMS as u64).contains(&value) => value as usize,
+        None => MAX_RETRIEVAL_ITEMS,
+        _ => return failure(Some(request_id), "invalid_argument", "Memory result limit is outside the supported range."),
+    };
+    let (_, now) = match now_unix_seconds() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "System clock is unavailable."),
+    };
+    let runtime = match session.runtime.lock() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Native character runtime lock is unavailable."),
+    };
+    let facts = match runtime.memory.retrieve(
+        &session.character_id,
+        query,
+        limit,
+        now,
+        DEFAULT_TERM_DF_CAP,
+    ) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Rust memory retrieval failed."),
+    };
+    let facts: Vec<Value> = facts
+        .into_iter()
+        .map(|fact| {
+            json!({
+                "id": fact.id,
+                "subject": fact.subject,
+                "predicate": fact.predicate,
+                "value": fact.value,
+                "text": fact.text,
+                "category": fact.category,
+                "status": fact.status,
+                "created_at": fact.created_at,
+                "updated_at": fact.updated_at,
+                "pinned": fact.pinned,
+                "earlier_value": fact.earlier_value,
+                "score": fact.score
+            })
+        })
+        .collect();
+    success(Some(request_id), json!({ "facts": facts }))
+}
+
+fn memory_add_note(
+    session: &NativeSession,
+    request_id: &str,
+    payload: &Value,
+) -> String {
+    let text = match payload.get("text").and_then(Value::as_str) {
+        Some(value) => value.split_whitespace().collect::<Vec<_>>().join(" "),
+        None => return failure(Some(request_id), "invalid_argument", "A user-authored note is required."),
+    };
+    if text.chars().count() < 3 || text.chars().count() > MAX_NOTE_CHARS {
+        return failure(Some(request_id), "invalid_argument", "Note text must contain 3 to 200 characters.");
+    }
+    let (_, now) = match now_unix_seconds() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "System clock is unavailable."),
+    };
+    let runtime = match session.runtime.lock() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Native character runtime lock is unavailable."),
+    };
+    let draft = FactDraft {
+        subject: "user".to_owned(),
+        predicate: "note".to_owned(),
+        value: text.clone(),
+        text: format!("User-authored note: {text}"),
+        category: "permanent".to_owned(),
+        status: "active".to_owned(),
+        tier: "active".to_owned(),
+        source_kind: "manual".to_owned(),
+        valid_from: now,
+        valid_to: None,
+        supersedes: Vec::new(),
+        origin_key: Some(format!("android-note:{request_id}")),
+    };
+    let fact = match runtime.memory.create_fact(&session.character_id, &draft, now) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "invalid_argument", "Rust memory rejected the note."),
+    };
+    success(
+        Some(request_id),
+        json!({
+            "id": fact.id.to_string(),
+            "character_id": fact.character_id,
+            "text": fact.text,
+            "created_at": fact.created_at,
+            "updated_at": fact.updated_at,
+            "status": fact.status
+        }),
+    )
+}
+
 fn invoke(handle: jlong, request_json: String) -> String {
-    if request_json.len() > MAX_REQUEST_JSON_BYTES {
-        return failure(None, "invalid_argument", "Native request exceeds the configured byte limit.");
+    if request_json.len() > MAX_REQUEST_BYTES {
+        return failure(None, "invalid_argument", "Native request exceeds the input limit.");
     }
     let request: Value = match serde_json::from_str(&request_json) {
         Ok(value) => value,
         Err(_) => return failure(None, "invalid_argument", "Malformed native request JSON."),
     };
     let object = match request.as_object() {
-        Some(value) if value.len() == 3 => value,
+        Some(value) if (3..=4).contains(&value.len()) => value,
         _ => return failure(None, "invalid_argument", "Native request fields are invalid."),
     };
-    if !object.contains_key("contract_version")
+    if object.keys().any(|key| {
+        !matches!(key.as_str(), "contract_version" | "request_id" | "operation" | "payload")
+    }) || !object.contains_key("contract_version")
         || !object.contains_key("request_id")
         || !object.contains_key("operation")
     {
-        return failure(None, "invalid_argument", "Native request fields are incomplete.");
+        return failure(None, "invalid_argument", "Native request fields are incomplete or unknown.");
     }
     let version = match object.get("contract_version").and_then(Value::as_u64) {
         Some(value) => value,
@@ -156,9 +472,6 @@ fn invoke(handle: jlong, request_json: String) -> String {
         Some(value) => value,
         None => return failure(Some(request_id), "invalid_argument", "Missing native operation."),
     };
-    if operation != "health_check" {
-        return failure(Some(request_id), "invalid_argument", "Unsupported native operation.");
-    }
     let session = match get_session(handle) {
         Ok(value) => value,
         Err("not_found") => return failure(Some(request_id), "not_found", "Native session was not found."),
@@ -174,16 +487,40 @@ fn invoke(handle: jlong, request_json: String) -> String {
     if session.cancelled.load(Ordering::Acquire) {
         return failure(Some(request_id), "cancelled", "Native session has been cancelled.");
     }
-    if session.cancelled.load(Ordering::Acquire) {
-        return failure(Some(request_id), "cancelled", "Native session has been cancelled.");
+    if operation == "health_check" {
+        return success(
+            Some(request_id),
+            json!({
+                "character_id": session.character_id.as_str(),
+                "state": "ready",
+                "memory": "ready",
+                "emotion": "ready"
+            }),
+        );
     }
-    success(
-        Some(request_id),
-        json!({
-            "character_id": session.character_id.as_str(),
-            "state": "ready"
-        }),
-    )
+    let payload = match request_payload(object) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "invalid_argument", "Operation payload must be a JSON object."),
+    };
+    match operation {
+        "emotion_snapshot" => emotion_snapshot(&session, request_id),
+        "emotion_apply_event" => emotion_apply_event(&session, request_id, payload),
+        "memory_retrieve" => memory_retrieve(&session, request_id, payload),
+        "memory_add_note" => memory_add_note(&session, request_id, payload),
+        _ => failure(Some(request_id), "invalid_argument", "Unsupported native operation."),
+    }
+}
+
+fn normalize_tts_text(text: String) -> String {
+    let cleaned = kira_voice_text::clean_for_speech(&text);
+    kira_voice_text::normalize_persian_tts_text(&cleaned)
+}
+
+fn normalize_tts_response(text: String) -> String {
+    if text.chars().count() > MAX_TTS_CHARS {
+        return failure(None, "invalid_argument", "Speech text exceeds the input limit.");
+    }
+    success(None, json!({ "text": normalize_tts_text(text) }))
 }
 
 fn cancel_session(handle: jlong) -> String {
@@ -240,23 +577,43 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     character_id: JString<'_>,
+    data_directory: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &character_id, 80) {
-        Ok(value) => create_session(value),
-        Err(_) => failure(None, "invalid_argument", "Character identifier is not valid UTF-8."),
+    safe_jni_response(&mut env, |env| {
+        let character_id = match read_java_string(env, &character_id) {
+            Ok(value) => value,
+            Err(_) => return failure(None, "invalid_argument", "Character identifier is not valid UTF-8."),
+        };
+        let data_directory = match read_java_string(env, &data_directory) {
+            Ok(value) => value,
+            Err(_) => return failure(None, "invalid_argument", "Native data directory is not valid UTF-8."),
+        };
+        create_session(character_id, data_directory)
     })
 }
 
-#[unsafe(no_mangle)]
+#[no_mangle]
 pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeInvoke(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
     request_json: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json, MAX_REQUEST_JSON_BYTES) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json) {
         Ok(value) => invoke(handle, value),
         Err(_) => failure(None, "invalid_argument", "Native request is not valid UTF-8."),
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeNormalizeTtsText(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    text: JString<'_>,
+) -> jstring {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &text) {
+        Ok(value) => normalize_tts_response(value),
+        Err(_) => failure(None, "invalid_argument", "Speech text is not valid UTF-8."),
     })
 }
 
@@ -286,6 +643,17 @@ mod tests {
         serde_json::from_str(raw).expect("response must be valid JSON")
     }
 
+    fn test_directory() -> String {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("test clock is available")
+            .as_nanos();
+        std::env::temp_dir()
+            .join(format!("kira-android-native-{nonce}"))
+            .to_string_lossy()
+            .to_string()
+    }
+
     fn health_request(version: u64) -> String {
         json!({
             "contract_version": version,
@@ -295,47 +663,153 @@ mod tests {
         .to_string()
     }
 
+    fn native_request(request_id: &str, operation: &str, payload: Value) -> String {
+        json!({
+            "contract_version": ABI_VERSION,
+            "request_id": request_id,
+            "operation": operation,
+            "payload": payload
+        })
+        .to_string()
+    }
+
+    fn create_test_session(character_id: &str, directory: &str) -> i64 {
+        let created = response_value(&create_session(character_id.to_owned(), directory.to_owned()));
+        assert_eq!(created["code"], "ok");
+        created["payload"]["handle"]
+            .as_i64()
+            .expect("handle must be signed JNI range")
+    }
+
     #[test]
     fn session_lifecycle_is_character_scoped_and_cancellable() {
-        let created = response_value(&create_session("kira".to_owned()));
-        assert_eq!(created["code"], "ok");
-        assert_eq!(created["payload"]["character_id"], "kira");
-        let handle = created["payload"]["handle"].as_i64().expect("handle must be signed JNI range");
-
+        let directory = test_directory();
+        let handle = create_test_session("kira", &directory);
         let ready = response_value(&invoke(handle, health_request(ABI_VERSION as u64)));
         assert_eq!(ready["code"], "ok");
         assert_eq!(ready["payload"]["character_id"], "kira");
-
+        assert_eq!(ready["payload"]["memory"], "ready");
         let cancelled = response_value(&cancel_session(handle));
         assert_eq!(cancelled["code"], "ok");
         let after_cancel = response_value(&invoke(handle, health_request(ABI_VERSION as u64)));
         assert_eq!(after_cancel["code"], "cancelled");
-
-        let destroyed = response_value(&destroy_session(handle));
-        assert_eq!(destroyed["code"], "ok");
+        assert_eq!(response_value(&destroy_session(handle))["code"], "ok");
         let after_destroy = response_value(&invoke(handle, health_request(ABI_VERSION as u64)));
         assert_eq!(after_destroy["code"], "not_found");
+        let _ = fs::remove_dir_all(directory);
     }
 
     #[test]
     fn request_contract_and_character_ids_fail_closed() {
-        let created = response_value(&create_session("kira".to_owned()));
-        let handle = created["payload"]["handle"].as_i64().expect("handle must be signed JNI range");
+        let directory = test_directory();
+        let handle = create_test_session("kira", &directory);
         let mismatch = response_value(&invoke(handle, health_request(ABI_VERSION as u64 + 1)));
         assert_eq!(mismatch["code"], "abi_mismatch");
 
-        let invalid_character = response_value(&create_session("kira/other".to_owned()));
+        let invalid_character =
+            response_value(&create_session("kira/other".to_owned(), test_directory()));
         assert_eq!(invalid_character["code"], "invalid_argument");
         let unknown_operation = response_value(&invoke(
             handle,
-            json!({
-                "contract_version": ABI_VERSION,
-                "request_id": "test-request-2",
-                "operation": "run_harness"
-            })
-            .to_string(),
+            native_request("test-request-2", "run_harness", json!({})),
         ));
         assert_eq!(unknown_operation["code"], "invalid_argument");
         let _ = destroy_session(handle);
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn memory_note_is_idempotent_and_retrievable() {
+        let directory = test_directory();
+        let handle = create_test_session("kira", &directory);
+        let payload = json!({ "text": "My preferred language is Persian." });
+        let first = response_value(&invoke(
+            handle,
+            native_request("note-request-1", "memory_add_note", payload.clone()),
+        ));
+        let second = response_value(&invoke(
+            handle,
+            native_request("note-request-1", "memory_add_note", payload),
+        ));
+        assert_eq!(first["code"], "ok");
+        assert_eq!(second["code"], "ok");
+        assert_eq!(first["payload"]["id"], second["payload"]["id"]);
+        let recalled = response_value(&invoke(
+            handle,
+            native_request(
+                "recall-request-1",
+                "memory_retrieve",
+                json!({ "query": "preferred language Persian", "limit": 6 }),
+            ),
+        ));
+        assert_eq!(recalled["code"], "ok");
+        assert_eq!(recalled["payload"]["facts"].as_array().map(Vec::len).unwrap_or(0), 1);
+        let _ = destroy_session(handle);
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn emotion_events_are_character_scoped_and_persisted() {
+        let directory = test_directory();
+        let handle = create_test_session("kira", &directory);
+        let event = json!({
+            "event_id": "emotion-event-1",
+            "character_id": "kira",
+            "occurred_at": now_unix_seconds().expect("clock").0,
+            "confidence": 0.9,
+            "provenance": "classifier",
+            "payload": { "kind": "user_message", "signals": ["thanks"] }
+        });
+        let applied = response_value(&invoke(
+            handle,
+            native_request("emotion-request-1", "emotion_apply_event", json!({ "event": event })),
+        ));
+        assert_eq!(applied["code"], "ok");
+        assert_eq!(applied["payload"]["outcome"], "applied");
+        let snapshot = response_value(&invoke(
+            handle,
+            native_request("emotion-request-2", "emotion_snapshot", json!({})),
+        ));
+        assert_eq!(snapshot["code"], "ok");
+        assert_eq!(snapshot["payload"]["snapshot"]["character_id"], "kira");
+        assert_eq!(snapshot["payload"]["snapshot"]["schema_version"], 5);
+        let other_character = response_value(&invoke(
+            handle,
+            native_request(
+                "emotion-request-3",
+                "emotion_apply_event",
+                json!({
+                    "event": {
+                        "event_id": "wrong-scope",
+                        "character_id": "ren",
+                        "occurred_at": now_unix_seconds().expect("clock").0,
+                        "confidence": 1.0,
+                        "provenance": "classifier",
+                        "payload": { "kind": "user_message", "signals": [] }
+                    }
+                }),
+            ),
+        ));
+        assert_eq!(other_character["code"], "invalid_argument");
+        let _ = destroy_session(handle);
+        let reopened = create_test_session("kira", &directory);
+        let restored = response_value(&invoke(
+            reopened,
+            native_request("emotion-request-4", "emotion_snapshot", json!({})),
+        ));
+        assert_eq!(restored["code"], "ok");
+        assert_eq!(restored["payload"]["snapshot"]["character_id"], "kira");
+        let _ = destroy_session(reopened);
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn tts_normalization_has_bounded_versioned_response() {
+        let raw = normalize_tts_response("سلام <script>alert(1)</script>".to_owned());
+        let value = response_value(&raw);
+        assert_eq!(value["code"], "ok");
+        assert!(value["payload"]["text"].as_str().is_some());
+        let oversized = normalize_tts_response("x".repeat(MAX_TTS_CHARS + 1));
+        assert_eq!(response_value(&oversized)["code"], "invalid_argument");
     }
 }
