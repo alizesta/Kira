@@ -73,13 +73,13 @@ class AuditLifecycleTests(unittest.TestCase):
         ).encode("utf-8")
         manifest = replace(
             manifest,
-            patch_sha256=hashlib.sha256(canonical_payload + b"\\0" + patch_bytes).hexdigest(),
+            patch_sha256=hashlib.sha256(canonical_payload + b"\0" + patch_bytes).hexdigest(),
         )
         (artifact_root / "change.patch").write_bytes(patch_bytes)
         manifest_payload = manifest.to_dict()
         manifest_bytes = json.dumps(
             manifest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        ).encode("utf-8") + b"\\n"
+        ).encode("utf-8") + b"\n"
         (artifact_root / "manifest.json").write_bytes(manifest_bytes)
         return StagedPatchArtifact(
             manifest=manifest, unified_diff="diff", diff_preview="diff",
