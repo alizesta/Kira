@@ -275,6 +275,19 @@ impl DeploymentJournal {
             DeploymentPhase::Prepared
             | DeploymentPhase::Verified
             | DeploymentPhase::Snapshotted => {
+                self.append_phase(
+                    &latest.bundle_id,
+                    &latest.source_commit,
+                    DeploymentPhase::Abandoned,
+                )?;
+                if let Some(known_good) = self.last_known_good.clone() {
+                    write_active_pointer(pointer_path, &known_good)?;
+                }
+                self.append_phase(
+                    &latest.bundle_id,
+                    &latest.source_commit,
+                    DeploymentPhase::Reported,
+                )?;
                 return Ok(DeploymentRecovery::UnactivatedCandidate {
                     bundle_id: latest.bundle_id,
                 });
