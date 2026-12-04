@@ -1,6 +1,6 @@
 # KSE-08.1 — Trusted Release Channels, Signed Manifests & Provenance
 
-**Status:** Source/contract implementation — owner verification pending  
+**Status:** Implementation complete — owner verification pending  
 **Branch:** new-main  
 **Verifier:** rust/kse-supervisor/src/recovery.rs  
 **Windows trust storage:** rust/kse-supervisor/src/windows_audit.rs  
@@ -12,10 +12,11 @@
 
 This task extends the existing independent Recovery Supervisor and its ProgramData trust anchor; it does not add a second updater or trust store.
 
-There are two distinct artifact paths:
+There are three distinct update surfaces:
 
-1. The normal source ZIP/release packaging path (scripts/release_manifest.py and scripts/build_release.py) currently records an allowlisted file inventory and package metadata. It is not a cryptographically signed recovery-install artifact and must not be treated as one.
-2. The protected KSE recovery/deployment path uses RecoveryManifest.json plus a detached Ed25519 signature envelope. That is the only artifact path covered by the signed-release verifier in this task. Windows staged candidate activation rejects an absent, malformed, expired, revoked, mismatched or invalidly signed envelope before materialization/activation.
+1. The normal source ZIP/release packaging path (`scripts/release_manifest.py` and `scripts/build_release.py`) currently records an allowlisted file inventory and package metadata. It is not a cryptographically signed recovery-install artifact and must not be treated as one.
+2. The existing owner-invoked `update_kira.bat` path fetches and fast-forward-merges `origin/new-main` after making a local backup. It does not consume the KSE signed recovery envelope; KSE-08.1 does not claim that this legacy Git update path is cryptographically verified.
+3. The protected KSE recovery/deployment path uses `manifest.json` plus a detached Ed25519 `manifest.signature.json` envelope. This is the artifact path covered by the signed-release verifier in this task. Windows staged candidate activation rejects an absent, malformed, expired, revoked, mismatched or invalidly signed envelope before materialization/activation. Integration of normal update planning and staging with this supervisor path remains in KSE-08.2/KSE-08.3.
 
 The verifier relies on the existing ring 0.17.14 dependency already locked in rust/Cargo.lock. No new cryptographic library version or private signing key is added to the repository.
 
@@ -78,7 +79,9 @@ The signature field is not itself part of the signed payload. signature_hex is t
 - The issued time cannot be in the future, the expiry must be later than issue time, and maximum signature validity is 90 days.
 - Revoked key IDs are rejected even when their Ed25519 signature is otherwise valid.
 - To prevent replay/downgrade to an older still-signed release, the release authority must raise both the channel's owner-pinned minimum_sequence and minimum_release_version floors to the new release before signing/promoting it. The policy bytes and their digest are then rotated together by the administrator-only script. If floors are not advanced, the previous floors remain the acceptance boundary; a signature alone is not a latest-version oracle.
-- The policy rotation script checks the expected current digest, validates old and new policy documents, stops the service, writes the policy bytes and digest with flush-to-disk semantics, restarts the service and checks its protected health profile. On failure it attempts to restore both old policy and old digest before returning an error. A successful automatic recovery is not a replacement for owner verification.
+- The installer and rotation script share `scripts/kse_trust_policy.ps1`; neither keeps a second, weaker JSON validator. It checks strict UTF-8, exact object fields, key/channel uniqueness, raw Ed25519 key width, integer sequence floors, canonical numeric MAJOR.MINOR.PATCH values, file-size limits and the SHA-256 of the exact policy bytes. The installer also checks the candidate supervisor version against the policy minimum before creating the service.
+
+The protected trust files use the exact supervisor DACL contract: the service account has read-only access, LocalSystem has full control, and the Administrators group has explicit owner-controlled management access for trust rotation. The rotation script checks the expected current digest, validates both policies and the installed supervisor compatibility, rejects any decrease in channel sequence/version floors or supervisor minimum, and will not silently remove an existing key revocation. It also requires a healthy supervisor and a terminal deployment phase (`EMPTY` or `Reported`) before stopping the service. It then writes and flushes both files while the service is stopped, restarts it and rechecks health. A script-detected failure restores both old byte sequences and verifies the restored service health. A sudden power loss between the two file writes can leave a digest mismatch; the supervisor then fails closed and requires owner recovery rather than accepting a partial policy. A successful automatic recovery is not a replacement for owner verification.
 - Key rotation should add and verify the replacement public key before revoking the retired key. Private signing keys must remain outside the repository and off the target application machine.
 
 ## Provenance and rollback

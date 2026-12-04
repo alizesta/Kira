@@ -781,20 +781,28 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
   
 ## KSE-08.1 — Trusted Channels, Signed Manifests & Provenance
 
-**Status:** [~] IN PROGRESS — @Tina (owner-directed, 2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING  
 **Primary agent:** @Tina  
 **Depends on:** KSE-04, KSE-06  
-**Goal:** Inspect existing release/version metadata and update scripts; integrate rather than duplicate. Define trusted release channels, signed manifest format, hash verification, version pinning, compatibility constraints, revocation and downgrade policy.
+**Goal:** Extend the existing Recovery Supervisor trust boundary with signed release metadata, channel authorization, compatibility, revocation and downgrade protection.
 
-**Handoff note (2026-12-04):** KSE-07.3 source/contract controls are recorded complete with production-adapter verification pending. KSE-08.1 is now claimed; first inspect existing update scripts, protected recovery manifest verification, trust-anchor storage and release metadata, then extend the current verifier rather than create a parallel updater or trust store.
+**Progress (2026-12-04):** The existing Rust verifier is retained as the single KSE recovery artifact verifier. It checks the exact manifest and trust-policy SHA-256 digests, detached Ed25519 signature, bundle/source identity, platform/architecture, issue/expiry window, supervisor compatibility, channel-specific key authorization, revocation and monotonic sequence/SemVer floors; verified fields are retained as `ReleaseProvenance` and immutable version sidecars. Windows protected storage continues to use the existing ProgramData trust anchor and policy with a read-only service ACE and explicit Administrators management access. Rebuilt the corrupted duplicated `scripts/install_kse_supervisor.ps1` and `scripts/rotate_kse_trust_anchor.ps1` as single-flow scripts, and introduced shared strict validation in `scripts/kse_trust_policy.ps1`. Installer validation binds the exact policy bytes to the supplied digest and checks supervisor version compatibility. Rotation validates old/new policies, blocks downgrade-floor decreases and un-revocation, refuses to run during a non-terminal deployment phase, writes the pair while the supervisor is stopped, and restores both original files plus verifies health after script-detected failures. Added four static regression tests in `tests/kse/test_windows_trust_scripts.py`. The normal source ZIP and owner-invoked `update_kira.bat` remain separate unsigned update paths; KSE-08.2/KSE-08.3 own their later planning/staging integration. No production private signing key or release-pipeline signer was created, and no current source ZIP is claimed to be signed.
 
 **Deliverables**
-- Manifest verifier; trust/channel policy; provenance record format.
+- Existing Rust signed-manifest verifier, trust/channel policy contracts and immutable provenance record.
+- Shared PowerShell trust-policy validator, clean installer provisioning and administrator rotation scripts.
+- Updated `docs/KSE_TRUSTED_RELEASES.md` and focused static regression-test source.
 
 **Acceptance criteria**
-- Unsigned, tampered, revoked or mismatched artifacts are rejected before install; provenance is verifiable.
-  
+- The KSE staged recovery path rejects unsigned, malformed, tampered, expired, revoked, wrong-channel, incompatible or downgrade-floor-violating artifacts before activation.
+- Verified release provenance binds channel, version, sequence, key, bundle, source commit, manifest/signature/policy digests and validity window.
+- The supervisor alone reads the fixed owner-pinned trust policy; the service account cannot write or replace trust files.
+- Trust rotation is administrator-gated, monotonic, blocked during a pending deployment and restores the original pair on script-detected errors.
+- The normal source ZIP and legacy Git updater are not misrepresented as signed artifacts.
 
+**Verification and limits:** Four Python static regression tests are authored but not executed, per owner-managed verification rules. No PowerShell parser/runtime, Pester, Cargo test/check/build, Clippy, GitHub Actions, Windows service install/rotation, real signing-key ceremony, signed release-pipeline run, activation or rollback drill has been run. The owner must validate the scripts and exact DACL behavior on the target Windows installation, provision the real public-key policy and digest, and arrange an offline signing authority before any signed release can be produced. The ordinary ZIP/Git updater remains unsigned until the later supervised update tasks close that boundary.
+
+  
 ## KSE-08.2 — Update Classes, Dependency Policy & Planning
 
 **Status:** [ ] NOT STARTED  
