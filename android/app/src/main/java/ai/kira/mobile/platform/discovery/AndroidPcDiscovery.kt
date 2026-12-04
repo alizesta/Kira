@@ -67,11 +67,14 @@ class AndroidPcDiscovery(context: Context) {
 
                     override fun onServiceResolved(resolved: NsdServiceInfo?) {
                         synchronized(resolving) { resolving.remove(key) }
-                        val host = resolved?.host ?: return
+                        if (!active.get()) return
+                        val service = resolved ?: return
+                        val host = service.host ?: return
+                        val address = host.hostAddress?.takeIf { it.isNotBlank() } ?: return
                         if (!PcDiscoveryAddressPolicy.isAllowed(host)) return
-                        val attributes = resolved.attributes
-                        if (attributes.size > MAX_SERVICE_ATTRIBUTES || resolved.port !in 1..MAX_PORT) return
-                        if (host.hostAddress.isNullOrBlank()) return
+                        if (service.port !in 1..MAX_PORT) return
+                        val attributes = service.attributes
+                        if (attributes.size > MAX_SERVICE_ATTRIBUTES) return
                         val protocol = attributes["protocol"]?.toString(Charsets.UTF_8).orEmpty()
                         val pairing = attributes["pairing_required"]?.toString(Charsets.UTF_8)
                             ?.equals("true", ignoreCase = true) == true
@@ -79,16 +82,16 @@ class AndroidPcDiscovery(context: Context) {
                         if (protocol != SUPPORTED_PROTOCOL || !pairing ||
                             !PcDiscoveryAddressPolicy.isValidFingerprint(fingerprint)
                         ) return
-                        onFound(
-                            DiscoveredKiraPc(
-                                serviceName = resolved.serviceName.take(MAX_SERVICE_NAME_CHARS),
-                                hostAddress = host.hostAddress.orEmpty(),
-                                port = resolved.port,
-                                protocolVersion = protocol,
-                                tlsSha256Fingerprint = fingerprint.lowercase(),
-                                pairingRequired = pairing
-                            )
+                        val result = DiscoveredKiraPc(
+                            serviceName = sanitizeServiceName(service.serviceName),
+                            hostAddress = address,
+                            port = service.port,
+                            protocolVersion = protocol,
+                            tlsSha256Fingerprint = fingerprint.lowercase(),
+                            pairingRequired = pairing
                         )
+                        if (result.serviceName.isBlank()) return
+                        mainHandler.post { if (active.get()) onFound(result) }
                     }
                 })
             }
