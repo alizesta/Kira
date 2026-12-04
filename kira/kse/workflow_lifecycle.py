@@ -131,7 +131,7 @@ class AuditJournal:
         self.path = Path(path).expanduser()
         self._lock = threading.RLock()
         self._ensure_safe_parent()
-        if self.path.exists() and self._is_link(self.path):
+        if self._is_link(self.path):
             raise WorkflowLifecycleError("Audit journal must not be a symbolic link.")
         if not self.path.exists():
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
@@ -444,12 +444,27 @@ class WorkflowLifecycle:
             return self.state
 
     def complete(self) -> str:
-        return self._transition("COMPLETED", "WORKFLOW_COMPLETED")
+        with self._lock:
+            if self._patch_id is not None and not self._owner_handoff:
+                raise WorkflowLifecycleError("Owner diff handoff is required before completing a workflow with a staged patch.")
+            return self._transition("COMPLETED", "WORKFLOW_COMPLETED")
 
     def fail(self, reason_code: str) -> str:
         if not _ID_RE.fullmatch(reason_code or ""):
             raise WorkflowLifecycleError("Failure reason code is invalid.")
-        return self._transition("FAILED", "WORKFLOW_FAILED", details={"reason_code": reason_code})
+        with self._lock:
+            if self._patch_id is not None and not self._owner_handoff:
+                try:
+                    self.patch_service.cleanup_patch(
+                        self._patch_id, staging_worktree=self.staging_worktree,
+                    )
+                except StagedPatchError as exc:
+                    self._record("FAILURE_CLEANUP_BLOCKED", details={"reason": str(exc)[:240]})
+                    raise WorkflowLifecycleError("Failure transition is blocked until staged artifact cleanup succeeds.") from exc
+                self._record("STAGED_ARTIFACT_CLEANED", details={"patch_id": self._patch_id, "reason": "workflow_failed"})
+                self._patch_id = None
+                self._patch_sha256 = None
+            return self._transition("FAILED", "WORKFLOW_FAILED", details={"reason_code": reason_code})
 
     def _transition(self, target: str, event_type: str, *, details: Mapping[str, Any] | None = None) -> str:
         with self._lock:
