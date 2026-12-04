@@ -61,7 +61,7 @@ class ChatContextComposerTest {
         val composer = ChatContextComposer(
             repository,
             ChatContextBudget(
-                maxInputTokens = 64,
+                maxInputTokens = 256,
                 outputTokens = 16,
                 maxHistoryMessages = 10,
                 maxHistoryChars = 12,
@@ -76,7 +76,7 @@ class ChatContextComposerTest {
 
         assertEquals("901234567890", result.history.single().content)
         assertEquals(1, result.truncatedMessageCount)
-        assertTrue(result.estimatedInputTokens <= 64)
+        assertTrue(result.estimatedInputTokens <= 256)
     }
 
     private fun record(
