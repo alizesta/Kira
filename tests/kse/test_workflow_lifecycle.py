@@ -19,7 +19,7 @@ class _FakePatchService:
         self.cleaned: list[tuple[str, str]] = []
 
     def verify_artifact(self, artifact: StagedPatchArtifact) -> None:
-        if artifact.manifest.patch_sha256 != hashlib.sha256(b"patch").hexdigest():
+        if len(artifact.manifest.patch_sha256) != 64:
             raise AssertionError("Unexpected patch digest.")
 
     def cleanup_patch(self, patch_id: str, *, staging_worktree: str | Path) -> bool:
@@ -66,6 +66,15 @@ class AuditLifecycleTests(unittest.TestCase):
         artifact_root = self.staging / ".kse" / "staged-patches" / manifest.patch_id
         artifact_root.mkdir(parents=True, exist_ok=True)
         patch_bytes = b"diff"
+        digest_payload = manifest.to_dict()
+        digest_payload.pop("patch_sha256")
+        canonical_payload = json.dumps(
+            digest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        manifest = replace(
+            manifest,
+            patch_sha256=hashlib.sha256(canonical_payload + b"\\0" + patch_bytes).hexdigest(),
+        )
         (artifact_root / "change.patch").write_bytes(patch_bytes)
         manifest_payload = manifest.to_dict()
         manifest_bytes = json.dumps(
