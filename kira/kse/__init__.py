@@ -83,6 +83,7 @@ from .migration import (
     RollbackResult,
     RollbackStrategy,
     TransactionMode,
+    persist_migration_record,
 )
 
 __all__ = [
@@ -97,6 +98,7 @@ __all__ = [
     "RollbackResult",
     "RollbackStrategy",
     "TransactionMode",
+    "persist_migration_record",
     "FaultClass",
     "FaultSignature",
     "REPAIR_POLICIES",
