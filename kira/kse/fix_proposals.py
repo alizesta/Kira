@@ -70,6 +70,7 @@ class FixStageApprovalWire(TypedDict):
     approval_id: str
     purpose: Literal["FIX_STAGE"]
     proposal_id: str
+    proposal_sha256: str
     plan_sha256: str
     source_revision: str
     correlation_id: str
@@ -202,6 +203,17 @@ class FixProposal:
             raise TypeError("audit_recorded must be boolean.")
         if self.automatic_execution_enabled is not False:
             raise ValueError("KSE-13.3 does not enable automatic fix execution.")
+        if len(set(self.reason_codes)) != len(self.reason_codes):
+            raise ValueError("Proposal reason codes must be unique.")
+        if len(set(self.staged_paths)) != len(self.staged_paths):
+            raise ValueError("Staged paths must be unique.")
+        for path in self.staged_paths:
+            if (
+                not isinstance(path, str) or not path or path.startswith("/")
+                or "\\" in path or ":" in path
+                or any(part in {"", ".", ".."} for part in path.split("/"))
+            ):
+                raise ValueError("Staged path is not a safe repository-relative path.")
         if self.mode == "REPORT_ONLY" and (
             self.plan is not None or self.status != "REPORT_ONLY"
         ):
@@ -216,6 +228,8 @@ class FixProposal:
             not _SHA256_RE.fullmatch(self.patch_sha256 or "")
             or not re.fullmatch(r"patch-[0-9a-f]{32}", self.patch_id or "")
             or not self.staged_paths
+            or self.plan is None
+            or set(self.staged_paths) != {item.path for item in self.plan.path_operations}
         ):
             raise ValueError("Staged proposal is missing its patch identity.")
         if self.status != "STAGED" and (
@@ -740,6 +754,7 @@ class FixProposalService:
             approval.get("schema_version") != "1.0"
             or approval.get("purpose") != "FIX_STAGE"
             or approval.get("proposal_id") != proposal.proposal_id
+            or approval.get("proposal_sha256") != proposal.proposal_sha256
             or approval.get("plan_sha256") != (proposal.plan.plan_sha256 if proposal.plan else None)
             or approval.get("source_revision") != proposal.source_revision
             or approval.get("correlation_id") != proposal.correlation_id
