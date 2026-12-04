@@ -76,6 +76,29 @@ fn main() -> ExitCode {
                 return ExitCode::from(64);
             }
         }
+        (Some(command), Some(bundle_id), None, None, None, None, None)
+            if command == "client-activate" =>
+        {
+            #[cfg(windows)]
+            {
+                let bundle_id = bundle_id.to_string_lossy();
+                return match kse_supervisor::windows_service::request_service_activation(&bundle_id) {
+                    Ok(response) => {
+                        println!("{}", response);
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("KSE owner activation failed: {error}");
+                        ExitCode::from(1)
+                    }
+                };
+            }
+            #[cfg(not(windows))]
+            {
+                eprintln!("Windows deployment activation is available only on Windows.");
+                return ExitCode::from(64);
+            }
+        }
         (
             Some(command),
             Some(bundle_id),
@@ -188,7 +211,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | service-run <client-sid> <service-sid> <audit-root> | client-health | client-rollback | client-report-healthy <bundle-id> <source-commit> | --version");
+            eprintln!("Usage: kse-supervisor serve-stdio | serve-named-pipe <name> <client-pid> <client-sid> | serve-named-pipe-with-protected-audit <name> <client-pid> <client-sid> <audit-root> <service-sid> | service-run <client-sid> <service-sid> <audit-root> | client-health | client-activate <bundle-id> (elevated) | client-rollback | client-report-healthy <bundle-id> <source-commit> | --version");
             ExitCode::from(64)
         }
     }
