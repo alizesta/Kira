@@ -70,7 +70,33 @@ from .health import (
     storage_directory_probe,
 )
 
+
+from .migration import (
+    MigrationApproval,
+    MigrationBackupEvidence,
+    MigrationCoordinator,
+    MigrationPlan,
+    MigrationRecord,
+    MigrationRisk,
+    MigrationRollbackEvidence,
+    MigrationState,
+    RollbackResult,
+    RollbackStrategy,
+    TransactionMode,
+)
+
 __all__ = [
+    "MigrationApproval",
+    "MigrationBackupEvidence",
+    "MigrationCoordinator",
+    "MigrationPlan",
+    "MigrationRecord",
+    "MigrationRisk",
+    "MigrationRollbackEvidence",
+    "MigrationState",
+    "RollbackResult",
+    "RollbackStrategy",
+    "TransactionMode",
     "FaultClass",
     "FaultSignature",
     "REPAIR_POLICIES",
