@@ -63,9 +63,13 @@ class AndroidTextToSpeechPlayer(context: Context) {
 
     @Synchronized
     fun speak(text: String, languageTag: String, rate: Float, pitch: Float) {
-        check(!disposed) { "Speech player is already disposed." }
-        require(text.isNotBlank() && text.length <= MAX_TEXT_LENGTH)
-        require(rate in MIN_RATE..MAX_RATE && pitch in MIN_PITCH..MAX_PITCH)
+        if (disposed) return
+        if (text.isBlank() || text.length > MAX_TEXT_LENGTH ||
+            rate !in MIN_RATE..MAX_RATE || pitch !in MIN_PITCH..MAX_PITCH
+        ) {
+            mutableState.value = SpeechPlaybackState.Failed("متن یا تنظیمات گفتار معتبر نیست.")
+            return
+        }
         if (!initialized) {
             mutableState.value = SpeechPlaybackState.Failed("موتور گفتار هنوز آماده نشده است.")
             return
