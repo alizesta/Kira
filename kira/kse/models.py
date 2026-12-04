@@ -181,6 +181,7 @@ class CapabilityGapReport(TypedDict):
     matches: list[CapabilityMatch]
     unmatched_operations: list[str]
     approval_required: bool
+    approval_items: list[str]
     reasons: list[str]
     created_at: Timestamp
 
