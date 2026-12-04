@@ -69,6 +69,9 @@ class AndroidDocumentReader(
         require(decoded.none { it == '\u0000' || (it.code < 0x20 && it !in "\n\r\t") }) {
             "فایل شامل نویسه‌های کنترلی پشتیبانی‌نشده است."
         }
+        require(decoded.length <= MAX_DOCUMENT_CHARS) {
+            "متن سند از سقف ۱۰ هزار نویسه بیشتر است."
+        }
         if (mimeType == MIME_JSON) validateJson(decoded)
 
         SelectedDocumentContext(
@@ -106,6 +109,7 @@ class AndroidDocumentReader(
 
     private companion object {
         const val MAX_DOCUMENT_BYTES = 48 * 1024
+        const val MAX_DOCUMENT_CHARS = 10_000
         const val MAX_DISPLAY_NAME_CHARS = 120
         const val MIME_JSON = "application/json"
         val ALLOWED_MIME_TYPES = setOf(
