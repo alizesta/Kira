@@ -161,7 +161,7 @@ impl Drop for AttributeList {
 
 /// Bounded result returned by an isolated worker. Stdout and stderr are
 /// combined and capped; no other process handles or streams are exposed.
-pub(crate) struct WorkerResult {
+pub struct WorkerResult {
     pub exit_code: u32,
     pub output: Vec<u8>,
 }
@@ -187,6 +187,9 @@ impl AppContainerWorkspace {
     pub fn create(worker_root: &Path, service_sid: &str) -> Result<Self> {
         validate_service_sid(service_sid)?;
         let root = canonical_directory(worker_root)?;
+        if root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Workers")) {
+            return Err(SupervisorError::UnsafePath);
+        }
         let state_root = root.parent().ok_or(SupervisorError::UnsafePath)?;
         if state_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("KiraKSE")) {
             return Err(SupervisorError::UnsafePath);
@@ -325,7 +328,7 @@ impl AppContainerWorkspace {
             total_bytes = total_bytes
                 .checked_add(entry.length)
                 .ok_or(SupervisorError::IntegrityFailure("materialized bundle size overflow"))?;
-            if total_bytes > MAX_RECOVERY_BYTES {
+            if total_bytes > MAX_RECOVERY_BYTES || total_bytes > MAX_WORKER_WORKSPACE_BYTES {
                 self.poisoned = true;
                 return Err(SupervisorError::IntegrityFailure(
                     "materialized bundle exceeds the recovery byte ceiling",
@@ -365,7 +368,9 @@ impl AppContainerWorkspace {
             }
             self.materialized_files.insert(relative);
         }
-        if self.materialized_files.len() != verified.files().len() {
+        if self.materialized_files.len() != verified.files().len()
+            || scan_workspace_usage(&self.workspace)? > MAX_WORKER_WORKSPACE_BYTES
+        {
             self.poisoned = true;
             return Err(SupervisorError::IntegrityFailure(
                 "materialized file count does not match the verified manifest",
@@ -593,7 +598,6 @@ impl AppContainerWorkspace {
         if exit_read == 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        drop(output_read);
         drop(executable_handle);
         drop(thread_handle);
         drop(process_handle);
