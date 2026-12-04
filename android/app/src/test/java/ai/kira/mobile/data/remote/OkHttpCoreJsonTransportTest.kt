@@ -80,6 +80,43 @@ class OkHttpCoreJsonTransportTest {
     }
 
     @Test
+    fun sendsOnlyValidatedHistoryQueryParameters() {
+        var captured: okhttp3.Request? = null
+        val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            captured = chain.request()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("""{"items":[],"has_more":false,"next_cursor":null,"pagination_version":"keyset-v1"}"""
+                    .toResponseBody("application/json".toMediaType()))
+                .build()
+        }).build()
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/", { "token" }, client)
+
+        transport.requestWithQuery(
+            "GET", "/v1/conversations",
+            mapOf("character_id" to "kira", "cursor" to "opaque.cursor", "limit" to "200")
+        )
+
+        assertEquals("kira", captured?.url?.queryParameter("character_id"))
+        assertEquals("opaque.cursor", captured?.url?.queryParameter("cursor"))
+        assertEquals("200", captured?.url?.queryParameter("limit"))
+    }
+
+    @Test
+    fun rejectsUnknownOrInvalidHistoryQueryParametersBeforeNetworkAccess() {
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "token" }
+        assertThrows(IllegalArgumentException::class.java) {
+            transport.requestWithQuery("GET", "/v1/conversations", mapOf("include_secrets" to "true"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            transport.requestWithQuery("GET", "/v1/conversations", mapOf("limit" to "0"))
+        }
+    }
+
+    @Test
     fun rejectsOversizedRequestBody() {
         val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "token" }
         val error = assertThrows(CoreTransportException::class.java) {
