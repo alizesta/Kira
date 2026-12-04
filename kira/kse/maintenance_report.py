@@ -273,6 +273,8 @@ class MaintenanceReportBuilder:
     ) -> MaintenanceRunReport:
         if not isinstance(snapshot, MaintenanceSnapshot):
             raise TypeError("snapshot must be a KSE-10.1 MaintenanceSnapshot.")
+        if not isinstance(snapshot.approved, bool) or not isinstance(snapshot.validation_passed, bool):
+            raise MaintenanceReportError("Orchestrator approval/validation state must be boolean.")
         if len(findings) > 128 or len(changed_files) > 256 or len(commits) > 64:
             raise MaintenanceReportError("Report section exceeds its configured bound.")
         if checks is not None and (len(checks) > 512 or not checks):
@@ -368,6 +370,13 @@ class MaintenanceReportBuilder:
             started = _timestamp(item.started_at, "check started_at")
             completed = _timestamp(item.completed_at, "check completed_at")
             refs = _evidence_refs(item.evidence_refs, "check")
+            if started and completed:
+                start_dt = datetime.fromisoformat(started)
+                end_dt = datetime.fromisoformat(completed)
+                if end_dt < start_dt:
+                    raise MaintenanceReportError("Check completion cannot precede its start.")
+            if item.status != "WAIVED" and item.waiver_reason is not None:
+                raise MaintenanceReportError("Only WAIVED checks may carry a waiver reason.")
             if item.status in {"PASS", "FAIL"} and (
                 not refs or not started or not completed or item.duration_ms is None
             ):
@@ -453,6 +462,10 @@ class MaintenanceReportBuilder:
                 raise MaintenanceReportError("Checkpoint status is invalid.")
             if not isinstance(item.side_effect_started, bool):
                 raise MaintenanceReportError("Checkpoint side_effect_started must be boolean.")
+            if item.status == "UNKNOWN" and not item.side_effect_started:
+                raise MaintenanceReportError("UNKNOWN checkpoint must record a started side effect.")
+            if item.status == "COMMITTED" and not item.result_sha256:
+                raise MaintenanceReportError("COMMITTED checkpoint requires a result digest.")
             if isinstance(item.fencing_token, bool) or not isinstance(item.fencing_token, int) or item.fencing_token < 0:
                 raise MaintenanceReportError("Checkpoint fencing token is invalid.")
             if item.status == "COMMITTED" and not item.result_sha256:
