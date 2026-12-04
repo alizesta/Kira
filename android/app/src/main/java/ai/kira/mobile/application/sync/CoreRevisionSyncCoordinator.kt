@@ -75,7 +75,11 @@ class CoreRevisionSyncCoordinator(
         }
         return try {
             val saved = remote.update(key, baseRevision, payload)
-            cache.write(key, saved.toCache(dirty = false))
+            require(saved.revision > baseRevision) { "Core did not advance the revision after a successful update." }
+            if (!cache.write(key, saved.toCache(dirty = false))) {
+                val latest = cache.read(key)
+                return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: saved.revision)
+            }
             cache.clearConflict(key)
             SharedSyncResult(SharedSyncState.UPDATED_FROM_CORE, saved.revision)
         } catch (conflictError: CoreRevisionConflictException) {
@@ -112,7 +116,11 @@ class CoreRevisionSyncCoordinator(
             ?: throw IllegalStateException("No shared document conflict is pending.")
         return try {
             val saved = remote.update(key, conflict.remoteRevision, conflict.localPayload)
-            cache.write(key, saved.toCache(dirty = false))
+            require(saved.revision > conflict.remoteRevision) { "Core did not advance the revision after a successful update." }
+            if (!cache.write(key, saved.toCache(dirty = false))) {
+                val latest = cache.read(key)
+                return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: saved.revision)
+            }
             cache.clearConflict(key)
             SharedSyncResult(SharedSyncState.UPDATED_FROM_CORE, saved.revision)
         } catch (conflictError: CoreRevisionConflictException) {
