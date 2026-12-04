@@ -79,6 +79,7 @@ class AndroidAudioCapture(context: Context) {
             }
             if (stopRequested.get()) return FloatArray(0)
             recorder.startRecording()
+            if (stopRequested.get()) return FloatArray(0)
             val output = FloatArray(MAX_SAMPLES)
             val buffer = ShortArray(READ_BUFFER_SAMPLES)
             var written = 0
@@ -105,8 +106,8 @@ class AndroidAudioCapture(context: Context) {
             return output.copyOf(written)
         } finally {
             stopRequested.set(true)
-            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                runCatching { recorder.stop() }
+            runCatching {
+                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
             }
             recorder.release()
             if (activeRecorder === recorder) activeRecorder = null
@@ -119,8 +120,8 @@ class AndroidAudioCapture(context: Context) {
     fun stop() {
         stopRequested.set(true)
         val recorder = activeRecorder
-        if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-            runCatching { recorder.stop() }
+        runCatching {
+            if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
         }
     }
 
