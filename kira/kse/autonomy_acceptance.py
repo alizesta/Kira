@@ -12,6 +12,7 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from enum import IntEnum, StrEnum
+from types import MappingProxyType
 from typing import Protocol, Sequence
 
 
@@ -85,7 +86,7 @@ class AcceptanceEvidence:
         _digest(self.artifact_sha256, "artifact_sha256")
         _digest(self.evidence_sha256, "evidence_sha256")
         _identifier(self.run_id, "run_id")
-        if self.platform.casefold() != "windows":
+        if not isinstance(self.platform, str) or self.platform.casefold() != "windows":
             raise ValueError("KSE-11 acceptance evidence must come from Windows.")
         _digest(self.environment_sha256, "environment_sha256")
         _digest(self.machine_fingerprint_sha256, "machine_fingerprint_sha256")
@@ -271,7 +272,7 @@ class AutonomyDecision:
     approval_id: str | None = None
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        result: dict[str, object] = {
             "schema_version": "1.0",
             "status": self.status.value,
             "capability": self.capability,
@@ -279,12 +280,21 @@ class AutonomyDecision:
             "reason_code": self.reason_code,
             "source_revision": self.source_revision.lower(),
             "artifact_sha256": self.artifact_sha256,
-            "acceptance_bundle_sha256": self.acceptance_bundle_sha256,
-            "approval_id": self.approval_id,
         }
+        if self.acceptance_bundle_sha256 is not None:
+            result["acceptance_bundle_sha256"] = self.acceptance_bundle_sha256
+        if self.approval_id is not None:
+            result["approval_id"] = self.approval_id
+        return result
 
 
-CAPABILITY_MAX_TIERS: dict[str, AutonomyTier] = {
+READ_ONLY_CAPABILITIES = frozenset({
+    "repository.read",
+    "package.metadata.read",
+    "diagnostics.inspect",
+})
+
+CAPABILITY_MAX_TIERS = MappingProxyType({
     "repository.read": AutonomyTier.RECOMMEND,
     "package.metadata.read": AutonomyTier.RECOMMEND,
     "diagnostics.inspect": AutonomyTier.RECOMMEND,
@@ -301,7 +311,7 @@ CAPABILITY_MAX_TIERS: dict[str, AutonomyTier] = {
     # an autonomy grant from the KSE-11 tier decision.
     "network.egress": AutonomyTier.OBSERVE,
     "secret.lease": AutonomyTier.OBSERVE,
-}
+})
 
 TIER3_CAPABILITIES = frozenset({
     "repair.generated_cache",
@@ -366,6 +376,8 @@ class AutonomyAcceptancePolicy:
             return self._decision(request, DecisionStatus.DENIED, "CAPABILITY_TIER_NOT_ALLOWED")
 
         if request.tier in {AutonomyTier.OBSERVE, AutonomyTier.RECOMMEND}:
+            if request.capability not in READ_ONLY_CAPABILITIES:
+                return self._decision(request, DecisionStatus.DENIED, "CAPABILITY_NOT_READ_ONLY")
             return self._decision(request, DecisionStatus.ALLOWED, "READ_ONLY_DEFAULT_POLICY")
 
         if request.tier is AutonomyTier.OWNER_APPROVED_STAGING:
@@ -593,6 +605,7 @@ __all__ = [
     "EvidenceStatus",
     "OwnerApproval",
     "OwnerApprovalVerifier",
+    "READ_ONLY_CAPABILITIES",
     "TIER3_CAPABILITIES",
     "TIER3_PREREQUISITES",
     "TIER4_PREREQUISITES",
