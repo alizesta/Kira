@@ -77,6 +77,10 @@ PROTECTED_EXACT = frozenset({
     "install.bat",
     "start_kira.vbs",
     "start_kira.bat",
+    "start_kira_harness.bat",
+    "kira/lazy_tool_agent.py",
+    "kira/ui/main_window_chat.py",   # global stop
+    "kira/tools/selfinfo.py",
     "update_kira.bat",
     "rollback.bat",
     "scripts/backup_update.ps1",
@@ -85,6 +89,7 @@ PROTECTED_EXACT = frozenset({
 })
 PROTECTED_PREFIXES = (
     ".github/",
+    "kira/harness/",          # policy, stop and run loop are not self-editable
     "rust/recovery_supervisor/",
     "rust/recovery-supervisor/",
     "rust/kse-supervisor/",
