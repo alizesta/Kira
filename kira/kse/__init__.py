@@ -129,6 +129,21 @@ from .update_planner import (
     parse_dependency_file,
 )
 
+from .update_delivery import (
+    ActiveUpdate,
+    DeliveryStatus,
+    KSE06DeploymentAdapter,
+    NetworkState,
+    StagedUpdateDeliveryService,
+    UpdateActivationApproval,
+    UpdateActivationApprovalVerifier,
+    UpdateAuditJournal,
+    UpdateBundleVerifier,
+    UpdateDeliveryError,
+    UpdateDeliveryResult,
+    VerifiedUpdateBundle,
+)
+
 from .migration import (
     MigrationApproval,
     MigrationBackupEvidence,
@@ -147,6 +162,18 @@ from .migration import (
 )
 
 __all__ = [
+    "ActiveUpdate",
+    "DeliveryStatus",
+    "KSE06DeploymentAdapter",
+    "NetworkState",
+    "StagedUpdateDeliveryService",
+    "UpdateActivationApproval",
+    "UpdateActivationApprovalVerifier",
+    "UpdateAuditJournal",
+    "UpdateBundleVerifier",
+    "UpdateDeliveryError",
+    "UpdateDeliveryResult",
+    "VerifiedUpdateBundle",
     "DependencyRecord",
     "UpdateArtifact",
     "UpdateClass",
