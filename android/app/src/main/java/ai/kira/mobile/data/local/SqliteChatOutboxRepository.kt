@@ -13,6 +13,7 @@ import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.model.NewChatOutboxEntry
 import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import ai.kira.mobile.domain.repository.ChatOutboxRepository
+import java.security.MessageDigest
 
 class SqliteChatOutboxRepository(
     private val database: KiraLocalDatabase,
@@ -22,9 +23,12 @@ class SqliteChatOutboxRepository(
     @Synchronized
     override fun prepare(entry: NewChatOutboxEntry): ChatOutboxEntry {
         DeviceModeCapabilityBoundary.requireLocalScope(entry.accountId, entry.deviceId)
+        val fingerprint = sha256Fingerprint(entry.requestText)
         read(entry.accountId, entry.deviceId, entry.requestId)?.let { existing ->
             require(existing.characterId == entry.characterId &&
-                existing.mode == entry.mode && existing.requestText == entry.requestText) {
+                existing.mode == entry.mode &&
+                existing.requestFingerprint == fingerprint &&
+                existing.requestLength == entry.requestText.length) {
                 "A chat request ID cannot be reused for different content or scope."
             }
             return existing
@@ -36,7 +40,8 @@ class SqliteChatOutboxRepository(
             put("request_id", entry.requestId)
             put("execution_mode", entry.mode.name)
             put("status", ChatOutboxStatus.PREPARED.name)
-            put("request_text", entry.requestText)
+            put("request_fingerprint", fingerprint)
+            put("request_length", entry.requestText.length)
             putNull("conversation_id")
             put("result_metadata", "")
             put("safe_error_code", "")
@@ -49,7 +54,9 @@ class SqliteChatOutboxRepository(
             val raced = read(entry.accountId, entry.deviceId, entry.requestId)
                 ?: throw IllegalStateException("Concurrent outbox insert disappeared.")
             require(raced.characterId == entry.characterId &&
-                raced.mode == entry.mode && raced.requestText == entry.requestText) {
+                raced.mode == entry.mode &&
+                raced.requestFingerprint == fingerprint &&
+                raced.requestLength == entry.requestText.length) {
                 "A chat request ID was concurrently reused for a different request."
             }
             return raced
@@ -215,13 +222,26 @@ class SqliteChatOutboxRepository(
         requestId = getString(getColumnIndexOrThrow("request_id")),
         mode = ChatOutboxMode.valueOf(getString(getColumnIndexOrThrow("execution_mode"))),
         status = ChatOutboxStatus.valueOf(getString(getColumnIndexOrThrow("status"))),
-        requestText = getString(getColumnIndexOrThrow("request_text")),
+        requestFingerprint = getString(getColumnIndexOrThrow("request_fingerprint")),
+        requestLength = getInt(getColumnIndexOrThrow("request_length")),
         conversationId = getString(getColumnIndexOrThrow("conversation_id")),
         resultMetadata = getString(getColumnIndexOrThrow("result_metadata")),
         safeErrorCode = getString(getColumnIndexOrThrow("safe_error_code")),
         createdAtMillis = getLong(getColumnIndexOrThrow("created_at")),
         updatedAtMillis = getLong(getColumnIndexOrThrow("updated_at"))
     )
+
+    private fun sha256Fingerprint(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        return buildString(digest.size * 2) {
+            digest.forEach { byte ->
+                val unsigned = byte.toInt() and 0xff
+                append(hex[unsigned ushr 4])
+                append(hex[unsigned and 0x0f])
+            }
+        }
+    }
 
     private fun requireSafeCode(code: String) {
         require(code.matches(Regex("[A-Z0-9_]{1,80}")))
