@@ -49,7 +49,7 @@ class AndroidPcDiscovery(context: Context) {
 
             override fun onDiscoveryStopped(serviceType: String?) {
                 active.set(false)
-                onStatus("کشف شبکه متوقف شد.")
+                mainHandler.post { onStatus("کشف شبکه متوقف شد.") }
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo?) {
@@ -70,6 +70,8 @@ class AndroidPcDiscovery(context: Context) {
                         val host = resolved?.host ?: return
                         if (!PcDiscoveryAddressPolicy.isAllowed(host)) return
                         val attributes = resolved.attributes
+                        if (attributes.size > MAX_SERVICE_ATTRIBUTES || resolved.port !in 1..MAX_PORT) return
+                        if (host.hostAddress.isNullOrBlank()) return
                         val protocol = attributes["protocol"]?.toString(Charsets.UTF_8).orEmpty()
                         val pairing = attributes["pairing_required"]?.toString(Charsets.UTF_8)
                             ?.equals("true", ignoreCase = true) == true
