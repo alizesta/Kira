@@ -741,6 +741,198 @@
         "correlation_id"
       ],
       "additionalProperties": false
+    },
+    "FindingAssessment": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "finding_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Identifier"
+          },
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "CONFIRMED",
+            "LIKELY",
+            "HYPOTHESIS",
+            "REFUTED"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "INFO"
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "priority_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "P0",
+            "P1",
+            "P2",
+            "P3"
+          ]
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "maxItems": 128
+        },
+        "evidence_types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "SOURCE",
+              "INDEX_CONTEXT",
+              "TEST_RESULT",
+              "CALL_SITE",
+              "CONTRACT",
+              "FAULT"
+            ]
+          },
+          "maxItems": 6,
+          "uniqueItems": true
+        },
+        "affected_paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "affected_symbols": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "conflicting_evidence": {
+          "type": "boolean"
+        },
+        "rationale": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "fingerprint",
+        "finding_ids",
+        "status",
+        "severity",
+        "confidence",
+        "priority_score",
+        "priority",
+        "evidence_refs",
+        "evidence_types",
+        "affected_paths",
+        "affected_symbols",
+        "conflicting_evidence",
+        "rationale"
+      ],
+      "additionalProperties": false
+    },
+    "ReviewValidationReport": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "report_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_revision": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 128
+        },
+        "source_review_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "COMPLETE",
+            "PARTIAL"
+          ]
+        },
+        "assessments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingAssessment"
+          },
+          "maxItems": 100
+        },
+        "input_finding_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "deduplicated_finding_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "ignored_evidence_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12800
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "schema_version",
+        "report_id",
+        "source_revision",
+        "source_review_id",
+        "status",
+        "assessments",
+        "input_finding_count",
+        "deduplicated_finding_count",
+        "ignored_evidence_count",
+        "correlation_id",
+        "created_at"
+      ],
+      "additionalProperties": false
     }
   }
 }
