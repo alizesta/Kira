@@ -812,7 +812,8 @@
               "TEST_RESULT",
               "CALL_SITE",
               "CONTRACT",
-              "FAULT"
+              "FAULT",
+              "TEST_SOURCE"
             ]
           },
           "maxItems": 6,
