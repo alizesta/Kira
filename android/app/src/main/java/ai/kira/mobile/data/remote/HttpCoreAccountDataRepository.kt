@@ -62,7 +62,7 @@ internal class HttpCoreAccountDataRepository(
         }
         val revision = response.optLong("revision", -1L)
         require(revision > expectedRevision) { "Core did not advance the settings revision." }
-        CoreAccountSettings(revision, settings.toString(), response.optString("updated_at").take(MAX_TIMESTAMP_CHARS))
+        CoreAccountSettings(revision, settings.toString(), requiredString(response, "updated_at", MAX_TIMESTAMP_CHARS))
     }
 
     override suspend fun characterProfiles(): List<CoreCharacterProfileDocument> = io {
@@ -83,6 +83,7 @@ internal class HttpCoreAccountDataRepository(
     }
 
     override suspend fun conversations(characterId: String?): CoreConversationPage = io {
+        if (characterId != null) require(CharacterId.fromValue(characterId) != null) { "Unsupported Core character identifier." }
         val response = transport.request("GET", "/v1/conversations")
         val items = response.optJSONArray("items")
             ?: invalidResponse("Core conversation response is missing its items array.")
@@ -137,7 +138,7 @@ internal class HttpCoreAccountDataRepository(
                 )
             }
         }
-        CoreMessagePage(messages, truncatedAtServerLimit = items.length() == MAX_MESSAGES)
+        CoreMessagePage(messages, mayBeTruncatedAtServerLimit = items.length() == MAX_MESSAGES)
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
