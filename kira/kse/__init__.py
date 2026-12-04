@@ -44,6 +44,16 @@ from .validation import (
     ValidationTier,
     default_validation_tiers,
 )
+from .repair_policy import (
+    FaultClass,
+    FaultSignature,
+    REPAIR_POLICIES,
+    RepairAssessment,
+    RepairClassPolicy,
+    RepairDecision,
+    RepairEvidence,
+    assess_fault,
+)
 from .health import (
     DiagnosticRecord,
     HealthEvent,
@@ -61,6 +71,14 @@ from .health import (
 )
 
 __all__ = [
+    "FaultClass",
+    "FaultSignature",
+    "REPAIR_POLICIES",
+    "RepairAssessment",
+    "RepairClassPolicy",
+    "RepairDecision",
+    "RepairEvidence",
+    "assess_fault",
     "AuthorizedPath",
     "ChangeIntent",
     "EvidenceTarget",

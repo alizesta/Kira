@@ -678,7 +678,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-07.1 — Repair Fault Taxonomy & Evidence Thresholds
 
-**Status:** [~] — @Claude2 IN PROGRESS  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/repair_policy.py`, `tests/kse/test_repair_policy.py`, `docs/KSE_REPAIR_POLICY.md`; tests/builds/CI not run)  
 **Primary agent:** Assigned agent  
 **Depends on:** KSE-03, KSE-05  
 **Goal:** Define the conservative repair allowlist: missing/corrupt generated cache, stale derived index, invalid non-secret cache metadata, recoverable worker crash and known configuration-schema mismatch with reversible migration. For each class define detector, reproducible evidence, confidence threshold, preconditions and escalation for ambiguous causes.
