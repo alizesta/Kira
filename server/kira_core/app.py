@@ -567,7 +567,7 @@ def list_conversations(
     query = select(Conversation).where(Conversation.account_id == account.id)
     if character_id:
         query = query.where(Conversation.character_id == character_id)
-    if cursor:
+    if cursor is not None:
         timestamp, row_id = _decode_history_cursor(cursor, "conversations", account.id, character_id or "*")
         query = query.where(or_(
             Conversation.updated_at < timestamp,
@@ -620,7 +620,7 @@ def list_messages(
     query = select(Message).where(
         Message.account_id == account.id, Message.conversation_id == conversation_uuid
     )
-    if cursor:
+    if cursor is not None:
         timestamp, row_id = _decode_history_cursor(cursor, "messages", account.id, conversation_uuid)
         query = query.where(or_(
             Message.created_at > timestamp,
