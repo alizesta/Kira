@@ -427,7 +427,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 **Depends on:** KSE-03, KSE-04A, KSE-12 (first slice); KSE-04, KSE-05 (full task)  
 **Goal:** Prove a candidate change is safe enough to activate and recover reliably.
 
-**Progress (2026-12-04):** KSE-06.1 and KSE-06.2 are implementation-complete pending owner verification. KSE-06.2 adds owner-local validation-report gating (all seven mandatory baseline checks, evidence and exact source revision), preflight capacity/rollback checks, durable PREPARED-before-copy ordering, immutable snapshot materialization, a two-slot recoverable active pointer, startup-size compatibility and deployment documentation. KSE-06.3 remains NOT STARTED and owns the remaining migration/power-loss/fault-injection evidence.
+**Progress (2026-12-04):** KSE-06.1 and KSE-06.2 are implementation-complete pending owner verification. KSE-06.2 adds owner-local validation-report gating (all seven mandatory baseline checks, evidence and exact source revision), preflight capacity/rollback checks, durable PREPARED-before-copy ordering, immutable snapshot materialization, a two-slot recoverable active pointer, startup-size compatibility and deployment documentation. KSE-06.3 is now implementation-complete at the source/contract layer pending owner verification. It adds phase-correct stable-release rollback, restart reconciliation, a fail-closed data-migration state machine, exact owner-approval/backup evidence contracts, and checkpoint persistence/replay through the existing KSE-05.3 audit journal. No database executor, migration-scoped backup writer or automatic restore adapter is enabled; target-Windows fault injection and owner acceptance remain pending.
 
 **First slice (phase 3, before KSE-04/05):** record the commit before update, run a startup health check after update, and on failure restore the previous revision and offer a revert commit. Supervisor-based activation follows in phase 4.
 
@@ -689,16 +689,28 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
   
 ## KSE-06.3 — Crash Recovery, Migration Safety & Rollback Evidence
 
-**Status:** [~] — @Tina IN PROGRESS (owner-directed continuation from @Hana; implementation review and persistence hardening)  
-**Primary agent:** @Tina (retaining all prior @Hana commits)  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; OWNER VERIFICATION PENDING (`kira/kse/migration.py`, `kira/kse/__init__.py`, workflow migration schemas, `rust/kse-supervisor/src/deployment.rs`, `rust/kse-supervisor/src/windows_deployment.rs`, `tests/kse/test_migration.py`, `docs/KSE_MIGRATION_SAFETY.md`, `docs/KSE_DEPLOYMENT_ROLLBACK.md`; 24 Python migration tests and 5 Rust failure-recovery tests authored; none executed)  
+**Primary agent:** @Tina (retaining prior @Hana implementation)  
 **Depends on:** KSE-06.1, KSE-06.2, KSE-04, KSE-04A  
 **Goal:** Handle interrupted activation, power loss, partial copies, database migration failure and supervisor restart. Version and back up data migrations; destructive/irreversible migrations require owner approval. Retain rollback records and run failure-injection test authoring.
 
-**Handoff note (2026-12-04):** The owner requested completion and continuation. Existing rollback-target selection, migration contracts, coordinator, wire schemas and tests from prior commits are preserved. The continuation closes the remaining durable migration-state/replay and state-integrity boundary; no executor or destructive migration is enabled.
+**Progress (2026-12-04):** Completed source-side migration/recovery contracts. The Rust deployment journal now selects the preceding known-good release for explicit rollback of a stable release, rejects first-install no-op rollback, verifies the selected immutable target before pointer mutation, and reconciles a crash after durable ROLLBACK_PENDING idempotently. Python KSE now has typed migration plans, exact data scope, per-character isolation, owner-approval expiry and plan-hash binding, verified/restore-tested backup evidence, pre/post-state hash/schema verification, and restore-only recovery for interrupted writes. Migration checkpoints are appended and replayed through the existing KSE-05.3 hash-chained AuditJournal (workflow correlation remains distinct from migration correlation); strict hydration checks plan digest, evidence shape, source revision, timestamps and legal state transitions. Added regression-test source and migration/deployment recovery documentation. No new database/journal, DB executor, backup writer, automatic restore adapter or elevated permission was introduced.
 
 **Deliverables**
-- Rollback retention and records; migration protocol; failure-injection test suite; `docs/KSE_DEPLOYMENT_ROLLBACK.md`.
+- Phase-correct known-good rollback records and crash-recovery reconciliation.
+- Typed migration protocol, exact backup/approval binding and restore-evidence contract.
+- Durable migration checkpoint persistence/replay through the existing workflow audit.
+- Failure-injection/regression test source and `docs/KSE_MIGRATION_SAFETY.md`.
 
+**Acceptance criteria**
+- Failed health checks and interrupted activation restore the correct last-known-good immutable application version; stable-release rollback selects its predecessor and fails closed if none exists.
+- Migration writes never resume automatically after an uncertain interruption; they require a verified restore-tested backup and owner approval when user/character or destructive data is involved.
+- Only exact backup-bound restore evidence with matching digest and unchanged out-of-scope data can produce ROLLED_BACK; partial/mismatched recovery remains FAILED/BLOCKED for owner intervention.
+- Migration checkpoints survive restart through the existing tamper-evident audit journal; invalid hashes, identities or state rewinds are rejected.
+- Credentials/secrets are outside the migration scope, and application binary rollback never overwrites user data.
+
+**Verification and limits:** Twenty-four Python migration tests and five focused Rust deployment failure-recovery tests are authored but not executed. No database migration executor, migration-scoped backup writer, automatic restore adapter or owner-authenticated migration approval UI/IPC is enabled. No Python/Rust tests, Cargo build/check, Clippy, GitHub Actions, Windows MSVC build, service runtime, real backup/restore, disk-full/power-loss injection or target-machine acceptance was run. Existing `kira.storage.backup_user_data` is a rolling convenience backup and does not satisfy the migration-scoped signed/hash-manifest plus restore-test requirement. The exact Windows release allowlist also excludes `kira/kse/` and schemas; package inclusion requires a separately reviewed release change. Owner verification and any production DB adapter remain mandatory.
+  
 ## KSE-07.1 — Repair Fault Taxonomy & Evidence Thresholds
 
 **Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/repair_policy.py`, `tests/kse/test_repair_policy.py`, `docs/KSE_REPAIR_POLICY.md`; tests/builds/CI not run)  
@@ -714,16 +726,19 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-07.2 — Repair Plans, Safety Boundaries & Registry
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] IN PROGRESS — @Tina (owner-directed, 2026-12-04)  
+**Primary agent:** @Tina  
 **Depends on:** KSE-07.1, KSE-06  
 **Goal:** Implement typed repair plans and registry. Each plan defines permitted action, backup, validation, rollback, idempotency/transaction strategy and scope. Never rewrite user-authored files, conversation history, credentials/provider secrets, character identity/personality or preferences without explicit approval.
+
+**Handoff note (2026-12-04):** KSE-06.3 source/contract implementation is recorded complete. KSE-07.2 is now claimed; initial review will reuse the existing KSE-07.1 fault taxonomy/evidence thresholds and KSE-06 migration/backup contracts rather than introducing a second repair policy or execution engine.
 
 **Deliverables**
 - Repair registry; typed plans; allowlisted initial handlers; backup and rollback integration.
 
 **Acceptance criteria**
 - Every repair is idempotent or transactional; protected user content is excluded absent explicit approval; destructive actions are owner-gated.
+  
 
 ## KSE-07.3 — Repair Execution Controls & Audit
 
