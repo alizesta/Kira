@@ -311,7 +311,7 @@ fn dispatch(
                 "status": "READY",
                 "protocol": "kse.supervisor.ipc",
                 "protocol_version": 1,
-                "capabilities": ["health"],
+                "capabilities": ["health", "deployment.rollback", "deployment.report-health"],
                 "process_execution": "DISABLED",
                 "deployment_activation": "DISABLED",
                 "active_version": null
@@ -413,9 +413,10 @@ mod tests {
     }
 
     #[test]
-    fn health_is_the_only_enabled_operation_and_requires_empty_payload() {
+    fn health_requires_empty_payload_and_execution_capabilities_remain_disabled() {
         let (health, outcome) = dispatch("health", json!({}), None, None);
         assert_eq!(health["status"], "READY");
+        assert_eq!(health["result"], Value::Null);
         assert_eq!(outcome, "ALLOWED");
 
         let (malformed, malformed_outcome) = dispatch("health", json!({"debug":true}), None, None);
@@ -425,6 +426,35 @@ mod tests {
         let (secret, secret_outcome) = dispatch("secret.lease", json!({"name":"API_KEY"}), None, None);
         assert_eq!(secret["status"], "DENIED");
         assert_eq!(secret_outcome, "DENIED");
+    }
+
+    #[test]
+    fn deployment_recovery_actions_require_the_installed_service_handler() {
+        let (rollback, rollback_outcome) = dispatch("deployment.rollback", json!({}), None, None);
+        assert_eq!(rollback["error_code"], "ROLLBACK_UNAVAILABLE");
+        assert_eq!(rollback_outcome, "DENIED");
+
+        let report = json!({
+            "bundle_id": "release-1",
+            "source_commit": "0123456789abcdef0123456789abcdef01234567"
+        });
+        let (health, health_outcome) =
+            dispatch("deployment.report-health", report.clone(), None, None);
+        assert_eq!(health["error_code"], "HEALTH_REPORT_UNAVAILABLE");
+        assert_eq!(health_outcome, "DENIED");
+
+        let mut handler = |action: &str, payload: Value| -> Result<Value> {
+            Ok(json!({"action": action, "payload": payload}))
+        };
+        let (rollback, outcome) =
+            dispatch("deployment.rollback", json!({}), None, Some(&mut handler));
+        assert_eq!(rollback["action"], "rollback");
+        assert_eq!(outcome, "ALLOWED");
+
+        let (health, outcome) =
+            dispatch("deployment.report-health", report, None, Some(&mut handler));
+        assert_eq!(health["action"], "report-health");
+        assert_eq!(outcome, "ALLOWED");
     }
 
     #[test]
