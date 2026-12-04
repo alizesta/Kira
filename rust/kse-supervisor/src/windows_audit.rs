@@ -572,7 +572,7 @@ mod tests {
         let sid = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
         assert_eq!(
             protected_recovery_trust_anchor_sddl(sid),
-            "D:P(A;;RC;;;OW)(A;;0x00120089;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
+            "D:P(A;;RC;;;OW)(A;;GA;;;BA)(A;;0x00120089;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
         );
         assert_eq!(PROTECTED_RECOVERY_TRUST_ANCHOR_FILENAME, "recovery-manifest.sha256");
         assert!(PROTECTED_TRUST_ANCHOR_FILE_ACCESS & 0x0000_0001 != 0); // FILE_READ_DATA
