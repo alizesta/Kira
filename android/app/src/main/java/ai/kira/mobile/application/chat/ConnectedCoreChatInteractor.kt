@@ -1,0 +1,47 @@
+package ai.kira.mobile.application.chat
+
+import ai.kira.mobile.domain.model.CharacterId
+import ai.kira.mobile.domain.model.CoreChatCompletion
+import ai.kira.mobile.domain.model.CoreConversationRef
+import ai.kira.mobile.domain.repository.CoreChatRepository
+import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/** Server-owned Connected-mode chat. It deliberately does not append to the device transcript. */
+class ConnectedCoreChatInteractor(
+    private val chat: CoreChatRepository,
+    private val identity: LocalIdentityRepository
+) {
+    suspend fun send(
+        characterId: CharacterId,
+        currentConversationId: String?,
+        rawText: String
+    ): CoreChatTurnResult {
+        val text = rawText.trim()
+        require(text.isNotEmpty() && text.length <= MAX_MESSAGE_CHARS)
+        val local = withContext(Dispatchers.IO) { identity.getOrCreate() }
+        val conversation = if (currentConversationId == null) {
+            chat.createConversation(characterId, text.take(MAX_TITLE_CHARS))
+        } else {
+            require(currentConversationId.length == MAX_UUID_CHARS &&
+                runCatching { UUID.fromString(currentConversationId) }.getOrNull()?.toString() == currentConversationId.lowercase()
+            ) { "Invalid connected conversation identifier." }
+            CoreConversationRef(currentConversationId, characterId)
+        }
+        val completion = chat.sendMessage(conversation, local.deviceId, text)
+        return CoreChatTurnResult(conversation.id, completion)
+    }
+
+    private companion object {
+        const val MAX_MESSAGE_CHARS = 100_000
+        const val MAX_TITLE_CHARS = 60
+        const val MAX_UUID_CHARS = 36
+    }
+}
+
+data class CoreChatTurnResult(
+    val conversationId: String,
+    val completion: CoreChatCompletion
+)
