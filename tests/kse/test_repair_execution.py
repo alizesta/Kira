@@ -503,6 +503,64 @@ def test_owner_gated_config_migration_requires_authenticated_exact_scope_approva
     ]
 
 
+def test_budget_rejection_does_not_consume_one_time_owner_approval(tmp_path):
+    plan = _config_plan()
+    instant = datetime.now(timezone.utc) + timedelta(seconds=2)
+    approval = {
+        "schema_version": "1.0",
+        "approval_id": "approval-config-budget",
+        "actor_id": "owner-human",
+        "decision_id": "decision-config-budget",
+        "plan_sha256": plan.plan_sha256,
+        "scope": {
+            "resource_type": plan.target_scope.resource_type.value,
+            "resource_id": plan.target_scope.resource_id,
+        },
+        "approved_actions": [plan.action.value],
+        "approved_at": (instant - timedelta(seconds=1)).isoformat(),
+        "expires_at": (instant + timedelta(minutes=5)).isoformat(),
+    }
+    health = _health(plan.fault.component_id, (ProbeResult("UNHEALTHY", "CONFIG_SCHEMA_MISMATCH"),))
+    journal = _journal(tmp_path, plan.correlation_id)
+    executor = _Executor()
+    verifier = _ApprovalVerifier()
+    policy = RepairExecutionPolicy(max_attempts=1, cooldown_seconds=0)
+    controller = _controller(
+        health, journal, executor, approval_verifier=verifier, policy=policy, now=instant,
+    )
+    budget_key = controller._budget_key(plan)
+    journal.append(
+        event_type="REPAIR.ACTION_INTENT",
+        correlation_id=plan.correlation_id,
+        source_revision=plan.source_revision,
+        details={
+            "attempt_id": "prior-attempt",
+            "budget_key": budget_key,
+            "plan_sha256": "f" * 64,
+        },
+    )
+    journal.append(
+        event_type="REPAIR.ACTION_OUTCOME",
+        correlation_id=plan.correlation_id,
+        source_revision=plan.source_revision,
+        details={
+            "attempt_id": "prior-attempt",
+            "budget_key": budget_key,
+            "status": "FAILED",
+        },
+    )
+
+    report = controller.execute(plan, approval=approval)
+
+    assert report.status is RepairExecutionStatus.BUDGET_EXHAUSTED
+    assert verifier.calls == 0
+    assert not executor.calls
+    assert not any(
+        event.event_type == "REPAIR.APPROVAL_CONSUMPTION_INTENT"
+        for event in journal.events()
+    )
+
+
 def test_owner_approval_is_rejected_without_trusted_verifier(tmp_path):
     plan = _config_plan()
     instant = datetime.now(timezone.utc) + timedelta(seconds=2)
