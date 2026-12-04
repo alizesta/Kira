@@ -114,7 +114,7 @@ internal fun ScreenContextSettings() {
         )
         if (frame != null) {
             Text(
-                "آخرین فریم: " + frame!!.width + "×" + frame!!.height + " · " + frame!!.jpegBytes.size + " بایت,
+                "آخرین فریم: " + frame!!.width + "×" + frame!!.height + " · " + frame!!.jpegBytes.size + " بایت",
                 style = MaterialTheme.typography.labelSmall
             )
         }
