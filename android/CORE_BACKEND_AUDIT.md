@@ -4,7 +4,7 @@
 **Reference branch:** `feature/android-ai-assistant`  
 **Reference commit:** `28bf4fa19bf45436578132acb05faa24471b2620`  
 **Backend source:** `server/kira_core/app.py` (blob `cd652b699ab43f0a10c83362b76de6c731e44519`)  
-**OpenAPI reference:** `shared/contracts/kira-core-api-v1.yaml` (blob `<contract-audit-in-AND-003>`)  
+**OpenAPI reference:** `shared/contracts/kira-core-api-v1.yaml` (blob `contract reviewed in AND-003; blob SHA pending exact retrieval`)  
 **Target branch:** `feature/android-harness`, based on `new-main` `61b1a4205ebd03b2e003948592a4274bf82aadc2`
 
 This is a source/configuration audit of the legacy Core implementation. No service was started, no database was migrated, no credentials were used, and no deployment/runtime security claim is made.
