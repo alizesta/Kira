@@ -196,7 +196,7 @@ fn serve_duplex_inner<S: Read + Write>(
 
     let mut session = AuthenticatedSession::new(secret);
     loop {
-        let request: AuthenticatedMessage = match read_frame(input)? {
+        let request: AuthenticatedMessage = match read_frame(stream)? {
             Some(message) => message,
             None => break,
         };
