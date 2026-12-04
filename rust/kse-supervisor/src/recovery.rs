@@ -103,6 +103,43 @@ pub fn verify_recovery_bundle(
     })
 }
 
+/// Proof that a recovery bundle passed verification against the installer-
+/// provisioned Windows trust anchor. Its fields are private so untrusted callers
+/// cannot manufacture a deployment authorization by constructing a public struct.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtectedVerifiedRecoveryBundle {
+    verified: VerifiedRecoveryBundle,
+    _private: (),
+}
+
+impl ProtectedVerifiedRecoveryBundle {
+    pub fn bundle_id(&self) -> &str {
+        &self.verified.bundle_id
+    }
+
+    pub fn source_commit(&self) -> &str {
+        &self.verified.source_commit
+    }
+
+    pub fn manifest_sha256(&self) -> &str {
+        &self.verified.manifest_sha256
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_fixture(bundle_id: &str, source_commit: &str) -> Self {
+        Self {
+            verified: VerifiedRecoveryBundle {
+                bundle_id: bundle_id.to_owned(),
+                source_commit: source_commit.to_owned(),
+                file_count: 1,
+                total_bytes: 1,
+                manifest_sha256: "a".repeat(64),
+            },
+            _private: (),
+        }
+    }
+}
+
 /// Verify a recovery bundle using the digest loaded from the protected
 /// Windows trust-anchor file. The caller cannot supply or override the digest.
 /// This verifies bundle integrity only; it does not activate or restore files.
@@ -112,17 +149,21 @@ pub fn verify_recovery_bundle_with_protected_anchor(
     manifest_bytes: &[u8],
     protected_directory: &Path,
     service_sid: &str,
-) -> Result<VerifiedRecoveryBundle> {
+) -> Result<ProtectedVerifiedRecoveryBundle> {
     let trusted_manifest_sha256 =
         crate::windows_audit::read_protected_recovery_trust_anchor(
             protected_directory,
             service_sid,
         )?;
-    verify_recovery_bundle(
+    let verified = verify_recovery_bundle(
         recovery_root,
         manifest_bytes,
         &trusted_manifest_sha256,
-    )
+    )?;
+    Ok(ProtectedVerifiedRecoveryBundle {
+        verified,
+        _private: (),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
