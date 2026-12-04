@@ -214,8 +214,11 @@ class FixProposalServiceTests(unittest.TestCase):
         self.assertEqual(proposal._digest_payload(), proposal.proposal_sha256)
 
     def test_unconfirmed_or_high_risk_findings_remain_report_only(self) -> None:
-        _, unconfirmed = _report(status="LIKELY")
-        proposal = self.create(assessment=unconfirmed)
+        unconfirmed_report, unconfirmed = _report(status="LIKELY")
+        proposal = self.service.create_proposal(
+            unconfirmed_report, unconfirmed, _intent(), self.snapshot,
+            current_revision=REVISION,
+        )
         self.assertEqual(proposal.mode, "REPORT_ONLY")
         self.assertEqual(proposal.status, "REPORT_ONLY")
         self.assertIsNone(proposal.plan)
@@ -307,7 +310,7 @@ class FixProposalServiceTests(unittest.TestCase):
         approval["proposal_sha256"] = "e" * 64
         with self.assertRaisesRegex(FixProposalError, "not bound"):
             self.service.stage_approved_proposal(
-                proposal, approval, {"kira/sample.py": "def value():\\n    return 2\\n"},
+                proposal, approval, {"kira/sample.py": "def value():\n    return 2\n"},
                 snapshot=self.snapshot,
                 repository_root="unused",
                 staging_worktree="unused",
