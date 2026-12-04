@@ -5,11 +5,13 @@
 //! No process execution, deployment activation or restore operation is enabled.
 
 use crate::{
-    supervisor::serve_named_pipe_with_audit_journal,
+    supervisor::serve_named_pipe_with_audit_journal_and_health_metadata,
     windows_audit::{open_protected_audit_journal, open_protected_deployment_state},
     windows_pipe::AuthenticatedPipeClient,
+    windows_deployment::WindowsDeploymentStore,
     Result, SupervisorError,
 };
+use serde_json::json;
 use std::{
     env,
     ffi::{c_void, OsString},
@@ -220,9 +222,30 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
     // DACL and journal chain before SCM is told that the service is ready.
     let mut journal = open_protected_audit_journal(&config.audit_root, &config.service_sid)?;
     let mut deployment = open_protected_deployment_state(&config.audit_root, &config.service_sid)?;
-    let recovery = deployment
-        .journal
-        .reconcile_active_pointer(&deployment.active_pointer_path)?;
+    let state_root = config.audit_root
+        .parent()
+        .and_then(|path| path.parent())
+        .ok_or(SupervisorError::UnsafePath)?;
+    let versions_root = state_root.join("Versions");
+    let deployment_store = WindowsDeploymentStore::open(
+        &versions_root,
+        &config.audit_root,
+        &config.service_sid,
+        &config.client_sid,
+    )?;
+    let recovery = deployment_store.reconcile(
+        &mut deployment.journal,
+        &deployment.active_pointer_path,
+    )?;
+    let active_version = deployment_store.active_version(&deployment.active_pointer_path)?;
+    let health_metadata = match active_version {
+        Some(version) => json!({
+            "bundle_id": version.bundle_id,
+            "source_commit": version.source_commit,
+            "path": version.path.to_string_lossy().to_string()
+        }),
+        None => serde_json::Value::Null,
+    };
     match recovery {
         crate::deployment::DeploymentRecovery::RestoredKnownGood { bundle_id } => {
             eprintln!("KSE deployment recovery restored known-good bundle {bundle_id}.");
@@ -242,11 +265,12 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
         if stop_requested == WAIT_OBJECT_0 {
             return Ok(());
         }
-        let session = serve_named_pipe_with_audit_journal(
+        let session = serve_named_pipe_with_audit_journal_and_health_metadata(
             SERVICE_PIPE_NAME,
             0,
             &config.client_sid,
             &mut journal,
+            health_metadata.clone(),
         );
         match session {
             Ok(()) => {}
