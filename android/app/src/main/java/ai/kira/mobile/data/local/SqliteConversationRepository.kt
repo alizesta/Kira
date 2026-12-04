@@ -141,6 +141,59 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
     }
 
     @Synchronized
+    override fun messagesPage(
+        accountId: AccountId,
+        deviceId: DeviceId,
+        characterId: CharacterId,
+        conversationId: ConversationId,
+        sessionId: ai.kira.mobile.domain.model.SessionId,
+        beforeSequenceExclusive: Long?,
+        limit: Int
+    ): List<ChatMessageRecord> {
+        require(beforeSequenceExclusive == null || beforeSequenceExclusive > 0L)
+        val db = database.readableDatabase
+        val conversationExists = db.rawQuery(
+            """
+            SELECT 1 FROM conversations
+            WHERE account_id = ? AND device_id = ? AND character_id = ?
+              AND conversation_id = ? AND session_id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(accountId.value, deviceId.value, characterId.value, conversationId.value, sessionId.value)
+        ).use { cursor -> cursor.moveToFirst() }
+        if (!conversationExists) {
+            throw SecurityException("Conversation context scope does not match the stored conversation.")
+        }
+
+        val cursorClause = if (beforeSequenceExclusive == null) "" else " AND sequence < ?"
+        val arguments = mutableListOf(
+            accountId.value, deviceId.value, characterId.value, conversationId.value, sessionId.value
+        )
+        if (beforeSequenceExclusive != null) arguments += beforeSequenceExclusive.toString()
+        arguments += limit.coerceIn(1, MAX_QUERY_LIMIT).toString()
+
+        val result = mutableListOf<ChatMessageRecord>()
+        db.rawQuery(
+            """
+            SELECT message_id, turn_id, role, content, route, sequence, created_at
+            FROM messages
+            WHERE account_id = ? AND device_id = ? AND character_id = ?
+              AND conversation_id = ? AND session_id = ?$cursorClause
+            ORDER BY sequence DESC LIMIT ?
+            """.trimIndent(),
+            arguments.toTypedArray()
+        ).use { cursor ->
+            while (cursor.moveToNext()) result += ChatMessageRecord(
+                accountId, deviceId, characterId, conversationId, sessionId,
+                MessageId(cursor.getString(0)), cursor.getString(1),
+                MessageRole.fromStorage(cursor.getString(2)), cursor.getString(3),
+                cursor.getString(4), cursor.getLong(5), cursor.getLong(6)
+            )
+        }
+        return result.asReversed()
+    }
+
+    @Synchronized
     override fun messages(accountId: AccountId, deviceId: DeviceId, conversationId: ConversationId, limit: Int): List<ChatMessageRecord> {
         val result = mutableListOf<ChatMessageRecord>()
         database.readableDatabase.rawQuery(
