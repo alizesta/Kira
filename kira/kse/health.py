@@ -474,6 +474,62 @@ class SelfHealthService:
         finally:
             self._check_lock.release()
 
+    def check_probe(
+        self,
+        component_id: str,
+        *,
+        correlation_id: str | None = None,
+    ) -> ProbeObservation:
+        """Re-run exactly one registered probe through its existing bounded worker.
+
+        This is intended for owner-controlled recovery checks. It does not
+        replace the regular whole-system snapshot and never starts a second
+        worker for a component that is already running.
+        """
+        component = _safe_id(component_id, label="component_id")
+        correlation = self._correlation_id(correlation_id)
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("SelfHealthService is closed.")
+            slot = self._slots.get(component)
+        if slot is None:
+            raise KeyError(f"Health probe is not registered: {component}")
+
+        call, error = slot.submit(time.monotonic())
+        if call is None:
+            observation = self._unknown_observation(slot.probe, error or "PROBE_UNAVAILABLE")
+        else:
+            remaining = max(0.0, call.deadline - time.monotonic())
+            call.done.wait(remaining)
+            if (
+                not call.done.is_set()
+                or (call.finished_at is not None and call.finished_at > call.deadline)
+            ):
+                observation = self._unknown_observation(slot.probe, "PROBE_TIMEOUT")
+                observation = replace(
+                    observation,
+                    duration_ms=max(0.0, (time.monotonic() - call.queued_at) * 1000.0),
+                )
+            elif call.error_code:
+                observation = self._unknown_observation(slot.probe, call.error_code)
+                observation = replace(observation, duration_ms=call.duration_ms)
+            elif call.result is None:
+                observation = self._unknown_observation(slot.probe, "PROBE_NO_RESULT")
+                observation = replace(observation, duration_ms=call.duration_ms)
+            else:
+                result = call.result
+                observation = ProbeObservation(
+                    component,
+                    result.status,
+                    result.reason_code,
+                    slot.probe.critical,
+                    float(result.confidence),
+                    result.severity or self._default_severity(result.status, slot.probe.critical),
+                    call.duration_ms,
+                )
+        self._update_fault_state(observation, correlation)
+        return observation
+
     def diagnostic_history(self) -> tuple[DiagnosticRecord, ...]:
         with self._lock:
             return tuple(self._diagnostics.values())
