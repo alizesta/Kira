@@ -8,6 +8,14 @@ from .staged_patch import (
     PatchFileRecord, PatchManifestRecord, StagedPatchArtifact,
     StagedPatchError, StagedPatchService,
 )
+from .maintenance_orchestrator import (
+    MaintenanceApprovalVerifier,
+    MaintenanceError,
+    MaintenanceSnapshot,
+    MaintenanceState,
+    SelfMaintenanceOrchestrator,
+)
+
 from .workflow_lifecycle import (
     AuditEvent,
     AuditJournal,
@@ -173,6 +181,11 @@ from .migration import (
 )
 
 __all__ = [
+    "MaintenanceApprovalVerifier",
+    "MaintenanceError",
+    "MaintenanceSnapshot",
+    "MaintenanceState",
+    "SelfMaintenanceOrchestrator",
     "MetricDelta",
     "RegressionEvaluation",
     "evaluate_before_after",

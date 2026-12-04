@@ -900,7 +900,9 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Acceptance criteria**
 - Every transition is explicit; owner controls are effective; no deployment proceeds without required approval and validation.
 
-**Progress (2026-12-04):** Started after KSE-08.3 source/contract implementation. Build a persisted, fail-closed lifecycle controller on the KSE-04 audit journal; this state-machine layer will not start a scheduler or execute deployment operations.
+**Progress (2026-12-04):** Added a persisted SelfMaintenanceOrchestrator state machine backed by the KSE-04 append-only hash-chained AuditJournal. It models inspect → diagnose → propose → owner approval → stage → validate → ready → deploy → verify → report, with explicit pause/resume, deny, cancel, emergency-stop request and safe-stop acknowledgement. Staging requires a consumed one-time owner approval; deployment requires both approval and a passing content-addressed validation report. Audit append failure prevents in-memory state mutation. Restart recovery pauses safe pre-deployment phases; interrupted deployment/verification is marked outcome-uncertain and requires owner/KSE-06 reconciliation rather than resuming or retrying. Added 13 focused regression tests and public API exports. The orchestrator is a lifecycle controller only: no scheduler, tool runner, permission grant or deployment executor is enabled.
+
+**Verification and limits:** 13 focused tests are authored but not executed. Python imports/type checks, end-to-end owner approval integration, scheduler, process interruption/power-loss drills and live KSE-06 reconciliation were not run. The trusted one-time owner approval verifier remains an injected production dependency; absent verifier blocks approval and staging.
 
 
 ## KSE-10.2 — Budgets, Checkpoints & Single-Writer Coordination
