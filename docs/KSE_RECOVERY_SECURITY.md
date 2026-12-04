@@ -41,7 +41,9 @@ These are defense-in-depth checks, not a race-free filesystem sandbox. A product
 
 Manifest schema v1 records a bundle ID, a full Git commit identifier, creation timestamp, and relative file paths with lengths and SHA-256 digests. The verifier caps manifest size, file count and total bundle size, rejects duplicate paths, and checks each file before reporting a verified bundle.
 
-The manifest digest must come from supervisor-owned storage protected by Windows ACLs and not writable by the Kira agent. This crate accepts that digest as an explicit input; it does not load or protect the trust anchor itself. A digest stored beside a writable manifest is not a trust anchor.
+The Windows implementation now exposes `read_protected_recovery_trust_anchor` and `verify_recovery_bundle_with_protected_anchor`. The loader accepts only the fixed existing file `recovery-manifest.sha256` under the exact protected audit-root DACL, opens it read-only with no write/delete sharing, rejects reparse points, directories and hard links, and requires exactly 64 ASCII hexadecimal characters with no trailing newline or data. Its file DACL must be exactly `D:P(A;;RC;;;OW)(A;;0x00120089;;;SERVICE_SID)(A;;GA;;;SY)`; the service SID must be an enabled member of the current process token. The combined verifier loads this digest itself and passes it to the existing manifest/bundle hash verifier, so IPC/model input cannot supply or override the trust anchor.
+
+The trusted installer must provision this file from an owner-approved release manifest and protect its parent directory and every ancestor. The supervisor never creates or repairs the trust-anchor file, and a candidate bundle must never be allowed to replace it. The new API verifies bundle integrity only; it is not connected to an activation/restore engine. Non-Windows builds retain the lower-level verifier that requires an explicit digest for deterministic tests and offline tooling.
 
 ## Crash-loop and deployment state
 
@@ -49,7 +51,7 @@ The policy enters safe mode after the first consecutive startup failure and halt
 
 ## Required Windows installation plan
 
-1. Install the supervisor binary, policy, trust-anchor database, and recovery bundles under a dedicated Program Files location with owner/SYSTEM write access only; the interactive Kira account receives read/execute only. Provision the audit root with the exact protected service DACL above (substitute the actual service SID); verify every ancestor denies untrusted create/rename/delete rights.
+1. Install the supervisor binary, policy and recovery bundles under a dedicated Program Files location with owner/SYSTEM write access only; the interactive Kira account receives read/execute only. Provision the audit root with the exact protected service DACL above (substitute the actual service SID), place the owner-approved 64-hex manifest digest in `recovery-manifest.sha256` with the exact read-only file DACL above, and verify every ancestor denies untrusted create/rename/delete rights.
 2. Run under a dedicated low-privilege service identity. Do not request administrator elevation from the Kira UI.
 3. Use a Windows named pipe with an explicit DACL granting access only to the intended user/service SID. Verify client PID and token SID on connection; reject remote clients.
 4. Prefer a service-managed process lifecycle. If a worker backend is later added, use a restricted token plus Job Object limits (kill-on-close, active process limit, memory and CPU controls). AppContainer or a disposable VM may be used for stronger isolation.
