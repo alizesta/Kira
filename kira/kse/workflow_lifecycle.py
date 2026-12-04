@@ -186,6 +186,8 @@ class AuditJournal:
         hashes = tuple(patch_sha256s)
         if len(hashes) > _MAX_PATCHES or any(not _SHA256_RE.fullmatch(value or "") for value in hashes):
             raise WorkflowLifecycleError("Patch digest list is invalid.")
+        if details is not None and not isinstance(details, Mapping):
+            raise WorkflowLifecycleError("Audit event details must be a mapping.")
         safe_details = _redact(details or {})
         with self._lock:
             events = self._read_verified()
@@ -367,7 +369,7 @@ class WorkflowLifecycle:
         completed_at: str | None = None,
     ) -> AuditEvent:
         with self._lock:
-            self._require_state({"RUNNING", "PAUSED"})
+            self._require_state({"RUNNING"})
             call = ToolCallAudit(
                 tool_id=tool_id,
                 status=status,
@@ -380,7 +382,7 @@ class WorkflowLifecycle:
 
     def attach_patch(self, artifact: StagedPatchArtifact) -> AuditEvent:
         with self._lock:
-            self._require_state({"RUNNING", "PAUSED"})
+            self._require_state({"RUNNING"})
             self.patch_service.verify_artifact(artifact)
             if artifact.manifest.base_revision != self.source_revision:
                 raise WorkflowLifecycleError("Patch base revision differs from the workflow source revision.")
