@@ -20,17 +20,18 @@ Schema version 5 adds `core_account_settings`, keyed by account and device. The 
 
 Character profile and shared-memory documents continue to use the existing account/device/character/type revision cache. Device-only character preferences and local conversation transcripts are not written into Core shared data.
 
-## Pagination limitation — backend work required
+## Cursor pagination
 
-The currently audited Core server implementation returns at most 200 conversations and 5,000 messages, and its handlers do not consume the cursor parameters declared in the OpenAPI contract. The active Android branch does not contain the Core server or OpenAPI source to change this behavior safely.
+The active branch now includes the Core service and OpenAPI contract with signed keyset pagination:
 
-Accordingly, this client:
-- does not invent or send synthetic cursors;
-- marks cursor pagination unavailable;
-- reports when a response reaches the server's fixed maximum, where older history may have been omitted;
-- does not claim complete account history when the fixed maximum is reached.
+- Conversations are ordered by `updated_at DESC, id DESC`, with a maximum page size of 200.
+- Messages are ordered by `created_at ASC, id ASC`, with a maximum page size of 500.
+- Responses include `pagination_version: keyset-v1`, `has_more`, and an opaque `next_cursor` when another page exists.
+- Cursors are HMAC-signed with the Core token secret and bound to the authenticated account plus the conversation endpoint/filter scope. Reuse across accounts, characters, conversations or endpoint types is rejected.
+- The Android client sends only allowlisted query parameters, validates the pagination capability marker and cursor consistency, and exposes the next cursor to callers. The Connected chat view loads additional message pages only after an explicit user action.
+- Older Core deployments that do not advertise `keyset-v1` remain detectable; the client reports their legacy fixed-limit behavior rather than pretending pagination is active.
 
-True cursor pagination remains blocked on a compatible server/API implementation with stable ordering and continuation cursors. AND-019 must not be marked complete until that contract is available and integrated.
+The server implementation is source-integrated but not deployed or live-verified. Cursor validity depends on a stable `KIRA_TOKEN_SECRET`; rotating that secret invalidates outstanding cursors, which clients must handle by restarting pagination from the first page.
 
 ## History ownership and compatibility
 
