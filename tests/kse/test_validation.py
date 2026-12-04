@@ -98,7 +98,7 @@ class ValidationRegistryTests(unittest.TestCase):
                 },
             )
 
-    def test_missing_mandatory_result_blocks_promotion_even_if_other_checks_pass(self) -> None:
+    def test_missing_optional_result_remains_visible_without_becoming_pass(self) -> None:
         registry = ValidationRegistry(
             (
                 ValidationCheckDefinition("required", ValidationTier.STATIC, "Required", "true"),
@@ -139,6 +139,25 @@ class ValidationRegistryTests(unittest.TestCase):
             },
         )
         self.assertEqual(failed.status, ReportStatus.FAIL)
+
+    def test_secret_values_are_redacted_from_report_summaries_and_commands(self) -> None:
+        registry = ValidationRegistry((
+            ValidationCheckDefinition("static.diff", ValidationTier.STATIC, "Diff", "tool --token placeholder"),
+        ))
+        report = registry.build_report(
+            patch_sha256="2" * 64,
+            results={
+                "static.diff": ValidationCheckResult(
+                    "static.diff", CheckStatus.FAIL,
+                    detail="Request failed with token=ghp_abcdefghijklmnopqrstuvwxyz123456",
+                    command="tool --api-key sk-abcdefghijklmnopqrstuvwxyz123456",
+                )
+            },
+        )
+        serialized = repr(report.to_dict())
+        self.assertNotIn("ghp_abcdefghijklmnopqrstuvwxyz123456", serialized)
+        self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz123456", serialized)
+        self.assertIn("[REDACTED]", serialized)
 
     def test_passing_check_requires_evidence(self) -> None:
         with self.assertRaisesRegex(ValueError, "requires at least one evidence"):
