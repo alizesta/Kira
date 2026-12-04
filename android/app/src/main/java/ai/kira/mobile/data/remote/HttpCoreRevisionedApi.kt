@@ -1,6 +1,5 @@
 package ai.kira.mobile.data.remote
 
-import ai.kira.mobile.application.sync.CoreRevisionConflictException
 import ai.kira.mobile.application.sync.CoreRevisionedApi
 import ai.kira.mobile.domain.model.RevisionedPayload
 import org.json.JSONArray
@@ -29,6 +28,7 @@ class HttpCoreRevisionedApi(
 
     override fun putMemory(characterId: String, expectedRevision: Long, payload: String): RevisionedPayload {
         require(expectedRevision >= 0L)
+        require(payload.length <= RevisionedPayload.MAX_PAYLOAD_CHARS)
         val items = JSONArray(payload)
         val response = transport.request(
             "PUT",
@@ -61,6 +61,7 @@ class HttpCoreRevisionedApi(
         payload: String
     ): RevisionedPayload {
         require(expectedRevision >= 0L)
+        require(payload.length <= RevisionedPayload.MAX_PAYLOAD_CHARS)
         val profile = JSONObject(payload)
         val response = transport.request(
             "PUT",
