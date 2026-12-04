@@ -23,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.EOFException
 import java.net.ConnectException
 import java.net.UnknownHostException
 import java.net.URLEncoder
@@ -95,7 +96,15 @@ class OkHttpProviderTransport(
                 var receivedEvent = false
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    val line = source.readUtf8Line() ?: break
+                    val line = try {
+                        source.readUtf8LineStrict(MAX_LINE_BYTES.toLong())
+                    } catch (error: EOFException) {
+                        if (source.exhausted()) null
+                        else throw ModelGatewayException(
+                            ModelFailureKind.INVALID_RESPONSE, false,
+                            "Provider stream line exceeded the response limit.", error
+                        )
+                    } ?: break
                     totalChars += line.length
                     if (totalChars > MAX_STREAM_CHARS) {
                         throw ModelGatewayException(ModelFailureKind.INVALID_RESPONSE, false, "Provider stream exceeded the response limit.")
@@ -188,5 +197,6 @@ class OkHttpProviderTransport(
     private companion object {
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val MAX_STREAM_CHARS = 4 * 1024 * 1024
+        const val MAX_LINE_BYTES = 64 * 1024
     }
 }
