@@ -1,0 +1,68 @@
+# Android Rust build baseline (AND-034)
+
+## Pinned build matrix
+
+| Component | Pinned value |
+|---|---|
+| Rust toolchain | 1.100.1 (\`rust/rust-toolchain.toml\`) |
+| Android NDK | 29.0.14206865 (\`android/app/build.gradle.kts\`) |
+| cargo-ndk | 4.1.2 (Gradle preflight rejects other versions) |
+| Rust target | \`aarch64-linux-android\` |
+| Android ABI | \`arm64-v8a\` only |
+| NDK API floor | 26 (matches Android \`minSdk\`) |
+| Native artifact | \`libkira_android_native.so\` |
+
+NDK r29 is used because it supports the current Android toolchain and emits 16 KB-aligned ELF segments by default. The Rust target is built for the arm64 ABI only; x86_64 emulators are intentionally not packaged in this first native slice.
+
+## Android aggregation crate
+
+\`kira_android_native\` is the only Rust package wired into the Android Gradle build. It aggregates:
+
+- \`kira-core\` with its SQLite feature
+- \`kira-emotional-engine\`
+- \`kira-memory-engine\`
+- \`kira-voice-text\`
+- \`kira-voice-asr-protocol\`
+
+The wrapper has no Python runtime dependency. PyO3 is optional in the emotion and memory crates and their Python adapter modules are gated behind \`python-extension\`; Android builds use the default feature set and do not compile/link Python.
+
+The current native library exports only a stable ABI-version smoke-test symbol. JNI class/method bindings and Kotlin ownership are AND-035; Rust Memory/Emotion/Voice runtime integration is AND-036.
+
+## Portability and dependency boundary
+
+- The Android closure uses pure Rust domain logic, Serde/JSON, regex/text normalization and bundled SQLite through \`rusqlite\`/\`libsqlite3-sys\`.
+- SQLite is built from bundled C sources with the pinned NDK toolchain; no system SQLite library or desktop installation is assumed.
+- Memory and emotion persistence APIs accept caller-provided paths. The future JNI adapter must pass paths under Android app-private \`Context.filesDir\`; it must not reuse Windows drive paths, user profile directories, environment-variable discovery or desktop application-data paths.
+- The shared SQLite helpers use ordinary file handles, transactions, integrity checks and online backup APIs. Runtime validation on Android storage, WAL and backup behavior remains an acceptance gate.
+- \`kira_voice_runtime\` (CPAL device ownership), live-audio bridge (CPAL/Tokio/WebSocket), desktop ASR/TTS host executables and \`kse-supervisor\` are intentionally excluded. Android Kotlin owns microphone/speaker lifecycle and the existing Android Shenava integration; a desktop process supervisor is not an Android capability.
+- \`kira_voice_text\` and \`kira_voice_asr_protocol\` are included because they have no desktop device/process ownership. The ASR host protocol is a data contract only; this crate does not spawn a host process.
+- First-party crates declare \`LicenseRef-Proprietary\`. This task adds no third-party Rust dependency to the Android aggregation crate. The resolved transitive license inventory still needs a release-time \`cargo-deny\`/metadata audit; no license approval is inferred from a Cargo manifest alone.
+- NDK r29 produces 16 KB-aligned native libraries by default. The existing Sherpa ONNX AAR also contributes prebuilt native libraries and must be independently checked for 16 KB ELF alignment before release.
+
+## Build invocation
+
+Install the pinned tools once:
+
+\`\`\`powershell
+rustup toolchain install 1.100.1 --component rustfmt --component clippy --target aarch64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+\`\`\`
+
+Then build from Android Studio/Gradle or from the repository root:
+
+\`\`\`powershell
+cd android
+.\\gradlew.bat :app:preBuild
+\`\`\`
+
+The Gradle task resolves the SDK from \`ANDROID_SDK_ROOT\`, \`ANDROID_HOME\` or \`android/local.properties\`, verifies the exact NDK directory, verifies \`cargo-ndk 4.1.2\`, and runs a locked release build for \`arm64-v8a\`. The generated shared library is placed under \`android/app/build/generated/jniLibs/rust/arm64-v8a\`; generated output is not committed.
+
+Equivalent direct command from \`rust/\`:
+
+\`\`\`powershell
+cargo ndk -t arm64-v8a --platform 26 -o ../android/app/build/generated/jniLibs/rust build --manifest-path Cargo.toml --package kira-android-native --release --locked
+\`\`\`
+
+## Verification boundary
+
+Source and build wiring only. This environment does not have the Android SDK/NDK or a configured Rust Android linker, so no cargo check/build, APK packaging, ELF alignment inspection, Gradle build or device runtime result is claimed. AND-034 remains phase-gate pending until the owner runs the pinned native build and verifies the produced \`.so\` plus every prebuilt AAR native library.
