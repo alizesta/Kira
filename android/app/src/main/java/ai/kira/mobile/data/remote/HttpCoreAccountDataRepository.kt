@@ -9,12 +9,12 @@ import ai.kira.mobile.domain.model.CoreConversationPage
 import ai.kira.mobile.domain.model.CoreMessageDocument
 import ai.kira.mobile.domain.model.CoreMessagePage
 import ai.kira.mobile.domain.repository.CoreAccountDataRepository
+import ai.kira.mobile.domain.repository.CoreAccountRevisionConflictException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
 
 /** Reads account-owned Core data without mixing it into device-local transcript storage. */
 internal class HttpCoreAccountDataRepository(
@@ -49,10 +49,17 @@ internal class HttpCoreAccountDataRepository(
         require(expectedRevision >= 0L)
         require(settingsJson.length <= CoreAccountSettings.MAX_SETTINGS_CHARS)
         val settings = JSONObject(settingsJson)
-        val response = transport.request(
-            "PUT", "/v1/settings",
-            JSONObject().put("revision", expectedRevision).put("settings", settings)
-        )
+        val response = try {
+            transport.request(
+                "PUT", "/v1/settings",
+                JSONObject().put("revision", expectedRevision).put("settings", settings)
+            )
+        } catch (error: CoreTransportException) {
+            if (error.kind == CoreFailureKind.CONFLICT) {
+                throw CoreAccountRevisionConflictException(error.currentRevision)
+            }
+            throw error
+        }
         val revision = response.optLong("revision", -1L)
         require(revision > expectedRevision) { "Core did not advance the settings revision." }
         CoreAccountSettings(revision, settings.toString(), response.optString("updated_at").take(MAX_TIMESTAMP_CHARS))
