@@ -15,8 +15,8 @@ data class SharedSyncResult(
 )
 
 /**
- * Reconciles account-shared documents without ever writing device-only preferences.
- * A 409 is surfaced as a durable conflict; no last-write-wins merge is attempted.
+ * Revision-aware shared document sync. Dirty local payloads and conflict snapshots
+ * are never aged out or overwritten by a background refresh.
  */
 class CoreRevisionSyncCoordinator(
     private val remote: CoreRevisionedDataSource,
@@ -25,6 +25,11 @@ class CoreRevisionSyncCoordinator(
 ) {
     @Synchronized
     fun refresh(key: SharedDocumentKey): SharedSyncResult {
+        cache.pruneExpired(nowMillis(), CACHE_TTL_MILLIS)
+        cache.readConflict(key)?.let { conflict ->
+            return SharedSyncResult(SharedSyncState.CONFLICT, conflict.remoteRevision, conflict)
+        }
+
         val remoteDocument = remote.fetch(key)
         val cached = cache.read(key)
         if (cached == null) {
@@ -32,7 +37,6 @@ class CoreRevisionSyncCoordinator(
                 val latest = cache.read(key)
                 return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: remoteDocument.revision)
             }
-            cache.clearConflict(key)
             return SharedSyncResult(SharedSyncState.UPDATED_FROM_CORE, remoteDocument.revision)
         }
         if (cached.dirty) {
@@ -56,7 +60,6 @@ class CoreRevisionSyncCoordinator(
             val latest = cache.read(key)
             return SharedSyncResult(SharedSyncState.REMOTE_STALE, latest?.serverRevision ?: cached.serverRevision)
         }
-        cache.clearConflict(key)
         return SharedSyncResult(
             if (remoteDocument.revision == cached.serverRevision) SharedSyncState.UP_TO_DATE
             else SharedSyncState.UPDATED_FROM_CORE,
@@ -67,6 +70,10 @@ class CoreRevisionSyncCoordinator(
     @Synchronized
     fun saveLocal(key: SharedDocumentKey, payload: String): SharedSyncResult {
         require(payload.length <= RevisionedPayload.MAX_PAYLOAD_CHARS)
+        cache.pruneExpired(nowMillis(), CACHE_TTL_MILLIS)
+        cache.readConflict(key)?.let { conflict ->
+            return SharedSyncResult(SharedSyncState.CONFLICT, conflict.remoteRevision, conflict)
+        }
         val current = cache.read(key)
         val baseRevision = current?.serverRevision ?: 0L
         if (!cache.write(key, CachedSharedDocument(baseRevision, payload, dirty = true, updatedAtMillis = nowMillis()))) {
@@ -91,6 +98,7 @@ class CoreRevisionSyncCoordinator(
                 baseRevision, payload, latest.revision, latest.payload, nowMillis()
             )
             cache.writeConflict(key, conflict)
+            cache.write(key, latest.toCache(dirty = false))
             SharedSyncResult(SharedSyncState.CONFLICT, conflict.remoteRevision, conflict)
         }
     }
@@ -135,10 +143,15 @@ class CoreRevisionSyncCoordinator(
                 detectedAtMillis = nowMillis()
             )
             cache.writeConflict(key, next)
+            cache.write(key, latest.toCache(dirty = false))
             SharedSyncResult(SharedSyncState.CONFLICT, next.remoteRevision, next)
         }
     }
 
     private fun RevisionedPayload.toCache(dirty: Boolean) =
         CachedSharedDocument(revision, payload, dirty, updatedAtMillis)
+
+    private companion object {
+        const val CACHE_TTL_MILLIS = 30L * 24L * 60L * 60L * 1000L
+    }
 }
