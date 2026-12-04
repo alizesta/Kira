@@ -103,6 +103,28 @@ pub fn verify_recovery_bundle(
     })
 }
 
+/// Verify a recovery bundle using the digest loaded from the protected
+/// Windows trust-anchor file. The caller cannot supply or override the digest.
+/// This verifies bundle integrity only; it does not activate or restore files.
+#[cfg(windows)]
+pub fn verify_recovery_bundle_with_protected_anchor(
+    recovery_root: &Path,
+    manifest_bytes: &[u8],
+    protected_directory: &Path,
+    service_sid: &str,
+) -> Result<VerifiedRecoveryBundle> {
+    let trusted_manifest_sha256 =
+        crate::windows_audit::read_protected_recovery_trust_anchor(
+            protected_directory,
+            service_sid,
+        )?;
+    verify_recovery_bundle(
+        recovery_root,
+        manifest_bytes,
+        &trusted_manifest_sha256,
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryMode {
     Normal,
