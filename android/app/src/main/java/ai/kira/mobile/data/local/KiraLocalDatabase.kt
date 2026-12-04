@@ -113,6 +113,7 @@ class KiraLocalDatabase(context: Context) :
         createLocalMemoryTable(db)
         createCoreSharedCacheTables(db)
         createCoreAccountSettingsCacheTable(db)
+        createCoreAccountSettingsConflictTable(db)
         createChatOutboxTable(db)
         db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
         db.execSQL("CREATE INDEX idx_sessions_character_activity ON sessions(account_id, device_id, character_id, last_active_at DESC)")
@@ -133,14 +134,15 @@ class KiraLocalDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "kira_android.db"
-        const val DATABASE_VERSION = 7
+        const val DATABASE_VERSION = 8
         val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(
             2 to ::migrateToVersion2,
             3 to ::migrateToVersion3,
             4 to ::migrateToVersion4,
             5 to ::migrateToVersion5,
             6 to ::migrateToVersion6,
-            7 to ::migrateToVersion7
+            7 to ::migrateToVersion7,
+            8 to ::migrateToVersion8
         )
 
         private fun migrateToVersion4(db: SQLiteDatabase) {
@@ -269,6 +271,25 @@ class KiraLocalDatabase(context: Context) :
                     revision INTEGER NOT NULL CHECK(revision >= 0),
                     settings_json TEXT NOT NULL CHECK(length(settings_json) <= 256000),
                     updated_at INTEGER NOT NULL CHECK(updated_at >= 0),
+                    PRIMARY KEY(account_id, device_id)
+                )
+            """.trimIndent())
+        }
+
+        private fun migrateToVersion8(db: SQLiteDatabase) {
+            createCoreAccountSettingsConflictTable(db)
+        }
+
+        private fun createCoreAccountSettingsConflictTable(db: SQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS core_account_settings_conflicts (
+                    account_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    base_revision INTEGER NOT NULL CHECK(base_revision >= 0),
+                    local_settings_json TEXT NOT NULL CHECK(length(local_settings_json) <= 256000),
+                    remote_revision INTEGER NOT NULL CHECK(remote_revision >= 0),
+                    remote_settings_json TEXT NOT NULL CHECK(length(remote_settings_json) <= 256000),
+                    detected_at INTEGER NOT NULL CHECK(detected_at >= 0),
                     PRIMARY KEY(account_id, device_id)
                 )
             """.trimIndent())
