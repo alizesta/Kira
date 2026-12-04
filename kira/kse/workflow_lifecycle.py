@@ -450,10 +450,10 @@ class WorkflowLifecycle:
                 ).encode("utf-8", errors="strict")
                 canonical_record = json.dumps(
                     manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
-                ).encode("utf-8", errors="strict") + b"\\n"
+                ).encode("utf-8", errors="strict") + b"\n"
             except (TypeError, ValueError, UnicodeEncodeError) as exc:
                 raise WorkflowLifecycleError("Owner handoff manifest is not canonical JSON.") from exc
-            actual_digest = hashlib.sha256(canonical_manifest + b"\\0" + patch_bytes).hexdigest()
+            actual_digest = hashlib.sha256(canonical_manifest + b"\0" + patch_bytes).hexdigest()
             if (
                 manifest_bytes != canonical_record
                 or not isinstance(claimed_digest, str)
