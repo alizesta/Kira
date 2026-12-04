@@ -10,7 +10,7 @@
 
 KSE-06.3 separates application-version rollback from user-data migration recovery. The Rust Recovery Supervisor owns immutable application versions, active-pointer switching and deployment recovery. Python KSE owns the migration plan, owner-approval gate and migration evidence contract. A database adapter may execute a migration only after the coordinator returns `READY`; it must report every side effect and result back through the typed lifecycle.
 
-`MigrationCoordinator` is deliberately a pure policy/state machine. It does not open files, issue SQL, run callbacks, create backups, restore data, start processes or grant permissions. No generic executor is introduced. Existing KSE-05.3 workflow/audit persistence is the intended place to persist each transition; this task creates no second journal or database.
+`MigrationCoordinator` is deliberately a pure policy/state machine. It does not open files, issue SQL, run callbacks, create backups, restore data, start processes or grant permissions. No generic executor is introduced. `persist_migration_record(record, audit_journal)` writes each serialized checkpoint into the existing KSE-05.3 hash-chained `AuditJournal`. Audit append errors propagate; the caller must not continue to a protected side effect without the durable receipt. This adds no second journal or database.
 
 ## Migration lifecycle
 
@@ -32,6 +32,8 @@ Before any migration is allowed to start, backup evidence must match:
 A backup that is merely present or copied is not enough. The pre-migration state hash supplied by the executor must equal the verified backup hash. After migration, the adapter must report the observed target schema, post-state SHA-256 and a validation evidence reference. A mismatch enters rollback; it is not a warning that can be ignored.
 
 The existing `kira.storage.backup_user_data` is a rolling convenience backup and currently does not emit a migration-scoped signed/hash manifest or a restore-test receipt. It is therefore **not yet sufficient** to satisfy this KSE migration gate by itself. The legacy data migration is copy-only and does not provide transactional schema migration evidence. The KSE coordinator refuses to treat either mechanism as stronger than the evidence actually available.
+
+The current exact Windows release allowlist still excludes the `kira/kse/` package and its schemas. This migration coordinator is therefore source/contract work on `new-main`, not yet part of an installed Windows release. Only the exact required KSE runtime modules and schema resources should be added to the release allowlist in a separately reviewed packaging change.
 
 ## Owner approval and data boundaries
 
