@@ -204,7 +204,7 @@ const PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS: u32 = 0x0012_00A1;
 
 /// Open the configured directory without following its final reparse point and
 /// require the exact non-inheriting installer DACL before opening any journal.
-fn validate_protected_audit_directory(
+pub(crate) fn validate_protected_audit_directory(
     directory: &Path,
     service_sid: &str,
 ) -> Result<(std::path::PathBuf, OwnedFileHandle)> {
@@ -496,7 +496,7 @@ impl Drop for LocalAllocation {
     }
 }
 
-struct OwnedFileHandle(HANDLE);
+pub(crate) struct OwnedFileHandle(HANDLE);
 
 impl OwnedFileHandle {
     fn release(self) -> HANDLE {
