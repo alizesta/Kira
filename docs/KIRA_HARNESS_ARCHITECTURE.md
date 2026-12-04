@@ -11,7 +11,7 @@ Kira will have **one application harness, one top-level run loop, one capability
 
 We are not installing LangGraph, OpenAI Agents SDK, PydanticAI or another agent framework beside the current stack. That would create a second runtime, second state model, second tool router and another source of truth. We will take the strongest architectural patterns from mature harnesses and implement them in Kira's existing modular monolith, using its current model routing, tool contracts, Rust engines, Windows UI and local-provider support.
 
-A harness is the trusted control plane around a model: it owns the run loop, context, model calls, tool dispatch, approvals, tracing, durable run state, cancellation and recovery. Execution compute is a separate capability: it runs scoped work in a bounded environment and returns structured evidence. This control-plane/compute-plane separation is the key design boundary, not a reason to create a cloud service or a second app. The current industry descriptions make the same distinction between harness state and sandbox session/workspace state.【turn762400search0】【turn762400search1】
+A harness is the trusted control plane around a model: it owns the run loop, context, model calls, tool dispatch, approvals, tracing, durable run state, cancellation and recovery. Execution compute is a separate capability: it runs scoped work in a bounded environment and returns structured evidence. This control-plane/compute-plane separation is the key design boundary, not a reason to create a cloud service or a second app. The current industry descriptions make the same distinction between harness state and sandbox session/workspace state.
 
 ### Non-negotiable architecture invariants
 
@@ -19,7 +19,7 @@ A harness is the trusted control plane around a model: it owns the run loop, con
 2. Chat, coding, web research, desktop/vision, Game Mode and KSE are **run profiles/capabilities**, not independent agents with their own loops.
 3. A specialist handoff changes the active profile/role inside the same run. It does not silently create a nested runner, independent approval queue or second task state machine.
 4. Every model-proposed action enters the same ACI/Tool Registry and the same deterministic policy decision path.
-5. The same run is paused and resumed after approval or interruption; it is not restarted as a new task. This preserves the useful approval-interruption pattern used by mature SDKs.【turn762400search6】
+5. The same run is paused and resumed after approval or interruption; it is not restarted as a new task. This preserves the useful approval-interruption pattern used by mature SDKs.
 6. Only the existing `HybridRouter` owns provider selection, retry/failover and provider transport policy. The harness calls it; it does not add another provider router.
 7. Only the existing `ToolRegistry` becomes the runtime capability catalogue. Text tool syntax, native function calling, MCP, plugins and UI commands are adapters into that catalogue—not competing dispatch systems.
 8. Only one canonical run store owns resumable run/task execution state. Chat transcripts, long-term memory and emotional state remain separate domain data because they are not interchangeable stores.
@@ -194,7 +194,7 @@ Use one trace/correlation context end-to-end. Existing structured logs remain op
 | Multiple autonomous agents/subagents | Not default. Same-run role/profile handoff only; no concurrent writers or hidden nested loops. |
 | Second scheduler/logger/provider gateway/tool registry/database | Forbidden unless an evidence-backed owner decision explicitly replaces the existing owner. |
 
-OpenAI's current materials explicitly separate harness control-plane responsibilities from sandbox compute and distinguish resumable run state from workspace/session state; the Kira plan adopts those patterns without importing their hosted infrastructure.【turn762400search0】【turn762400search2】
+OpenAI's current materials explicitly separate harness control-plane responsibilities from sandbox compute and distinguish resumable run state from workspace/session state; the Kira plan adopts those patterns without importing their hosted infrastructure.【turn762400search0】
 
 ## 11. Migration strategy
 
@@ -232,8 +232,8 @@ No user-visible capability is removed in the architecture phase. Old execution l
 
 - OpenAI, [Sandbox Agents: harness control plane vs compute plane, RunState/session/snapshot](https://developers.openai.com/api/docs/guides/agents/sandboxes).【turn762400search0】
 - OpenAI, [Agents API architecture: harness, environment and application server](https://developers.openai.com/api/docs/guides/agents-api/architecture).【turn762400search1】
-- OpenAI, [The next evolution of the Agents SDK, 15 April 2026](https://openai.com/index/the-next-evolution-of-the-agents-sdk/).【turn762400search2】
-- OpenAI Agents SDK, [Human-in-the-loop pause and resume](https://openai.github.io/openai-agents-js/guides/human-in-the-loop/).【turn762400search6】
-- OpenAI Agents SDK, [Handoff remains in one top-level run](https://openai.github.io/openai-agents-python/sandbox/guide/).【turn762400search3】
-- LangGraph, [Low-level stateful orchestration reference](https://docs.langchain.com/oss/python/langgraph/overview).【turn308462search1】
-- OpenHands, [Software Agent SDK architecture](https://github.com/OpenHands/software-agent-sdk).【turn762400search11】
+- OpenAI, [The next evolution of the Agents SDK, 15 April 2026](https://openai.com/index/the-next-evolution-of-the-agents-sdk/).
+- OpenAI Agents SDK, [Human-in-the-loop pause and resume](https://openai.github.io/openai-agents-js/guides/human-in-the-loop/).
+- OpenAI Agents SDK, [Handoff remains in one top-level run](https://openai.github.io/openai-agents-python/sandbox/guide/).
+- LangGraph, [Low-level stateful orchestration reference](https://docs.langchain.com/oss/python/langgraph/overview).
+- OpenHands, [Software Agent SDK architecture](https://github.com/OpenHands/software-agent-sdk).
