@@ -15,8 +15,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
-        INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
     },
     Security::{
         PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
@@ -33,6 +32,9 @@ use windows_sys::Win32::{
 
 const PIPE_BUFFER_BYTES: u32 = 4_096;
 const PIPE_DEFAULT_TIMEOUT_MS: u32 = 1_000;
+// Explicit read/write data and metadata rights. GENERIC_WRITE expands to
+// FILE_APPEND_DATA == FILE_CREATE_PIPE_INSTANCE for named pipes.
+const PIPE_CLIENT_ACCESS_MASK: u32 = 0x0012_019B;
 
 /// Connect to a supervisor pipe and verify its server PID before returning the stream.
 ///
@@ -51,7 +53,7 @@ pub fn connect_expected_server(
     let handle = unsafe {
         CreateFileW(
             wide_name.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE,
+            PIPE_CLIENT_ACCESS_MASK,
             0,
             null_mut(),
             OPEN_EXISTING,
@@ -178,7 +180,9 @@ pub fn accept_expected_client(
 }
 
 fn pipe_security_descriptor_sddl(client_sid: &str) -> String {
-    format!("D:P(A;;0x0012019B;;;{client_sid})(A;;GA;;;SY)")
+    // OW is the object-owner SID (the service identity that created the pipe).
+    // SY retains OS service management access; the client gets data/metadata only.
+    format!("D:P(A;;GA;;;OW)(A;;GA;;;SY)(A;;0x0012019B;;;{client_sid})")
 }
 
 fn validate_pipe_name(value: &str) -> Result<()> {
@@ -257,10 +261,12 @@ mod tests {
         let sddl = pipe_security_descriptor_sddl("S-1-5-21-100-200-300-1001");
         assert_eq!(
             sddl,
-            "D:P(A;;0x0012019B;;;S-1-5-21-100-200-300-1001)(A;;GA;;;SY)"
+            "D:P(A;;GA;;;OW)(A;;GA;;;SY)(A;;0x0012019B;;;S-1-5-21-100-200-300-1001)"
         );
         assert!(!sddl.contains("GRGW"));
+        assert!(!sddl.contains("GW"));
         assert!(!sddl.contains("0x0012019F"));
+        assert_eq!(PIPE_CLIENT_ACCESS_MASK, 0x0012_019B);
     }
 
     #[test]
