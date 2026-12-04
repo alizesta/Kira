@@ -313,7 +313,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 5 — Device mode, synchronization and recovery (AND-022–AND-025)
 
-- [ ] **AND-022 — Define and enforce the Device-mode capability boundary.** Document supported chat/provider/memory/voice/Skills/device features; only use device-configured routes and never sync local endpoints or secrets.
+- [~] **AND-022 — Define and enforce the Device-mode capability boundary. — @ChatGPT** Document supported chat/provider/memory/voice/Skills/device features; only use device-configured routes and never sync local endpoints or secrets.
 - [ ] **AND-023 — Implement durable outbox and idempotent reconciliation.** Stable request IDs, uncertain-send recovery and duplicate prevention across retries/process death.
 - [ ] **AND-024 — Implement conflict-aware sync and cache lifecycle.** Revision-based profile/settings/memory merge, transcript ordering, account switching, TTL/size caps, logout and clear-data behavior.
 - [ ] **AND-025 — Implement safe recovery and data portability.** Reboot/process restoration without replaying side effects or recording; consent-based versioned export/import, integrity checks and non-destructive preview.
