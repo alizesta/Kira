@@ -221,8 +221,6 @@ class StagedPatchService:
                     raise StagedPatchError(f"Source file exceeds the configured size limit: {path}")
                 if hashlib.sha256(original).hexdigest() != source_file.sha256:
                     raise StagedPatchError(f"Source file changed since the plan was created: {path}")
-                if self._git_blob_sha(original) != self._git_blob_sha(original):
-                    raise StagedPatchError("Source blob integrity check failed.")
 
             try:
                 original_text = original.decode("utf-8", errors="strict") if original else ""
@@ -304,9 +302,17 @@ class StagedPatchService:
         )
         manifest_bytes = self._canonical_json(manifest.to_dict()) + b"\n"
 
-        artifact_root = stage_root / ".kse" / "staged-patches" / patch_id
+        metadata_root = stage_root / ".kse"
+        patch_root = metadata_root / "staged-patches"
         try:
-            artifact_root.mkdir(mode=0o700, parents=True, exist_ok=False)
+            for directory in (metadata_root, patch_root):
+                if directory.is_symlink():
+                    raise StagedPatchError("Staging metadata path must not contain symbolic links.")
+                if directory.exists() and not directory.is_dir():
+                    raise StagedPatchError("Staging metadata path is not a directory.")
+                directory.mkdir(mode=0o700, exist_ok=True)
+            artifact_root = patch_root / patch_id
+            artifact_root.mkdir(mode=0o700, exist_ok=False)
             worktree_copy = artifact_root / "worktree"
             worktree_copy.mkdir(mode=0o700)
             for path, (operation, _new_text, _original, new_bytes) in normalized.items():
