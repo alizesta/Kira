@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Ephemeral screen context; frames are never persisted and have no replay buffer. */
+/** Ephemeral screen context; at most one bounded frame is retained in process memory. */
 data class ScreenContextFrame(
     val jpegBytes: ByteArray,
     val width: Int,
