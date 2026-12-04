@@ -351,6 +351,8 @@ class StagedPatchService:
         if not isinstance(artifact, StagedPatchArtifact):
             raise TypeError("artifact must be a StagedPatchArtifact.")
         manifest = artifact.manifest
+        if artifact.diff_preview != artifact.unified_diff:
+            raise StagedPatchError("Diff preview differs from the exported patch.")
         if (
             manifest.schema_version != "1.0"
             or not re.fullmatch(r"patch-[0-9a-f]{32}", manifest.patch_id or "")
@@ -407,6 +409,43 @@ class StagedPatchService:
                 raise StagedPatchError("Manifest contains invalid blob identities or operation semantics.")
         if len({item.path.casefold() for item in manifest.files}) != len(manifest.files):
             raise StagedPatchError("Manifest contains duplicate or case-colliding paths.")
+        manifest_paths = tuple(item.path for item in manifest.files)
+        diff_paths = self._diff_paths(artifact.unified_diff)
+        if diff_paths != manifest_paths:
+            raise StagedPatchError("Unified diff contains missing or unexpected file paths.")
+        expected_staged = tuple(sorted(
+            (item.path for item in manifest.files if item.operation != "DELETE"),
+            key=str.casefold,
+        ))
+        if artifact.staged_files != expected_staged:
+            raise StagedPatchError("Staged file list does not match the manifest.")
+        worktree_copy = resolved_patch.parent / "worktree"
+        if self._is_link_or_junction(worktree_copy) or not worktree_copy.is_dir():
+            raise StagedPatchError("Staged patch worktree copy is missing or unsafe.")
+        actual_staged: list[str] = []
+        for directory, dirnames, filenames in os.walk(worktree_copy, followlinks=False):
+            base = Path(directory)
+            for name in tuple(dirnames):
+                candidate = base / name
+                if self._is_link_or_junction(candidate):
+                    raise StagedPatchError("Staged patch contains a linked directory.")
+            for name in filenames:
+                candidate = base / name
+                if self._is_link_or_junction(candidate) or not candidate.is_file():
+                    raise StagedPatchError("Staged patch contains a linked or non-regular file.")
+                actual_staged.append(candidate.relative_to(worktree_copy).as_posix())
+        if tuple(sorted(actual_staged, key=str.casefold)) != expected_staged:
+            raise StagedPatchError("Staged worktree contains unexpected or missing files.")
+        for record in manifest.files:
+            staged_path = self._safe_join(worktree_copy, record.path, allow_missing=True)
+            if record.operation == "DELETE":
+                if staged_path.exists():
+                    raise StagedPatchError(f"Deleted path remains in staged worktree: {record.path}")
+            else:
+                if not staged_path.is_file():
+                    raise StagedPatchError(f"Staged file is missing: {record.path}")
+                if self._git_blob_sha(staged_path.read_bytes()) != record.new_blob_sha:
+                    raise StagedPatchError(f"Staged file content hash mismatch: {record.path}")
         diff = artifact.unified_diff.encode("utf-8")
         if len(diff) > self.max_patch_bytes:
             raise StagedPatchError("Patch exceeds the configured size limit.")
@@ -648,6 +687,25 @@ class StagedPatchService:
         output.extend(original[cursor:])
         if output != expected:
             raise StagedPatchError(f"Unified diff does not reproduce replacement content: {path}")
+
+    @staticmethod
+    def _diff_paths(unified_diff: str) -> tuple[str, ...]:
+        lines = unified_diff.splitlines()
+        paths: list[str] = []
+        index = 0
+        while index < len(lines) - 1:
+            if lines[index].startswith("--- a/") and lines[index + 1].startswith("+++ b/"):
+                old_path = StagedPatchService._safe_path(lines[index][6:])
+                new_path = StagedPatchService._safe_path(lines[index + 1][6:])
+                if old_path != new_path:
+                    raise StagedPatchError("Unified diff renames are not supported.")
+                paths.append(old_path)
+                index += 2
+                continue
+            index += 1
+        if not paths or len({path.casefold() for path in paths}) != len(paths):
+            raise StagedPatchError("Unified diff has no files or contains duplicate paths.")
+        return tuple(paths)
 
     @staticmethod
     def _diff_section(unified_diff: str, path: str) -> str:
