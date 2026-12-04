@@ -14,6 +14,14 @@ interface CoreAccountDataRepository {
     suspend fun getSettings(): CoreAccountSettings
     suspend fun putSettings(expectedRevision: Long, settingsJson: String): CoreAccountSettings
     suspend fun characterProfiles(): List<CoreCharacterProfileDocument>
-    suspend fun conversations(characterId: String? = null): CoreConversationPage
-    suspend fun messages(conversationId: String): CoreMessagePage
+    suspend fun conversations(
+        characterId: String? = null,
+        cursor: String? = null,
+        limit: Int = 100
+    ): CoreConversationPage
+    suspend fun messages(
+        conversationId: String,
+        cursor: String? = null,
+        limit: Int = 250
+    ): CoreMessagePage
 }
