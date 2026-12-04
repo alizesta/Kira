@@ -5,9 +5,11 @@ import ai.kira.mobile.data.local.KiraLocalDatabase
 import ai.kira.mobile.data.local.SqliteCharacterPreferencesRepository
 import ai.kira.mobile.data.local.SqliteConversationRepository
 import ai.kira.mobile.data.local.SqliteLocalIdentityRepository
+import ai.kira.mobile.data.local.SqliteLocalPreferencesRepository
 import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import ai.kira.mobile.domain.repository.LocalPreferencesRepository
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
@@ -20,6 +22,9 @@ class KiraContainer(context: Context) {
     }
     val characterPreferencesRepository: CharacterPreferencesRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteCharacterPreferencesRepository(localDatabase)
+    }
+    val localPreferencesRepository: LocalPreferencesRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteLocalPreferencesRepository(localDatabase)
     }
     val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteConversationRepository(localDatabase)

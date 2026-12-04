@@ -53,8 +53,8 @@ fun KiraApplicationRoot(container: KiraContainer) {
         try {
             val loaded = withContext(Dispatchers.IO) {
                 val identity = container.localIdentityRepository.getOrCreate()
-                val selected = container.characterPreferencesRepository.get(
-                    identity.accountId, identity.deviceId, CharacterId.KIRA, SELECTED_CHARACTER_KEY
+                val selected = container.localPreferencesRepository.get(
+                    identity.accountId, identity.deviceId, SELECTED_CHARACTER_KEY
                 )
                 identity to selected
             }
@@ -76,8 +76,8 @@ fun KiraApplicationRoot(container: KiraContainer) {
         val character = CharacterId.fromValue(selectedCharacter) ?: CharacterId.KIRA
         try {
             withContext(Dispatchers.IO) {
-                container.characterPreferencesRepository.put(
-                    identity.accountId, identity.deviceId, character, SELECTED_CHARACTER_KEY, character.value
+                container.localPreferencesRepository.put(
+                    identity.accountId, identity.deviceId, SELECTED_CHARACTER_KEY, character.value
                 )
             }
             storageError = null

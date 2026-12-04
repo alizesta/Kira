@@ -78,6 +78,18 @@ class KiraLocalDatabase(context: Context) :
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE device_preferences (
+                account_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                preference_key TEXT NOT NULL CHECK(length(preference_key) BETWEEN 1 AND 64),
+                preference_value TEXT NOT NULL CHECK(length(preference_value) <= 4096),
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(account_id, device_id, preference_key)
+            )
+            """.trimIndent()
+        )
         db.execSQL("CREATE INDEX idx_conversations_scope_updated ON conversations(account_id, device_id, character_id, updated_at DESC)")
         db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
         db.execSQL("CREATE INDEX idx_sessions_character_activity ON sessions(account_id, device_id, character_id, last_active_at DESC)")
