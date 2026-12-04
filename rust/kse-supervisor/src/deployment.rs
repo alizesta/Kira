@@ -351,7 +351,9 @@ impl DeploymentJournal {
         Ok(())
     }
 
-    /// Roll the active pointer back to the last durable Healthy bundle.
+    /// Idempotently restore the last durable Healthy bundle. If no baseline
+    /// exists, abandon any unbootstrapped candidate and clear the pointer so
+    /// the guarded compatibility worktree is the only fallback.
     pub fn rollback_to_last_known_good(&mut self, pointer_path: &Path) -> Result<String> {
         let Some(failed) = self.latest.clone() else {
             clear_active_pointer(pointer_path)?;
