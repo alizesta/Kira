@@ -14,13 +14,19 @@ data class ScreenContextFrame(
 
 object ScreenContextFrameBus {
     private val mutableActive = MutableStateFlow(false)
+    private val mutableStatus = MutableStateFlow<String?>(null)
     private val mutableLatestFrame = MutableStateFlow<ScreenContextFrame?>(null)
 
     val active: StateFlow<Boolean> = mutableActive.asStateFlow()
+    val status: StateFlow<String?> = mutableStatus.asStateFlow()
     val latestFrame: StateFlow<ScreenContextFrame?> = mutableLatestFrame.asStateFlow()
 
     internal fun setActive(value: Boolean) {
         mutableActive.value = value
+    }
+
+    internal fun setStatus(value: String?) {
+        mutableStatus.value = value
     }
 
     internal fun publish(frame: ScreenContextFrame) {
