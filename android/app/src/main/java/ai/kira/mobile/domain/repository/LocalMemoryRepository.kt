@@ -21,4 +21,5 @@ interface LocalMemoryRepository {
     fun clearSession(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, sessionId: SessionId): Int
     fun clearCharacter(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId): Int
     fun purgeExpired(accountId: AccountId, deviceId: DeviceId, nowMillis: Long): Int
+    fun clearDevice(accountId: AccountId, deviceId: DeviceId): Int
 }
