@@ -978,7 +978,9 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-11.3 — Autonomy Tier Acceptance & Release Sign-Off
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Hana (fail-closed autonomy acceptance policy, capability matrix, sign-off and release evidence contracts)
+
+**Progress (2026-12-04):** @Hana claimed the unowned implementation slice. Scope: build a fail-closed, revision/artifact-bound acceptance gate; define default capability tiers and explicit owner-override rules; add schema, focused tests and release documentation. No autonomy tier is promoted by implementation alone; target-Windows evidence and cryptographically verified owner sign-off remain mandatory.  
 **Primary agent:** Release Captain + Owner  
 **Depends on:** KSE-11.1, KSE-11.2, KSE-07, KSE-08, KSE-10, KSE-13, KSE-14  
 **Goal:** Begin in report-only mode. Enable automatic repair only for owner-approved allowlisted cases after acceptance. Keep updates/self-editing approval-gated until their own gates pass. Record machine, OS, Python/Rust versions, hardware, exact commands, outcomes and limitations. Enable unattended operation only for individually accepted low-risk capabilities.
