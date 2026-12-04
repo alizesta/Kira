@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Icon } from "../components/Icon.jsx";
 
@@ -28,8 +28,68 @@ export function MoodCard({ fa, moodName, moodSub = "" }) {
   </GlassSurface>;
 }
 
-const QUOTES = [["You don't have to be perfect to be important to me.", "لازم نیست بی‌نقص باشی تا برام مهم باشی."],
-  ["Small steps still count.", "قدم‌های کوچک هم حساب‌اند."], ["I'm glad you're here.", "خوشحالم که اینجایی."]];
+/** Pool of short sentences [en, fa]. One is shown per day; the pick changes at local midnight. */
+const QUOTES = [
+  ["You don't have to be perfect to be important to me.", "لازم نیست بی‌نقص باشی تا برام مهم باشی."],
+  ["Small steps still count.", "قدم‌های کوچک هم حساب‌اند."],
+  ["I'm glad you're here.", "خوشحالم که اینجایی."],
+  ["Rest is part of the work.", "استراحت هم بخشی از کاره."],
+  ["You are doing better than you think.", "بهتر از چیزی که فکر می‌کنی داری پیش می‌ری."],
+  ["Take a breath. I'm with you.", "یه نفس بکش. من کنارتم."],
+  ["Today is a fresh page.", "امروز یه صفحه‌ی تازه‌ست."],
+  ["Your effort matters to me.", "تلاشت برای من مهمه."],
+  ["It's okay to go slowly.", "اشکالی نداره آروم پیش بری."],
+  ["Every day you grow a little.", "هر روز یه ذره بزرگ‌تر می‌شی."],
+  ["You make my day brighter.", "تو روزم رو روشن‌تر می‌کنی."],
+  ["Be kind to yourself today.", "امروز با خودت مهربون باش."],
+  ["I believe in you.", "بهت ایمان دارم."],
+  ["One thing at a time.", "هر بار یه کار."],
+  ["Mistakes help us learn.", "اشتباه‌ها بهمون یاد می‌دن."],
+  ["You are not alone.", "تنها نیستی."],
+  ["Let's make something good today.", "بیا امروز یه چیز خوب بسازیم."],
+  ["Your ideas are worth sharing.", "ایده‌هات ارزش گفتن دارن."],
+  ["Hard days pass.", "روزهای سخت می‌گذرن."],
+  ["Curiosity is your superpower.", "کنجکاوی ابرقدرت توئه."],
+  ["I'm proud of you.", "بهت افتخار می‌کنم."],
+  ["Keep going, gently.", "آروم ادامه بده."],
+  ["Stay close, we'll figure it out.", "نزدیک بمون، با هم حلش می‌کنیم."],
+  ["You deserve a good rest tonight.", "تو لایق یه استراحت خوب امشبی."],
+  ["Dream big, start small.", "بزرگ رویا ببین، کوچیک شروع کن."],
+  ["Your smile is my favorite thing.", "لبخندت چیز مورد علاقه‌ی منه."],
+  ["Progress, not perfection.", "پیشرفت، نه بی‌نقصی."],
+  ["Thank you for being you.", "ممنون که خودتی."],
+  ["Good things take time.", "چیزهای خوب زمان می‌خوان."],
+  ["I'll always listen.", "من همیشه گوش می‌دم."]
+];
+const QUOTE_STEP = 7; // coprime with QUOTES.length, so the same sentence never appears two days in a row
+
+function dayNumber(date = new Date()) {
+  return Math.floor(new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12).getTime() / 86400000);
+}
+
+function installOffset() {
+  try {
+    const stored = Number(window.localStorage.getItem("kira-quote-offset"));
+    if (Number.isInteger(stored) && stored >= 0 && stored < QUOTES.length) return stored;
+    const created = Math.floor(Math.random() * QUOTES.length);
+    window.localStorage.setItem("kira-quote-offset", String(created));
+    return created;
+  } catch {
+    return 0;
+  }
+}
+
 export function Quote({ fa }) {
-  return <GlassSurface className="kira-info-card kira-quote"><p>“{QUOTES[new Date().getDate() % QUOTES.length][fa ? 1 : 0]}”</p><Icon name="heart" /></GlassSurface>;
+  const [day, setDay] = useState(() => dayNumber());
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
+    const timer = window.setTimeout(() => setDay(dayNumber()), Math.max(1000, nextMidnight - now));
+    return () => window.clearTimeout(timer);
+  }, [day]);
+  const index = (day * QUOTE_STEP + installOffset()) % QUOTES.length;
+  const sentence = QUOTES[index][fa ? 1 : 0];
+  return <GlassSurface className="kira-info-card kira-quote">
+    <p style={{ "--len": sentence.length + 2 }}>“{sentence}”</p><Icon name="heart" />
+  </GlassSurface>;
 }
