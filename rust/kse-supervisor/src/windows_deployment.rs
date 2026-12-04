@@ -47,6 +47,8 @@ const PARENT_SERVICE_ACCESS: u32 = 0x0012_00A0;
 const PARENT_TRAVERSE_ACCESS: u32 = 0x0010_0020;
 const VERSIONS_ROOT_SERVICE_ACCESS: u32 = 0x0012_00E4;
 const VERSIONS_ROOT_CLIENT_ACCESS: u32 = 0x0012_00A9;
+const STAGING_ROOT_SERVICE_ACCESS: u32 = 0x0012_00A9;
+const STAGING_ROOT_CLIENT_ACCESS: u32 = 0x0013_01FF;
 const VERSION_READ_EXECUTE_ACCESS: u32 = 0x0012_00A9;
 const MAX_VERSION_FILES: usize = 10_000;
 
@@ -82,10 +84,13 @@ pub struct ActiveVersion {
 pub struct WindowsDeploymentStore {
     versions_root: PathBuf,
     protected_audit_root: PathBuf,
+    staging_root: PathBuf,
     service_sid: String,
     client_sid: String,
     _state_root_handle: OwnedHandle,
+    _recovery_root_handle: OwnedHandle,
     _versions_root_handle: OwnedHandle,
+    _staging_root_handle: OwnedHandle,
 }
 
 impl WindowsDeploymentStore {
@@ -117,6 +122,21 @@ impl WindowsDeploymentStore {
                 "KSE state-root DACL does not match the installer-provisioned traverse-only policy",
             ));
         }
+        let recovery_root = protected_audit_root.parent().ok_or(SupervisorError::UnsafePath)?;
+        let recovery_root = canonical_directory(recovery_root)?;
+        if recovery_root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Recovery")) {
+            return Err(SupervisorError::UnsafePath);
+        }
+        let recovery_handle = open_directory_handle(
+            &recovery_root,
+            READ_CONTROL | FILE_READ_ATTRIBUTES,
+        )?;
+        if read_handle_dacl_sddl(recovery_handle.0)? != state_root_sddl(service_sid, client_sid) {
+            return Err(SupervisorError::IntegrityFailure(
+                "Recovery root DACL does not match the installer-provisioned traverse-only policy",
+            ));
+        }
+
         let versions_handle = open_directory_handle(
             &root,
             READ_CONTROL | FILE_READ_ATTRIBUTES,
@@ -127,13 +147,28 @@ impl WindowsDeploymentStore {
             ));
         }
 
+        let staging_root = recovery_root.join("Staging");
+        let staging_root = canonical_directory(&staging_root)?;
+        let staging_handle = open_directory_handle(
+            &staging_root,
+            READ_CONTROL | FILE_READ_ATTRIBUTES,
+        )?;
+        if read_handle_dacl_sddl(staging_handle.0)? != staging_root_sddl(service_sid, client_sid) {
+            return Err(SupervisorError::IntegrityFailure(
+                "Staging root DACL does not match the installer-provisioned untrusted-input policy",
+            ));
+        }
+
         Ok(Self {
             versions_root: root,
             protected_audit_root: canonical_directory(protected_audit_root)?,
+            staging_root,
             service_sid: service_sid.to_owned(),
             client_sid: client_sid.to_owned(),
             _state_root_handle: state_handle,
+            _recovery_root_handle: recovery_handle,
             _versions_root_handle: versions_handle,
+            _staging_root_handle: staging_handle,
         })
     }
 
@@ -144,6 +179,50 @@ impl WindowsDeploymentStore {
             "bundle-{}",
             sha256_bytes(bundle_id.as_bytes())
         )))
+    }
+
+    pub fn staging_bundle_path(&self, bundle_id: &str) -> Result<PathBuf> {
+        validate_bundle_id(bundle_id)?;
+        Ok(self.staging_root.join(format!(
+            "bundle-{}",
+            sha256_bytes(bundle_id.as_bytes())
+        )))
+    }
+
+    /// Verify a fixed staging directory against the protected owner trust anchor,
+    /// materialize it immutably, journal the candidate and switch the active pointer.
+    /// The caller must be an elevated owner process; the IPC layer enforces this.
+    pub fn activate_staged_candidate(
+        &self,
+        journal: &mut DeploymentJournal,
+        pointer_path: &Path,
+        bundle_id: &str,
+    ) -> Result<ActiveVersion> {
+        let staging_path = self.staging_bundle_path(bundle_id)?;
+        let staging_path = canonical_directory(&staging_path)?;
+        if !staging_path.starts_with(&self.staging_root) {
+            return Err(SupervisorError::UnsafePath);
+        }
+        let manifest_path = canonical_file_under(&staging_path, Path::new("manifest.json"))?;
+        let manifest_bytes = read_bounded_manifest(&manifest_path)?;
+        let verified = verify_recovery_bundle_with_protected_anchor(
+            &staging_path,
+            &manifest_bytes,
+            &self.protected_audit_root,
+            &self.service_sid,
+        )?;
+        if verified.bundle_id() != bundle_id {
+            return Err(SupervisorError::IntegrityFailure(
+                "staged bundle ID does not match the owner activation request",
+            ));
+        }
+        self.prepare_candidate(journal, &staging_path, &verified)?;
+        self.activate_candidate(journal, pointer_path, &verified)?;
+        self.active_version(pointer_path)?.ok_or(
+            SupervisorError::IntegrityFailure(
+                "candidate activation completed without an active version pointer",
+            ),
+        )
     }
 
     /// Materialize a protected candidate into a new immutable version directory.
@@ -827,6 +906,12 @@ fn immutable_version_directory_sddl(service_sid: &str, client_sid: &str) -> Stri
     )
 }
 
+fn staging_root_sddl(service_sid: &str, client_sid: &str) -> String {
+    format!(
+        "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;OICI;0x{STAGING_ROOT_SERVICE_ACCESS:08X};;;{service_sid})(A;OICI;0x{STAGING_ROOT_CLIENT_ACCESS:08X};;;{client_sid})(A;;0x{PARENT_TRAVERSE_ACCESS:08X};;;{ALL_APPLICATION_PACKAGES_SID})"
+    )
+}
+
 fn immutable_version_file_sddl(service_sid: &str, client_sid: &str) -> String {
     format!(
         "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x{VERSION_READ_EXECUTE_ACCESS:08X};;;{service_sid})(A;;0x{VERSION_READ_EXECUTE_ACCESS:08X};;;{client_sid})(A;;RC;;;OW)"
@@ -894,7 +979,9 @@ mod tests {
             service_sid: "S-1-5-80-123456789-123456789-123456789-123456789-123456789".to_owned(),
             client_sid: "S-1-5-21-111-222-333".to_owned(),
             _state_root_handle: OwnedHandle(null_mut()),
+            _recovery_root_handle: OwnedHandle(null_mut()),
             _versions_root_handle: OwnedHandle(null_mut()),
+            _staging_root_handle: OwnedHandle(null_mut()),
         };
         let path = store.version_path("candidate:2026/12") ;
         assert!(path.is_err());
