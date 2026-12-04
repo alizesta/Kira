@@ -31,7 +31,7 @@ Both files receive the exact protected service/administrator/system DACL. The su
 A v1.0 policy contains exactly:
 - policy_id and minimum_supervisor_version;
 - a bounded list of Ed25519 public keys (32 raw bytes encoded as 64 hex characters), each with an explicit list of permitted channels;
-- exactly one minimum sequence floor and one minimum release SemVer floor for stable, preview and recovery;
+- exactly one minimum sequence and minimum release-version floor and one minimum release SemVer floor for stable, preview and recovery;
 - a bounded revoked key-ID list.
 
 Unknown JSON fields, repeated key IDs/channels/floors/revocations, malformed public keys, empty key lists, unsupported channel values and invalid version floors are rejected.
@@ -72,7 +72,7 @@ The signature field is not itself part of the signed payload. signature_hex is t
 ## Channel, pinning and downgrade policy
 
 - A signing key is authorized only for the channels explicitly listed in the pinned trust policy. A stable-only key cannot sign preview or recovery releases.
-- Every channel has a non-zero minimum sequence floor and a canonical minimum MAJOR.MINOR.PATCH floor. A release below either floor is rejected.
+- Every channel has a non-zero minimum sequence and minimum release-version floor and a canonical minimum MAJOR.MINOR.PATCH floor. A release below either floor is rejected.
 - Release versions use canonical numeric MAJOR.MINOR.PATCH. The supervisor compatibility minimum/maximum is checked against the installed supervisor version.
 - Platform and architecture are signed and must match the running supervisor build.
 - The issued time cannot be in the future, the expiry must be later than issue time, and maximum signature validity is 90 days.
@@ -96,7 +96,7 @@ The trust-policy snapshot is accepted for a version only because that version wa
 
 ## Signing boundary
 
-This change implements the verifier, wire contracts, protected policy provisioning/rotation and provenance retention. It does not create or store a production private key and it does not claim that release artifacts are currently being signed in the release pipeline. The release authority must use an offline Ed25519 signer that emits the exact v1.0 payload above, validates its signing key against the intended policy/channel, increments the release sequence and advances the pinned sequence floor. No private key, seed, PKCS#8 key or secret belongs in Git, the installer or the installed application.
+This change implements the verifier, wire contracts, protected policy provisioning/rotation and provenance retention. It does not create or store a production private key and it does not claim that release artifacts are currently being signed in the release pipeline. The release authority must use an offline Ed25519 signer that emits the exact v1.0 payload above, validates its signing key against the intended policy/channel, increments the release sequence and advances the pinned sequence/version floor. No private key, seed, PKCS#8 key or secret belongs in Git, the installer or the installed application.
 
 Until the owner provisions a real trust policy/public key, rotates the trust anchor, and the release authority emits correctly signed envelopes, the signed recovery path remains closed. Existing unsigned source ZIPs are not promoted to signed recovery packages by this task.
 
