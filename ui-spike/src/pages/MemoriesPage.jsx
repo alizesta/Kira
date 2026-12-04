@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { call } from "../bridge/call.js";
+import { Icon } from "../components/Icon.jsx";
 
 export default function MemoriesPage({ lang }) {
   const fa = lang === "fa";
@@ -16,14 +17,14 @@ export default function MemoriesPage({ lang }) {
     catch (e) { setError(String(e.message || e)); }
   };
   return <section className="kira-page" dir={fa ? "rtl" : "ltr"}>
-    <h1>♡ {fa ? "حافظه‌ها" : "Memories"}</h1>
+    <h1><Icon name="memories" /> {fa ? "حافظه‌ها" : "Memories"}</h1>
     <form onSubmit={e => { e.preventDefault(); if (draft.trim()) { void act("memory.add_note", { text: draft.trim() }); setDraft(""); } }}>
       <input value={draft} onChange={e => setDraft(e.target.value)} placeholder={fa ? "یادداشت تازه…" : "New note…"} />
-      <button type="submit">＋</button>
+      <button type="submit" aria-label={fa ? "افزودن" : "Add"}><Icon name="plus" /></button>
     </form>
     {error && <p role="alert">{error}</p>}
     {items.length === 0 && !error && <p>{fa ? "هنوز حافظه‌ای ثبت نشده." : "No memories yet."}</p>}
     <ul>{items.map(item => <li key={item.id}><span dir="auto">{String(item.text || item.content || item.summary || "")}</span>
-      <button type="button" aria-label={fa ? "حذف" : "Delete"} onClick={() => void act("memory.delete_item", { item_id: String(item.id) })}>×</button></li>)}</ul>
+      <button type="button" aria-label={fa ? "حذف" : "Delete"} onClick={() => void act("memory.delete_item", { item_id: String(item.id) })}><Icon name="close" /></button></li>)}</ul>
   </section>;
 }

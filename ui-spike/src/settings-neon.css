@@ -1,0 +1,20 @@
+/* Neon page headings + calmer, tidier settings. Imported after neon.css. */
+/* --- pages: neon icons in headings --- */
+.kira-page h1{display:flex;align-items:center;gap:.6rem}
+.kira-page h1 .kira-icon{width:26px;height:26px;color:#c084fc}
+.kira-page form button,.kira-page li button{display:inline-grid;place-items:center;color:#c4a8ff}
+.kira-page form button .kira-icon,.kira-page li button .kira-icon{width:18px;height:18px}
+
+/* --- settings: calmer and tidier (2 columns, no helper noise) --- */
+.kira-app .kira-settings{gap:.8rem}
+.kira-app .kira-settings__eyebrow,.kira-app .kira-settings__toolbar{display:none}
+.kira-app .kira-settings__header h1{margin:0;font-size:1.5rem}
+.kira-app .kira-settings__list{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;align-items:stretch}
+.kira-app .kira-setting-row{padding:.65rem .8rem;border-radius:.8rem;border-color:#2b1b57;background:rgba(17,9,37,.72)}
+.kira-app .kira-setting-row--stacked{grid-column:1/-1}
+.kira-app .kira-setting-row>small,.kira-app .kira-setting-row__actions>small,.kira-app .kira-setting-row__heading>span{display:none}
+.kira-app .kira-setting-row__actions{justify-content:flex-end}
+.kira-app .kira-domain-panel{border-color:#2b1b57;background:rgba(17,9,37,.72)}
+.kira-app .kira-domain-heading p,.kira-app .kira-domain-hint,.kira-app .kira-settings__panel>p{display:none}
+.kira-app .kira-domain-two-col:has(.kira-domain-stat){display:none}
+@media(max-width:760px){.kira-app .kira-settings__list{grid-template-columns:minmax(0,1fr)}}

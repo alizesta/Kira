@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { SettingsWorkspace } from "@kira/settings";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
@@ -18,6 +18,23 @@ const copy = {
   }
 };
 
+// Tabs shown to the user. Assistant, News and Preferences were removed: their useful switches are regrouped below,
+// the rest are backend defaults that do not need a screen.
+const VISIBLE_GROUPS = ["appearance", "characters", "connections", "eye", "skills", "help"];
+// Language and text size live in the slim bar above the settings, so they are not repeated in the list.
+const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang"]);
+const REGROUP = {
+  start_with_windows: "appearance", always_on_top: "appearance", minimize_to_tray: "appearance", close_to_tray: "appearance",
+  web_search: "connections", image_search: "connections"
+};
+const simplifySpecs = specs => specs.filter(spec => !HIDDEN_KEYS.has(spec.key))
+  .map(spec => REGROUP[spec.key] ? { ...spec, group: REGROUP[spec.key] } : spec);
+const simplifyClient = client => ({
+  ...client,
+  catalog: async () => simplifySpecs(await client.catalog()),
+  search: async (...args) => simplifySpecs(await client.search(...args))
+});
+
 export default function SettingsPage({ lang = "en" }) {
   const [client, setClient] = useState(null);
   const [domainClient, setDomainClient] = useState(null);
@@ -25,6 +42,7 @@ export default function SettingsPage({ lang = "en" }) {
   const [error, setError] = useState("");
   const { setLocale } = useI18n();
   const t = copy[lang] ?? copy.en;
+  const simpleClient = useMemo(() => (client ? simplifyClient(client) : null), [client]);
 
   useEffect(() => {
     let active = true;
@@ -69,6 +87,6 @@ export default function SettingsPage({ lang = "en" }) {
 
   return <section className="settings-page">
     {error && <p className="settings-page__error" role="alert">{error}</p>}
-    <SettingsWorkspace client={client} domainClient={domainClient} characterId={characterId} />
+    <SettingsWorkspace client={simpleClient} domainClient={domainClient} characterId={characterId} visibleGroups={VISIBLE_GROUPS} initialGroup="appearance" />
   </section>;
 }
