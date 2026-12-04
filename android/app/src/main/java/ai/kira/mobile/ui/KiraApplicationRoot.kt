@@ -106,8 +106,16 @@ fun KiraApplicationRoot(container: KiraContainer) {
         Surface(Modifier.fillMaxSize().padding(contentPadding), color = MaterialTheme.colorScheme.background) {
             when (destination) {
                 AppDestination.CHAT -> ChatLanding(selectedCharacter)
-                AppDestination.CHARACTERS -> CharacterPicker(selectedCharacter) { selectedCharacter = it.value }
-                AppDestination.SETTINGS -> SettingsLanding(container.appContext.packageName, storageError)
+                AppDestination.CHARACTERS -> CharacterPicker(
+                    selectedCharacter,
+                    canChange = localIdentity != null,
+                    onSelect = { selectedCharacter = it.value }
+                )
+                AppDestination.SETTINGS -> SettingsLanding(
+                    container.appContext.packageName,
+                    identityLoaded,
+                    storageError
+                )
             }
         }
     }
@@ -137,7 +145,7 @@ private fun ChatLanding(characterId: String) {
 }
 
 @Composable
-private fun CharacterPicker(selected: String, onSelect: (CharacterId) -> Unit) {
+private fun CharacterPicker(selected: String, canChange: Boolean, onSelect: (CharacterId) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -158,7 +166,7 @@ private fun CharacterPicker(selected: String, onSelect: (CharacterId) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextButton(onClick = { onSelect(profile.id) }, enabled = profile.id.value != selected) {
+                    TextButton(onClick = { onSelect(profile.id) }, enabled = canChange && profile.id.value != selected) {
                         Text(if (profile.id.value == selected) "فعال" else "انتخاب")
                     }
                 }
@@ -168,7 +176,7 @@ private fun CharacterPicker(selected: String, onSelect: (CharacterId) -> Unit) {
 }
 
 @Composable
-private fun SettingsLanding(packageName: String, storageError: String?) {
+private fun SettingsLanding(packageName: String, identityLoaded: Boolean, storageError: String?) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -180,7 +188,7 @@ private fun SettingsLanding(packageName: String, storageError: String?) {
             Text("پوسته و Composition Root راه‌اندازی شده‌اند؛ اتصال Core و Provider هنوز پیکربندی نشده است.")
             Spacer(Modifier.height(8.dp))
             Text(
-                storageError ?: "ذخیره‌سازی محلی آماده است.",
+                storageError ?: if (identityLoaded) "ذخیره‌سازی محلی آماده است." else "در حال آماده‌سازی ذخیره‌سازی محلی…",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (storageError == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
             )

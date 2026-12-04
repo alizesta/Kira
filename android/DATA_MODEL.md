@@ -21,7 +21,7 @@ Device mode derives `AccountId("local:<device-id>")`. This prevents two devices'
 - `sessions`: account/device/character-scoped session lifecycle.
 - `conversations`: account/device/character/session ownership and timestamps.
 - `messages`: account/device/character/conversation/session-scoped transcript with stable IDs and monotonic per-conversation sequence.
-- `device_preferences`: app/device-scoped preferences keyed by account, device and preference key.
+- `device_preferences`: non-secret app/device-scoped preferences keyed by account, device and preference key. Credentials are never stored here; use Keystore-backed secret storage.
 - `character_preferences`: character-scoped preferences keyed by account, device, character and preference key.
 
 Composite foreign keys ensure a message's account/device/character/conversation/session match its parent records. Query APIs require account and device scope; conversation history is always requested with an explicit character/account/device context.

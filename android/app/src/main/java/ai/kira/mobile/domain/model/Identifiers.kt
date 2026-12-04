@@ -2,7 +2,7 @@ package ai.kira.mobile.domain.model
 
 private fun validateIdentifier(value: String) {
     require(value.isNotBlank() && value == value.trim() && value.length <= 128)
-    require(value.all { it.isLetterOrDigit() || it in "._:-" })
+    require(value.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._:-" })
 }
 
 @JvmInline value class AccountId(val value: String) { init { validateIdentifier(value) } }
