@@ -197,7 +197,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
     private fun replaceBundle(replacements: List<Pair<File, File>>) {
         val backups = replacements.map { (_, destination) -> File(destination.parentFile, destination.name + ".backup") }
         val installed = BooleanArray(replacements.size)
-        backups.forEach(File::delete)
+        backups.forEach { it.delete() }
         try {
             replacements.forEachIndexed { index, (_, destination) ->
                 if (destination.exists() && !destination.renameTo(backups[index])) {
