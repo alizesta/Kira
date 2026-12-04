@@ -175,7 +175,7 @@ class MigrationPlan:
         )
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        result: dict[str, object] = {
             "migration_id": self.migration_id,
             "store_id": self.store_id,
             "source_schema_version": self.source_schema_version,
@@ -185,9 +185,11 @@ class MigrationPlan:
             "risk": self.risk.value,
             "transaction_mode": self.transaction_mode.value,
             "rollback_strategy": self.rollback_strategy.value,
-            "character_id": self.character_id,
             "owner_approval_required": self.owner_approval_required,
         }
+        if self.character_id is not None:
+            result["character_id"] = self.character_id
+        return result
 
     @property
     def plan_sha256(self) -> str:
@@ -329,6 +331,7 @@ class MigrationRecord:
             "updated_at": self.updated_at,
             "backup": None if self.backup is None else {
                 "backup_id": self.backup.backup_id,
+                "migration_id": self.backup.migration_id,
                 "store_id": self.backup.store_id,
                 "source_schema_version": self.backup.source_schema_version,
                 "data_scope": list(self.backup.data_scope),
