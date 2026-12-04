@@ -241,8 +241,8 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 1 — Native foundation and first working chat (AND-004–AND-008)
 
-- [~] **AND-004 — Build the Android application foundation. @Hana** Establish the single composition root, modular-monolith package boundaries, dependency wiring, lifecycle-aware state and native app shell/navigation.
-- [ ] **AND-005 — Implement character-aware domain and local persistence.** Add explicit Account/Character/Conversation/Session/Device IDs, Kira/Ren/Mika profile isolation, local preferences, Room/SQLite schema and safe migrations.
+- [x] **AND-004 — Build the Android application foundation.** Native Gradle/Compose shell, design system module, process composition root and lifecycle-saveable navigation added. Build/device verification remains at the Phase 1 gate.
+- [~] **AND-005 — Implement character-aware domain and local persistence. @Hana** Add explicit Account/Character/Conversation/Session/Device IDs, Kira/Ren/Mika profile isolation, local preferences, Room/SQLite schema and safe migrations.
 - [ ] **AND-006 — Unify provider/model gateway and routing.** Define one provider-neutral request/result/stream/cancellation contract; adapt verified legacy providers/discovery, route priorities, compatibility and bounded failover.
 - [ ] **AND-007 — Deliver end-to-end text chat.** Compose → application interactor/context → one selected gateway → persisted user/assistant messages; include visible provider/model/route and duplicate-send protection.
 - [ ] **AND-008 — Complete first debug APK and runtime baseline.** Build/install/launch locally; capture exact commands, artifact identity, supported API/device and known limitations. No Actions.
