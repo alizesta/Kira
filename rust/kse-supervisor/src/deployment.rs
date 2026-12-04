@@ -650,6 +650,7 @@ impl DeploymentJournal {
 fn validate_transition(
     current: Option<&DeploymentSnapshot>,
     last_known_good: Option<&DeploymentSnapshot>,
+    previous_known_good: Option<&DeploymentSnapshot>,
     next: &DeploymentRecord,
 ) -> Result<()> {
     match current {
@@ -679,10 +680,13 @@ fn validate_transition(
         Some(previous)
             if previous.phase == DeploymentPhase::RollbackPending
                 && next.phase == DeploymentPhase::KnownGoodActive
-                && last_known_good.is_some_and(|known_good| {
+                && (last_known_good.is_some_and(|known_good| {
                     known_good.bundle_id == next.bundle_id
                         && known_good.source_commit == next.source_commit
-                }) =>
+                }) || previous_known_good.is_some_and(|known_good| {
+                    known_good.bundle_id == next.bundle_id
+                        && known_good.source_commit == next.source_commit
+                })) =>
         {
             Ok(())
         }
