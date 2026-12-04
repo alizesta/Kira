@@ -844,10 +844,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-13.1 — Proactive Repository Review & Hidden-Bug Detection
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Self-Review Agent  
 **Primary agent:** Self-Review Agent  
 **Depends on:** KSE-02, KSE-03, KSE-12  
 **Goal:** Implement on-request and bounded proactive review that maps findings to concrete source evidence, affected symbols/files, severity, confidence and reproducible reasoning. Detect likely hidden defects without claiming certainty; repository content remains untrusted.
+
+**Progress (2026-12-04):** Claimed. The implementation will consume KSE-02 revision-bound index evidence, enforce per-review file/finding bounds, preserve unsupported candidates as explicit hypotheses, and expose no write/execute capability. No tests or source execution will be performed.
 
 **Deliverables**
 - Self-review workflow; finding schema; evidence-linked review report.
