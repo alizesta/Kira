@@ -109,6 +109,7 @@ class KiraLocalDatabase(context: Context) :
         db.execSQL("CREATE UNIQUE INDEX idx_messages_turn_role ON messages(account_id, device_id, conversation_id, turn_id, role)")
         db.execSQL("CREATE INDEX idx_provider_routes_priority ON provider_routes(account_id, device_id, enabled, priority)")
         db.execSQL("CREATE INDEX idx_conversations_scope_updated ON conversations(account_id, device_id, character_id, updated_at DESC)")
+        createLocalMemoryTable(db)
         db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
         db.execSQL("CREATE INDEX idx_sessions_character_activity ON sessions(account_id, device_id, character_id, last_active_at DESC)")
     }
@@ -128,10 +129,42 @@ class KiraLocalDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "kira_android.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
         val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(
-            2 to ::migrateToVersion2
+            2 to ::migrateToVersion2,
+            3 to ::migrateToVersion3
         )
+
+        private fun migrateToVersion3(db: SQLiteDatabase) {
+            createLocalMemoryTable(db)
+        }
+
+        private fun createLocalMemoryTable(db: SQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS local_memory (
+                    account_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                    memory_id TEXT NOT NULL,
+                    kind TEXT NOT NULL CHECK(kind IN ('SESSION','LONG_TERM')),
+                    session_id TEXT,
+                    content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 8000),
+                    created_at INTEGER NOT NULL CHECK(created_at >= 0),
+                    expires_at INTEGER,
+                    PRIMARY KEY(account_id, device_id, memory_id),
+                    CHECK(
+                        (kind = 'SESSION' AND session_id IS NOT NULL AND expires_at IS NOT NULL AND expires_at > created_at)
+                        OR
+                        (kind = 'LONG_TERM' AND session_id IS NULL AND expires_at IS NULL)
+                    ),
+                    FOREIGN KEY(account_id, device_id, character_id, session_id)
+                        REFERENCES sessions(account_id, device_id, character_id, session_id)
+                        ON DELETE CASCADE
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_local_memory_scope ON local_memory(account_id, device_id, character_id, kind, created_at DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_local_memory_expiry ON local_memory(account_id, device_id, expires_at)")
+        }
 
         private fun migrateToVersion2(db: SQLiteDatabase) {
             db.execSQL("""
