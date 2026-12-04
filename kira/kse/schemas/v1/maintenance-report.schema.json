@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/maintenance-report.schema.json",
+  "title": "KSE Maintenance Run Report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "report_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "report_status": { "enum": ["COMPLETE", "PARTIAL"] },
+    "task_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "state": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "source_revision": { "type": "string", "minLength": 7, "maxLength": 128 },
+    "correlation_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "approved": { "type": "boolean" },
+    "validation_sha256": {
+      "oneOf": [
+        { "$ref": "common.schema.json#/$defs/Sha256" },
+        { "type": "null" }
+      ]
+    },
+    "validation_passed": { "type": "boolean" },
+    "owner_controls": {
+      "type": "object",
+      "properties": {
+        "inspect": { "type": "boolean" },
+        "pause": { "type": "boolean" },
+        "resume": { "type": "boolean" },
+        "cancel": { "type": "boolean" },
+        "emergency_stop": { "type": "boolean" }
+      },
+      "required": ["inspect", "pause", "resume", "cancel", "emergency_stop"],
+      "additionalProperties": false
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "properties": {
+          "finding_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "severity": { "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] },
+          "status": { "enum": ["CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"] },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 2048 },
+          "evidence_refs": {
+            "type": "array",
+            "items": { "$ref": "common.schema.json#/$defs/EvidenceRef" },
+            "maxItems": 64
+          }
+        },
+        "required": ["finding_id", "severity", "status", "summary", "evidence_refs"],
+        "additionalProperties": false
+      }
+    },
+    "changed_files": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "operation": { "enum": ["ADD", "MODIFY", "DELETE", "RENAME"] },
+          "diff_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
+          "base_blob_sha": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] },
+          "new_blob_sha": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] }
+        },
+        "required": ["path", "operation", "diff_sha256", "base_blob_sha", "new_blob_sha"],
+        "additionalProperties": false
+      }
+    },
+    "commits": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "commit_sha": { "type": "string", "pattern": "^[a-fA-F0-9]{7,64}$" },
+          "branch": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "subject": { "type": "string", "minLength": 1, "maxLength": 2048 },
+          "owner_approved": { "type": "boolean" },
+          "approval_sha256": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] }
+        },
+        "required": ["commit_sha", "branch", "subject", "owner_approved", "approval_sha256"],
+        "additionalProperties": false
+      }
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "properties": {
+          "check_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "status": { "enum": ["PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE", "WAIVED"] },
+          "command": { "oneOf": [{ "type": "string", "maxLength": 2048 }, { "type": "null" }] },
+          "started_at": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }] },
+          "completed_at": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }] },
+          "duration_ms": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+          "exit_code": { "oneOf": [{ "type": "integer" }, { "type": "null" }] },
+          "evidence_refs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/EvidenceRef" }, "maxItems": 64 },
+          "waiver_reason": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 2048 }, { "type": "null" }] }
+        },
+        "required": ["check_id", "title", "status", "command", "started_at", "completed_at", "duration_ms", "exit_code", "evidence_refs", "waiver_reason"],
+        "additionalProperties": false
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "properties": {
+        "state": { "enum": ["NOT_STARTED", "PREPARED", "ACTIVATED", "VERIFIED", "ROLLED_BACK", "FAILED", "UNKNOWN"] },
+        "release_id": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Identifier" }, { "type": "null" }] },
+        "activation_sha256": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] },
+        "health_sha256": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] },
+        "reason_code": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Identifier" }, { "type": "null" }] }
+      },
+      "required": ["state", "release_id", "activation_sha256", "health_sha256", "reason_code"],
+      "additionalProperties": false
+    },
+    "rollback": {
+      "type": "object",
+      "properties": {
+        "availability": { "enum": ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "NOT_REQUIRED"] },
+        "strategy": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 128 }, { "type": "null" }] },
+        "evidence_sha256": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] },
+        "target_revision": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 128 }, { "type": "null" }] },
+        "reason": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 2048 }, { "type": "null" }] }
+      },
+      "required": ["availability", "strategy", "evidence_sha256", "target_revision", "reason"],
+      "additionalProperties": false
+    },
+    "budget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "elapsed_seconds": { "type": "number", "minimum": 0 },
+            "tokens_used": { "type": "integer", "minimum": 0 },
+            "cost_micros_used": { "type": "integer", "minimum": 0 },
+            "processes_used": { "type": "integer", "minimum": 0 },
+            "disk_bytes_used": { "type": "integer", "minimum": 0 },
+            "retries_used": { "type": "integer", "minimum": 0 },
+            "concurrency_used": { "type": "integer", "minimum": 0 },
+            "cancelled": { "type": "boolean" }
+          },
+          "required": ["elapsed_seconds", "tokens_used", "cost_micros_used", "processes_used", "disk_bytes_used", "retries_used", "concurrency_used", "cancelled"],
+          "additionalProperties": false
+        },
+        { "type": "null" }
+      ]
+    },
+    "checkpoints": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "properties": {
+          "step_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "idempotency_key": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "status": { "enum": ["PREPARED", "FAILED", "UNKNOWN", "COMMITTED"] },
+          "side_effect_started": { "type": "boolean" },
+          "fencing_token": { "type": "integer", "minimum": 0 },
+          "result_sha256": { "oneOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] }
+        },
+        "required": ["step_id", "idempotency_key", "status", "side_effect_started", "fencing_token", "result_sha256"],
+        "additionalProperties": false
+      }
+    },
+    "audit_events": {
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "workflow_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "event_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "sequence": { "type": "integer", "minimum": 1 },
+          "event_type": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "occurred_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+          "event_hash": { "$ref": "common.schema.json#/$defs/Sha256" },
+          "previous_hash": { "$ref": "common.schema.json#/$defs/Sha256" }
+        },
+        "required": ["workflow_id", "event_id", "sequence", "event_type", "occurred_at", "event_hash", "previous_hash"],
+        "additionalProperties": false
+      }
+    },
+    "missing_sections": {
+      "type": "array",
+      "items": { "enum": ["CHECK_RESULTS", "DEPLOYMENT_STATE", "ROLLBACK_AVAILABILITY", "BUDGET_SNAPSHOT", "CHECKPOINTS", "AUDIT_EVENTS"] },
+      "uniqueItems": true
+    },
+    "report_sha256": { "$ref": "common.schema.json#/$defs/Sha256" }
+  },
+  "required": [
+    "schema_version", "report_id", "report_status", "task_id", "state",
+    "source_revision", "correlation_id", "approved", "validation_sha256",
+    "validation_passed", "owner_controls", "findings", "changed_files",
+    "commits", "checks", "deployment", "rollback", "budget", "checkpoints",
+    "audit_events", "missing_sections", "report_sha256"
+  ]
+}
