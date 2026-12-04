@@ -768,7 +768,7 @@ fn valid_bundle_id(value: &str) -> bool {
         && value.as_bytes()[0].is_ascii_alphanumeric()
 }
 
-fn valid_commit_id(value: &str) -> bool {
+pub(crate) fn valid_commit_id(value: &str) -> bool {
     (value.len() == 40 || value.len() == 64)
         && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }

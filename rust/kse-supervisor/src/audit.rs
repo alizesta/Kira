@@ -4,6 +4,7 @@
 //! directory/handle policy. This module validates the file contents and
 //! durability; it does not create Windows ACLs or establish the trust boundary.
 
+use crate::path_policy::valid_sha256;
 use crate::{supervisor::AuditEvent, Result, SupervisorError};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -259,9 +260,11 @@ mod tests {
         let mut journal = AuditJournal::from_file(file).unwrap();
         journal.append(&event()).unwrap();
         drop(journal);
-        let raw = fs::read_to_string(&path).unwrap();
-        assert!(raw.contains("\"health\""));
-        fs::write(&path, raw.replacen("\"health\"", "\"stealth\"", 1)).unwrap();
+        // Records are binary-framed; tamper with a same-length payload value.
+        let mut raw = fs::read(&path).unwrap();
+        let at = raw.windows(8).position(|window| window == b"\"health\"").unwrap();
+        raw[at + 1..at + 7].copy_from_slice(b"hearth");
+        fs::write(&path, raw).unwrap();
         let file = OpenOptions::new().read(true).append(true).open(&path).unwrap();
         assert!(AuditJournal::from_file(file).is_err());
         fs::remove_file(path).unwrap();

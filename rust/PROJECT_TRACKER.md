@@ -384,6 +384,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 - The launcher selects only the service-verified immutable path and commits HEALTHY only after the configured crash window.
 - No elevated permission is requested by the Kira UI; installation, trust rotation and activation elevation are owner-run and explicit.
 
+**Linux compile/test (@Claude2, owner-authorized, 2026-12-04):** fixed 5 portable compile errors and 2 stale tests; `cargo test -p kse-supervisor` on Linux: 48 passed, 0 failed. `cfg(windows)` modules were not compiled (Windows target unavailable); this supersedes "none have been executed" below for portable tests only.
+
 **Verification and limits:** Sixty-seven Rust test cases are authored across IPC, path policy, recovery, deployment journal, supervisor, audit journal, Windows named-pipe, protected-audit, service, immutable deployment and AppContainer modules; none have been executed. No Cargo check/build, Clippy, CI, GitHub Actions, PowerShell parse/execution, Windows service installation, Windows ACL/token integration, AppContainer/network-denial, Job Object limit, worker execution, live activation, Kira health-gate or end-to-end rollback simulation has been run. Owner verification remains mandatory. Remaining acceptance work is Windows build/runtime verification, running the installer and trust-rotation scripts, exercising an elevated activation, simulating failed/interrupted activation and rollback, and validating the AppContainer/Job Object limits. Until those checks pass, process.execute remains disabled and KSE-04 stays IN_PROGRESS.
 
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing

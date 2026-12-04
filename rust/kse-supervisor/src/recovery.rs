@@ -1,4 +1,5 @@
 use crate::{
+    deployment::valid_commit_id,
     path_policy::{canonical_file_under, canonical_directory, sha256_bytes, valid_sha256},
     Result,
     SupervisorError,
@@ -304,7 +305,8 @@ mod tests {
     fn deployment_journal_rejects_skipped_phases() {
         assert!(DeploymentPhase::Prepared.can_transition_to(DeploymentPhase::Verified));
         assert!(!DeploymentPhase::Prepared.can_transition_to(DeploymentPhase::Healthy));
-        assert!(!DeploymentPhase::Healthy.can_transition_to(DeploymentPhase::RollbackPending));
+        assert!(DeploymentPhase::Healthy.can_transition_to(DeploymentPhase::RollbackPending));
+        assert!(!DeploymentPhase::Healthy.can_transition_to(DeploymentPhase::ActiveCandidate));
     }
 
     #[test]

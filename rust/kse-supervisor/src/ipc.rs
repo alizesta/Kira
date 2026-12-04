@@ -1,5 +1,5 @@
 use crate::{Result, SupervisorError};
-use hmac::{Hmac, Mac};
+use hmac::{KeyInit, Hmac, Mac};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use sha2::Sha256;

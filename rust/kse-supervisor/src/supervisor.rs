@@ -251,7 +251,7 @@ fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
     stream: &mut S,
     mut journal: Option<&mut AuditJournal>,
     health_metadata: Option<&Value>,
-    mut action_handler: Option<&mut dyn FnMut(&str, Value) -> Result<Value>>,
+    mut action_handler: Option<&mut (dyn FnMut(&str, Value) -> Result<Value> + '_)>,
     client_is_admin: bool,
 ) -> Result<()> {
     let mut secret_bytes = [0_u8; 32];
@@ -279,7 +279,10 @@ fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
             &request.operation,
             request.payload,
             health_metadata,
-            action_handler.as_deref_mut(),
+            match action_handler {
+                Some(ref mut handler) => Some(&mut **handler),
+                None => None,
+            },
             client_is_admin,
         );
         let audit = AuditEvent {
@@ -313,7 +316,7 @@ fn dispatch(
     operation: &str,
     payload: Value,
     health_metadata: Option<&Value>,
-    action_handler: Option<&mut dyn FnMut(&str, Value) -> Result<Value>>,
+    action_handler: Option<&mut (dyn FnMut(&str, Value) -> Result<Value> + '_)>,
     client_is_admin: bool,
 ) -> (Value, &'static str) {
     match operation {
