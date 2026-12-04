@@ -351,7 +351,17 @@ class MigrationRecord:
             "before_sha256": self.before_sha256,
             "after_sha256": self.after_sha256,
             "verification_ref": self.verification_ref,
-            "rollback_id": None if self.rollback is None else self.rollback.rollback_id,
+            "rollback": None if self.rollback is None else {
+                "rollback_id": self.rollback.rollback_id,
+                "migration_id": self.rollback.migration_id,
+                "plan_sha256": self.rollback.plan_sha256,
+                "backup_id": self.rollback.backup_id,
+                "result": self.rollback.result.value,
+                "restored_sha256": self.rollback.restored_sha256,
+                "evidence_ref": self.rollback.evidence_ref,
+                "out_of_scope_unchanged": self.rollback.out_of_scope_unchanged,
+                "created_at": self.rollback.created_at,
+            },
             "failure_code": self.failure_code,
         }
 
