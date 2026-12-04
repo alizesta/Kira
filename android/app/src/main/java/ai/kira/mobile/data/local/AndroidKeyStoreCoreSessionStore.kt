@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -17,9 +18,10 @@ internal class AndroidKeyStoreCoreSessionStore(context: Context) : CoreSessionTo
     private val lock = Any()
 
     override fun read(): StoredCoreSessionTokens? = synchronized(lock) {
-        val encryptedAccess = preferences.getString(ACCESS_TOKEN_KEY, null) ?: return@synchronized null
+        val encryptedAccess = preferences.getString(ACCESS_TOKEN_KEY, null)
         val encryptedRefresh = preferences.getString(REFRESH_TOKEN_KEY, null)
-        if (encryptedRefresh.isNullOrBlank()) {
+        if (encryptedAccess == null && encryptedRefresh == null) return@synchronized null
+        if (encryptedAccess.isNullOrBlank() || encryptedRefresh.isNullOrBlank()) {
             clearLocked()
             throw IllegalStateException("Stored Kira Core session is incomplete; sign in again.")
         }
@@ -28,9 +30,11 @@ internal class AndroidKeyStoreCoreSessionStore(context: Context) : CoreSessionTo
                 accessToken = decrypt(encryptedAccess, ACCESS_AAD),
                 refreshToken = decrypt(encryptedRefresh, REFRESH_AAD),
                 accountId = preferences.getString(ACCOUNT_ID_KEY, null),
-                expiresAtEpochSeconds = preferences.getLong(EXPIRES_AT_KEY, 0L).takeIf { it > 0L }
+                expiresAtEpochSeconds = preferences.getLong(EXPIRES_AT_KEY, 0L).takeIf { it > 0L },
+                deviceRegistered = preferences.getBoolean(DEVICE_REGISTERED_KEY, false)
             )
         } catch (error: Exception) {
+            deleteKey()
             clearLocked()
             throw IllegalStateException("Stored Kira Core session is unavailable; sign in again.", error)
         }
@@ -39,11 +43,12 @@ internal class AndroidKeyStoreCoreSessionStore(context: Context) : CoreSessionTo
     override fun save(tokens: StoredCoreSessionTokens) = synchronized(lock) {
         require(tokens.accessToken.isNotBlank() && tokens.accessToken.length <= MAX_TOKEN_CHARS)
         require(tokens.refreshToken.isNotBlank() && tokens.refreshToken.length <= MAX_TOKEN_CHARS)
-        require(tokens.accountId == null || tokens.accountId.length <= MAX_ACCOUNT_ID_CHARS)
+        require(tokens.accountId == null || (tokens.accountId.length <= MAX_ACCOUNT_ID_CHARS && tokens.accountId.none { it.isISOControl() }))
         val editor = preferences.edit()
             .putString(ACCESS_TOKEN_KEY, encrypt(tokens.accessToken, ACCESS_AAD))
             .putString(REFRESH_TOKEN_KEY, encrypt(tokens.refreshToken, REFRESH_AAD))
             .putLong(EXPIRES_AT_KEY, tokens.expiresAtEpochSeconds ?: 0L)
+            .putBoolean(DEVICE_REGISTERED_KEY, tokens.deviceRegistered)
         if (tokens.accountId == null) editor.remove(ACCOUNT_ID_KEY)
         else editor.putString(ACCOUNT_ID_KEY, tokens.accountId)
         if (!editor.commit()) throw IllegalStateException("Kira Core session could not be stored securely.")
@@ -60,6 +65,15 @@ internal class AndroidKeyStoreCoreSessionStore(context: Context) : CoreSessionTo
     }
 
     private fun encrypt(value: String, aad: String): String {
+        return try {
+            encryptWithKey(value, aad)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            deleteKey()
+            encryptWithKey(value, aad)
+        }
+    }
+
+    private fun encryptWithKey(value: String, aad: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         cipher.updateAAD(aad.toByteArray(StandardCharsets.UTF_8))
@@ -78,6 +92,13 @@ internal class AndroidKeyStoreCoreSessionStore(context: Context) : CoreSessionTo
         )
         cipher.updateAAD(aad.toByteArray(StandardCharsets.UTF_8))
         return String(cipher.doFinal(combined.copyOfRange(IV_LENGTH, combined.size)), StandardCharsets.UTF_8)
+    }
+
+    private fun deleteKey() {
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            if (containsAlias(KEY_ALIAS)) deleteEntry(KEY_ALIAS)
+        }
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -101,6 +122,7 @@ internal class AndroidKeyStoreCoreSessionStore(context: Context) : CoreSessionTo
         const val REFRESH_TOKEN_KEY = "refresh_token"
         const val ACCOUNT_ID_KEY = "account_id"
         const val EXPIRES_AT_KEY = "expires_at_epoch_seconds"
+        const val DEVICE_REGISTERED_KEY = "device_registered"
         const val ACCESS_AAD = "kira-core-access-v1"
         const val REFRESH_AAD = "kira-core-refresh-v1"
         const val IV_LENGTH = 12

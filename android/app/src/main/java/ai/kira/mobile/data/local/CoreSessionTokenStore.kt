@@ -4,7 +4,8 @@ internal data class StoredCoreSessionTokens(
     val accessToken: String,
     val refreshToken: String,
     val accountId: String?,
-    val expiresAtEpochSeconds: Long?
+    val expiresAtEpochSeconds: Long?,
+    val deviceRegistered: Boolean = false
 )
 
 internal interface CoreSessionTokenStore {

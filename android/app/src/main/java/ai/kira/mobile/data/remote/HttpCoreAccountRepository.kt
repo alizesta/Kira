@@ -87,7 +87,7 @@ internal class HttpCoreAccountRepository(
             accountId = current.accountId,
             deviceId = identity.getOrCreate().deviceId,
             expiresAtEpochSeconds = current.expiresAtEpochSeconds,
-            deviceRegistered = false
+            deviceRegistered = current.deviceRegistered
         )
     }
 
@@ -142,7 +142,9 @@ internal class HttpCoreAccountRepository(
         }
         val session = tokenStore.read()
             ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, 401, message = "Kira Core session could not be persisted.")
-        return CoreAccountSession(session.accountId, local.deviceId, session.expiresAtEpochSeconds, registered)
+        val updated = session.copy(deviceRegistered = registered)
+        tokenStore.save(updated)
+        return CoreAccountSession(updated.accountId, local.deviceId, updated.expiresAtEpochSeconds, registered)
     }
 
     private fun validateCredentials(email: String, password: String, displayName: String) {
