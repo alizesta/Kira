@@ -228,6 +228,26 @@ def test_config_schema_plan_rejects_missing_migration_or_unverified_backup():
         RepairRegistry().build_plan(**kwargs, migration_record=broken)
 
 
+def test_config_migration_backup_must_match_exact_migration_scope():
+    fault = _fault("CONFIG_SCHEMA_MISMATCH", confidence=1.0, occurrences=1)
+    target = RepairTargetScope(
+        RepairTargetType.NONSECRET_APPLICATION_CONFIGURATION, "application-config",
+    )
+    record = _migration_record()
+    wrong_backup = replace(record.backup, data_scope=("settings_metadata",))
+    mismatched_record = replace(record, backup=wrong_backup)
+    with pytest.raises(ValueError, match="READY reversible"):
+        RepairRegistry().build_plan(
+            fault=fault,
+            evidence=_evidence(fault, "schema_validation", "migration_registered"),
+            satisfied_preconditions=(),
+            target_scope=target,
+            source_revision=REVISION,
+            correlation_id="workflow-repair-config-scope",
+            migration_record=mismatched_record,
+        )
+
+
 def test_unknown_or_under_evidenced_fault_remains_report_only():
     fault = _fault("CACHE_CORRUPT", confidence=0.50, occurrences=1)
     with pytest.raises(RepairPlanRejected) as error:
@@ -261,8 +281,11 @@ def test_plan_rejects_foreign_evidence_and_invalid_resource_scope():
 
 
 def test_plan_rejects_secret_identifiers_and_unapproved_handler_scope():
-    with pytest.raises(ValueError, match="non-secret logical"):
+    with pytest.raises(ValueError, match="protected user/character data"):
         RepairTargetScope(RepairTargetType.GENERATED_CACHE, "provider-api-key")
+    for protected_id in ("conversation-history", "user-preferences", "character-personality"):
+        with pytest.raises(ValueError, match="protected user/character data"):
+            RepairTargetScope(RepairTargetType.GENERATED_CACHE, protected_id)
     fault = _fault("CACHE_CORRUPT", confidence=0.99, occurrences=3)
     with pytest.raises(ValueError, match="does not match the allowlisted handler"):
         RepairRegistry().build_plan(
