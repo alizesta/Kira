@@ -130,10 +130,23 @@ class StagedPatchServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(StagedPatchError, "diff integrity"):
             self.service.verify_artifact(tampered)
 
-    def test_patch_requires_exactly_authorized_operation(self) -> None:
+    def test_delete_requires_none_replacement(self) -> None:
+        delete_intent = ChangeIntent(
+            goal="Remove the obsolete example.",
+            expected_behavior="The obsolete file is absent from the staged candidate.",
+            non_goals=("No unrelated file changes.",),
+            compatibility_risks=("Imports of the removed module must be updated separately.",),
+            acceptance_checks=("Review the deletion diff.",),
+            rollback_impact="Restore the file from the pinned base revision.",
+            authorized_paths=(AuthorizedPath("kira/example.py", "DELETE"),),
+            dependencies=("stdlib",),
+            evidence=(EvidenceTarget("kira/example.py"),),
+            steps=(PlanStepInput("Delete the obsolete module.", "MEDIUM"),),
+        )
+        delete_plan = self.planner.create_plan(delete_intent, self.snapshot, current_revision=self.revision)
         with self.assertRaisesRegex(StagedPatchError, "DELETE must not include"):
             self.service.prepare_patch(
-                self.plan, self.snapshot, {"kira/example.py": "replacement"},
+                delete_plan, self.snapshot, {"kira/example.py": "replacement"},
                 repository_root=self.repository, staging_worktree=self.staging,
                 current_revision=self.revision, staging_revision=self.revision,
             )
