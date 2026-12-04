@@ -17,7 +17,7 @@ pub mod windows_audit;
 #[cfg(windows)]
 pub mod windows_service;
 #[cfg(windows)]
-pub(crate) mod windows_sandbox;
+pub mod windows_sandbox;
 
 use std::io;
 
