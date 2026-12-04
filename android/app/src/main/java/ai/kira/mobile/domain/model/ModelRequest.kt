@@ -26,9 +26,9 @@ data class ModelRequest(
     val sessionId: SessionId,
     val systemInstruction: String,
     val history: List<ModelMessage>,
-    val imageAttachments: List<ModelImageAttachment> = emptyList(),
     val temperature: Double = 0.7,
-    val maxOutputTokens: Int = 2048
+    val maxOutputTokens: Int = 2048,
+    val imageAttachments: List<ModelImageAttachment> = emptyList()
 ) {
     init {
         require(requestId.isNotBlank() && requestId.length <= 128)
