@@ -5,7 +5,14 @@
 //! connected client PID before returning the stream. This module does not
 //! install a Windows service or create protected audit/recovery storage.
 
-use crate::{Result, SupervisorError};
+use crate::{
+    ipc::{
+        read_frame, sign_client_message, verify_server_hello, verify_server_message, write_frame,
+        AuthenticatedMessage, ClientHello, LaunchSecret, ServerHello,
+    },
+    Result, SupervisorError,
+};
+use serde_json::Value;
 use std::{
     fs::File,
     io,
@@ -13,6 +20,7 @@ use std::{
     os::windows::io::{FromRawHandle, RawHandle},
     ptr::null_mut,
 };
+use zeroize::Zeroize;
 use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
@@ -20,8 +28,9 @@ use windows_sys::Win32::{
     Security::{
         PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     },
-    Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    Security::{
+        Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
+        Cryptography::BCryptGenRandom,
     },
     Storage::FileSystem::{
         CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
@@ -43,9 +52,120 @@ const PIPE_CONNECT_TIMEOUT_MS: u32 = 10_000;
 const ERROR_IO_PENDING_CODE: u32 = 997;
 const ERROR_OPERATION_ABORTED_CODE: u32 = 995;
 const WAIT_TIMEOUT_CODE: u32 = 258;
+const BCRYPT_USE_SYSTEM_PREFERRED_RNG_FLAG: u32 = 0x0000_0002;
 // Explicit read/write data and metadata rights. GENERIC_WRITE expands to
 // FILE_APPEND_DATA == FILE_CREATE_PIPE_INSTANCE for named pipes.
 const PIPE_CLIENT_ACCESS_MASK: u32 = 0x0012_019B;
+
+/// Generate a fresh private pipe suffix using the Windows system-preferred CNG RNG.
+pub fn generate_private_pipe_name() -> Result<String> {
+    let mut random = system_random_bytes::<16>()?;
+    let mut output = String::with_capacity(36);
+    output.push_str("kse-");
+    for byte in random {
+        use std::fmt::Write as _;
+        let _ = write!(&mut output, "{byte:02x}");
+    }
+    random.zeroize();
+    Ok(output)
+}
+
+/// Generate an ephemeral 256-bit IPC secret from the Windows system-preferred RNG.
+pub fn generate_launch_secret() -> Result<LaunchSecret> {
+    let mut bytes = system_random_bytes::<32>()?;
+    let secret = LaunchSecret::from_bytes(bytes);
+    bytes.zeroize();
+    Ok(secret)
+}
+
+fn system_random_bytes<const N: usize>() -> Result<[u8; N]> {
+    let mut bytes = [0_u8; N];
+    let status = unsafe {
+        BCryptGenRandom(
+            null_mut(),
+            bytes.as_mut_ptr(),
+            N as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG_FLAG,
+        )
+    };
+    if status != 0 {
+        bytes.zeroize();
+        return Err(SupervisorError::IntegrityFailure(
+            "Windows system-preferred cryptographic RNG failed",
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Fully authenticated client for the supervisor's Windows named-pipe transport.
+///
+/// The server PID is checked before a random launch secret is sent. Every request
+/// and response is then MAC-verified and sequence/request-bound.
+pub struct AuthenticatedPipeClient {
+    stream: File,
+    secret: LaunchSecret,
+    next_request_sequence: u64,
+    next_response_sequence: u64,
+}
+
+impl AuthenticatedPipeClient {
+    pub fn connect(pipe_name: &str, expected_server_pid: u32) -> Result<Self> {
+        let mut stream = connect_expected_server(pipe_name, expected_server_pid)?;
+        let secret = generate_launch_secret()?;
+        secret.write_to(&mut stream)?;
+
+        let nonce = system_random_bytes::<32>()?;
+        let hello = ClientHello::new(&secret, nonce)?;
+        write_frame(&mut stream, &hello)?;
+
+        let server_hello: ServerHello = read_frame(&mut stream)?
+            .ok_or(SupervisorError::InvalidProtocol("supervisor closed before server hello"))?;
+        verify_server_hello(&secret, &hello.nonce, &server_hello)?;
+
+        Ok(Self {
+            stream,
+            secret,
+            next_request_sequence: 1,
+            next_response_sequence: 1,
+        })
+    }
+
+    /// Send one authenticated request and return its authenticated response payload.
+    pub fn request(
+        &mut self,
+        request_id: &str,
+        operation: &str,
+        payload: Value,
+    ) -> Result<Value> {
+        let request = sign_client_message(
+            &self.secret,
+            self.next_request_sequence,
+            request_id,
+            operation,
+            payload,
+        )?;
+        write_frame(&mut self.stream, &request)?;
+        self.next_request_sequence = self
+            .next_request_sequence
+            .checked_add(1)
+            .ok_or(SupervisorError::SequenceViolation)?;
+
+        let response: AuthenticatedMessage = read_frame(&mut self.stream)?
+            .ok_or(SupervisorError::InvalidProtocol("supervisor closed before response"))?;
+        verify_server_message(&self.secret, &response)?;
+        if response.sequence != self.next_response_sequence
+            || response.request_id != request_id
+            || response.operation != operation
+        {
+            return Err(SupervisorError::SequenceViolation);
+        }
+        self.next_response_sequence = self
+            .next_response_sequence
+            .checked_add(1)
+            .ok_or(SupervisorError::SequenceViolation)?;
+        Ok(response.payload)
+    }
+}
 
 /// Connect to a supervisor pipe and verify its server PID before returning the stream.
 ///
@@ -317,6 +437,21 @@ impl Drop for OwnedPipeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_rng_generates_private_pipe_names_and_launch_secrets() {
+        let first = generate_private_pipe_name().unwrap();
+        let second = generate_private_pipe_name().unwrap();
+        assert!(validate_pipe_name(&first).is_ok());
+        assert!(validate_pipe_name(&second).is_ok());
+        assert_ne!(first, second);
+
+        let secret = generate_launch_secret().unwrap();
+        let mut bytes = Vec::new();
+        secret.write_to(&mut bytes).unwrap();
+        assert_eq!(bytes.len(), 32);
+        bytes.zeroize();
+    }
 
     #[test]
     fn pipe_name_requires_a_128_bit_hex_suffix() {
