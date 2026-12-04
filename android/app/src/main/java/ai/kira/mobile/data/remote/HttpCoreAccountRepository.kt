@@ -1,0 +1,163 @@
+package ai.kira.mobile.data.remote
+
+import ai.kira.mobile.data.local.CoreSessionTokenStore
+import ai.kira.mobile.data.local.StoredCoreSessionTokens
+import ai.kira.mobile.domain.model.CoreAccountSession
+import ai.kira.mobile.domain.model.CoreLogoutResult
+import ai.kira.mobile.domain.repository.CoreAccountRepository
+import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Implements the established Core auth and device endpoints without exposing tokens to UI/domain. */
+internal class HttpCoreAccountRepository(
+    baseUrl: String,
+    private val tokenStore: CoreSessionTokenStore,
+    private val identity: LocalIdentityRepository,
+    private val deviceName: () -> String,
+    private val appVersion: () -> String,
+    private val transport: CoreJsonTransport = OkHttpCoreJsonTransport(baseUrl, tokenStore::accessToken),
+    private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000L }
+) : CoreAccountRepository {
+
+    override suspend fun register(email: String, password: String, displayName: String): CoreAccountSession =
+        withContext(Dispatchers.IO) {
+            validateCredentials(email, password, displayName)
+            authenticate(
+                "/v1/auth/register",
+                JSONObject().put("email", email.trim()).put("password", password).put("display_name", displayName.trim())
+            )
+        }
+
+    override suspend fun login(email: String, password: String): CoreAccountSession =
+        withContext(Dispatchers.IO) {
+            validateCredentials(email, password, "")
+            authenticate(
+                "/v1/auth/login",
+                JSONObject().put("email", email.trim()).put("password", password)
+            )
+        }
+
+    override suspend fun refresh(): CoreAccountSession = withContext(Dispatchers.IO) {
+        val current = tokenStore.read()
+            ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, 401, message = "Sign in to Kira Core first.")
+        val response = try {
+            transport.request(
+                "POST", "/v1/auth/refresh",
+                JSONObject().put("refresh_token", current.refreshToken),
+                authenticated = false
+            )
+        } catch (error: CoreTransportException) {
+            if (error.kind == CoreFailureKind.UNAUTHORIZED || error.kind == CoreFailureKind.FORBIDDEN) {
+                tokenStore.clear()
+            }
+            throw error
+        }
+        persistRotatedTokens(response)
+        registerDeviceAndReturnSession()
+    }
+
+    override suspend fun logout(): CoreLogoutResult = withContext(Dispatchers.IO) {
+        val current = runCatching { tokenStore.read() }.getOrNull()
+        val revoked = if (current == null) {
+            false
+        } else {
+            runCatching {
+                transport.request(
+                    "POST", "/v1/auth/logout",
+                    JSONObject().put("refresh_token", current.refreshToken),
+                    authenticated = true
+                )
+            }.isSuccess
+        }
+        tokenStore.clear()
+        CoreLogoutResult(localSessionCleared = true, serverRevocationConfirmed = revoked)
+    }
+
+    override suspend fun currentSession(): CoreAccountSession? = withContext(Dispatchers.IO) {
+        val current = tokenStore.read() ?: return@withContext null
+        CoreAccountSession(
+            accountId = current.accountId,
+            deviceId = identity.getOrCreate().deviceId,
+            expiresAtEpochSeconds = current.expiresAtEpochSeconds,
+            deviceRegistered = false
+        )
+    }
+
+    private fun authenticate(path: String, body: JSONObject): CoreAccountSession {
+        val response = transport.request("POST", path, body, authenticated = false)
+        persistRotatedTokens(response)
+        return registerDeviceAndReturnSession()
+    }
+
+    private fun persistRotatedTokens(response: JSONObject) {
+        val access = response.optString("access_token").trim()
+        val refresh = response.optString("refresh_token").trim()
+        if (access.isEmpty() || refresh.isEmpty()) {
+            throw CoreTransportException(
+                CoreFailureKind.INVALID_RESPONSE,
+                message = "Kira Core returned an incomplete session."
+            )
+        }
+        val account = response.optJSONObject("account")
+        val accountId = account?.optString("id")?.takeIf { !it.isNullOrBlank() }
+            ?: response.optString("account_id").takeIf { it.isNotBlank() }
+        val expiresIn = response.optLong("expires_in", -1L).takeIf { it in 1..MAX_TOKEN_LIFETIME_SECONDS }
+        tokenStore.save(
+            StoredCoreSessionTokens(
+                accessToken = access,
+                refreshToken = refresh,
+                accountId = accountId,
+                expiresAtEpochSeconds = expiresIn?.let { nowSeconds() + it }
+            )
+        )
+    }
+
+    private fun registerDeviceAndReturnSession(): CoreAccountSession {
+        val local = identity.getOrCreate()
+        val registered = try {
+            transport.request(
+                "POST",
+                "/v1/devices",
+                JSONObject()
+                    .put("device_id", local.deviceId.value)
+                    .put("platform", "android")
+                    .put("device_name", deviceName().take(MAX_DEVICE_NAME_CHARS))
+                    .put("app_version", appVersion().take(MAX_APP_VERSION_CHARS))
+                    .put("local_capabilities", JSONArray()),
+                authenticated = true
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+        val session = tokenStore.read()
+            ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, 401, message = "Kira Core session could not be persisted.")
+        return CoreAccountSession(session.accountId, local.deviceId, session.expiresAtEpochSeconds, registered)
+    }
+
+    private fun validateCredentials(email: String, password: String, displayName: String) {
+        require(email.length <= MAX_EMAIL_CHARS && EMAIL_PATTERN.matches(email.trim())) {
+            "Enter a valid email address."
+        }
+        require(password.length in MIN_PASSWORD_CHARS..MAX_PASSWORD_CHARS) {
+            "Password length is outside the supported range."
+        }
+        require(displayName.length <= MAX_DISPLAY_NAME_CHARS && displayName.none { it == '\\n' || it == '\\r' }) {
+            "Display name is too long or invalid."
+        }
+    }
+
+    private companion object {
+        val EMAIL_PATTERN = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+        const val MIN_PASSWORD_CHARS = 8
+        const val MAX_PASSWORD_CHARS = 1024
+        const val MAX_EMAIL_CHARS = 320
+        const val MAX_DISPLAY_NAME_CHARS = 80
+        const val MAX_DEVICE_NAME_CHARS = 100
+        const val MAX_APP_VERSION_CHARS = 40
+        const val MAX_TOKEN_LIFETIME_SECONDS = 31_536_000L
+    }
+}
