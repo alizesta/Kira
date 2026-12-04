@@ -16,16 +16,12 @@ from typing import Any, Literal, Mapping, Sequence
 
 from .maintenance_orchestrator import MaintenanceSnapshot, MaintenanceState
 from .workflow_lifecycle import AuditEvent
+from .redaction import redact_sensitive_text
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 _COMMIT_RE = re.compile(r"^[a-fA-F0-9]{7,64}$")
 _PATH_PARTS = re.compile(r"[\x00-\x1f]")
-_SECRET_PATTERNS = (
-    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*"), "Bearer [REDACTED]"),
-    (re.compile(r"(?i)\b(?:ghp|gho|github_pat|sk)-[A-Za-z0-9_-]{12,}"), "[REDACTED]"),
-    (re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|token|password|secret)\s*[:=]\s*[^\s,;]+"), r"\1=[REDACTED]"),
-)
 _CHECK_STATES = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE", "WAIVED"}
 _FINDING_STATES = {"CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"}
 _SEVERITIES = {"CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"}
@@ -45,9 +41,7 @@ class MaintenanceReportError(ValueError):
 def _text(value: str, label: str, limit: int = 2048) -> str:
     if not isinstance(value, str):
         raise MaintenanceReportError(f"{label} must be text.")
-    result = value.strip()
-    for pattern, replacement in _SECRET_PATTERNS:
-        result = pattern.sub(replacement, result)
+    result = redact_sensitive_text(value.strip())
     if not result or len(result) > limit or _PATH_PARTS.search(result):
         raise MaintenanceReportError(f"{label} is empty or outside its safe text bounds.")
     return result
