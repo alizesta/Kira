@@ -31,7 +31,7 @@ Both files receive the exact protected service/administrator/system DACL. The su
 A v1.0 policy contains exactly:
 - policy_id and minimum_supervisor_version;
 - a bounded list of Ed25519 public keys (32 raw bytes encoded as 64 hex characters), each with an explicit list of permitted channels;
-- exactly one minimum sequence floor for stable, preview and recovery;
+- exactly one minimum sequence floor and one minimum release SemVer floor for stable, preview and recovery;
 - a bounded revoked key-ID list.
 
 Unknown JSON fields, repeated key IDs/channels/floors/revocations, malformed public keys, empty key lists, unsupported channel values and invalid version floors are rejected.
@@ -72,12 +72,12 @@ The signature field is not itself part of the signed payload. signature_hex is t
 ## Channel, pinning and downgrade policy
 
 - A signing key is authorized only for the channels explicitly listed in the pinned trust policy. A stable-only key cannot sign preview or recovery releases.
-- Every channel has a non-zero minimum sequence floor. A release below that floor is rejected.
+- Every channel has a non-zero minimum sequence floor and a canonical minimum MAJOR.MINOR.PATCH floor. A release below either floor is rejected.
 - Release versions use canonical numeric MAJOR.MINOR.PATCH. The supervisor compatibility minimum/maximum is checked against the installed supervisor version.
 - Platform and architecture are signed and must match the running supervisor build.
 - The issued time cannot be in the future, the expiry must be later than issue time, and maximum signature validity is 90 days.
 - Revoked key IDs are rejected even when their Ed25519 signature is otherwise valid.
-- To prevent replay/downgrade to an older still-signed release, the release authority must raise the channel's owner-pinned minimum_sequence floor to the new release sequence before signing/promoting that release. The policy bytes and their digest are then rotated together by the administrator-only script. If the floor is not advanced, the previous floor remains the acceptance boundary; a signature alone is not a latest-version oracle.
+- To prevent replay/downgrade to an older still-signed release, the release authority must raise both the channel's owner-pinned minimum_sequence and minimum_release_version floors to the new release before signing/promoting it. The policy bytes and their digest are then rotated together by the administrator-only script. If floors are not advanced, the previous floors remain the acceptance boundary; a signature alone is not a latest-version oracle.
 - The policy rotation script checks the expected current digest, validates old and new policy documents, stops the service, writes the policy bytes and digest with flush-to-disk semantics, restarts the service and checks its protected health profile. On failure it attempts to restore both old policy and old digest before returning an error. A successful automatic recovery is not a replacement for owner verification.
 - Key rotation should add and verify the replacement public key before revoking the retired key. Private signing keys must remain outside the repository and off the target application machine.
 
