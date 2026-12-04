@@ -934,6 +934,283 @@
         "created_at"
       ],
       "additionalProperties": false
+    },
+    "CapabilitySpec": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "user_outcome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "trigger": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "required_operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "permission_requirements": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "data_scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "external_services": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "threat_considerations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "acceptance_criteria": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "request_id",
+        "user_outcome",
+        "trigger",
+        "required_operations",
+        "inputs",
+        "outputs",
+        "permission_requirements",
+        "data_scope",
+        "external_services",
+        "dependencies",
+        "threat_considerations",
+        "acceptance_criteria"
+      ],
+      "additionalProperties": false
+    },
+    "CapabilityMatch": {
+      "type": "object",
+      "properties": {
+        "tool_name": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "matched_operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 32
+        },
+        "unmatched_operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 32
+        },
+        "matched_inputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 32
+        },
+        "matched_outputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 32
+        },
+        "access_level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "permission": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "backend": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "tool_name",
+        "score",
+        "matched_operations",
+        "unmatched_operations",
+        "matched_inputs",
+        "matched_outputs",
+        "access_level",
+        "permission",
+        "backend"
+      ],
+      "additionalProperties": false
+    },
+    "CapabilityGapReport": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "report_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "request_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "REUSE_CANDIDATE",
+            "PARTIAL_REUSE",
+            "POTENTIAL_GAP",
+            "NEEDS_CLARIFICATION"
+          ]
+        },
+        "availability_status": {
+          "const": "NOT_IMPLEMENTED"
+        },
+        "inventory_scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "inventory_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "inventory_complete": {
+          "type": "boolean"
+        },
+        "matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityMatch"
+          },
+          "maxItems": 10
+        },
+        "unmatched_operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxItems": 32
+        },
+        "approval_required": {
+          "type": "boolean"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "maxItems": 16
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "schema_version",
+        "report_id",
+        "request_id",
+        "decision",
+        "availability_status",
+        "inventory_scope",
+        "inventory_count",
+        "inventory_complete",
+        "matches",
+        "unmatched_operations",
+        "approval_required",
+        "reasons",
+        "created_at"
+      ],
+      "additionalProperties": false
     }
   }
 }
