@@ -117,7 +117,7 @@ unsafe extern "system" fn service_main(_argument_count: u32, _arguments: *mut *m
             null_mut(),
         )
     };
-    if status_handle == 0 {
+    if status_handle.is_null() {
         return;
     }
     SERVICE_STATUS_HANDLE_VALUE.store(status_handle, Ordering::Release);
