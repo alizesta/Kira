@@ -230,6 +230,7 @@ impl DeploymentPhase {
                 | (Self::ActivationPending, Self::RollbackPending)
                 | (Self::ActiveCandidate, Self::RollbackPending)
                 | (Self::RollbackPending, Self::KnownGoodActive)
+                | (Self::RollbackPending, Self::Abandoned)
                 | (Self::Healthy, Self::Reported)
                 | (Self::KnownGoodActive, Self::Reported)
                 | (Self::Prepared, Self::Abandoned)
