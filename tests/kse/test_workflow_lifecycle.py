@@ -183,6 +183,32 @@ class AuditLifecycleTests(unittest.TestCase):
             workflow.pause()
         self.assertEqual(len(workflow.journal.events()), before)
 
+    def test_staged_patch_cleanup_removes_only_the_named_artifact(self) -> None:
+        patch_id = "patch-" + "d" * 32
+        target = self.staging / ".kse" / "staged-patches" / patch_id
+        (target / "worktree").mkdir(parents=True)
+        (target / "change.patch").write_text("diff", encoding="utf-8")
+        (target / "manifest.json").write_text(
+            '{"patch_id":"' + patch_id + '"}', encoding="utf-8",
+        )
+        self.assertTrue(StagedPatchService().cleanup_patch(patch_id, staging_worktree=self.staging))
+        self.assertFalse(target.exists())
+        self.assertTrue((self.staging / ".git" / "HEAD").is_file())
+
+    def test_audit_journal_can_append_after_verified_restart(self) -> None:
+        first = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        first.append(
+            event_type="FIRST_EVENT", correlation_id=self.correlation_id,
+            source_revision=self.revision,
+        )
+        reopened = AuditJournal(self.audit_path, workflow_id=self.workflow_id)
+        second = reopened.append(
+            event_type="SECOND_EVENT", correlation_id=self.correlation_id,
+            source_revision=self.revision,
+        )
+        self.assertEqual(second.sequence, 2)
+        self.assertEqual(len(reopened.events()), 2)
+
     def test_staged_patch_cleanup_rejects_wrong_manifest_identity(self) -> None:
         stage = self.staging
         patch_id = "patch-" + "c" * 32
