@@ -25,8 +25,11 @@ class AndroidAudioCapture(context: Context) {
     @Volatile
     private var activeFocusRequest: AudioFocusRequest? = null
 
-    fun capture(onPartialAudio: (samples: FloatArray, elapsedMillis: Long) -> Unit): FloatArray {
+    fun prepare() {
         stopRequested.set(false)
+    }
+
+    fun capture(onPartialAudio: (samples: FloatArray, elapsedMillis: Long) -> Unit): FloatArray {
         val minBufferBytes = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -74,6 +77,7 @@ class AndroidAudioCapture(context: Context) {
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                 throw IOException("Android microphone initialization failed.")
             }
+            if (stopRequested.get()) return FloatArray(0)
             recorder.startRecording()
             val output = FloatArray(MAX_SAMPLES)
             val buffer = ShortArray(READ_BUFFER_SAMPLES)
