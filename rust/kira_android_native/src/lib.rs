@@ -1,5 +1,7 @@
 //! Minimal Android aggregation library. JNI exports are added by AND-035.
-#![forbid(unsafe_code)]
+# ![forbid(unsafe_code)]
+
+mod jni_bridge;
 
 pub use kira_core::{CharacterId, CoreError, PolicyVersion};
 pub use kira_emotional_engine::{
