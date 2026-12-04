@@ -5,7 +5,7 @@
 
 use crate::{
     path_policy::sha256_bytes,
-    recovery::{DeploymentPhase, VerifiedRecoveryBundle},
+    recovery::DeploymentPhase,
     Result, SupervisorError,
 };
 use serde::{Deserialize, Serialize};
@@ -360,6 +360,12 @@ fn validate_transition(
                         | DeploymentPhase::Reported
                 )
                 && next.phase == DeploymentPhase::Prepared =>
+        {
+            Ok(())
+        }
+        Some(previous)
+            if previous.phase == DeploymentPhase::RollbackPending
+                && next.phase == DeploymentPhase::KnownGoodActive =>
         {
             Ok(())
         }
