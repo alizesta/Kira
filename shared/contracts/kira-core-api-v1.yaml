@@ -225,16 +225,31 @@ paths:
         "204": { description: Profile override removed }
   /v1/conversations:
     get:
-      summary: List account conversations across devices
+      summary: List account conversations across devices using stable keyset pagination
       parameters:
         - name: character_id
           in: query
-          schema: { type: string }
+          schema: { type: string, maxLength: 80 }
         - name: cursor
           in: query
-          schema: { type: string }
+          description: Opaque, signed continuation cursor bound to the authenticated account and character filter.
+          schema: { type: string, maxLength: 1024 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
       responses:
-        "200": { description: Conversation page }
+        "200":
+          description: Conversation page ordered by updated_at descending, then id descending.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  items: { type: array, items: { type: object } }
+                  next_cursor: { type: [string, "null"], maxLength: 1024 }
+                  has_more: { type: boolean }
+        "422": { description: Invalid limit or cursor }
     post:
       summary: Create a conversation for a character
       requestBody:
@@ -251,7 +266,7 @@ paths:
         "201": { description: Conversation created }
   /v1/conversations/{conversation_id}/messages:
     get:
-      summary: Read messages from the shared account history
+      summary: Read messages from the shared account history using stable keyset pagination
       parameters:
         - name: conversation_id
           in: path
@@ -259,9 +274,25 @@ paths:
           schema: { type: string, format: uuid }
         - name: cursor
           in: query
-          schema: { type: string }
+          description: Opaque, signed continuation cursor bound to the authenticated account and conversation.
+          schema: { type: string, maxLength: 1024 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 250 }
       responses:
-        "200": { description: Message page }
+        "200":
+          description: Message page ordered by created_at ascending, then id ascending.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  items: { type: array, items: { type: object } }
+                  next_cursor: { type: [string, "null"], maxLength: 1024 }
+                  has_more: { type: boolean }
+        "404": { description: Conversation not found for this account }
+        "422": { description: Invalid limit or cursor }
   /v1/chat/messages:
     post:
       summary: Send a message to the single shared Kira Brain
