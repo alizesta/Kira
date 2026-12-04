@@ -548,6 +548,16 @@ class FixProposalService:
                 correlation_id=proposal.correlation_id,
             )
             self.patch_service.verify_artifact(artifact)
+            updated = replace(
+                proposal,
+                status="STAGED",
+                reason_codes=("DIFF_REVIEW_AND_KSE12_COMMIT_APPROVAL_REQUIRED",),
+                patch_id=artifact.manifest.patch_id,
+                patch_sha256=artifact.patch_sha256,
+                staged_paths=tuple(item.path for item in artifact.manifest.files),
+                updated_at=_now(),
+                proposal_sha256="",
+            )
             self._append_audit(
                 "FIX_PATCH_STAGED",
                 correlation_id=proposal.correlation_id,
@@ -555,7 +565,9 @@ class FixProposalService:
                 patch_sha256s=(artifact.patch_sha256,),
                 details={
                     "proposal_id": proposal.proposal_id,
+                    "approval_id": approval_id,
                     "plan_sha256": proposal.plan.plan_sha256,
+                    "staged_proposal_sha256": updated.proposal_sha256,
                     "patch_id": artifact.manifest.patch_id,
                     "path_count": len(artifact.manifest.files),
                     "paths": [item.path for item in artifact.manifest.files],
@@ -598,16 +610,6 @@ class FixProposalService:
                 raise FixProposalError("Owner-approved staging failed; no commit or activation was attempted.") from exc
             raise FixProposalError("Owner-approved staging failed; no commit or activation was attempted.") from exc
 
-        updated = replace(
-            proposal,
-            status="STAGED",
-            reason_codes=("DIFF_REVIEW_AND_KSE12_COMMIT_APPROVAL_REQUIRED",),
-            patch_id=artifact.manifest.patch_id,
-            patch_sha256=artifact.patch_sha256,
-            staged_paths=tuple(item.path for item in artifact.manifest.files),
-            updated_at=_now(),
-            proposal_sha256="",
-        )
         return StagedFixProposal(proposal=updated, artifact=artifact)
 
     def _eligibility_reasons(
