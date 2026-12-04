@@ -103,7 +103,7 @@ try {
     # AppContainers receive traverse-only access through these ancestors;
     # each task directory later grants its unique package SID its own DACL.
     # This does not grant listing, file reads, creation or writes at parent level.
-    $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001000A0;;;$serviceSid)(A;;0x00100020;;;S-1-15-2-1)"
+    $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A0;;;$serviceSid)(A;;0x00100020;;;S-1-15-2-1)"
     Set-DirectoryDacl $StateRoot $parentSddl
     Set-DirectoryDacl $RecoveryRoot $parentSddl
 
