@@ -484,4 +484,9 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
                 )
 
     QTimer.singleShot(0, record_interactive_startup)
-    sys.exit(app.exec())
+    exit_code = app.exec()
+    if exit_code == 0 and os.environ.get("KIRA_STARTUP_GUARD_DIR"):
+        from ..startup_health import signal_clean_shutdown
+
+        signal_clean_shutdown()
+    sys.exit(exit_code)

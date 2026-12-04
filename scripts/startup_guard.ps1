@@ -391,7 +391,10 @@ try {
     # journaled known-good version.
     $exitedInWindow = $process.WaitForExit($CrashWindowSeconds * 1000)
     $process.Refresh()
-    if ($exitedInWindow -and $process.ExitCode -ne 0) {
+    # A crash during native teardown after the owner closed Kira is not a startup failure.
+    $closedFile = Join-Path $script:GuardDir 'CLOSED.txt'
+    $closedByUser = (Test-Path -LiteralPath $closedFile) -and ((Get-Content -LiteralPath $closedFile -Raw).Trim() -eq $nonce)
+    if ($exitedInWindow -and $process.ExitCode -ne 0 -and -not $closedByUser) {
       $failureReason = "Kira exited with code $($process.ExitCode) within the $CrashWindowSeconds-second startup crash window."
     } else {
       if ($activeBundleId) {

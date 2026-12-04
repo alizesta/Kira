@@ -78,4 +78,21 @@ def signal_startup_healthy() -> bool:
         return False
 
 
-__all__ = ["signal_startup_healthy"]
+def signal_clean_shutdown() -> bool:
+    """Record that Qt's event loop ended normally, before native teardown."""
+    guard_value = os.environ.get("KIRA_STARTUP_GUARD_DIR", "").strip()
+    nonce = os.environ.get("KIRA_STARTUP_NONCE", "").strip()
+    if not guard_value or not _NONCE_RE.fullmatch(nonce):
+        return False
+    try:
+        guard_dir = Path(guard_value).expanduser()
+        target = guard_dir / "CLOSED.txt"
+        if _is_link_or_reparse(guard_dir) or _is_link_or_reparse(target):
+            return False
+        target.write_text(nonce, encoding="ascii")
+        return True
+    except OSError:
+        return False
+
+
+__all__ = ["signal_clean_shutdown", "signal_startup_healthy"]
