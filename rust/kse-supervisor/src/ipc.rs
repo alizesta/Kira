@@ -380,6 +380,15 @@ mod tests {
     }
 
     #[test]
+    fn hmac_verification_accepts_uppercase_hex_and_rejects_non_hex() {
+        let key = [11_u8; 32];
+        let message = b"bounded supervisor authentication";
+        let tag = hmac_hex(&key, b"KSE-IPC/1/test\0", message).unwrap();
+        assert!(verify_hmac_hex(&key, b"KSE-IPC/1/test\0", message, &tag.to_uppercase()).is_ok());
+        assert!(verify_hmac_hex(&key, b"KSE-IPC/1/test\0", message, &"z".repeat(64)).is_err());
+    }
+
+    #[test]
     fn handshake_authenticates_both_endpoints() {
         let secret = LaunchSecret::from_bytes([7_u8; 32]);
         let hello = ClientHello::new(&secret, [9_u8; 32]).unwrap();
