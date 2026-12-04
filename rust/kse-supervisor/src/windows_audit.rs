@@ -7,6 +7,7 @@
 
 use crate::{
     audit::AuditJournal,
+    deployment::DeploymentJournal,
     path_policy::{canonical_directory, valid_sha256},
     Result, SupervisorError,
 };
@@ -18,7 +19,7 @@ use std::{
         ffi::OsStrExt,
         io::{FromRawHandle, RawHandle},
     },
-    path::Path,
+    path::{Path, PathBuf},
     ptr::null_mut,
 };
 use windows_sys::Win32::{
@@ -49,6 +50,10 @@ pub const PROTECTED_AUDIT_FILENAME: &str = "supervisor-audit.ksej";
 
 /// Fixed installer-provisioned digest file for recovery-manifest trust.
 pub const PROTECTED_RECOVERY_TRUST_ANCHOR_FILENAME: &str = "recovery-manifest.sha256";
+
+/// Fixed deployment journal and active-version pointer; neither is user-selected.
+pub const PROTECTED_DEPLOYMENT_JOURNAL_FILENAME: &str = "deployment-journal.ksej";
+pub const PROTECTED_ACTIVE_VERSION_FILENAME: &str = "active-version.txt";
 
 /// Explicit service access: data + EA/attributes, READ_CONTROL, WRITE_DAC,
 /// and SYNCHRONIZE. No delete, WRITE_OWNER, or parent-directory access.
@@ -385,6 +390,94 @@ fn protected_recovery_trust_anchor_sddl(service_sid: &str) -> String {
     )
 }
 
+/// Holds the durable deployment journal and its fixed pointer path while
+/// keeping the validated protected root handle open.
+pub struct ProtectedDeploymentState {
+    pub journal: DeploymentJournal,
+    pub active_pointer_path: PathBuf,
+    _root_guard: OwnedFileHandle,
+}
+
+/// Open and validate the installer-provisioned deployment journal and active
+/// pointer beneath the same protected root used by the audit journal.
+pub fn open_protected_deployment_state(
+    protected_directory: &Path,
+    service_sid: &str,
+) -> Result<ProtectedDeploymentState> {
+    validate_service_sid(service_sid)?;
+    ensure_service_sid_is_enabled(service_sid)?;
+    let (root, root_guard) =
+        validate_protected_audit_directory(protected_directory, service_sid)?;
+
+    let journal_path = root.join(PROTECTED_DEPLOYMENT_JOURNAL_FILENAME);
+    let journal_file = open_protected_deployment_file(&journal_path, service_sid, 16_777_216)?;
+    let journal = DeploymentJournal::from_file(journal_file)?;
+
+    let active_pointer_path = root.join(PROTECTED_ACTIVE_VERSION_FILENAME);
+    let active_pointer_file = open_protected_deployment_file(&active_pointer_path, service_sid, 512)?;
+    drop(active_pointer_file);
+
+    Ok(ProtectedDeploymentState {
+        journal,
+        active_pointer_path,
+        _root_guard: root_guard,
+    })
+}
+
+const PROTECTED_DEPLOYMENT_FILE_ACCESS: u32 = 0x0012_0083;
+
+fn protected_deployment_file_sddl(service_sid: &str) -> String {
+    format!(
+        "D:P(A;;RC;;;OW)(A;;0x{PROTECTED_DEPLOYMENT_FILE_ACCESS:08X};;;{service_sid})(A;;GA;;;SY)"
+    )
+}
+
+fn open_protected_deployment_file(
+    path: &Path,
+    service_sid: &str,
+    max_bytes: u64,
+) -> Result<File> {
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide_path.as_ptr(),
+            PROTECTED_DEPLOYMENT_FILE_ACCESS,
+            FILE_SHARE_READ,
+            null_mut(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let handle_guard = OwnedFileHandle(handle);
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    let read = unsafe { GetFileInformationByHandle(handle_guard.0, &mut information) };
+    if read == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || information.nNumberOfLinks != 1
+        || information.nFileSizeHigh != 0
+        || information.nFileSizeLow as u64 > max_bytes
+    {
+        return Err(SupervisorError::UnsafePath);
+    }
+
+    if read_handle_dacl_sddl(handle_guard.0)? != protected_deployment_file_sddl(service_sid) {
+        return Err(SupervisorError::IntegrityFailure(
+            "deployment state file DACL does not match the protected service policy",
+        ));
+    }
+
+    let raw_handle = handle_guard.release();
+    // SAFETY: CreateFileW returned a valid synchronous file handle; ownership is
+    // transferred exactly once to std::fs::File.
+    Ok(unsafe { File::from_raw_handle(raw_handle as RawHandle) })
+}
+
 fn protected_audit_directory_sddl(service_sid: &str) -> String {
     format!(
         "D:P(A;;RC;;;OW)(A;;0x{PROTECTED_AUDIT_DIRECTORY_SERVICE_ACCESS:08X};;;{service_sid})(A;;GA;;;SY)"
@@ -499,6 +592,23 @@ mod tests {
         assert!(!sddl.contains("(A;;GA;;;OW)"));
         assert!(!sddl.contains("WD"));
         assert!(!sddl.contains("AU"));
+    }
+
+    #[test]
+    fn deployment_state_files_have_minimal_write_access() {
+        let sid = "S-1-5-80-123456789-123456789-123456789-123456789-123456789";
+        assert_eq!(
+            protected_deployment_file_sddl(sid),
+            "D:P(A;;RC;;;OW)(A;;0x00120083;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
+        );
+        assert_eq!(PROTECTED_DEPLOYMENT_JOURNAL_FILENAME, "deployment-journal.ksej");
+        assert_eq!(PROTECTED_ACTIVE_VERSION_FILENAME, "active-version.txt");
+        assert!(PROTECTED_DEPLOYMENT_FILE_ACCESS & 0x0000_0001 != 0); // FILE_READ_DATA
+        assert!(PROTECTED_DEPLOYMENT_FILE_ACCESS & 0x0000_0002 != 0); // FILE_WRITE_DATA
+        assert!(PROTECTED_DEPLOYMENT_FILE_ACCESS & 0x0002_0000 != 0); // READ_CONTROL
+        assert_eq!(PROTECTED_DEPLOYMENT_FILE_ACCESS & 0x0004_0000, 0); // no WRITE_DAC
+        assert_eq!(PROTECTED_DEPLOYMENT_FILE_ACCESS & 0x0008_0000, 0); // no WRITE_OWNER
+        assert_eq!(PROTECTED_DEPLOYMENT_FILE_ACCESS & 0x0001_0000, 0); // no DELETE
     }
 
     #[test]
