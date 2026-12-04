@@ -44,7 +44,7 @@ class AndroidDocumentReader(
 
         val metadata = queryMetadata(uri)
         require(metadata.second <= MAX_DOCUMENT_BYTES.toLong() || metadata.second < 0L) {
-            "حجم فایل از سقف ۵۱۲ کیلوبایت بیشتر است."
+            "حجم فایل از سقف ۴۸ کیلوبایت بیشتر است."
         }
 
         val bytes = contentResolver.openInputStream(uri)?.use { input ->
@@ -105,7 +105,7 @@ class AndroidDocumentReader(
     }
 
     private companion object {
-        const val MAX_DOCUMENT_BYTES = 512 * 1024
+        const val MAX_DOCUMENT_BYTES = 48 * 1024
         const val MAX_DISPLAY_NAME_CHARS = 120
         const val MIME_JSON = "application/json"
         val ALLOWED_MIME_TYPES = setOf(
