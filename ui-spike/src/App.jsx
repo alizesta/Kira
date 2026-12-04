@@ -34,7 +34,7 @@ function AppContent() {
     reduceMotion, setReduceMotion,
     fontScale, setFontScale
   } = useI18n();
-  const [activePage, setActivePage] = useState("home");
+  const [activePage, setActivePage] = useState("chat");
   const fa = locale === "fa";
   const labels = words[locale];
 
@@ -93,7 +93,7 @@ function AppContent() {
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
         <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
-        {[["home", "Home", "خانه"], ["chat", "Chat", "گفت‌وگو"], ["voice", "Voice Call", "تماس صوتی"], ["memories", "Memories", "حافظه‌ها"], ["gallery", "Gallery", "گالری"], ["aiwu", "AIWU", "AIWU"], ["settings", "Settings", "تنظیمات"]].map(([id, en, faLabel]) =>
+        {[["chat", "Chat", "گفت‌وگو"], ["aiwu", "AIWU", "AIWU"], ["memories", "Memories", "حافظه‌ها"], ["gallery", "Gallery", "گالری"], ["settings", "Settings", "تنظیمات"]].map(([id, en, faLabel]) =>
           <button key={id} type="button" className={activePage === id ? "selected" : ""} aria-current={activePage === id ? "page" : undefined}
             onClick={() => { if (id !== "aiwu") return navigate(id); navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-aiwu")), 60); }}>
             <Icon name={id} /><small dir="auto">{fa ? faLabel : en}</small>
