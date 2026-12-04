@@ -1,10 +1,12 @@
 //! Windows Service Control Manager integration for the independent KSE supervisor.
 //!
-//! The service exposes only authenticated health over one local named pipe.
-//! It opens and validates protected audit storage before reporting RUNNING.
-//! No process execution, deployment activation or restore operation is enabled.
+//! The service exposes authenticated health, candidate activation, rollback and
+//! health-report operations over one local named pipe. Activation requires an
+//! elevated Administrators client token; arbitrary execution and direct restore
+//! remain disabled.
 
 use crate::{
+    deployment::DeploymentPhase,
     supervisor::serve_named_pipe_with_audit_journal_and_actions,
     windows_audit::{open_protected_audit_journal, open_protected_deployment_state},
     windows_pipe::AuthenticatedPipeClient,
@@ -404,6 +406,29 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
                 "rollback" => {
                     if !payload.as_object().is_some_and(|object| object.is_empty()) {
                         return Err(SupervisorError::InvalidInput("rollback request must be empty"));
+                    }
+                    let latest_phase = deployment.journal.latest()
+                        .map(|snapshot| snapshot.phase.clone());
+                    let pending_candidate = matches!(
+                        latest_phase,
+                        Some(DeploymentPhase::Prepared)
+                            | Some(DeploymentPhase::Verified)
+                            | Some(DeploymentPhase::Snapshotted)
+                            | Some(DeploymentPhase::ActivationPending)
+                            | Some(DeploymentPhase::ActiveCandidate)
+                            | Some(DeploymentPhase::RollbackPending)
+                            | Some(DeploymentPhase::Abandoned)
+                    );
+                    if !pending_candidate {
+                        let active = active_version_cache.as_ref().map(|version| json!({
+                            "bundle_id": version.bundle_id,
+                            "source_commit": version.source_commit,
+                            "path": version.path.to_string_lossy().to_string()
+                        }));
+                        return Ok(json!({
+                            "status": "NO_PENDING_CANDIDATE",
+                            "active_version": active
+                        }));
                     }
                     let restored_bundle = deployment_store.rollback_to_last_known_good(
                         &mut deployment.journal,
