@@ -470,6 +470,23 @@ mod tests {
     }
 
     #[test]
+    fn deployment_activation_requires_an_elevated_admin_client() {
+        let request = json!({"bundle_id":"release-1"});
+        let (denied_response, denied_outcome) =
+            dispatch("deployment.activate", request.clone(), None, None, false);
+        assert_eq!(denied_response["error_code"], "OWNER_ADMIN_REQUIRED");
+        assert_eq!(denied_outcome, "DENIED");
+
+        let mut handler = |action: &str, payload: Value| -> Result<Value> {
+            Ok(json!({"action": action, "payload": payload}))
+        };
+        let (allowed_response, allowed_outcome) =
+            dispatch("deployment.activate", request, None, Some(&mut handler), true);
+        assert_eq!(allowed_response["action"], "activate");
+        assert_eq!(allowed_outcome, "ALLOWED");
+    }
+
+    #[test]
     fn deployment_recovery_actions_require_the_installed_service_handler() {
         let (rollback, rollback_outcome) = dispatch("deployment.rollback", json!({}), None, None, false);
         assert_eq!(rollback["error_code"], "ROLLBACK_UNAVAILABLE");
