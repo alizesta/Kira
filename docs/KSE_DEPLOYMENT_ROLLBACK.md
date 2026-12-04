@@ -82,3 +82,20 @@ These tests are **authored but not executed**. No Cargo test/check/build, Clippy
 6. Verify first-install failure returns to the guarded compatibility worktree and that user data, credentials, character data, and audit records remain untouched.
 
 Do not enable model-driven process execution or unattended deployment based on source implementation alone. Those capabilities remain separately gated by KSE-04/KSE-06 and owner acceptance.
+
+
+---
+
+## KSE-06.3 — Stable-release rollback and migration recovery
+
+The rollback target is phase-sensitive:
+
+- If the latest journal entry is an uncommitted candidate, restore the current last-known-good release.
+- If the latest entry is itself the active last-known-good release, an explicit rollback selects the preceding known-good release.
+- If no preceding release exists for a stable first install, rollback fails without changing the active pointer; it does not report the same release as a successful rollback.
+- The supervisor verifies the selected immutable target before changing the pointer.
+- If the service stops after writing `ROLLBACK_PENDING`, startup reconciliation selects the same target from the journal's known-good history. Re-running reconciliation after the restore is safe.
+
+Failure-injection test source now covers stable-release rollback, no-previous-release refusal, crash after durable rollback intent, idempotent restart reconciliation, and partial pre-activation materialization while preserving the previous known-good version. These new tests are authored but not executed.
+
+The data migration lifecycle, exact approval/backup binding, restore-test requirements, character boundaries, migration failure recovery and remaining owner acceptance steps are documented in [KSE Migration Safety](KSE_MIGRATION_SAFETY.md). Migration policy is source-implemented, but no database migration executor or automatic restore adapter is enabled.
