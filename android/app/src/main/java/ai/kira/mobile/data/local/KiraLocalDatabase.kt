@@ -110,6 +110,7 @@ class KiraLocalDatabase(context: Context) :
         db.execSQL("CREATE INDEX idx_provider_routes_priority ON provider_routes(account_id, device_id, enabled, priority)")
         db.execSQL("CREATE INDEX idx_conversations_scope_updated ON conversations(account_id, device_id, character_id, updated_at DESC)")
         createLocalMemoryTable(db)
+        createCoreSharedCacheTables(db)
         db.execSQL("CREATE INDEX idx_messages_conversation_sequence ON messages(account_id, device_id, conversation_id, sequence)")
         db.execSQL("CREATE INDEX idx_sessions_character_activity ON sessions(account_id, device_id, character_id, last_active_at DESC)")
     }
@@ -129,11 +130,46 @@ class KiraLocalDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "kira_android.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
         val MIGRATIONS: Map<Int, (SQLiteDatabase) -> Unit> = mapOf(
             2 to ::migrateToVersion2,
-            3 to ::migrateToVersion3
+            3 to ::migrateToVersion3,
+            4 to ::migrateToVersion4
         )
+
+        private fun migrateToVersion4(db: SQLiteDatabase) {
+            createCoreSharedCacheTables(db)
+        }
+
+        private fun createCoreSharedCacheTables(db: SQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS core_shared_documents (
+                    account_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                    document_type TEXT NOT NULL CHECK(document_type IN ('MEMORY','CHARACTER_PROFILE')),
+                    server_revision INTEGER NOT NULL CHECK(server_revision >= 0),
+                    payload TEXT NOT NULL CHECK(length(payload) <= 256000),
+                    dirty INTEGER NOT NULL CHECK(dirty IN (0,1)),
+                    updated_at INTEGER NOT NULL CHECK(updated_at >= 0),
+                    PRIMARY KEY(account_id, device_id, character_id, document_type)
+                )
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS core_shared_conflicts (
+                    account_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL CHECK(character_id IN ('kira','ren','mika')),
+                    document_type TEXT NOT NULL CHECK(document_type IN ('MEMORY','CHARACTER_PROFILE')),
+                    base_revision INTEGER NOT NULL CHECK(base_revision >= 0),
+                    local_payload TEXT NOT NULL CHECK(length(local_payload) <= 256000),
+                    remote_revision INTEGER NOT NULL CHECK(remote_revision >= 0),
+                    remote_payload TEXT NOT NULL CHECK(length(remote_payload) <= 256000),
+                    detected_at INTEGER NOT NULL CHECK(detected_at >= 0),
+                    PRIMARY KEY(account_id, device_id, character_id, document_type)
+                )
+            """.trimIndent())
+        }
 
         private fun migrateToVersion3(db: SQLiteDatabase) {
             createLocalMemoryTable(db)
