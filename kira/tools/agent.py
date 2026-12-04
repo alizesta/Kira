@@ -908,7 +908,7 @@ class ToolAgent(AutonomyMixin):
                     self._web_research_lock.release()
 
     def _run_harness(self, router, messages, system_prompt, temp, plan, emit, on_event):
-        turn = harness_bridge.ChatHarnessTurn(self, router, messages, system_prompt, temp, plan, on_event)
+        turn = harness_bridge.ChatHarnessTurn(self, router, messages, system_prompt, temp, plan, on_event, emit)
         return self._harness_outcome(turn, turn.start(self._cancel), emit)
 
     def _harness_outcome(self, turn, state, emit):
@@ -918,8 +918,9 @@ class ToolAgent(AutonomyMixin):
             self._pending_by_session[owner] = pending
             self._pending_new_sessions.add(owner)
             self._harness_paused[owner] = (pending, turn, state)
-        if callable(emit):
+        if callable(emit) and not (state.output and turn.gateway.streamed.strip() == state.output.strip()):
             emit(text)
+        turn.gateway.on_chunk = None                     # a resumed run returns its text instead of streaming
         return self._final(turn.gateway.response, text, turn.capabilities.results, stopped=state.cancel.is_set() or None)
 
     def _run_fast(self, call, emit, on_tool):

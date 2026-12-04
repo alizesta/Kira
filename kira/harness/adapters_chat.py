@@ -27,12 +27,12 @@ class _Capabilities:
 
 
 class ChatHarnessTurn:
-    def __init__(self, agent, router, messages, system_prompt, temperature, plan, on_event):
+    def __init__(self, agent, router, messages, system_prompt, temperature, plan, on_event, on_chunk=None):
         self.history = list(messages)
         prompt = system_prompt + "\n\n" + agent.tools_block(plan, last_round=False)
         self.capabilities = _Capabilities(agent)
 
-        self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event)
+        self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event, on_chunk)
         self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1)
         session = SessionId(str(agent._turn_session_id or "default"))
         text = str(self.history[-1].get("content") or "") if self.history else ""
