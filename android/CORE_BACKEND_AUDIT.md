@@ -1,7 +1,7 @@
 # Kira Core backend and deployment audit
 
 **Audit date:** 2026-12-04  
-**Reference branch:** `feature/android-ai-assistant`  
+**Reference branch:** `feature/android-ai-assistant` (legacy source); backend implementation and cursor pagination are now source-integrated into `feature/android-harness`  
 **Reference commit:** `28bf4fa19bf45436578132acb05faa24471b2620`  
 **Backend source:** `server/kira_core/app.py` (blob `cd652b699ab43f0a10c83362b76de6c731e44519`)  
 **OpenAPI reference:** `shared/contracts/kira-core-api-v1.yaml` (blob `shared/contracts/kira-core-api-v1.yaml — blob `34711a45c7dc5591f233162add8e481e10b745b0``)  
@@ -83,7 +83,7 @@ No actual `.env`, deployed URL, production secret, TLS proxy configuration, moni
 ## 5. AND-002 disposition
 
 **Result:** backend implementation, auth/credential design and deployment gaps audited at source/configuration level.  
-**Critical finding:** Core and its shared contract are on the legacy reference branch only; neither is present on current `new-main` baseline.  
+**Current disposition:** Core service and contract source are integrated into `feature/android-harness`; production deployment, DB migration strategy, operational hardening and live validation remain outstanding.  
 **Connected-mode status:** not production-ready; the current chat route is transitional and not full Harness.  
 **Files changed on target branch:** this audit document and Android tracker only.  
 **Tests/build/deployment:** not run; no live service or production deployment was verified.  
