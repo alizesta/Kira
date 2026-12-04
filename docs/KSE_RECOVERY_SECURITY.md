@@ -24,6 +24,8 @@ The read-only sandbox profile is the only profile accepted by policy validation.
 
 Staging and editable roots must be canonical, disjoint directories. Relative paths reject absolute paths, drive prefixes, backslashes, NUL/control characters, traversal components, Windows-reserved device names (including names with extensions), trailing dots/spaces, and Win32-forbidden filename characters. Files must resolve under the staging root, be regular files, avoid symlink/reparse points, and match optional SHA-256 evidence. Allowlist checks are explicit. Environment filtering copies only requested, syntactically valid, non-sensitive names; it does not inherit the host environment.
 
+Staged file hashing is capped at 64 MiB per file; recovery bundle file hashing is capped at the 1 GiB bundle ceiling. The file length is checked before and after hashing, and a concurrent size change fails closed. These byte ceilings bound this hashing path only; they do not enforce disk quotas, CPU deadlines or OS process limits.
+
 These are defense-in-depth checks, not a race-free filesystem sandbox. A production backend must open handles with Windows reparse-point-safe flags, validate file identities, and perform operations through already-validated handles to close TOCTOU gaps.
 
 ## Recovery manifests
