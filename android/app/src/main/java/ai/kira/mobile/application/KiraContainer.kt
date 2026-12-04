@@ -42,10 +42,14 @@ import ai.kira.mobile.domain.repository.ProviderRepository
 import ai.kira.mobile.domain.repository.ModelGateway
 import ai.kira.mobile.data.remote.OkHttpProviderTransport
 import ai.kira.mobile.application.routing.RoutedModelGateway
+import ai.kira.mobile.platform.documents.AndroidDocumentReader
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
     val appContext: Context = context.applicationContext
+    val documentReader: AndroidDocumentReader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        AndroidDocumentReader(appContext.contentResolver)
+    }
     private val localDatabase: KiraLocalDatabase by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         KiraLocalDatabase(appContext)
     }
