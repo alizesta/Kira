@@ -17,7 +17,8 @@ See:
 - [Memory architecture](MEMORY_ARCHITECTURE.md) for the fresh schema-v3 memory store and intentional non-import of legacy memory files.
 - [Cross-domain contract](CROSS_DOMAIN_CONTRACT.md) for versioned DTO and event rules.
 - [Parity matrix](PARITY_MATRIX.md) for authored parity coverage and owner acceptance gates.
-- [Project tracker](PROJECT_TRACKER.md) for implementation status and outstanding owner verification.
+- [Unified Harness architecture](../docs/KIRA_HARNESS_ARCHITECTURE.md) for the single run/runtime ownership design.
+- [Project tracker](PROJECT_TRACKER.md) for the 100 ordered Harness implementation tasks; the former KSE tracker is preserved in `../docs/KSE_TRACKER_ARCHIVE_2026-12-04.md`.
 
 ## Toolchain
 
