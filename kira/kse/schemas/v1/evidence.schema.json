@@ -299,6 +299,300 @@
         "correlation_id"
       ],
       "additionalProperties": false
+    },
+    "RepairPlanBackupEvidence": {
+      "type": "object",
+      "properties": {
+        "backup_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "resource_type": {
+          "type": "string",
+          "enum": [
+            "GENERATED_CACHE",
+            "DERIVED_INDEX",
+            "NONSECRET_CACHE_METADATA",
+            "STATELESS_WORKER",
+            "NONSECRET_APPLICATION_CONFIGURATION"
+          ]
+        },
+        "resource_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "byte_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "file_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "integrity_verified": {
+          "type": "boolean"
+        },
+        "restore_tested": {
+          "type": "boolean"
+        },
+        "evidence_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "backup_id",
+        "resource_type",
+        "resource_id",
+        "sha256",
+        "byte_count",
+        "file_count",
+        "integrity_verified",
+        "restore_tested",
+        "evidence_ref",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "RepairPlan": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "plan_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "handler_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "fault": {
+          "type": "object",
+          "properties": {
+            "fault_id": {
+              "$ref": "common.schema.json#/$defs/Identifier"
+            },
+            "component_id": {
+              "$ref": "common.schema.json#/$defs/Identifier"
+            },
+            "reason_code": {
+              "$ref": "common.schema.json#/$defs/Identifier"
+            },
+            "confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "occurrence_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "active": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "fault_id",
+            "component_id",
+            "reason_code",
+            "confidence",
+            "occurrence_count",
+            "active"
+          ],
+          "additionalProperties": false
+        },
+        "fault_class": {
+          "type": "string",
+          "enum": [
+            "GENERATED_CACHE_CORRUPT",
+            "DERIVED_INDEX_STALE",
+            "CACHE_METADATA_INVALID",
+            "WORKER_CRASH_RECOVERABLE",
+            "CONFIG_SCHEMA_MISMATCH"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "REBUILD_GENERATED_CACHE",
+            "REBUILD_DERIVED_INDEX",
+            "RECREATE_CACHE_METADATA",
+            "RESTART_STATELESS_WORKER",
+            "MIGRATE_APPLICATION_CONFIG_SCHEMA"
+          ]
+        },
+        "target_scope": {
+          "type": "object",
+          "properties": {
+            "resource_type": {
+              "type": "string",
+              "enum": [
+                "GENERATED_CACHE",
+                "DERIVED_INDEX",
+                "NONSECRET_CACHE_METADATA",
+                "STATELESS_WORKER",
+                "NONSECRET_APPLICATION_CONFIGURATION"
+              ]
+            },
+            "resource_id": {
+              "$ref": "common.schema.json#/$defs/Identifier"
+            }
+          },
+          "required": [
+            "resource_type",
+            "resource_id"
+          ],
+          "additionalProperties": false
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$"
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "fault_id": {
+                "$ref": "common.schema.json#/$defs/Identifier"
+              },
+              "evidence_type": {
+                "$ref": "common.schema.json#/$defs/Identifier"
+              },
+              "sha256": {
+                "$ref": "common.schema.json#/$defs/Sha256"
+              },
+              "reproducible": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "fault_id",
+              "evidence_type",
+              "sha256",
+              "reproducible"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required_preconditions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Identifier"
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "satisfied_preconditions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "backup_policy": {
+          "type": "string",
+          "enum": [
+            "NOT_REQUIRED_REGENERABLE",
+            "NOT_APPLICABLE_STATELESS",
+            "VERIFIED_BACKUP_REQUIRED"
+          ]
+        },
+        "backup_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepairPlanBackupEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "validation_checks": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Identifier"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "rollback_strategy": {
+          "type": "string",
+          "enum": [
+            "DISCARD_PARTIAL_OUTPUT",
+            "RESTORE_PREVIOUS_GENERATION",
+            "STOP_RESTARTED_WORKER",
+            "RESTORE_VERIFIED_BACKUP"
+          ]
+        },
+        "transaction_mode": {
+          "type": "string",
+          "enum": [
+            "IDEMPOTENT",
+            "ATOMIC_GENERATION_SWAP",
+            "BOUNDED_RESTART",
+            "TRANSACTIONAL"
+          ]
+        },
+        "owner_approval_required": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "PLANNED",
+            "AWAITING_OWNER_APPROVAL"
+          ]
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "schema_version",
+        "plan_id",
+        "handler_id",
+        "fault",
+        "fault_class",
+        "action",
+        "target_scope",
+        "source_revision",
+        "evidence",
+        "required_preconditions",
+        "satisfied_preconditions",
+        "backup_policy",
+        "backup_evidence",
+        "validation_checks",
+        "rollback_strategy",
+        "transaction_mode",
+        "owner_approval_required",
+        "state",
+        "created_at",
+        "expires_at",
+        "correlation_id",
+        "plan_sha256"
+      ],
+      "additionalProperties": false
     }
   }
 }
