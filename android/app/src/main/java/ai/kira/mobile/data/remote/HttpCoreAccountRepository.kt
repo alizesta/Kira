@@ -56,7 +56,12 @@ internal class HttpCoreAccountRepository(
             }
             throw error
         }
-        persistRotatedTokens(response)
+        try {
+            persistRotatedTokens(response)
+        } catch (error: Exception) {
+            tokenStore.clear()
+            throw error
+        }
         registerDeviceAndReturnSession()
     }
 
