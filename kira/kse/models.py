@@ -508,6 +508,77 @@ class EvaluationResult(TypedDict):
     environment: NotRequired[str]
 
 
+class DataMigrationPlan(TypedDict):
+    migration_id: Identifier
+    store_id: Identifier
+    source_schema_version: str
+    target_schema_version: str
+    source_revision: str
+    data_scope: list[str]
+    risk: Literal["REVERSIBLE", "DESTRUCTIVE", "IRREVERSIBLE"]
+    transaction_mode: Literal["TRANSACTIONAL", "IDEMPOTENT"]
+    rollback_strategy: Literal["VERIFIED_BACKUP", "COMPENSATING_MIGRATION"]
+    character_id: NotRequired[Literal["kira", "ren", "mika"]]
+    owner_approval_required: bool
+
+
+class MigrationBackupEvidence(TypedDict):
+    backup_id: Identifier
+    migration_id: Identifier
+    store_id: Identifier
+    source_schema_version: str
+    data_scope: list[str]
+    sha256: Sha256
+    byte_count: int
+    file_count: int
+    integrity_verified: bool
+    restore_tested: bool
+    evidence_ref: str
+    created_at: Timestamp
+
+
+class MigrationApprovalRecord(TypedDict):
+    approval_id: Identifier
+    plan_sha256: Sha256
+    approver_id: Identifier
+    approved: bool
+    issued_at: Timestamp
+    expires_at: Timestamp
+
+
+class MigrationRollbackEvidence(TypedDict):
+    rollback_id: Identifier
+    migration_id: Identifier
+    plan_sha256: Sha256
+    backup_id: Identifier
+    result: Literal["RESTORED", "PARTIAL", "FAILED"]
+    restored_sha256: NotRequired[Sha256]
+    evidence_ref: str
+    out_of_scope_unchanged: bool
+    created_at: Timestamp
+
+
+class DataMigrationRecord(TypedDict):
+    schema_version: SchemaVersion
+    plan: DataMigrationPlan
+    plan_sha256: Sha256
+    state: Literal[
+        "BACKUP_REQUIRED", "AWAITING_APPROVAL", "READY", "APPLYING",
+        "APPLIED", "VERIFIED", "ROLLBACK_PENDING", "ROLLED_BACK",
+        "FAILED", "BLOCKED",
+    ]
+    correlation_id: Identifier
+    created_at: Timestamp
+    updated_at: Timestamp
+    backup: MigrationBackupEvidence | None
+    approval: MigrationApprovalRecord | None
+    before_sha256: NotRequired[Sha256]
+    after_sha256: NotRequired[Sha256]
+    verification_ref: NotRequired[str]
+    rollback: MigrationRollbackEvidence | None
+    failure_code: NotRequired[str]
+
+
 __all__ = [
     "ApprovalRecord", "Capability", "CapabilityGrant", "ChangePlan",
     "DeploymentRecord", "DiagnosticFinding", "EventEnvelope", "EvaluationResult",
@@ -516,4 +587,6 @@ __all__ = [
     "PolicyDecision", "PolicyOutcome", "RepairRecord", "ResourceLimits",
     "ResourceScope", "RollbackRecord", "SandboxExecution", "SecretLease",
     "ToolErrorCode", "ToolRequest", "ToolResult", "ValidationReport",
+    "DataMigrationPlan", "MigrationBackupEvidence", "MigrationApprovalRecord",
+    "MigrationRollbackEvidence", "DataMigrationRecord",
 ]
