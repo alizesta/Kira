@@ -150,23 +150,23 @@ class RepairExecutionReport:
     operator_action_required: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result: dict[str, Any] = {
             "schema_version": "1.0",
             "plan_sha256": self.plan_sha256,
             "status": self.status.value,
             "reason_code": self.reason_code,
-            "attempt_id": self.attempt_id,
             "attempts_in_window": self.attempts_in_window,
-            "pre_probe_status": self.pre_probe_status,
-            "pre_probe_reason": self.pre_probe_reason,
-            "post_probe_status": self.post_probe_status,
-            "post_probe_reason": self.post_probe_reason,
-            "action_evidence_sha256": self.action_evidence_sha256,
-            "before_state_sha256": self.before_state_sha256,
-            "after_state_sha256": self.after_state_sha256,
-            "rollback_evidence_sha256": self.rollback_evidence_sha256,
             "operator_action_required": self.operator_action_required,
         }
+        for name in (
+            "attempt_id", "pre_probe_status", "pre_probe_reason",
+            "post_probe_status", "post_probe_reason", "action_evidence_sha256",
+            "before_state_sha256", "after_state_sha256", "rollback_evidence_sha256",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                result[name] = value
+        return result
 
 
 class RepairExecutor(Protocol):
@@ -253,6 +253,9 @@ def _validate_approval_shape(approval: Mapping[str, Any], plan: RepairPlan, now:
     if not isinstance(actions, list) or actions != [plan.action.value]:
         return False
     if approval.get("consumed_at") not in (None, ""):
+        return False
+    reason = approval.get("reason")
+    if reason is not None and (not isinstance(reason, str) or len(reason) > 1024):
         return False
     try:
         approved_at = _parse_timestamp(approval.get("approved_at"), "approved_at")
