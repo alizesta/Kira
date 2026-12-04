@@ -398,34 +398,10 @@ class RepairExecutionController:
                     return self._report(
                         plan, RepairExecutionStatus.DENIED, "OWNER_APPROVAL_REQUIRED", pre=pre,
                     )
-                verifier = self.approval_verifier
-                if verifier is None:
+                if self.approval_verifier is None:
                     return self._report(
                         plan, RepairExecutionStatus.DENIED, "OWNER_APPROVAL_VERIFIER_UNAVAILABLE", pre=pre,
                     )
-                try:
-                    if verifier.verify_and_consume(approval, plan) is not True:
-                        return self._report(
-                            plan, RepairExecutionStatus.DENIED, "OWNER_APPROVAL_INVALID", pre=pre,
-                        )
-                except Exception:
-                    return self._report(
-                        plan, RepairExecutionStatus.DENIED, "OWNER_APPROVAL_VERIFICATION_FAILED", pre=pre,
-                    )
-                if not self._append(plan, "APPROVAL_ACCEPTED", {
-                    "plan_sha256": plan.plan_sha256,
-                    "approval_id": approval["approval_id"],
-                    "actor_id": approval["actor_id"],
-                    "decision_id": approval["decision_id"],
-                    "approved_actions": [plan.action.value],
-                    "scope": _scope_for_plan(plan),
-                    "expires_at": approval["expires_at"],
-                }):
-                    return self._report(
-                        plan, RepairExecutionStatus.AUDIT_UNAVAILABLE,
-                        "APPROVAL_CONSUMPTION_RECEIPT_NOT_DURABLE", pre=pre, operator=True,
-                    )
-            elif approval is not None:
                 return self._report(
                     plan, RepairExecutionStatus.DENIED, "UNEXPECTED_OWNER_APPROVAL", pre=pre,
                 )
@@ -471,6 +447,44 @@ class RepairExecutionController:
                     return self._report(
                         plan, RepairExecutionStatus.COOLDOWN, "REPAIR_COOLDOWN_ACTIVE",
                         pre=pre, attempts=budget.attempts_in_window,
+                    )
+
+            if plan.owner_approval_required:
+                approval_intent = {
+                    "plan_sha256": plan.plan_sha256,
+                    "approval_id": approval["approval_id"],
+                    "actor_id": approval["actor_id"],
+                    "decision_id": approval["decision_id"],
+                    "approved_actions": [plan.action.value],
+                    "scope": _scope_for_plan(plan),
+                    "expires_at": approval["expires_at"],
+                }
+                if not self._append(plan, "APPROVAL_CONSUMPTION_INTENT", approval_intent):
+                    return self._report(
+                        plan, RepairExecutionStatus.AUDIT_UNAVAILABLE,
+                        "APPROVAL_INTENT_NOT_DURABLE", pre=pre, attempts=budget.attempts_in_window,
+                    )
+                try:
+                    approval_accepted = self.approval_verifier.verify_and_consume(approval, plan)
+                except Exception:
+                    approval_accepted = None
+                if approval_accepted is not True:
+                    approval_status = "APPROVAL_VERIFICATION_UNKNOWN" if approval_accepted is None else "APPROVAL_REJECTED"
+                    self._append(plan, approval_status, {
+                        "plan_sha256": plan.plan_sha256,
+                        "approval_id": approval["approval_id"],
+                        "decision_id": approval["decision_id"],
+                    })
+                    return self._report(
+                        plan, RepairExecutionStatus.DENIED,
+                        approval_status, pre=pre, attempts=budget.attempts_in_window,
+                        operator=approval_accepted is None,
+                    )
+                if not self._append(plan, "APPROVAL_ACCEPTED", approval_intent):
+                    return self._report(
+                        plan, RepairExecutionStatus.AUDIT_UNAVAILABLE,
+                        "APPROVAL_CONSUMPTION_RECEIPT_NOT_DURABLE", pre=pre,
+                        attempts=budget.attempts_in_window, operator=True,
                     )
 
             attempt_id = uuid.uuid4().hex
