@@ -292,7 +292,10 @@ class MaintenanceReportBuilder:
         active = snapshot.state not in _TERMINAL_STATES
         owner_controls = {
             "inspect": True,
-            "pause": active and snapshot.state not in {MaintenanceState.PAUSED, MaintenanceState.CANCEL_REQUESTED},
+            "pause": active and snapshot.state not in {
+                MaintenanceState.PAUSED, MaintenanceState.CANCEL_REQUESTED,
+                MaintenanceState.DEPLOYING, MaintenanceState.VERIFYING,
+            },
             "resume": snapshot.state is MaintenanceState.PAUSED,
             "cancel": active and snapshot.state is not MaintenanceState.CANCEL_REQUESTED,
             "emergency_stop": active and snapshot.state is not MaintenanceState.EMERGENCY_STOP_REQUESTED,

@@ -266,3 +266,12 @@ def test_report_digest_and_write_once_storage(tmp_path):
     assert first == second
     saved = json.loads(first.read_text(encoding="utf-8"))
     assert saved["report_sha256"] == expected
+
+
+def test_report_does_not_advertise_pause_during_deployment_or_verification():
+    for state in (MaintenanceState.DEPLOYING, MaintenanceState.VERIFYING):
+        report = full_report(current_snapshot=replace(snapshot(), state=state))
+        controls = report.to_dict()["owner_controls"]
+        assert controls["pause"] is False
+        assert controls["cancel"] is True
+        assert controls["emergency_stop"] is True
