@@ -12,7 +12,7 @@ import re
 import threading
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Mapping, Protocol, Sequence
 
@@ -252,7 +252,7 @@ def _validate_approval_shape(approval: Mapping[str, Any], plan: RepairPlan, now:
     actions = approval.get("approved_actions")
     if not isinstance(actions, list) or actions != [plan.action.value]:
         return False
-    if approval.get("consumed_at") not in (None, ""):
+    if "consumed_at" in approval:
         return False
     reason = approval.get("reason")
     if reason is not None and (not isinstance(reason, str) or len(reason) > 1024):
