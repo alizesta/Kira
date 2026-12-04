@@ -38,6 +38,12 @@ struct DeploymentHealthRequest {
     source_commit: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeploymentActivationRequest {
+    bundle_id: String,
+}
+
 fn now_unix_ms() -> Result<u128> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -55,7 +61,7 @@ pub fn serve_stdio<R: Read, W: Write>(
     output: &mut W,
 ) -> Result<()> {
     let mut stream = DuplexIo { input, output };
-    serve_duplex_inner(&mut stream, None, None, None)
+    serve_duplex_inner(&mut stream, None, None, None, false)
 }
 
 /// Serve IPC and durably append each decision before acknowledging it to the client.
@@ -69,7 +75,7 @@ pub fn serve_stdio_with_audit_journal<R: Read, W: Write>(
     journal: &mut AuditJournal,
 ) -> Result<()> {
     let mut stream = DuplexIo { input, output };
-    serve_duplex_inner(&mut stream, Some(journal), None, None)
+    serve_duplex_inner(&mut stream, Some(journal), None, None, false)
 }
 
 struct DuplexIo<'a, R: Read, W: Write> {
@@ -109,7 +115,7 @@ pub fn serve_named_pipe(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, None, None, None)
+    serve_duplex_inner(&mut pipe, None, None, None, pipe.client_is_admin())
 }
 
 /// Windows named pipes are unavailable on non-Windows targets.
@@ -139,7 +145,7 @@ pub fn serve_named_pipe_with_audit_journal(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, Some(journal), None, None)
+    serve_duplex_inner(&mut pipe, Some(journal), None, None, pipe.client_is_admin())
 }
 
 /// Serve the authenticated health operation with supervisor-derived active
@@ -158,7 +164,7 @@ pub fn serve_named_pipe_with_audit_journal_and_health_metadata(
         expected_client_pid,
         expected_client_sid,
     )?;
-    serve_duplex_inner(&mut pipe, Some(journal), Some(&health_metadata), None)
+    serve_duplex_inner(&mut pipe, Some(journal), Some(&health_metadata), None, pipe.client_is_admin())
 }
 
 /// Serve the authenticated health and deployment recovery operations.
@@ -183,6 +189,7 @@ pub fn serve_named_pipe_with_audit_journal_and_actions(
         Some(journal),
         Some(&health_metadata),
         Some(action_handler),
+        pipe.client_is_admin(),
     )
 }
 
@@ -241,6 +248,7 @@ fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
     mut journal: Option<&mut AuditJournal>,
     health_metadata: Option<&Value>,
     mut action_handler: Option<&mut dyn FnMut(&str, Value) -> Result<Value>>,
+    client_is_admin: bool,
 ) -> Result<()> {
     let mut secret_bytes = [0_u8; 32];
     stream.set_io_deadline(Some(Instant::now() + IPC_FRAME_TIMEOUT));
@@ -268,6 +276,7 @@ fn serve_duplex_inner<S: Read + Write + IoDeadlineControl>(
             request.payload,
             health_metadata,
             action_handler.as_deref_mut(),
+            client_is_admin,
         );
         let audit = AuditEvent {
             schema_version: "1.0".to_owned(),
@@ -301,6 +310,7 @@ fn dispatch(
     payload: Value,
     health_metadata: Option<&Value>,
     action_handler: Option<&mut dyn FnMut(&str, Value) -> Result<Value>>,
+    client_is_admin: bool,
 ) -> (Value, &'static str) {
     match operation {
         "health" => {
@@ -311,9 +321,9 @@ fn dispatch(
                 "status": "READY",
                 "protocol": "kse.supervisor.ipc",
                 "protocol_version": 1,
-                "capabilities": ["health", "deployment.rollback", "deployment.report-health"],
+                "capabilities": ["health", "deployment.rollback", "deployment.report-health", "deployment.activate"],
                 "process_execution": "DISABLED",
-                "deployment_activation": "DISABLED",
+                "deployment_activation": "OWNER_ADMIN_ONLY",
                 "active_version": null
             });
             if let Some(metadata) = health_metadata {
@@ -367,7 +377,34 @@ fn dispatch(
                 ),
             }
         }
-        "deployment.activate" | "recovery.restore" => (
+        "deployment.activate" => {
+            if !client_is_admin {
+                return (
+                    denied("OWNER_ADMIN_REQUIRED", "Deployment activation requires an elevated Administrators token"),
+                    "DENIED",
+                );
+            }
+            if serde_json::from_value::<DeploymentActivationRequest>(payload.clone()).is_err() {
+                return (
+                    denied("INVALID_REQUEST", "Activation request requires a bundle ID"),
+                    "DENIED",
+                );
+            }
+            match action_handler {
+                Some(handler) => match handler("activate", payload) {
+                    Ok(result) => (result, "ALLOWED"),
+                    Err(_) => (
+                        denied("ACTIVATION_REJECTED", "Owner-authorized candidate activation failed validation"),
+                        "DENIED",
+                    ),
+                },
+                None => (
+                    denied("ACTIVATION_UNAVAILABLE", "No protected deployment activation handler is installed"),
+                    "DENIED",
+                ),
+            }
+        }
+        "recovery.restore" => (
             denied(
                 "RECOVERY_BOUNDARY_UNAVAILABLE",
                 "Deployment activation and restore remain disabled pending owner-authorized orchestration",
@@ -403,34 +440,34 @@ mod tests {
 
     #[test]
     fn unsupported_privileged_operations_are_denied() {
-        let (process, process_outcome) = dispatch("process.execute", json!({"command":"whoami"}), None, None);
+        let (process, process_outcome) = dispatch("process.execute", json!({"command":"whoami"}), None, None, false);
         assert_eq!(process["error_code"], "SANDBOX_UNAVAILABLE");
         assert_eq!(process_outcome, "DENIED");
 
-        let (deploy, deploy_outcome) = dispatch("deployment.activate", json!({}), None, None);
+        let (deploy, deploy_outcome) = dispatch("deployment.activate", json!({}), None, None, false);
         assert_eq!(deploy["status"], "DENIED");
         assert_eq!(deploy_outcome, "DENIED");
     }
 
     #[test]
     fn health_requires_empty_payload_and_execution_capabilities_remain_disabled() {
-        let (health, outcome) = dispatch("health", json!({}), None, None);
+        let (health, outcome) = dispatch("health", json!({}), None, None, false);
         assert_eq!(health["status"], "READY");
         assert_eq!(health["active_version"], Value::Null);
         assert_eq!(outcome, "ALLOWED");
 
-        let (malformed, malformed_outcome) = dispatch("health", json!({"debug":true}), None, None);
+        let (malformed, malformed_outcome) = dispatch("health", json!({"debug":true}), None, None, false);
         assert_eq!(malformed["error_code"], "INVALID_REQUEST");
         assert_eq!(malformed_outcome, "DENIED");
 
-        let (secret, secret_outcome) = dispatch("secret.lease", json!({"name":"API_KEY"}), None, None);
+        let (secret, secret_outcome) = dispatch("secret.lease", json!({"name":"API_KEY"}), None, None, false);
         assert_eq!(secret["status"], "DENIED");
         assert_eq!(secret_outcome, "DENIED");
     }
 
     #[test]
     fn deployment_recovery_actions_require_the_installed_service_handler() {
-        let (rollback, rollback_outcome) = dispatch("deployment.rollback", json!({}), None, None);
+        let (rollback, rollback_outcome) = dispatch("deployment.rollback", json!({}), None, None, false);
         assert_eq!(rollback["error_code"], "ROLLBACK_UNAVAILABLE");
         assert_eq!(rollback_outcome, "DENIED");
 
@@ -439,7 +476,7 @@ mod tests {
             "source_commit": "0123456789abcdef0123456789abcdef01234567"
         });
         let (health, health_outcome) =
-            dispatch("deployment.report-health", report.clone(), None, None);
+            dispatch("deployment.report-health", report.clone(), None, None, false);
         assert_eq!(health["error_code"], "HEALTH_REPORT_UNAVAILABLE");
         assert_eq!(health_outcome, "DENIED");
 
@@ -447,12 +484,12 @@ mod tests {
             Ok(json!({"action": action, "payload": payload}))
         };
         let (rollback, outcome) =
-            dispatch("deployment.rollback", json!({}), None, Some(&mut handler));
+            dispatch("deployment.rollback", json!({}), None, Some(&mut handler), false);
         assert_eq!(rollback["action"], "rollback");
         assert_eq!(outcome, "ALLOWED");
 
         let (health, outcome) =
-            dispatch("deployment.report-health", report, None, Some(&mut handler));
+            dispatch("deployment.report-health", report, None, Some(&mut handler), false);
         assert_eq!(health["action"], "report-health");
         assert_eq!(outcome, "ALLOWED");
     }
@@ -464,14 +501,14 @@ mod tests {
             "source_commit": "0123456789abcdef0123456789abcdef01234567",
             "path": "C:\\ProgramData\\KiraKSE\\Versions\\bundle-abc"
         });
-        let (health, outcome) = dispatch("health", json!({}), Some(&metadata), None);
+        let (health, outcome) = dispatch("health", json!({}), Some(&metadata), None, false);
         assert_eq!(health["active_version"], metadata);
         assert_eq!(outcome, "ALLOWED");
     }
 
     #[test]
     fn unknown_operations_fail_closed() {
-        let (result, outcome) = dispatch("arbitrary.shell", json!({}), None, None);
+        let (result, outcome) = dispatch("arbitrary.shell", json!({}), None, None, false);
         assert_eq!(result["error_code"], "UNKNOWN_TOOL");
         assert_eq!(outcome, "DENIED");
     }
