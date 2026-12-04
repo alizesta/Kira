@@ -18,11 +18,13 @@ use crate::events::{
     EmotionEvent, EmotionEventPayload, FeedbackCategory, RuntimeEventEffects, UserSignal,
 };
 use crate::relationship::RelationshipState;
+#[cfg(feature = "python-extension")]
 use pyo3::prelude::*;
+#[cfg(feature = "python-extension")]
 use pyo3::types::{PyDict, PyList};
 
 #[derive(Clone)]
-#[pyclass]
+#[cfg_attr(feature = "python-extension", pyclass)]
 pub struct EmotionalEngine {
     state: EmotionalState,
     config: RuntimeConfig,
@@ -33,8 +35,10 @@ mod native_config;
 mod native_observation;
 mod native_runtime;
 mod native_state;
+#[cfg(feature = "python-extension")]
 mod python_api;
 
+#[cfg(feature = "python-extension")]
 #[pymodule]
 fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<EmotionalEngine>()?;
