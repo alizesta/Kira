@@ -53,11 +53,14 @@ class KiraNotificationListenerService : NotificationListenerService() {
 
 internal object NotificationPrivacyFilter {
     private val sensitiveContent = Regex(
-        """(?i)\b(otp|one[- ]time|verification|verify|password|passcode|security code|auth(?:entication)? code|bank|credit card|debit card|account balance|transaction|payment|medical|prescription|diagnosis|recovery code|social security)\b|کد\s*(?:تأیید|تایید)|رمز|بانک|کارت|موجودی|تراکنش|پرداخت|پزشکی|دارو|نسخه|تشخیص|بازیابی|ورود"""
+        """(?i)\b(otp|one[- ]time|verification|verify|password|passcode|security code|auth(?:entication)? code|bank|credit card|debit card|account balance|transaction|payment|medical|prescription|diagnosis|recovery code|social security)\b"""
+    )
+    private val sensitivePersianContent = Regex(
+        """(رمز(?: عبور| یکبار مصرف)?|کد(?: تایید| تأیید| امنیتی| ورود| یکبار مصرف)?|احراز هویت|بانک|بانکی|کارت(?: بانکی| اعتباری)?|موجودی|تراکنش|پرداخت|پزشکی|نسخه|تشخیص|بازیابی حساب|شماره ملی)"""
     )
     private val emailAddress = Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}""", RegexOption.IGNORE_CASE)
-    private val phoneNumber = Regex("""(?<!\w)(?:\+?\d[\d .()-]{7,}\d)(?!\w)""")
-    private val longNumericToken = Regex("""(?<!\d)\d{4,}(?!\d)""")
+    private val phoneNumber = Regex("""(?<![\p{L}\p{N}])(?:\+?[0-9۰-۹٠-٩][0-9۰-۹٠-٩ .()\-]{7,}[0-9۰-۹٠-٩])(?![\p{L}\p{N}])""")
+    private val longNumericToken = Regex("""(?<![0-9۰-۹٠-٩])[0-9۰-۹٠-٩]{4,}(?![0-9۰-۹٠-٩])""")
 
     fun isSafe(title: String, body: String): Boolean {
         val content = "$title\n$body"
