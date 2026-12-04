@@ -23,6 +23,8 @@ import ai.kira.mobile.application.provider.ProviderApplicationService
 import ai.kira.mobile.application.chat.ChatInteractor
 import ai.kira.mobile.application.chat.ChatContextComposer
 import ai.kira.mobile.application.chat.CharacterContextResolver
+import ai.kira.mobile.application.voice.ShenavaOfflineSpeechInteractor
+import ai.kira.mobile.data.voice.SherpaShenavaOfflineSpeechRepository
 import ai.kira.mobile.domain.repository.ProviderRepository
 import ai.kira.mobile.domain.repository.ModelGateway
 import ai.kira.mobile.data.remote.OkHttpProviderTransport
@@ -71,6 +73,9 @@ class KiraContainer(context: Context) {
     }
     val characterContextResolver: CharacterContextResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CharacterContextResolver(characterPreferencesRepository, sharedDocumentCache)
+    }
+    val shenavaOfflineSpeechInteractor: ShenavaOfflineSpeechInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ShenavaOfflineSpeechInteractor(SherpaShenavaOfflineSpeechRepository(appContext))
     }
     val chatInteractor: ChatInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ChatInteractor(localIdentityRepository, conversationRepository, chatContextComposer, modelGateway, characterContextResolver)
