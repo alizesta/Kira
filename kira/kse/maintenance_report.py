@@ -464,14 +464,10 @@ class MaintenanceReportBuilder:
                 raise MaintenanceReportError("Checkpoint side_effect_started must be boolean.")
             if item.status == "UNKNOWN" and not item.side_effect_started:
                 raise MaintenanceReportError("UNKNOWN checkpoint must record a started side effect.")
-            if item.status == "COMMITTED" and not item.result_sha256:
-                raise MaintenanceReportError("COMMITTED checkpoint requires a result digest.")
             if isinstance(item.fencing_token, bool) or not isinstance(item.fencing_token, int) or item.fencing_token < 0:
                 raise MaintenanceReportError("Checkpoint fencing token is invalid.")
             if item.status == "COMMITTED" and not item.result_sha256:
                 raise MaintenanceReportError("COMMITTED checkpoint requires a result digest.")
-            if item.status == "UNKNOWN" and not item.side_effect_started:
-                raise MaintenanceReportError("UNKNOWN checkpoint must record a started side effect.")
             checkpoint_rows.append({
                 "step_id": step_id,
                 "idempotency_key": _identifier(item.idempotency_key, "checkpoint idempotency key"),
