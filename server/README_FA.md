@@ -11,7 +11,7 @@ The clients remain separate native applications. Device-only capabilities (Windo
 - Account-scoped settings with optimistic revision checks.
 - Cloud Provider API keys encrypted at rest with Fernet; credential read endpoints return only configured/not-configured metadata.
 - Account-owned character profile overrides, with the built-in Kira/Ren/Mika profiles shared by both clients.
-- Shared character conversations and message history.
+- Shared character conversations and message history with signed keyset pagination (conversation page up to 200, message page up to 500; account/resource-bound HMAC cursors).
 - Per-character account memory.
 - Device registration and account snapshot/restore, including character profiles, full message history and per-character memory.
 - Idempotent import of approved desktop settings, messages and memory. The server does not delete the original desktop data.
@@ -73,6 +73,10 @@ Use PostgreSQL for a deployed service. SQLite is only the convenient local devel
 ## API contract
 
 The OpenAPI contract is maintained at shared/contracts/kira-core-api-v1.yaml. The Android and Windows clients must use the same contract and must not implement a second independent cloud brain.
+
+## History pagination
+
+Both history read endpoints support stable keyset pages. Conversation order is `updated_at DESC, id DESC`; message order is `created_at ASC, id ASC`. Responses include `pagination_version: keyset-v1`, `has_more` and `next_cursor`. Cursors are signed with `KIRA_TOKEN_SECRET` and bound to the authenticated account and requested history scope. Rotating the token secret invalidates outstanding cursors; clients should restart from the first page after a cursor validation failure.
 
 ## Current limitations
 
