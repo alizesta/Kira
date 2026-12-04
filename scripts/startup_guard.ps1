@@ -152,6 +152,39 @@ try {
     Write-GuardLog "Starting restored known-good revision $head; GitHub updates remain blocked by BLOCKED.json."
   }
 
+  # If the independent KSE supervisor is installed, require its authenticated
+  # health endpoint before starting the editable Kira process. Legacy installs
+  # without the service continue using the existing KSE-04A startup guard.
+  $supervisorServiceName = 'KiraRecoverySupervisor'
+  $supervisorExe = Join-Path $env:ProgramFiles 'Kira\KSE\Supervisor\kse-supervisor.exe'
+  $serviceQuery = & sc.exe query $supervisorServiceName 2>&1
+  $serviceQueryExit = $LASTEXITCODE
+  if ($serviceQueryExit -eq 0) {
+    if (-not (Test-Path -LiteralPath $supervisorExe -PathType Leaf)) {
+      throw 'The KSE recovery service is registered but its protected supervisor binary is missing.'
+    }
+    $supervisorHealthText = (& $supervisorExe client-health 2>&1 | Out-String).Trim()
+    $supervisorHealthExit = $LASTEXITCODE
+    if ($supervisorHealthExit -ne 0) {
+      throw "The independent KSE recovery supervisor did not pass authenticated health (exit $supervisorHealthExit)."
+    }
+    try { $supervisorHealth = $supervisorHealthText | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw 'The KSE recovery supervisor returned malformed health JSON.' }
+    if (
+      $supervisorHealth.result.status -ne 'READY' -or
+      $supervisorHealth.result.process_execution -ne 'DISABLED' -or
+      $supervisorHealth.result.deployment_activation -ne 'DISABLED' -or
+      $supervisorHealth.audit_event.outcome -ne 'ALLOWED'
+    ) {
+      throw 'The KSE recovery supervisor health response did not match its required fail-closed profile.'
+    }
+    Write-GuardLog "Independent recovery supervisor authenticated and READY (service $supervisorServiceName)."
+  } elseif ($serviceQueryExit -eq 1060) {
+    Write-GuardLog 'Independent recovery supervisor is not installed; retaining the KSE-04A startup guard path.'
+  } else {
+    throw "Could not query the KSE recovery service through SCM (exit $serviceQueryExit)."
+  }
+
   $nonce = [guid]::NewGuid().ToString('N')
   Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
   Write-JsonState $script:PendingFile ([ordered]@{
