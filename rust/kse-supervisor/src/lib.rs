@@ -13,6 +13,8 @@ pub mod supervisor;
 pub mod windows_pipe;
 #[cfg(windows)]
 pub mod windows_audit;
+#[cfg(windows)]
+pub mod windows_service;
 
 use std::io;
 
