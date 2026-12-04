@@ -54,6 +54,7 @@ impl EmotionalEngine {
         Ok(output)
     }
 
+    #[cfg(feature = "python-extension")]
     pub(super) fn from_state_and_config(
         state: EmotionalState,
         config: RuntimeConfig,
@@ -68,6 +69,7 @@ impl EmotionalEngine {
         })
     }
 
+    #[cfg(feature = "python-extension")]
     pub(super) fn decode_state(payload: &str) -> PyResult<EmotionalState> {
         state::decode(payload).map_err(pyo3::exceptions::PyValueError::new_err)
     }
