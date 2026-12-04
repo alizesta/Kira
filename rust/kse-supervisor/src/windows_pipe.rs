@@ -23,15 +23,27 @@ use windows_sys::Win32::{
     Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     },
-    Storage::FileSystem::{CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX},
-    System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
-        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
+        PIPE_ACCESS_DUPLEX,
+    },
+    System::{
+        IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
+        Pipes::{
+            ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
+            PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+        },
+        Threading::CreateEventW,
     },
 };
 
 const PIPE_BUFFER_BYTES: u32 = 4_096;
 const PIPE_DEFAULT_TIMEOUT_MS: u32 = 1_000;
+const PIPE_CONNECT_TIMEOUT_MS: u32 = 10_000;
+const ERROR_IO_PENDING_CODE: u32 = 997;
+const ERROR_OPERATION_ABORTED_CODE: u32 = 995;
+const ERROR_NOT_FOUND_CODE: u32 = 1_168;
+const WAIT_TIMEOUT_CODE: u32 = 258;
 // Explicit read/write data and metadata rights. GENERIC_WRITE expands to
 // FILE_APPEND_DATA == FILE_CREATE_PIPE_INSTANCE for named pipes.
 const PIPE_CLIENT_ACCESS_MASK: u32 = 0x0012_019B;
@@ -140,7 +152,7 @@ pub fn accept_expected_client(
     let handle = unsafe {
         CreateNamedPipeW(
             wide_name.as_ptr(),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             PIPE_BUFFER_BYTES,
@@ -155,13 +167,7 @@ pub fn accept_expected_client(
     }
     let handle_guard = OwnedPipeHandle(handle);
 
-    let connected = unsafe { ConnectNamedPipe(handle_guard.0, null_mut()) };
-    if connected == 0 {
-        let error = unsafe { GetLastError() };
-        if error != ERROR_PIPE_CONNECTED {
-            return Err(io::Error::from_raw_os_error(error as i32).into());
-        }
-    }
+    connect_pipe_with_timeout(handle_guard.0, PIPE_CONNECT_TIMEOUT_MS)?;
 
     let mut actual_client_pid = 0_u32;
     let pid_read = unsafe {
@@ -177,6 +183,78 @@ pub fn accept_expected_client(
     let raw_handle = handle_guard.release();
     // SAFETY: the successful CreateNamedPipeW handle is now owned by File.
     Ok(unsafe { File::from_raw_handle(raw_handle as RawHandle) })
+}
+
+fn connect_pipe_with_timeout(
+    pipe: windows_sys::Win32::Foundation::HANDLE,
+    timeout_ms: u32,
+) -> Result<()> {
+    // ConnectNamedPipe requires a valid manual-reset event when the handle is
+    // opened for overlapped I/O.
+    let event = unsafe { CreateEventW(null_mut(), 1, 0, null_mut()) };
+    if event.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    let event_guard = OwnedPipeHandle(event);
+    let mut overlapped = OVERLAPPED::default();
+    overlapped.hEvent = event_guard.0;
+
+    let connected = unsafe { ConnectNamedPipe(pipe, &mut overlapped) };
+    if connected != 0 {
+        return Ok(());
+    }
+
+    let connect_error = unsafe { GetLastError() };
+    if connect_error == ERROR_PIPE_CONNECTED {
+        return Ok(());
+    }
+    if connect_error != ERROR_IO_PENDING_CODE {
+        return Err(io::Error::from_raw_os_error(connect_error as i32).into());
+    }
+
+    let mut transferred = 0_u32;
+    let completed = unsafe {
+        GetOverlappedResultEx(pipe, &overlapped, &mut transferred, timeout_ms, 0)
+    };
+    if completed != 0 {
+        return Ok(());
+    }
+
+    let wait_error = unsafe { GetLastError() };
+    if wait_error != WAIT_TIMEOUT_CODE {
+        return Err(io::Error::from_raw_os_error(wait_error as i32).into());
+    }
+
+    // Cancellation is asynchronous. Keep OVERLAPPED and its event alive until
+    // GetOverlappedResult confirms completion; the request may win the race.
+    let cancel_result = unsafe { CancelIoEx(pipe, &overlapped) };
+    let cancel_error = if cancel_result == 0 {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+    if cancel_result == 0 && cancel_error != ERROR_NOT_FOUND_CODE {
+        // Even if cancellation itself fails, drain the operation before the
+        // stack-backed OVERLAPPED structure is released.
+    }
+
+    let completed_after_cancel = unsafe {
+        GetOverlappedResult(pipe, &overlapped, &mut transferred, 1)
+    };
+    if completed_after_cancel != 0 {
+        return Ok(());
+    }
+
+    let completion_error = unsafe { GetLastError() };
+    if completion_error != ERROR_OPERATION_ABORTED_CODE {
+        return Err(io::Error::from_raw_os_error(completion_error as i32).into());
+    }
+
+    Err(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "Windows supervisor named-pipe connection timed out",
+    )
+    .into())
 }
 
 fn pipe_security_descriptor_sddl(client_sid: &str) -> String {
