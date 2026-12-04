@@ -1,0 +1,145 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)]
+    [string]$SupervisorExePath,
+
+    [string]$InteractiveUserSid = "",
+
+    [Parameter(Mandatory=$true)]
+    [ValidatePattern('^[0-9a-fA-F]{64}$')]
+    [string]$RecoveryManifestSha256
+)
+
+$ErrorActionPreference = 'Stop'
+$ServiceName = 'KiraRecoverySupervisor'
+$ServiceAccount = "NT SERVICE\$ServiceName"
+$InstallRoot = Join-Path $env:ProgramFiles 'Kira\KSE\Supervisor'
+$InstalledExe = Join-Path $InstallRoot 'kse-supervisor.exe'
+$StateRoot = Join-Path $env:ProgramData 'KiraKSE'
+$RecoveryRoot = Join-Path $StateRoot 'Recovery'
+$AuditRoot = Join-Path $RecoveryRoot 'Audit'
+$TrustAnchor = Join-Path $AuditRoot 'recovery-manifest.sha256'
+$CreatedService = $false
+
+function Assert-Administrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Run this installer from an elevated PowerShell session.'
+    }
+}
+
+function Assert-ScSuccess([string[]]$Arguments, [string]$Operation) {
+    & sc.exe @Arguments | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "SCM operation failed: $Operation (exit $LASTEXITCODE)." }
+}
+
+function Set-DirectoryDacl([string]$Path, [string]$Sddl) {
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetSecurityDescriptorSddlForm($Sddl, [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+function Set-FileDacl([string]$Path, [string]$Sddl) {
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetSecurityDescriptorSddlForm($Sddl, [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+try {
+    Assert-Administrator
+    $source = (Resolve-Path -LiteralPath $SupervisorExePath).Path
+    $sourceItem = Get-Item -LiteralPath $source -Force
+    if ($sourceItem.PSIsContainer -or (($sourceItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+        throw 'Supervisor executable must be a regular, non-reparse file.'
+    }
+    $versionOutput = (& $source --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch '^kse-supervisor\s') {
+        throw 'The supplied file did not identify itself as the KSE supervisor binary.'
+    }
+
+    if ([string]::IsNullOrWhiteSpace($InteractiveUserSid)) {
+        $InteractiveUserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    }
+    if ($InteractiveUserSid -notmatch '^S-1-5-21-(\d+-){2,3}\d+$') {
+        throw 'InteractiveUserSid must be a normal local/domain user SID (S-1-5-21-...).'
+    }
+
+    $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $existing) {
+        throw "Service $ServiceName already exists. This installer never overwrites an existing service."
+    }
+    if (Test-Path -LiteralPath $InstallRoot) {
+        throw "Install directory already exists: $InstallRoot. Inspect it before reinstalling."
+    }
+
+    New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
+    Copy-Item -LiteralPath $source -Destination $InstalledExe
+    New-Item -ItemType Directory -Path $AuditRoot -Force | Out-Null
+
+    # Create the service first so Windows can resolve its unique service SID.
+    # It is not started until the real SID and protected storage are configured.
+    $placeholderSid = 'S-1-5-80-0-0-0-0-0'
+    $placeholderImage = '"' + $InstalledExe + '" service-run ' + $InteractiveUserSid + ' ' + $placeholderSid + ' "' + $AuditRoot + '"'
+    Assert-ScSuccess @('create', $ServiceName, "binPath= $placeholderImage", 'start= demand', "obj= $ServiceAccount") 'create service'
+    $CreatedService = $true
+    Assert-ScSuccess @('sidtype', $ServiceName, 'unrestricted') 'enable service SID'
+
+    $serviceSid = ([Security.Principal.NTAccount]::new($ServiceAccount)).Translate([Security.Principal.SecurityIdentifier]).Value
+    if ($serviceSid -notmatch '^S-1-5-80-(\d+-){4}\d+$') {
+        throw 'Windows did not resolve the virtual service account to a service SID.'
+    }
+
+    # Protect every KSE-owned ancestor. The service may traverse these parents,
+    # but cannot list, create, delete, rename, take ownership or edit their ACLs.
+    $parentSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x00100020;;;$serviceSid)"
+    Set-DirectoryDacl $StateRoot $parentSddl
+    Set-DirectoryDacl $RecoveryRoot $parentSddl
+
+    # Audit directory: service gets only traversal/list/create/read-attributes,
+    # READ_CONTROL and SYNCHRONIZE. No delete, WRITE_DAC or WRITE_OWNER.
+    $auditSddl = "D:P(A;;RC;;;OW)(A;;0x001200A3;;;$serviceSid)(A;;GA;;;SY)"
+    Set-DirectoryDacl $AuditRoot $auditSddl
+
+    # The digest is owner supplied and immutable to the service. Refuse to
+    # silently rotate an existing trust anchor during an ordinary installation.
+    $normalizedDigest = $RecoveryManifestSha256.ToLowerInvariant()
+    if (Test-Path -LiteralPath $TrustAnchor) {
+        $existingDigest = [IO.File]::ReadAllText($TrustAnchor)
+        if ($existingDigest -cne $normalizedDigest) {
+            throw 'A different recovery trust anchor already exists. Refusing implicit trust-anchor rotation.'
+        }
+    } else {
+        [IO.File]::WriteAllText($TrustAnchor, $normalizedDigest, [Text.Encoding]::ASCII)
+    }
+    $trustSddl = "D:P(A;;RC;;;OW)(A;;0x00120089;;;$serviceSid)(A;;GA;;;SY)"
+    Set-FileDacl $TrustAnchor $trustSddl
+
+    # The service binary is immutable to the service account and interactive user.
+    $installSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A9;;;$serviceSid)"
+    Set-DirectoryDacl $InstallRoot $installSddl
+    $exeAcl = Get-Acl -LiteralPath $InstalledExe
+    $exeAcl.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x001200A9;;;$serviceSid)", [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $InstalledExe -AclObject $exeAcl
+
+    $imagePath = '"' + $InstalledExe + '" service-run ' + $InteractiveUserSid + ' ' + $serviceSid + ' "' + $AuditRoot + '"'
+    Assert-ScSuccess @('config', $ServiceName, "binPath= $imagePath", 'start= auto') 'configure service image path'
+    Assert-ScSuccess @('description', $ServiceName, 'Kira independent fail-closed recovery supervisor (health IPC only).') 'set service description'
+
+    Assert-ScSuccess @('start', $ServiceName) 'start service'
+    $service = Get-Service -Name $ServiceName
+    $service.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(20))
+    Write-Host "[KSE] Installed and started $ServiceName."
+    Write-Host "[KSE] Service SID: $serviceSid"
+    Write-Host "[KSE] Client SID:  $InteractiveUserSid"
+    Write-Host "[KSE] Audit root:  $AuditRoot"
+    Write-Host '[KSE] The service exposes only authenticated health IPC. Process execution and deployment activation remain disabled.'
+} catch {
+    if ($CreatedService) {
+        try {
+            & sc.exe stop $ServiceName | Out-Null
+            & sc.exe delete $ServiceName | Out-Null
+        } catch {}
+    }
+    throw
+}
