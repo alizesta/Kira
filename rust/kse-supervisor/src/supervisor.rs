@@ -44,7 +44,8 @@ pub fn serve_stdio<R: Read, W: Write>(
     input: &mut R,
     output: &mut W,
 ) -> Result<()> {
-    serve_stdio_inner(input, output, None)
+    let mut stream = DuplexIo { input, output };
+    serve_duplex_inner(&mut stream, None)
 }
 
 /// Serve IPC and durably append each decision before acknowledging it to the client.
@@ -57,7 +58,29 @@ pub fn serve_stdio_with_audit_journal<R: Read, W: Write>(
     output: &mut W,
     journal: &mut AuditJournal,
 ) -> Result<()> {
-    serve_stdio_inner(input, output, Some(journal))
+    let mut stream = DuplexIo { input, output };
+    serve_duplex_inner(&mut stream, Some(journal))
+}
+
+struct DuplexIo<'a, R: Read, W: Write> {
+    input: &'a mut R,
+    output: &'a mut W,
+}
+
+impl<R: Read, W: Write> Read for DuplexIo<'_, R, W> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.input.read(buffer)
+    }
+}
+
+impl<R: Read, W: Write> Write for DuplexIo<'_, R, W> {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.output.write(buffer)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.output.flush()
+    }
 }
 
 /// Serve the authenticated protocol over a Windows named pipe bound to an
@@ -74,9 +97,7 @@ pub fn serve_named_pipe(
         expected_client_pid,
         expected_client_sid,
     )?;
-    let mut input = pipe.try_clone()?;
-    let mut output = pipe;
-    serve_stdio(&mut input, &mut output)
+    serve_duplex_inner(&mut pipe, None)
 }
 
 /// Windows named pipes are unavailable on non-Windows targets.
@@ -106,9 +127,7 @@ pub fn serve_named_pipe_with_audit_journal(
         expected_client_pid,
         expected_client_sid,
     )?;
-    let mut input = pipe.try_clone()?;
-    let mut output = pipe;
-    serve_stdio_with_audit_journal(&mut input, &mut output, journal)
+    serve_duplex_inner(&mut pipe, Some(journal))
 }
 
 #[cfg(not(windows))]
@@ -161,20 +180,19 @@ pub fn serve_named_pipe_with_protected_audit(
     ))
 }
 
-fn serve_stdio_inner<R: Read, W: Write>(
-    input: &mut R,
-    output: &mut W,
+fn serve_duplex_inner<S: Read + Write>(
+    stream: &mut S,
     mut journal: Option<&mut AuditJournal>,
 ) -> Result<()> {
     let mut secret_bytes = [0_u8; 32];
-    input.read_exact(&mut secret_bytes)?;
+    stream.read_exact(&mut secret_bytes)?;
     let secret = LaunchSecret::from_bytes(secret_bytes);
     secret_bytes.zeroize();
 
-    let hello: ClientHello = read_frame(input)?
+    let hello: ClientHello = read_frame(stream)?
         .ok_or(SupervisorError::InvalidProtocol("client hello is missing"))?;
     let server_hello: ServerHello = verify_client_hello(&secret, &hello)?;
-    write_frame(output, &server_hello)?;
+    write_frame(stream, &server_hello)?;
 
     let mut session = AuthenticatedSession::new(secret);
     loop {
@@ -207,7 +225,7 @@ fn serve_stdio_inner<R: Read, W: Write>(
             &request.operation,
             response_payload,
         )?;
-        write_frame(output, &response)?;
+        write_frame(stream, &response)?;
     }
     Ok(())
 }
