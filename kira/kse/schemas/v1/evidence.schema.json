@@ -960,7 +960,54 @@
         "keys",
         "revoked_key_ids"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "const": "stable"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "const": "preview"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "const": "recovery"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      ]
     },
     "SignedRecoveryManifest": {
       "type": "object",
