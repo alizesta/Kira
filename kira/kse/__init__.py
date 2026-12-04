@@ -1,5 +1,13 @@
 """Kira Self-Evolving Engine contracts and bounded runtime services."""
 
+from .capability_gap import (
+    CapabilityDecision,
+    CapabilityGapAnalyzer,
+    CapabilityGapReport,
+    CapabilityMatch,
+    CapabilitySpec,
+    ExistingToolDescriptor,
+)
 from .review_validation import (
     FindingAssessment,
     FindingValidationService,
@@ -37,6 +45,12 @@ from .health import (
 )
 
 __all__ = [
+    "CapabilityDecision",
+    "CapabilityGapAnalyzer",
+    "CapabilityGapReport",
+    "CapabilityMatch",
+    "CapabilitySpec",
+    "ExistingToolDescriptor",
     "FindingAssessment",
     "FindingValidationService",
     "Priority",
