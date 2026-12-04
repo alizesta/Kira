@@ -688,8 +688,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
   
 ## KSE-06.3 — Crash Recovery, Migration Safety & Rollback Evidence
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Assigned agent  
+**Status:** [~] — @Hana IN PROGRESS (implementation and failure-injection test authoring; owner runtime verification pending)  
+**Primary agent:** @Hana  
 **Depends on:** KSE-06.1, KSE-06.2, KSE-04, KSE-04A  
 **Goal:** Handle interrupted activation, power loss, partial copies, database migration failure and supervisor restart. Version and back up data migrations; destructive/irreversible migrations require owner approval. Retain rollback records and run failure-injection test authoring.
 
@@ -954,12 +954,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-14.2 — Extension Design, Implementation Plan & Supply-Chain Review
 
-**Status:** [x] DESIGN COMPLETE — OWNER REVIEW PENDING (generic capability-acquisition workflow designed; no concrete feature selected; no implementation, new dependency or permission authorized)  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER ACCEPTED DESIGN (generic capability-acquisition workflow and supply-chain review documented; no concrete feature selected or new dependency/permission authorized)  
 **Primary agent:** @Hana  
 **Depends on:** KSE-14.1, KSE-01, KSE-04, KSE-05  
 **Goal:** Design a minimal modular extension within approved Python/Rust ownership. Specify interfaces, permissions, failure behavior, dependency versions/licenses, Windows packaging, migration and rollback. No new permission, external account, dependency or network access without owner approval.
 
-**Progress (2026-12-04):** @Hana added `docs/KSE_EXTENSION_DESIGN.md`. Defines the controlled acquisition flow over KSE-14.1, KSE-01, KSE-05 and KSE-12; reuses existing contracts/tools; includes the extension design-record requirements, permission/data policy, supply-chain and license review, Windows package constraints, migration/rollback rules, threat/failure table and delivery gates. No third-party package, permission, account, network route, database, process or runtime code was added. The exact release allowlist currently contains no `kira/kse/` source/schema entries; this is recorded as a pre-release blocker, not silently changed. No concrete user-facing capability was supplied, so none was invented or implemented. Source/metadata review only; tests, package build and Windows runtime were not run. Owner review of the design and a concrete capability request are required before KSE-14.3.
+**Progress (2026-12-04):** @Hana added `docs/KSE_EXTENSION_DESIGN.md`. Defines the controlled acquisition flow over KSE-14.1, KSE-01, KSE-05 and KSE-12; reuses existing contracts/tools; includes the extension design-record requirements, permission/data policy, supply-chain and license review, Windows package constraints, migration/rollback rules, threat/failure table and delivery gates. No third-party package, permission, account, network route, database, process or runtime code was added. The exact release allowlist currently contains no `kira/kse/` source/schema entries; this is recorded as a pre-release blocker, not silently changed. No concrete user-facing capability was supplied, so none was invented or implemented. Source/metadata review only; tests, package build and Windows runtime were not run. Owner accepted this design direction in chat on 2026-12-04. KSE-14.3 still requires a concrete owner-requested capability and completion of its KSE-05/KSE-06/KSE-12 dependencies.
 
 **Acceptance criteria**
 - No implementation begins until scope/contracts/dependencies and owner gates are clear; complexity budget is respected.
