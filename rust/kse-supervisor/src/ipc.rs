@@ -1,14 +1,15 @@
 use crate::{Result, SupervisorError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use zeroize::Zeroize;
 use std::io::{Read, Write};
 
 pub const PROTOCOL_NAME: &str = "kse.supervisor.ipc";
 pub const PROTOCOL_VERSION: u16 = 1;
 pub const MAX_FRAME_BYTES: usize = 1_048_576;
-const HMAC_BLOCK_BYTES: usize = 64;
+type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,19 +49,19 @@ impl Drop for LaunchSecret {
 }
 
 impl ClientHello {
-    pub fn new(secret: &LaunchSecret, nonce: [u8; 32]) -> Self {
+    pub fn new(secret: &LaunchSecret, nonce: [u8; 32]) -> Result<Self> {
         let nonce_hex = encode_hex(&nonce);
         let mac = hmac_hex(
             secret.bytes(),
             b"KSE-IPC/1/client-hello\0",
             nonce_hex.as_bytes(),
-        );
-        Self {
+        )?;
+        Ok(Self {
             protocol: PROTOCOL_NAME.to_owned(),
             version: PROTOCOL_VERSION,
             nonce: nonce_hex,
             mac,
-        }
+        })
     }
 }
 
@@ -71,19 +72,17 @@ pub fn verify_client_hello(secret: &LaunchSecret, hello: &ClientHello) -> Result
     if hello.nonce.len() != 64 || !is_hex(&hello.nonce) {
         return Err(SupervisorError::InvalidProtocol("invalid IPC challenge nonce"));
     }
-    let expected = hmac_hex(
+    verify_hmac_hex(
         secret.bytes(),
         b"KSE-IPC/1/client-hello\0",
         hello.nonce.as_bytes(),
-    );
-    if !constant_time_hex_eq(&expected, &hello.mac) {
-        return Err(SupervisorError::AuthenticationFailed);
-    }
+        &hello.mac,
+    )?;
     let mac = hmac_hex(
         secret.bytes(),
         b"KSE-IPC/1/server-hello\0",
         hello.nonce.as_bytes(),
-    );
+    )?;
     Ok(ServerHello {
         protocol: PROTOCOL_NAME.to_owned(),
         version: PROTOCOL_VERSION,
@@ -103,15 +102,12 @@ pub fn verify_server_hello(
     {
         return Err(SupervisorError::InvalidProtocol("server challenge does not match the client session"));
     }
-    let expected = hmac_hex(
+    verify_hmac_hex(
         secret.bytes(),
         b"KSE-IPC/1/server-hello\0",
         client_nonce.as_bytes(),
-    );
-    if !constant_time_hex_eq(&expected, &hello.mac) {
-        return Err(SupervisorError::AuthenticationFailed);
-    }
-    Ok(())
+        &hello.mac,
+    )
 }
 
 pub fn sign_client_message(
@@ -184,7 +180,7 @@ fn sign_message(
         payload: &payload,
     };
     let encoded = serde_json::to_vec(&unsigned)?;
-    let mac = hmac_hex(secret.bytes(), direction.domain(), &encoded);
+    let mac = hmac_hex(secret.bytes(), direction.domain(), &encoded)?;
     Ok(AuthenticatedMessage {
         protocol: PROTOCOL_NAME.to_owned(),
         version: PROTOCOL_VERSION,
@@ -215,11 +211,7 @@ fn verify_message(
         payload: &message.payload,
     };
     let encoded = serde_json::to_vec(&unsigned)?;
-    let expected = hmac_hex(secret.bytes(), direction.domain(), &encoded);
-    if !constant_time_hex_eq(&expected, &message.mac) {
-        return Err(SupervisorError::AuthenticationFailed);
-    }
-    Ok(())
+    verify_hmac_hex(secret.bytes(), direction.domain(), &encoded, &message.mac)
 }
 
 pub struct AuthenticatedSession {
@@ -323,54 +315,45 @@ fn validate_identifier(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn hmac_hex(key: &[u8], domain: &[u8], message: &[u8]) -> String {
-    let mut key_block = [0_u8; HMAC_BLOCK_BYTES];
-    if key.len() > HMAC_BLOCK_BYTES {
-        let digest = Sha256::digest(key);
-        key_block[..digest.len()].copy_from_slice(&digest);
-    } else {
-        key_block[..key.len()].copy_from_slice(key);
-    }
-
-    let mut inner_pad = [0x36_u8; HMAC_BLOCK_BYTES];
-    let mut outer_pad = [0x5c_u8; HMAC_BLOCK_BYTES];
-    for index in 0..HMAC_BLOCK_BYTES {
-        inner_pad[index] ^= key_block[index];
-        outer_pad[index] ^= key_block[index];
-    }
-
-    let mut inner = Vec::with_capacity(HMAC_BLOCK_BYTES + domain.len() + message.len());
-    inner.extend_from_slice(&inner_pad);
-    inner.extend_from_slice(domain);
-    inner.extend_from_slice(message);
-    let inner_digest = Sha256::digest(&inner);
-
-    let mut outer = Vec::with_capacity(HMAC_BLOCK_BYTES + inner_digest.len());
-    outer.extend_from_slice(&outer_pad);
-    outer.extend_from_slice(&inner_digest);
-    let digest = Sha256::digest(&outer);
-
-    key_block.zeroize();
-    inner_pad.zeroize();
-    outer_pad.zeroize();
-    inner.zeroize();
-    outer.zeroize();
-    encode_hex(&digest)
+fn hmac_hex(key: &[u8], domain: &[u8], message: &[u8]) -> Result<String> {
+    let mut mac = HmacSha256::new_from_slice(key)
+        .map_err(|_| SupervisorError::InvalidInput("invalid HMAC key length"))?;
+    mac.update(domain);
+    mac.update(message);
+    Ok(encode_hex(&mac.finalize().into_bytes()))
 }
 
-fn constant_time_hex_eq(expected: &str, supplied: &str) -> bool {
-    if expected.len() != supplied.len() || !is_hex(supplied) {
-        return false;
-    }
-    let mut difference = 0_u8;
-    for (left, right) in expected.bytes().zip(supplied.bytes()) {
-        difference |= left.to_ascii_lowercase() ^ right.to_ascii_lowercase();
-    }
-    difference == 0
+/// Verifies a supplied SHA-256 tag using the HMAC crate's constant-time check.
+fn verify_hmac_hex(key: &[u8], domain: &[u8], message: &[u8], supplied: &str) -> Result<()> {
+    let tag = decode_hex_32(supplied)?;
+    let mut mac = HmacSha256::new_from_slice(key)
+        .map_err(|_| SupervisorError::InvalidInput("invalid HMAC key length"))?;
+    mac.update(domain);
+    mac.update(message);
+    mac.verify_slice(&tag)
+        .map_err(|_| SupervisorError::AuthenticationFailed)
 }
 
-fn is_hex(value: &str) -> bool {
-    value.bytes().all(|byte| byte.is_ascii_hexdigit())
+fn decode_hex_32(value: &str) -> Result<[u8; 32]> {
+    if value.len() != 64 {
+        return Err(SupervisorError::AuthenticationFailed);
+    }
+    let mut output = [0_u8; 32];
+    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let high = hex_nibble(pair[0]).ok_or(SupervisorError::AuthenticationFailed)?;
+        let low = hex_nibble(pair[1]).ok_or(SupervisorError::AuthenticationFailed)?;
+        output[index] = (high << 4) | low;
+    }
+    Ok(output)
+}
+
+fn hex_nibble(value: u8) -> Option<u8> {
+    match value {
+        b'0'..=b'9' => Some(value - b'0'),
+        b'a'..=b'f' => Some(value - b'a' + 10),
+        b'A'..=b'F' => Some(value - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -389,7 +372,7 @@ mod tests {
 
     #[test]
     fn hmac_matches_rfc_4231_case_two() {
-        let actual = hmac_hex(b"Jefe", b"", b"what do ya want for nothing?");
+        let actual = hmac_hex(b"Jefe", b"", b"what do ya want for nothing?").unwrap();
         assert_eq!(
             actual,
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
@@ -399,7 +382,7 @@ mod tests {
     #[test]
     fn handshake_authenticates_both_endpoints() {
         let secret = LaunchSecret::from_bytes([7_u8; 32]);
-        let hello = ClientHello::new(&secret, [9_u8; 32]);
+        let hello = ClientHello::new(&secret, [9_u8; 32]).unwrap();
         let response = verify_client_hello(&secret, &hello);
         assert!(response.is_ok());
         let response = response.unwrap();
