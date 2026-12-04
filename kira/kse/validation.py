@@ -5,10 +5,9 @@ Execution remains an explicit, separately authorized operation.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Mapping, Sequence
@@ -53,6 +52,12 @@ _MAX_CHECKS = 512
 _MAX_EVIDENCE_REFS = 32
 _MAX_COMMAND_CHARS = 2048
 _MAX_DETAIL_CHARS = 2048
+_SECRET_PATTERNS = (
+    (re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/-]+=*"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[REDACTED]"),
+    (re.compile(r"(?i)\bsk-[A-Za-z0-9_-]{20,}\b"), "[REDACTED]"),
+    (re.compile(r"(?i)\b(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*([^\s,;]+)"), r"\1=[REDACTED]"),
+)
 
 
 def _utc_now() -> str:
@@ -70,6 +75,8 @@ def _safe_text(value: str | None, *, label: str, limit: int) -> str | None:
     if value is None:
         return None
     candidate = str(value)
+    for pattern, replacement in _SECRET_PATTERNS:
+        candidate = pattern.sub(replacement, candidate)
     if len(candidate) > limit or any(ord(char) < 32 and char not in "\t\n\r" for char in candidate):
         raise ValueError(f"{label} exceeds its safe text bounds.")
     return candidate
@@ -91,6 +98,8 @@ class ValidationCheckDefinition:
             raise TypeError("tier must be a ValidationTier.")
         if not self.title or len(self.title) > 160:
             raise ValueError("title must be between 1 and 160 characters.")
+        if not isinstance(self.mandatory, bool) or not isinstance(self.owner_only, bool):
+            raise TypeError("mandatory and owner_only must be booleans.")
         object.__setattr__(self, "command", _safe_text(self.command, label="command", limit=_MAX_COMMAND_CHARS))
         object.__setattr__(self, "description", _safe_text(
             self.description, label="description", limit=_MAX_DETAIL_CHARS
@@ -136,6 +145,8 @@ class ValidationCheckResult:
             digest = ref.get("sha256")
             if digest is not None and not _SHA256_RE.fullmatch(str(digest)):
                 raise ValueError("Evidence reference SHA-256 is invalid.")
+            if "revision" in ref and len(str(ref["revision"])) > 128:
+                raise ValueError("Evidence reference revision is too long.")
             if "uri" in ref and len(str(ref["uri"])) > 2048:
                 raise ValueError("Evidence reference URI is too long.")
         if self.exit_code is not None and (isinstance(self.exit_code, bool) or not isinstance(self.exit_code, int)):
