@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -244,6 +245,13 @@ def test_completed_task_exposes_no_active_stop_controls():
     assert report.owner_controls["pause"] is False
     assert report.owner_controls["cancel"] is False
     assert report.owner_controls["emergency_stop"] is False
+
+
+def test_report_mutation_after_digest_is_rejected():
+    report = full_report()
+    tampered = replace(report, checks=())
+    with pytest.raises(MaintenanceReportError, match="changed after its digest"):
+        tampered.to_dict()
 
 
 def test_report_digest_and_write_once_storage(tmp_path):
