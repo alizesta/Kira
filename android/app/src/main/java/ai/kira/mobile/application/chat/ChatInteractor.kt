@@ -53,7 +53,7 @@ class ChatInteractor(
             conversations.list(identity.accountId, identity.deviceId, characterId, 1).firstOrNull()
         } ?: return null
         val messages = withContext(Dispatchers.IO) {
-            conversations.messages(identity.accountId, identity.deviceId, conversation.conversationId, 100)
+            conversations.messages(identity.accountId, identity.deviceId, characterId, conversation.conversationId, 100)
         }
         return ConversationSnapshot(conversation, messages)
     }
