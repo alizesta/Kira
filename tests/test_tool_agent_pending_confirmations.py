@@ -2,8 +2,8 @@
 import unittest
 
 from kira.tools.agent import ToolAgent
-from kira.tools.registry import DENIED, NEEDS_CONFIRM, SENSITIVE, Tool, ToolRegistry
-from kira.tools.tasks import PENDING, TaskPlan
+from kira.tools.registry import DENIED, NEEDS_CONFIRM, SENSITIVE, Param, Tool, ToolRegistry
+from kira.tools.tasks import PENDING, Step, TaskPlan
 
 
 class ToolAgentPendingConfirmationTests(unittest.TestCase):
@@ -20,11 +20,13 @@ class ToolAgentPendingConfirmationTests(unittest.TestCase):
                 name=name,
                 description="test protected operation",
                 handler=lambda args, tool_name=name: executed.append(tool_name) or "done",
+                params=(Param("path"),),
                 level=SENSITIVE,
                 confirm_summary=lambda args, tool_name=name: f"confirm {tool_name}: {args}",
             ))
 
-        plan = TaskPlan(id="plan-1", goal="delete two files", session_id="kira")
+        plan = TaskPlan(id="plan-1", goal="delete two files", session_id="kira",
+                        steps=[Step(1, "first", "delete_first"), Step(2, "second", "delete_second")])
         calls = [
             {"tool": "delete_first", "args": {"path": "first.txt"}, "step": 1},
             {"tool": "delete_second", "args": {"path": "second.txt"}, "step": 2},
@@ -52,6 +54,7 @@ class ToolAgentPendingConfirmationTests(unittest.TestCase):
                 name=name,
                 description="test protected operation",
                 handler=lambda args, tool_name=name: executed.append(tool_name) or "done",
+                params=(Param("path"),),
                 level=SENSITIVE,
                 confirm_summary=lambda args, tool_name=name: f"confirm {tool_name}: {args}",
             ))

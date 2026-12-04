@@ -579,7 +579,7 @@ class ToolAgent(AutonomyMixin):
         if normalized and words <= 8 and is_bare_confirmation(normalized):
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
-            paused = self._harness_paused.pop(owner, None)
+            paused = getattr(self, "_harness_paused", {}).pop(owner, None)
             if paused and paused[0] is pending:                     # resume the same Run
                 _, turn, state = paused
                 state.cancel.clear()

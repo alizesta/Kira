@@ -64,7 +64,7 @@ class ToolAgentSessionIsolationTests(unittest.TestCase):
         self.assertNotIn("agents", plan.schema_categories)
 
     def test_capability_inspection_escalates_to_full_local_tool_catalog(self):
-        first = {"text": "inventory read", "tools": [{"tool": "windows_control_info", "status": "ok"}]}
+        first = {"text": "inventory read", "tools": [{"tool": "windows_control_info", "status": "unknown_tool"}]}
         second = {"text": "این‌ها ابزارهای موجود هستند.", "tools": []}
         plan = ToolPlan(categories={"apps"}, schema_categories={"apps"})
         with patch.object(self.agent, "_direct_bridge", return_value=False), \
