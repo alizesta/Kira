@@ -151,11 +151,13 @@ class StagedPatchServiceTests(unittest.TestCase):
                 current_revision=self.revision, staging_revision=self.revision,
             )
 
-    def test_staged_artifact_never_overwrites_an_existing_patch(self) -> None:
+    def test_persisted_patch_tampering_is_detected(self) -> None:
         artifact = self.prepare("class Example:\n    def value(self):\n        return 2\n")
         Path(artifact.export_path).write_text("tampered", encoding="utf-8")
         self.assertEqual(self.source.read_text(encoding="utf-8"), self.original)
         self.assertNotEqual(Path(artifact.export_path).read_text(encoding="utf-8"), artifact.unified_diff)
+        with self.assertRaisesRegex(StagedPatchError, "Persisted patch artifact"):
+            self.service.verify_artifact(artifact)
 
 
 if __name__ == "__main__":
