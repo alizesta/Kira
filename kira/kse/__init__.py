@@ -115,6 +115,13 @@ from .fix_proposals import (
     StagedFixProposal,
 )
 
+from .regression_gate import (
+    MetricDelta,
+    RegressionEvaluation,
+    evaluate_before_after,
+    store_evaluation,
+)
+
 from .update_planner import (
     DependencyRecord,
     UpdateArtifact,
@@ -162,6 +169,10 @@ from .migration import (
 )
 
 __all__ = [
+    "MetricDelta",
+    "RegressionEvaluation",
+    "evaluate_before_after",
+    "store_evaluation",
     "ActiveUpdate",
     "DeliveryStatus",
     "KSE06DeploymentAdapter",
