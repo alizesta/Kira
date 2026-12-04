@@ -73,6 +73,7 @@ class AndroidVoiceInputController(
             mutableState.value = VoiceInputState.Failed("ابتدا مدل آفلاین شنوا را دانلود کن.")
             return
         }
+        capture.prepare()
         mutableState.value = VoiceInputState.Recording()
         captureJob = scope.launch {
             try {
