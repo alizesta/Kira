@@ -193,6 +193,8 @@ class FindingValidationService:
             raise ValueError("Source review exceeds the finding validation limit.")
 
         findings = list(report.findings)
+        for item in findings:
+            self._validate_finding(item)
         finding_ids = {
             _identifier(str(item.get("finding_id", "")), "finding_id")
             for item in findings
@@ -212,7 +214,6 @@ class FindingValidationService:
         groups: dict[str, _FindingGroup] = {}
         ignored_evidence_count = 0
         for finding in findings:
-            self._validate_finding(finding)
             finding_id = str(finding["finding_id"])
             source_refs = self._source_evidence(finding, snapshot, revision, report.reviewed_paths)
             supplied = list(evidence_map.get(finding_id, ()))
@@ -282,6 +283,12 @@ class FindingValidationService:
             raise ValueError("Finding confidence must be finite and between 0 and 1.")
         if not str(finding.get("summary") or "").strip() or len(str(finding["summary"])) > 1024:
             raise ValueError("Finding summary is invalid.")
+        for field_name, limit in (("affected_paths", 32), ("affected_symbols", 64)):
+            values = finding.get(field_name, ())
+            if not isinstance(values, (list, tuple)) or len(values) > limit:
+                raise ValueError(f"Finding {field_name} is invalid.")
+            if any(not isinstance(value, str) or not value.strip() for value in values):
+                raise ValueError(f"Finding {field_name} contains an invalid entry.")
 
     @staticmethod
     def _source_evidence(finding: Mapping[str, Any], snapshot, revision: str, reviewed_paths: Sequence[str]) -> list[ReviewEvidence]:
