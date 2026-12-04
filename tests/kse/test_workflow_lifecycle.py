@@ -131,13 +131,14 @@ class AuditLifecycleTests(unittest.TestCase):
             "-----END PRIVATE KEY-----"
         )
         aws_access_key = "AKIAIOSFODNN7EXAMPLE"
+        github_token = "ghu_abcdefghijklmno1234567890"
         jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signaturepayloadvalue123"
         journal.append(
             event_type="REDACTION_HARDENING",
             correlation_id=self.correlation_id,
             source_revision=self.revision,
             details={
-                "diagnostic": f"key={aws_access_key}; session={jwt}",
+                "diagnostic": f"key={aws_access_key}; session={jwt}; github={github_token}",
                 "certificate": pem,
                 "safe": "redaction remains selective",
             },
@@ -146,6 +147,7 @@ class AuditLifecycleTests(unittest.TestCase):
         raw = self.audit_path.read_text(encoding="utf-8")
         self.assertNotIn("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", raw)
         self.assertNotIn(aws_access_key, raw)
+        self.assertNotIn(github_token, raw)
         self.assertNotIn(jwt, raw)
         self.assertIn("[REDACTED]", raw)
         self.assertIn("redaction remains selective", raw)
