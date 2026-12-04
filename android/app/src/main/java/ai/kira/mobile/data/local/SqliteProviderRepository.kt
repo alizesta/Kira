@@ -50,7 +50,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
             """.trimIndent(),
             arrayOf(accountId.value, deviceId.value, ProviderCatalog.get(providerId).id)
         ).use { cursor -> while (cursor.moveToNext()) result += cursor.getString(0) }
-        return FreeModelPolicy.verifiedModels(providerId, result)
+        return FreeModelPolicy.verifiedModels(ProviderCatalog.get(providerId).id, result)
     }
 
     @Synchronized
@@ -65,17 +65,17 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
 
     @Synchronized
     override fun cacheModels(accountId: AccountId, deviceId: DeviceId, providerId: String, modelIds: List<String>) {
-        ProviderCatalog.get(providerId)
-        val models = FreeModelPolicy.verifiedModels(providerId, modelIds)
+        val id = ProviderCatalog.get(providerId).id
+        val models = FreeModelPolicy.verifiedModels(id, modelIds)
         require(models.isNotEmpty())
         val db = database.writableDatabase
         db.beginTransaction()
         try {
-            db.delete("provider_models", "account_id = ? AND device_id = ? AND provider_id = ?", arrayOf(accountId.value, deviceId.value, providerId))
+            db.delete("provider_models", "account_id = ? AND device_id = ? AND provider_id = ?", arrayOf(accountId.value, deviceId.value, id))
             models.forEach { model ->
                 db.insertOrThrow("provider_models", null, ContentValues().apply {
                     put("account_id", accountId.value); put("device_id", deviceId.value)
-                    put("provider_id", providerId); put("model_id", model)
+                    put("provider_id", id); put("model_id", model)
                     put("supports_chat", 1); put("verified_free", 1); put("refreshed_at", System.currentTimeMillis())
                 })
             }
@@ -90,8 +90,8 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
         val db = database.writableDatabase
         val existing = db.rawQuery(
             "SELECT encrypted_api_key, priority, enabled FROM provider_routes WHERE account_id = ? AND device_id = ? AND provider_id = ? LIMIT 1",
-            arrayOf(accountId.value, deviceId.value, providerId)
-        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) to cursor.getInt(1) else null }
+            arrayOf(accountId.value, deviceId.value, definition.id)
+        ).use { cursor -> if (cursor.moveToFirst()) Triple(cursor.getString(0), cursor.getInt(1), cursor.getInt(2)) else null }
         val encryptedKey = apiKey?.let { vault.encrypt(definition.id, it) } ?: existing?.first
             ?: throw IllegalArgumentException("Provider API key is required.")
         val priority = existing?.second ?: db.rawQuery(
@@ -111,7 +111,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
         val changed = database.writableDatabase.update(
             "provider_routes", ContentValues().apply { put("enabled", if (enabled) 1 else 0) },
             "account_id = ? AND device_id = ? AND provider_id = ?",
-            arrayOf(accountId.value, deviceId.value, providerId)
+            arrayOf(accountId.value, deviceId.value, ProviderCatalog.get(providerId).id)
         )
         require(changed > 0) { "Provider route is not configured." }
     }
@@ -124,7 +124,8 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
             "SELECT provider_id FROM provider_routes WHERE account_id = ? AND device_id = ? ORDER BY priority ASC, provider_id ASC",
             arrayOf(accountId.value, deviceId.value)
         ).use { cursor -> while (cursor.moveToNext()) ids += cursor.getString(0) }
-        val index = ids.indexOf(providerId)
+        val canonicalProviderId = ProviderCatalog.get(providerId).id
+        val index = ids.indexOf(canonicalProviderId)
         require(index >= 0) { "Provider route is not configured." }
         val target = (index + delta).coerceIn(0, ids.lastIndex)
         if (target == index) return
