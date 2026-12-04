@@ -22,14 +22,18 @@ use std::{
     },
     path::{Path, PathBuf},
     ptr::{null, null_mut},
+    os::windows::fs::MetadataExt,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+        CloseHandle, GetLastError, LocalFree, SetHandleInformation, HANDLE, INVALID_HANDLE_VALUE,
+        ERROR_BROKEN_PIPE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
     Security::{
         FreeSid, GetSecurityDescriptorDacl, PACL, PSID, PSECURITY_DESCRIPTOR,
-        SECURITY_CAPABILITIES, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+        SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION,
         READ_CONTROL, WRITE_DAC,
     },
     Security::Authorization::{
@@ -40,12 +44,13 @@ use windows_sys::Win32::{
     Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG},
     Security::Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile},
     Storage::FileSystem::{
-        CreateDirectoryW, CreateFileW, GetFileInformationByHandle,
+        CreateDirectoryW, CreateFileW, GetFileInformationByHandle, ReadFile,
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ, OPEN_EXISTING,
     },
     System::{
+        Pipes::{CreatePipe, PeekNamedPipe},
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
             TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -72,6 +77,9 @@ const MAX_WORKER_ARGUMENTS: usize = 32;
 const MAX_WORKER_ARGUMENT_UNITS: usize = 4_096;
 const MAX_WORKER_COMMAND_UNITS: usize = 32_000;
 const MAX_WORKER_EXECUTABLE_BYTES: u64 = 134_217_728;
+const MAX_WORKER_OUTPUT_BYTES: usize = 1_048_576;
+const MAX_WORKER_WORKSPACE_BYTES: u64 = 536_870_912;
+const MAX_WORKER_WORKSPACE_FILES: usize = 10_000;
 const MAX_WORKER_WALL_MS: u32 = 30_000;
 const MAX_WORKER_CPU_100NS: i64 = 150_000_000;
 const MAX_WORKER_MEMORY_BYTES: usize = 536_870_912;
@@ -131,6 +139,13 @@ impl Drop for AttributeList {
         unsafe { DeleteProcThreadAttributeList(self.pointer) };
         let _ = self.storage.len();
     }
+}
+
+/// Bounded result returned by an isolated worker. Stdout and stderr are
+/// combined and capped; no other process handles or streams are exposed.
+pub(crate) struct WorkerResult {
+    pub exit_code: u32,
+    pub output: Vec<u8>,
 }
 
 /// One isolated workspace. The package SID can access only this directory.
@@ -376,7 +391,7 @@ impl AppContainerWorkspace {
             return Err(std::io::Error::last_os_error().into());
         }
 
-        let mut attributes = AttributeList::new(1)?;
+        let mut attributes = AttributeList::new(2)?;
         let capabilities = SECURITY_CAPABILITIES {
             AppContainerSid: self.package_sid,
             Capabilities: null_mut(),
@@ -398,9 +413,30 @@ impl AppContainerWorkspace {
             return Err(std::io::Error::last_os_error().into());
         }
 
+        let (output_read, output_write, null_input) = create_worker_stdio()?;
+        let inherited_handles = [output_write.0, null_input.0];
+        let handles_set = unsafe {
+            UpdateProcThreadAttribute(
+                attributes.pointer,
+                0,
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                inherited_handles.as_ptr() as *const c_void,
+                std::mem::size_of_val(&inherited_handles),
+                null_mut(),
+                null(),
+            )
+        };
+        if handles_set == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo = STARTUPINFOW::default();
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+        startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = null_input.0;
+        startup.StartupInfo.hStdOutput = output_write.0;
+        startup.StartupInfo.hStdError = output_write.0;
         startup.lpAttributeList = attributes.pointer;
         let mut process = PROCESS_INFORMATION::default();
         let flags = CREATE_SUSPENDED
@@ -413,7 +449,7 @@ impl AppContainerWorkspace {
                 command_line.as_mut_ptr(),
                 null(),
                 null(),
-                0,
+                1,
                 flags,
                 environment.as_mut_ptr() as *const c_void,
                 working_directory.as_ptr(),
@@ -426,6 +462,8 @@ impl AppContainerWorkspace {
         }
         let process_handle = OwnedHandle(process.hProcess);
         let thread_handle = OwnedHandle(process.hThread);
+        drop(output_write);
+        drop(null_input);
 
         let assigned = unsafe { AssignProcessToJobObject(job_handle.0, process_handle.0) };
         if assigned == 0 {
@@ -438,29 +476,46 @@ impl AppContainerWorkspace {
             return Err(std::io::Error::last_os_error().into());
         }
 
-        let waited = unsafe { WaitForSingleObject(process_handle.0, MAX_WORKER_WALL_MS) };
-        if waited == WAIT_TIMEOUT {
-            unsafe { TerminateJobObject(job_handle.0, WORKER_EXIT_TIMEOUT) };
-            let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
-            return Err(SupervisorError::ProfileUnavailable(
-                "AppContainer worker exceeded its wall-clock deadline and was terminated",
-            ));
-        }
-        if waited != WAIT_OBJECT_0 {
-            unsafe { TerminateJobObject(job_handle.0, 1) };
-            return Err(std::io::Error::last_os_error().into());
+        let started = Instant::now();
+        let mut output = Vec::new();
+        loop {
+            let _ = read_available_output(output_read.0, &mut output, job_handle.0)?;
+            if scan_workspace_usage(&self.workspace)? > MAX_WORKER_WORKSPACE_BYTES {
+                unsafe { TerminateJobObject(job_handle.0, 1) };
+                let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                return Err(SupervisorError::ProfileUnavailable(
+                    "AppContainer worker exceeded its workspace storage ceiling",
+                ));
+            }
+            let waited = unsafe { WaitForSingleObject(process_handle.0, 25) };
+            if waited == WAIT_OBJECT_0 {
+                while read_available_output(output_read.0, &mut output, job_handle.0)? {}
+                break;
+            }
+            if waited != WAIT_TIMEOUT {
+                unsafe { TerminateJobObject(job_handle.0, 1) };
+                return Err(std::io::Error::last_os_error().into());
+            }
+            if started.elapsed() >= Duration::from_millis(MAX_WORKER_WALL_MS as u64) {
+                unsafe { TerminateJobObject(job_handle.0, WORKER_EXIT_TIMEOUT) };
+                let _ = unsafe { WaitForSingleObject(process_handle.0, 5_000) };
+                return Err(SupervisorError::ProfileUnavailable(
+                    "AppContainer worker exceeded its wall-clock deadline and was terminated",
+                ));
+            }
         }
         let mut exit_code = 0_u32;
         let exit_read = unsafe { GetExitCodeProcess(process_handle.0, &mut exit_code) };
         if exit_read == 0 {
             return Err(std::io::Error::last_os_error().into());
         }
+        drop(output_read);
         drop(executable_handle);
         drop(thread_handle);
         drop(process_handle);
         drop(job_handle);
         environment.clear();
-        Ok(exit_code)
+        Ok(WorkerResult { exit_code, output })
     }
 }
 
@@ -473,6 +528,121 @@ impl Drop for AppContainerWorkspace {
             let _ = FreeSid(self.package_sid);
         }
     }
+}
+
+fn create_worker_stdio() -> Result<(OwnedHandle, OwnedHandle, OwnedHandle)> {
+    let mut security = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: null_mut(),
+        bInheritHandle: 1,
+    };
+    let mut read_pipe: HANDLE = null_mut();
+    let mut write_pipe: HANDLE = null_mut();
+    let created = unsafe {
+        CreatePipe(&mut read_pipe, &mut write_pipe, &mut security, 0)
+    };
+    if created == 0 || read_pipe.is_null() || write_pipe.is_null() {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let read_handle = OwnedHandle(read_pipe);
+    let write_handle = OwnedHandle(write_pipe);
+    let read_noninheritable = unsafe {
+        SetHandleInformation(read_handle.0, HANDLE_FLAG_INHERIT, 0)
+    };
+    if read_noninheritable == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+
+    let nul_path: Vec<u16> = "NUL".encode_utf16().chain(std::iter::once(0)).collect();
+    let nul = unsafe {
+        CreateFileW(
+            nul_path.as_ptr(),
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            &mut security,
+            OPEN_EXISTING,
+            0,
+            null_mut(),
+        )
+    };
+    if nul == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok((read_handle, write_handle, OwnedHandle(nul)))
+}
+
+/// Drain only currently available bytes; never block waiting for a worker write.
+fn read_available_output(pipe: HANDLE, output: &mut Vec<u8>, job: HANDLE) -> Result<bool> {
+    let mut available = 0_u32;
+    let peeked = unsafe {
+        PeekNamedPipe(pipe, null_mut(), 0, null_mut(), &mut available, null_mut())
+    };
+    if peeked == 0 {
+        let error = unsafe { GetLastError() };
+        if error == ERROR_BROKEN_PIPE {
+            return Ok(false);
+        }
+        return Err(std::io::Error::from_raw_os_error(error as i32).into());
+    }
+    if available == 0 {
+        return Ok(false);
+    }
+    let requested = (available as usize).min(16_384);
+    if output.len().saturating_add(requested) > MAX_WORKER_OUTPUT_BYTES {
+        unsafe { TerminateJobObject(job, 1) };
+        return Err(SupervisorError::FrameTooLarge);
+    }
+    let mut buffer = vec![0_u8; requested];
+    let mut read = 0_u32;
+    let read_result = unsafe {
+        ReadFile(pipe, buffer.as_mut_ptr(), requested as u32, &mut read, null_mut())
+    };
+    if read_result == 0 {
+        let error = unsafe { GetLastError() };
+        if error == ERROR_BROKEN_PIPE {
+            return Ok(false);
+        }
+        return Err(std::io::Error::from_raw_os_error(error as i32).into());
+    }
+    if read == 0 {
+        return Ok(false);
+    }
+    output.extend_from_slice(&buffer[..read as usize]);
+    Ok(true)
+}
+
+fn scan_workspace_usage(root: &Path) -> Result<u64> {
+    let mut pending = vec![root.to_path_buf()];
+    let mut total = 0_u64;
+    let mut files = 0_usize;
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let entry = entry?;
+            let metadata = fs::symlink_metadata(entry.path())?;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(SupervisorError::UnsafePath);
+            }
+            if metadata.is_dir() {
+                pending.push(entry.path());
+            } else if metadata.is_file() {
+                files = files.saturating_add(1);
+                if files > MAX_WORKER_WORKSPACE_FILES {
+                    return Err(SupervisorError::ProfileUnavailable(
+                        "AppContainer worker exceeded the workspace file-count ceiling",
+                    ));
+                }
+                total = total
+                    .checked_add(metadata.len())
+                    .ok_or(SupervisorError::IntegrityFailure("worker workspace size overflow"))?;
+                if total > MAX_WORKER_WORKSPACE_BYTES {
+                    return Ok(total);
+                }
+            } else {
+                return Err(SupervisorError::UnsafePath);
+            }
+        }
+    }
+    Ok(total)
 }
 
 fn open_directory_handle(path: &Path, access: u32) -> Result<OwnedHandle> {
