@@ -20,7 +20,7 @@
 - Eligible routes require enabled state, a decryptable key, chat capability and verified-free status.
 - Priority is deterministic: ascending configured priority, then provider ID.
 - At most two routes are attempted per turn.
-- Failover is allowed only for explicit HTTP 429 rejection or failures known to occur before request dispatch (DNS/connection establishment).
+- Failover is allowed only for explicit HTTP 401/403/429 rejection or failures known to occur before request dispatch (DNS/connection establishment).
 - Timeouts, TLS failures, generic I/O failures, HTTP 5xx, authorization errors and any failure after a text delta are not retried automatically because the provider may have processed the request.
 - Redirects and OkHttp automatic connection retries are disabled. Timeouts and stream sizes are bounded.
 - Flow cancellation cancels the active OkHttp call. API keys are never included in ModelRequest, ModelEvent or exception messages.

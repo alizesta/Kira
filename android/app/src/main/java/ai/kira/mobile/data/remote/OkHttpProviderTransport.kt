@@ -84,7 +84,7 @@ class OkHttpProviderTransport(
                         else -> ModelFailureKind.PROVIDER_UNAVAILABLE
                     }
                     throw ModelGatewayException(
-                        kind, safeToFailover = status == 429,
+                        kind, safeToFailover = status == 429 || status == 401 || status == 403,
                         message = "Provider returned HTTP " + status + "."
                     )
                 }

@@ -17,7 +17,6 @@ import ai.kira.mobile.domain.model.ConversationSummary
 import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.ModelGatewayException
 import ai.kira.mobile.domain.model.ModelFailureKind
-import ai.kira.mobile.domain.model.ProviderCatalog
 import ai.kira.mobile.domain.model.ProviderRoute
 
 import androidx.compose.foundation.layout.Arrangement
@@ -66,8 +65,8 @@ fun KiraApplicationRoot(container: KiraContainer) {
     var destination by rememberSaveable { mutableStateOf(AppDestination.CHAT) }
     var selectedCharacter by rememberSaveable { mutableStateOf(CharacterId.KIRA.value) }
     var localIdentity by remember { mutableStateOf<LocalIdentity?>(null) }
-    var identityLoaded by remember { mutableStateOf(false) }
-    var storageError by remember { mutableStateOf<String?>(null) }
+    var identityLoaded by remember(identity) { mutableStateOf(false) }
+    var storageError by remember(identity) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(container) {
         try {
@@ -356,13 +355,13 @@ private fun SettingsLanding(
 private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?) {
     val scope = rememberCoroutineScope()
     val providers = container.providers.supportedProviders()
-    var selectedProviderId by remember { mutableStateOf(providers.firstOrNull()?.id.orEmpty()) }
-    var apiKey by remember { mutableStateOf("") }
-    var models by remember { mutableStateOf(emptyList<String>()) }
-    var selectedModel by remember { mutableStateOf("") }
-    var routes by remember { mutableStateOf(emptyList<ProviderRoute>()) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var selectedProviderId by remember(identity) { mutableStateOf(providers.firstOrNull()?.id.orEmpty()) }
+    var apiKey by remember(identity) { mutableStateOf("") }
+    var models by remember(identity) { mutableStateOf(emptyList<String>()) }
+    var selectedModel by remember(identity) { mutableStateOf("") }
+    var routes by remember(identity) { mutableStateOf(emptyList<ProviderRoute>()) }
+    var busy by remember(identity) { mutableStateOf(false) }
+    var status by remember(identity) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(identity) {
         if (identity != null) {

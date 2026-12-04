@@ -60,7 +60,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
             arrayOf(accountId.value, deviceId.value, ProviderCatalog.get(providerId).id)
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
             ?: throw IllegalStateException("Provider route is not configured.")
-        return vault.decrypt(providerId, encrypted)
+        return vault.decrypt(ProviderCatalog.get(providerId).id, encrypted)
     }
 
     @Synchronized

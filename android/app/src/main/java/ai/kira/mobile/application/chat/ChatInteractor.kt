@@ -1,6 +1,5 @@
 package ai.kira.mobile.application.chat
 
-import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.ChatMessageRecord
 import ai.kira.mobile.domain.model.CharacterCatalog
 import ai.kira.mobile.domain.model.CharacterId
