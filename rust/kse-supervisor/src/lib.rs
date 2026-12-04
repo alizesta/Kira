@@ -11,6 +11,8 @@ pub mod recovery;
 pub mod supervisor;
 #[cfg(windows)]
 pub mod windows_pipe;
+#[cfg(windows)]
+pub mod windows_audit;
 
 use std::io;
 
