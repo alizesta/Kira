@@ -76,7 +76,7 @@ The OpenAPI contract is maintained at shared/contracts/kira-core-api-v1.yaml. Th
 
 ## History pagination
 
-Both history read endpoints support stable keyset pages. Conversation order is `updated_at DESC, id DESC`; message order is `created_at ASC, id ASC`. Responses include `pagination_version: keyset-v1`, `has_more` and `next_cursor`. Cursors are signed with `KIRA_TOKEN_SECRET` and bound to the authenticated account and requested history scope. Rotating the token secret invalidates outstanding cursors; clients should restart from the first page after a cursor validation failure.
+Both history read endpoints support stable keyset pages. Conversation order is `created_at DESC, id DESC`; message order is `created_at ASC, id ASC`. Responses include `pagination_version: keyset-v1`, `has_more` and `next_cursor`. Cursors are signed with `KIRA_TOKEN_SECRET` and bound to the authenticated account and requested history scope. Rotating the token secret invalidates outstanding cursors; clients should restart from the first page after a cursor validation failure.
 
 ## Current limitations
 
