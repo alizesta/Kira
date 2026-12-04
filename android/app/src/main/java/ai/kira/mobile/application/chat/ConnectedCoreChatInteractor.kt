@@ -17,8 +17,12 @@ class ConnectedCoreChatInteractor(
     suspend fun send(
         characterId: CharacterId,
         currentConversationId: String?,
-        rawText: String
+        rawText: String,
+        requestId: String = UUID.randomUUID().toString()
     ): CoreChatTurnResult {
+        require(requestId.length == MAX_UUID_CHARS &&
+            runCatching { UUID.fromString(requestId).toString() == requestId.lowercase() }.getOrDefault(false)
+        ) { "A valid stable chat request ID is required." }
         val text = rawText.trim()
         require(text.isNotEmpty() && text.length <= MAX_MESSAGE_CHARS)
         val local = withContext(Dispatchers.IO) { identity.getOrCreate() }
@@ -30,7 +34,7 @@ class ConnectedCoreChatInteractor(
             ) { "Invalid connected conversation identifier." }
             CoreConversationRef(currentConversationId, characterId)
         }
-        val completion = chat.sendMessage(conversation, local.deviceId, text)
+        val completion = chat.sendMessage(conversation, local.deviceId, text, requestId)
         return CoreChatTurnResult(conversation.id, completion)
     }
 
