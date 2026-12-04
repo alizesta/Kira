@@ -164,7 +164,7 @@ pub fn open_protected_audit_journal(
 }
 
 fn protected_audit_sddl(service_sid: &str) -> String {
-    format!("D:P(A;;0x0016019B;;;{service_sid})(A;;GA;;;SY)")
+    format!("D:P(A;;0x0016019B;;;{service_sid})(A;;GA;;;SY)(A;;0x00120089;;;OW)")
 }
 
 fn validate_service_sid(value: &str) -> Result<()> {
@@ -220,9 +220,10 @@ mod tests {
         let sddl = protected_audit_sddl("S-1-5-80-123456789-123456789-123456789-123456789-123456789");
         assert_eq!(
             sddl,
-            "D:P(A;;0x0016019B;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)"
+            "D:P(A;;0x0016019B;;;S-1-5-80-123456789-123456789-123456789-123456789-123456789)(A;;GA;;;SY)(A;;0x00120089;;;OW)"
         );
         assert!(sddl.starts_with("D:P"));
+        assert!(sddl.contains("(A;;0x00120089;;;OW)"));
         assert!(!sddl.contains("WD"));
         assert!(!sddl.contains("AU"));
     }
