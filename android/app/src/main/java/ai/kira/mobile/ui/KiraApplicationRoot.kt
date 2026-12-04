@@ -171,7 +171,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         mutableStateOf<SelectedDocumentContext?>(null)
     }
     var documentBusy by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf(false) }
-    var documentStatus by remember(identity?.accountId, identity?.deviceId, characterId) { mutableStateOf<String?>(null) }
+    var documentStatus by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<String?>(null)}
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
