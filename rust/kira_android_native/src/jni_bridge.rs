@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const ABI_VERSION: jint = 1;
+const MAX_REQUEST_JSON_BYTES: usize = 8 * 1024;
+const MAX_ACTIVE_SESSIONS: usize = 16;
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<u64, Arc<NativeSession>>>> = OnceLock::new();
 
@@ -48,8 +50,20 @@ fn failure(request_id: Option<&str>, code: &str, message: &str) -> String {
     response(request_id, false, code, Some(message), Value::Null)
 }
 
-fn read_java_string<'local>(env: &mut JNIEnv<'local>, value: &JString<'local>) -> Result<String, ()> {
-    env.get_string(value).map(|value| value.into()).map_err(|_| ())
+fn read_java_string<'local>(
+    env: &mut JNIEnv<'local>,
+    value: &JString<'local>,
+    max_chars: usize,
+) -> Result<String, ()> {
+    let length = env.get_string_length(value).map_err(|_| ())?;
+    if length < 0 || length as usize > max_chars {
+        return Err(());
+    }
+    let text: String = env.get_string(value).map_err(|_| ())?.into();
+    if text.len() > max_chars {
+        return Err(());
+    }
+    Ok(text)
 }
 
 fn write_java_string<'local>(env: &mut JNIEnv<'local>, value: String) -> jstring {
@@ -83,6 +97,13 @@ fn create_session(character_id: String) -> String {
         Ok(value) => value,
         Err(_) => return failure(None, "invalid_argument", "Invalid character identifier."),
     };
+    let mut guard = match sessions().lock() {
+        Ok(value) => value,
+        Err(_) => return failure(None, "internal", "Native session registry is unavailable."),
+    };
+    if guard.len() >= MAX_ACTIVE_SESSIONS {
+        return failure(None, "resource_exhausted", "Too many native sessions are active.");
+    }
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     if handle == 0 || handle > i64::MAX as u64 {
         return failure(None, "internal", "Native session handle space is exhausted.");
@@ -92,10 +113,6 @@ fn create_session(character_id: String) -> String {
         cancelled: AtomicBool::new(false),
         operation_lock: Mutex::new(()),
     });
-    let mut guard = match sessions().lock() {
-        Ok(value) => value,
-        Err(_) => return failure(None, "internal", "Native session registry is unavailable."),
-    };
     guard.insert(handle, session);
     success(
         None,
@@ -107,6 +124,9 @@ fn create_session(character_id: String) -> String {
 }
 
 fn invoke(handle: jlong, request_json: String) -> String {
+    if request_json.len() > MAX_REQUEST_JSON_BYTES {
+        return failure(None, "invalid_argument", "Native request exceeds the configured byte limit.");
+    }
     let request: Value = match serde_json::from_str(&request_json) {
         Ok(value) => value,
         Err(_) => return failure(None, "invalid_argument", "Malformed native request JSON."),
@@ -221,7 +241,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     _class: JClass<'_>,
     character_id: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &character_id) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &character_id, 80) {
         Ok(value) => create_session(value),
         Err(_) => failure(None, "invalid_argument", "Character identifier is not valid UTF-8."),
     })
@@ -234,7 +254,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     handle: jlong,
     request_json: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json, MAX_REQUEST_JSON_BYTES) {
         Ok(value) => invoke(handle, value),
         Err(_) => failure(None, "invalid_argument", "Native request is not valid UTF-8."),
     })
