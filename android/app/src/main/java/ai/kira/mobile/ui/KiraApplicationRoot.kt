@@ -25,6 +25,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import ai.kira.mobile.application.chat.ChatTurnEvent
 import ai.kira.mobile.domain.model.ChatMessageRecord
+import java.util.UUID
+import org.json.JSONObject
+import kotlinx.coroutines.NonCancellable
+import ai.kira.mobile.domain.model.NewChatOutboxEntry
+import ai.kira.mobile.domain.model.ChatOutboxStatus
+import ai.kira.mobile.domain.model.ChatOutboxMode
+import ai.kira.mobile.domain.model.ChatOutboxEntry
 import ai.kira.mobile.domain.model.ConversationSummary
 import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.ModelGatewayException
@@ -216,6 +223,9 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     var loadingHistory by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf(true) }
     var lastRoute by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf("") }
     var errorText by remember(identity?.accountId, identity?.deviceId, characterId, executionMode) { mutableStateOf<String?>(null) }
+    var unresolvedOutbox by remember(identity?.accountId, identity?.deviceId, characterId) {
+        mutableStateOf(emptyList<ChatOutboxEntry>())
+    }
 
     DisposableEffect(voiceController, voiceOutputController) {
         onDispose {
@@ -248,6 +258,20 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             errorText = coreConnectionStatus
         } finally {
             modeLoaded = true
+        }
+    }
+
+    LaunchedEffect(identity?.deviceId, character) {
+        val current = identity ?: return@LaunchedEffect
+        try {
+            unresolvedOutbox = withContext(Dispatchers.IO) {
+                container.recoverInterruptedChatOutbox(current.accountId, current.deviceId)
+                container.chatOutboxRepository.unresolved(current.accountId, current.deviceId, character, 10)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            errorText = "بازیابی وضعیت درخواست‌های قبلی ناموفق بود؛ ارسال‌های مبهم به‌صورت خودکار تکرار نمی‌شوند."
         }
     }
 
@@ -384,17 +408,102 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             errorText = "حالت Connected انتخاب شده اما Core در دسترس نیست؛ برای تغییر مسیر، حالت Device را خودت در تنظیمات انتخاب کن."
             return
         }
+
+        val requestId = UUID.randomUUID().toString()
+        val currentIdentity = identity
+        val requestMode = if (executionMode == MobileExecutionMode.CONNECTED) ChatOutboxMode.CONNECTED else ChatOutboxMode.DEVICE
         input = ""
         sending = true
         draftResponse = ""
         errorText = null
         scope.launch {
+            var outboxPrepared = false
+
+            suspend fun settleOutboxAfterFailure() {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    try {
+                        container.chatOutboxRepository.markUncertain(
+                            currentIdentity.accountId,
+                            currentIdentity.deviceId,
+                            requestId,
+                            "REQUEST_OUTCOME_UNKNOWN"
+                        )
+                    } catch (_: Exception) {
+                        runCatching {
+                            container.chatOutboxRepository.reject(
+                                currentIdentity.accountId,
+                                currentIdentity.deviceId,
+                                requestId,
+                                "NOT_DISPATCHED"
+                            )
+                        }
+                    }
+                    unresolvedOutbox = container.chatOutboxRepository.unresolved(
+                        currentIdentity.accountId, currentIdentity.deviceId, character, 10
+                    )
+                }
+            }
+
             try {
+                withContext(Dispatchers.IO) {
+                    container.chatOutboxRepository.prepare(
+                        NewChatOutboxEntry(
+                            accountId = currentIdentity.accountId,
+                            deviceId = currentIdentity.deviceId,
+                            characterId = character,
+                            requestId = requestId,
+                            mode = requestMode,
+                            requestText = text,
+                            createdAtMillis = System.currentTimeMillis()
+                        )
+                    )
+                }
+                outboxPrepared = true
+
                 if (executionMode == MobileExecutionMode.CONNECTED) {
                     val services = CoreConnectedServices(context, coreBaseUrl, container.localIdentityRepository)
-                    val result = services.chat.send(character, connectedConversationId, text)
+                    val result = services.chat.send(
+                        character,
+                        connectedConversationId,
+                        text,
+                        requestId = requestId,
+                        beforeDispatch = {
+                            withContext(Dispatchers.IO) {
+                                container.chatOutboxRepository.markInFlight(
+                                    currentIdentity.accountId, currentIdentity.deviceId, requestId
+                                )
+                            }
+                        },
+                        onConversationResolved = { resolvedConversationId ->
+                            withContext(Dispatchers.IO) {
+                                container.chatOutboxRepository.attachConversation(
+                                    currentIdentity.accountId,
+                                    currentIdentity.deviceId,
+                                    requestId,
+                                    resolvedConversationId
+                                )
+                            }
+                        }
+                    )
                     connectedConversationId = result.conversationId
                     val completion = result.completion
+                    withContext(Dispatchers.IO) {
+                        container.chatOutboxRepository.complete(
+                            currentIdentity.accountId,
+                            currentIdentity.deviceId,
+                            requestId,
+                            JSONObject()
+                                .put("conversation_id", result.conversationId)
+                                .put("user_message_id", completion.userMessageId)
+                                .put("assistant_message_id", completion.assistantMessageId)
+                                .put("provider", completion.providerId)
+                                .put("model", completion.modelId)
+                                .toString()
+                        )
+                        unresolvedOutbox = container.chatOutboxRepository.unresolved(
+                            currentIdentity.accountId, currentIdentity.deviceId, character, 10
+                        )
+                    }
                     connectedMessages = connectedMessages + listOf(
                         ConnectedUiMessage(completion.userMessageId, MessageRole.USER, text),
                         ConnectedUiMessage(completion.assistantMessageId, MessageRole.ASSISTANT, completion.content)
@@ -402,15 +511,29 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                     lastRoute = completion.providerId + "/" + completion.modelId + " · Core transitional"
                     coreSyncStatus = "پیام و پاسخ در تاریخچهٔ حساب Core ذخیره شدند."
                     val preferences = withContext(Dispatchers.IO) {
-                        voiceOutputController.preferences(identity.accountId, identity.deviceId, character)
+                        voiceOutputController.preferences(currentIdentity.accountId, currentIdentity.deviceId, character)
                     }
                     if (preferences.autoplay) {
                         withContext(Dispatchers.IO) {
-                            voiceOutputController.speak(identity.accountId, identity.deviceId, character, completion.content)
+                            voiceOutputController.speak(
+                                currentIdentity.accountId, currentIdentity.deviceId, character, completion.content
+                            )
                         }
                     }
                 } else {
-                    container.chatInteractor.send(character, conversation, text).collect { event ->
+                    container.chatInteractor.send(
+                        character,
+                        conversation,
+                        text,
+                        requestId = requestId,
+                        beforeDispatch = {
+                            withContext(Dispatchers.IO) {
+                                container.chatOutboxRepository.markInFlight(
+                                    currentIdentity.accountId, currentIdentity.deviceId, requestId
+                                )
+                            }
+                        }
+                    ).collect { event ->
                         when (event) {
                             is ChatTurnEvent.Started -> {
                                 conversation = event.conversation
@@ -421,13 +544,30 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                                 messages = messages + event.assistantMessage
                                 draftResponse = ""
                                 lastRoute = event.providerId + "/" + event.modelId
+                                withContext(Dispatchers.IO) {
+                                    container.chatOutboxRepository.complete(
+                                        currentIdentity.accountId,
+                                        currentIdentity.deviceId,
+                                        requestId,
+                                        JSONObject()
+                                            .put("conversation_id", event.assistantMessage.conversationId.value)
+                                            .put("assistant_message_id", event.assistantMessage.messageId.value)
+                                            .put("provider", event.providerId)
+                                            .put("model", event.modelId)
+                                            .toString()
+                                    )
+                                    unresolvedOutbox = container.chatOutboxRepository.unresolved(
+                                        currentIdentity.accountId, currentIdentity.deviceId, character, 10
+                                    )
+                                }
                                 val preferences = withContext(Dispatchers.IO) {
-                                    voiceOutputController.preferences(identity.accountId, identity.deviceId, character)
+                                    voiceOutputController.preferences(currentIdentity.accountId, currentIdentity.deviceId, character)
                                 }
                                 if (preferences.autoplay) {
                                     withContext(Dispatchers.IO) {
                                         voiceOutputController.speak(
-                                            identity.accountId, identity.deviceId, character, event.assistantMessage.content
+                                            currentIdentity.accountId, currentIdentity.deviceId, character,
+                                            event.assistantMessage.content
                                         )
                                     }
                                 }
@@ -440,14 +580,16 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 documentStatus = null
             } catch (error: CancellationException) {
                 input = typedMessage
+                if (outboxPrepared) settleOutboxAfterFailure()
                 throw error
             } catch (error: Exception) {
                 input = typedMessage
+                if (outboxPrepared) settleOutboxAfterFailure()
                 errorText = if (executionMode == MobileExecutionMode.CONNECTED) {
                     coreConnectivity = false
                     coreConnectionStatus = "ارتباط با Core هنگام ارسال قطع شد؛ Connected حفظ شده و Device خودکار فعال نمی‌شود."
-                    coreSyncStatus = "نتیجهٔ ارسال نامشخص است؛ برای جلوگیری از پیام تکراری دوباره ارسال خودکار انجام نمی‌شود."
-                    "ارسال در مسیر Connected ناموفق یا نامشخص بود؛ ارسال خودکار تکرار نشد و به Device سوئیچ نشد. " +
+                    coreSyncStatus = "نتیجهٔ ارسال نامشخص است؛ درخواست دوباره به‌طور خودکار اجرا نمی‌شود."
+                    "ارسال Connected ناموفق یا نامشخص بود؛ پیش از تلاش دوباره، تاریخچهٔ Core را بررسی کن. " +
                         (error.message ?: "")
                 } else {
                     chatErrorMessage(error)
@@ -578,6 +720,20 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         }
         if (errorText != null) {
             Text(errorText!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        if (unresolvedOutbox.isNotEmpty()) {
+            val uncertainCount = unresolvedOutbox.count { it.status == ChatOutboxStatus.UNCERTAIN }
+            val abandonedCount = unresolvedOutbox.count { it.status == ChatOutboxStatus.ABANDONED }
+            KiraCard {
+                Text("درخواست‌های حل‌نشدهٔ قبلی", style = MaterialTheme.typography.titleSmall)
+                if (uncertainCount > 0) {
+                    Text("$uncertainCount درخواست نتیجهٔ نامشخص دارد؛ ممکن است در سرویس ثبت شده باشد. پیش از ارسال دوبارهٔ همان پیام، تاریخچه را بررسی کن.")
+                }
+                if (abandonedCount > 0) {
+                    Text("$abandonedCount درخواست پیش از شروع ارسال متوقف شده است.")
+                }
+                Text("هیچ‌کدام خودکار دوباره ارسال نمی‌شوند.", style = MaterialTheme.typography.labelSmall)
+            }
         }
         if (selectedDocument != null) {
             val document = selectedDocument!!
