@@ -7,11 +7,16 @@ import ai.kira.mobile.data.local.SqliteConversationRepository
 import ai.kira.mobile.data.local.SqliteLocalIdentityRepository
 import ai.kira.mobile.data.local.SqliteLocalMemoryRepository
 import ai.kira.mobile.data.local.SqliteLocalPreferencesRepository
+import ai.kira.mobile.data.local.SqliteSharedDocumentCache
 import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.LocalMemoryRepository
 import ai.kira.mobile.domain.repository.LocalPreferencesRepository
+import ai.kira.mobile.domain.repository.SharedDocumentCache
+import ai.kira.mobile.application.sync.CoreRevisionSyncCoordinator
+import ai.kira.mobile.application.sync.CoreRevisionedApi
+import ai.kira.mobile.application.sync.CoreRevisionedDataSourceAdapter
 import ai.kira.mobile.data.local.SqliteProviderRepository
 import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
 import ai.kira.mobile.application.provider.ProviderApplicationService
@@ -40,6 +45,11 @@ class KiraContainer(context: Context) {
     val localMemoryRepository: LocalMemoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteLocalMemoryRepository(localDatabase)
     }
+    val sharedDocumentCache: SharedDocumentCache by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SqliteSharedDocumentCache(localDatabase)
+    }
+    fun coreRevisionSync(api: CoreRevisionedApi): CoreRevisionSyncCoordinator =
+        CoreRevisionSyncCoordinator(CoreRevisionedDataSourceAdapter(api), sharedDocumentCache)
     val conversationRepository: ConversationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteConversationRepository(localDatabase)
     }
