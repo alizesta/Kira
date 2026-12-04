@@ -12,7 +12,7 @@ IPC v1 uses a four-byte big-endian frame length, a 1 MiB maximum frame, strict J
 
 The Windows build also exposes `serve-named-pipe <name> <client-pid> <client-sid>`. It creates a non-inheritable duplex pipe with a protected DACL granting read/write to the supplied client SID and full access to SYSTEM, uses `FILE_FLAG_FIRST_PIPE_INSTANCE`, rejects remote clients, and checks `GetNamedPipeClientProcessId` against the expected PID before reading the launch secret. The pipe suffix must be `kse-` plus 32 hexadecimal characters (128 random bits). The first 32 bytes from the accepted client are the per-launch secret, followed by IPC v1 frames.
 
-The PID and SID arguments must be supplied by a trusted external launcher; the editable Kira process must not be allowed to self-assert these identities in production. The connection call is currently blocking and has no enforced connect deadline. A same-account process that reaches the named pipe first can cause denial of service, although its mismatched PID is rejected before protocol data is read. The new Windows transport is a low-level endpoint primitive, not a Windows service or an integrated launcher. Windows named-pipe ACL, first-instance, remote-client rejection, client-PID checks and pipe-stream interoperability have not been executed on the target machine.
+The PID and SID arguments must be supplied by a trusted external launcher; the editable Kira process must not be allowed to self-assert these identities in production. The client-side Rust helper, `connect_expected_server`, opens the pipe with read/write access and verifies `GetNamedPipeServerProcessId` against the supervisor PID before returning a stream. The caller must send the 32-byte fresh launch secret only after that PID check. The connection call is currently blocking and has no enforced connect deadline. A same-account process that reaches the named pipe first can cause denial of service, although its mismatched PID is rejected before protocol data is read. The new Windows transport is a low-level endpoint primitive, not a Windows service or an integrated launcher. Windows named-pipe ACL, first-instance, remote-client rejection, client-PID checks and pipe-stream interoperability have not been executed on the target machine.
 
 ## Capability policy
 
@@ -69,3 +69,8 @@ The journal API accepts an already-open file handle. The caller must obtain that
 ## IPC read behavior
 
 The framed reader retries an interrupted first-byte read and distinguishes a clean end-of-stream from a truncated frame prefix. The remaining prefix bytes and payload are still read exactly; incomplete frames fail closed. Authenticated requests remain bounded by the 1 MiB frame ceiling.
+
+
+## Windows API dependency
+
+The Windows-only named-pipe module uses the workspace-locked Microsoft `windows-sys` crate at version 0.61.2, limited to Foundation, Security/Authorization, Storage/FileSystem and System/Pipes bindings. The package was already present in `rust/Cargo.lock`; the change adds it as a target-specific direct dependency but does not introduce a new resolved package. Its license is MIT OR Apache-2.0. No runtime service installer, driver or elevated permission is added.
