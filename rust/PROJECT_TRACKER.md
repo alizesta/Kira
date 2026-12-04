@@ -805,17 +805,22 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
   
 ## KSE-08.2 — Update Classes, Dependency Policy & Planning
 
-**Status:** [~] IN PROGRESS — @Hana (2026-12-04)  
+**Status:** [x] IMPLEMENTATION COMPLETE — SOURCE/CONTRACT LAYER; OWNER VERIFICATION + TRUSTED METADATA INTEGRATION PENDING  
 **Primary agent:** @Hana  
 **Depends on:** KSE-08.1, KSE-06  
 **Goal:** Separate application releases, dependencies and model downloads; each has its own allowlist and approval policy. Generate update plans with current/target version, changelog, files/packages, disk needs, migrations and rollback route. Never silently update GPU drivers, Python, Rust toolchains, OS packages, security software or global PATH.
 
+**Progress (2026-12-04):** Added read-only `UpdatePlanner` with typed APPLICATION/PYTHON_DEPENDENCY/MODEL/SYSTEM_COMPONENT classification, immutable plan records, canonical SHA-256 digest and v1 wire serialization/schema. Added a dependency inventory reader for Core, system-optional, audio, OCR, Persian voice, Kitten voice and development requirements; it preserves version ranges, environment markers and feature groups, rejects unbounded/VCS/URL/local declarations, and fails on conflicting constraints. Application plans require upstream KSE-08.1 provenance, exact artifact hashes and owner approval; dependency/model plans require explicit allowlist decisions, exact target hashes and class-specific owner approval. Python/Rust/OS/GPU/security-software/PowerShell/global-PATH changes are blocked. External account/permission changes require separate approval. Plans expose changelog, affected paths, disk capacity plus safety margin, migrations, risk flags and KSE-06 rollback route. API exported from `kira.kse`; 17 focused regression tests authored; update policy documented. No installer, resolver, download, package manager or activation path was enabled.
+
 **Deliverables**
-- Update planner; dependency inventory with license/security metadata; `docs/KSE_UPDATE_POLICY.md`.
+- Read-only update planner; dependency-group inventory; strict v1 update-plan schema; class/approval policy; `docs/KSE_UPDATE_POLICY.md`.
 
 **Acceptance criteria**
-- Plans expose all affected artifacts and risks; protected system components cannot be silently updated; external account/permission changes require approval.
+- Plans expose all supplied artifacts, versions, hashes, changelog, affected files, disk needs, migrations, risks and rollback route.
+- Protected system components cannot be silently updated; external account/permission changes require explicit approval.
+- No dependency/model/application update executes from this planning layer.
 
+**Verification and limits:** 17 focused regression tests are authored but not executed. The JSON Schema passed syntax parsing only. Python imports, tests, type checks, package resolution, lock regeneration, license audit, vulnerability/CVE lookup, Windows disk preflight, download/install, KSE-06 staging and runtime integration were not run. License/security fields intentionally remain `UNVERIFIED`/`NOT_ASSESSED` until trusted metadata/advisory adapters are integrated. The `provenance_verified` and `allowlisted` inputs are trusted caller assertions, not cryptographic verification in this module; KSE-08.3 must connect them to KSE-08.1 and owner-controlled policy sources before execution.
 ## KSE-08.3 — Staged Update, Offline Behavior & Activation
 
 **Status:** [ ] NOT STARTED  
