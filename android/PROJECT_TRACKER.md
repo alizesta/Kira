@@ -193,10 +193,10 @@ The following rules are inherited from `rust/PROJECT_TRACKER.md` and apply to th
 
 - `[ ] NOT STARTED`
 - `[~] IN PROGRESS — @Agent` (claim one task before touching its files)
-- `[x] SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING` (implementation/evidence exists; does not imply tests or device acceptance)
+- `[x] IMPLEMENTATION COMPLETE — PHASE GATE PENDING` (task deliverable exists; does not imply phase tests or device acceptance)
 - `[!] BLOCKED — <exact blocker and safe next action>`
 
-A test authored is not a test run. A build without device installation is not device acceptance. A server source tree is not a deployed server. A working Core chat endpoint is not full Harness integration.
+Tasks represent implementation outcomes. Tests may be added with implementation, but the mandatory test/verification bundle is run at the end of its phase. A test authored is not a test run. A build without device installation is not device acceptance. A server source tree is not a deployed server. A working Core chat endpoint is not full Harness integration.
 
 ## 7. Execution strategy
 
@@ -215,123 +215,109 @@ A test authored is not a test run. A build without device installation is not de
 
 **Do not block the first usable APK on:** full Harness migration, Rust JNI, Skills execution, screen capture, AI coding, background autonomy, full cross-device reconciliation or production server deployment.
 
-## 8. Ordered implementation plan
+## 8. Optimized implementation plan
 
-### Phase 0 — Baseline, audit and branch setup (AND-000–AND-006)
+The original 85 implementation items are consolidated into **41 outcome-based tasks**. No product capability or quality requirement is intentionally dropped. Tasks that produce one coherent deliverable are grouped together; tests are not standalone implementation tasks and are mandatory phase-exit gates below.
 
-- [ ] **AND-000 — Record Android branch baseline.** Capture this branch HEAD, base SHA, legacy Android branch HEAD and source file hashes. No source changes.
-- [ ] **AND-001 — Audit legacy Android app.** Inventory modules, app entry, composition root, UI/navigation, chat, providers, local store, Core client, Shenava, voice, floating assistant, tests and build setup.
-- [ ] **AND-002 — Audit Core backend and deployment gap.** Verify endpoints, auth/session rotation, DB migrations, chat implementation, credential encryption, rate limiting, CORS/network exposure, health and operational secrets.
-- [ ] **AND-003 — Audit shared contracts and parity.** Compare OpenAPI with actual server/client behavior; identify missing fields, errors, streaming, idempotency, pagination and versioning.
-- [ ] **AND-004 — Map reusable code to current architecture.** Mark each legacy file KEEP / ADAPT / REWRITE / DROP with evidence; do not copy unreviewed code.
-- [ ] **AND-005 — Define first-slice acceptance and device matrix.** Select minimum supported Android version/API, emulator/device coverage, chat/route/voice acceptance and local build command.
-- [ ] **AND-006 — Confirm dependency and license inventory.** Record Kotlin/AGP/Compose/NDK/SDK/ABI versions and native model/runtime licenses before adding/upgrading dependencies.
+### Phase 0 — Baseline and architecture audit (AND-000–AND-003)
 
-### Phase 1 — Android foundation and first usable APK (AND-007–AND-015)
+- [ ] **AND-000 — Establish branch and source baseline.** Record active/base/legacy branch SHAs, relevant source hashes and repository state; no source changes.
+- [ ] **AND-001 — Audit and classify legacy Android implementation.** Inventory app/build structure, Compose/navigation, composition root, chat, provider/model routing, persistence, Core client, Shenava/voice, floating assistant and existing tests; classify each reusable area KEEP / ADAPT / REWRITE / DROP with evidence.
+- [ ] **AND-002 — Audit Core backend and shared contracts.** Verify actual endpoints, auth/session lifecycle, DB migrations, chat path vs Harness, credentials, errors, streaming, idempotency, pagination, rate limits and deployment/security gaps.
+- [ ] **AND-003 — Freeze first-slice architecture, dependencies and acceptance matrix.** Confirm Kotlin/AGP/Compose/SDK/NDK/ABI versions, licenses, minimum Android API, supported devices, package boundaries, first-slice behavior and reproducible local build commands.
 
-- [ ] **AND-007 — Establish single Android composition root.** Wire repositories, use cases, stores and gateways once; no service construction inside Compose.
-- [ ] **AND-008 — Port native app shell and navigation.** Bring across only the necessary Compose screens, theme and navigation from legacy branch.
-- [ ] **AND-009 — Implement character identity/profile selection.** Kira/Ren/Mika IDs, profile data, boundaries and per-character settings are explicit and isolated.
-- [ ] **AND-010 — Implement local conversation persistence.** Use the existing SQLite/Room approach after audit; include schema versioning and migrations.
-- [ ] **AND-011 — Implement provider-neutral ModelGateway contract.** One request/result/stream/cancellation contract for Core and device routes.
-- [ ] **AND-012 — Port provider/model routing.** Reuse verified Android provider adapters and discovery; support enabled/disabled routes, priorities, model compatibility and bounded failover.
-- [ ] **AND-013 — Implement first chat vertical slice.** Compose → ChatInteractor → context/profile → gateway → persisted response; ordinary text works end-to-end.
-- [ ] **AND-014 — Add local error, timeout and cancellation UX.** Distinguish offline, unauthorized, rate-limited, provider failure, timeout and uncertain send.
-- [ ] **AND-015 — Build and install first debug APK.** Record Gradle command, build output, artifact identity and emulator/device launch result. Do not invoke GitHub Actions.
+**Phase 0 exit gate — required before Phase 1:** review the branch/source baseline; reconcile the legacy audit with actual source; validate Core/OpenAPI assumptions; review dependency/license and architecture decisions; confirm the minimum device/API matrix and build path. Record audit evidence and unresolved blockers. Do not run GitHub Actions.
 
-### Phase 2 — Character, context and memory parity (AND-016–AND-022)
+### Phase 1 — Native foundation and first working chat (AND-004–AND-008)
 
-- [ ] **AND-016 — Centralize Android context assembly.** One context builder with explicit character, conversation, session and device scope.
-- [ ] **AND-017 — Add bounded conversation history/context.** Pagination, truncation, token/size budget and deterministic ordering.
-- [ ] **AND-018 — Add local short-term memory.** Session-scoped context with TTL and deletion/clear semantics.
-- [ ] **AND-019 — Add character-isolated local long-term memory.** Local records include account and character IDs; no cross-character reads.
-- [ ] **AND-020 — Add Core memory adapter.** Revision-aware fetch/update and conflict behavior; local cache is not a second canonical owner.
-- [ ] **AND-021 — Add profile/version reconciliation.** Apply account profile revisions without overwriting newer device-only preferences.
-- [ ] **AND-022 — Add hostile character-isolation tests.** Cross-character conversation, profile, memory, cache, route and session access must fail closed.
+- [ ] **AND-004 — Build the Android application foundation.** Establish the single composition root, modular-monolith package boundaries, dependency wiring, lifecycle-aware state and native app shell/navigation.
+- [ ] **AND-005 — Implement character-aware domain and local persistence.** Add explicit Account/Character/Conversation/Session/Device IDs, Kira/Ren/Mika profile isolation, local preferences, Room/SQLite schema and safe migrations.
+- [ ] **AND-006 — Unify provider/model gateway and routing.** Define one provider-neutral request/result/stream/cancellation contract; adapt verified legacy providers/discovery, route priorities, compatibility and bounded failover.
+- [ ] **AND-007 — Deliver end-to-end text chat.** Compose → application interactor/context → one selected gateway → persisted user/assistant messages; include visible provider/model/route and duplicate-send protection.
+- [ ] **AND-008 — Complete first debug APK and runtime baseline.** Build/install/launch locally; capture exact commands, artifact identity, supported API/device and known limitations. No Actions.
 
-### Phase 3 — Voice and Persian speech (AND-023–AND-030)
+**Phase 1 exit gate — required before Phase 2:** run focused unit/contract tests for IDs, character isolation, routing and message persistence; run local integration tests for the chat path and migrations; compile and build the debug APK; install and launch on the agreed emulator/device; verify send, response persistence, restart, cancellation and provider failure behavior. Record each result separately. A build alone is not device acceptance.
 
-- [ ] **AND-023 — Audit and port Shenava assets/runtime.** Verify model files, license, ABI, size, quantization, memory and offline behavior.
-- [ ] **AND-024 — Implement Android audio capture adapter.** Runtime permission, AudioRecord lifecycle, audio focus, interruption and explicit stop.
-- [ ] **AND-025 — Integrate offline Persian ASR.** Shenava on-device transcription with bounded CPU/RAM, cancellation and clear model-unavailable behavior.
-- [ ] **AND-026 — Implement speech input UX.** Visible recording state, partial/final transcript, edit-before-send and permission-denied state.
-- [ ] **AND-027 — Implement TTS/playback adapter.** Device output selection, audio focus, interruption and cleanup; keep audio hardware outside chat orchestration.
-- [ ] **AND-028 — Add voice response policy.** Character voice preferences and user settings; no forced auto-play without explicit preference.
-- [ ] **AND-029 — Add voice lifecycle/failure tests.** Permission revoke, call interruption, app background, route change, stop/restart and process death.
-- [ ] **AND-030 — Verify Persian quality on real device.** Record test corpus, WER/known failure classes, latency and RAM; owner acceptance required.
+### Phase 2 — Context, memory and character parity (AND-009–AND-012)
 
-### Phase 4 — Kira Core connected mode (AND-031–AND-040)
+- [ ] **AND-009 — Centralize bounded context assembly.** One context composer per execution path; explicit character/conversation/session scope, deterministic history ordering, pagination/truncation and token/size budgets.
+- [ ] **AND-010 — Implement device-scoped short- and long-term memory.** TTL-bound session context, character/account isolation, clear/delete semantics and no competing owner for shared semantic memory.
+- [ ] **AND-011 — Integrate shared Core memory and profile revisions.** Add revision-aware adapters/cache reconciliation and conflict handling without overwriting newer device-only preferences.
+- [ ] **AND-012 — Complete Kira/Ren/Mika context parity.** Ensure profile, preferences, history, memory and route context remain isolated across character switches, sessions and accounts.
 
-- [ ] **AND-031 — Harden Core client transport.** TLS, timeouts, bounded bodies, safe errors, redirect policy and typed API failures.
-- [ ] **AND-032 — Implement secure account/session lifecycle.** Register/login/refresh/logout, rotation, revocation, Keystore storage and process restart.
-- [ ] **AND-033 — Connect account and device registration.** Stable Account ID, device capabilities and account-scoped authorization.
-- [ ] **AND-034 — Connect shared character profiles and settings.** Revision-aware read/write; device-only settings stay local.
-- [ ] **AND-035 — Connect conversations and history.** Pagination, character filter, cursor semantics and cache invalidation.
-- [ ] **AND-036 — Connect shared Core chat.** Use existing chat endpoint as transitional path; label its behavior and limitations. Do not call it Harness-complete.
-- [ ] **AND-037 — Connect Cloud Route settings and credentials.** Explicit credential entry/transfer; secrets never returned by read APIs.
-- [ ] **AND-038 — Connect shared memory.** Character-scoped memory revisions and conflict resolution.
-- [ ] **AND-039 — Implement explicit Connected/Device mode selection.** Show mode, current route, sync state and fallback reason. No silent privacy/cost changes.
-- [ ] **AND-040 — Verify account isolation and server failure behavior.** Expired/revoked tokens, cross-account IDs, unavailable Core, duplicate requests and DB conflicts.
+**Phase 2 exit gate:** test hostile cross-character/account access, context truncation/order, TTL/clear behavior, revision conflicts and cache reconciliation; verify persisted data survives restart and migrations. Confirm shared memory remains owned by the canonical Rust/Core boundary.
 
-### Phase 5 — Offline mode, sync and recovery (AND-041–AND-048)
+### Phase 3 — Persian voice and audio (AND-013–AND-016)
 
-- [ ] **AND-041 — Define device-mode capability matrix.** Specify exactly which chat, provider, memory, voice, skills and device actions work without Core.
-- [ ] **AND-042 — Implement explicit offline routing.** Use only device-configured routes; do not leak secrets or local endpoint addresses into shared settings.
-- [ ] **AND-043 — Implement outbox/idempotent message reconciliation.** Stable request IDs; uncertain send outcomes reconcile before retry.
-- [ ] **AND-044 — Implement conflict-aware sync.** Revision-based merge for settings/profile/memory; transcript ordering and duplicate prevention.
-- [ ] **AND-045 — Implement safe local cache lifecycle.** TTL, size caps, account switching, logout, clear data and encryption boundaries.
-- [ ] **AND-046 — Handle process death and reboot.** Restore safe UI state and durable work without replaying side effects or recording sessions.
-- [ ] **AND-047 — Add backup/export/import policy.** Explicit user consent, versioned export, integrity checks and non-destructive import preview.
-- [ ] **AND-048 — Verify PC/Core unavailable scenarios.** App remains useful in supported device mode; report unavailable shared features honestly.
+- [ ] **AND-013 — Audit and integrate Shenava offline ASR.** Verify model/runtime files, license, ABI, size, quantization, memory/CPU profile and actual offline behavior.
+- [ ] **AND-014 — Implement Android audio capture and speech-input UX.** Permission, AudioRecord lifecycle, audio focus, visible recording state, partial/final transcript, edit-before-send, interruption and explicit stop.
+- [ ] **AND-015 — Implement TTS and playback lifecycle.** Device output, audio focus, character voice preferences, interruption/cleanup and no forced autoplay without explicit preference.
+- [ ] **AND-016 — Establish voice quality and resource baseline.** Measure Persian transcription quality/WER, latency, RAM/CPU and model-unavailable behavior on a real device; document supported hardware and limitations.
 
-### Phase 6 — Skills, capabilities and Harness connection (AND-049–AND-057)
+**Phase 3 exit gate:** test permission denial/revocation, call/audio interruption, background/foreground transitions, route changes, stop/restart and process death; verify resource cleanup and no hidden recording. Run a documented Persian corpus on a real device and record quality/latency. Owner acceptance is required for voice release claims.
 
-- [ ] **AND-049 — Define Android capability descriptor contract.** Stable IDs, input/output schema, permission requirements, side-effect class, limits and platform support.
-- [ ] **AND-050 — Implement one Android capability registry/dispatcher.** Every model/UI initiated device action passes validation and policy; registry does not grant permission.
-- [ ] **AND-051 — Add shared Skills catalogue client.** Installable Skills shared by Kira/Ren/Mika with per-character enablement; skill text remains untrusted.
-- [ ] **AND-052 — Implement safe mobile Skills subset.** Read-only and low-risk device capabilities first; unsupported desktop capabilities clearly unavailable.
-- [ ] **AND-053 — Define Harness API compatibility adapter.** Map Run/session/character/invocation/events and errors to Android contracts; no new orchestration loop.
-- [ ] **AND-054 — Connect Android chat to canonical Harness endpoint.** Use one route per turn; preserve message identity, cancellation, streaming and policy results.
-- [ ] **AND-055 — Connect approval UI to canonical policy decisions.** Display exact action, arguments, scope, risk and expiry; UI cannot change ALLOW/DENY.
-- [ ] **AND-056 — Add Run progress/cancel event adapter.** Ordered events, bounded stream, reconnect cursor and one terminal result.
-- [ ] **AND-057 — Prove no duplicate brain or execution.** Connected mode uses Core/Harness orchestration; device mode uses bounded application flow. No request is processed by both.
+### Phase 4 — Kira Core connected mode (AND-017–AND-021)
 
-### Phase 7 — Native Android capabilities (AND-058–AND-066)
+- [ ] **AND-017 — Harden Core transport and API contracts.** TLS, hostname validation, bounded bodies/timeouts, safe redirects/errors, typed failures and compatible versioning.
+- [ ] **AND-018 — Implement secure account and device lifecycle.** Register/login/refresh/logout, token rotation/revocation, Keystore-backed session protection and device registration.
+- [ ] **AND-019 — Connect shared account data.** Account settings, Kira/Ren/Mika profiles, conversations/history, pagination and revision-aware cache invalidation.
+- [ ] **AND-020 — Connect Core chat, routes and credentials.** Use the existing Core chat only as a labelled transitional route until canonical Harness is available; configure cloud routes with explicit consent and never expose secrets in read APIs/logs.
+- [ ] **AND-021 — Deliver explicit Connected/Device mode UX.** Show active mode, selected route, connectivity, sync status and fallback reason; never silently change privacy, cost or side-effect semantics.
 
-- [ ] **AND-058 — Add notification capability (opt-in).** Permission, privacy filters, notification listener only if strictly needed, and no action execution from untrusted content.
-- [ ] **AND-059 — Add MediaProjection screen context.** User-approved session, foreground service, visible indicator, redaction and stop/revoke handling.
-- [ ] **AND-060 — Add Android file/document capability.** Storage Access Framework, narrow URI grants, MIME/size validation and safe parsing.
-- [ ] **AND-061 — Add background task adapter.** WorkManager for deferrable work; no autonomous infinite loop; quiet hours and owner consent.
-- [ ] **AND-062 — Add foreground service only where justified.** Correct service type, notification, start/stop contract and Android-version restrictions.
-- [ ] **AND-063 — Add floating assistant integration.** Overlay permission only if required; accessible, battery-aware and fully disableable.
-- [ ] **AND-064 — Add camera capability (optional).** Explicit permission/session, preview, no background capture and bounded retention.
-- [ ] **AND-065 — Add network/connectivity capability.** User-visible connection state and safe remote PC discovery; no unauthenticated LAN control.
-- [ ] **AND-066 — Run platform privacy/security review.** Verify permission minimization, exported components, deep links, backup rules, cleartext, logs and data retention.
+**Phase 4 exit gate:** test auth/session rotation and revocation, expired tokens, account/device isolation, transport failures, malformed/oversized responses, duplicate requests, credential redaction and transitional-chat labeling. Verify no secret leakage and no silent route switch. Do not claim production Core readiness from client integration.
 
-### Phase 8 — Rust domain-engine integration (AND-067–AND-073)
+### Phase 5 — Device mode, synchronization and recovery (AND-022–AND-025)
 
-- [ ] **AND-067 — Audit Rust crate portability.** Identify Android-compatible dependencies, filesystem assumptions, FFI surface and licensing.
-- [ ] **AND-068 — Establish Android NDK build matrix.** Build only required ABI(s) first (arm64-v8a); pin NDK/toolchain and reproducible flags.
-- [ ] **AND-069 — Define narrow JNI/UniFFI boundary.** Typed requests/results, versioning, thread ownership, error mapping and cancellation; no Harness state machine binding.
-- [ ] **AND-070 — Integrate Rust Memory engine.** Preserve Rust as canonical memory domain owner; Kotlin adapter only.
-- [ ] **AND-071 — Integrate Rust Emotion engine.** Preserve character isolation and typed state; no Kotlin duplicate emotion authority.
-- [ ] **AND-072 — Integrate Rust Voice runtime only if compatible.** Keep Android audio device lifecycle native; no duplicate PCM/hardware ownership.
-- [ ] **AND-073 — Verify native crash/resource behavior.** ABI loading, lifecycle, memory pressure, threading, cancellation and graceful fallback.
+- [ ] **AND-022 — Define and enforce the Device-mode capability boundary.** Document supported chat/provider/memory/voice/Skills/device features; only use device-configured routes and never sync local endpoints or secrets.
+- [ ] **AND-023 — Implement durable outbox and idempotent reconciliation.** Stable request IDs, uncertain-send recovery and duplicate prevention across retries/process death.
+- [ ] **AND-024 — Implement conflict-aware sync and cache lifecycle.** Revision-based profile/settings/memory merge, transcript ordering, account switching, TTL/size caps, logout and clear-data behavior.
+- [ ] **AND-025 — Implement safe recovery and data portability.** Reboot/process restoration without replaying side effects or recording; consent-based versioned export/import, integrity checks and non-destructive preview.
 
-### Phase 9 — Quality, release and maintenance (AND-074–AND-084)
+**Phase 5 exit gate:** simulate Core/PC unavailability, flaky network, timeout after send, duplicate retry, process death/reboot, account switch, conflicting revisions, logout and import failure. Confirm Device mode remains useful within its declared limits and never claims shared sync while offline.
 
-- [ ] **AND-074 — Add unit/contract test coverage.** Domain/application, repositories, API contracts, route selection and character isolation.
-- [ ] **AND-075 — Add local integration tests.** Fake Core/provider endpoints, SQLite migrations, session rotation and offline reconciliation.
-- [ ] **AND-076 — Add Android lifecycle tests.** Rotation, process death, background/foreground, permission revoke and service teardown.
-- [ ] **AND-077 — Add security/adversarial tests.** Prompt injection via skills/notifications/files, credential leakage, path/URI abuse and approval replay.
-- [ ] **AND-078 — Add performance budgets.** Cold start, chat first-token/response latency, Shenava latency, memory, battery and APK size.
-- [ ] **AND-079 — Add accessibility and UX acceptance.** TalkBack, touch targets, font scaling, Persian RTL, keyboard, error and empty states.
-- [ ] **AND-080 — Add release signing and secret hygiene.** No signing keys in repo; document local signing and artifact provenance.
-- [ ] **AND-081 — Define staged rollout and rollback.** Version compatibility, API minimums, migration rollback and safe disable switches.
-- [ ] **AND-082 — Verify production Core readiness.** PostgreSQL, HTTPS, secrets, backups, monitoring, abuse/rate limits, migrations and incident recovery.
-- [ ] **AND-083 — Complete feature parity matrix.** Record Android status against Windows for chat, characters, routes, memory, voice, skills, tools, screen context and settings.
-- [ ] **AND-084 — Owner acceptance and Android architecture freeze.** Confirm first release criteria, privacy, device behavior, rollback and no duplicate orchestration.
+### Phase 6 — Skills and canonical Harness integration (AND-026–AND-029)
 
+- [ ] **AND-026 — Define Android capability and Skills contracts.** Stable capability IDs, schemas, permission/side-effect classes, limits/platform support and shared installable Skills catalogue with per-character enablement.
+- [ ] **AND-027 — Implement one guarded Android capability dispatcher.** All model/UI-initiated device actions pass validation, local policy, OS permission and confirmation where required; registry is not an authorization authority.
+- [ ] **AND-028 — Add safe mobile Skills subset and unsupported-capability behavior.** Start with read-only/low-risk capabilities; treat skill content as untrusted and clearly reject unsupported desktop capabilities.
+- [ ] **AND-029 — Integrate the canonical Harness API.** Map Run/session/character/invocation/events/errors, streaming, cancellation, approvals and reconnect cursors; connected orchestration remains on Core/Harness with no second model/action loop.
+
+**Phase 6 exit gate:** test malicious Skills/prompt injection, invalid schemas, permission denial, revoked grants, approval replay, cancellation, event ordering/reconnect and duplicate execution. Prove one request is handled by exactly one orchestration path; UI cannot override canonical ALLOW/DENY decisions.
+
+### Phase 7 — Native Android capabilities (AND-030–AND-033)
+
+- [ ] **AND-030 — Implement secure file/document access.** Storage Access Framework, narrow URI grants, MIME/size validation, safe parsing and explicit user selection.
+- [ ] **AND-031 — Implement opt-in notification and connectivity capabilities.** Minimize permissions; filter sensitive content; no action execution from notification text; safe authenticated PC discovery with no unauthenticated LAN control.
+- [ ] **AND-032 — Implement screen context and foreground/background execution.** MediaProjection consent/session, visible foreground service, redaction, WorkManager for deferrable work and no autonomous infinite loop.
+- [ ] **AND-033 — Add optional floating assistant and camera capability.** Only if justified; explicit revocable permissions, visible sessions, accessible/battery-aware UI, no background capture and bounded retention.
+
+**Phase 7 exit gate:** test permission denial/revocation, URI/path abuse, notification injection, MediaProjection stop/revoke, foreground-service restrictions, background limits, camera privacy and resource cleanup. Complete a platform privacy/security review of exported components, deep links, backup rules, cleartext, logs and retention.
+
+### Phase 8 — Shared Rust domain engines on Android (AND-034–AND-036)
+
+- [ ] **AND-034 — Audit Rust portability and define Android native build.** Review crate dependencies/filesystem assumptions/FFI/license; pin NDK/toolchain and build only required ABI(s), initially arm64-v8a.
+- [ ] **AND-035 — Establish narrow versioned JNI/UniFFI boundary.** Typed contracts, thread ownership, cancellation, error mapping and lifecycle; do not bind the Harness state machine.
+- [ ] **AND-036 — Integrate Rust Memory, Emotion and compatible Voice engines.** Kotlin adapters only; preserve Rust domain ownership and character isolation; Android continues to own hardware/audio-device lifecycle.
+
+**Phase 8 exit gate:** run native build/import checks and focused contract tests; verify ABI loading, thread safety, cancellation, lifecycle, memory pressure and graceful failure on an emulator and target device. Check for native crashes/resource leaks. Do not duplicate Rust domain logic in Kotlin.
+
+### Phase 9 — Release readiness and owner acceptance (AND-037–AND-040)
+
+- [ ] **AND-037 — Establish release quality budgets and accessibility acceptance.** Cold start, response latency, Shenava latency, RAM, battery, APK size, TalkBack, touch targets, font scaling, Persian RTL, keyboard and error/empty states.
+- [ ] **AND-038 — Complete security, privacy and data-integrity review.** Recheck credentials, permissions, account/character boundaries, logs, storage, export/delete, migrations, backup and adversarial cases across the app.
+- [ ] **AND-039 — Prepare reproducible release and rollback.** Signing/secret hygiene, artifact provenance, API/version compatibility, staged rollout, migration rollback and safe feature-disable switches.
+- [ ] **AND-040 — Verify Core operational readiness and feature parity.** Validate server deployment requirements (database, HTTPS, secrets, backups, monitoring, abuse/rate limits, migrations/recovery) and complete Android-vs-Windows capability matrix with explicit gaps.
+ 
+**Phase 9 exit gate:** run the complete locally available test suite and release build; install/update/rollback on the supported device matrix; verify performance/accessibility/security budgets; review production Core evidence; complete feature-parity matrix and obtain explicit owner acceptance. No GitHub Actions unless separately authorized.
+
+### Rules for phase-end verification
+
+- Tests are **not separate implementation tasks** and must not be used to inflate task count. Every phase has a mandatory exit gate above.
+- Implementation tasks may add focused tests alongside code, but broad phase verification happens only after all implementation tasks in that phase are complete.
+- A phase cannot be marked complete until its exit gate has evidence. If a check is blocked by unavailable hardware/backend, record it as blocked—not passed—and keep the phase open where that check is release-critical.
+- Keep evidence concise: exact command/device, result, failure or limitation, and artifact/log reference. Never claim tests were run merely because test code exists.
+- GitHub Actions remain disabled unless the owner explicitly authorizes their use. Prefer local Gradle/NDK tests and owner-device verification.
+ 
 ## 9. First release acceptance criteria
 
 The first usable Android release is accepted only when all of the following are demonstrated:
@@ -351,14 +337,14 @@ Full Harness, Skills execution, screen context, Rust JNI and production cross-de
 
 ## 10. Required task handoff format
 
-Every claim/completion must record:
+Every task handoff must record:
 
-**Agent/status/exact paths; current owner and overlap; implementation and public contract; data migration/compatibility; failure behavior and rollback; tests authored; tests actually run; Android emulator/device acceptance; owner acceptance; next AND ID.**
+**Agent/status/exact paths; current owner and overlap; implementation and public contract; data migration/compatibility; failure behavior and rollback; focused tests added (if any); next AND ID.**
 
-Do not claim completion based on file creation or a test file alone. Static source review, Kotlin compile, unit tests, APK build, install, emulator runtime, real-device hardware, production backend and owner acceptance are separate evidence classes.
+Every phase closeout must separately record its phase-gate commands, tests actually run, build/APK result, emulator/device evidence, backend evidence and owner acceptance. Do not claim completion based on file creation or a test file alone. Static source review, Kotlin compile, tests, APK build, install, emulator runtime, real-device hardware, production backend and owner acceptance are separate evidence classes.
 
 ## 11. Definition of Android complete
 
 Android is complete when it provides the accepted native experience for Kira/Ren/Mika, uses the canonical shared product contracts and Harness when connected, remains predictably useful in its explicitly limited device mode, protects account/character/device boundaries, uses Android-native permissions and lifecycle correctly, and does not introduce a competing Harness, policy engine, model loop or semantic-memory/emotion owner. All migrations are reversible, user data is preserved, release evidence is reproducible, and the owner has accepted the target device behavior.
 
-**Initial disposition:** This tracker is newly created. No Android implementation task is marked complete by virtue of legacy branch code alone. AND-000 is the next task. No build, test, CI workflow, APK install or device acceptance is claimed by this document.
+**Initial disposition:** Optimized from 85 to 41 implementation tasks without intentionally removing scope. No Android implementation task is marked complete by virtue of legacy branch code alone. AND-000 is the next task. Phase-end verification remains mandatory; no build, test, CI workflow, APK install or device acceptance is claimed by this document.
