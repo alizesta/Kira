@@ -84,3 +84,11 @@ The Windows-only named-pipe, protected-audit, service, deployment and AppContain
 
 
 The client permission mask is derived from the pipe data/metadata read and write rights plus `READ_CONTROL` and `SYNCHRONIZE`. It intentionally omits the `FILE_APPEND_DATA` bit (0x4), which aliases `FILE_CREATE_PIPE_INSTANCE` for named-pipe objects. Do not replace this explicit mask with SDDL `GW` or `GENERIC_WRITE` without re-evaluating the pipe-specific access mapping. The `OW` ACE applies to the security descriptor's object owner; service identity and object ownership must be established by the trusted installer/launcher.
+
+## Transactional deployment and pointer durability (KSE-06.2)
+
+The pre-deployment gates, free-space budget, PREPARED-before-copy journal ordering, immutable snapshot materialization, health-gated commit and first-install rollback behavior are documented in [KSE-06.2 Deployment & Rollback](KSE_DEPLOYMENT_ROLLBACK.md).
+
+The fixed active-version pointer now uses two 320-byte checksummed slots (640 bytes total). The service reads the pointer through the protected deployment-state opener, which enforces the v2 maximum size. Updates write and sync the inactive slot before replacing the older generation; the previous valid slot remains available if a write is torn. Legacy two-line pointers are accepted for migration. If neither slot validates, the pointer is treated as untrusted and the durable deployment journal controls startup reconciliation.
+
+The SHA-256 slot checksum is corruption detection, not a trust anchor. Deployment authenticity still derives from the owner-provisioned recovery trust anchor, protected supervisor state, immutable version file hashes and exact Windows DACL validation. See [KSE-06.2 Deployment & Rollback](KSE_DEPLOYMENT_ROLLBACK.md) for owner verification steps and the unrun Windows acceptance matrix.
