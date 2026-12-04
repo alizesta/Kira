@@ -70,6 +70,7 @@ class AndroidTextToSpeechPlayer(context: Context) {
             mutableState.value = SpeechPlaybackState.Failed("موتور گفتار هنوز آماده نشده است.")
             return
         }
+        stopInternal()
 
         val locale = Locale.forLanguageTag(languageTag)
         val availability = engine.isLanguageAvailable(locale)
@@ -84,7 +85,6 @@ class AndroidTextToSpeechPlayer(context: Context) {
 
         engine.setSpeechRate(rate)
         engine.setPitch(pitch)
-        stopInternal()
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
