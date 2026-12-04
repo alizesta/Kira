@@ -2,8 +2,8 @@
 //!
 //! The pipe is created with a protected DACL for one expected client SID,
 //! rejects remote clients, reserves the first pipe instance, and verifies the
-//! connected client PID before returning the stream. This module does not
-//! install a Windows service or create protected audit/recovery storage.
+//! connected client PID and actual process-token SID before returning the
+//! stream. A trusted service may omit PID pinning but never SID validation.
 
 use crate::{
     ipc::{
@@ -225,8 +225,10 @@ pub fn connect_expected_server(
 /// Create a private, single-instance pipe and accept only the designated client.
 ///
 /// The pipe_name is the suffix after the Windows named-pipe prefix. The caller
-/// must pass the exact PID and account SID of the client process it launched.
-/// A different process, even under the same account, is rejected after connection.
+/// supplies the allowed account SID. Set expected_client_pid to the exact PID
+/// launched by a trusted launcher, or to zero for a service accepting any
+/// process whose actual primary token contains that SID. In both modes the
+/// connected PID is obtained from the OS and independently token-checked.
 pub fn accept_expected_client(
     pipe_name: &str,
     expected_client_pid: u32,
@@ -298,9 +300,7 @@ pub fn accept_expected_client(
     if pid_read == 0 {
         return Err(io::Error::last_os_error().into());
     }
-    if actual_client_pid == 0
-        || (expected_client_pid != 0 && actual_client_pid != expected_client_pid)
-    {
+    if !client_pid_matches(expected_client_pid, actual_client_pid) {
         return Err(SupervisorError::AuthenticationFailed);
     }
     // The DACL restricts who can connect, while this token check independently
@@ -508,6 +508,11 @@ fn wait_for_overlapped(
     Err(io::Error::from_raw_os_error(completion_error as i32))
 }
 
+fn client_pid_matches(expected_client_pid: u32, actual_client_pid: u32) -> bool {
+    actual_client_pid != 0
+        && (expected_client_pid == 0 || expected_client_pid == actual_client_pid)
+}
+
 fn verify_client_process_sid(process_id: u32, expected_sid: &str) -> Result<()> {
     validate_sid_string(expected_sid)?;
     if process_id == 0 {
@@ -639,6 +644,14 @@ mod tests {
         assert!(validate_pipe_name("kse-short").is_err());
         assert!(validate_pipe_name("kse-0123456789abcdef0123456789abcdeg").is_err());
         assert!(validate_pipe_name(r"kse-0123456789abcdef0123456789abcdef\\evil").is_err());
+    }
+
+    #[test]
+    fn optional_service_pid_pinning_never_skips_actual_pid_or_sid_checks() {
+        assert!(client_pid_matches(0, 100));
+        assert!(client_pid_matches(100, 100));
+        assert!(!client_pid_matches(100, 101));
+        assert!(!client_pid_matches(0, 0));
     }
 
     #[test]
