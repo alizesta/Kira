@@ -136,9 +136,18 @@ class PatchManifest(TypedDict):
 
 class ValidationCheck(TypedDict):
     check_id: Identifier
-    status: Literal["PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE"]
+    status: Literal["PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE", "WAIVED"]
     detail: NotRequired[str]
     evidence_refs: NotRequired[list[EvidenceRef]]
+    tier: NotRequired[Literal["STATIC", "IMPORT_SYNTAX", "FOCUSED_TESTS", "REGRESSION_TESTS", "PACKAGE_BUILD", "OWNER_HARDWARE"]]
+    mandatory: NotRequired[bool]
+    owner_only: NotRequired[bool]
+    command: NotRequired[str]
+    exit_code: NotRequired[int]
+    duration_ms: NotRequired[int]
+    started_at: NotRequired[Timestamp]
+    completed_at: NotRequired[Timestamp]
+    waiver_reason: NotRequired[str]
 
 
 class ValidationReport(TypedDict):
