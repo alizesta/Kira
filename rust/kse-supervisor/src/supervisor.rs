@@ -531,12 +531,16 @@ mod tests {
     #[test]
     fn health_only_exposes_supervisor_supplied_active_version_metadata() {
         let metadata = json!({
-            "bundle_id": "release-1",
-            "source_commit": "0123456789abcdef0123456789abcdef01234567",
-            "path": "C:\\ProgramData\\KiraKSE\\Versions\\bundle-abc"
+            "active_version": {
+                "bundle_id": "release-1",
+                "source_commit": "0123456789abcdef0123456789abcdef01234567",
+                "path": "C:\\ProgramData\\KiraKSE\\Versions\\bundle-abc"
+            },
+            "deployment_phase": "Reported"
         });
         let (health, outcome) = dispatch("health", json!({}), Some(&metadata), None, false);
-        assert_eq!(health["active_version"], metadata);
+        assert_eq!(health["active_version"], metadata["active_version"]);
+        assert_eq!(health["deployment_phase"], "Reported");
         assert_eq!(outcome, "ALLOWED");
     }
 
