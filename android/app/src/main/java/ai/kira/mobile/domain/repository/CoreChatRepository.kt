@@ -4,6 +4,7 @@ import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.CoreChatCompletion
 import ai.kira.mobile.domain.model.CoreConversationRef
 import ai.kira.mobile.domain.model.DeviceId
+import java.util.UUID
 
 interface CoreChatRepository {
     suspend fun createConversation(characterId: CharacterId, title: String): CoreConversationRef
@@ -11,6 +12,7 @@ interface CoreChatRepository {
     suspend fun sendMessage(
         conversation: CoreConversationRef,
         deviceId: DeviceId,
-        content: String
+        content: String,
+        requestId: String = UUID.randomUUID().toString()
     ): CoreChatCompletion
 }
