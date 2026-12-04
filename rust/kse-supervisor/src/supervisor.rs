@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroize;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuditEvent {
     pub schema_version: String,
     pub event_type: String,
@@ -200,6 +201,21 @@ mod tests {
         let (result, outcome) = dispatch("arbitrary.shell", json!({}));
         assert_eq!(result["error_code"], "UNKNOWN_TOOL");
         assert_eq!(outcome, "DENIED");
+    }
+
+    #[test]
+    fn audit_event_rejects_unknown_fields() {
+        let value = json!({
+            "schema_version": "1.0",
+            "event_type": "SUPERVISOR_DECISION",
+            "request_id": "req-1",
+            "correlation_id": "req-1",
+            "operation": "health",
+            "outcome": "ALLOWED",
+            "occurred_at_unix_ms": 1,
+            "untrusted_extension": true
+        });
+        assert!(serde_json::from_value::<AuditEvent>(value).is_err());
     }
 
     #[test]
