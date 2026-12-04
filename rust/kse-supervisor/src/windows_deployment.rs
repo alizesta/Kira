@@ -338,27 +338,11 @@ impl WindowsDeploymentStore {
             ));
         }
 
-        let file_count = u64::try_from(verified.files().len()).map_err(|_| {
-            SupervisorError::IntegrityFailure("candidate file count conversion failed")
-        })?;
-        let allocation_overhead = file_count
-            .checked_mul(DEPLOYMENT_PER_FILE_OVERHEAD_BYTES)
-            .ok_or(SupervisorError::IntegrityFailure(
-                "candidate allocation overhead overflow",
-            ))?;
-        let metadata_bytes = u64::try_from(verified.manifest_bytes().len())
-            .map_err(|_| SupervisorError::IntegrityFailure("candidate metadata size overflow"))?
-            .checked_add(64)
-            .ok_or(SupervisorError::IntegrityFailure(
-                "candidate metadata size overflow",
-            ))?;
-        let required_free_bytes = payload_bytes
-            .checked_add(metadata_bytes)
-            .and_then(|value| value.checked_add(allocation_overhead))
-            .and_then(|value| value.checked_add(DEPLOYMENT_MIN_FREE_SPACE_BYTES))
-            .ok_or(SupervisorError::IntegrityFailure(
-                "candidate free-space requirement overflow",
-            ))?;
+        let required_free_bytes = required_deployment_free_space(
+            payload_bytes,
+            verified.manifest_bytes().len(),
+            verified.files().len(),
+        )?;
         let available_free_bytes = available_disk_bytes(&self.versions_root)?;
         if available_free_bytes < required_free_bytes {
             return Err(SupervisorError::ProfileUnavailable(
@@ -859,6 +843,42 @@ impl WindowsDeploymentStore {
     }
 }
 
+fn required_deployment_free_space(
+    payload_bytes: u64,
+    manifest_bytes: usize,
+    file_count: usize,
+) -> Result<u64> {
+    if payload_bytes == 0 || payload_bytes > MAX_RECOVERY_BYTES || file_count == 0 {
+        return Err(SupervisorError::IntegrityFailure(
+            "candidate size or file count is outside the deployment ceiling",
+        ));
+    }
+    let file_count = u64::try_from(file_count)
+        .map_err(|_| SupervisorError::IntegrityFailure("candidate file count conversion failed"))?;
+    // Two additional immutable files are written for the manifest and its digest.
+    let allocation_count = file_count.checked_add(2).ok_or(
+        SupervisorError::IntegrityFailure("candidate allocation count overflow"),
+    )?;
+    let allocation_overhead = allocation_count
+        .checked_mul(DEPLOYMENT_PER_FILE_OVERHEAD_BYTES)
+        .ok_or(SupervisorError::IntegrityFailure(
+            "candidate allocation overhead overflow",
+        ))?;
+    let metadata_bytes = u64::try_from(manifest_bytes)
+        .map_err(|_| SupervisorError::IntegrityFailure("candidate metadata size overflow"))?
+        .checked_add(64)
+        .ok_or(SupervisorError::IntegrityFailure(
+            "candidate metadata size overflow",
+        ))?;
+    payload_bytes
+        .checked_add(metadata_bytes)
+        .and_then(|value| value.checked_add(allocation_overhead))
+        .and_then(|value| value.checked_add(DEPLOYMENT_MIN_FREE_SPACE_BYTES))
+        .ok_or(SupervisorError::IntegrityFailure(
+            "candidate free-space requirement overflow",
+        ))
+}
+
 fn available_disk_bytes(path: &Path) -> Result<u64> {
     let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     let mut available_to_caller = 0_u64;
@@ -1244,6 +1264,23 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deployment_free_space_budget_includes_metadata_and_reserve() {
+        let expected = 100
+            + 50
+            + 64
+            + (4 * DEPLOYMENT_PER_FILE_OVERHEAD_BYTES)
+            + DEPLOYMENT_MIN_FREE_SPACE_BYTES;
+        assert_eq!(required_deployment_free_space(100, 50, 2).ok(), Some(expected));
+    }
+
+    #[test]
+    fn deployment_free_space_budget_rejects_overflow_and_empty_payloads() {
+        assert!(required_deployment_free_space(u64::MAX, 64, 1).is_err());
+        assert!(required_deployment_free_space(0, 64, 1).is_err());
+        assert!(required_deployment_free_space(64, 64, 0).is_err());
+    }
 
     #[test]
     fn version_directory_names_are_non_path_bundle_labels() {
