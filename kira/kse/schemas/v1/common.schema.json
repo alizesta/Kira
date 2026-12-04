@@ -81,7 +81,12 @@
             "package",
             "deployment",
             "secret_reference",
-            "character"
+            "character",
+            "GENERATED_CACHE",
+            "DERIVED_INDEX",
+            "NONSECRET_CACHE_METADATA",
+            "STATELESS_WORKER",
+            "NONSECRET_APPLICATION_CONFIGURATION"
           ]
         },
         "resource_id": {
