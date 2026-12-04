@@ -339,6 +339,51 @@ def test_migration_checkpoint_replays_after_audit_journal_restart(tmp_path):
     assert recovered.after_sha256 == AFTER
 
 
+def test_interrupted_migration_is_restored_from_persisted_checkpoint(tmp_path):
+    migration_plan = plan()
+    coordinator = MigrationCoordinator()
+    record = coordinator.create(migration_plan, "migration-interrupted-recovery")
+    journal_path = tmp_path / "migration-interrupted.jsonl"
+    journal = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+
+    persist_migration_record(record, journal)
+    record = coordinator.attach_backup(record, backup(migration_plan))
+    persist_migration_record(record, journal)
+    record = coordinator.approve(record, approval(migration_plan), now=NOW)
+    persist_migration_record(record, journal)
+    record = coordinator.begin(record, now=NOW)
+    persist_migration_record(record, journal)
+
+    reopened = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+    interrupted = recover_migration_record(reopened, migration_plan.migration_id)
+    assert interrupted is not None
+    assert interrupted.state is MigrationState.APPLYING
+
+    rollback_pending = coordinator.recover_interrupted(interrupted)
+    assert rollback_pending.state is MigrationState.ROLLBACK_PENDING
+    persist_migration_record(rollback_pending, reopened)
+
+    restored_evidence = MigrationRollbackEvidence(
+        rollback_id="rollback-after-restart",
+        migration_id=migration_plan.migration_id,
+        plan_sha256=migration_plan.plan_sha256,
+        backup_id=rollback_pending.backup.backup_id,
+        result=RollbackResult.RESTORED,
+        restored_sha256=rollback_pending.backup.sha256,
+        evidence_ref="rollback-evidence:restart",
+        out_of_scope_unchanged=True,
+        created_at="2026-12-04T12:30:00Z",
+    )
+    rolled_back = coordinator.record_rollback(rollback_pending, restored_evidence)
+    persist_migration_record(rolled_back, reopened)
+
+    final_journal = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
+    recovered = recover_migration_record(final_journal, migration_plan.migration_id)
+    assert recovered is not None
+    assert recovered.state is MigrationState.ROLLED_BACK
+    assert recovered.rollback.restored_sha256 == BEFORE
+
+
 def test_migration_replay_rejects_validly_chained_but_illegal_state_transition(tmp_path):
     migration_plan = plan(data_scope=("application_metadata",))
     coordinator = MigrationCoordinator()
