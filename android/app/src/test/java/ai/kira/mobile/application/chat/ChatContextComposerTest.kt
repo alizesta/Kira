@@ -13,6 +13,7 @@ import ai.kira.mobile.domain.model.SessionId
 import ai.kira.mobile.domain.repository.ConversationRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatContextComposerTest {
@@ -75,7 +76,7 @@ class ChatContextComposerTest {
 
         assertEquals("901234567890", result.history.single().content)
         assertEquals(1, result.truncatedMessageCount)
-        assert(result.estimatedInputTokens <= 64)
+        assertTrue(result.estimatedInputTokens <= 64)
     }
 
     private fun record(
