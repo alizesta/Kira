@@ -26,8 +26,8 @@ use windows_sys::Win32::{
         CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE,
     },
     Security::{
-        CheckTokenMembership, GetSecurityDescriptorDacl, PACL, PSID, PSECURITY_DESCRIPTOR,
-        TOKEN_QUERY,
+        CheckTokenMembership, GetSecurityDescriptorDacl, ACL, PSID, PSECURITY_DESCRIPTOR,
+        TOKEN_QUERY, DACL_SECURITY_INFORMATION,
     },
     Security::Authorization::{
         ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
@@ -273,7 +273,7 @@ fn read_handle_dacl_sddl(handle: HANDLE) -> Result<String> {
     let descriptor_guard = LocalAllocation(descriptor);
 
     let mut dacl_present = 0;
-    let mut dacl: PACL = null_mut();
+    let mut dacl: *mut ACL = null_mut();
     let mut dacl_defaulted = 0;
     let got_dacl = unsafe {
         GetSecurityDescriptorDacl(

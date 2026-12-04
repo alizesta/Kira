@@ -6,7 +6,7 @@
 //! remain disabled.
 
 use crate::{
-    deployment::DeploymentPhase,
+    recovery::DeploymentPhase,
     supervisor::serve_named_pipe_with_audit_journal_and_actions,
     windows_audit::{open_protected_audit_journal, open_protected_deployment_state},
     windows_pipe::AuthenticatedPipeClient,
@@ -395,7 +395,7 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
                         &deployment.active_pointer_path,
                         &request.bundle_id,
                     )?;
-                    *active_version_cache = Some(active.clone());
+                    active_version_cache = Some(active.clone());
                     Ok(json!({
                         "status": "ACTIVATED",
                         "active_version": {
@@ -436,7 +436,7 @@ fn run_service_loop(stop_event: HANDLE) -> Result<()> {
                         &mut deployment.journal,
                         &deployment.active_pointer_path,
                     )?;
-                    *active_version_cache =
+                    active_version_cache =
                         deployment_store.active_version(&deployment.active_pointer_path)?;
                     let restored = active_version_cache.as_ref().map(|version| json!({
                         "bundle_id": version.bundle_id,

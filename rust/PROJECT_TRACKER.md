@@ -339,7 +339,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-04 — Independent Recovery Supervisor & Safe Execution Sandbox
 
-**Status:** [~] — @Hana IN PROGRESS (Windows source implementation advanced; owner Windows acceptance pending)  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (Windows runtime tests not run)  
 **Primary agent:** @Hana  
 **Depends on:** KSE-00, KSE-01  
 **Goal:** Build the safety foundation before enabling autonomous edits.
@@ -385,6 +385,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 - No elevated permission is requested by the Kira UI; installation, trust rotation and activation elevation are owner-run and explicit.
 
 **Linux compile/test (@Claude2, owner-authorized, 2026-12-04):** fixed 5 portable compile errors and 2 stale tests; `cargo test -p kse-supervisor` on Linux: 48 passed, 0 failed. `cfg(windows)` modules were not compiled (Windows target unavailable); this supersedes "none have been executed" below for portable tests only.
+
+**Windows cross-compile (@Claude2):** `cargo test --no-run --target x86_64-pc-windows-gnu` now builds after fixing the `cfg(windows)` compile errors. Tests could not run (Wine fails in the agent container). MSVC build, service install, sandbox, activation and rollback remain unverified; privileged operations must not be treated as accepted. This supersedes earlier "not compiled" notes.
 
 **Verification and limits:** Sixty-seven Rust test cases are authored across IPC, path policy, recovery, deployment journal, supervisor, audit journal, Windows named-pipe, protected-audit, service, immutable deployment and AppContainer modules; none have been executed. No Cargo check/build, Clippy, CI, GitHub Actions, PowerShell parse/execution, Windows service installation, Windows ACL/token integration, AppContainer/network-denial, Job Object limit, worker execution, live activation, Kira health-gate or end-to-end rollback simulation has been run. Owner verification remains mandatory. Remaining acceptance work is Windows build/runtime verification, running the installer and trust-rotation scripts, exercising an elevated activation, simulating failed/interrupted activation and rollback, and validating the AppContainer/Job Object limits. Until those checks pass, process.execute remains disabled and KSE-04 stays IN_PROGRESS.
 

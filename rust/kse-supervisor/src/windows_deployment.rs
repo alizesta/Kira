@@ -29,8 +29,8 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{CloseHandle, LocalFree, HANDLE, INVALID_HANDLE_VALUE},
     Security::{
-        GetSecurityDescriptorDacl, PACL, PSECURITY_DESCRIPTOR, DACL_SECURITY_INFORMATION,
-        PROTECTED_DACL_SECURITY_INFORMATION, READ_CONTROL, WRITE_DAC,
+        GetSecurityDescriptorDacl, ACL, PSECURITY_DESCRIPTOR, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION,
     },
     Security::Authorization::{
         ConvertSecurityDescriptorToStringSecurityDescriptorW,
@@ -38,6 +38,7 @@ use windows_sys::Win32::{
         SDDL_REVISION_1, SE_FILE_OBJECT,
     },
     Storage::FileSystem::{
+        READ_CONTROL, WRITE_DAC,
         CreateDirectoryW, CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -227,7 +228,7 @@ impl WindowsDeploymentStore {
         if !staging_path.starts_with(&self.staging_root) {
             return Err(SupervisorError::UnsafePath);
         }
-        let manifest_path = canonical_file_under(&staging_path, Path::new("manifest.json"))?;
+        let manifest_path = canonical_file_under(&staging_path, "manifest.json")?;
         let manifest_bytes = read_bounded_manifest(&manifest_path)?;
         let verified = verify_recovery_bundle_with_protected_anchor(
             &staging_path,
@@ -325,7 +326,7 @@ impl WindowsDeploymentStore {
     ) -> Result<ProtectedVerifiedRecoveryBundle> {
         let version_root = self.version_path(bundle_id)?;
         self.verify_version_directory(bundle_id)?;
-        let manifest_path = canonical_file_under(&version_root, Path::new("manifest.json"))?;
+        let manifest_path = canonical_file_under(&version_root, "manifest.json")?;
         let metadata = fs::metadata(&manifest_path)?;
         if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_MANIFEST_BYTES as u64 {
             return Err(SupervisorError::IntegrityFailure(
@@ -335,7 +336,7 @@ impl WindowsDeploymentStore {
         let manifest_bytes = read_bounded_manifest(&manifest_path)?;
         let stored_digest_path = canonical_file_under(
             &version_root,
-            Path::new(IMMUTABLE_MANIFEST_DIGEST_FILENAME),
+            IMMUTABLE_MANIFEST_DIGEST_FILENAME,
         )?;
         let stored_digest = read_bounded_digest(&stored_digest_path)?;
         if stored_digest != sha256_bytes(&manifest_bytes) {
@@ -365,7 +366,7 @@ impl WindowsDeploymentStore {
     pub fn verify_immutable_version(&self, bundle_id: &str, source_commit: &str) -> Result<PathBuf> {
         let path = self.version_path(bundle_id)?;
         self.verify_version_directory(bundle_id)?;
-        let manifest_path = canonical_file_under(&path, Path::new("manifest.json"))?;
+        let manifest_path = canonical_file_under(&path, "manifest.json")?;
         let metadata = fs::metadata(&manifest_path)?;
         if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_MANIFEST_BYTES as u64 {
             return Err(SupervisorError::IntegrityFailure(
@@ -375,7 +376,7 @@ impl WindowsDeploymentStore {
         let manifest_bytes = read_bounded_manifest(&manifest_path)?;
         let digest_path = canonical_file_under(
             &path,
-            Path::new(IMMUTABLE_MANIFEST_DIGEST_FILENAME),
+            IMMUTABLE_MANIFEST_DIGEST_FILENAME,
         )?;
         let stored_digest = read_bounded_digest(&digest_path)?;
         if stored_digest != sha256_bytes(&manifest_bytes) {
@@ -505,7 +506,7 @@ impl WindowsDeploymentStore {
         manifest: &RecoveryManifest,
     ) -> Result<()> {
         for metadata_name in ["manifest.json", IMMUTABLE_MANIFEST_DIGEST_FILENAME] {
-            let metadata_path = canonical_file_under(version_root, Path::new(metadata_name))?;
+            let metadata_path = canonical_file_under(version_root, metadata_name)?;
             if read_path_dacl_sddl(&metadata_path, false)?
                 != immutable_version_file_sddl(&self.service_sid, &self.client_sid)
             {
@@ -531,8 +532,8 @@ impl WindowsDeploymentStore {
                 ));
             }
             let relative = validate_relative_path(&entry.path)?;
-            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json")
-                || relative.to_string_lossy().eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
+            if relative.eq_ignore_ascii_case("manifest.json")
+                || relative.eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
             {
                 return Err(SupervisorError::IntegrityFailure(
                     "manifest contains a reserved supervisor metadata path",
@@ -594,8 +595,8 @@ impl WindowsDeploymentStore {
         let mut files = Vec::with_capacity(verified.files().len() + 1);
         for entry in verified.files() {
             let relative = validate_relative_path(&entry.path)?;
-            if relative.to_string_lossy().eq_ignore_ascii_case("manifest.json")
-                || relative.to_string_lossy().eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
+            if relative.eq_ignore_ascii_case("manifest.json")
+                || relative.eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
             {
                 return Err(SupervisorError::InvalidInput(
                     "recovery bundle cannot replace supervisor-owned metadata files",
@@ -834,7 +835,7 @@ fn set_handle_dacl(handle: HANDLE, sddl: &str) -> Result<()> {
     }
     let descriptor_guard = LocalAllocation(descriptor);
     let mut present = 0;
-    let mut dacl: PACL = null_mut();
+    let mut dacl: *mut ACL = null_mut();
     let mut defaulted = 0;
     let got_dacl = unsafe {
         GetSecurityDescriptorDacl(descriptor_guard.0, &mut present, &mut dacl, &mut defaulted)
@@ -920,7 +921,7 @@ fn read_handle_dacl_sddl(handle: HANDLE) -> Result<String> {
     }
     let descriptor_guard = LocalAllocation(descriptor);
     let mut present = 0;
-    let mut dacl: PACL = null_mut();
+    let mut dacl: *mut ACL = null_mut();
     let mut defaulted = 0;
     let got_dacl = unsafe {
         GetSecurityDescriptorDacl(descriptor_guard.0, &mut present, &mut dacl, &mut defaulted)

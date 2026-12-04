@@ -37,10 +37,9 @@ use windows_sys::Win32::{
         ERROR_BROKEN_PIPE, GENERIC_READ, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
     Security::{
-        FreeSid, GetSecurityDescriptorDacl, PACL, PSID, PSECURITY_DESCRIPTOR,
+        FreeSid, GetSecurityDescriptorDacl, ACL, PSID, PSECURITY_DESCRIPTOR,
         SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, DACL_SECURITY_INFORMATION,
         PROTECTED_DACL_SECURITY_INFORMATION,
-        READ_CONTROL, WRITE_DAC,
     },
     Security::Authorization::{
         ConvertSecurityDescriptorToStringSecurityDescriptorW,
@@ -50,6 +49,7 @@ use windows_sys::Win32::{
     Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG},
     Security::Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile},
     Storage::FileSystem::{
+        READ_CONTROL, WRITE_DAC,
         CreateDirectoryW, CreateFileW, GetFileInformationByHandle, ReadFile,
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
@@ -397,7 +397,7 @@ impl AppContainerWorkspace {
     /// no ambient environment, no AppContainer capabilities (therefore no
     /// network entitlement), one-process Job Object and fixed resource caps.
     /// This API is intentionally not exposed through supervisor IPC yet.
-    pub fn run(&mut self, executable_relative_path: &str, arguments: &[String]) -> Result<u32> {
+    pub fn run(&mut self, executable_relative_path: &str, arguments: &[String]) -> Result<WorkerResult> {
         if self.poisoned || self.launched || self.materialized_files.is_empty() {
             return Err(SupervisorError::SequenceViolation);
         }
@@ -546,9 +546,9 @@ impl AppContainerWorkspace {
         let reader_overflow = Arc::clone(&output_overflow);
         let raw_output_read = output_read.0;
         std::mem::forget(output_read);
-        let output_reader = thread::spawn(move || {
-            read_worker_output(SendHandle(raw_output_read), reader_overflow)
-        });
+        // Wrap before spawning: a raw HANDLE cannot be captured across threads.
+        let output_pipe = SendHandle(raw_output_read);
+        let output_reader = thread::spawn(move || read_worker_output(output_pipe, reader_overflow));
 
         let started = Instant::now();
         loop {
@@ -856,7 +856,7 @@ fn apply_workspace_dacl(handle: HANDLE, service_sid: &str, package_sid: PSID) ->
     }
     let descriptor_guard = LocalAllocation(descriptor);
     let mut present = 0;
-    let mut dacl: PACL = null_mut();
+    let mut dacl: *mut ACL = null_mut();
     let mut defaulted = 0;
     let got_dacl = unsafe {
         GetSecurityDescriptorDacl(descriptor_guard.0, &mut present, &mut dacl, &mut defaulted)
@@ -912,7 +912,7 @@ fn read_handle_dacl_sddl(handle: HANDLE) -> Result<String> {
     }
     let descriptor_guard = LocalAllocation(descriptor);
     let mut present = 0;
-    let mut dacl: PACL = null_mut();
+    let mut dacl: *mut ACL = null_mut();
     let mut defaulted = 0;
     let got_dacl = unsafe {
         GetSecurityDescriptorDacl(descriptor_guard.0, &mut present, &mut dacl, &mut defaulted)

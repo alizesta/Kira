@@ -29,7 +29,7 @@ use windows_sys::Win32::{
     },
     Security::{
         CheckTokenMembership, EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-        SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     Security::{
         Authorization::{
@@ -39,7 +39,7 @@ use windows_sys::Win32::{
         Cryptography::BCryptGenRandom,
     },
     Storage::FileSystem::{
-        CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED,
+        CreateFileW, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED,
         OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
     },
     System::{
@@ -250,7 +250,7 @@ pub fn connect_expected_server(
         return Err(SupervisorError::AuthenticationFailed);
     }
 
-    Ok(OverlappedPipeStream { handle: handle_guard, io_deadline: None })
+    Ok(OverlappedPipeStream { handle: handle_guard, io_deadline: None, client_is_admin: false })
 }
 
 /// Create a private, single-instance pipe and accept only the designated client.
