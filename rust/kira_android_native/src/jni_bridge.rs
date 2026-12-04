@@ -48,11 +48,11 @@ fn failure(request_id: Option<&str>, code: &str, message: &str) -> String {
     response(request_id, false, code, Some(message), Value::Null)
 }
 
-fn read_java_string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Result<String, ()> {
+fn read_java_string<'local>(env: &mut JNIEnv<'local>, value: &JString<'local>) -> Result<String, ()> {
     env.get_string(value).map(|value| value.into()).map_err(|_| ())
 }
 
-fn write_java_string(env: &mut JNIEnv<'_>, value: String) -> jstring {
+fn write_java_string<'local>(env: &mut JNIEnv<'local>, value: String) -> jstring {
     match env.new_string(value) {
         Ok(value) => value.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -196,9 +196,9 @@ fn destroy_session(handle: jlong) -> String {
     }
 }
 
-fn safe_jni_response<F>(env: &mut JNIEnv<'_>, operation: F) -> jstring
+fn safe_jni_response<'local, F>(env: &mut JNIEnv<'local>, operation: F) -> jstring
 where
-    F: FnOnce(&mut JNIEnv<'_>) -> String,
+    F: FnOnce(&mut JNIEnv<'local>) -> String,
 {
     let result = match catch_unwind(AssertUnwindSafe(|| operation(env))) {
         Ok(value) => value,
@@ -215,7 +215,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     ABI_VERSION
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeCreateSession(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
