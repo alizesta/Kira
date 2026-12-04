@@ -92,7 +92,8 @@ try {
     if (
         $health.result.status -ne 'READY' -or
         $health.result.process_execution -ne 'DISABLED' -or
-        $health.result.deployment_activation -ne 'OWNER_ADMIN_ONLY'
+        $health.result.deployment_activation -ne 'OWNER_ADMIN_ONLY' -or
+        $health.result.deployment_phase -notin @('Reported', 'EMPTY')
     ) {
         throw 'Supervisor did not accept the rotated trust anchor under the expected fail-closed profile.'
     }
