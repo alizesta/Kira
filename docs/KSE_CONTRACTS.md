@@ -284,3 +284,10 @@ sequenceDiagram
 - Python TypedDict declarations in `kira/kse/models.py` are static typing aids only. The JSON Schemas remain canonical. Neither typed annotations nor successful schema loading authorize an operation or replace instance validation.
 - The schema loader uses only the Python standard library. A Draft 2020-12 validator may be integrated later only after dependency/license/version review and an explicit task decision.
 - v1 readers reject unknown security-sensitive fields. Additive optional fields require an explicit v1 compatibility review; breaking semantic or type changes require a new major schema directory and migration path.
+
+
+## Change planning (KSE-05.1)
+
+The Python planner consumes a complete, revision-bound KSE-02 `IndexSnapshot`. A `SelfChangePlan` contains the base revision, snapshot ID, expected behavior, non-goals, compatibility risks, acceptance checks, rollback impact, dependencies, exact path operations, implementation steps, evidence references and mandatory owner approvals. Evidence references bind a tracked file SHA-256 to the exact source revision and optionally to an indexed symbol and line.
+
+The plan's SHA-256 is calculated over canonical JSON. Revalidation checks the current revision, snapshot identity, file hashes, symbol references, path operations, capability list and approval gates. Missing or incomplete evidence blocks plan creation. Plans never authorize writes or execution; staging, patch generation and GitHub delivery are later tasks.

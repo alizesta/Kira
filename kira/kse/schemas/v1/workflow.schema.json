@@ -286,6 +286,140 @@
         },
         "correlation_id": {
           "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "index_snapshot_id": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "expected_behavior": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "non_goals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "compatibility_risks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "acceptance_checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "rollback_impact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "path_operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "ADD",
+                  "MODIFY",
+                  "DELETE"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "operation"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "evidence_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref_id": {
+                "$ref": "common.schema.json#/$defs/Identifier"
+              },
+              "kind": {
+                "const": "file"
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 7,
+                "maxLength": 64
+              },
+              "sha256": {
+                "$ref": "common.schema.json#/$defs/Sha256"
+              },
+              "uri": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": [
+              "ref_id",
+              "kind",
+              "revision",
+              "sha256",
+              "uri",
+              "path",
+              "line"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [

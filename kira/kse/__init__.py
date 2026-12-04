@@ -1,5 +1,10 @@
 """Kira Self-Evolving Engine contracts and bounded runtime services."""
 
+from .change_planner import (
+    AuthorizedPath, ChangeIntent, EvidenceTarget, PlanStepInput,
+    SelfChangePlan, SelfChangePlanner,
+)
+
 from .capability_gap import (
     CapabilityDecision,
     CapabilityGapAnalyzer,
@@ -45,6 +50,12 @@ from .health import (
 )
 
 __all__ = [
+    "AuthorizedPath",
+    "ChangeIntent",
+    "EvidenceTarget",
+    "PlanStepInput",
+    "SelfChangePlan",
+    "SelfChangePlanner",
     "CapabilityDecision",
     "CapabilityGapAnalyzer",
     "CapabilityGapReport",

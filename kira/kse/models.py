@@ -206,6 +206,15 @@ class ChangePlan(TypedDict):
     plan_sha256: Sha256
     created_at: Timestamp
     correlation_id: Identifier
+    index_snapshot_id: NotRequired[Sha256]
+    expected_behavior: NotRequired[str]
+    non_goals: NotRequired[list[str]]
+    compatibility_risks: NotRequired[list[str]]
+    acceptance_checks: NotRequired[list[str]]
+    rollback_impact: NotRequired[str]
+    dependencies: NotRequired[list[str]]
+    path_operations: NotRequired[list[dict[str, str]]]
+    evidence_refs: NotRequired[list[dict[str, str | int]]]
 
 
 class PatchFile(TypedDict):

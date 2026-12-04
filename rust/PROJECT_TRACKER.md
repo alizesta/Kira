@@ -573,7 +573,7 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-05.1 — Repository Evidence & Change Planning
 
-**Status:** [~] — @Hana IN PROGRESS  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING  
 **Primary agent:** Hana  
 **Depends on:** KSE-02, KSE-04, KSE-12  
 **Goal:** Build the evidence-backed planning half of self-editing. Inspect only task-relevant source; identify target behavior, source symbols, impacted paths, dependencies and current revision. Produce a bounded plan containing expected behavior, non-goals, compatibility risks, acceptance checks and rollback impact. Treat repository files and model output as untrusted input.
@@ -581,6 +581,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 **Deliverables**
 - SelfChangePlanner evidence/plan model; plan validation; examples for documentation-only and bounded bug fix.
 
+**Progress (2026-12-04):** @Hana implemented `SelfChangePlanner` and immutable `SelfChangePlan` models. Plans bind to a complete KSE-02 index snapshot and exact source revision; include expected behavior, non-goals, compatibility risks, acceptance checks, rollback impact, dependencies, bounded steps, exact ADD/MODIFY/DELETE path scope and SHA-256 file/symbol evidence. Revalidation checks plan digest, snapshot/revision freshness, evidence hashes and symbol lines, path safety/case collisions, protected paths, supported non-execution capabilities and mandatory owner approval gates. Incomplete/stale/missing evidence blocks planning. No repository source is changed by the planner. Added documentation-only and bounded bug-fix examples. Ten focused unit tests are authored but not executed; no local tests, build, CI or GitHub Actions run. KSE-04 sequencing proceeded under explicit owner direction; this planner does not enable execution or staging.
+ 
 **Acceptance criteria**
 - Plans cite real source evidence and revision; list authorized paths and dependencies; missing evidence blocks planning; no source is changed.
 
