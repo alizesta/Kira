@@ -48,7 +48,9 @@ class EvidenceRef(TypedDict):
 class ResourceScope(TypedDict):
     resource_type: Literal[
         "repository", "path", "process", "network_destination", "package",
-        "deployment", "secret_reference", "character",
+        "deployment", "secret_reference", "character", "GENERATED_CACHE",
+        "DERIVED_INDEX", "NONSECRET_CACHE_METADATA", "STATELESS_WORKER",
+        "NONSECRET_APPLICATION_CONFIGURATION",
     ]
     resource_id: Identifier
     revision: NotRequired[str]
