@@ -1,7 +1,7 @@
 # Android local identity and persistence model
 
 **Owner task:** AND-005  
-**Database:** `kira_android.db`, schema version 4  
+**Database:** `kira_android.db`, schema version 5  
 **Legacy database:** `kira_local_core.db` is not opened, altered or deleted by this implementation.
 
 ## Identity scopes
@@ -26,6 +26,7 @@ Device mode derives `AccountId("local:<device-id>")`. This prevents two devices'
 - `provider_models` and `provider_routes`: device/account-scoped verified-free model cache and route priorities; API keys are encrypted through the Android Keystore vault.
 - `local_memory`: device-local SESSION and LONG_TERM entries. SESSION rows require a matching session and future expiry; LONG_TERM rows are character-scoped and sessionless.
 - `core_shared_documents` and `core_shared_conflicts`: revisioned Core memory/profile cache and durable conflict snapshots, each keyed by account, device, character and document type. These tables are separate from device-only preference tables.
+- `core_account_settings`: revisioned, non-secret shared account settings cache keyed by account and device; it never stores provider credentials or access tokens.
 
 Composite foreign keys ensure a message's account/device/character/conversation/session match its parent records. Query APIs require account and device scope; conversation history is always requested with an explicit character/account/device context.
 
