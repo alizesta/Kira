@@ -1,6 +1,8 @@
 package ai.kira.mobile.platform.discovery
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import java.net.InetAddress
@@ -19,28 +21,30 @@ data class DiscoveredKiraPc(
 class AndroidPcDiscovery(context: Context) {
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val active = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var listener: NsdManager.DiscoveryListener? = null
     private val resolving = HashSet<String>()
 
     @Synchronized
     fun start(
         onFound: (DiscoveredKiraPc) -> Unit,
-        onStatus: (String) -> Unit
+        onStatus: (String) -> Unit,
+        onLost: (String) -> Unit = {}
     ) {
         if (!active.compareAndSet(false, true)) return
         val discovery = object : NsdManager.DiscoveryListener {
             override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {
                 stop()
-                onStatus("شروع کشف رایانه ناموفق بود (کد $errorCode).")
+                mainHandler.post { onStatus("شروع کشف رایانه ناموفق بود (کد $errorCode).") }
             }
 
             override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {
                 stop()
-                onStatus("توقف کشف رایانه ناموفق بود (کد $errorCode).")
+                mainHandler.post { onStatus("توقف کشف رایانه ناموفق بود (کد $errorCode).") }
             }
 
             override fun onDiscoveryStarted(serviceType: String?) {
-                onStatus("در حال جست‌وجوی سرویس Kira روی شبکهٔ محلی…")
+                mainHandler.post { if (active.get()) onStatus("در حال جست‌وجوی سرویس Kira روی شبکهٔ محلی…") }
             }
 
             override fun onDiscoveryStopped(serviceType: String?) {
@@ -51,9 +55,10 @@ class AndroidPcDiscovery(context: Context) {
             override fun onServiceFound(serviceInfo: NsdServiceInfo?) {
                 val candidate = serviceInfo ?: return
                 if (candidate.serviceType != SERVICE_TYPE) return
-                val key = candidate.serviceName.take(MAX_SERVICE_NAME_CHARS)
+                val key = sanitizeServiceName(candidate.serviceName)
+                if (key.isBlank()) return
                 synchronized(resolving) {
-                    if (!resolving.add(key)) return
+                    if (resolving.size >= MAX_CONCURRENT_RESOLVES || !resolving.add(key)) return
                 }
                 manager.resolveService(candidate, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {
@@ -86,7 +91,10 @@ class AndroidPcDiscovery(context: Context) {
                 })
             }
 
-            override fun onServiceLost(serviceInfo: NsdServiceInfo?) = Unit
+            override fun onServiceLost(serviceInfo: NsdServiceInfo?) {
+                val name = serviceInfo?.serviceName?.let(::sanitizeServiceName) ?: return
+                mainHandler.post { onLost(name) }
+            }
         }
         listener = discovery
         try {
@@ -94,7 +102,7 @@ class AndroidPcDiscovery(context: Context) {
         } catch (error: RuntimeException) {
             active.set(false)
             listener = null
-            onStatus(error.message?.take(120) ?: "کشف شبکه در این دستگاه در دسترس نیست.")
+            mainHandler.post { onStatus(error.message?.filterNot(Char::isISOControl)?.take(120) ?: "کشف شبکه در این دستگاه در دسترس نیست.") }
         }
     }
 
@@ -115,7 +123,15 @@ class AndroidPcDiscovery(context: Context) {
         const val SERVICE_TYPE = "_kira-pc._tcp."
         const val SUPPORTED_PROTOCOL = "1"
         const val MAX_SERVICE_NAME_CHARS = 80
+        const val MAX_CONCURRENT_RESOLVES = 16
+        const val MAX_SERVICE_ATTRIBUTES = 8
+        const val MAX_PORT = 65_535
     }
+
+    private fun sanitizeServiceName(value: String): String =
+        value.filter { it.isLetterOrDigit() || it in " ._-" }
+            .trim()
+            .take(MAX_SERVICE_NAME_CHARS)
 }
 
 internal object PcDiscoveryAddressPolicy {
