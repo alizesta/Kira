@@ -19,3 +19,4 @@ kira-emotional-engine = { path = "../emotional_engine", default-features = false
 kira-memory-engine = { path = "../memory_engine", default-features = false }
 kira-voice-text = { path = "../kira_voice_text", default-features = false }
 kira-voice-asr-protocol = { path = "../kira_voice_asr_protocol" }
+jni = "0.21.1"
