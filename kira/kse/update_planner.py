@@ -249,6 +249,23 @@ def _validate_artifact(artifact: UpdateArtifact) -> None:
         raise UpdatePlanError("Artifact target SHA-256 must be lowercase hexadecimal.")
     if not isinstance(artifact.update_class, UpdateClass):
         raise UpdatePlanError("Artifact update class is invalid.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", artifact.artifact_id):
+        raise UpdatePlanError("Artifact ID is invalid.")
+    if artifact.update_class is not UpdateClass.SYSTEM_COMPONENT and not _NAME_RE.fullmatch(artifact.name):
+        raise UpdatePlanError("Artifact name is invalid for its update class.")
+    if not isinstance(artifact.affected_files, tuple) or not isinstance(artifact.migration_ids, tuple):
+        raise UpdatePlanError("Affected paths and migration IDs must be immutable tuples.")
+    if not isinstance(artifact.changelog, str) or len(artifact.changelog) > 100_000:
+        raise UpdatePlanError("Artifact changelog is invalid or exceeds the size limit.")
+    if artifact.license_status not in {"VERIFIED", "UNVERIFIED", "REVIEW_REQUIRED", "NOT_APPLICABLE"}:
+        raise UpdatePlanError("Artifact license status is invalid.")
+    if artifact.security_status not in {"ASSESSED", "NOT_ASSESSED", "REVIEW_REQUIRED", "NOT_APPLICABLE"}:
+        raise UpdatePlanError("Artifact security status is invalid.")
+    if any(type(value) is not bool for value in (
+        artifact.provenance_verified, artifact.allowlisted,
+        artifact.external_account_or_permission_change,
+    )):
+        raise UpdatePlanError("Artifact trust and approval flags must be booleans.")
 
 
 def _plan_payload(plan: UpdatePlan) -> dict[str, object]:
