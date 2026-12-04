@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.work.ExistingWorkPolicy
@@ -45,11 +46,11 @@ class KiraScreenCaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var lastFrameAtElapsed = 0L
-    private val mainHandler = Handler(mainLooper)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionTimeout = Runnable {
-        ScreenContextFrameBus.setStatus("نشست صفحه به سقف زمانی مجاز رسید و متوقف شد.")
         cancelExpiryWork()
         stopSession()
+        ScreenContextFrameBus.setStatus("نشست صفحه به سقف زمانی مجاز رسید و متوقف شد.")
         stopSelf()
     }
 
@@ -295,6 +296,7 @@ class KiraScreenCaptureService : Service() {
     }
 
     private fun stopSession() {
+        mainHandler.removeCallbacks(sessionTimeout)
         val currentProjection = projection
         projection = null
         val callback = projectionCallback
