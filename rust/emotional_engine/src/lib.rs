@@ -10,6 +10,7 @@ pub mod events;
 pub mod identity;
 pub mod introspection;
 mod journaled_store;
+pub use journaled_store::{load_checkpoint as load_native_checkpoint, save_checkpoint as save_native_checkpoint};
 pub mod learning;
 mod legacy_import;
 pub mod memory;
