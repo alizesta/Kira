@@ -40,7 +40,7 @@ Every case record must include:
 
 The acceptance bundle binds all evidence to one candidate revision, one artifact and one Windows environment. The host must supply the current Windows environment digest at every Tier 3/4 evaluation; an old or different environment digest blocks promotion. Tier 3 requires all WIN-001–WIN-015 and ADV-01–ADV-10 records to be PASS, plus the capability's prerequisite task evidence. Tier 4 requires the same complete Windows/adversarial set and its narrower dependency set. Every evidence item must be checked by an injected trusted evidence verifier. Missing verifier, missing evidence, mismatched revision/artifact/environment, FAIL, BLOCKED or NOT_RUN yields DENIED/BLOCKED; none is treated as PASS.
 
-Owner approvals are cryptographically authenticated by a host-provided verifier; this module does not hold signing keys or accept a caller-supplied boolean as proof. Tier 2 approval is a single-action decision and the verifier must consume it atomically. Tier 3/4 sign-off binds the exact capability, tier, revision, artifact, scope, purpose and acceptance-bundle digest. A stale, expired, mismatched or unverifiable sign-off fails closed.
+Every decision includes the immutable policy version. Owner approvals are cryptographically authenticated by a host-provided verifier; this module does not hold signing keys or accept a caller-supplied boolean as proof. Tier 2 approval is a single-action decision and the verifier must consume it atomically. Tier 3/4 sign-off binds the exact capability, tier, revision, artifact, scope, purpose and acceptance-bundle digest. A stale, expired, mismatched or unverifiable sign-off fails closed.
 
 ## Owner override procedure
 
