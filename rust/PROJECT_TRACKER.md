@@ -861,10 +861,12 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-13.2 — Finding Validation, Deduplication & Prioritization
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Finding Validation Agent  
 **Primary agent:** Self-Review Agent  
 **Depends on:** KSE-13.1, KSE-03, KSE-06  
 **Goal:** Validate findings against existing tests, call sites, contracts and fault evidence; deduplicate correlated findings; prioritize by impact, exploitability, confidence and regression risk. Separate confirmed defects from hypotheses and false positives.
+
+**Progress (2026-12-04):** Claimed. The assessor will require revision-matched evidence, keep test execution separate from test-source inspection, merge correlated findings without dropping evidence references, and emit deterministic severity/risk priorities. It will not execute tests or mutate source.
 
 **Deliverables**
 - Finding validator; deduplication/correlation; prioritization report.
