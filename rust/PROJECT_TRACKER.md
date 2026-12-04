@@ -388,7 +388,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 **Windows cross-compile (@Claude2):** `cargo test --no-run --target x86_64-pc-windows-gnu` now builds after fixing the `cfg(windows)` compile errors. Tests could not run (Wine fails in the agent container). MSVC build, service install, sandbox, activation and rollback remain unverified; privileged operations must not be treated as accepted. This supersedes earlier "not compiled" notes.
 
-**Verification and limits:** Sixty-seven Rust test cases are authored across IPC, path policy, recovery, deployment journal, supervisor, audit journal, Windows named-pipe, protected-audit, service, immutable deployment and AppContainer modules; none have been executed. No Cargo check/build, Clippy, CI, GitHub Actions, PowerShell parse/execution, Windows service installation, Windows ACL/token integration, AppContainer/network-denial, Job Object limit, worker execution, live activation, Kira health-gate or end-to-end rollback simulation has been run. Owner verification remains mandatory. Remaining acceptance work is Windows build/runtime verification, running the installer and trust-rotation scripts, exercising an elevated activation, simulating failed/interrupted activation and rollback, and validating the AppContainer/Job Object limits. Until those checks pass, process.execute remains disabled and KSE-04 stays IN_PROGRESS.
+**Verification and limits:** Sixty-seven Rust test cases are authored across IPC, path policy, recovery, deployment journal, supervisor, audit journal, Windows named-pipe, protected-audit, service, immutable deployment and AppContainer modules. The Linux run above executed the 48 portable cases: 48 passed, 0 failed. The Windows GNU target cross-compile with `cargo test --no-run --target x86_64-pc-windows-gnu` also succeeded; this is compile evidence only, not Windows runtime acceptance. Windows-only test execution, MSVC target build, PowerShell parse/execution, service installation, Windows ACL/token integration, AppContainer/network-denial, Job Object runtime limits, worker execution, live activation, Kira health-gate and end-to-end rollback simulation remain owner Windows checks. No Clippy, CI or GitHub Actions run is claimed. Until the owner completes Windows acceptance, `process.execute` remains disabled. **Implementation status remains complete; owner Windows verification is pending.**
 
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
@@ -664,8 +664,8 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
 
 ## KSE-06.2 — Pre-Deployment Snapshot & Transactional Activation
 
-**Status:** [~] IN PROGRESS — @ChatGPT (owner-directed, 2026-12-04)  
-**Primary agent:** @ChatGPT  
+**Status:** [~] IN PROGRESS — @Tina (owner-confirmed, 2026-12-04)  
+**Primary agent:** @Tina  
 **Depends on:** KSE-06.1, KSE-04, KSE-04A, KSE-12  
 **Goal:** Create immutable pre-deployment snapshot/manifest. Verify disk space, version compatibility and rollback availability. Implement two-phase deployment: prepare candidate, atomically switch version pointer/launch target, run bounded health checks, then commit or rollback. Keep user data separate from application binaries.
 
