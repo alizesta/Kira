@@ -369,6 +369,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 - Supervisor can restore a known-good staged version after simulated failed activation.
 - No elevated permission is requested by default.
 
+**Progress (2026-12-04, @ChatGPT):** Hardened framed IPC reads to retry `Interrupted` on the first-byte read and added test source for interrupted reads and truncated headers. Added `serve_stdio_with_audit_journal` so callers with a supervisor-owned journal handle persist each decision (including `sync_data`) before the authenticated response; journal failure terminates the session without acknowledgment. The CLI compatibility entrypoint still does not open a protected journal and remains health-only. Zeroization of the launch-secret input buffer now uses the `zeroize` crate. Updated `docs/KSE_RECOVERY_SECURITY.md`. Three new Rust test cases were authored; none were executed. No dependency or permission was added. Windows named-pipe ACL/peer identity, protected trust-anchor/journal storage, restricted-token/Job Object/AppContainer/VM enforcement, launch integration, activation and rollback remain unimplemented.
+
 ## KSE-05 — Coding Agent, Change Planner & Staged Self-Editing
 
 **Status:** EPIC — DECOMPOSED INTO KSE-05.1, KSE-05.2 AND KSE-05.3  
