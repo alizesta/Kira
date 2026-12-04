@@ -16,7 +16,7 @@ import org.junit.Test
 class GeminiImageRequestTest {
     @Test
     fun attachesJpegOnlyToCurrentUserTurnAsInlineData() {
-        val bytes = byteArrayOf(1, 2, 3, 4)
+        val bytes = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 0xff.toByte(), 0xd9.toByte())
         val request = ModelRequest(
             requestId = "00000000-0000-0000-0000-000000000000",
             accountId = AccountId("acct"),
