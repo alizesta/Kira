@@ -185,7 +185,8 @@ impl AppContainerWorkspace {
     /// Create a unique per-run AppContainer identity and task directory.
     /// The worker root must be provisioned by the trusted installer.
     pub fn create(worker_root: &Path, service_sid: &str) -> Result<Self> {
-        validate_service_sid(service_sid)?;
+        crate::windows_audit::validate_service_sid(service_sid)?;
+        crate::windows_audit::ensure_service_sid_is_enabled(service_sid)?;
         let root = canonical_directory(worker_root)?;
         if root.file_name().is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case("Workers")) {
             return Err(SupervisorError::UnsafePath);
