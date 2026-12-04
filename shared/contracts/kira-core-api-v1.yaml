@@ -239,7 +239,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
       responses:
         "200":
-          description: Conversation page ordered by updated_at descending, then id descending.
+          description: Conversation page ordered by immutable created_at descending, then id descending.
           content:
             application/json:
               schema:
