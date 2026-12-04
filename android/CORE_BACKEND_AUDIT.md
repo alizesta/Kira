@@ -66,7 +66,7 @@ This is a source/configuration audit of the legacy Core implementation. No servi
 | Refresh concurrency | Old refresh token revoked then new token issued in separate commits | Make rotation atomic and test simultaneous refresh/replay |
 | Chat reliability | Complete-response request and single commit after provider response | Add idempotency, bounded provider timeouts/retries, cancellation and explicit uncertain-outcome handling |
 | Observability | No operational logging/metrics/tracing policy evidenced in audited server files | Add redacted structured logs, request IDs, metrics and alerts; never log secrets/prompts unnecessarily |
-| API size/pagination | Some content fields have Pydantic limits; list endpoints use hardcoded limits | Add cursor semantics, global request/body limits and bounded snapshot/import sizes |
+| API size/pagination | Conversation/message reads now use signed keyset pages (200/500 max) and stable `(created_at, id)` ordering; other snapshot/import paths still need separate size controls | Keep cursor signing secret stable; add global request/body limits and bounded snapshot/import sizes before production |
 | CORS | Disabled unless explicit origins are configured; native clients do not require browser CORS | Keep default deny; configure exact origins only if a web client is introduced |
 | Attachments | Explicitly unsupported (501) | Do not advertise Core attachment sync until storage/scanning/retention contracts exist |
 
