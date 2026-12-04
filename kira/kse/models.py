@@ -142,6 +142,49 @@ class ReviewValidationReport(TypedDict):
     created_at: Timestamp
 
 
+class CapabilitySpec(TypedDict):
+    request_id: Identifier
+    user_outcome: str
+    trigger: str
+    required_operations: list[str]
+    inputs: list[str]
+    outputs: list[str]
+    permission_requirements: list[str]
+    data_scope: list[str]
+    external_services: list[str]
+    dependencies: list[str]
+    threat_considerations: list[str]
+    acceptance_criteria: list[str]
+
+
+class CapabilityMatch(TypedDict):
+    tool_name: Identifier
+    score: float
+    matched_operations: list[str]
+    unmatched_operations: list[str]
+    matched_inputs: list[str]
+    matched_outputs: list[str]
+    access_level: int
+    permission: int
+    backend: str
+
+
+class CapabilityGapReport(TypedDict):
+    schema_version: SchemaVersion
+    report_id: Identifier
+    request_id: Identifier
+    decision: Literal["REUSE_CANDIDATE", "PARTIAL_REUSE", "POTENTIAL_GAP", "NEEDS_CLARIFICATION"]
+    availability_status: Literal["NOT_IMPLEMENTED"]
+    inventory_scope: str
+    inventory_count: int
+    inventory_complete: bool
+    matches: list[CapabilityMatch]
+    unmatched_operations: list[str]
+    approval_required: bool
+    reasons: list[str]
+    created_at: Timestamp
+
+
 class ChangeStep(TypedDict):
     step_id: Identifier
     description: str
