@@ -771,6 +771,43 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 Text("هیچ‌کدام خودکار دوباره ارسال نمی‌شوند.", style = MaterialTheme.typography.labelSmall)
             }
         }
+        if (selectedScreenFrame != null) {
+            KiraCard {
+                Text("فریم صفحهٔ ثبت‌شده", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    selectedScreenFrame!!.width.toString() + "×" + selectedScreenFrame!!.height +
+                        " · " + selectedScreenFrame!!.jpegBytes.size + " بایت · فقط در حافظه",
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { attachScreenFrame = !attachScreenFrame },
+                        enabled = !sending && executionMode == MobileExecutionMode.DEVICE
+                    ) {
+                        Text(if (attachScreenFrame) "از پیام بعدی حذف کن" else "پیوست به پیام بعدی")
+                    }
+                    TextButton(
+                        onClick = {
+                            ScreenContextFrameBus.clearSelectedFrame()
+                            attachScreenFrame = false
+                        },
+                        enabled = !sending
+                    ) { Text("پاک کردن فریم") }
+                }
+                Text(
+                    when {
+                        executionMode == MobileExecutionMode.CONNECTED ->
+                            "Core فعلاً تصویر نمی‌پذیرد؛ تغییر به Device فقط با انتخاب صریح تو انجام می‌شود."
+                        attachScreenFrame ->
+                            "با ارسال پیام، این فریم فقط به همین درخواست و فقط به مسیر Gemini Vision رایگان در Device فرستاده می‌شود؛ تصویر در تاریخچه ذخیره نمی‌شود."
+                        else ->
+                            "فریم تا زمان انتخاب پیوست ارسال نمی‌شود. پس از پیوست، ارسال پیام همچنان نیازمند فشردن دکمهٔ ارسال است."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         if (selectedDocument != null) {
             val document = selectedDocument!!
             KiraCard {
