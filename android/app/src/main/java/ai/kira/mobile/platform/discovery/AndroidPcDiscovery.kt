@@ -12,6 +12,7 @@ data class DiscoveredKiraPc(
     val hostAddress: String,
     val port: Int,
     val protocolVersion: String,
+    val tlsSha256Fingerprint: String,
     val pairingRequired: Boolean
 )
 
@@ -67,13 +68,17 @@ class AndroidPcDiscovery(context: Context) {
                         val protocol = attributes["protocol"]?.toString(Charsets.UTF_8).orEmpty()
                         val pairing = attributes["pairing_required"]?.toString(Charsets.UTF_8)
                             ?.equals("true", ignoreCase = true) == true
-                        if (protocol != SUPPORTED_PROTOCOL || !pairing) return
+                        val fingerprint = attributes["tls_sha256"]?.toString(Charsets.UTF_8).orEmpty()
+                        if (protocol != SUPPORTED_PROTOCOL || !pairing ||
+                            !PcDiscoveryAddressPolicy.isValidFingerprint(fingerprint)
+                        ) return
                         onFound(
                             DiscoveredKiraPc(
                                 serviceName = resolved.serviceName.take(MAX_SERVICE_NAME_CHARS),
                                 hostAddress = host.hostAddress.orEmpty(),
                                 port = resolved.port,
                                 protocolVersion = protocol,
+                                tlsSha256Fingerprint = fingerprint.lowercase(),
                                 pairingRequired = pairing
                             )
                         )
@@ -114,6 +119,8 @@ class AndroidPcDiscovery(context: Context) {
 }
 
 internal object PcDiscoveryAddressPolicy {
+    fun isValidFingerprint(value: String): Boolean = value.matches(Regex("[0-9a-fA-F]{64}"))
+
     fun isAllowed(address: InetAddress): Boolean =
         !address.isAnyLocalAddress &&
             !address.isLoopbackAddress &&
