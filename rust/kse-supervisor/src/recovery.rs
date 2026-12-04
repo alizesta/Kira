@@ -36,6 +36,7 @@ pub struct VerifiedRecoveryBundle {
     pub file_count: usize,
     pub total_bytes: u64,
     pub manifest_sha256: String,
+    files: Vec<RecoveryFile>,
 }
 
 /// Verifies a manifest against a digest read from supervisor-owned, OS-protected state.
@@ -100,6 +101,7 @@ pub fn verify_recovery_bundle(
         file_count: manifest.files.len(),
         total_bytes,
         manifest_sha256: sha256_bytes(manifest_bytes),
+        files: manifest.files,
     })
 }
 
@@ -125,6 +127,11 @@ impl ProtectedVerifiedRecoveryBundle {
         &self.verified.manifest_sha256
     }
 
+    /// Manifest entries retained only after protected-anchor verification.
+    pub fn files(&self) -> &[RecoveryFile] {
+        &self.verified.files
+    }
+
     #[cfg(test)]
     pub(crate) fn test_fixture(bundle_id: &str, source_commit: &str) -> Self {
         Self {
@@ -134,6 +141,11 @@ impl ProtectedVerifiedRecoveryBundle {
                 file_count: 1,
                 total_bytes: 1,
                 manifest_sha256: "a".repeat(64),
+                files: vec![RecoveryFile {
+                    path: "fixture.bin".to_owned(),
+                    length: 1,
+                    sha256: "a".repeat(64),
+                }],
             },
             _private: (),
         }
