@@ -326,7 +326,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 6 — Skills and canonical Harness integration (AND-026–AND-029)
 
-- [ ] **AND-026 — Define Android capability and Skills contracts.** Stable capability IDs, schemas, permission/side-effect classes, limits/platform support and shared installable Skills catalogue with per-character enablement.
+- [~] **AND-026 — Define Android capability and Skills contracts. — @ChatGPT** Stable capability IDs, schemas, permission/side-effect classes, limits/platform support and shared installable Skills catalogue with per-character enablement.
 - [ ] **AND-027 — Implement one guarded Android capability dispatcher.** All model/UI-initiated device actions pass validation, local policy, OS permission and confirmation where required; registry is not an authorization authority.
 - [ ] **AND-028 — Add safe mobile Skills subset and unsupported-capability behavior.** Start with read-only/low-risk capabilities; treat skill content as untrusted and clearly reject unsupported desktop capabilities.
 - [ ] **AND-029 — Integrate the canonical Harness API.** Map Run/session/character/invocation/events/errors, streaming, cancellation, approvals and reconnect cursors; connected orchestration remains on Core/Harness with no second model/action loop.
