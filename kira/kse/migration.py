@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
+from typing import Any, Mapping
 
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -327,6 +328,10 @@ class MigrationRecord:
                 raise ValueError("failure_code must be a bounded uppercase code.")
             object.__setattr__(self, "failure_code", code)
 
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "MigrationRecord":
+        return migration_record_from_dict(value)
+
     def to_dict(self) -> dict[str, object]:
         return {
             "schema_version": "1.0",
@@ -374,6 +379,266 @@ class MigrationRecord:
             },
             "failure_code": self.failure_code,
         }
+
+
+def _expect_object(value: Any, label: str, required: set[str], optional: set[str] = frozenset()) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be an object.")
+    keys = set(value)
+    if not required.issubset(keys) or keys - required - set(optional):
+        raise ValueError(f"{label} has an invalid shape.")
+    return value
+
+
+def _enum_value(enum_type: type[Enum], value: Any, label: str):
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be a string enum value.")
+    try:
+        return enum_type(value)
+    except ValueError as exc:
+        raise ValueError(f"{label} is unsupported.") from exc
+
+
+def _migration_plan_from_dict(value: Any) -> MigrationPlan:
+    required = {
+        "migration_id", "store_id", "source_schema_version", "target_schema_version",
+        "source_revision", "data_scope", "risk", "transaction_mode",
+        "rollback_strategy", "owner_approval_required",
+    }
+    item = _expect_object(value, "migration plan", required, {"character_id"})
+    scope = item["data_scope"]
+    if not isinstance(scope, list) or any(not isinstance(entry, str) for entry in scope):
+        raise ValueError("migration plan data_scope must be a string array.")
+    if not isinstance(item["owner_approval_required"], bool):
+        raise ValueError("migration plan owner_approval_required must be boolean.")
+    plan = MigrationPlan(
+        migration_id=item["migration_id"],
+        store_id=item["store_id"],
+        source_schema_version=item["source_schema_version"],
+        target_schema_version=item["target_schema_version"],
+        source_revision=item["source_revision"],
+        data_scope=tuple(scope),
+        risk=_enum_value(MigrationRisk, item["risk"], "migration risk"),
+        transaction_mode=_enum_value(TransactionMode, item["transaction_mode"], "transaction mode"),
+        rollback_strategy=_enum_value(RollbackStrategy, item["rollback_strategy"], "rollback strategy"),
+        character_id=item.get("character_id"),
+    )
+    if item["owner_approval_required"] is not plan.owner_approval_required:
+        raise ValueError("migration plan approval policy does not match its data scope and risk.")
+    return plan
+
+
+def _backup_from_dict(value: Any) -> MigrationBackupEvidence | None:
+    if value is None:
+        return None
+    item = _expect_object(value, "migration backup", {
+        "backup_id", "migration_id", "store_id", "source_schema_version", "data_scope",
+        "sha256", "byte_count", "file_count", "integrity_verified", "restore_tested",
+        "evidence_ref", "created_at",
+    })
+    scope = item["data_scope"]
+    if not isinstance(scope, list) or any(not isinstance(entry, str) for entry in scope):
+        raise ValueError("migration backup data_scope must be a string array.")
+    return MigrationBackupEvidence(
+        backup_id=item["backup_id"],
+        migration_id=item["migration_id"],
+        store_id=item["store_id"],
+        source_schema_version=item["source_schema_version"],
+        data_scope=tuple(scope),
+        sha256=item["sha256"],
+        byte_count=item["byte_count"],
+        file_count=item["file_count"],
+        integrity_verified=item["integrity_verified"],
+        restore_tested=item["restore_tested"],
+        evidence_ref=item["evidence_ref"],
+        created_at=item["created_at"],
+    )
+
+
+def _approval_from_dict(value: Any) -> MigrationApproval | None:
+    if value is None:
+        return None
+    item = _expect_object(value, "migration approval", {
+        "approval_id", "plan_sha256", "approver_id", "approved", "issued_at", "expires_at",
+    })
+    return MigrationApproval(**item)
+
+
+def _rollback_from_dict(value: Any) -> MigrationRollbackEvidence | None:
+    if value is None:
+        return None
+    item = _expect_object(value, "migration rollback evidence", {
+        "rollback_id", "migration_id", "plan_sha256", "backup_id", "result",
+        "restored_sha256", "evidence_ref", "out_of_scope_unchanged", "created_at",
+    })
+    data = dict(item)
+    data["result"] = _enum_value(RollbackResult, data["result"], "rollback result")
+    return MigrationRollbackEvidence(**data)
+
+
+def _validate_record_invariants(record: MigrationRecord) -> None:
+    plan, backup, approval = record.plan, record.backup, record.approval
+    if _timestamp(record.updated_at, "updated_at") < _timestamp(record.created_at, "created_at"):
+        raise ValueError("migration updated_at cannot precede created_at.")
+
+    if backup is not None and (
+        backup.migration_id != plan.migration_id
+        or backup.store_id != plan.store_id
+        or backup.source_schema_version != plan.source_schema_version
+        or backup.data_scope != plan.data_scope
+    ):
+        raise ValueError("migration backup is not bound to the exact plan.")
+
+    if approval is not None and (
+        not approval.approved or approval.plan_sha256 != plan.plan_sha256
+    ):
+        raise ValueError("migration approval is denied or does not bind to the exact plan.")
+
+    backup_required_states = {
+        MigrationState.AWAITING_APPROVAL, MigrationState.READY, MigrationState.APPLYING,
+        MigrationState.APPLIED, MigrationState.VERIFIED, MigrationState.ROLLBACK_PENDING,
+        MigrationState.ROLLED_BACK,
+    }
+    if record.state in backup_required_states and (
+        backup is None or not backup.integrity_verified or not backup.restore_tested
+    ):
+        raise ValueError("migration state requires an integrity-verified, restore-tested backup.")
+    if record.state is MigrationState.BACKUP_REQUIRED and (backup is not None or approval is not None):
+        raise ValueError("BACKUP_REQUIRED cannot contain backup or approval evidence.")
+    if record.state is MigrationState.AWAITING_APPROVAL:
+        if not plan.owner_approval_required or approval is not None:
+            raise ValueError("AWAITING_APPROVAL requires an owner-gated plan and no approval yet.")
+    if record.state in {
+        MigrationState.READY, MigrationState.APPLYING, MigrationState.APPLIED,
+        MigrationState.VERIFIED, MigrationState.ROLLBACK_PENDING, MigrationState.ROLLED_BACK,
+    } and plan.owner_approval_required and approval is None:
+        raise ValueError("migration state requires approval bound to the exact plan.")
+
+    if record.state in {MigrationState.APPLIED, MigrationState.VERIFIED}:
+        if backup is None or record.before_sha256 != backup.sha256 or record.after_sha256 is None:
+            raise ValueError("APPLIED/VERIFIED migration requires matching before/after hashes.")
+    if record.state is MigrationState.VERIFIED and not record.verification_ref:
+        raise ValueError("VERIFIED migration requires validation evidence.")
+
+    rollback = record.rollback
+    if rollback is not None and (
+        backup is None
+        or rollback.migration_id != plan.migration_id
+        or rollback.plan_sha256 != plan.plan_sha256
+        or rollback.backup_id != backup.backup_id
+    ):
+        raise ValueError("rollback evidence is not bound to the recorded migration backup.")
+    if record.state is MigrationState.ROLLED_BACK and (
+        rollback is None
+        or rollback.result is not RollbackResult.RESTORED
+        or rollback.restored_sha256 != backup.sha256
+        or not rollback.out_of_scope_unchanged
+    ):
+        raise ValueError("ROLLED_BACK requires exact complete restore evidence.")
+
+
+def migration_record_from_dict(value: Mapping[str, Any]) -> MigrationRecord:
+    """Strictly hydrate and validate a migration checkpoint from a verified audit event."""
+    item = _expect_object(value, "migration record", {
+        "schema_version", "plan", "plan_sha256", "state", "correlation_id",
+        "created_at", "updated_at", "backup", "approval", "before_sha256",
+        "after_sha256", "verification_ref", "rollback", "failure_code",
+    })
+    if item["schema_version"] != "1.0":
+        raise ValueError("migration record schema version is unsupported.")
+    plan = _migration_plan_from_dict(item["plan"])
+    if item["plan_sha256"] != plan.plan_sha256:
+        raise ValueError("migration record plan digest does not match its plan.")
+    record = MigrationRecord(
+        plan=plan,
+        state=_enum_value(MigrationState, item["state"], "migration state"),
+        correlation_id=item["correlation_id"],
+        created_at=item["created_at"],
+        updated_at=item["updated_at"],
+        backup=_backup_from_dict(item["backup"]),
+        approval=_approval_from_dict(item["approval"]),
+        before_sha256=item["before_sha256"],
+        after_sha256=item["after_sha256"],
+        verification_ref=item["verification_ref"],
+        rollback=_rollback_from_dict(item["rollback"]),
+        failure_code=item["failure_code"],
+    )
+    _validate_record_invariants(record)
+    return record
+
+
+_MIGRATION_TRANSITIONS = {
+    MigrationState.BACKUP_REQUIRED: {
+        MigrationState.AWAITING_APPROVAL, MigrationState.READY,
+        MigrationState.BLOCKED, MigrationState.FAILED,
+    },
+    MigrationState.AWAITING_APPROVAL: {
+        MigrationState.READY, MigrationState.BLOCKED, MigrationState.FAILED,
+    },
+    MigrationState.READY: {
+        MigrationState.APPLYING, MigrationState.BLOCKED, MigrationState.FAILED,
+    },
+    MigrationState.APPLYING: {
+        MigrationState.APPLIED, MigrationState.ROLLBACK_PENDING, MigrationState.BLOCKED,
+    },
+    MigrationState.APPLIED: {MigrationState.VERIFIED, MigrationState.ROLLBACK_PENDING},
+    MigrationState.ROLLBACK_PENDING: {
+        MigrationState.ROLLED_BACK, MigrationState.FAILED, MigrationState.BLOCKED,
+    },
+    MigrationState.VERIFIED: set(),
+    MigrationState.ROLLED_BACK: set(),
+    MigrationState.FAILED: set(),
+    MigrationState.BLOCKED: set(),
+}
+
+
+def recover_migration_record(audit_journal, migration_id: str) -> MigrationRecord | None:
+    """Replay the latest migration checkpoint from the existing verified KSE-05.3 journal.
+
+    AuditJournal.events() verifies the durable per-workflow hash chain before
+    returning events. Recovery then checks plan integrity, event identity and
+    monotonic state transitions. No migration write is resumed automatically.
+    """
+    target_id = _identifier(migration_id, "migration_id")
+    events_method = getattr(audit_journal, "events", None)
+    if not callable(events_method):
+        raise TypeError("audit_journal must expose verified events().")
+
+    latest: MigrationRecord | None = None
+    for event in events_method():
+        event_type = getattr(event, "event_type", None)
+        if not isinstance(event_type, str) or not event_type.startswith("MIGRATION."):
+            continue
+        details = getattr(event, "details", None)
+        if not isinstance(details, Mapping) or "migration_record" not in details:
+            raise ValueError("migration audit event is missing its checkpoint payload.")
+        record = migration_record_from_dict(details["migration_record"])
+        if record.plan.migration_id != target_id:
+            continue
+        if event_type != f"MIGRATION.{record.state.value}":
+            raise ValueError("migration audit event type does not match its checkpoint state.")
+        if (
+            getattr(event, "correlation_id", None) != record.correlation_id
+            or getattr(event, "source_revision", None) != record.plan.source_revision
+        ):
+            raise ValueError("migration audit event is not bound to its checkpoint identity.")
+
+        if latest is None:
+            if record.state is not MigrationState.BACKUP_REQUIRED:
+                raise ValueError("migration replay does not begin with BACKUP_REQUIRED.")
+        else:
+            if (
+                latest.plan.plan_sha256 != record.plan.plan_sha256
+                or latest.correlation_id != record.correlation_id
+                or _timestamp(record.created_at, "created_at") != _timestamp(latest.created_at, "created_at")
+                or _timestamp(record.updated_at, "updated_at") < _timestamp(latest.updated_at, "updated_at")
+            ):
+                raise ValueError("migration checkpoint identity or timestamps changed during replay.")
+            same_checkpoint = record.state is latest.state and record.to_dict() == latest.to_dict()
+            if not same_checkpoint and record.state not in _MIGRATION_TRANSITIONS[latest.state]:
+                raise ValueError("migration checkpoint contains an invalid state transition.")
+        latest = record
+    return latest
 
 
 class MigrationCoordinator:
@@ -453,6 +718,8 @@ class MigrationCoordinator:
             approval = record.approval
             if approval is None or not approval.approved:
                 return self._updated(record, MigrationState.BLOCKED, failure_code="OWNER_APPROVAL_MISSING")
+            if approval.plan_sha256 != record.plan.plan_sha256:
+                return self._updated(record, MigrationState.BLOCKED, failure_code="STALE_APPROVAL")
             current = now or datetime.now(timezone.utc)
             if current.tzinfo is None or current.utcoffset() is None:
                 raise ValueError("now must include an explicit timezone.")
@@ -585,6 +852,7 @@ def persist_migration_record(record: MigrationRecord, audit_journal):
     """
     if not isinstance(record, MigrationRecord):
         raise TypeError("record must be a MigrationRecord.")
+    _validate_record_invariants(record)
     append = getattr(audit_journal, "append", None)
     if not callable(append):
         raise TypeError("audit_journal must expose append().")
@@ -608,5 +876,7 @@ __all__ = [
     "RollbackResult",
     "RollbackStrategy",
     "TransactionMode",
+    "migration_record_from_dict",
     "persist_migration_record",
+    "recover_migration_record",
 ]
