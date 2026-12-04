@@ -7,7 +7,7 @@
 
 use crate::{
     audit::AuditJournal,
-    deployment::DeploymentJournal,
+    deployment::{DeploymentJournal, ACTIVE_VERSION_POINTER_FILE_BYTES},
     path_policy::{canonical_directory, valid_sha256},
     Result, SupervisorError,
 };
@@ -355,7 +355,11 @@ pub fn open_protected_deployment_state(
     let journal = DeploymentJournal::from_file(journal_file)?;
 
     let active_pointer_path = root.join(PROTECTED_ACTIVE_VERSION_FILENAME);
-    let active_pointer_file = open_protected_deployment_file(&active_pointer_path, service_sid, 512)?;
+    let active_pointer_file = open_protected_deployment_file(
+        &active_pointer_path,
+        service_sid,
+        ACTIVE_VERSION_POINTER_FILE_BYTES,
+    )?;
     drop(active_pointer_file);
 
     Ok(ProtectedDeploymentState {
@@ -533,6 +537,12 @@ mod tests {
         assert!(!sddl.contains("(A;;GA;;;OW)"));
         assert!(!sddl.contains("WD"));
         assert!(!sddl.contains("AU"));
+    }
+
+    #[test]
+    fn protected_active_pointer_accepts_the_dual_slot_format_size() {
+        assert_eq!(ACTIVE_VERSION_POINTER_FILE_BYTES, 640);
+        assert!(ACTIVE_VERSION_POINTER_FILE_BYTES > 512);
     }
 
     #[test]
