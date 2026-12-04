@@ -8,6 +8,7 @@ import ai.kira.mobile.domain.model.ModelEvent
 import ai.kira.mobile.domain.model.ModelFailureKind
 import ai.kira.mobile.domain.model.ModelGatewayException
 import ai.kira.mobile.domain.model.ModelRequest
+import ai.kira.mobile.domain.model.ModelImageAttachment
 import ai.kira.mobile.domain.model.NewChatMessage
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
@@ -70,6 +71,7 @@ class ChatInteractor(
         characterId: CharacterId,
         currentConversation: ConversationSummary?,
         rawText: String,
+        imageAttachments: List<ModelImageAttachment> = emptyList(),
         requestId: String = UUID.randomUUID().toString(),
         beforeDispatch: suspend () -> Unit = {}
     ): Flow<ChatTurnEvent> = flow {
@@ -138,6 +140,7 @@ class ChatInteractor(
                 sessionId = conversation.sessionId,
                 systemInstruction = context.systemInstruction,
                 history = context.history,
+                imageAttachments = imageAttachments,
                 maxOutputTokens = context.maxOutputTokens
             )
 
