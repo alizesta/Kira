@@ -12,8 +12,9 @@ use crate::{
         valid_sha256, validate_relative_path,
     },
     recovery::{
-        verify_recovery_bundle_with_protected_anchor, ProtectedVerifiedRecoveryBundle,
-        verify_recovery_bundle, RecoveryManifest, MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
+        verify_recovery_bundle_with_protected_anchor, DeploymentPhase,
+        ProtectedVerifiedRecoveryBundle, verify_recovery_bundle, RecoveryManifest,
+        MAX_MANIFEST_BYTES, MAX_RECOVERY_BYTES,
     },
     Result, SupervisorError,
 };
@@ -39,7 +40,8 @@ use windows_sys::Win32::{
     },
     Storage::FileSystem::{
         READ_CONTROL, WRITE_DAC,
-        CreateDirectoryW, CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        CreateDirectoryW, CreateFileW, GetDiskFreeSpaceExW, GetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION,
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
         OPEN_EXISTING,
@@ -56,6 +58,8 @@ const STAGING_ROOT_CLIENT_ACCESS: u32 = 0x0013_01FF;
 const VERSION_READ_EXECUTE_ACCESS: u32 = 0x0012_00A9;
 const MAX_VERSION_FILES: usize = 10_000;
 const IMMUTABLE_MANIFEST_DIGEST_FILENAME: &str = "manifest.sha256";
+const DEPLOYMENT_MIN_FREE_SPACE_BYTES: u64 = 64 * 1024 * 1024;
+const DEPLOYMENT_PER_FILE_OVERHEAD_BYTES: u64 = 4 * 1024;
 
 struct OwnedHandle(HANDLE);
 
@@ -83,6 +87,24 @@ pub struct ActiveVersion {
     pub bundle_id: String,
     pub source_commit: String,
     pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RollbackReadiness {
+    KnownGoodVerified {
+        bundle_id: String,
+        source_commit: String,
+    },
+    FirstInstallCompatibilityFallback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploymentPreflight {
+    pub candidate_path: PathBuf,
+    pub payload_bytes: u64,
+    pub required_free_bytes: u64,
+    pub available_free_bytes: u64,
+    pub rollback: RollbackReadiness,
 }
 
 /// Validated handle-backed view of the installer-provisioned Versions root.
@@ -214,6 +236,145 @@ impl WindowsDeploymentStore {
         )))
     }
 
+    /// Verify compatibility, storage capacity and the known-good rollback target
+    /// before any candidate files are copied or an activation journal is started.
+    pub fn preflight_candidate(
+        &self,
+        journal: &DeploymentJournal,
+        verified: &ProtectedVerifiedRecoveryBundle,
+    ) -> Result<DeploymentPreflight> {
+        if verified.files().is_empty()
+            || verified.files().len() > MAX_VERSION_FILES
+            || verified.manifest_bytes().is_empty()
+            || verified.manifest_bytes().len() > MAX_MANIFEST_BYTES
+            || sha256_bytes(verified.manifest_bytes()) != verified.manifest_sha256()
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "verified candidate manifest proof is incomplete or inconsistent",
+            ));
+        }
+
+        let manifest: RecoveryManifest = serde_json::from_slice(verified.manifest_bytes())?;
+        if manifest.schema_version != "1.0"
+            || manifest.bundle_id != verified.bundle_id()
+            || manifest.source_commit != verified.source_commit()
+            || manifest.files.len() != verified.files().len()
+        {
+            return Err(SupervisorError::IntegrityFailure(
+                "candidate manifest is incompatible with the installed supervisor contract",
+            ));
+        }
+
+        let mut has_supported_entrypoint = false;
+        for entry in verified.files() {
+            let relative = validate_relative_path(&entry.path)?;
+            if relative.eq_ignore_ascii_case("manifest.json")
+                || relative.eq_ignore_ascii_case(IMMUTABLE_MANIFEST_DIGEST_FILENAME)
+            {
+                return Err(SupervisorError::InvalidInput(
+                    "candidate cannot replace supervisor-owned deployment metadata",
+                ));
+            }
+            if relative.eq_ignore_ascii_case("kira/main.py") {
+                has_supported_entrypoint = true;
+            }
+        }
+        if !has_supported_entrypoint {
+            return Err(SupervisorError::IntegrityFailure(
+                "candidate does not contain the supported Kira launch entrypoint",
+            ));
+        }
+
+        if let Some(latest) = journal.latest() {
+            if !matches!(
+                latest.phase,
+                DeploymentPhase::Healthy
+                    | DeploymentPhase::KnownGoodActive
+                    | DeploymentPhase::Reported
+            ) {
+                return Err(SupervisorError::ProfileUnavailable(
+                    "a previous deployment requires reconciliation before another candidate can be prepared",
+                ));
+            }
+        }
+
+        let rollback = if let Some(known_good) = journal.last_known_good() {
+            if known_good.bundle_id == verified.bundle_id() {
+                return Err(SupervisorError::IntegrityFailure(
+                    "candidate reuses the active known-good bundle identity",
+                ));
+            }
+            self.verify_immutable_version(
+                &known_good.bundle_id,
+                &known_good.source_commit,
+            )?;
+            RollbackReadiness::KnownGoodVerified {
+                bundle_id: known_good.bundle_id.clone(),
+                source_commit: known_good.source_commit.clone(),
+            }
+        } else {
+            RollbackReadiness::FirstInstallCompatibilityFallback
+        };
+
+        let candidate_path = self.version_path(verified.bundle_id())?;
+        match fs::symlink_metadata(&candidate_path) {
+            Ok(_) => {
+                return Err(SupervisorError::IntegrityFailure(
+                    "immutable candidate directory already exists; version directories are never overwritten",
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+
+        let payload_bytes = verified.files().iter().try_fold(0_u64, |total, entry| {
+            total.checked_add(entry.length).ok_or(
+                SupervisorError::IntegrityFailure("candidate payload size overflow"),
+            )
+        })?;
+        if payload_bytes == 0 || payload_bytes > MAX_RECOVERY_BYTES {
+            return Err(SupervisorError::IntegrityFailure(
+                "candidate payload size is outside the deployment ceiling",
+            ));
+        }
+
+        let file_count = u64::try_from(verified.files().len()).map_err(|_| {
+            SupervisorError::IntegrityFailure("candidate file count conversion failed")
+        })?;
+        let allocation_overhead = file_count
+            .checked_mul(DEPLOYMENT_PER_FILE_OVERHEAD_BYTES)
+            .ok_or(SupervisorError::IntegrityFailure(
+                "candidate allocation overhead overflow",
+            ))?;
+        let metadata_bytes = u64::try_from(verified.manifest_bytes().len())
+            .map_err(|_| SupervisorError::IntegrityFailure("candidate metadata size overflow"))?
+            .checked_add(64)
+            .ok_or(SupervisorError::IntegrityFailure(
+                "candidate metadata size overflow",
+            ))?;
+        let required_free_bytes = payload_bytes
+            .checked_add(metadata_bytes)
+            .and_then(|value| value.checked_add(allocation_overhead))
+            .and_then(|value| value.checked_add(DEPLOYMENT_MIN_FREE_SPACE_BYTES))
+            .ok_or(SupervisorError::IntegrityFailure(
+                "candidate free-space requirement overflow",
+            ))?;
+        let available_free_bytes = available_disk_bytes(&self.versions_root)?;
+        if available_free_bytes < required_free_bytes {
+            return Err(SupervisorError::ProfileUnavailable(
+                "insufficient free disk space for immutable candidate materialization and safety reserve",
+            ));
+        }
+
+        Ok(DeploymentPreflight {
+            candidate_path,
+            payload_bytes,
+            required_free_bytes,
+            available_free_bytes,
+            rollback,
+        })
+    }
+
     /// Verify a fixed staging directory against the protected owner trust anchor,
     /// materialize it immutably, journal the candidate and switch the active pointer.
     /// The caller must be an elevated owner process; the IPC layer enforces this.
@@ -252,7 +413,7 @@ impl WindowsDeploymentStore {
 
     /// Materialize a protected candidate into a new immutable version directory.
     /// Existing version paths are never overwritten or repaired in place.
-    pub fn materialize_verified_bundle(
+    fn materialize_verified_bundle(
         &self,
         source_root: &Path,
         verified: &ProtectedVerifiedRecoveryBundle,
@@ -401,12 +562,18 @@ impl WindowsDeploymentStore {
         source_root: &Path,
         verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<PathBuf> {
-        let path = self.materialize_verified_bundle(source_root, verified)?;
-        if let Err(error) = journal.prepare_verified_candidate(verified) {
-            // Immutable orphan is safe and cannot become active without a
-            // durable journal transition.
-            return Err(error);
-        }
+        let _preflight = self.preflight_candidate(journal, verified)?;
+        journal.begin_verified_candidate(verified)?;
+        let path = match self.materialize_verified_bundle(source_root, verified) {
+            Ok(path) => path,
+            Err(error) => {
+                // A failed copy/finalization never becomes launchable. Record
+                // the abandonment; any ACL-hardened orphan remains owner-cleaned.
+                journal.abandon_prepared_candidate(verified)?;
+                return Err(error);
+            }
+        };
+        journal.mark_candidate_snapshotted(verified)?;
         Ok(path)
     }
 
@@ -416,6 +583,15 @@ impl WindowsDeploymentStore {
         pointer_path: &Path,
         verified: &ProtectedVerifiedRecoveryBundle,
     ) -> Result<()> {
+        // Re-check the rollback target at the final activation boundary, not
+        // only during preflight, so an unavailable/corrupted baseline blocks
+        // candidate activation.
+        if let Some(known_good) = journal.last_known_good() {
+            self.verify_immutable_version(
+                &known_good.bundle_id,
+                &known_good.source_commit,
+            )?;
+        }
         let _verified_again = self.verify_candidate(
             verified.bundle_id(),
             verified.source_commit(),
@@ -681,6 +857,25 @@ impl WindowsDeploymentStore {
             &immutable_version_directory_sddl(&self.service_sid, &self.client_sid),
         )
     }
+}
+
+fn available_disk_bytes(path: &Path) -> Result<u64> {
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut available_to_caller = 0_u64;
+    let mut total_bytes = 0_u64;
+    let mut total_free_bytes = 0_u64;
+    let queried = unsafe {
+        GetDiskFreeSpaceExW(
+            wide_path.as_ptr(),
+            &mut available_to_caller,
+            &mut total_bytes,
+            &mut total_free_bytes,
+        )
+    };
+    if queried == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(available_to_caller)
 }
 
 fn read_bounded_digest(path: &Path) -> Result<String> {
