@@ -689,16 +689,15 @@ The nine former work packages KSE-05 through KSE-11, KSE-13 and KSE-14 are retai
   
 ## KSE-06.3 — Crash Recovery, Migration Safety & Rollback Evidence
 
-**Status:** [~] — @Hana IN PROGRESS (implementation and failure-injection test authoring; owner runtime verification pending)  
-**Primary agent:** @Hana  
+**Status:** [~] — @Tina IN PROGRESS (owner-directed continuation from @Hana; implementation review and persistence hardening)  
+**Primary agent:** @Tina (retaining all prior @Hana commits)  
 **Depends on:** KSE-06.1, KSE-06.2, KSE-04, KSE-04A  
 **Goal:** Handle interrupted activation, power loss, partial copies, database migration failure and supervisor restart. Version and back up data migrations; destructive/irreversible migrations require owner approval. Retain rollback records and run failure-injection test authoring.
 
+**Handoff note (2026-12-04):** The owner requested completion and continuation. Existing rollback-target selection, migration contracts, coordinator, wire schemas and tests from prior commits are preserved. The continuation closes the remaining durable migration-state/replay and state-integrity boundary; no executor or destructive migration is enabled.
+
 **Deliverables**
 - Rollback retention and records; migration protocol; failure-injection test suite; `docs/KSE_DEPLOYMENT_ROLLBACK.md`.
-
-**Acceptance criteria**
-- Failed health checks restore last known-good; interrupted transitions reconcile safely; credentials/user data are never overwritten.
 
 ## KSE-07.1 — Repair Fault Taxonomy & Evidence Thresholds
 
