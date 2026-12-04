@@ -68,6 +68,62 @@ class ResourceLimits(TypedDict, total=False):
     max_file_changes: int
 
 
+ReleaseChannel = Literal["stable", "preview", "recovery"]
+
+
+class TrustedReleaseKey(TypedDict):
+    key_id: Identifier
+    public_key_hex: str
+    channels: list[ReleaseChannel]
+
+
+class RecoveryChannelFloor(TypedDict):
+    channel: ReleaseChannel
+    minimum_sequence: int
+
+
+class RecoveryTrustPolicy(TypedDict):
+    schema_version: SchemaVersion
+    policy_id: Identifier
+    minimum_supervisor_version: str
+    channel_floors: list[RecoveryChannelFloor]
+    keys: list[TrustedReleaseKey]
+    revoked_key_ids: list[Identifier]
+
+
+class SignedRecoveryManifest(TypedDict):
+    schema_version: SchemaVersion
+    key_id: Identifier
+    channel: ReleaseChannel
+    release_version: str
+    sequence: int
+    bundle_id: Identifier
+    source_commit: str
+    manifest_sha256: Sha256
+    trust_policy_sha256: Sha256
+    platform: str
+    architecture: str
+    minimum_supervisor_version: str
+    maximum_supervisor_version: str | None
+    issued_at_unix: int
+    expires_at_unix: int
+    signature_hex: str
+
+
+class ReleaseProvenance(TypedDict):
+    channel: ReleaseChannel
+    release_version: str
+    sequence: int
+    key_id: Identifier
+    bundle_id: Identifier
+    source_commit: str
+    manifest_sha256: Sha256
+    signature_sha256: Sha256
+    trust_policy_sha256: Sha256
+    issued_at_unix: int
+    expires_at_unix: int
+
+
 class HealthComponent(TypedDict):
     component_id: Identifier
     status: Literal["HEALTHY", "DEGRADED", "UNHEALTHY", "UNKNOWN"]
@@ -700,7 +756,9 @@ class DataMigrationRecord(TypedDict):
 __all__ = [
     "ApprovalRecord", "Capability", "CapabilityGrant", "ChangePlan",
     "DeploymentRecord", "DiagnosticFinding", "EventEnvelope", "EvaluationResult",
-    "EvidenceRef", "HealthSnapshot", "LifecycleState", "WorkflowLifecycleState",
+    "EvidenceRef", "HealthSnapshot", "LifecycleState", "ReleaseChannel",
+    "RecoveryChannelFloor", "RecoveryTrustPolicy", "ReleaseProvenance",
+    "SignedRecoveryManifest", "TrustedReleaseKey", "WorkflowLifecycleState",
     "WorkflowAuditEvent", "ToolCallAudit", "PatchManifest",
     "PolicyDecision", "PolicyOutcome", "RepairActionResultRecord",
     "RepairExecutionReport", "RepairPlan", "RepairPlanBackupEvidence",
