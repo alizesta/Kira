@@ -29,13 +29,16 @@ pub struct EmotionalEngine {
     relationship: Option<RelationshipState>,
 }
 
+#[cfg(feature = "python-extension")]
 mod native_config;
 mod native_observation;
 mod native_runtime;
 mod native_state;
 #[cfg(feature = "python-extension")]
+#[cfg(feature = "python-extension")]
 mod python_api;
 
+#[cfg(feature = "python-extension")]
 #[cfg(feature = "python-extension")]
 #[pymodule]
 fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
