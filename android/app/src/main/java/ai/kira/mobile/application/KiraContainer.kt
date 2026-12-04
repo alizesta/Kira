@@ -75,13 +75,15 @@ class KiraContainer(context: Context) {
     val characterContextResolver: CharacterContextResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CharacterContextResolver(characterPreferencesRepository, sharedDocumentCache)
     }
+    private val shenavaOfflineSpeechRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SherpaShenavaOfflineSpeechRepository(appContext)
+    }
     val shenavaOfflineSpeechInteractor: ShenavaOfflineSpeechInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        ShenavaOfflineSpeechInteractor(SherpaShenavaOfflineSpeechRepository(appContext))
+        ShenavaOfflineSpeechInteractor(shenavaOfflineSpeechRepository)
     }
     val voiceInputController: AndroidVoiceInputController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AndroidVoiceInputController(appContext, shenavaOfflineSpeechInteractorRepository())
+        AndroidVoiceInputController(appContext, shenavaOfflineSpeechRepository)
     }
-    private fun shenavaOfflineSpeechInteractorRepository() = SherpaShenavaOfflineSpeechRepository(appContext)
     val chatInteractor: ChatInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ChatInteractor(localIdentityRepository, conversationRepository, chatContextComposer, modelGateway, characterContextResolver)
     }
