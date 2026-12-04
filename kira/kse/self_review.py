@@ -5,6 +5,7 @@ snapshot. It does not read or modify source files, execute code, or apply fixes.
 """
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from dataclasses import dataclass
@@ -28,6 +29,12 @@ _MAX_SUMMARY_CHARS = 1024
 _MAX_SCENARIO_CHARS = 4096
 _MAX_COMPONENTS = 32
 _MAX_SYMBOLS = 64
+_SECRET_PATTERNS = (
+    (re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/-]+=*"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[REDACTED]"),
+    (re.compile(r"(?i)\bsk-[A-Za-z0-9_-]{20,}\b"), "[REDACTED]"),
+    (re.compile(r"(?i)\b(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*([^\s,;]+)"), r"\1=[REDACTED]"),
+)
 
 
 def _now() -> str:
@@ -62,6 +69,8 @@ def _safe_path(value: str) -> str:
 
 def _bounded_text(value: str, label: str, limit: int) -> str:
     candidate = str(value or "").strip()
+    for pattern, replacement in _SECRET_PATTERNS:
+        candidate = pattern.sub(replacement, candidate)
     if not candidate or len(candidate) > limit or any(ord(char) < 32 and char not in "\t\n\r" for char in candidate):
         raise ValueError(f"{label} must be non-empty and within its text bound.")
     return candidate
@@ -109,16 +118,16 @@ class ReviewCandidate:
             raise ValueError("Unsupported finding status.")
         if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)):
             raise ValueError("confidence must be numeric.")
-        if not 0.0 <= float(self.confidence) <= 1.0:
+        if not math.isfinite(float(self.confidence)) or not 0.0 <= float(self.confidence) <= 1.0:
             raise ValueError("confidence must be between 0 and 1.")
         if self.source_path is not None:
             object.__setattr__(self, "source_path", _safe_path(self.source_path))
         if self.line_start is not None and (
-            isinstance(self.line_start, bool) or not isinstance(self.line_start, int) or self.line_start < 1
+            isinstance(self.line_start, bool) or not isinstance(self.line_start, int) or not 1 <= self.line_start <= 10_000_000
         ):
             raise ValueError("line_start must be a positive integer.")
         if self.line_end is not None and (
-            isinstance(self.line_end, bool) or not isinstance(self.line_end, int) or self.line_end < 1
+            isinstance(self.line_end, bool) or not isinstance(self.line_end, int) or not 1 <= self.line_end <= 10_000_000
         ):
             raise ValueError("line_end must be a positive integer.")
         if self.line_start is not None and self.line_end is not None:
@@ -126,7 +135,10 @@ class ReviewCandidate:
                 raise ValueError("Evidence line range is invalid or too wide.")
         if self.file_sha256 is not None and not _SHA256_RE.fullmatch(self.file_sha256):
             raise ValueError("file_sha256 must be a SHA-256 digest.")
-        object.__setattr__(self, "failure_scenario", str(self.failure_scenario or "")[:_MAX_SCENARIO_CHARS])
+        scenario = str(self.failure_scenario or "")
+        for pattern, replacement in _SECRET_PATTERNS:
+            scenario = pattern.sub(replacement, scenario)
+        object.__setattr__(self, "failure_scenario", scenario[:_MAX_SCENARIO_CHARS])
         if len(self.affected_components) > _MAX_COMPONENTS or len(self.affected_symbols) > _MAX_SYMBOLS:
             raise ValueError("Finding component/symbol list exceeds its bound.")
         for item in self.affected_components:
