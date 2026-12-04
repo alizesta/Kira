@@ -284,6 +284,7 @@ class StagedPatchService:
         patch_bytes = unified_diff.encode("utf-8")
         if not patch_bytes or len(patch_bytes) > self.max_patch_bytes:
             raise StagedPatchError("Generated patch is empty or exceeds the configured size limit.")
+        created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         payload = {
             "schema_version": "1.0",
             "patch_id": patch_id,
@@ -291,7 +292,7 @@ class StagedPatchService:
             "head_revision": plan.base_revision,
             "files": [item.to_dict() for item in records],
             "protected_paths_touched": [],
-            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "created_at": created_at,
             "correlation_id": correlation,
         }
         patch_digest = hashlib.sha256(self._canonical_json(payload) + b"\0" + patch_bytes).hexdigest()
@@ -299,7 +300,7 @@ class StagedPatchService:
             schema_version="1.0", patch_id=patch_id,
             base_revision=plan.base_revision, head_revision=plan.base_revision,
             files=tuple(records), patch_sha256=patch_digest,
-            protected_paths_touched=(), created_at=payload["created_at"],
+            protected_paths_touched=(), created_at=created_at,
             correlation_id=correlation,
         )
         manifest_bytes = self._canonical_json(manifest.to_dict()) + b"\n"
@@ -349,6 +350,14 @@ class StagedPatchService:
         if not isinstance(artifact, StagedPatchArtifact):
             raise TypeError("artifact must be a StagedPatchArtifact.")
         manifest = artifact.manifest
+        if (
+            manifest.schema_version != "1.0"
+            or not re.fullmatch(r"patch-[0-9a-f]{32}", manifest.patch_id or "")
+            or not isinstance(manifest.created_at, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", manifest.correlation_id or "")
+            or manifest.protected_paths_touched != ()
+        ):
+            raise StagedPatchError("Patch manifest identity or metadata is invalid.")
         patch_path = Path(artifact.export_path)
         manifest_path = Path(artifact.manifest_path)
         if self._is_link_or_junction(patch_path) or self._is_link_or_junction(manifest_path):
@@ -385,6 +394,16 @@ class StagedPatchService:
             raise StagedPatchError("Uncommitted patch must remain pinned to its base revision.")
         if not manifest.files or len(manifest.files) > self.max_files:
             raise StagedPatchError("Manifest file list is empty or exceeds the bound.")
+        for record in manifest.files:
+            if (
+                record.operation not in {"ADD", "MODIFY", "DELETE"}
+                or (record.base_blob_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", record.base_blob_sha))
+                or (record.new_blob_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", record.new_blob_sha))
+                or (record.operation == "ADD" and (record.base_blob_sha is not None or record.new_blob_sha is None))
+                or (record.operation == "MODIFY" and (record.base_blob_sha is None or record.new_blob_sha is None))
+                or (record.operation == "DELETE" and (record.base_blob_sha is None or record.new_blob_sha is not None))
+            ):
+                raise StagedPatchError("Manifest contains invalid blob identities or operation semantics.")
         if len({item.path.casefold() for item in manifest.files}) != len(manifest.files):
             raise StagedPatchError("Manifest contains duplicate or case-colliding paths.")
         diff = artifact.unified_diff.encode("utf-8")
