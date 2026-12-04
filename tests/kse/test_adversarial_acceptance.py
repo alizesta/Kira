@@ -74,7 +74,7 @@ def test_audit_export_redacts_nested_secrets_and_home_paths(tmp_path):
             "client_secret": "synthetic-secret-value",
             "message": (
                 "Bearer synthetic-bearer-123456789 at "
-                r"C:\\Users\\synthetic-user\\AppData\\Local\\Kira\\logs\\private.log"
+                r"C:\Users\synthetic-user\AppData\Local\Kira\logs\private.log"
             ),
             "nested": {"private_key": "synthetic-private-key"},
             "safe_diagnostic": "the supervisor rejected an invalid request",
@@ -90,7 +90,7 @@ def test_audit_export_redacts_nested_secrets_and_home_paths(tmp_path):
         assert secret not in exported
     assert "[REDACTED]" in exported
     assert "[PRIVATE_PATH]" in exported
-    assert r"C:\\Users\\synthetic-user" not in exported
+    assert r"C:\Users\synthetic-user" not in exported
     assert "the supervisor rejected an invalid request" in exported
 
 
