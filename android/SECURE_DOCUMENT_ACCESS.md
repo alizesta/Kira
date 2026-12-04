@@ -16,7 +16,7 @@ PDF, Office documents, images, archives, executables and unknown/binary MIME typ
 - Only `content://` URIs returned by the system picker are accepted; raw filesystem paths and `file://` URIs are rejected.
 - The app does not request broad storage permissions and does not persist URI grants. It reads immediately under the picker-provided temporary read grant.
 - MIME type is checked against a fixed allowlist. Display names are treated as untrusted metadata and sanitized before display.
-- Advertised size and actual streamed bytes are both bounded to 48 KiB. Unknown provider-reported size is not trusted; the stream limit still applies.
+- Advertised size and actual streamed bytes are both bounded to 48 KiB, and decoded text is capped at 10,000 characters to fit the chat context budget. Unknown provider-reported size is not trusted; the stream limit still applies. The combined user text plus document context is rejected above 12,000 characters rather than silently truncated.
 - Text must decode as strict UTF-8. NUL and unsupported control characters are rejected.
 - JSON must parse as one complete object or array with no trailing content. Plain text, Markdown and CSV remain inert text; they are not interpreted as HTML, scripts, shell commands or local file paths.
 - No document bytes, URI, provider path or persistent file handle is written to SQLite or app files.
