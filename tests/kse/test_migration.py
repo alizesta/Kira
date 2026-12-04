@@ -11,6 +11,7 @@ from kira.kse.migration import (
     MigrationBackupEvidence,
     MigrationCoordinator,
     MigrationPlan,
+    MigrationRecord,
     MigrationRisk,
     MigrationRollbackEvidence,
     MigrationState,
