@@ -163,6 +163,26 @@
         },
         "correlation_id": {
           "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "affected_paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "affected_symbols": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 64,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -636,6 +656,88 @@
         "started_at",
         "completed_at",
         "evidence_refs",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "SelfReviewReport": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "review_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_revision": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 128
+        },
+        "index_snapshot_id": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "ON_REQUEST",
+            "PROACTIVE_IDLE"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "COMPLETE",
+            "PARTIAL",
+            "BLOCKED"
+          ]
+        },
+        "reviewed_paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiagnosticFinding"
+          },
+          "maxItems": 100
+        },
+        "coverage_complete": {
+          "type": "boolean"
+        },
+        "read_only": {
+          "const": true
+        },
+        "started_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "review_id",
+        "source_revision",
+        "index_snapshot_id",
+        "trigger",
+        "status",
+        "reviewed_paths",
+        "findings",
+        "coverage_complete",
+        "read_only",
+        "started_at",
+        "completed_at",
         "correlation_id"
       ],
       "additionalProperties": false
