@@ -97,8 +97,9 @@ class CoreRevisionSyncCoordinator(
             val conflict = SharedDocumentConflict(
                 baseRevision, payload, latest.revision, latest.payload, nowMillis()
             )
+            // Keep the dirty local row intact; the authoritative remote version is
+            // already captured in the durable conflict snapshot and is accepted explicitly.
             cache.writeConflict(key, conflict)
-            cache.write(key, latest.toCache(dirty = false))
             SharedSyncResult(SharedSyncState.CONFLICT, conflict.remoteRevision, conflict)
         }
     }
@@ -142,8 +143,8 @@ class CoreRevisionSyncCoordinator(
                 remotePayload = latest.payload,
                 detectedAtMillis = nowMillis()
             )
+            // Preserve the local draft while updating only the durable remote conflict side.
             cache.writeConflict(key, next)
-            cache.write(key, latest.toCache(dirty = false))
             SharedSyncResult(SharedSyncState.CONFLICT, next.remoteRevision, next)
         }
     }
