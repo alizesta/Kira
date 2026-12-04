@@ -20,6 +20,7 @@ from typing import Any, Mapping, Sequence
 from .staged_patch import StagedPatchArtifact, StagedPatchError, StagedPatchService
 
 _MAX_EVENT_BYTES = 64 * 1024
+_MAX_JOURNAL_BYTES = 64 * 1024 * 1024
 _MAX_EVENTS = 100_000
 _MAX_PATCHES = 64
 _MAX_TOOL_CALLS = 256
@@ -251,6 +252,8 @@ class AuditJournal:
         if self._is_link(self.path):
             raise WorkflowLifecycleError("Audit journal must not be a symbolic link.")
         try:
+            if self.path.stat().st_size > _MAX_JOURNAL_BYTES:
+                raise WorkflowLifecycleError("Audit journal exceeds the maximum supported size.")
             raw = self.path.read_bytes()
         except OSError as exc:
             raise WorkflowLifecycleError("Unable to read audit journal.") from exc
@@ -278,6 +281,8 @@ class AuditJournal:
             claimed = item.pop("event_hash")
             actual = hashlib.sha256(_canonical_json(item)).hexdigest()
             item["event_hash"] = claimed
+            if _canonical_json(item) != line:
+                raise WorkflowLifecycleError(f"Audit record {line_number} is not canonical JSON.")
             if not _SHA256_RE.fullmatch(claimed) or not hmac.compare_digest(claimed, actual):
                 raise WorkflowLifecycleError(f"Audit record {line_number} failed hash verification.")
             previous = claimed
