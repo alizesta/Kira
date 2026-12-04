@@ -53,7 +53,7 @@ class KiraNotificationListenerService : NotificationListenerService() {
 
 internal object NotificationPrivacyFilter {
     private val sensitiveContent = Regex(
-        """(?i)\b(otp|one[- ]time|verification|verify|password|passcode|security code|auth(?:entication)? code|bank|credit card|debit card|account balance|transaction|payment|medical|prescription|diagnosis|recovery code|social security)\b"""
+        """(?i)\b(otp|one[- ]time|verification|verify|password|passcode|security code|auth(?:entication)? code|bank|credit card|debit card|account balance|transaction|payment|medical|prescription|diagnosis|recovery code|social security)\b|کد\s*(?:تأیید|تایید)|رمز|بانک|کارت|موجودی|تراکنش|پرداخت|پزشکی|دارو|نسخه|تشخیص|بازیابی|ورود"""
     )
     private val emailAddress = Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}""", RegexOption.IGNORE_CASE)
     private val phoneNumber = Regex("""(?<!\w)(?:\+?\d[\d .()-]{7,}\d)(?!\w)""")
@@ -62,10 +62,17 @@ internal object NotificationPrivacyFilter {
     fun isSafe(title: String, body: String): Boolean {
         val content = "$title\n$body"
         if (content.length > 2 * 240) return false
-        if (sensitiveContent.containsMatchIn(content)) return false
-        if (emailAddress.containsMatchIn(content)) return false
-        if (phoneNumber.containsMatchIn(content)) return false
-        if (longNumericToken.containsMatchIn(content)) return false
+        val normalized = content.map { character ->
+            when (character) {
+                in '۰'..'۹' -> ('0'.code + (character.code - '۰'.code)).toChar()
+                in '٠'..'٩' -> ('0'.code + (character.code - '٠'.code)).toChar()
+                else -> character
+            }
+        }.joinToString("")
+        if (sensitiveContent.containsMatchIn(normalized)) return false
+        if (emailAddress.containsMatchIn(normalized)) return false
+        if (phoneNumber.containsMatchIn(normalized)) return false
+        if (longNumericToken.containsMatchIn(normalized)) return false
         return true
     }
 }
