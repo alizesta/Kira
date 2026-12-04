@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::{io::{Read, Write}, path::Path};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroize;
 
@@ -120,6 +120,44 @@ pub fn serve_named_pipe_with_audit_journal(
 ) -> Result<()> {
     Err(SupervisorError::ProfileUnavailable(
         "Windows named-pipe transport is available only on Windows",
+    ))
+}
+
+/// Open the protected Windows audit file and serve IPC using durable audit.
+///
+/// The supplied directory and its ancestors must already be protected by the
+/// trusted installer. The caller must pass the actual service SID from its
+/// trusted service token, never a value derived from client/model input.
+#[cfg(windows)]
+pub fn serve_named_pipe_with_protected_audit(
+    pipe_name: &str,
+    expected_client_pid: u32,
+    expected_client_sid: &str,
+    protected_audit_directory: &Path,
+    service_sid: &str,
+) -> Result<()> {
+    let mut journal = crate::windows_audit::open_protected_audit_journal(
+        protected_audit_directory,
+        service_sid,
+    )?;
+    serve_named_pipe_with_audit_journal(
+        pipe_name,
+        expected_client_pid,
+        expected_client_sid,
+        &mut journal,
+    )
+}
+
+#[cfg(not(windows))]
+pub fn serve_named_pipe_with_protected_audit(
+    _pipe_name: &str,
+    _expected_client_pid: u32,
+    _expected_client_sid: &str,
+    _protected_audit_directory: &Path,
+    _service_sid: &str,
+) -> Result<()> {
+    Err(SupervisorError::ProfileUnavailable(
+        "protected Windows audit storage is available only on Windows",
     ))
 }
 
