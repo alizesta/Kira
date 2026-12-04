@@ -991,6 +991,27 @@ impl WindowsDeploymentStore {
                 ));
             }
         }
+        let signature_path = version_root.join(IMMUTABLE_SIGNATURE_FILENAME);
+        let policy_path = version_root.join(IMMUTABLE_TRUST_POLICY_FILENAME);
+        let signature_exists = fs::symlink_metadata(&signature_path).is_ok();
+        let policy_exists = fs::symlink_metadata(&policy_path).is_ok();
+        if signature_exists != policy_exists {
+            return Err(SupervisorError::IntegrityFailure(
+                "immutable signed provenance sidecars are incomplete",
+            ));
+        }
+        if signature_exists {
+            for metadata_name in [IMMUTABLE_SIGNATURE_FILENAME, IMMUTABLE_TRUST_POLICY_FILENAME] {
+                let metadata_path = canonical_file_under(version_root, metadata_name)?;
+                if read_path_dacl_sddl(&metadata_path, false)?
+                    != immutable_version_file_sddl(&self.service_sid, &self.client_sid)
+                {
+                    return Err(SupervisorError::IntegrityFailure(
+                        "immutable signed provenance DACL is not exact",
+                    ));
+                }
+            }
+        }
         if manifest.files.is_empty() || manifest.files.len() > MAX_VERSION_FILES {
             return Err(SupervisorError::IntegrityFailure(
                 "immutable manifest file count is outside the deployment ceiling",
@@ -1727,17 +1748,19 @@ mod tests {
     fn deployment_free_space_budget_includes_metadata_and_reserve() {
         let expected = 100
             + 50
+            + 100
             + 64
-            + (4 * DEPLOYMENT_PER_FILE_OVERHEAD_BYTES)
+            + (6 * DEPLOYMENT_PER_FILE_OVERHEAD_BYTES)
             + DEPLOYMENT_MIN_FREE_SPACE_BYTES;
-        assert_eq!(required_deployment_free_space(100, 50, 2).ok(), Some(expected));
+        assert_eq!(required_deployment_free_space(100, 50, 100, 2).ok(), Some(expected));
     }
 
     #[test]
     fn deployment_free_space_budget_rejects_overflow_and_empty_payloads() {
-        assert!(required_deployment_free_space(u64::MAX, 64, 1).is_err());
-        assert!(required_deployment_free_space(0, 64, 1).is_err());
-        assert!(required_deployment_free_space(64, 64, 0).is_err());
+        assert!(required_deployment_free_space(u64::MAX, 64, 64, 1).is_err());
+        assert!(required_deployment_free_space(0, 64, 64, 1).is_err());
+        assert!(required_deployment_free_space(64, 64, 0, 1).is_err());
+        assert!(required_deployment_free_space(64, 64, 1, 0).is_err());
     }
 
     #[test]
