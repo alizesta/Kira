@@ -4,13 +4,113 @@ use crate::{
     Result,
     SupervisorError,
 };
+use ring::signature::{self, KeyPair, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, path::Path};
+use std::{collections::BTreeSet, path::Path, time::{SystemTime, UNIX_EPOCH}};
 
 pub const MAX_MANIFEST_BYTES: usize = 1_048_576;
 pub const MAX_MANIFEST_FILES: usize = 10_000;
 pub const MAX_RECOVERY_BYTES: u64 = 1_073_741_824;
 pub const MAX_STARTUP_FAILURES: u32 = 2;
+
+pub const MAX_TRUST_POLICY_BYTES: usize = 65_536;
+pub const MAX_SIGNED_ENVELOPE_BYTES: usize = 16_384;
+const MAX_SIGNATURE_VALIDITY_SECONDS: u64 = 90 * 24 * 60 * 60;
+const RECOVERY_SIGNATURE_DOMAIN: &str = "KIRA-RECOVERY-MANIFEST-ED25519-V1";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseChannel {
+    Stable,
+    Preview,
+    Recovery,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustedReleaseKey {
+    pub key_id: String,
+    /// Raw 32-byte Ed25519 public key encoded as 64 lowercase/uppercase hex characters.
+    pub public_key_hex: String,
+    pub channels: Vec<ReleaseChannel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryChannelFloor {
+    pub channel: ReleaseChannel,
+    pub minimum_sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryTrustPolicy {
+    pub schema_version: String,
+    pub policy_id: String,
+    pub minimum_supervisor_version: String,
+    pub channel_floors: Vec<RecoveryChannelFloor>,
+    pub keys: Vec<TrustedReleaseKey>,
+    pub revoked_key_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedRecoveryManifest {
+    pub schema_version: String,
+    pub key_id: String,
+    pub channel: ReleaseChannel,
+    pub release_version: String,
+    pub sequence: u64,
+    pub bundle_id: String,
+    pub source_commit: String,
+    pub manifest_sha256: String,
+    pub trust_policy_sha256: String,
+    pub platform: String,
+    pub architecture: String,
+    pub minimum_supervisor_version: String,
+    pub maximum_supervisor_version: Option<String>,
+    pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
+    pub signature_hex: String,
+}
+
+#[derive(Serialize)]
+struct SignedRecoveryPayload<'a> {
+    domain: &'static str,
+    schema_version: &'a str,
+    policy_id: &'a str,
+    key_id: &'a str,
+    channel: ReleaseChannel,
+    release_version: &'a str,
+    sequence: u64,
+    bundle_id: &'a str,
+    source_commit: &'a str,
+    manifest_sha256: &'a str,
+    trust_policy_sha256: &'a str,
+    platform: &'a str,
+    architecture: &'a str,
+    minimum_supervisor_version: &'a str,
+    maximum_supervisor_version: &'a Option<String>,
+    issued_at_unix: u64,
+    expires_at_unix: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseProvenance {
+    pub channel: ReleaseChannel,
+    pub release_version: String,
+    pub sequence: u64,
+    pub key_id: String,
+    pub bundle_id: String,
+    pub source_commit: String,
+    pub manifest_sha256: String,
+    pub signature_sha256: String,
+    pub trust_policy_sha256: String,
+    pub issued_at_unix: u64,
+    pub expires_at_unix: u64,
+}
+
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +137,7 @@ pub struct VerifiedRecoveryBundle {
     pub file_count: usize,
     pub total_bytes: u64,
     pub manifest_sha256: String,
+    pub provenance: Option<ReleaseProvenance>,
     files: Vec<RecoveryFile>,
 }
 
@@ -102,6 +203,7 @@ pub fn verify_recovery_bundle(
         file_count: manifest.files.len(),
         total_bytes,
         manifest_sha256: sha256_bytes(manifest_bytes),
+        provenance: None,
         files: manifest.files,
     })
 }
@@ -113,6 +215,8 @@ pub fn verify_recovery_bundle(
 pub struct ProtectedVerifiedRecoveryBundle {
     verified: VerifiedRecoveryBundle,
     manifest_bytes: Vec<u8>,
+    signature_bytes: Vec<u8>,
+    trust_policy_bytes: Vec<u8>,
     _private: (),
 }
 
@@ -134,9 +238,23 @@ impl ProtectedVerifiedRecoveryBundle {
         &self.verified.files
     }
 
-    /// Exact manifest bytes covered by the protected trust-anchor digest.
+    /// Exact manifest bytes covered by the Ed25519 release signature.
     pub fn manifest_bytes(&self) -> &[u8] {
         &self.manifest_bytes
+    }
+
+    /// Detached signed release envelope retained as immutable provenance.
+    pub fn signature_bytes(&self) -> &[u8] {
+        &self.signature_bytes
+    }
+
+    /// Owner-pinned trust-policy snapshot used to verify this candidate.
+    pub fn trust_policy_bytes(&self) -> &[u8] {
+        &self.trust_policy_bytes
+    }
+
+    pub fn provenance(&self) -> Option<&ReleaseProvenance> {
+        self.verified.provenance.as_ref()
     }
 
     #[cfg(test)]
@@ -155,36 +273,280 @@ impl ProtectedVerifiedRecoveryBundle {
                 }],
             },
             manifest_bytes: Vec::new(),
+            signature_bytes: Vec::new(),
+            trust_policy_bytes: Vec::new(),
             _private: (),
         }
     }
 }
 
-/// Verify a recovery bundle using the digest loaded from the protected
-/// Windows trust-anchor file. The caller cannot supply or override the digest.
-/// This verifies bundle integrity only; it does not activate or restore files.
+/// Verify a staged recovery bundle against the installer-pinned trust policy
+/// and an Ed25519 detached signature. The signer cannot choose or override
+/// the trust policy; it is loaded from the protected Windows audit directory.
 #[cfg(windows)]
 pub fn verify_recovery_bundle_with_protected_anchor(
     recovery_root: &Path,
     manifest_bytes: &[u8],
+    signature_bytes: &[u8],
     protected_directory: &Path,
     service_sid: &str,
 ) -> Result<ProtectedVerifiedRecoveryBundle> {
-    let trusted_manifest_sha256 =
+    let trusted_policy_sha256 =
         crate::windows_audit::read_protected_recovery_trust_anchor(
             protected_directory,
             service_sid,
         )?;
-    let verified = verify_recovery_bundle(
+    let trust_policy_bytes =
+        crate::windows_audit::read_protected_recovery_trust_policy(
+            protected_directory,
+            service_sid,
+        )?;
+    let verified = verify_signed_recovery_bundle(
         recovery_root,
         manifest_bytes,
-        &trusted_manifest_sha256,
+        signature_bytes,
+        &trust_policy_bytes,
+        &trusted_policy_sha256,
+        unix_time_now()?,
     )?;
     Ok(ProtectedVerifiedRecoveryBundle {
         verified,
         manifest_bytes: manifest_bytes.to_vec(),
+        signature_bytes: signature_bytes.to_vec(),
+        trust_policy_bytes,
         _private: (),
     })
+}
+
+pub fn unix_time_now() -> Result<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .map_err(|_| SupervisorError::IntegrityFailure("system clock is before the Unix epoch"))
+}
+
+fn parse_semver(value: &str) -> Result<(u64, u64, u64)> {
+    let mut parts = value.split('.');
+    let major = parts.next().and_then(|item| item.parse::<u64>().ok());
+    let minor = parts.next().and_then(|item| item.parse::<u64>().ok());
+    let patch = parts.next().and_then(|item| item.parse::<u64>().ok());
+    if major.is_none() || minor.is_none() || patch.is_none() || parts.next().is_some() {
+        return Err(SupervisorError::IntegrityFailure("release version must use numeric MAJOR.MINOR.PATCH"));
+    }
+    Ok((major.unwrap(), minor.unwrap(), patch.unwrap()))
+}
+
+fn decode_hex<const N: usize>(value: &str, label: &'static str) -> Result<[u8; N]> {
+    if value.len() != N * 2 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(SupervisorError::IntegrityFailure(label));
+    }
+    let mut output = [0_u8; N];
+    for (index, byte) in output.iter_mut().enumerate() {
+        let offset = index * 2;
+        *byte = u8::from_str_radix(&value[offset..offset + 2], 16)
+            .map_err(|_| SupervisorError::IntegrityFailure(label))?;
+    }
+    Ok(output)
+}
+
+fn validate_trust_policy(policy: &RecoveryTrustPolicy) -> Result<()> {
+    if policy.schema_version != "1.0"
+        || !valid_identifier(&policy.policy_id)
+        || policy.keys.is_empty()
+        || policy.keys.len() > 32
+        || policy.channel_floors.len() != 3
+        || policy.revoked_key_ids.len() > 32
+    {
+        return Err(SupervisorError::IntegrityFailure("recovery trust policy metadata is invalid"));
+    }
+    let installed = parse_semver(env!("CARGO_PKG_VERSION"))?;
+    let required = parse_semver(&policy.minimum_supervisor_version)?;
+    if installed < required {
+        return Err(SupervisorError::IntegrityFailure("installed supervisor is below the trust-policy minimum version"));
+    }
+
+    let mut key_ids = BTreeSet::new();
+    for key in &policy.keys {
+        if !valid_identifier(&key.key_id)
+            || !key_ids.insert(key.key_id.to_ascii_lowercase())
+            || key.channels.is_empty()
+            || key.channels.len() > 3
+        {
+            return Err(SupervisorError::IntegrityFailure("recovery trust policy contains an invalid or duplicate key"));
+        }
+        let _ = decode_hex::<32>(
+            &key.public_key_hex,
+            "recovery trust policy public key must be 32-byte hex",
+        )?;
+        let channels: BTreeSet<ReleaseChannel> = key.channels.iter().copied().collect();
+        if channels.len() != key.channels.len() {
+            return Err(SupervisorError::IntegrityFailure("trusted key repeats a release channel"));
+        }
+    }
+    let mut revoked = BTreeSet::new();
+    for key_id in &policy.revoked_key_ids {
+        if !valid_identifier(key_id) || !revoked.insert(key_id.to_ascii_lowercase()) {
+            return Err(SupervisorError::IntegrityFailure("recovery trust policy revocation list is invalid"));
+        }
+    }
+    let mut floors = BTreeSet::new();
+    for item in &policy.channel_floors {
+        if item.minimum_sequence == 0 || !floors.insert(item.channel) {
+            return Err(SupervisorError::IntegrityFailure("recovery channel floor is invalid or duplicated"));
+        }
+    }
+    if ![
+        ReleaseChannel::Stable,
+        ReleaseChannel::Preview,
+        ReleaseChannel::Recovery,
+    ].iter().all(|channel| floors.contains(channel)) {
+        return Err(SupervisorError::IntegrityFailure("recovery trust policy must define all channel floors"));
+    }
+    Ok(())
+}
+
+fn signed_payload_bytes(
+    policy: &RecoveryTrustPolicy,
+    envelope: &SignedRecoveryManifest,
+) -> Result<Vec<u8>> {
+    let payload = SignedRecoveryPayload {
+        domain: RECOVERY_SIGNATURE_DOMAIN,
+        schema_version: &envelope.schema_version,
+        policy_id: &policy.policy_id,
+        key_id: &envelope.key_id,
+        channel: envelope.channel,
+        release_version: &envelope.release_version,
+        sequence: envelope.sequence,
+        bundle_id: &envelope.bundle_id,
+        source_commit: &envelope.source_commit,
+        manifest_sha256: &envelope.manifest_sha256,
+        trust_policy_sha256: &envelope.trust_policy_sha256,
+        platform: &envelope.platform,
+        architecture: &envelope.architecture,
+        minimum_supervisor_version: &envelope.minimum_supervisor_version,
+        maximum_supervisor_version: &envelope.maximum_supervisor_version,
+        issued_at_unix: envelope.issued_at_unix,
+        expires_at_unix: envelope.expires_at_unix,
+    };
+    Ok(serde_json::to_vec(&payload)?)
+}
+
+/// Verify a detached Ed25519 release envelope against an owner-pinned trust
+/// policy. The signed payload binds the exact manifest digest, bundle identity,
+/// source revision, channel, release sequence and supervisor compatibility.
+pub fn verify_signed_recovery_bundle(
+    recovery_root: &Path,
+    manifest_bytes: &[u8],
+    signature_bytes: &[u8],
+    trust_policy_bytes: &[u8],
+    trusted_policy_sha256: &str,
+    now_unix: u64,
+) -> Result<VerifiedRecoveryBundle> {
+    if manifest_bytes.is_empty()
+        || manifest_bytes.len() > MAX_MANIFEST_BYTES
+        || signature_bytes.is_empty()
+        || signature_bytes.len() > MAX_SIGNED_ENVELOPE_BYTES
+        || trust_policy_bytes.is_empty()
+        || trust_policy_bytes.len() > MAX_TRUST_POLICY_BYTES
+    {
+        return Err(SupervisorError::IntegrityFailure("signed recovery artifact size is invalid"));
+    }
+    if !valid_sha256(trusted_policy_sha256)
+        || !constant_time_hex_eq(&sha256_bytes(trust_policy_bytes), trusted_policy_sha256)
+    {
+        return Err(SupervisorError::IntegrityFailure("recovery trust policy does not match the protected trust anchor"));
+    }
+
+    let policy: RecoveryTrustPolicy = serde_json::from_slice(trust_policy_bytes)?;
+    validate_trust_policy(&policy)?;
+    let envelope: SignedRecoveryManifest = serde_json::from_slice(signature_bytes)?;
+    if envelope.schema_version != "1.0"
+        || !valid_identifier(&envelope.key_id)
+        || !valid_identifier(&envelope.bundle_id)
+        || !valid_commit_id(&envelope.source_commit)
+        || !valid_sha256(&envelope.manifest_sha256)
+        || !valid_sha256(&envelope.trust_policy_sha256)
+        || !constant_time_hex_eq(&sha256_bytes(manifest_bytes), &envelope.manifest_sha256)
+        || !constant_time_hex_eq(trusted_policy_sha256, &envelope.trust_policy_sha256)
+        || envelope.sequence == 0
+        || envelope.platform != std::env::consts::OS
+        || envelope.architecture != std::env::consts::ARCH
+        || envelope.expires_at_unix <= envelope.issued_at_unix
+        || envelope.issued_at_unix > now_unix
+        || envelope.expires_at_unix <= now_unix
+        || envelope.expires_at_unix - envelope.issued_at_unix > MAX_SIGNATURE_VALIDITY_SECONDS
+    {
+        return Err(SupervisorError::IntegrityFailure("signed recovery envelope metadata is invalid or expired"));
+    }
+    let release_version = parse_semver(&envelope.release_version)?;
+    let installed_version = parse_semver(env!("CARGO_PKG_VERSION"))?;
+    let minimum_version = parse_semver(&envelope.minimum_supervisor_version)?;
+    if installed_version < minimum_version {
+        return Err(SupervisorError::IntegrityFailure("candidate requires a newer recovery supervisor"));
+    }
+    if let Some(maximum) = &envelope.maximum_supervisor_version {
+        if installed_version > parse_semver(maximum)? {
+            return Err(SupervisorError::IntegrityFailure("candidate is incompatible with this recovery supervisor version"));
+        }
+    }
+    let policy_minimum = parse_semver(&policy.minimum_supervisor_version)?;
+    if installed_version < policy_minimum || release_version == (0, 0, 0) {
+        return Err(SupervisorError::IntegrityFailure("recovery release or trust-policy compatibility is invalid"));
+    }
+
+    let key = policy.keys.iter().find(|item| item.key_id == envelope.key_id)
+        .ok_or(SupervisorError::IntegrityFailure("release signing key is not trusted"))?;
+    if policy.revoked_key_ids.iter().any(|item| item.eq_ignore_ascii_case(&envelope.key_id)) {
+        return Err(SupervisorError::IntegrityFailure("release signing key has been revoked"));
+    }
+    if !key.channels.contains(&envelope.channel) {
+        return Err(SupervisorError::IntegrityFailure("release signing key is not authorized for this channel"));
+    }
+    let minimum_sequence = policy.channel_floors.iter()
+        .find(|item| item.channel == envelope.channel)
+        .map(|item| item.minimum_sequence)
+        .ok_or(SupervisorError::IntegrityFailure("release channel has no minimum sequence"))?;
+    if envelope.sequence < minimum_sequence {
+        return Err(SupervisorError::IntegrityFailure("release sequence is below the trusted channel floor"));
+    }
+
+    let manifest: RecoveryManifest = serde_json::from_slice(manifest_bytes)?;
+    if manifest.bundle_id != envelope.bundle_id || manifest.source_commit != envelope.source_commit {
+        return Err(SupervisorError::IntegrityFailure("signed release identity does not match its recovery manifest"));
+    }
+
+    let public_key = decode_hex::<32>(
+        &key.public_key_hex,
+        "trusted Ed25519 public key is malformed",
+    )?;
+    let signature = decode_hex::<64>(
+        &envelope.signature_hex,
+        "release Ed25519 signature is malformed",
+    )?;
+    let payload = signed_payload_bytes(&policy, &envelope)?;
+    UnparsedPublicKey::new(&signature::ED25519, &public_key)
+        .verify(&payload, &signature)
+        .map_err(|_| SupervisorError::IntegrityFailure("recovery release signature verification failed"))?;
+
+    let mut verified = verify_recovery_bundle(
+        recovery_root,
+        manifest_bytes,
+        &sha256_bytes(manifest_bytes),
+    )?;
+    verified.provenance = Some(ReleaseProvenance {
+        channel: envelope.channel,
+        release_version: envelope.release_version,
+        sequence: envelope.sequence,
+        key_id: envelope.key_id,
+        bundle_id: envelope.bundle_id,
+        source_commit: envelope.source_commit,
+        manifest_sha256: envelope.manifest_sha256,
+        signature_sha256: sha256_bytes(signature_bytes),
+        trust_policy_sha256: envelope.trust_policy_sha256,
+        issued_at_unix: envelope.issued_at_unix,
+        expires_at_unix: envelope.expires_at_unix,
+    });
+    Ok(verified)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
