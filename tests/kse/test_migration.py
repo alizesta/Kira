@@ -432,6 +432,30 @@ def test_interrupted_migration_is_restored_from_persisted_checkpoint(tmp_path):
     assert recovered.rollback.restored_sha256 == BEFORE
 
 
+def test_persist_rejects_invalid_transition_before_audit_append(tmp_path):
+    migration_plan = plan(data_scope=("application_metadata",))
+    coordinator = MigrationCoordinator()
+    record = coordinator.create(migration_plan, "migration-append-guard")
+    journal = AuditJournal(
+        tmp_path / "migration-append-guard.jsonl",
+        workflow_id=migration_plan.migration_id,
+    )
+
+    persist_migration_record(record, journal)
+    ready = coordinator.attach_backup(record, backup(migration_plan))
+    assert ready.state is MigrationState.READY
+    persist_migration_record(ready, journal)
+    previous_count = len(journal.events())
+
+    # This record is individually valid, but moving READY back to
+    # BACKUP_REQUIRED would make the durable history unreplayable.
+    rewind = replace(ready, state=MigrationState.BACKUP_REQUIRED, backup=None)
+    with pytest.raises(ValueError, match="invalid state transition"):
+        persist_migration_record(rewind, journal)
+
+    assert len(journal.events()) == previous_count
+
+
 def test_migration_replay_rejects_validly_chained_but_illegal_state_transition(tmp_path):
     migration_plan = plan(data_scope=("application_metadata",))
     coordinator = MigrationCoordinator()
@@ -444,9 +468,15 @@ def test_migration_replay_rejects_validly_chained_but_illegal_state_transition(t
     assert ready.state is MigrationState.READY
     persist_migration_record(ready, journal)
 
-    # This is a structurally valid checkpoint but it moves backwards after READY.
+    # Simulate a validly hash-chained but externally forged checkpoint. The
+    # public persistence API now rejects this transition before append.
     rewind = replace(ready, state=MigrationState.BACKUP_REQUIRED, backup=None)
-    persist_migration_record(rewind, journal)
+    journal.append(
+        event_type="MIGRATION.BACKUP_REQUIRED",
+        correlation_id=journal.events()[-1].correlation_id,
+        source_revision=migration_plan.source_revision,
+        details={"migration_record": rewind.to_dict()},
+    )
     reopened = AuditJournal(journal_path, workflow_id=migration_plan.migration_id)
     with pytest.raises(ValueError, match="invalid state transition"):
         recover_migration_record(reopened, migration_plan.migration_id)
