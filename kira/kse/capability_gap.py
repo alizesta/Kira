@@ -123,6 +123,8 @@ class CapabilityMatch:
     unmatched_operations: tuple[str, ...]
     matched_inputs: tuple[str, ...]
     matched_outputs: tuple[str, ...]
+    tool_categories: tuple[str, ...]
+    parameter_names: tuple[str, ...]
     access_level: int
     permission: int
     backend: str
@@ -135,6 +137,8 @@ class CapabilityMatch:
             "unmatched_operations": list(self.unmatched_operations),
             "matched_inputs": list(self.matched_inputs),
             "matched_outputs": list(self.matched_outputs),
+            "tool_categories": list(self.tool_categories),
+            "parameter_names": list(self.parameter_names),
             "access_level": self.access_level,
             "permission": self.permission,
             "backend": self.backend,
@@ -230,6 +234,8 @@ class CapabilityGapAnalyzer:
                     unmatched_operations=unmatched_operations,
                     matched_inputs=matched_inputs,
                     matched_outputs=matched_outputs,
+                    tool_categories=tool.categories,
+                    parameter_names=tool.parameter_names,
                     access_level=tool.access_level,
                     permission=tool.permission,
                     backend=tool.backend,
