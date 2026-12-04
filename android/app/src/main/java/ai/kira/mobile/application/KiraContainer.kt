@@ -14,6 +14,9 @@ import ai.kira.mobile.data.local.SqliteProviderRepository
 import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
 import ai.kira.mobile.application.provider.ProviderApplicationService
 import ai.kira.mobile.domain.repository.ProviderRepository
+import ai.kira.mobile.domain.repository.ModelGateway
+import ai.kira.mobile.data.remote.OkHttpProviderTransport
+import ai.kira.mobile.application.routing.RoutedModelGateway
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
@@ -41,5 +44,8 @@ class KiraContainer(context: Context) {
     }
     val providers: ProviderApplicationService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ProviderApplicationService(providerRepository, providerDiscovery)
+    }
+    val modelGateway: ModelGateway by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        RoutedModelGateway(providerRepository, OkHttpProviderTransport())
     }
 }
