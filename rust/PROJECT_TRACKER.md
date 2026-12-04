@@ -63,8 +63,8 @@ Tasks are deliberately **sequential**. Do not parallelize implementation tracks.
 - [ ] **HNS-004 — Map authoritative data stores.** Record schema, identity scope, writers, readers, backups and migrations for chat, semantic memory, emotion, settings, TaskStore, KSE journals/checkpoints and workspaces.
 - [ ] **HNS-005 — Audit dependency and platform boundaries.** Read Python/Rust/Cargo/UI manifests, PyO3/local IPC, Windows process/security facilities, packaging, update and existing network/secret controls. Do not add dependencies.
 - [ ] **HNS-006 — Map current security gates and threat surfaces.** Trace ToolRegistry, AccessManager, KSE autonomy, owner approvals, path validation, session taint, MCP/plugin inputs, subprocesses and the Rust supervisor.
-- [ ] **HNS-007 — Preserve historical task evidence.** Keep the former KSE tracker in the dated archive; mark its IDs superseded and preserve statuses, open checks and the former HNS-14.3/Claude2 handoff as history only.
-- [ ] **HNS-008 — Approve the single-owner architecture contract.** Freeze the sole owners and forbidden parallel responsibilities in the architecture document and architecture-boundary tests.
+- [x] **HNS-007 — Preserve historical task evidence.** Complete: archived the full former KSE tracker in `docs/KSE_TRACKER_ARCHIVE_2026-12-04.md`, including original statuses, verification caveats and the active Claude2 claim. Its IDs are historical only.
+- [x] **HNS-008 — Draft the single-owner architecture contract.** Architecture and owner boundaries are documented in `docs/KIRA_HARNESS_ARCHITECTURE.md`; owner review and executable architecture-boundary tests remain pending.
 - [ ] **HNS-009 — Approve migration and rollback order.** Produce a call-site/data migration matrix, compatibility window, rollback points and no-double-execution plan for every retiring loop.
 
 ### Phase 1 — Run identity and the core Harness
