@@ -2,8 +2,9 @@
 //!
 //! A worker runs in a per-invocation AppContainer with no capabilities and a
 //! kill-on-close Job Object. Only the task workspace is granted to the package
-//! SID. The worker receives no inherited handles or ambient environment. This
-//! is a bounded low-risk worker profile, not a VM and not a Tier-C substitute.
+//! SID. The worker inherits only an explicit NUL stdin handle and bounded
+//! stdout/stderr pipe handles; no ambient handles or environment are inherited.
+//! This is a bounded low-risk worker profile, not a VM or Tier-C substitute.
 
 use crate::{
     path_policy::{canonical_directory, canonical_file_under, validate_relative_path},
