@@ -601,14 +601,6 @@ impl Drop for LocalAllocation {
 
 struct OwnedPipeHandle(windows_sys::Win32::Foundation::HANDLE);
 
-impl OwnedPipeHandle {
-    fn release(self) -> windows_sys::Win32::Foundation::HANDLE {
-        let handle = self.0;
-        std::mem::forget(self);
-        handle
-    }
-}
-
 impl Drop for OwnedPipeHandle {
     fn drop(&mut self) {
         if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
