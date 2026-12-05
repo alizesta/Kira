@@ -43,9 +43,12 @@ From the repository root:
 
 The API listens on 127.0.0.1:8080 on the host. Put it behind a TLS reverse proxy before exposing it to the internet. The database is on a persistent named Docker volume and is not published to the host.
 
-Check health locally:
+Check process liveness and database readiness locally:
 
     curl http://127.0.0.1:8080/v1/health
+    curl http://127.0.0.1:8080/v1/health/ready
+
+The first endpoint is liveness only. The readiness endpoint performs a database connectivity probe and returns HTTP 503 when the configured database cannot be reached. The Docker image healthcheck uses readiness.
 
 Interactive API documentation is available at /docs while the service is running. Do not leave interactive docs publicly exposed in a production deployment unless access is restricted.
 
