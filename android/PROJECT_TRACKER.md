@@ -385,7 +385,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
 
 ### Phase 9 — Release readiness and owner acceptance (AND-037–AND-040)
 
-- [ ] **AND-037 — Establish release quality budgets and accessibility acceptance.** Cold start, response latency, Shenava latency, RAM, battery, APK size, TalkBack, touch targets, font scaling, Persian RTL, keyboard and error/empty states.
+- [~] **AND-037 — Establish release quality budgets and accessibility acceptance. — @Hana** Cold start, response latency, Shenava latency, RAM, battery, APK size, TalkBack, touch targets, font scaling, Persian RTL, keyboard and error/empty states.
 - [ ] **AND-038 — Complete security, privacy and data-integrity review.** Recheck credentials, permissions, account/character boundaries, logs, storage, export/delete, migrations, backup and adversarial cases across the app.
 - [ ] **AND-039 — Prepare reproducible release and rollback.** Signing/secret hygiene, artifact provenance, API/version compatibility, staged rollout, migration rollback and safe feature-disable switches.
 - [ ] **AND-040 — Verify Core operational readiness and feature parity.** Validate server deployment requirements (database, HTTPS, secrets, backups, monitoring, abuse/rate limits, migrations/recovery) and complete Android-vs-Windows capability matrix with explicit gaps.
