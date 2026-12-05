@@ -887,7 +887,17 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             SpeechPlaybackState.Initializing -> Text("در حال آماده‌سازی صدای دستگاه…", style = MaterialTheme.typography.labelSmall)
             SpeechPlaybackState.Playing -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("در حال پخش پاسخ", style = MaterialTheme.typography.labelMedium)
-                TextButton(onClick = voiceOutputController::stop) { Text("توقف پخش") }
+                TextButton(
+                    onClick = {
+                        val current = identity
+                        if (current != null) scope.launch {
+                            val result = container.capabilityDispatcher.dispatchFromUserInterface(
+                                "kira.android.voice.speak.stop", current.accountId, current.deviceId, character
+                            )
+                            if (!result.success) errorText = "توقف پخش رد شد: " + (result.safeErrorCode ?: "UNKNOWN")
+                        }
+                    }
+                ) { Text("توقف پخش") }
             }
             is SpeechPlaybackState.Failed -> Text(playback.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             SpeechPlaybackState.Idle -> Unit
