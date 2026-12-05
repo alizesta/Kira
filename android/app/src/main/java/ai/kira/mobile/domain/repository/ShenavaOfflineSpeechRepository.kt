@@ -6,6 +6,7 @@ import ai.kira.mobile.domain.model.ShenavaModelVariant
 interface ShenavaOfflineSpeechRepository {
     fun isModelDownloaded(variant: ShenavaModelVariant): Boolean
     fun downloadModel(variant: ShenavaModelVariant, onProgress: (percent: Int) -> Unit)
+    fun cancelDownload() = Unit
 
     /** Accepts normalized mono PCM float samples at 16 kHz; performs no network access. */
     fun transcribe(samples: FloatArray, sampleRate: Int, variant: ShenavaModelVariant): String

@@ -9,6 +9,7 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -36,6 +37,11 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
     private val inferenceLock = Any()
     @Volatile private var verifiedBundleSignature: String? = null
     @Volatile private var invalidBundleSignature: String? = null
+    @Volatile private var activeDownloadCall: Call? = null
+
+    override fun cancelDownload() {
+        activeDownloadCall?.cancel()
+    }
 
     override fun isModelDownloaded(variant: ShenavaModelVariant): Boolean {
         val directory = modelDirectory(variant)
@@ -102,6 +108,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
                     }
                 }
                 replaceBundle(
+                    variant,
                     listOf(modelPart to model, tokensPart to tokens, manifestPart to File(directory, MANIFEST_FILE))
                 )
                 check(isModelDownloaded(variant) && verifyBundle(variant)) {
@@ -169,7 +176,10 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         onProgress: (downloaded: Long, total: Long) -> Unit
     ) {
         val request = Request.Builder().url(url).header("User-Agent", "Kira-Android").get().build()
-        client.newCall(request).execute().use { response ->
+        val call = client.newCall(request)
+        activeDownloadCall = call
+        try {
+            call.execute().use { response ->
             if (!response.isSuccessful) throw IOException("Shenava download failed (HTTP ${response.code}).")
             val body = response.body ?: throw IOException("Shenava download returned an empty body.")
             val expectedLength = body.contentLength()
@@ -194,6 +204,9 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
                 throw IOException("Shenava download was incomplete.")
             }
             if (downloaded < minimumBytes) throw IOException("Downloaded Shenava artifact is incomplete.")
+            }
+        } finally {
+            if (activeDownloadCall === call) activeDownloadCall = null
         }
     }
 

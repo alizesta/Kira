@@ -137,6 +137,7 @@ class AndroidVoiceInputController(
     /** Cancels microphone/model work and discards all in-memory audio without final transcription. */
     suspend fun cancelAndDiscard() {
         capture.stop()
+        speech.cancelDownload()
         val activeCapture = captureJob
         val activeDownload = downloadJob
         activeCapture?.cancel()
@@ -173,6 +174,7 @@ class AndroidVoiceInputController(
         if (disposed) return
         disposed = true
         capture.stop()
+        speech.cancelDownload()
         scope.cancel()
         worker.close()
     }
