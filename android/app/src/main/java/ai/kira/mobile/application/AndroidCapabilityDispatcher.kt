@@ -19,10 +19,12 @@ import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Single fail-closed execution boundary for Android capabilities. Catalogue metadata is not
@@ -37,32 +39,35 @@ class AndroidCapabilityDispatcher(
     private val appContext = context.applicationContext
     private val handlers = ConcurrentHashMap<String, suspend (JSONObject, CapabilityInvocation) -> JSONObject>()
     private val semaphores = ConcurrentHashMap<String, Semaphore>()
-    private val confirmations = ConcurrentHashMap<String, ConfirmationGrant>()
+    private val confirmationLedger = CapabilityConfirmationLedger(nowMillis)
 
-    private data class ConfirmationGrant(
-        val capabilityId: String,
-        val accountId: String,
-        val deviceId: String,
-        val expiresAtMillis: Long
-    )
-
-    /** Called only from a trusted UI confirmation callback; the returned grant is one-use and scope-bound. */
-    fun issueUserConfirmation(
+    /** Called only after an explicit user approval; grant is bound to exact scope, character and input. */
+    suspend fun issueUserConfirmation(
         capabilityId: String,
         accountId: AccountId,
         deviceId: DeviceId,
+        characterId: ai.kira.mobile.domain.model.CharacterId?,
+        inputJson: String,
         explicitlyConfirmed: Boolean
     ): String {
         require(explicitlyConfirmed) { "Explicit user confirmation is required." }
         val descriptor = AndroidCapabilityCatalog.get(capabilityId)
             ?: throw UnsupportedOperationException("Unknown Android capability.")
-        require(descriptor.requiresUserConfirmation || descriptor.effect != CapabilityEffect.READ_ONLY) { "This capability does not accept confirmation grants." }
-        requireActiveLocalScope(accountId, deviceId)
-        val token = UUID.randomUUID().toString()
-        confirmations[token] = ConfirmationGrant(
-            capabilityId, accountId.value, deviceId.value, nowMillis().coerceAtLeast(0L) + CONFIRMATION_TTL_MILLIS
+        require(descriptor.availability == ai.kira.mobile.domain.model.CapabilityAvailability.IMPLEMENTED)
+        require(descriptor.requiresUserConfirmation || descriptor.effect != CapabilityEffect.READ_ONLY) {
+            "This capability does not accept confirmation grants."
+        }
+        require(CapabilityInputValidator.validate(descriptor, inputJson) != null) {
+            "Capability input is invalid."
+        }
+        withContext(Dispatchers.IO) { requireActiveLocalScope(accountId, deviceId) }
+        return confirmationLedger.issue(
+            capabilityId,
+            accountId.value,
+            deviceId.value,
+            characterId?.value,
+            CapabilityInputValidator.digest(inputJson)
         )
-        return token
     }
 
     /** Application composition only; handlers are never registered from model or Skill content. */
@@ -78,7 +83,7 @@ class AndroidCapabilityDispatcher(
         }
     }
 
-    /** Use only from an actual user-initiated UI callback; the callback itself is the confirmation gesture. */
+    /** Use only from an actual user-initiated UI callback; the callback is the approval gesture. */
     suspend fun dispatchFromUserInterface(
         capabilityId: String,
         accountId: AccountId,
@@ -88,12 +93,37 @@ class AndroidCapabilityDispatcher(
     ): CapabilityExecutionResult {
         val descriptor = AndroidCapabilityCatalog.get(capabilityId)
             ?: return failure(capabilityId, "UNKNOWN_CAPABILITY")
-        val token = if (descriptor.requiresUserConfirmation) {
-            issueUserConfirmation(capabilityId, accountId, deviceId, explicitlyConfirmed = true)
+        val needsGrant = descriptor.requiresUserConfirmation || descriptor.effect != CapabilityEffect.READ_ONLY
+        val token = if (needsGrant) {
+            try {
+                issueUserConfirmation(
+                    capabilityId, accountId, deviceId, characterId, inputJson, explicitlyConfirmed = true
+                )
+            } catch (_: Exception) {
+                return failure(capabilityId, "USER_CONFIRMATION_UNAVAILABLE")
+            }
         } else null
         return dispatch(CapabilityInvocation(
             capabilityId, accountId, deviceId, characterId,
             CapabilityOrigin.USER_INTERFACE, inputJson, token
+        ))
+    }
+
+    /** Persistent autoplay is accepted only for TTS after the active character opted in. */
+    suspend fun dispatchWithUserPreference(
+        capabilityId: String,
+        accountId: AccountId,
+        deviceId: DeviceId,
+        characterId: ai.kira.mobile.domain.model.CharacterId,
+        inputJson: String,
+        preferenceEnabled: Boolean
+    ): CapabilityExecutionResult {
+        if (capabilityId != "kira.android.voice.speak" || !preferenceEnabled) {
+            return failure(capabilityId, "USER_PREFERENCE_NOT_GRANTED")
+        }
+        return dispatch(CapabilityInvocation(
+            capabilityId, accountId, deviceId, characterId,
+            CapabilityOrigin.USER_PREFERENCE, inputJson, null
         ))
     }
 
@@ -106,28 +136,38 @@ class AndroidCapabilityDispatcher(
         if (Build.VERSION.SDK_INT < descriptor.minimumAndroidApi) {
             return failure(invocation.capabilityId, "ANDROID_VERSION_UNSUPPORTED")
         }
+        if (invocation.origin == CapabilityOrigin.USER_PREFERENCE &&
+            invocation.capabilityId != "kira.android.voice.speak"
+        ) return failure(invocation.capabilityId, "INVALID_CAPABILITY_ORIGIN")
         try {
-            requireActiveLocalScope(invocation.accountId, invocation.deviceId)
-            if (invocation.origin != CapabilityOrigin.USER_INTERFACE &&
-                descriptor.effect != CapabilityEffect.READ_ONLY &&
-                invocation.confirmationToken.isNullOrBlank()
-            ) return failure(invocation.capabilityId, "USER_CONFIRMATION_REQUIRED")
-
-            val input = validateInput(descriptor, invocation.inputJson)
+            withContext(Dispatchers.IO) {
+                requireActiveLocalScope(invocation.accountId, invocation.deviceId)
+            }
+            val input = CapabilityInputValidator.validate(descriptor, invocation.inputJson)
                 ?: return failure(invocation.capabilityId, "INVALID_INPUT")
             if (!hasRequiredPermission(descriptor.permission, input)) {
                 return failure(invocation.capabilityId, "OS_PERMISSION_REQUIRED")
             }
-            if ((descriptor.requiresUserConfirmation ||
-                    (invocation.origin != CapabilityOrigin.USER_INTERFACE && descriptor.effect != CapabilityEffect.READ_ONLY)) &&
-                !consumeConfirmation(invocation)) {
-                return failure(invocation.capabilityId, "USER_CONFIRMATION_REQUIRED")
-            }
+            val needsGrant = descriptor.requiresUserConfirmation ||
+                descriptor.effect != CapabilityEffect.READ_ONLY
+            if (needsGrant && invocation.origin != CapabilityOrigin.USER_PREFERENCE &&
+                !confirmationLedger.consume(
+                    invocation.confirmationToken,
+                    invocation.capabilityId,
+                    invocation.accountId.value,
+                    invocation.deviceId.value,
+                    invocation.characterId?.value,
+                    CapabilityInputValidator.digest(invocation.inputJson)
+                )
+            ) return failure(invocation.capabilityId, "USER_CONFIRMATION_REQUIRED")
+
             val handler = handlers[descriptor.id]
                 ?: return failure(invocation.capabilityId, "CAPABILITY_NOT_WIRED")
             val semaphore = semaphores.getOrPut(descriptor.id) { Semaphore(descriptor.concurrencyLimit) }
-            val output = semaphore.withPermit {
-                withTimeout(descriptor.timeoutMillis) { handler(input, invocation) }
+            val output = withContext(Dispatchers.IO) {
+                semaphore.withPermit {
+                    withTimeout(descriptor.timeoutMillis) { handler(input, invocation) }
+                }
             }
             val encoded = output.toString()
             if (encoded.toByteArray(Charsets.UTF_8).size > MAX_OUTPUT_BYTES) {
@@ -135,6 +175,7 @@ class AndroidCapabilityDispatcher(
             }
             return CapabilityExecutionResult(descriptor.id, true, encoded)
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
             return failure(invocation.capabilityId, "EXECUTION_TIMEOUT")
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -151,38 +192,6 @@ class AndroidCapabilityDispatcher(
         if (active.accountId != accountId || active.deviceId != deviceId) {
             throw SecurityException("Capability invocation is outside the active installation identity.")
         }
-    }
-
-    private fun validateInput(
-        descriptor: ai.kira.mobile.domain.model.AndroidCapabilityDescriptor,
-        raw: String
-    ): JSONObject? {
-        if (raw.toByteArray(Charsets.UTF_8).size > descriptor.maxInputBytes) return null
-        val input = runCatching { JSONObject(raw) }.getOrNull() ?: return null
-        val allowed = descriptor.inputs.associateBy { it.name }
-        val keys = input.keys().asSequence().toSet()
-        if (keys.any { it !in allowed }) return null
-        for (field in descriptor.inputs) {
-            if (!input.has(field.name)) {
-                if (field.required) return null
-                continue
-            }
-            val value = input.opt(field.name)
-            when (field.type) {
-                CapabilityInputType.STRING -> {
-                    if (value !is String || (field.maxLength > 0 && value.length > field.maxLength)) return null
-                }
-                CapabilityInputType.BOOLEAN -> if (value !is Boolean) return null
-                CapabilityInputType.INTEGER -> {
-                    if (value !is Number) return null
-                    val number = value.toLong()
-                    if (number.toDouble() != value.toDouble()) return null
-                    if (field.minimum != null && number < field.minimum) return null
-                    if (field.maximum != null && number > field.maximum) return null
-                }
-            }
-        }
-        return input
     }
 
     private fun hasRequiredPermission(
@@ -205,21 +214,11 @@ class AndroidCapabilityDispatcher(
         ai.kira.mobile.domain.model.CapabilityPermission.CAMERA -> false
     }
 
-    private fun consumeConfirmation(invocation: CapabilityInvocation): Boolean {
-        val token = invocation.confirmationToken ?: return false
-        val grant = confirmations.remove(token) ?: return false
-        return grant.capabilityId == invocation.capabilityId &&
-            grant.accountId == invocation.accountId.value &&
-            grant.deviceId == invocation.deviceId.value &&
-            grant.expiresAtMillis >= nowMillis()
-    }
-
     private fun failure(capabilityId: String, code: String) =
         CapabilityExecutionResult(capabilityId, false, safeErrorCode = code)
 
     private companion object {
         const val MAX_OUTPUT_BYTES = 1_048_576
-        const val CONFIRMATION_TTL_MILLIS = 60_000L
         const val ContentResolverScheme = "content"
     }
 }
