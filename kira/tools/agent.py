@@ -491,6 +491,9 @@ class ToolAgent(AutonomyMixin):
                 return False
         self._pending_by_session.pop(owner, None)
         self._pending_new_sessions.discard(owner)
+        getattr(self, "_harness_paused", {}).pop(owner, None)
+        if getattr(self, "_harness_store", None):
+            self._harness_store.forget(owner)                   # a discarded approval must not come back after a restart
         self._resume_sessions.discard(owner)
         self._pause_requests.discard(owner)
         self._cancel_plan_requests.discard(owner)
