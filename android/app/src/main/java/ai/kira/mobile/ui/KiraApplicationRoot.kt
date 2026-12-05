@@ -90,6 +90,8 @@ import ai.kira.mobile.platform.notifications.SafeNotificationDigest
 import ai.kira.mobile.platform.discovery.AndroidPcDiscovery
 import ai.kira.mobile.platform.discovery.DiscoveredKiraPc
 import ai.kira.mobile.application.CoreConnectedServices
+import ai.kira.mobile.application.chat.ChatOutboxFailurePolicy
+import ai.kira.mobile.data.remote.CoreTransportException
 import ai.kira.mobile.application.routing.ProviderRouteSelector
 import androidx.compose.material3.Checkbox
 import ai.kira.mobile.domain.model.CharacterCatalog
@@ -507,12 +509,13 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
 
             suspend fun settleOutboxAfterFailure(failure: Throwable? = null) {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    if (failure is ModelGatewayException && failure.kind == ModelFailureKind.NO_ELIGIBLE_ROUTE) {
+                    val safeErrorCode = ChatOutboxFailurePolicy.safeErrorCode(failure)
+                    if (ChatOutboxFailurePolicy.isKnownRejected(failure)) {
                         container.chatOutboxRepository.reject(
                             currentIdentity.accountId,
                             currentIdentity.deviceId,
                             requestId,
-                            "NO_ELIGIBLE_ROUTE"
+                            safeErrorCode
                         )
                     } else {
                         try {
@@ -520,7 +523,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                                 currentIdentity.accountId,
                                 currentIdentity.deviceId,
                                 requestId,
-                                "REQUEST_OUTCOME_UNKNOWN"
+                                safeErrorCode
                             )
                         } catch (_: Exception) {
                             runCatching {
