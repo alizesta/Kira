@@ -21,6 +21,11 @@ object AndroidCapabilityCatalog {
             CapabilityAvailability.IMPLEMENTED, false, 128, 10_000, 1, 26
         ),
         AndroidCapabilityDescriptor(
+            "kira.android.voice.speak.stop", 1, emptyList(),
+            CapabilityPermission.NONE, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.IMPLEMENTED, false, 128, 10_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
             "kira.android.voice.speak", 1,
             listOf(CapabilityInputField("text", CapabilityInputType.STRING, maxLength = 20_000)),
             CapabilityPermission.NONE, CapabilityEffect.DEVICE_CAPTURE,
