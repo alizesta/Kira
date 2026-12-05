@@ -1,5 +1,5 @@
 """Kode as a Harness run, first slice (HNS-114): the mission gets a durable Run lifecycle.
-The plan loop, model calls and approvals still live in KodeAutonomousEngine."""
+The plan loop, model calls and approvals still live in the Kode engine."""
 from __future__ import annotations
 
 import time
