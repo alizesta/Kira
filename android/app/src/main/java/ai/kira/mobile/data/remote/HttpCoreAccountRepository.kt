@@ -92,8 +92,20 @@ internal class HttpCoreAccountRepository(
 
     override suspend fun currentSession(): CoreAccountSession? = withContext(Dispatchers.IO) {
         val current = tokenStore.read() ?: return@withContext null
+        val canonicalAccountId = runCatching {
+            java.util.UUID.fromString(current.accountId).toString()
+        }.getOrElse {
+            tokenStore.clear()
+            throw CoreTransportException(
+                CoreFailureKind.INVALID_RESPONSE,
+                message = "Stored Kira Core session has an invalid account binding."
+            )
+        }
+        if (canonicalAccountId != current.accountId) {
+            tokenStore.save(current.copy(accountId = canonicalAccountId))
+        }
         CoreAccountSession(
-            accountId = current.accountId,
+            accountId = canonicalAccountId,
             deviceId = identity.getOrCreate().deviceId,
             expiresAtEpochSeconds = current.expiresAtEpochSeconds,
             deviceRegistered = current.deviceRegistered

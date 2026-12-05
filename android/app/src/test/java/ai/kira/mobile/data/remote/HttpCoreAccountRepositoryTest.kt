@@ -76,6 +76,22 @@ class HttpCoreAccountRepositoryTest {
     }
 
     @Test
+    fun currentSessionNormalizesLegacyUppercaseAccountScope() = runBlocking {
+        val store = FakeTokenStore().apply {
+            tokens = StoredCoreSessionTokens(
+                "access", "refresh", "550E8400-E29B-41D4-A716-446655440000", 100L, true
+            )
+        }
+        val transport = FakeTransport()
+
+        val session = repository(store, transport).currentSession()
+
+        assertEquals("550e8400-e29b-41d4-a716-446655440000", session?.accountId)
+        assertEquals("550e8400-e29b-41d4-a716-446655440000", store.tokens?.accountId)
+        assertEquals(emptyList<String>(), transport.paths)
+    }
+
+    @Test
     fun refreshReplacesBothTokensBeforeRegisteringDevice() = runBlocking {
         val store = FakeTokenStore().apply {
             tokens = StoredCoreSessionTokens("old-access", "old-refresh", "550e8400-e29b-41d4-a716-446655440000", 100L, true)
