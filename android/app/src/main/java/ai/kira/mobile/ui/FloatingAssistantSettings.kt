@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ internal fun FloatingAssistantSettings() {
     var localStatus by remember { mutableStateOf<String?>(null) }
 
     fun startAssistant() {
+        FloatingAssistantState.setStatus(null)
         try {
             ContextCompat.startForegroundService(
                 context,
@@ -79,6 +81,10 @@ internal fun FloatingAssistantSettings() {
         }
     }
 
+    LaunchedEffect(running, serviceStatus) {
+        if (running || serviceStatus != null) pendingStart = false
+    }
+
     KiraCard {
         Text("دستیار شناور Kira", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -104,6 +110,7 @@ internal fun FloatingAssistantSettings() {
                         KiraFloatingAssistantService.stop(context)
                     } else {
                         pendingStart = true
+                        FloatingAssistantState.setStatus(null)
                         if (!Settings.canDrawOverlays(context)) {
                             overlaySettingsLauncher.launch(
                                 Intent(

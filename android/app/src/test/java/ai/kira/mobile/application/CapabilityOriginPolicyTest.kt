@@ -7,7 +7,7 @@ import org.junit.Test
 
 class CapabilityOriginPolicyTest {
     @Test
-    fun providerCredentialOperationsAreUiOnly() {
+    fun credentialMutationsAndCameraLaunchAreUiOnly() {
         listOf(
             "kira.android.provider.discover.setup",
             "kira.android.provider.connect",

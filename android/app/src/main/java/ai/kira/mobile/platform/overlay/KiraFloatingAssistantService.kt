@@ -103,8 +103,8 @@ class KiraFloatingAssistantService : Service() {
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(14), 0, dp(14), 0)
-            minWidth = dp(64)
-            minHeight = dp(48)
+            minimumWidth = dp(64)
+            minimumHeight = dp(48)
             contentDescription = "باز کردن برنامه Kira"
             isFocusable = true
             isClickable = true
@@ -120,8 +120,8 @@ class KiraFloatingAssistantService : Service() {
             textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            minWidth = dp(48)
-            minHeight = dp(48)
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
             contentDescription = "بستن دستیار شناور"
             isFocusable = true
             isClickable = true
