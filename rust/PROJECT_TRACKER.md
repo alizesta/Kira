@@ -139,8 +139,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [x] **HNS-064 — DONE (@Claude; regression test in tests/test_harness_aci_boundaries.py) — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
 - [ ] **HNS-065 — Adapt native function calls to ToolRegistry.** Register native calls as descriptors; every invocation goes through registry authority.
 - [x] **HNS-066 — DONE (@Claude; parser only, regression test) — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.
-- [ ] **HNS-067 — Adapt MCP registration and invocation.** Make `kira/mcp/registry.py`/`hub.py` expose descriptors; all calls dispatch through ACI.
-- [ ] **HNS-068 — Adapt plugin registration and invocation.** Make `kira/plugins` contribute descriptors only; plugin-specific dispatch is forbidden.
+- [x] **HNS-067 — DONE (@Claude; MCP tools register as ToolRegistry descriptors; regression test) — Adapt MCP registration and invocation.** Make `kira/mcp/registry.py`/`hub.py` expose descriptors; all calls dispatch through ACI.
+- [x] **HNS-068 — DONE (@Claude; audit: tools/plugin_loader.py registers read-only external descriptors, no own dispatch) — Adapt plugin registration and invocation.** Make `kira/plugins` contribute descriptors only; plugin-specific dispatch is forbidden.
 - [ ] **HNS-069 — Adapt UI commands to ACI.** Route explicit UI/system commands through the same invocation validator and policy gate.
 - [~] **HNS-070 — IN PROGRESS (@Claude): `kira/harness/dispatcher.py` for Harness runs.** Open: native, MCP, plugin and UI-originated calls.
 - [~] **HNS-071 — IN PROGRESS (@Claude audit: `ToolRegistry.clean_args` already checks types, enums, unknown and required keys; generic size/range/path limits open) — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
@@ -157,12 +157,12 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-079 — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
 - [ ] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization.
 - [ ] **HNS-081 — Integrate Game Mode safety constraints.** Preserve competitive-safe restrictions and route them through central policy.
-- [ ] **HNS-082 — Propagate provenance and taint.** Track web, clipboard, desktop/UIA, files, repository, MCP, plugin, model and tool-result sources.
+- [~] **HNS-082 — IN PROGRESS (@Claude; audit: external results already taint the turn in AccessManager; per-source provenance open) — Propagate provenance and taint.** Track web, clipboard, desktop/UIA, files, repository, MCP, plugin, model and tool-result sources.
 - [ ] **HNS-083 — Classify side-effect and protected action levels.** Define read-only, reversible write, external, destructive/system and security-policy actions with approval thresholds.
 - [ ] **HNS-084 — Implement immutable approval tickets.** Bind approval to run/invocation IDs, argument digest, capability version, scope, policy version, expiry and nonce.
 - [ ] **HNS-085 — Implement approval pause UI adapter.** Render action/risk evidence in Qt; UI displays a policy decision and cannot change it.
-- [ ] **HNS-086 — Resume same Run after approval.** Consume approval once and resume exact paused invocation; no fresh run may broaden scope.
-- [ ] **HNS-087 — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse.
+- [~] **HNS-086 — IN PROGRESS (@Claude; Harness resumes the same Run once; resume after restart open) — Resume same Run after approval.** Consume approval once and resume exact paused invocation; no fresh run may broaden scope.
+- [~] **HNS-087 — IN PROGRESS (@Claude; replay, changed args and Stop revocation tested; policy/base version open) — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse.
 - [ ] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat.
 - [ ] **HNS-089 — Add adversarial policy tests.** Cover injection, confused deputy, path traversal, scope escalation, tool spoofing, taint bypass and policy downgrade.
 
