@@ -19,9 +19,18 @@ class SqliteLocalIdentityRepository(private val database: KiraLocalDatabase) : L
                 arrayOf(DEVICE_ID_KEY)
             ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
-            val deviceId = stored?.let { runCatching { DeviceId(it) }.getOrNull() }
-                ?: DeviceId(UUID.randomUUID().toString())
+            if (stored != null) {
+                val deviceId = runCatching { DeviceId(stored) }.getOrElse { error ->
+                    throw IllegalStateException(
+                        "Stored local device identity is invalid; refusing to rotate the local data scope.",
+                        error
+                    )
+                }
+                db.setTransactionSuccessful()
+                return LocalIdentity(AccountId("local:${deviceId.value}"), deviceId)
+            }
 
+            val deviceId = DeviceId(UUID.randomUUID().toString())
             val inserted = db.insertWithOnConflict(
                 "app_metadata", null,
                 ContentValues().apply {
