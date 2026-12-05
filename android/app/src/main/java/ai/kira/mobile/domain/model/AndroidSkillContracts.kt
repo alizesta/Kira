@@ -7,6 +7,7 @@ data class AndroidSkillDescriptor(
     val version: Int,
     val displayName: String,
     val description: String,
+    val instruction: String,
     val capabilityId: String,
     val supportedCharacters: Set<CharacterId>,
     val risk: AndroidSkillRisk,
@@ -18,6 +19,7 @@ data class AndroidSkillDescriptor(
         require(version > 0)
         require(displayName.isNotBlank() && displayName.length <= 64)
         require(description.isNotBlank() && description.length <= 240)
+        require(instruction.isNotBlank() && instruction.length <= 2_000)
         require(capabilityId.matches(Regex("kira\\.android\\.[a-z0-9_.-]{1,96}")))
         require(supportedCharacters.isNotEmpty())
         require(risk != AndroidSkillRisk.EXPLICIT_DEVICE_OUTPUT || requiresUserConfirmation)
