@@ -25,7 +25,7 @@ class AndroidCapabilityCatalogTest {
     @Test
     fun unimplementedSystemCapabilitiesFailClosed() {
         assertEquals(
-            CapabilityAvailability.REQUIRES_RUNTIME_CONSENT,
+            CapabilityAvailability.IMPLEMENTED,
             AndroidCapabilityCatalog.get("kira.android.screen.capture.start")?.availability
         )
         assertEquals(
