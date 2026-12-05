@@ -1122,7 +1122,7 @@ private fun SettingsLanding(
         LocalDataPortabilitySettings(container, identity)
         NotificationPrivacySettings()
         PcDiscoverySettings()
-        ScreenContextSettings()
+        ScreenContextSettings(container, identity)
         ProviderSettings(container, identity)
         VoiceSettings(container, identity, selectedCharacter)
     }
