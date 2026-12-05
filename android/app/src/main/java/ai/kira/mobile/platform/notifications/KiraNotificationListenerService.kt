@@ -3,6 +3,7 @@ package ai.kira.mobile.platform.notifications
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import ai.kira.mobile.BuildConfig
 
 /**
  * Optional read-only notification adapter.
@@ -12,7 +13,9 @@ import android.service.notification.StatusBarNotification
  */
 class KiraNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null || !NotificationCapabilityPreferences.isEnabled(this)) return
+        if (!BuildConfig.KIRA_ENABLE_NOTIFICATION_BRIDGE ||
+            sbn == null || !NotificationCapabilityPreferences.isEnabled(this)
+        ) return
         if (sbn.isOngoing || sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (sbn.packageName in BLOCKED_PACKAGES) return
 
