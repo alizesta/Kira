@@ -1,0 +1,48 @@
+# Android Capability Dispatcher
+
+\`\`\`text
+UI / Model adapter / Skill adapter
+              |
+              v
+      AndroidCapabilityDispatcher
+              |
+              +-- active local account + device scope
+              +-- versioned descriptor lookup
+              +-- bounded strict JSON schema validation
+              +-- Android runtime permission / picker grant
+              +-- one-use confirmation and OS-consent grants
+              +-- per-capability semaphore + timeout
+              |
+              v
+       application-owned handlers
+\`\`\`
+
+## Execution boundary
+
+\`AndroidCapabilityCatalog\` is metadata only. It does not authorize execution and cannot register handlers. Only the \`KiraContainer\` composition root registers the fixed handlers. Model and Skill adapters use \`dispatchFromModel\` / \`dispatchFromSkill\`; the caller cannot supply an origin through JSON. UI actions use \`dispatchFromUserInterface\` only from an actual user action or the completion callback of a user-approved Android system picker/permission flow.
+
+Every dispatch verifies the installation's current local account/device identity and \`DeviceModeCapabilityBoundary\`. Input is strict JSON: unknown fields, wrong types, missing required fields, oversized UTF-8 input and out-of-range values fail closed. Handlers execute on \`Dispatchers.IO\`, under the descriptor's semaphore and timeout. Output JSON is capped at 1 MiB. Cancellation is propagated rather than converted into a successful result.
+
+## Implemented handlers
+
+| Capability | Permission / approval | Handler behavior |
+|---|---|---|
+| \`kira.android.voice.capture.start\` | RECORD_AUDIO + one-use user grant | Starts Shenava capture; succeeds only if controller enters \`Recording\` |
+| \`kira.android.voice.capture.stop\` | One-use user grant | Stops the active capture request |
+| \`kira.android.voice.speak\` | One-use user grant, or verified character-scoped autoplay preference | Speaks bounded text through the configured Android voice output |
+| \`kira.android.voice.speak.stop\` | One-use user grant | Stops active speech output |
+| \`kira.android.document.read\` | User-selected \`content://\` read grant | Reads only the selected supported text document with existing MIME/byte/character bounds |
+| \`kira.android.screen.capture.start\` | Android MediaProjection result + notification permission where required + one-use user grant | Consumes an in-memory, account/device-bound consent token and starts the foreground capture service |
+| \`kira.android.screen.capture.stop\` | One-use user grant | Stops the foreground capture service |
+
+\`kira.android.notifications.read\` and \`kira.android.camera.capture\` remain explicitly \`UNSUPPORTED\`; no handler is registered. A catalog entry is never treated as proof that a feature is available.
+
+## Confirmation and consent
+
+Generic confirmation grants are in-memory, expire after 60 seconds, are capped at 128 pending entries, and are bound to capability ID, account, device, character and SHA-256 of the exact input JSON. A successful dispatch consumes the grant once. A mismatch cannot authorize execution; expired grants are removed. Persistent autoplay is a separate narrowly scoped origin: it is accepted only for \`voice.speak\`, only when the active character's stored \`voice.settings\` value is valid and has autoplay enabled.
+
+MediaProjection result data is held only in an in-memory one-use ledger, scoped to account/device, capped at eight pending entries and expiring after 30 seconds. The generic confirmation grant is also required. The OS result data is consumed only by the registered screen-capture handler and is never serialized or persisted.
+
+## Verification state
+
+JUnit coverage is authored for strict input schemas, payload bounds, confirmation scope/character/input binding, one-use semantics, expiry and catalog contracts. Tests have not been run in this work session. Gradle compilation, Android permission flows, MediaProjection service behavior, real microphone/TTS/document providers, timeout/cancellation behavior and device/emulator execution remain phase-gate work. GitHub Actions were not run.
