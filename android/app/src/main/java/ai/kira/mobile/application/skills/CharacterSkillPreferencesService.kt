@@ -55,7 +55,7 @@ class CharacterSkillPreferencesService(
         var remaining = MAX_PROMPT_CHARS - header.length
         for (skill in enabled) {
             if (remaining <= 0) break
-            val prefix = "\n[\${skill.displayName} · \${skill.id} v\${skill.version}] "
+            val prefix = "\n[${skill.displayName} · ${skill.id} v${skill.version}] "
             val available = remaining - prefix.length
             if (available <= 0) break
             val instruction = safePrefix(skill.instruction, minOf(available, MAX_INSTRUCTION_CHARS))
