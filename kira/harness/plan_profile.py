@@ -20,6 +20,11 @@ def step_executor(registry):
     return _dispatcher.get() or registry
 
 
+def verified_executor(registry, policy):
+    """A fresh Dispatcher for one approved action: its result is checked on disk like any Harness action."""
+    return Dispatcher(registry, file_verifiers(policy) if policy is not None else None)
+
+
 def run_planned_turn(agent, turn, store=None, character_id: str = "kira") -> dict:
     """turn() unchanged. A turn that leaves its plan unfinished ends in safe_stop; resuming starts a new run."""
     if store is None:
@@ -40,7 +45,7 @@ def run_planned_turn(agent, turn, store=None, character_id: str = "kira") -> dic
     to(S.ADMITTED, S.CONTEXT_READY, S.MODEL_TURN)
     started = time.time()
     policy = getattr(agent, "policy", None)
-    token = _dispatcher.set(Dispatcher(agent.registry, file_verifiers(policy) if policy is not None else None))
+    token = _dispatcher.set(verified_executor(agent.registry, policy))
     try:
         result = turn()
     except BaseException:

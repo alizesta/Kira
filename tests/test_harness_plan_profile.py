@@ -61,3 +61,23 @@ def test_steps_go_through_the_run_dispatcher_only_inside_a_run(tmp_path):
     run_planned_turn(agent, lambda: seen.append(step_executor(agent.registry)) or {}, Store())
     assert type(seen[0]).__name__ == "Dispatcher"
     assert step_executor(agent.registry) is agent.registry
+
+
+def test_an_approved_action_is_not_reported_done_when_the_disk_disagrees(tmp_path):
+    from kira.harness.plan_profile import verified_executor
+    from kira.tools.registry import OK, ToolResult
+
+    class Registry:
+        access = None
+
+        def execute(self, name, args, confirmed=False):
+            return ToolResult(name, OK, "done", args)
+
+    class Policy:
+        def check(self, value, must_exist=False):
+            return value
+
+    still_there = tmp_path / "a.txt"
+    still_there.write_text("x")
+    result = verified_executor(Registry(), Policy()).execute("delete_file", {"path": str(still_there)}, confirmed=True)
+    assert not result.ok

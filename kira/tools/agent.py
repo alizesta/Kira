@@ -30,7 +30,7 @@ from .autonomy import AutonomyMixin
 from .access import PathPolicy
 from .builtin import build_registry
 from ..harness import adapters_chat as harness_bridge
-from ..harness.plan_profile import run_planned_turn
+from ..harness.plan_profile import run_planned_turn, verified_executor
 from ..harness.store import make_pending_store
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
 from . import fast_commands
@@ -598,7 +598,9 @@ class ToolAgent(AutonomyMixin):
                 turn.runtime.resume(state, True)
                 return self._harness_outcome(turn, state, None)["text"]
             self.registry.access.grant(pending.tool, pending.args)
-            result = self.registry.execute(pending.tool, pending.args, confirmed=True)
+            executor = (verified_executor(self.registry, getattr(self, "policy", None))
+                        if harness_bridge.enabled() else self.registry)
+            result = executor.execute(pending.tool, pending.args, confirmed=True)
             tool_meta = self.registry.get(result.tool)
             if result.ok and tool_meta is not None and tool_meta.verifies_result:
                 self._memoize(result)
