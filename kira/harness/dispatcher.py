@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from ..request_trace import trace
-from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, ToolResult
+from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, SENSITIVE, ToolResult
 from .contracts.result import Outcome, outcome_of
 
 
@@ -17,12 +17,16 @@ class Dispatcher:
         self.verifiers = dict(verifiers or {})                 # tool name -> check(args, result) -> bool
         import kira_harness_core                               # imported here: only Harness turns need the native core
         self._guard = kira_harness_core.RepeatGuard()
+        self._done = set()                                     # sensitive actions that already succeeded in this run (HNS-059)
 
     def execute(self, name, args, confirmed=False):
         if self.allowed is not None and name not in self.allowed:
             trace("policy_decision", tool=name, decision="deny_scope")
             return ToolResult(name, DENIED, "این ابزار در محدوده‌ی همین اجرا نیست و اجرا نشد.", args)
         key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
+        if key in self._done:
+            trace("policy_decision", tool=name, decision="deny_replay")
+            return ToolResult(name, DENIED, "این عملیات حساس همین حالا در همین اجرا انجام شده؛ دوباره اجرا نشد.", args)
         if not self._guard.allows(key):
             trace("policy_decision", tool=name, decision="deny_repeat")
             return ToolResult(name, DENIED, "همین عملیات قبلاً ناموفق بوده؛ دوباره اجرا نشد. روش دیگری امتحان کن یا صادقانه بگو نشد.", args)
@@ -39,5 +43,7 @@ class Dispatcher:
             trace("verify", tool=result.tool, passed=passed)
         if result.status not in (OK, NEEDS_CONFIRM):
             self._guard.record_failure(key, outcome_of(result) == Outcome.UNCERTAIN)
+        if result.status == OK and result.level >= SENSITIVE:
+            self._done.add(key)
         trace("capability_outcome", tool=result.tool, outcome=outcome_of(result).value)
         return result

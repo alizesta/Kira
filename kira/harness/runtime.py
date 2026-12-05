@@ -14,6 +14,7 @@ from ..tools import protocol
 from ..tools.registry import NEEDS_CONFIRM, OK, ERROR, redact_secrets
 from .contracts.identity import RunId
 from .dispatcher import Dispatcher
+from .contracts.risk import APPROVAL_TTL, POLICY_VERSION
 from .contracts.run import Run, RunInput, RunStatus as S
 from .lifecycle.state_machine import TERMINAL, transition
 
@@ -32,9 +33,9 @@ class RunState:
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
 
 
-def _ticket(run_id: str, tool: str, args) -> str:
-    """Digest binding one approval to one run and one exact invocation (HNS-084)."""
-    text = json.dumps([run_id, tool, args], sort_keys=True, ensure_ascii=False, default=str)
+def _ticket(run_id: str, tool: str, args, expires=0) -> str:
+    """Digest binding one approval to one run, one exact invocation, the policy version and an expiry (HNS-084)."""
+    text = json.dumps([run_id, tool, args, POLICY_VERSION, expires], sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -71,10 +72,15 @@ class HarnessRuntime:
             if self.store is not None:
                 self.store.take_pending(state.run.run_id.value)
             state.budget.resume()
-            intact = call.get("ticket") in (None, _ticket(state.run.run_id.value, call["tool"], call["args"]))
+            expires = call.get("expires", 0)
+            intact = call.get("ticket") in (None, _ticket(state.run.run_id.value, call["tool"], call["args"], expires))
+            stale = bool(expires) and time.time() > expires
 
             def step(st):
-                if approved and not intact:                # what was shown is not what would run
+                if approved and stale:
+                    self._to(st, S.ACTION_RESULT)
+                    self._feed(st, call["tool"], "denied", "مهلت این تأیید تمام شده؛ اجرا نشد. در صورت نیاز دوباره درخواست کن.")
+                elif approved and not intact:                # what was shown is not what would run
                     self._to(st, S.ACTION_RESULT)
                     self._feed(st, call["tool"], "denied", "مشخصات عملیات بعد از درخواست تأیید تغییر کرده؛ اجرا نشد.")
                 elif not approved:
@@ -180,8 +186,9 @@ class HarnessRuntime:
             return
         if result.status == NEEDS_CONFIRM:
             frozen = deepcopy(dict(result.args))
-            state.pending = {"tool": result.tool, "args": frozen, "summary": result.summary,
-                             "ticket": _ticket(state.run.run_id.value, result.tool, frozen)}
+            expires = int(time.time()) + APPROVAL_TTL
+            state.pending = {"tool": result.tool, "args": frozen, "summary": result.summary, "expires": expires,
+                             "ticket": _ticket(state.run.run_id.value, result.tool, frozen, expires)}
             self._to(state, S.APPROVAL_REQUIRED)
             self._to(state, S.PAUSED)
             state.budget.pause()
