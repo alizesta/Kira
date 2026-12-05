@@ -200,7 +200,32 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
     private fun replaceBundle(variant: ShenavaModelVariant, replacements: List<Pair<File, File>>) {
         val backups = replacements.map { (_, destination) -> File(destination.parentFile, destination.name + ".backup") }
         val installed = BooleanArray(replacements.size)
-        backups.forEach { it.delete() }
+
+        // Recover backups left by a process death before starting another replacement.
+        if (backups.any(File::exists)) {
+            if (verifyBundle(variant)) {
+                backups.forEach { backup ->
+                    if (backup.exists() && !backup.delete()) {
+                        throw IOException("Unable to remove a stale Shenava backup.")
+                    }
+                }
+            } else {
+                backups.forEachIndexed { index, backup ->
+                    if (backup.exists()) {
+                        val destination = replacements[index].second
+                        if (destination.exists() && !destination.delete()) {
+                            throw IOException("Unable to clear an interrupted Shenava artifact.")
+                        }
+                        if (!backup.renameTo(destination)) {
+                            throw IOException("Unable to restore an interrupted Shenava backup.")
+                        }
+                    }
+                }
+                verifiedBundleSignature = null
+                invalidBundleSignature = null
+            }
+        }
+
         try {
             replacements.forEachIndexed { index, (_, destination) ->
                 if (destination.exists() && !destination.renameTo(backups[index])) {
