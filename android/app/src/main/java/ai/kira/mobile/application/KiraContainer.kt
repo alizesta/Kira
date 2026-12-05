@@ -47,6 +47,7 @@ import ai.kira.mobile.data.remote.OkHttpCoreJsonTransport
 import ai.kira.mobile.application.provider.ProviderApplicationService
 import ai.kira.mobile.application.skills.CharacterSkillPreferencesService
 import ai.kira.mobile.application.skills.SkillExecutionService
+import ai.kira.mobile.application.skills.SkillCapabilityGateway
 import ai.kira.mobile.application.chat.ChatInteractor
 import ai.kira.mobile.application.chat.ChatContextComposer
 import ai.kira.mobile.application.chat.CharacterContextResolver
@@ -142,7 +143,11 @@ class KiraContainer(context: Context) {
         CharacterSkillPreferencesService(characterPreferencesRepository)
     }
     val skillExecutionService: SkillExecutionService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        SkillExecutionService(characterSkillPreferences, capabilityDispatcher)
+        SkillExecutionService(characterSkillPreferences, SkillCapabilityGateway { capabilityId, accountId, deviceId, characterId, inputJson, token ->
+            capabilityDispatcher.dispatchFromSkill(
+                capabilityId, accountId, deviceId, characterId, inputJson, token
+            )
+        })
     }
     val capabilityDispatcher: AndroidCapabilityDispatcher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AndroidCapabilityDispatcher(appContext, localIdentityRepository, characterPreferencesRepository).apply {
