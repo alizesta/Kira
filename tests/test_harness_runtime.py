@@ -84,3 +84,24 @@ def test_raising_action_requires_recovery_and_empty_input_is_rejected():
     except ValueError:
         return
     raise AssertionError("empty input admitted")
+
+
+def test_stop_during_action_that_needs_approval_cancels_run():
+    import threading
+    from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+    from kira.harness.contracts.run import RunInput, RunStatus
+    from kira.harness.runtime import HarnessRuntime
+    from kira.tools.registry import NEEDS_CONFIRM, ToolResult
+
+    stop = threading.Event()
+
+    class Registry:
+        access = None
+
+        def execute(self, name, args, confirmed=False):
+            stop.set()
+            return ToolResult(name, NEEDS_CONFIRM, "", args=args, summary="x")
+
+    runtime = HarnessRuntime(lambda m: '<kira_tool>{"tool": "x", "args": {}}</kira_tool>', Registry())
+    state = runtime.submit(RunInput(CharacterId("a"), SessionId("s"), ConversationId("s"), ProfileId("chat"), "hi"), cancel=stop)
+    assert state.run.status == RunStatus.CANCELLED and state.pending is None
