@@ -46,3 +46,13 @@ MediaProjection result data is held only in an in-memory one-use ledger, scoped 
 ## Verification state
 
 JUnit coverage is authored for strict input schemas, payload bounds, confirmation scope/character/input binding, one-use semantics, expiry and catalog contracts. Tests have not been run in this work session. Gradle compilation, Android permission flows, MediaProjection service behavior, real microphone/TTS/document providers, timeout/cancellation behavior and device/emulator execution remain phase-gate work. GitHub Actions were not run.
+## Additional guarded capabilities
+
+- `kira.android.chat.history`: bounded local transcript read, scoped to the invocation's active character and conversation.
+- `kira.android.memory.read`: bounded active-memory read for the specified session and character.
+- `kira.android.memory.write`: requires a one-use user grant; session memories require an existing session and have a 1-minute to 7-day TTL, while long-term memories cannot carry a session ID or expiry.
+- `kira.android.provider.discover`: confirmed refresh using a credential already stored for this installation.
+- `kira.android.provider.discover.setup` and `kira.android.provider.connect`: UI-origin-only setup operations. They accept the user's typed API key but reject MODEL and SKILL origins. Results contain only verified model/route metadata; the key is never returned.
+- `kira.android.provider.route.enabled` and `kira.android.provider.route.move`: confirmed route configuration changes.
+
+The UI's microphone, TTS, selected-document, screen-capture and provider-management actions now dispatch through this gate. Lifecycle teardown still stops active audio directly as a synchronous safety cleanup. Chat send remains on ChatInteractor plus the durable outbox; it is not duplicated as a capability while canonical Harness API work remains blocked under AND-029. Notification reads and camera capture remain unsupported and fail closed.
