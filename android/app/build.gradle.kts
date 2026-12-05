@@ -176,14 +176,22 @@ val writeReleaseProvenance by tasks.registering {
         val apk = layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile
         if (!apk.isFile) throw GradleException("Signed release APK is missing.")
         val repositoryRoot = rootProject.projectDir.parentFile
-        val sourceCommit = providers.environmentVariable("KIRA_SOURCE_COMMIT").orNull ?: run {
-            val process = ProcessBuilder("git", "rev-parse", "HEAD")
+        fun gitOutput(vararg arguments: String): String {
+            val process = ProcessBuilder("git", *arguments)
                 .directory(repositoryRoot)
                 .redirectErrorStream(true)
                 .start()
             val output = process.inputStream.bufferedReader().use { it.readText().trim() }
-            if (process.waitFor() != 0) throw GradleException("Cannot resolve source Git commit; set KIRA_SOURCE_COMMIT.")
-            output
+            if (process.waitFor() != 0) throw GradleException("Cannot inspect the source Git checkout.")
+            return output
+        }
+        val gitCommit = gitOutput("rev-parse", "HEAD")
+        if (gitOutput("status", "--porcelain").isNotBlank()) {
+            throw GradleException("Release provenance requires a clean Git working tree.")
+        }
+        val sourceCommit = providers.environmentVariable("KIRA_SOURCE_COMMIT").orNull ?: gitCommit
+        if (sourceCommit != gitCommit) {
+            throw GradleException("KIRA_SOURCE_COMMIT does not match the checked-out Git commit.")
         }
         if (!Regex("^[0-9a-fA-F]{40}$").matches(sourceCommit)) {
             throw GradleException("KIRA_SOURCE_COMMIT must be a full 40-character Git commit SHA.")
