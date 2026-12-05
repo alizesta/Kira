@@ -21,11 +21,13 @@ Review scope: Android app source on `feature/android-harness`, including credent
 
 ## Findings and required remediation
 
-### P1 — No user-facing full local-data deletion flow
+### P1 — Full local-data deletion flow (implementation remediated; runtime evidence pending)
 
-The current UI supports Core logout and additive local export/import, and the local-memory repository supports scoped memory deletion. There is no single explicit, user-confirmed operation that deletes all local data for the installation/account scope, including conversations/messages, long-term and session memory, provider routes and their Keystore aliases, device/character preferences, outbox rows, Core caches/conflicts and Rust native files.
+A separate Settings action requires the user to type `ERASE`. It explicitly covers all characters and local accounts on this installation, but does not delete the remote Core account or server-side data.
 
-Core logout intentionally preserves local transcripts, preferences and provider credentials. This is defensible as logout semantics, but it is not a local-data erasure control. The release must either add a separately confirmed “erase local data” workflow with transactional DB cleanup, native-session closure, Rust file removal and Keystore alias deletion, or explicitly defer the feature and disclose the retained-data behavior. Do not conflate logout with deletion.
+The erasure coordinator closes process-local Rust sessions, validates and removes only the app-private `filesDir/kira-native` tree, deletes only provider aliases enumerated by `ProviderCatalog`, clears the encrypted Core session and its dedicated Keystore key, clears notification-consent preferences, and deletes every table in `kira_android.db` inside one SQLite transaction. SQLite secure-delete, WAL truncation and VACUUM reduce recoverable remnants but cannot guarantee forensic erasure on flash storage or wear-levelled media.
+
+Any failure is surfaced as incomplete and retryable; the UI does not claim success after partial cleanup. The user must restart the app after success so installation identity is regenerated. Android-managed permission grants (such as notification-listener access) are not revoked and remain under system Settings. Core logout remains separate and is not represented as erasure.
 
 ### P2 — Android Keystore behavior lacks direct automated tests in the current test tree
 
@@ -47,14 +49,13 @@ Core account switching/logout invalidates only clean server snapshots and preser
 - Outbox rejects request-ID reuse with a different character, mode, fingerprint or length.
 - Rust JNI validates character-scoped session handles and event scope; app-private directory separation is explicit.
 
-## Required follow-up before AND-038 can be marked implementation-complete
+## Remaining AND-038 phase-gate evidence
 
-1. Decide and implement the separate local-data erasure path, or obtain explicit owner acceptance to defer it with visible retention disclosure.
-2. Add Android instrumentation tests for Keystore provider secrets and Core session tokens, including wrong-AAD/cross-provider and missing/invalidated-key cases.
-3. Add database migration fixtures for every supported upgrade path and adversarial archive import tests on Android runtime.
-4. Run static secret/log scan and inspect release manifest/merged manifest; verify no debug logging, exported component or backup path leaks sensitive data.
-5. Run device-level permission denial/revocation, account switch/logout, import rollback, native storage isolation and app-data restore/backup checks.
-6. Record exact device/API/build and evidence. No GitHub Actions are authorized.
+1. Add and run Android Keystore instrumentation tests for provider-secret encryption/decryption, provider alias separation, Core-token AAD separation, missing/invalidated-key handling and logout/erase behavior.
+2. Add database migration fixtures for every supported upgrade path and adversarial archive import/rollback tests on Android runtime.
+3. Run a static secret/log scan and inspect the release merged manifest; verify no debug logging, exported component or backup path leaks sensitive data.
+4. Run device-level permission denial/revocation, account switch/logout, local-erasure retry, native storage isolation and app-data backup/restore checks.
+5. Record exact device/API/build and evidence. No GitHub Actions are authorized.
 
 ## Verification status
 
