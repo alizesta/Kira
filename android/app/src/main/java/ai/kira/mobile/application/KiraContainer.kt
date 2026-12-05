@@ -1,6 +1,7 @@
 package ai.kira.mobile.application
 
 import android.content.Context
+import ai.kira.mobile.BuildConfig
 import android.os.Build
 import android.net.Uri
 import java.io.File
@@ -313,6 +314,9 @@ class KiraContainer(context: Context) {
                     .put("text", document.text)
             }
             registerHandler("kira.android.screen.capture.start") { input, invocation ->
+                if (!BuildConfig.KIRA_ENABLE_SCREEN_CONTEXT) {
+                    throw SecurityException("Screen context is disabled by this build.")
+                }
                 val consent = capabilityDispatcher.consumeScreenCaptureConsent(input, invocation)
                     ?: throw SecurityException("Screen capture consent is missing, expired or already used.")
                 KiraScreenCaptureService.start(appContext, consent.resultCode, consent.resultData)
