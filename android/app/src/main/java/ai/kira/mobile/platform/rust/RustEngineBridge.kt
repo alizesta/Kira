@@ -1,5 +1,6 @@
 package ai.kira.mobile.platform.rust
 
+import android.content.Context
 import androidx.annotation.Keep
 import androidx.annotation.WorkerThread
 import kotlinx.coroutines.Dispatchers
@@ -103,10 +104,13 @@ internal object RustEngineBridge {
     @Keep
     @JvmStatic private external fun nativeDestroySession(handle: Long): String
 
-    suspend fun openSession(characterId: String, dataDirectory: String): RustEngineSession =
+    suspend fun openSession(context: Context, characterId: String): RustEngineSession =
         withContext(Dispatchers.IO) {
             require(characterId in SUPPORTED_CHARACTERS)
-            require(dataDirectory.isNotBlank() && dataDirectory.length <= 4096)
+            val privateDirectory = context.applicationContext.filesDir.canonicalFile
+            require(privateDirectory.isDirectory && privateDirectory.parentFile != null)
+            val dataDirectory = privateDirectory.absolutePath
+            require(dataDirectory.length <= 4096)
             val response = parse(nativeCreateSession(characterId, dataDirectory)).requireSuccess()
             val handle = response.payload?.optLong("handle", 0L)?.takeIf { it > 0L }
                 ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Native session handle is missing.")
@@ -211,6 +215,10 @@ internal class RustEngineSession internal constructor(
         RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess().payload
             ?.optJSONObject("snapshot")
             ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Rust emotion snapshot is missing.")
+    }
+
+    suspend fun normalizeTtsText(text: String): String = withContext(Dispatchers.IO) {
+        RustEngineBridge.normalizeTtsText(text)
     }
 
     suspend fun cancel(): NativeBridgeResponse = withContext(Dispatchers.IO) {
