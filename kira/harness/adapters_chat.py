@@ -28,10 +28,14 @@ class _Capabilities:
 
     def __init__(self, agent):
         self.agent, self.access, self.results = agent, agent.registry.access, []
+        self.tainted = False                                   # outlives the turn: a resumed Run still carries what it read
 
     def execute(self, name, args, confirmed=False):
+        if self.tainted:
+            self.access.mark_tainted()
         result = (self.agent.registry.execute(name, args, confirmed=True) if confirmed
                   else self.agent._execute_guarded(name, args))
+        self.tainted = self.tainted or bool(getattr(self.access, "tainted", False))
         self.results.append(result)
         return result
 

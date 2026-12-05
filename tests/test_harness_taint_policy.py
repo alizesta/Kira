@@ -56,3 +56,20 @@ def test_a_resumed_plan_keeps_its_taint(tmp_path):
     reloaded.load()
     AutonomyMixin._carry_taint(agent, reloaded.latest("kira"))
     assert access.tainted
+
+
+def test_a_resumed_chat_run_keeps_its_taint():
+    from kira.harness.adapters_chat import _Capabilities
+
+    access = AccessManager(None)
+
+    def read_web(name, args):
+        access.mark_tainted()
+        return ToolResult(name, "ok", "external")
+
+    agent = SimpleNamespace(registry=SimpleNamespace(access=access), _execute_guarded=read_web)
+    run = _Capabilities(agent)
+    run.execute("web", {})
+    access.begin_turn("تأیید")
+    agent._execute_guarded = lambda name, args: ToolResult(name, "ok", str(access.tainted))
+    assert run.execute("write_file", {}).text == "True"
