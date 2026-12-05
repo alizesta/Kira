@@ -58,7 +58,7 @@ function Invoke-Git([string[]]$GitArgs) {
   $err = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
   return [pscustomobject]@{
     Code = $code
-    Text = ([string]($out | Select-Object -First 1)).Trim()
+    Text = "$($out | Select-Object -First 1)".Trim()
     Error = (($err | ForEach-Object { $_.ToString() }) -join ' ')
   }
 }
