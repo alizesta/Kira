@@ -1,6 +1,7 @@
 package ai.kira.mobile.platform.screen
 
 import android.app.Activity
+import ai.kira.mobile.BuildConfig
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -68,6 +69,14 @@ class KiraScreenCaptureService : Service() {
                 stopSelfResult(startId)
                 return START_NOT_STICKY
             }
+        }
+
+        if (!BuildConfig.KIRA_ENABLE_SCREEN_CONTEXT) {
+            cancelExpiryWork()
+            mainHandler.removeCallbacks(sessionTimeout)
+            stopSession()
+            stopSelfResult(startId)
+            return START_NOT_STICKY
         }
 
         if (projection != null) return START_NOT_STICKY
