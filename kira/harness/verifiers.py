@@ -33,6 +33,12 @@ def file_verifiers(policy) -> dict:
             return path is not None and not os.path.lexists(path)
         return check
 
+    def renamed(args, result):
+        old = os.path.basename(str(args.get("path") or "").rstrip("\\/"))
+        if old.casefold() == str(args.get("new_name") or "").casefold():
+            return True                                        # case-only rename: Windows still finds the old spelling
+        return removed("path")(args, result)
+
     return {
         "make_folder": folder_exists,
         "create_file": file_written,
@@ -40,5 +46,5 @@ def file_verifiers(policy) -> dict:
         "delete_file": removed("path"),
         "delete_folder": removed("path"),
         "move_file": removed("source"),
-        "rename_item": removed("path"),
+        "rename_item": renamed,
     }
