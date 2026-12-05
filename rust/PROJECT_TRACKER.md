@@ -81,7 +81,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 1 — Contract foundation and typed boundaries (HNS-010–HNS-024)
 
-- [~] **HNS-010 — IN PROGRESS (@CludeCODELOCAL; identities and Run types added; owner verification pending) — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
+- [~] **HNS-010 — IN PROGRESS (@Claude; identities and Run types added; owner verification pending) — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
 - [x] **HNS-013 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
 - [x] **HNS-018 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Adapter, profile and facade protocols (merges 018–020).**
 - [ ] **HNS-021 — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
@@ -89,65 +89,65 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
 
-- [~] **HNS-025 — IN PROGRESS (@CludeCODELOCAL; transition graph in rust/kira_harness_core) — Specify the Run state transition graph.** Define legal transitions including approval pause, cancellation, expiry, safe-stop and uncertain outcome.
-- [~] **HNS-026 — IN PROGRESS (@CludeCODELOCAL; validator and tests added) — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates. Pending approvals persist across restart (`kira/harness/store.py`); full run checkpoints open.
-- [~] **HNS-027 — IN PROGRESS (@CludeCODELOCAL; kira/harness/runtime.py, not wired) — Implement single HarnessRuntime shell.** Create the only top-level runtime entry and lifecycle owner under `kira/harness/runtime.py`.
-- [~] **HNS-028 — IN PROGRESS (@CludeCODELOCAL; bounded loop with approval pause/resume; fake-model tests) — Implement bounded model/action loop.** Add one model→proposal→policy→execution→result loop with explicit turn/invocation caps; profiles cannot recurse.
-- [~] **HNS-029 — IN PROGRESS (@CludeCODELOCAL): input, identities and budgets validated; policy-version validation open. Implement Run admission.** Validate input, identities, profile, budgets and policy version before a Run becomes active.
+- [~] **HNS-025 — IN PROGRESS (@Claude; transition graph in rust/kira_harness_core) — Specify the Run state transition graph.** Define legal transitions including approval pause, cancellation, expiry, safe-stop and uncertain outcome.
+- [~] **HNS-026 — IN PROGRESS (@Claude; validator and tests added) — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates. Pending approvals persist across restart (`kira/harness/store.py`); full run checkpoints open.
+- [~] **HNS-027 — IN PROGRESS (@Claude; kira/harness/runtime.py, not wired) — Implement single HarnessRuntime shell.** Create the only top-level runtime entry and lifecycle owner under `kira/harness/runtime.py`.
+- [~] **HNS-028 — IN PROGRESS (@Claude; bounded loop with approval pause/resume; fake-model tests) — Implement bounded model/action loop.** Add one model→proposal→policy→execution→result loop with explicit turn/invocation caps; profiles cannot recurse.
+- [~] **HNS-029 — IN PROGRESS (@Claude): input, identities and budgets validated; policy-version validation open. Implement Run admission.** Validate input, identities, profile, budgets and policy version before a Run becomes active.
 - [ ] **HNS-030 — Implement same-Run profile handoff.** Switch Chat/Coding/Research/Perception/KSE role inside the same Run, preserving ID, budget, approvals and cancellation.
-- [~] **HNS-031 — IN PROGRESS (@CludeCODELOCAL; stop during an action no longer leaves a pending approval) — Implement run-level cancellation.** Propagate one cancellation signal to streams, ACI calls and owned workers; late completions cannot revive a terminal Run.
-- [~] **HNS-032 — IN PROGRESS (@CludeCODELOCAL): turn and active-time budget in Rust core, no action starts past the deadline; deadline propagation into adapters open. Implement absolute deadlines and budgets.** Pass monotonic deadlines and remaining budgets through adapters; nested calls cannot extend limits.
-- [~] **HNS-033 — IN PROGRESS (@CludeCODELOCAL; bounded ordered run events, one terminal event tested; subscribers open) — Implement event emission and ordering.** Emit ordered lifecycle events, bound queues and guarantee one terminal event.
-- [~] **HNS-034 — IN PROGRESS (@CludeCODELOCAL): an action that raises ends in recovery_required, no auto retry; typed adapter outcomes and reconciliation open. Implement error mapping and recovery classification.** Convert adapter exceptions to typed outcomes; uncertain side effects require reconciliation, not retry.
-- [~] **HNS-035 — IN PROGRESS (@CludeCODELOCAL; a failed side-effect action is never repeated within a run; idempotency/reconciliation open) — Implement retry and replay guard.** Separate safe provider retries from side-effect retries; require idempotency/reconciliation before replay.
-- [~] **HNS-036 — IN PROGRESS (@CludeCODELOCAL; live approval pause/resume works, released sessions drop saved approvals; durable run checkpoint open) — Implement pause/resume state transitions.** Pause the existing Run for approval or interruption and resume from its durable checkpoint.
+- [~] **HNS-031 — IN PROGRESS (@Claude; stop during an action no longer leaves a pending approval) — Implement run-level cancellation.** Propagate one cancellation signal to streams, ACI calls and owned workers; late completions cannot revive a terminal Run.
+- [~] **HNS-032 — IN PROGRESS (@Claude): turn and active-time budget in Rust core, no action starts past the deadline; deadline propagation into adapters open. Implement absolute deadlines and budgets.** Pass monotonic deadlines and remaining budgets through adapters; nested calls cannot extend limits.
+- [~] **HNS-033 — IN PROGRESS (@Claude; bounded ordered run events, one terminal event tested; subscribers open) — Implement event emission and ordering.** Emit ordered lifecycle events, bound queues and guarantee one terminal event.
+- [~] **HNS-034 — IN PROGRESS (@Claude): an action that raises ends in recovery_required, no auto retry; typed adapter outcomes and reconciliation open. Implement error mapping and recovery classification.** Convert adapter exceptions to typed outcomes; uncertain side effects require reconciliation, not retry.
+- [~] **HNS-035 — IN PROGRESS (@Claude; a failed side-effect action is never repeated within a run; idempotency/reconciliation open) — Implement retry and replay guard.** Separate safe provider retries from side-effect retries; require idempotency/reconciliation before replay.
+- [~] **HNS-036 — IN PROGRESS (@Claude; live approval pause/resume works, released sessions drop saved approvals; durable run checkpoint open) — Implement pause/resume state transitions.** Pause the existing Run for approval or interruption and resume from its durable checkpoint.
 - [ ] **HNS-037 — Integrate runtime startup and shutdown.** Register exactly one runtime through `kira/ui/bootstrap.py`/`kira/app/feature_modules.py`; drain runs before teardown.
-- [~] **HNS-038 — IN PROGRESS (@CludeCODELOCAL; regression test added; legacy Chat/Kode loops remain until cutover) — Verify runtime is the sole top-level loop.** Trace production entry points and add a regression check that no profile starts a nested agent loop.
+- [~] **HNS-038 — IN PROGRESS (@Claude; regression test added; legacy Chat/Kode loops remain until cutover) — Verify runtime is the sole top-level loop.** Trace production entry points and add a regression check that no profile starts a nested agent loop.
 
 
 ### Phase 3 — Context, trust and character/session model (HNS-039–HNS-051)
 
-- [x] **HNS-039 — DONE (@CludeCODELOCAL; docs/HARNESS_PROMPT_PATHS.md) — Inventory all prompt/context assembly paths.** Find production prompt builders and call sites for Chat, ToolAgent, Kode, KSE and provider-specific requests.
-- [~] **HNS-040 — IN PROGRESS (@CludeCODELOCAL; Chat and Gemini Live compose through ContextBuilder; Kode/utility prompts open) — Make ContextBuilder the one model-context composer.** Keep `kira/chat/context_builder.py` canonical; other builders become typed sources/adapters.
-- [~] **HNS-041 — IN PROGRESS (@CludeCODELOCAL; harness Run takes its character from the owning session; persona/voice resolution open) — Implement character/profile resolution.** Resolve Kira/Ren/Mika persona, boundaries, traits and voice preferences once per Run.
+- [x] **HNS-039 — DONE (@Claude; docs/HARNESS_PROMPT_PATHS.md) — Inventory all prompt/context assembly paths.** Find production prompt builders and call sites for Chat, ToolAgent, Kode, KSE and provider-specific requests.
+- [~] **HNS-040 — IN PROGRESS (@Claude; Chat and Gemini Live compose through ContextBuilder; Kode/utility prompts open) — Make ContextBuilder the one model-context composer.** Keep `kira/chat/context_builder.py` canonical; other builders become typed sources/adapters.
+- [~] **HNS-041 — IN PROGRESS (@Claude; harness Run takes its character from the owning session; persona/voice resolution open) — Implement character/profile resolution.** Resolve Kira/Ren/Mika persona, boundaries, traits and voice preferences once per Run.
 - [~] **HNS-042 — Bind session and conversation identity.** Map IDs explicitly; never infer character/conversation ownership from active-tab globals. (chat bridge binds run to the owning session/character; other paths open)
 - [~] **HNS-043 — Connect transcript context adapter.** Read prior messages via ChatPersistence/ChatHistoryFacade without transferring transcript ownership. (Harness reuses the chat history as is; no new adapter)
 - [~] **HNS-044 — Connect Rust semantic-memory adapter.** Use `MemoryServiceAdapter` and Rust `memory_engine` as sole long-term semantic memory authority. (memory reaches Harness turns through the existing prompt builder)
 - [~] **HNS-045 — Connect Rust emotional-context adapter.** Use `MoodStateService` and Rust `emotional_engine` as sole emotion/relationship/learning authority. (mood reaches Harness turns through the existing prompt builder)
 - [ ] **HNS-046 — Connect shared Skills context.** Select shared installable skills by character/profile; skills are untrusted instructions and never grant permission.
 - [ ] **HNS-047 — Connect perception context adapter.** Consume typed RAM-bounded observations with source, timestamp, privacy and freshness.
-- [~] **HNS-048 — IN PROGRESS (@CludeCODELOCAL; optional system-prompt budget with fixed drop order, off by default; cross-source token budget open). Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
-- [~] **HNS-049 — IN PROGRESS (@CludeCODELOCAL; stable named segments and exact-duplicate suppression; per-source provenance open). Implement context ordering and deduplication.** Define precedence, stable ordering, duplicate suppression and provenance for every context segment.
-- [~] **HNS-050 — IN PROGRESS (@CludeCODELOCAL; tool results cannot forge protocol tags or attributes, external results taint the turn; labelled context sources open). Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
+- [~] **HNS-048 — IN PROGRESS (@Claude; optional system-prompt budget with fixed drop order, off by default; cross-source token budget open). Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
+- [~] **HNS-049 — IN PROGRESS (@Claude; stable named segments and exact-duplicate suppression; per-source provenance open). Implement context ordering and deduplication.** Define precedence, stable ordering, duplicate suppression and provenance for every context segment.
+- [~] **HNS-050 — IN PROGRESS (@Claude; tool results cannot forge protocol tags or attributes, external results taint the turn; labelled context sources open). Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
 - [ ] **HNS-051 — Scope context caches and disposal.** Key cache by character/session/run, enforce TTL/size and clear ephemeral data on close.
 
 
 ### Phase 4 — One model gateway and provider compatibility (HNS-052–HNS-061)
 
-- [~] **HNS-052 — IN PROGRESS (@CludeCODELOCAL): `kira/harness/gateway.py` over `HybridRouter`.** Text streaming done. Open: native function calling.
+- [~] **HNS-052 — IN PROGRESS (@Claude): `kira/harness/gateway.py` over `HybridRouter`.** Text streaming done. Open: native function calling.
 - [ ] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request.
 - [~] **HNS-054 — Normalize streamed provider events.** Adapt `ResponseHandler` and provider chunks to one bounded stream protocol with one terminal outcome. (gateway: bounded reply, late chunks dropped; provider event mapping open)
 - [ ] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation.
 - [ ] **HNS-056 — Preserve provider route policy.** Retain Route Manager ordering, explicit routes, role constraints, quota cooldowns and provider isolation.
 - [~] **HNS-057 — Preserve local-model semantics.** Validate Ollama and local models through the same gateway/text-tool adapter. (text-tool decoding across split chunks tested with a fake router; real Ollama run open)
-- [~] **HNS-058 — IN PROGRESS (@CludeCODELOCAL; provider abort after Stop ends the Run cancelled; deadline-to-provider abort open). Unify model cancellation and timeout mapping.** Map provider abort, request cancellation and Run deadline to one outcome.
+- [~] **HNS-058 — IN PROGRESS (@Claude; provider abort after Stop ends the Run cancelled; deadline-to-provider abort open). Unify model cancellation and timeout mapping.** Map provider abort, request cancellation and Run deadline to one outcome.
 - [~] **HNS-059 — Prevent duplicate response and tool replay.** Use emitted-output state and invocation idempotency to prevent failover from repeating side effects. (verified: interrupted reply executes nothing; successful-invocation ledger pending HNS-099) (Dispatcher refuses replaying a succeeded sensitive action within a run)
 - [ ] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry.
-- [~] **HNS-061 — IN PROGRESS (@CludeCODELOCAL; fake-router contract tests; provider parity open). Add model-gateway contract tests.** Test provider parity with fixtures/mocks; do not make real external calls or change defaults.
+- [~] **HNS-061 — IN PROGRESS (@Claude; fake-router contract tests; provider parity open). Add model-gateway contract tests.** Test provider parity with fixtures/mocks; do not make real external calls or change defaults.
 
 
 ### Phase 5 — One capability catalogue, ACI and dispatch (HNS-062–HNS-075)
 
 - [~] **HNS-062 — Define stable capability IDs.** Map every executable built-in/system/MCP/plugin operation to a stable non-display ID. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
 - [~] **HNS-063 — Extend Tool descriptors with ACI metadata.** Add schema version, input/output limits, side-effect class, scope, resource ceilings, timeout and idempotency. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
-- [x] **HNS-064 — DONE (@CludeCODELOCAL; regression test in tests/test_harness_aci_boundaries.py) — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
+- [x] **HNS-064 — DONE (@Claude; regression test in tests/test_harness_aci_boundaries.py) — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
 - [ ] **HNS-065 — Adapt native function calls to ToolRegistry.** Register native calls as descriptors; every invocation goes through registry authority.
-- [x] **HNS-066 — DONE (@CludeCODELOCAL; parser only, regression test) — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.
-- [x] **HNS-067 — DONE (@CludeCODELOCAL; MCP tools register as ToolRegistry descriptors; regression test) — Adapt MCP registration and invocation.** Make `kira/mcp/registry.py`/`hub.py` expose descriptors; all calls dispatch through ACI.
-- [x] **HNS-068 — DONE (@CludeCODELOCAL; audit: tools/plugin_loader.py registers read-only external descriptors, no own dispatch) — Adapt plugin registration and invocation.** Make `kira/plugins` contribute descriptors only; plugin-specific dispatch is forbidden.
+- [x] **HNS-066 — DONE (@Claude; parser only, regression test) — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.
+- [x] **HNS-067 — DONE (@Claude; MCP tools register as ToolRegistry descriptors; regression test) — Adapt MCP registration and invocation.** Make `kira/mcp/registry.py`/`hub.py` expose descriptors; all calls dispatch through ACI.
+- [x] **HNS-068 — DONE (@Claude; audit: tools/plugin_loader.py registers read-only external descriptors, no own dispatch) — Adapt plugin registration and invocation.** Make `kira/plugins` contribute descriptors only; plugin-specific dispatch is forbidden.
 - [ ] **HNS-069 — Adapt UI commands to ACI.** Route explicit UI/system commands through the same invocation validator and policy gate.
-- [~] **HNS-070 — IN PROGRESS (@CludeCODELOCAL): `kira/harness/dispatcher.py` for Harness runs.** Open: native, MCP, plugin and UI-originated calls.
-- [~] **HNS-071 — IN PROGRESS (@CludeCODELOCAL audit: `ToolRegistry.clean_args` already checks types, enums, unknown and required keys; generic size/range/path limits open) — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
+- [~] **HNS-070 — IN PROGRESS (@Claude): `kira/harness/dispatcher.py` for Harness runs.** Open: native, MCP, plugin and UI-originated calls.
+- [~] **HNS-071 — IN PROGRESS (@Claude audit: `ToolRegistry.clean_args` already checks types, enums, unknown and required keys; generic size/range/path limits open) — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
 - [~] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results. (Outcome vocabulary in harness/contracts/result.py, traced by Dispatcher; consumers still read legacy statuses)
 - [~] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution. (Dispatcher enforces an allow-list at execution; profiles do not supply scopes yet)
 - [ ] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor.
@@ -157,32 +157,32 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)
 
 - [~] **HNS-076 — Specify CapabilityPolicyEngine decision contract.** Define deterministic inputs, policy version, precedence and ALLOW/DENY/REQUIRE_APPROVAL. (PolicyDecision contract and POLICY_VERSION exist; precedence spec and engine open)
-- [~] **HNS-077 — IN PROGRESS (@CludeCODELOCAL): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Repeat guard and confirmation decision (all loops) moved to Rust. One-shot grants moved to Rust. Open: intent gate and taint state in Rust, supervisor targets.
-- [~] **HNS-078 — IN PROGRESS (@CludeCODELOCAL; unknown tool, bad arguments and policy faults covered by fail-closed tests; central precedence open) — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution.
-- [~] **HNS-079 — IN PROGRESS (@CludeCODELOCAL; filesystem path rules decided in Rust, kira_harness_core path_policy; other scopes open) — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
+- [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Repeat guard and confirmation decision (all loops) moved to Rust. One-shot grants moved to Rust. Open: intent gate and taint state in Rust, supervisor targets.
+- [~] **HNS-078 — IN PROGRESS (@Claude; unknown tool, bad arguments and policy faults covered by fail-closed tests; central precedence open) — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution.
+- [~] **HNS-079 — IN PROGRESS (@Claude; filesystem path rules decided in Rust, kira_harness_core path_policy; other scopes open) — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
 - [ ] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization.
 - [~] **HNS-081 — Integrate Game Mode safety constraints.** Preserve competitive-safe restrictions and route them through central policy. (verified: execution_guard binds Harness actions; detection rules unchanged and not re-audited)
-- [~] **HNS-082 — IN PROGRESS (@CludeCODELOCAL; audit: external results already taint the turn in AccessManager; per-source provenance open) — Propagate provenance and taint.** Track web, clipboard, desktop/UIA, files, repository, MCP, plugin, model and tool-result sources. (taint source tool names kept per turn)
+- [~] **HNS-082 — IN PROGRESS (@Claude; audit: external results already taint the turn in AccessManager; per-source provenance open) — Propagate provenance and taint.** Track web, clipboard, desktop/UIA, files, repository, MCP, plugin, model and tool-result sources. (taint source tool names kept per turn)
 - [~] **HNS-083 — Classify side-effect and protected action levels.** Define read-only, reversible write, external, destructive/system and security-policy actions with approval thresholds. (classify() in harness/contracts/risk.py; thresholds not yet driven by it)
-- [~] **HNS-084 — IN PROGRESS (@CludeCODELOCAL; approval bound to run and exact arguments by digest; capability/policy version, expiry, nonce open). Implement immutable approval tickets.** Bind approval to run/invocation IDs, argument digest, capability version, scope, policy version, expiry and nonce. (policy version and 1h expiry now bound into the ticket)
+- [~] **HNS-084 — IN PROGRESS (@Claude; approval bound to run and exact arguments by digest; capability/policy version, expiry, nonce open). Implement immutable approval tickets.** Bind approval to run/invocation IDs, argument digest, capability version, scope, policy version, expiry and nonce. (policy version and 1h expiry now bound into the ticket)
 - [~] **HNS-085 — Implement approval pause UI adapter.** Render action/risk evidence in Qt; UI displays a policy decision and cannot change it. (chat approval prompt shows the risk class; dedicated Qt view open)
-- [~] **HNS-086 — IN PROGRESS (@CludeCODELOCAL; Harness resumes the same Run once; resume after restart open) — Resume same Run after approval.** Consume approval once and resume exact paused invocation; no fresh run may broaden scope.
-- [~] **HNS-087 — IN PROGRESS (@CludeCODELOCAL; replay, changed args and Stop revocation tested; policy/base version open) — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse. (expiry tested) (concurrent duplicate clicks tested)
+- [~] **HNS-086 — IN PROGRESS (@Claude; Harness resumes the same Run once; resume after restart open) — Resume same Run after approval.** Consume approval once and resume exact paused invocation; no fresh run may broaden scope.
+- [~] **HNS-087 — IN PROGRESS (@Claude; replay, changed args and Stop revocation tested; policy/base version open) — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse. (expiry tested) (concurrent duplicate clicks tested)
 - [~] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat. (verified: audit failure ends in recovery_required, no retry; blocking before execution when journal is down still open) (tested: failed POLICY_CHECK write blocks the action)
-- [~] **HNS-089 — IN PROGRESS (@CludeCODELOCAL; path traversal, link escape, secret names, approval replay and tool-catalogue spoofing, taint, permission downgrade and cross-session approval covered; injection and taint bypass paths open) — Add adversarial policy tests.** Cover injection, confused deputy, path traversal, scope escalation, tool spoofing, taint bypass and policy downgrade.
+- [~] **HNS-089 — IN PROGRESS (@Claude; path traversal, link escape, secret names, approval replay and tool-catalogue spoofing, taint, permission downgrade and cross-session approval covered; injection and taint bypass paths open) — Add adversarial policy tests.** Cover injection, confused deputy, path traversal, scope escalation, tool spoofing, taint bypass and policy downgrade.
 
 
 ### Phase 7 — Planning, RunStore and state migration (HNS-090–HNS-104)
 
 - [~] **HNS-090 — Adapt existing planner parsing.** Keep `kira/tools/planner.py` plan/review parsing as a Harness planner adapter; remove independent execution decisions. (inventory: planner.py parsing is already side-effect free and forces confirmation on sensitive tools; planned turns are recorded as Harness runs via harness/plan_profile.py; planned tool steps execute through the run Dispatcher with file verifiers; step loop and confirmation still in ToolAgent)
 - [~] **HNS-091 — Define canonical RunPlan and Step models.** Represent dependencies, postconditions, action IDs, progress, evidence and acceptance in one Run. (inventory: reuse TaskPlan/Step in kira/tools/tasks.py as the canonical model, no second one; TaskPlan.run_id binds the last run; action IDs, evidence and acceptance in Run open)
-- [~] **HNS-092 — IN PROGRESS (@CludeCODELOCAL; Run and pending-approval transactions in Rust; plan/step/lease/idempotency open) — Define RunStore protocol.** Specify transactions for Run, Plan, Step, checkpoint, approval ref, budget, lease, idempotency, worker and artifact metadata.
-- [~] **HNS-093 — IN PROGRESS (@CludeCODELOCAL; schema version 1, newer schema refused; migrations/constraints open) — Define RunStore schema and migrations.** Version schema, constraints, indices and upgrade/rollback rules; preserve SQLite portability.
-- [~] **HNS-094 — IN PROGRESS (@CludeCODELOCAL; Rust SQLite store used by harness runs and approvals; TaskStore/KSE import open) — Implement single RunStore backend.** Reuse current SQLite facilities after transaction review; add no second database/service.
-- [~] **HNS-095 — IN PROGRESS (@CludeCODELOCAL; inventory in docs/HARNESS_TASK_STATE.md; import deferred to cutover). TaskStore inventory and transactional import (merges 095–096).**
+- [~] **HNS-092 — IN PROGRESS (@Claude; Run and pending-approval transactions in Rust; plan/step/lease/idempotency open) — Define RunStore protocol.** Specify transactions for Run, Plan, Step, checkpoint, approval ref, budget, lease, idempotency, worker and artifact metadata.
+- [~] **HNS-093 — IN PROGRESS (@Claude; schema version 1, newer schema refused; migrations/constraints open) — Define RunStore schema and migrations.** Version schema, constraints, indices and upgrade/rollback rules; preserve SQLite portability.
+- [~] **HNS-094 — IN PROGRESS (@Claude; Rust SQLite store used by harness runs and approvals; TaskStore/KSE import open) — Implement single RunStore backend.** Reuse current SQLite facilities after transaction review; add no second database/service.
+- [~] **HNS-095 — IN PROGRESS (@Claude; inventory in docs/HARNESS_TASK_STATE.md; import deferred to cutover). TaskStore inventory and transactional import (merges 095–096).**
 - [ ] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).**
 - [ ] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).**
-- [~] **HNS-102 — IN PROGRESS (@CludeCODELOCAL; interrupted-run recovery, newer-schema and damaged-file tests; backup and rollback open). Backup, rollback and crash-recovery tests (merges 102–104).**
+- [~] **HNS-102 — IN PROGRESS (@Claude; interrupted-run recovery, newer-schema and damaged-file tests; backup and rollback open). Backup, rollback and crash-recovery tests (merges 102–104).**
 
 
 ### Phase 8 — Execution broker, coding and KSE integration (HNS-105–HNS-124)
@@ -193,7 +193,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-108 — Enforce path and reparse-point safety.** Reject traversal, symlink/junction/reparse escapes, hard-link surprises and out-of-scope writes. (Kode writes: traversal, symlink, hard link covered; Windows junction cases and other writers not audited)
 - [~] **HNS-109 — Enforce process-tree lifecycle.** Apply one deadline, process kill, output cap, cleanup and cancellation to all workers. (Kode runner verified: tree kill on stop/deadline, output cap; winrunner and other workers not unified)
 - [ ] **HNS-110 — Enforce worker CPU/RAM/disk/output budgets.** Set limits and typed exhaustion outcomes; no fallback to unbounded host execution.
-- [~] **HNS-111 — IN PROGRESS (@CludeCODELOCAL; Kode and PowerShell children do not inherit secret-named variables; argv/log audit open). Sanitize worker environment and secrets.** Allowlist environment; never expose tokens in prompts, argv, workspace or normal logs.
+- [~] **HNS-111 — IN PROGRESS (@Claude; Kode and PowerShell children do not inherit secret-named variables; argv/log audit open). Sanitize worker environment and secrets.** Allowlist environment; never expose tokens in prompts, argv, workspace or normal logs.
 - [ ] **HNS-112 — Implement worker protocol and handshake.** Define bounded versioned IPC, authentication, sequence, deadlines and structured results.
 - [ ] **HNS-113 — Select Windows isolation tiers.** Implement capability-specific restricted worker profiles; block high-risk work if required isolation is absent.
 - [~] **HNS-114 — Convert Kode into a Harness coding profile.** Move model calls, plan loop, approval and finalization out of `KodeAutonomousEngine.run()`; retain code capabilities. (first slice: missions recorded as Harness runs under KIRA_HARNESS=1; loop not moved yet)
@@ -258,15 +258,15 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 12 — Harness quality and Jarvis capabilities (HNS-172–HNS-183)
 
-- [~] **HNS-172 — IN PROGRESS (@CludeCODELOCAL; tests/harness_eval, baseline run pending) — Real-task eval set.** 20–30 fixed everyday scenarios with success, latency and token scores; rerun after each major change.
-- [~] **HNS-173 — IN PROGRESS (@CludeCODELOCAL; tool results traced in ToolRegistry; model, state and tool traces share the run id when no request id exists) — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
-- [~] **HNS-174 — IN PROGRESS (@CludeCODELOCAL): fast turns bypass the Harness; model-turn latency is traced.** Open: measured baseline.
-- [~] **HNS-175 — IN PROGRESS (@CludeCODELOCAL): verifier hook and blocked blind repeats in the dispatcher.** Open: per-tool postconditions.
+- [~] **HNS-172 — IN PROGRESS (@Claude; tests/harness_eval, baseline run pending) — Real-task eval set.** 20–30 fixed everyday scenarios with success, latency and token scores; rerun after each major change.
+- [~] **HNS-173 — IN PROGRESS (@Claude; tool results traced in ToolRegistry; model, state and tool traces share the run id when no request id exists) — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
+- [~] **HNS-174 — IN PROGRESS (@Claude): fast turns bypass the Harness; model-turn latency is traced.** Open: measured baseline.
+- [~] **HNS-175 — IN PROGRESS (@Claude): verifier hook and blocked blind repeats in the dispatcher.** Open: per-tool postconditions.
 - [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.
-- [~] **HNS-177 — IN PROGRESS (@CludeCODELOCAL): Ctrl+Shift+X global stop; activity view open. Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
+- [~] **HNS-177 — IN PROGRESS (@Claude): Ctrl+Shift+X global stop; activity view open. Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
 - [ ] **HNS-178 — Broad PC access tiers.** Read/ordinary actions free; destructive, send, purchase and system changes need approval; passwords and banking excluded.
-- [~] **HNS-179 — IN PROGRESS (@CludeCODELOCAL): `kira_self` tool (version, revision, docs, live catalogue). Self-knowledge.** Kira reads her own source, docs and capability catalogue at the running revision.
-- [~] **HNS-180 — IN PROGRESS (@CludeCODELOCAL): existing `kira_github_*` tools commit only to the repo with approval and revert; harness/stop files protected. Python/JSON/TOML are parsed before commit. Open: pre-push tests, deploy/rollback flow. GitHub-only self-update.** Change → local tests → owner approval → push → deploy with rollback; never edit installed files directly; policy, stop and supervisor are not self-editable.
+- [~] **HNS-179 — IN PROGRESS (@Claude): `kira_self` tool (version, revision, docs, live catalogue). Self-knowledge.** Kira reads her own source, docs and capability catalogue at the running revision.
+- [~] **HNS-180 — IN PROGRESS (@Claude): existing `kira_github_*` tools commit only to the repo with approval and revert; harness/stop files protected. Python/JSON/TOML are parsed before commit. Open: pre-push tests, deploy/rollback flow. GitHub-only self-update.** Change → local tests → owner approval → push → deploy with rollback; never edit installed files directly; policy, stop and supervisor are not self-editable.
 - [ ] **HNS-181 — Brain self-tuning.** Propose prompt, tool-description and model-route changes, accepted only if HNS-172 improves and owner approves.
 - [ ] **HNS-182 — Background and scheduled tasks.** Admitted into the same Run lifecycle, with notifications and quiet hours.
 - [ ] **HNS-183 — Proactive assistant behaviour.** Consent-based suggestions from perception, memory and schedule.
