@@ -1,8 +1,5 @@
 package ai.kira.mobile.platform.rust
 
-private const val SHENAVA_SAMPLE_RATE = 16_000
-private const val MAX_UTTERANCE_SAMPLES = 400_000
-
 import android.content.Context
 import androidx.annotation.Keep
 import androidx.annotation.WorkerThread
@@ -11,6 +8,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+
+private const val SHENAVA_SAMPLE_RATE = 16_000
+private const val MAX_UTTERANCE_SAMPLES = 400_000
 
 internal enum class NativeBridgeErrorCode(val wireValue: String) {
     OK("ok"),
