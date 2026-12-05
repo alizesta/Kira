@@ -41,7 +41,7 @@ function Test-CleanShutdownNonce([string]$Nonce) {
   $closedFile = Join-Path $script:GuardDir 'CLOSED.txt'
   if (-not (Test-Path -LiteralPath $closedFile -PathType Leaf)) { return $false }
   try {
-    $closedNonce = (Get-Content -LiteralPath $closedFile -Raw -ErrorAction Stop).Trim()
+    $closedNonce = ([string](Get-Content -LiteralPath $closedFile -Raw -ErrorAction Stop)).Trim()
     return [string]::Equals($closedNonce, $Nonce, [StringComparison]::Ordinal)
   } catch {
     return $false
@@ -108,22 +108,22 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
 
   try {
     if (Test-Path -LiteralPath $latestFile) {
-      $stamp = (Get-Content -LiteralPath $latestFile -Raw).Trim()
+      $stamp = ([string](Get-Content -LiteralPath $latestFile -Raw)).Trim()
       if ($stamp -match '^\d{8}_\d{6}_\d{3}$') {
         $snapshot = Join-Path $backupRoot $stamp
         $updatedFile = Join-Path $snapshot 'UPDATED_COMMIT.txt'
         $updatedBranchFile = Join-Path $snapshot 'UPDATED_BRANCH.txt'
         $previousFile = Join-Path $snapshot 'PREVIOUS_COMMIT.txt'
         $fullSnapshotFile = Join-Path $snapshot 'FULL_SOURCE_SNAPSHOT.txt'
-        $updated = if (Test-Path -LiteralPath $updatedFile) { (Get-Content -LiteralPath $updatedFile -Raw).Trim().ToLowerInvariant() } else { '' }
-        $updatedBranch = if (Test-Path -LiteralPath $updatedBranchFile) { (Get-Content -LiteralPath $updatedBranchFile -Raw).Trim() } else { '' }
-        $previous = if (Test-Path -LiteralPath $previousFile) { (Get-Content -LiteralPath $previousFile -Raw).Trim().ToLowerInvariant() } else { '' }
-        $fullSnapshot = if (Test-Path -LiteralPath $fullSnapshotFile) { (Get-Content -LiteralPath $fullSnapshotFile -Raw).Trim() } else { '0' }
+        $updated = if (Test-Path -LiteralPath $updatedFile) { ([string](Get-Content -LiteralPath $updatedFile -Raw)).Trim().ToLowerInvariant() } else { '' }
+        $updatedBranch = if (Test-Path -LiteralPath $updatedBranchFile) { ([string](Get-Content -LiteralPath $updatedBranchFile -Raw)).Trim() } else { '' }
+        $previous = if (Test-Path -LiteralPath $previousFile) { ([string](Get-Content -LiteralPath $previousFile -Raw)).Trim().ToLowerInvariant() } else { '' }
+        $fullSnapshot = if (Test-Path -LiteralPath $fullSnapshotFile) { ([string](Get-Content -LiteralPath $fullSnapshotFile -Raw)).Trim() } else { '0' }
 
         if ($updated -eq $FailedRevision -and $updatedBranch -eq $CurrentBranch -and $previous -match '^[0-9a-f]{40}$') {
           $gitRollbackAttempted = $true
           $lastGoodFile = Join-Path $script:GuardDir 'LAST_GOOD.txt'
-          $lastGood = if (Test-Path -LiteralPath $lastGoodFile) { (Get-Content -LiteralPath $lastGoodFile -Raw).Trim().ToLowerInvariant() } else { '' }
+          $lastGood = if (Test-Path -LiteralPath $lastGoodFile) { ([string](Get-Content -LiteralPath $lastGoodFile -Raw)).Trim().ToLowerInvariant() } else { '' }
           if (-not $lastGood -or $lastGood -eq $previous) {
             $rollbackHelper = Join-Path $script:RepoRoot 'scripts\rollback_update.ps1'
             if (Test-Path -LiteralPath $rollbackHelper) {
@@ -415,7 +415,7 @@ try {
     $process.Refresh()
     # A crash during native teardown after the owner closed Kira is not a startup failure.
     $closedFile = Join-Path $script:GuardDir 'CLOSED.txt'
-    $closedByUser = (Test-Path -LiteralPath $closedFile) -and ((Get-Content -LiteralPath $closedFile -Raw).Trim() -eq $nonce)
+    $closedByUser = (Test-Path -LiteralPath $closedFile) -and (([string](Get-Content -LiteralPath $closedFile -Raw)).Trim() -eq $nonce)
     if ($exitedInWindow -and $process.ExitCode -ne 0 -and -not $closedByUser) {
       $failureReason = "Kira exited with code $($process.ExitCode) within the $CrashWindowSeconds-second startup crash window."
     } else {
@@ -461,8 +461,8 @@ try {
   Invoke-StartupRecovery $failureReason $head $branch
   exit 1
 } catch {
-  $guardError = $_.Exception.Message
-  Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name)
+  $guardError = $_.Exception.Message + ' [startup_guard.ps1 line ' + $_.InvocationInfo.ScriptLineNumber + ']'
+  Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name + ': ' + $guardError)
   if (
     $head -and $branch -and $script:PendingFile -and
     (
