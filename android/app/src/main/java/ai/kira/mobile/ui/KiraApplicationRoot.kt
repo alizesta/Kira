@@ -1464,7 +1464,7 @@ private fun LocalDataErasureSettings(container: KiraContainer) {
             title = { Text("تأیید حذف برگشت‌ناپذیر") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("همهٔ داده‌های محلی این نصب و اطلاعات تمام شخصیت‌ها پاک می‌شوند. اطلاعات سرور Core دست‌نخورده می‌ماند.")
+                    Text("همهٔ داده‌های محلی این نصب و اطلاعات تمام شخصیت‌ها پاک می‌شوند. نشست و داده‌های سرور Core حذف یا باطل نمی‌شوند؛ اگر لغو نشست سرور لازم است، پیش از این عملیات Logout کن.")
                     OutlinedTextField(
                         value = confirmation,
                         onValueChange = { confirmation = it },
