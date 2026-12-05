@@ -21,7 +21,6 @@ internal object ChatOutboxFailurePolicy {
             CoreFailureKind.UNAUTHORIZED,
             CoreFailureKind.FORBIDDEN,
             CoreFailureKind.NOT_FOUND,
-            CoreFailureKind.CONFLICT,
             CoreFailureKind.RATE_LIMITED,
             CoreFailureKind.REQUEST_REJECTED
         )

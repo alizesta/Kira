@@ -43,13 +43,13 @@ class ChatOutboxFailurePolicyTest {
             CoreFailureKind.UNAUTHORIZED,
             CoreFailureKind.FORBIDDEN,
             CoreFailureKind.NOT_FOUND,
-            CoreFailureKind.CONFLICT,
             CoreFailureKind.RATE_LIMITED,
             CoreFailureKind.REQUEST_REJECTED
         ).forEach { kind ->
             assertTrue(ChatOutboxFailurePolicy.isKnownRejected(CoreTransportException(kind, message = "rejected")))
         }
         listOf(
+            CoreFailureKind.CONFLICT,
             CoreFailureKind.SERVER_UNAVAILABLE,
             CoreFailureKind.INVALID_RESPONSE,
             CoreFailureKind.NETWORK_UNCERTAIN
