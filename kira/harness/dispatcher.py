@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from ..request_trace import trace
-from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, ToolResult
+from ..tools.registry import OK, ERROR, NEEDS_CONFIRM, DENIED, READ, ToolResult
 
 
 class Dispatcher:
@@ -20,7 +20,7 @@ class Dispatcher:
         key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
         if not self._guard.allows(key):
             trace("policy_decision", tool=name, decision="deny_repeat")
-            return ToolResult(name, DENIED, "همین عملیات دو بار ناموفق بوده؛ دوباره اجرا نشد. روش دیگری امتحان کن یا صادقانه بگو نشد.", args)
+            return ToolResult(name, DENIED, "همین عملیات قبلاً ناموفق بوده؛ دوباره اجرا نشد. روش دیگری امتحان کن یا صادقانه بگو نشد.", args)
         result = self.registry.execute(name, args, confirmed=confirmed)
         check = self.verifiers.get(result.tool)
         if result.status == OK and check is not None:
@@ -33,5 +33,5 @@ class Dispatcher:
                 result.text = "عملیات اجرا شد ولی نتیجه‌اش تأیید نشد.\n" + result.text
             trace("verify", tool=result.tool, passed=passed)
         if result.status not in (OK, NEEDS_CONFIRM):
-            self._guard.record_failure(key)
+            self._guard.record_failure(key, result.status == ERROR and result.level > READ)
         return result

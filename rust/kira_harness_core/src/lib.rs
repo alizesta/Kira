@@ -80,8 +80,10 @@ impl RepeatGuard {
     pub fn allows(&self, key: &str) -> bool {
         self.0.get(key).copied().unwrap_or(0) < MAX_SAME_FAILURE
     }
-    pub fn record_failure(&mut self, key: &str) {
-        *self.0.entry(key.to_owned()).or_insert(0) += 1;
+    /// A failed action that can change something may have partly happened, so it gets no second try (HNS-035).
+    pub fn record_failure(&mut self, key: &str, side_effect: bool) {
+        let count = self.0.entry(key.to_owned()).or_insert(0);
+        *count = if side_effect { MAX_SAME_FAILURE } else { count.saturating_add(1) };
     }
 }
 
@@ -163,8 +165,8 @@ mod python {
         fn allows(&self, key: &str) -> bool {
             self.0.allows(key)
         }
-        fn record_failure(&mut self, key: &str) {
-            self.0.record_failure(key)
+        fn record_failure(&mut self, key: &str, side_effect: bool) {
+            self.0.record_failure(key, side_effect)
         }
     }
 
@@ -231,10 +233,12 @@ mod tests {
     #[test]
     fn repeats_are_blocked() {
         let mut g = RepeatGuard::default();
-        g.record_failure("a");
+        g.record_failure("a", false);
         assert!(g.allows("a"));
-        g.record_failure("a");
+        g.record_failure("a", false);
         assert!(!g.allows("a") && g.allows("b"));
+        g.record_failure("c", true);
+        assert!(!g.allows("c"));
     }
 
     #[test]
