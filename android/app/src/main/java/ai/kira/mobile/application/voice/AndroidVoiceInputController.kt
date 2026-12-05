@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,8 +42,9 @@ class AndroidVoiceInputController(
     private val mutableState = MutableStateFlow<VoiceInputState>(VoiceInputState.Idle)
     val state: StateFlow<VoiceInputState> = mutableState.asStateFlow()
 
-    private var captureJob: Job? = null
-    private var downloadJob: Job? = null
+    @Volatile private var captureJob: Job? = null
+    @Volatile private var downloadJob: Job? = null
+    @Volatile private var partialDecodeJob: Job? = null
     private val partialDecodeActive = AtomicBoolean(false)
     @Volatile private var disposed = false
 
@@ -80,7 +82,7 @@ class AndroidVoiceInputController(
                 val samples = capture.capture { snapshot, elapsedMillis ->
                     val current = mutableState.value as? VoiceInputState.Recording ?: return@capture
                     if (partialDecodeActive.compareAndSet(false, true)) {
-                        scope.launch(Dispatchers.Default) {
+                        partialDecodeJob = scope.launch(Dispatchers.Default) {
                             try {
                                 val partial = speech.transcribe(
                                     snapshot,
@@ -108,6 +110,9 @@ class AndroidVoiceInputController(
                     mutableState.value = VoiceInputState.Failed("ضبط صدا پیش از دریافت نمونه متوقف شد.")
                     return@launch
                 }
+                partialDecodeJob?.cancelAndJoin()
+                partialDecodeJob = null
+                partialDecodeActive.set(false)
                 val partial = (mutableState.value as? VoiceInputState.Recording)?.partialTranscript.orEmpty()
                 mutableState.value = VoiceInputState.Processing(partial)
                 val transcript = withContext(Dispatchers.Default) {
@@ -127,6 +132,23 @@ class AndroidVoiceInputController(
                 captureJob = null
             }
         }
+    }
+
+    /** Cancels microphone/model work and discards all in-memory audio without final transcription. */
+    suspend fun cancelAndDiscard() {
+        capture.stop()
+        val activeCapture = captureJob
+        val activeDownload = downloadJob
+        activeCapture?.cancel()
+        activeDownload?.cancel()
+        activeCapture?.cancelAndJoin()
+        activeDownload?.cancelAndJoin()
+        partialDecodeJob?.cancelAndJoin()
+        captureJob = null
+        downloadJob = null
+        partialDecodeJob = null
+        partialDecodeActive.set(false)
+        mutableState.value = VoiceInputState.Idle
     }
 
     /** Ends recording; the captured audio is decoded and returned for editing, never auto-sent. */

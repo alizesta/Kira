@@ -67,6 +67,7 @@ import ai.kira.mobile.data.remote.OkHttpProviderTransport
 import ai.kira.mobile.application.routing.RoutedModelGateway
 import ai.kira.mobile.platform.documents.AndroidDocumentReader
 import ai.kira.mobile.platform.screen.KiraScreenCaptureService
+import ai.kira.mobile.platform.overlay.KiraFloatingAssistantService
 import ai.kira.mobile.platform.camera.CameraCaptureActivity
 import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 import ai.kira.mobile.platform.rust.RustDomainRepository
@@ -149,8 +150,11 @@ class KiraContainer(context: Context) {
 
     /** Installation-local erasure; remote Core account data is never touched. */
     suspend fun eraseAllLocalData() {
+        discardVoiceInputIfInitialized()
+        stopVoiceOutputIfInitialized()
         rustDomainRepository.closeAll()
         KiraScreenCaptureService.stop(appContext)
+        KiraFloatingAssistantService.stop(appContext)
         ScreenContextFrameBus.clearSelectedFrame()
         ScreenContextFrameBus.clearLatestFrame()
 
@@ -447,6 +451,12 @@ class KiraContainer(context: Context) {
         AndroidVoiceInputController(appContext, shenavaOfflineSpeechRepository)
     }
     val voiceInputController: AndroidVoiceInputController get() = voiceInputControllerDelegate.value
+    suspend fun discardVoiceInputIfInitialized() {
+        if (voiceInputControllerDelegate.isInitialized()) {
+            voiceInputControllerDelegate.value.cancelAndDiscard()
+        }
+    }
+
     fun stopVoiceInputIfInitialized() {
         if (voiceInputControllerDelegate.isInitialized()) voiceInputControllerDelegate.value.stop()
     }
