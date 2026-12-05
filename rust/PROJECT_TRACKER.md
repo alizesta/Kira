@@ -136,14 +136,14 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 - [ ] **HNS-062 — Define stable capability IDs.** Map every executable built-in/system/MCP/plugin operation to a stable non-display ID.
 - [ ] **HNS-063 — Extend Tool descriptors with ACI metadata.** Add schema version, input/output limits, side-effect class, scope, resource ceilings, timeout and idempotency.
-- [ ] **HNS-064 — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
+- [x] **HNS-064 — DONE (@Claude; regression test in tests/test_harness_aci_boundaries.py) — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
 - [ ] **HNS-065 — Adapt native function calls to ToolRegistry.** Register native calls as descriptors; every invocation goes through registry authority.
-- [ ] **HNS-066 — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.
+- [x] **HNS-066 — DONE (@Claude; parser only, regression test) — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.
 - [ ] **HNS-067 — Adapt MCP registration and invocation.** Make `kira/mcp/registry.py`/`hub.py` expose descriptors; all calls dispatch through ACI.
 - [ ] **HNS-068 — Adapt plugin registration and invocation.** Make `kira/plugins` contribute descriptors only; plugin-specific dispatch is forbidden.
 - [ ] **HNS-069 — Adapt UI commands to ACI.** Route explicit UI/system commands through the same invocation validator and policy gate.
 - [~] **HNS-070 — IN PROGRESS (@Claude): `kira/harness/dispatcher.py` for Harness runs.** Open: native, MCP, plugin and UI-originated calls.
-- [ ] **HNS-071 — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
+- [~] **HNS-071 — IN PROGRESS (@Claude audit: `ToolRegistry.clean_args` already checks types, enums, unknown and required keys; generic size/range/path limits open) — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
 - [ ] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results.
 - [ ] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution.
 - [ ] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor.
