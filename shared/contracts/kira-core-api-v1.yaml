@@ -17,10 +17,10 @@ paths:
   /v1/health:
     get:
       security: []
-      summary: Core health check
+      summary: Core liveness check
       responses:
         "200":
-          description: Core is reachable
+          description: Core process is responding
           content:
             application/json:
               schema:
@@ -28,6 +28,23 @@ paths:
                 properties:
                   status: { type: string, enum: [ok] }
                   api_version: { type: string }
+  /v1/health/ready:
+    get:
+      security: []
+      summary: Core database readiness check
+      responses:
+        "200":
+          description: Core database is reachable
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, api_version, database]
+                properties:
+                  status: { type: string, enum: [ready] }
+                  api_version: { type: string }
+                  database: { type: string, enum: [ready] }
+        "503": { description: Core database is unavailable }
   /v1/auth/register:
     post:
       security: []
