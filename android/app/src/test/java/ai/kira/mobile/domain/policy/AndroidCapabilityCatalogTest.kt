@@ -53,6 +53,23 @@ class AndroidCapabilityCatalogTest {
     }
 
     @Test
+    fun chatMemoryAndProviderOperationsHaveExplicitRiskClasses() {
+        val history = AndroidCapabilityCatalog.get("kira.android.chat.history")!!
+        assertEquals(CapabilityEffect.READ_ONLY, history.effect)
+
+        val memoryRead = AndroidCapabilityCatalog.get("kira.android.memory.read")!!
+        assertEquals(CapabilityEffect.READ_ONLY, memoryRead.effect)
+
+        val memoryWrite = AndroidCapabilityCatalog.get("kira.android.memory.write")!!
+        assertEquals(CapabilityEffect.LOCAL_WRITE, memoryWrite.effect)
+        assertTrue(memoryWrite.requiresUserConfirmation)
+
+        val providerDiscovery = AndroidCapabilityCatalog.get("kira.android.provider.discover")!!
+        assertEquals(CapabilityEffect.EXTERNAL_COMMUNICATION, providerDiscovery.effect)
+        assertTrue(providerDiscovery.requiresUserConfirmation)
+    }
+
+    @Test
     fun speechAndDocumentContractsHaveBoundedInputsAndExplicitEffects() {
         val speak = AndroidCapabilityCatalog.get("kira.android.voice.speak")!!
         assertTrue(speak.requiresUserConfirmation)
