@@ -229,6 +229,39 @@ class KiraContainer(context: Context) {
                     .put("provider_id", route.providerId)
                     .put("model_id", route.modelId)
                     .put("enabled", route.enabled)
+                    .put("priority", route.priority)
+                    .put("has_key", route.hasKey)
+            }
+            registerHandler("kira.android.provider.route.enabled") { input, invocation ->
+                providers.setEnabled(
+                    invocation.accountId, invocation.deviceId,
+                    input.getString("provider_id"), input.getBoolean("enabled")
+                )
+                JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.provider.route.move") { input, invocation ->
+                providers.move(
+                    invocation.accountId, invocation.deviceId,
+                    input.getString("provider_id"), input.getInt("delta")
+                )
+                JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.provider.discover.setup") { input, invocation ->
+                val models = providers.discoverModels(
+                    invocation.accountId, invocation.deviceId,
+                    input.getString("provider_id"), input.getString("api_key")
+                )
+                JSONObject().put("models", JSONArray(models))
+            }
+            registerHandler("kira.android.provider.connect") { input, invocation ->
+                val route = providers.connect(
+                    invocation.accountId, invocation.deviceId,
+                    input.getString("provider_id"), input.getString("model_id"), input.getString("api_key")
+                )
+                JSONObject()
+                    .put("provider_id", route.providerId)
+                    .put("model_id", route.modelId)
+                    .put("enabled", route.enabled)
             }
             registerHandler("kira.android.provider.route.enabled") { input, invocation ->
                 providers.setEnabled(
