@@ -389,7 +389,7 @@ The original 85 implementation items are consolidated into **41 outcome-based ta
   - Added explicit TalkBack descriptions for document selection, microphone start/stop and send/progress; added a persistent message-field label and send instruction. Bottom navigation already has visible text labels; Material 3 defaults retain minimum touch-target sizing.
   - Release acceptance includes 48dp targets, 4.5:1 normal-text contrast, 200% font scaling, Persian RTL and English LTR, keyboard/switch traversal, state announcements and offline/error/empty paths.
   - **Evidence status:** targets and protocol are documented; no metric is marked passed. Cold/warm launch, PSS, battery, APK size, Shenava latency/WER, contrast, TalkBack, font scaling and device RTL checks require release build and owner device.
-- [ ] **AND-038 — Complete security, privacy and data-integrity review.** Recheck credentials, permissions, account/character boundaries, logs, storage, export/delete, migrations, backup and adversarial cases across the app.
+- [~] **AND-038 — Complete security, privacy and data-integrity review.** Recheck credentials, permissions, account/character boundaries, logs, storage, export/delete, migrations, backup and adversarial cases across the app. — @Hana
 - [ ] **AND-039 — Prepare reproducible release and rollback.** Signing/secret hygiene, artifact provenance, API/version compatibility, staged rollout, migration rollback and safe feature-disable switches.
 - [ ] **AND-040 — Verify Core operational readiness and feature parity.** Validate server deployment requirements (database, HTTPS, secrets, backups, monitoring, abuse/rate limits, migrations/recovery) and complete Android-vs-Windows capability matrix with explicit gaps.
  
