@@ -65,6 +65,7 @@ class ContextBuilder:
             mode=request.mode,
             mood_block=request.mood,
             character_profile=dict(request.character_profile),
+            **({"character_block": request.character_block} if request.character_block else {}),
         )
         prompt = str(prompt or "").strip()
         # Apply Kira's UI-design workflow only to relevant turns; other characters

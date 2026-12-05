@@ -142,6 +142,7 @@ class ContextRequest:
     active_capabilities: Sequence[str] = field(default_factory=tuple)
     turn_extra: Mapping[str, Any] | None = None
     max_context_chars: int = 0
+    character_block: str = ""
 
 
 @dataclass(frozen=True)

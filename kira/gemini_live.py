@@ -53,6 +53,8 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
     """Use the same active character profile as normal Kira chat in the Live session."""
     from .personality import build_system_prompt
     from .services.character_service import CharacterProfileService
+    from .chat.context_builder import ContextBuilder
+    from .domain.chat import ContextRequest
 
     settings = settings if isinstance(settings, dict) else {}
     characters = CharacterProfileService()
@@ -63,12 +65,13 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
         # editable card in personas.py. Use the exact same core as text chat.
         from .characters.kira import PROFILE as KIRA_PROFILE
         profile = KIRA_PROFILE
-    prompt = build_system_prompt(
-        settings,
+    prompt = ContextBuilder(build_system_prompt).build(ContextRequest(
+        settings=settings,
         voice_input=True,
+        character_id=active_character_id,
         character_profile=profile,
         character_block=characters.prompt_for(settings),
-    )
+    )).system_prompt
     language_code = live_language_code(settings)
     if language_code == "fa":
         language_rule = (

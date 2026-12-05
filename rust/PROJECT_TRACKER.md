@@ -106,7 +106,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 3 — Context, trust and character/session model (HNS-039–HNS-051)
 
 - [x] **HNS-039 — DONE (@Claude; docs/HARNESS_PROMPT_PATHS.md) — Inventory all prompt/context assembly paths.** Find production prompt builders and call sites for Chat, ToolAgent, Kode, KSE and provider-specific requests.
-- [ ] **HNS-040 — Make ContextBuilder the one model-context composer.** Keep `kira/chat/context_builder.py` canonical; other builders become typed sources/adapters.
+- [~] **HNS-040 — IN PROGRESS (@Claude; Chat and Gemini Live compose through ContextBuilder; Kode/utility prompts open) — Make ContextBuilder the one model-context composer.** Keep `kira/chat/context_builder.py` canonical; other builders become typed sources/adapters.
 - [ ] **HNS-041 — Implement character/profile resolution.** Resolve Kira/Ren/Mika persona, boundaries, traits and voice preferences once per Run.
 - [ ] **HNS-042 — Bind session and conversation identity.** Map IDs explicitly; never infer character/conversation ownership from active-tab globals.
 - [ ] **HNS-043 — Connect transcript context adapter.** Read prior messages via ChatPersistence/ChatHistoryFacade without transferring transcript ownership.
