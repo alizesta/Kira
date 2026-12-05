@@ -1,4 +1,8 @@
 import java.io.File
+import java.net.URL
+import AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Properties
 
@@ -171,7 +175,7 @@ val downloadSherpaOnnxAar by tasks.registering {
         target.parentFile.mkdirs()
         val temporary = File(target.parentFile, target.name + ".download")
         temporary.delete()
-        val url = java.net.URL(
+        val url = URL(
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar"
         )
         try {
@@ -202,17 +206,17 @@ val downloadSherpaOnnxAar by tasks.registering {
                 throw GradleException("Downloaded sherpa-onnx AAR failed its pinned SHA-256 check.")
             }
             try {
-                java.nio.file.Files.move(
+                Files.move(
                     temporary.toPath(),
                     target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
                 )
-            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                java.nio.file.Files.move(
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
                     temporary.toPath(),
                     target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    StandardCopyOption.REPLACE_EXISTING
                 )
             }
         } finally {
