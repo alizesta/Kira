@@ -517,6 +517,9 @@ fn voice_resolve_prosody(request_id: &str, payload: Value) -> String {
         Some(value) => value,
         None => return failure(Some(request_id), "invalid_argument", "Voice prosody payload must be an object."),
     };
+    if object.keys().any(|key| !matches!(key.as_str(), "emotions" | "intensity")) {
+        return failure(Some(request_id), "invalid_argument", "Voice prosody payload contains unknown fields.");
+    }
     let emotions = match object.get("emotions").and_then(Value::as_array) {
         Some(value) if value.len() <= 2 => value,
         _ => return failure(Some(request_id), "invalid_argument", "At most two emotion labels are supported."),
@@ -533,7 +536,7 @@ fn voice_resolve_prosody(request_id: &str, payload: Value) -> String {
     let intensity = match object.get("intensity") {
         None | Some(Value::Null) => None,
         Some(value) => match value.as_f64() {
-            Some(number) if number.is_finite() => Some(number as f32),
+            Some(number) if number.is_finite() && (number as f32).is_finite() => Some(number as f32),
             _ => return failure(Some(request_id), "invalid_argument", "Invalid voice intensity."),
         },
     };
