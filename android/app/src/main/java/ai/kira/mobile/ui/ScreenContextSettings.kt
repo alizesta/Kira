@@ -22,10 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ai.kira.mobile.application.KiraContainer
-import ai.kira.mobile.domain.model.CapabilityInvocation
-import ai.kira.mobile.domain.model.CapabilityOrigin
 import ai.kira.mobile.domain.model.LocalIdentity
 import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 import ai.kira.mobile.ui.components.KiraCard
@@ -52,22 +51,13 @@ internal fun ScreenContextSettings(container: KiraContainer, identity: LocalIden
             } else {
                 scope.launch {
                     try {
-                        val token = container.capabilityDispatcher.issueMediaProjectionConsent(
+                        val dispatched = container.capabilityDispatcher.dispatchScreenCaptureStart(
                             current.accountId, current.deviceId, result.resultCode, data
                         )
-                        val dispatched = container.capabilityDispatcher.dispatch(
-                            CapabilityInvocation(
-                                "kira.android.screen.capture.start",
-                                current.accountId,
-                                current.deviceId,
-                                null,
-                                CapabilityOrigin.USER_INTERFACE,
-                                "{}",
-                                token
-                            )
-                        )
                         status = if (dispatched.success) "درخواست شروع نشست صفحه ارسال شد."
-                            else "شروع نشست صفحه رد شد: ${dispatched.safeErrorCode}"
+                            else "شروع نشست صفحه رد شد: " + (dispatched.safeErrorCode ?: "UNKNOWN")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         status = "شروع نشست اشتراک صفحه ناموفق بود."
                     }
