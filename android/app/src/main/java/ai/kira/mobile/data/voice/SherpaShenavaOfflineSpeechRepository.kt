@@ -242,12 +242,14 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         val signature = bundleSignature(variant, model, tokens, manifest)
         if (verifiedBundleSignature == signature) return true
         val properties = runCatching { Properties().apply { manifest.inputStream().use { load(it) } } }.getOrNull()
-        val valid = properties != null &&
-            properties.getProperty("revision") == variant.revision &&
-            properties.getProperty("model_length") == model.length().toString() &&
-            properties.getProperty("tokens_length") == tokens.length().toString() &&
-            properties.getProperty("model_sha256") == sha256(model) &&
-            properties.getProperty("tokens_sha256") == sha256(tokens)
+        val valid = runCatching {
+            properties != null &&
+                properties.getProperty("revision") == variant.revision &&
+                properties.getProperty("model_length") == model.length().toString() &&
+                properties.getProperty("tokens_length") == tokens.length().toString() &&
+                properties.getProperty("model_sha256") == sha256(model) &&
+                properties.getProperty("tokens_sha256") == sha256(tokens)
+        }.getOrDefault(false)
         if (valid) {
             verifiedBundleSignature = signature
             invalidBundleSignature = null
