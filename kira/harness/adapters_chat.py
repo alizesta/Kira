@@ -42,7 +42,8 @@ class ChatHarnessTurn:
         self.capabilities = _Capabilities(agent)
 
         self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event, on_chunk)
-        self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1)
+        self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1,
+                                      store=getattr(getattr(agent, "_harness_store", None), "runs", None))
         session = SessionId(str(agent._turn_session_id or "default"))
         text = str(self.history[-1].get("content") or "") if self.history else ""
         self.run_input = RunInput(CharacterId(_character_of(agent)), session, ConversationId(session.value), ProfileId("chat"), text)

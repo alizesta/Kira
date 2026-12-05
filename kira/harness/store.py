@@ -31,7 +31,7 @@ class PendingStore:
         except OSError:
             pass                                               # persistence is best effort; the live run is unaffected
 
-    def save(self, owner: str, record: dict):
+    def save(self, owner: str, record: dict, run_id: str | None = None):
         text = json.dumps(record, ensure_ascii=False, default=str)
         if redact_secrets(text) != text:                       # secrets are never written to disk
             return self.forget(owner)
@@ -43,3 +43,51 @@ class PendingStore:
             data = self.load()
             if data.pop(owner, None) is not None:
                 self._write(data)
+
+
+class RunStorePending:
+    """Owner-keyed approval tickets kept in the Rust RunStore (HNS-026C); same interface as PendingStore."""
+
+    def __init__(self, data_dir):
+        import kira_harness_core
+        path = str(Path(data_dir) / "kira_harness_runs.db") if data_dir is not None else None
+        self.runs = kira_harness_core.RunStore(path)
+        self._ids: dict[str, str] = {}                         # owner -> run id of its waiting approval
+        self.lock = threading.Lock()
+
+    def load(self) -> dict:
+        out = {}
+        with self.lock:
+            for run_id, payload in self.runs.pending_all():
+                try:
+                    record = json.loads(payload)
+                    owner = str(record["owner"])
+                except (ValueError, KeyError, TypeError):
+                    continue                                   # a ticket the agent never claimed is not restored
+                self._ids[owner], out[owner] = run_id, record
+        return out
+
+    def save(self, owner: str, record: dict, run_id: str | None = None):
+        text = json.dumps({**record, "owner": owner}, ensure_ascii=False, default=str)
+        if redact_secrets(text) != text or run_id is None:     # secrets are never written to disk
+            return self.forget(owner)
+        with self.lock:
+            self.runs.save_pending(run_id, text)
+            self._ids[owner] = run_id
+
+    def forget(self, owner: str):
+        with self.lock:
+            run_id = self._ids.pop(owner, None)
+            if run_id is not None:
+                self.runs.take_pending(run_id)
+
+
+def make_pending_store(data_dir):
+    """The Rust-backed store when the native core provides it, else the JSON file."""
+    try:
+        import kira_harness_core
+        if hasattr(kira_harness_core, "RunStore"):
+            return RunStorePending(data_dir)
+    except (ImportError, ValueError):
+        pass
+    return PendingStore(data_dir)

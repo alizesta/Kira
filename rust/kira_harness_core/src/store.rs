@@ -81,7 +81,12 @@ impl RunStore {
         for (id, status, seq) in rows {
             let live = Status::parse(&status).is_some_and(|s| !s.is_terminal());
             // A run paused for approval keeps its pending ticket; the owner decides after restart.
-            if live && status != "paused" {
+            // A paused run whose ticket is gone was already answered or dropped: it cannot continue.
+            let has_ticket = conn
+                .query_row("SELECT 1 FROM pending WHERE run_id=?1", params![id], |_| Ok(()))
+                .optional()?
+                .is_some();
+            if live && !(status == "paused" && has_ticket) {
                 conn.execute(
                     "UPDATE runs SET status='recovery_required', sequence=?1 WHERE run_id=?2",
                     params![seq + 1, id],
@@ -178,6 +183,16 @@ impl RunStore {
         Ok(())
     }
 
+    /// Every approval still waiting, as (run_id, payload). Nothing is executed by listing.
+    pub fn pending_all(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT run_id, payload FROM pending ORDER BY run_id")?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// An approval is consumed exactly once: the second call returns `None`.
     pub fn take_pending(&self, run_id: &str) -> Result<Option<String>, StoreError> {
         let mut conn = self.lock()?;
@@ -249,10 +264,13 @@ mod tests {
             s.apply("mid", "context_ready", r.sequence, 2).unwrap();
             run_to_paused(&s, "waiting");
             s.save_pending("waiting", "{\"tool\":\"x\"}").unwrap();
+            run_to_paused(&s, "orphan");
         }
         let s = RunStore::open(&dir).unwrap();
         assert_eq!(s.get("mid").unwrap().status, "recovery_required");
         assert_eq!(s.get("waiting").unwrap().status, "paused");
+        assert_eq!(s.get("orphan").unwrap().status, "recovery_required");
+        assert_eq!(s.pending_all().unwrap(), vec![("waiting".to_string(), "{\"tool\":\"x\"}".to_string())]);
         assert!(s.take_pending("waiting").unwrap().is_some());
         let _ = std::fs::remove_file(&dir);
     }
