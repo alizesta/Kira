@@ -3,6 +3,9 @@ package ai.kira.mobile.application
 import android.content.Context
 import android.os.Build
 import android.net.Uri
+import java.io.File
+import ai.kira.mobile.data.local.AndroidKeyStoreSecretVault
+import ai.kira.mobile.platform.notifications.NotificationCapabilityPreferences
 import org.json.JSONObject
 import org.json.JSONArray
 import ai.kira.mobile.data.local.KiraLocalDatabase
@@ -138,6 +141,25 @@ class KiraContainer(context: Context) {
     }
     val localDataPortability: LocalDataPortabilityService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         LocalDataPortabilityService(localDatabase)
+    }
+
+    /** Installation-local erasure; remote Core account data is never touched. */
+    suspend fun eraseAllLocalData() {
+        rustDomainRepository.closeAll()
+
+        val privateRoot = appContext.filesDir.canonicalFile
+        val nativeDirectory = File(privateRoot, "kira-native").canonicalFile
+        require(nativeDirectory.parentFile == privateRoot && nativeDirectory.name == "kira-native") {
+            "Rust data directory escaped app-private storage."
+        }
+        if (nativeDirectory.exists() && !nativeDirectory.deleteRecursively()) {
+            throw IllegalStateException("Rust local data could not be completely deleted; retry erasure.")
+        }
+
+        AndroidKeyStoreSecretVault().deleteAllKeys()
+        AndroidKeyStoreCoreSessionStore(appContext).erase()
+        NotificationCapabilityPreferences.clear(appContext)
+        localDatabase.eraseAllLocalData()
     }
     val characterSkillPreferences: CharacterSkillPreferencesService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CharacterSkillPreferencesService(characterPreferencesRepository)
