@@ -1,6 +1,6 @@
 package ai.kira.mobile.domain.model
 
-enum class CapabilityOrigin { USER_INTERFACE, MODEL, SKILL }
+enum class CapabilityOrigin { USER_INTERFACE, USER_PREFERENCE, MODEL, SKILL }
 
 enum class CapabilityPermission {
     NONE,
