@@ -56,10 +56,13 @@ class KiraNotificationListenerService : NotificationListenerService() {
 
 internal object NotificationPrivacyFilter {
     private val sensitiveContent = Regex(
-        """(?i)\b(otp|one[- ]time|verification|verify|password|passcode|security code|auth(?:entication)? code|bank|credit card|debit card|account balance|transaction|payment|medical|prescription|diagnosis|recovery code|social security)\b"""
+        """(?i)\b(otp|one[- ]time|verification|verify|password|passcode|security code|auth(?:entication)? code|sign[- ]in request|login attempt|new login|approve sign[- ]in|authentication request|bank|credit card|debit card|balance|transaction|payment|money transfer|wire transfer|deposit|withdrawal|purchase|refund|cashback|statement|medical|prescription|diagnosis|recovery code|social security)\b"""
     )
     private val sensitivePersianContent = Regex(
-        """(رمز(?: عبور| یکبار مصرف)?|کد(?: تایید| تأیید| امنیتی| ورود| یکبار مصرف)?|احراز هویت|بانک|بانکی|کارت(?: بانکی| اعتباری)?|موجودی|تراکنش|پرداخت|پزشکی|نسخه|تشخیص|بازیابی حساب|شماره ملی)"""
+        """(رمز(?: عبور| یکبار مصرف)?|کد(?: تایید| تأیید| امنیتی| ورود| یکبار مصرف)?|احراز هویت|درخواست ورود|ورود جدید|تأیید ورود|بانک|بانکی|کارت(?: بانکی| اعتباری)?|موجودی|تراکنش|پرداخت|واریز|برداشت|انتقال وجه|خرید|بازپرداخت|مبلغ|پزشکی|نسخه|تشخیص|بازیابی حساب|شماره ملی)"""
+    )
+    private val currencyAmount = Regex(
+        """(?i)(?:[$€£¥₹]\\s*[0-9]+(?:[.,][0-9]{1,2})?|\\b[0-9]+(?:[.,][0-9]{1,2})?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|INR|dollars?|euros?|pounds?|bucks)\\b|[0-9]+(?:[.,][0-9]+)?\\s*(?:تومان|ریال|دلار|یورو|درهم))"""
     )
     private val emailAddress = Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}""", RegexOption.IGNORE_CASE)
     private val phoneNumber = Regex("""(?<![\p{L}\p{N}])(?:\+?[0-9۰-۹٠-٩][0-9۰-۹٠-٩ .()\-]{7,}[0-9۰-۹٠-٩])(?![\p{L}\p{N}])""")
@@ -77,6 +80,7 @@ internal object NotificationPrivacyFilter {
         }.joinToString("")
         if (sensitiveContent.containsMatchIn(normalized)) return false
         if (sensitivePersianContent.containsMatchIn(normalized)) return false
+        if (currencyAmount.containsMatchIn(normalized)) return false
         if (emailAddress.containsMatchIn(normalized)) return false
         if (phoneNumber.containsMatchIn(normalized)) return false
         if (longNumericToken.containsMatchIn(normalized)) return false

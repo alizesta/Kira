@@ -38,6 +38,16 @@ class NotificationPrivacyFilterTest {
     }
 
     @Test
+    fun rejectsCurrencyAmountsAndFinancialActivityWithoutBankKeywords() {
+        assertFalse(NotificationPrivacyFilter.isSafe("Alert", "You sent $50 to Alex"))
+        assertFalse(NotificationPrivacyFilter.isSafe("Alert", "Deposit of 25.00 USD received"))
+        assertFalse(NotificationPrivacyFilter.isSafe("پیام", "۵۰ دلار به حساب شما واریز شد"))
+        assertFalse(NotificationPrivacyFilter.isSafe("پیام", "برداشت ۵۰۰۰۰ تومان انجام شد"))
+        assertFalse(NotificationPrivacyFilter.isSafe("Security", "Approve sign-in request"))
+        assertFalse(NotificationPrivacyFilter.isSafe("امنیت", "درخواست ورود جدید"))
+    }
+
+    @Test
     fun rejectsOversizedContent() {
         assertFalse(NotificationPrivacyFilter.isSafe("x".repeat(241), ""))
     }
