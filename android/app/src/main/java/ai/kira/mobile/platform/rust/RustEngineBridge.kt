@@ -183,9 +183,13 @@ internal class RustEngineSession internal constructor(
             }
         }
 
-    suspend fun addMemoryNote(text: String): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun addMemoryNote(
+        text: String,
+        requestId: String = UUID.randomUUID().toString()
+    ): JSONObject = withContext(Dispatchers.IO) {
         require(text.isNotBlank() && text.length <= 200)
         val request = NativeBridgeRequest(
+            requestId = requestId,
             operation = NativeBridgeRequest.Operation.MEMORY_ADD_NOTE,
             payload = JSONObject().put("text", text)
         )
