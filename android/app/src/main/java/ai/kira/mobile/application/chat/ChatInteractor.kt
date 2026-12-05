@@ -13,6 +13,7 @@ import ai.kira.mobile.domain.model.NewChatMessage
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.ModelGateway
+import ai.kira.mobile.platform.rust.RustDomainRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -44,7 +45,8 @@ class ChatInteractor(
     private val conversations: ConversationRepository,
     private val contextComposer: ChatContextComposer,
     private val gateway: ModelGateway,
-    private val characterContextResolver: CharacterContextResolver? = null
+    private val characterContextResolver: CharacterContextResolver? = null,
+    private val rustDomainRepository: RustDomainRepository? = null
 ) {
     private val sendMutex = Mutex()
 
@@ -121,6 +123,14 @@ class ChatInteractor(
                 characterContextResolver?.resolve(identity.accountId, identity.deviceId, characterId)
                     ?: ai.kira.mobile.domain.model.CharacterCatalog.get(characterId)
             }
+            val semanticMemories = withContext(Dispatchers.IO) {
+                rustDomainRepository?.retrieveMemoryContext(
+                    accountId = identity.accountId,
+                    deviceId = identity.deviceId,
+                    characterId = characterId,
+                    query = text
+                ).orEmpty()
+            }
             val context = withContext(Dispatchers.IO) {
                 contextComposer.compose(
                     accountId = identity.accountId,
@@ -128,7 +138,8 @@ class ChatInteractor(
                     characterId = characterId,
                     conversationId = conversation.conversationId,
                     sessionId = conversation.sessionId,
-                    systemInstruction = profile.systemInstruction
+                    systemInstruction = profile.systemInstruction,
+                    semanticMemories = semanticMemories
                 )
             }
             val request = ModelRequest(
