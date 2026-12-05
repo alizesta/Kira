@@ -147,7 +147,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results.
 - [ ] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution.
 - [ ] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor.
-- [ ] **HNS-075 — Prove every tool entry path converges.** Audit every production invocation path; each must reach the same ACI dispatcher exactly once.
+- [~] **HNS-075 — Prove every tool entry path converges.** Audit every production invocation path; each must reach the same ACI dispatcher exactly once. (audited and guarded by test; legacy paths in agent.py and autonomy.py bypass the Dispatcher until cutover)
 
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)
 
