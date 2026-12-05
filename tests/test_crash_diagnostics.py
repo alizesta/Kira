@@ -14,6 +14,35 @@ from kira import crash_diagnostics
 
 
 class CrashDiagnosticsTests(unittest.TestCase):
+    def _captured_all_threads_option(self, platform: str) -> bool:
+        original_sys_hook = sys.excepthook
+        original_thread_hook = threading.excepthook
+        original_handle = crash_diagnostics._HANDLE
+        original_installed = crash_diagnostics._INSTALLED
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                crash_diagnostics._HANDLE = None
+                crash_diagnostics._INSTALLED = False
+                with patch.object(crash_diagnostics.sys, "platform", platform):
+                    with patch("kira.crash_diagnostics.faulthandler.enable") as enable:
+                        crash_diagnostics.install_crash_diagnostics(directory)
+                    enable.assert_called_once()
+                    return bool(enable.call_args.kwargs["all_threads"])
+            finally:
+                sys.excepthook = original_sys_hook
+                threading.excepthook = original_thread_hook
+                handle = crash_diagnostics._HANDLE
+                if handle is not None and handle is not original_handle:
+                    handle.close()
+                crash_diagnostics._HANDLE = original_handle
+                crash_diagnostics._INSTALLED = original_installed
+
+    def test_windows_faulthandler_only_walks_current_thread(self):
+        self.assertFalse(self._captured_all_threads_option("win32"))
+
+    def test_non_windows_faulthandler_keeps_all_thread_dumps(self):
+        self.assertTrue(self._captured_all_threads_option("linux"))
+
     def test_sys_and_thread_exception_hooks_append_full_tracebacks(self):
         original_sys_hook = sys.excepthook
         original_thread_hook = threading.excepthook
