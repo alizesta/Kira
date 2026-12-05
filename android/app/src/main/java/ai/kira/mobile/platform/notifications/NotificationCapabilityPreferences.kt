@@ -13,6 +13,12 @@ object NotificationCapabilityPreferences {
         context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getBoolean(ENABLED, false)
 
+    fun clear(context: Context) {
+        val cleared = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        check(cleared) { "Notification preferences could not be cleared." }
+    }
+
     fun setEnabled(context: Context, enabled: Boolean) {
         context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .edit()
