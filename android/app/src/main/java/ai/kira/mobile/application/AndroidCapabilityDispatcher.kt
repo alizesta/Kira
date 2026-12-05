@@ -45,7 +45,7 @@ class AndroidCapabilityDispatcher(
     private val screenProjectionConsents = ScreenProjectionConsentLedger(nowMillis)
 
     /** Called only after an explicit user approval; grant is bound to exact scope, character and input. */
-    suspend fun issueUserConfirmation(
+    internal suspend fun issueUserConfirmation(
         capabilityId: String,
         accountId: AccountId,
         deviceId: DeviceId,
@@ -74,7 +74,7 @@ class AndroidCapabilityDispatcher(
     }
 
     /** Accepts only the result of Android's system MediaProjection consent activity. */
-    suspend fun dispatchScreenCaptureStart(
+    internal suspend fun dispatchScreenCaptureStart(
         accountId: AccountId,
         deviceId: DeviceId,
         resultCode: Int,
