@@ -46,8 +46,14 @@ object DeviceModeCapabilityBoundary {
             "Android Skills execution and a guarded dispatcher are not implemented yet."),
         DeviceModeCapabilityDescriptor("android_system_actions", DeviceModeCapabilityAvailability.NOT_AVAILABLE,
             "No arbitrary shell, accessibility automation or unrestricted system-action authority."),
-        DeviceModeCapabilityDescriptor("file_screen_notification_camera_capabilities", DeviceModeCapabilityAvailability.NOT_AVAILABLE,
-            "File, screen, notification and camera adapters are not implemented in this Device-mode release.")
+        DeviceModeCapabilityDescriptor("user_selected_document_read", DeviceModeCapabilityAvailability.AVAILABLE_LOCAL,
+            "A document is read only after an explicit Android SAF selection; content is bounded and remains a draft until the user sends it."),
+        DeviceModeCapabilityDescriptor("screen_context_capture", DeviceModeCapabilityAvailability.AVAILABLE_LOCAL,
+            "MediaProjection requires Android system consent; frames are ephemeral and only sent after explicit attachment and message send."),
+        DeviceModeCapabilityDescriptor("notification_digest_read", DeviceModeCapabilityAvailability.AVAILABLE_LOCAL,
+            "Optional notification-listener access is default-off and exposes only filtered ephemeral metadata."),
+        DeviceModeCapabilityDescriptor("camera_capture", DeviceModeCapabilityAvailability.NOT_AVAILABLE,
+            "Camera capture is not implemented; no camera permission or capture path is exposed.")
     )
 
     fun isAvailable(capabilityId: String): Boolean =
