@@ -58,6 +58,12 @@ internal class AndroidKeyStoreCoreSessionStore(context: Context) : CoreSessionTo
 
     override fun clear() = synchronized(lock) { clearLocked() }
 
+    /** Removes the encrypted local session and its app-owned Keystore key. */
+    fun erase() = synchronized(lock) {
+        clearLocked()
+        deleteKey()
+    }
+
     private fun clearLocked() {
         if (!preferences.edit().clear().commit()) {
             throw IllegalStateException("Kira Core session could not be cleared from local storage.")
