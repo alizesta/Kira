@@ -54,6 +54,21 @@ pub fn transition(from: &str, to: &str, sequence: u64, expected: u64) -> Result<
     }
 }
 
+pub const MAX_SAME_FAILURE: u32 = 2;
+
+/// Per-run policy rule: an action that keeps failing is not retried blindly (HNS-175).
+#[derive(Default)]
+pub struct RepeatGuard(std::collections::HashMap<String, u32>);
+
+impl RepeatGuard {
+    pub fn allows(&self, key: &str) -> bool {
+        self.0.get(key).copied().unwrap_or(0) < MAX_SAME_FAILURE
+    }
+    pub fn record_failure(&mut self, key: &str) {
+        *self.0.entry(key.to_owned()).or_insert(0) += 1;
+    }
+}
+
 #[cfg(feature = "python-extension")]
 mod python {
     use pyo3::exceptions::PyValueError;
@@ -64,8 +79,27 @@ mod python {
         super::transition(from, to, sequence, expected).map_err(PyValueError::new_err)
     }
 
+    #[pyclass(name = "RepeatGuard")]
+    #[derive(Default)]
+    struct PyRepeatGuard(super::RepeatGuard);
+
+    #[pymethods]
+    impl PyRepeatGuard {
+        #[new]
+        fn new() -> Self {
+            Self::default()
+        }
+        fn allows(&self, key: &str) -> bool {
+            self.0.allows(key)
+        }
+        fn record_failure(&mut self, key: &str) {
+            self.0.record_failure(key)
+        }
+    }
+
     #[pymodule]
     fn kira_harness_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+        m.add_class::<PyRepeatGuard>()?;
         m.add_function(wrap_pyfunction!(transition, m)?)
     }
 }
@@ -73,6 +107,15 @@ mod python {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeats_are_blocked() {
+        let mut g = RepeatGuard::default();
+        g.record_failure("a");
+        assert!(g.allows("a"));
+        g.record_failure("a");
+        assert!(!g.allows("a") && g.allows("b"));
+    }
 
     #[test]
     fn guards() {

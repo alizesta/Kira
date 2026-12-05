@@ -6,8 +6,6 @@ import json
 from ..request_trace import trace
 from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, ToolResult
 
-MAX_SAME_FAILURE = 2
-
 
 class Dispatcher:
     """One instance per run. Refuses blind repeats and never reports an unverified action as done."""
@@ -15,11 +13,12 @@ class Dispatcher:
     def __init__(self, registry, verifiers=None):
         self.registry, self.access = registry, registry.access
         self.verifiers = dict(verifiers or {})                 # tool name -> check(args, result) -> bool
-        self._failures: dict = {}
+        import kira_harness_core                               # imported here: only Harness turns need the native core
+        self._guard = kira_harness_core.RepeatGuard()
 
     def execute(self, name, args, confirmed=False):
-        key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False, default=str))
-        if self._failures.get(key, 0) >= MAX_SAME_FAILURE:
+        key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
+        if not self._guard.allows(key):
             trace("policy_decision", tool=name, decision="deny_repeat")
             return ToolResult(name, DENIED, "همین عملیات دو بار ناموفق بوده؛ دوباره اجرا نشد. روش دیگری امتحان کن یا صادقانه بگو نشد.", args)
         result = self.registry.execute(name, args, confirmed=confirmed)
@@ -34,5 +33,5 @@ class Dispatcher:
                 result.text = "عملیات اجرا شد ولی نتیجه‌اش تأیید نشد.\n" + result.text
             trace("verify", tool=result.tool, passed=passed)
         if result.status not in (OK, NEEDS_CONFIRM):
-            self._failures[key] = self._failures.get(key, 0) + 1
+            self._guard.record_failure(key)
         return result

@@ -88,7 +88,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
 
-- [~] **HNS-025 — IN PROGRESS (@Claude; transition graph in state_machine.py) — Specify the Run state transition graph.** Define legal transitions including approval pause, cancellation, expiry, safe-stop and uncertain outcome.
+- [~] **HNS-025 — IN PROGRESS (@Claude; transition graph in rust/kira_harness_core) — Specify the Run state transition graph.** Define legal transitions including approval pause, cancellation, expiry, safe-stop and uncertain outcome.
 - [~] **HNS-026 — IN PROGRESS (@Claude; validator and tests added) — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates. Pending approvals persist across restart (`kira/harness/store.py`); full run checkpoints open.
 - [~] **HNS-027 — IN PROGRESS (@Claude; kira/harness/runtime.py, not wired) — Implement single HarnessRuntime shell.** Create the only top-level runtime entry and lifecycle owner under `kira/harness/runtime.py`.
 - [~] **HNS-028 — IN PROGRESS (@Claude; bounded loop with approval pause/resume; fake-model tests) — Implement bounded model/action loop.** Add one model→proposal→policy→execution→result loop with explicit turn/invocation caps; profiles cannot recurse.
@@ -152,7 +152,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)
 
 - [ ] **HNS-076 — Specify CapabilityPolicyEngine decision contract.** Define deterministic inputs, policy version, precedence and ALLOW/DENY/REQUIRE_APPROVAL.
-- [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Open: legacy loops, protected policy/stop/supervisor targets.
+- [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Repeat guard moved to Rust. Open: legacy loops, permission levels in Rust, supervisor targets.
 - [ ] **HNS-078 — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution.
 - [ ] **HNS-079 — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
 - [ ] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization.
