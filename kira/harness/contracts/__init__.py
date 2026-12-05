@@ -21,6 +21,11 @@ from .facade import (
     Facade, FacadeContext, FacadeResult, FacadeStatus,
     ChatFacade, VoiceFacade, CodingFacade, KSEFacade,
 )
+from .schema import (
+    SchemaVersion, CompatibilityLevel, SchemaRegistry, SCHEMA_REGISTRY,
+    CONTRACT_SCHEMA_VERSION, V1_FROZEN, freeze_v1, is_v1_frozen,
+    BoundaryError, validate_contract_boundaries,
+)
 
 __all__ = [
     # identity
@@ -49,4 +54,8 @@ __all__ = [
     # facade
     "Facade", "FacadeContext", "FacadeResult", "FacadeStatus",
     "ChatFacade", "VoiceFacade", "CodingFacade", "KSEFacade",
+    # schema
+    "SchemaVersion", "CompatibilityLevel", "SchemaRegistry", "SCHEMA_REGISTRY",
+    "CONTRACT_SCHEMA_VERSION", "V1_FROZEN", "freeze_v1", "is_v1_frozen",
+    "BoundaryError", "validate_contract_boundaries",
 ]
