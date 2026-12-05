@@ -50,6 +50,9 @@ class SkillExecutionService(
             preferences.isEnabled(accountId, deviceId, characterId, skillId)
         }
         if (!enabled) return failure(skillId, "SKILL_DISABLED")
+        if (skill.requiresUserConfirmation && userConfirmationToken.isNullOrBlank()) {
+            return failure(skillId, "USER_CONFIRMATION_REQUIRED")
+        }
 
         val capability = AndroidCapabilityCatalog.get(skill.capabilityId)
             ?: return failure(skillId, "UNSUPPORTED_CAPABILITY")
