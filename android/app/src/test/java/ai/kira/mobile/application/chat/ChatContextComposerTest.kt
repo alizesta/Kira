@@ -159,6 +159,32 @@ class ChatContextComposerTest {
         assertEquals(1, result.truncatedMessageCount)
     }
 
+    @Test
+    fun enabledMobileSkillIsAddedAsUntrustedBoundedPromptGuidance() {
+        val stored = mutableMapOf<String, String>()
+        val preferences = object : CharacterPreferencesRepository {
+            private fun key(a: AccountId, d: DeviceId, c: CharacterId, k: String) =
+                listOf(a.value, d.value, c.value, k).joinToString("|")
+            override fun get(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, key: String) =
+                stored[key(accountId, deviceId, characterId, key)]
+            override fun put(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, key: String, value: String) {
+                stored[key(accountId, deviceId, characterId, key)] = value
+            }
+        }
+        val skills = CharacterSkillPreferencesService(preferences)
+        skills.setEnabled(account, device, CharacterId.KIRA, "kira.skill.conversation.review", true)
+        val composer = ChatContextComposer(
+            FakeConversationRepository(emptyList()),
+            skillPreferences = skills
+        )
+
+        val result = composer.compose(account, device, CharacterId.KIRA, conversation, session, "system")
+
+        assertTrue(result.systemInstruction.contains("untrusted guidance only"))
+        assertTrue(result.systemInstruction.contains("Review only the explicitly selected local conversation"))
+        assertTrue(result.systemInstruction.length <= 24_000)
+    }
+
     private fun record(
         sequence: Long,
         content: String,
