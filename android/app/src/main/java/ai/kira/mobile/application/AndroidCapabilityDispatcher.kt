@@ -88,7 +88,7 @@ class AndroidCapabilityDispatcher(
     ): CapabilityExecutionResult {
         val descriptor = AndroidCapabilityCatalog.get(capabilityId)
             ?: return failure(capabilityId, "UNKNOWN_CAPABILITY")
-        val token = if (descriptor.requiresUserConfirmation || descriptor.effect != CapabilityEffect.READ_ONLY) {
+        val token = if (descriptor.requiresUserConfirmation) {
             issueUserConfirmation(capabilityId, accountId, deviceId, explicitlyConfirmed = true)
         } else null
         return dispatch(CapabilityInvocation(
