@@ -17,6 +17,8 @@ class AndroidSkillCatalogTest {
         skills.forEach { skill ->
             assertTrue(skill.id.startsWith("kira.skill."))
             assertEquals(1, skill.version)
+            assertTrue(skill.instruction.isNotBlank())
+            assertTrue(skill.instruction.length <= 2_000)
             assertEquals(setOf(CharacterId.KIRA, CharacterId.REN, CharacterId.MIKA), skill.supportedCharacters)
             val capability = AndroidCapabilityCatalog.get(skill.capabilityId)!!
             assertEquals(CapabilityAvailability.IMPLEMENTED, capability.availability)
