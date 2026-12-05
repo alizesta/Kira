@@ -25,7 +25,7 @@ Review scope: Android app source on `feature/android-harness`, including credent
 
 A separate Settings action requires the user to type `ERASE`. It explicitly covers all characters and local accounts on this installation, but does not delete the remote Core account or server-side data.
 
-The erasure coordinator closes process-local Rust sessions, validates and removes only the app-private `filesDir/kira-native` tree, deletes only provider aliases enumerated by `ProviderCatalog`, clears the encrypted Core session and its dedicated Keystore key, clears notification-consent preferences, and deletes every table in `kira_android.db` inside one SQLite transaction. SQLite secure-delete, WAL truncation and VACUUM reduce recoverable remnants but cannot guarantee forensic erasure on flash storage or wear-levelled media.
+The erasure coordinator closes process-local Rust sessions, validates and removes only the app-private `filesDir/kira-native` tree, deletes only Android Keystore aliases with the app-owned `kira.android.provider.` prefix, clears the encrypted Core session and its dedicated Keystore key, clears notification-consent preferences, and deletes every table in `kira_android.db` inside one SQLite transaction. SQLite secure-delete, WAL truncation and VACUUM reduce recoverable remnants but cannot guarantee forensic erasure on flash storage or wear-levelled media.
 
 Any failure is surfaced as incomplete and retryable; the UI does not claim success after partial cleanup. The user must restart the app after success so installation identity is regenerated. Android-managed permission grants (such as notification-listener access) are not revoked and remain under system Settings. Core logout remains separate and is not represented as erasure.
 
