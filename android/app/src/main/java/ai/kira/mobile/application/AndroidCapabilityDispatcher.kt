@@ -89,7 +89,13 @@ class AndroidCapabilityDispatcher(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return failure("kira.android.screen.capture.start", "SYSTEM_CONSENT_INVALID")
+            return auditedFailure(
+                CapabilityInvocation(
+                    "kira.android.screen.capture.start", accountId, deviceId, null,
+                    CapabilityOrigin.USER_INTERFACE, "{}", null
+                ),
+                "SYSTEM_CONSENT_INVALID"
+            )
         }
         val input = JSONObject().put("consent_token", consentToken).toString()
         return dispatchFromUserInterface(
@@ -141,8 +147,12 @@ class AndroidCapabilityDispatcher(
         characterId: ai.kira.mobile.domain.model.CharacterId? = null,
         inputJson: String = "{}"
     ): CapabilityExecutionResult {
+        val baseInvocation = CapabilityInvocation(
+            capabilityId, accountId, deviceId, characterId,
+            CapabilityOrigin.USER_INTERFACE, inputJson, null
+        )
         val descriptor = AndroidCapabilityCatalog.get(capabilityId)
-            ?: return failure(capabilityId, "UNKNOWN_CAPABILITY")
+            ?: return dispatch(baseInvocation)
         val needsGrant = descriptor.requiresUserConfirmation || descriptor.effect != CapabilityEffect.READ_ONLY
         val token = if (needsGrant) {
             try {
@@ -152,13 +162,10 @@ class AndroidCapabilityDispatcher(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                return failure(capabilityId, "USER_CONFIRMATION_UNAVAILABLE")
+                return auditedFailure(baseInvocation, "USER_CONFIRMATION_UNAVAILABLE")
             }
         } else null
-        return dispatch(CapabilityInvocation(
-            capabilityId, accountId, deviceId, characterId,
-            CapabilityOrigin.USER_INTERFACE, inputJson, token
-        ))
+        return dispatch(baseInvocation.copy(confirmationToken = token))
     }
 
     /** Persistent autoplay is accepted only for TTS after the active character opted in. */
@@ -170,13 +177,14 @@ class AndroidCapabilityDispatcher(
         inputJson: String,
         preferenceEnabled: Boolean
     ): CapabilityExecutionResult {
-        if (capabilityId != "kira.android.voice.speak" || !preferenceEnabled) {
-            return failure(capabilityId, "USER_PREFERENCE_NOT_GRANTED")
-        }
-        return dispatch(CapabilityInvocation(
+        val invocation = CapabilityInvocation(
             capabilityId, accountId, deviceId, characterId,
             CapabilityOrigin.USER_PREFERENCE, inputJson, null
-        ))
+        )
+        if (capabilityId != "kira.android.voice.speak" || !preferenceEnabled) {
+            return auditedFailure(invocation, "USER_PREFERENCE_NOT_GRANTED")
+        }
+        return dispatch(invocation)
     }
 
     /** Model adapters call this API; origin is fixed here and cannot be supplied by model JSON. */
@@ -329,6 +337,13 @@ class AndroidCapabilityDispatcher(
             )
         }
         ai.kira.mobile.domain.model.CapabilityPermission.CAMERA -> false
+    }
+
+    private fun auditedFailure(
+        invocation: CapabilityInvocation,
+        code: String
+    ): CapabilityExecutionResult = failure(invocation.capabilityId, code).also {
+        auditTrail.record(invocation, it)
     }
 
     private fun failure(capabilityId: String, code: String) =
