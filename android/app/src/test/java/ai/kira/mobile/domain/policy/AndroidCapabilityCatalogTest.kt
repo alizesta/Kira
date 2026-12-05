@@ -39,6 +39,20 @@ class AndroidCapabilityCatalogTest {
     }
 
     @Test
+    fun everyImplementedCaptureActionHasAnExplicitDispatcherContract() {
+        val screenStart = AndroidCapabilityCatalog.get("kira.android.screen.capture.start")!!
+        assertEquals(CapabilityAvailability.IMPLEMENTED, screenStart.availability)
+        assertEquals("consent_token", screenStart.inputs.single().name)
+        assertEquals(36, screenStart.inputs.single().maxLength)
+
+        val screenStop = AndroidCapabilityCatalog.get("kira.android.screen.capture.stop")!!
+        assertEquals(CapabilityAvailability.IMPLEMENTED, screenStop.availability)
+
+        val speechStop = AndroidCapabilityCatalog.get("kira.android.voice.speak.stop")!!
+        assertEquals(CapabilityAvailability.IMPLEMENTED, speechStop.availability)
+    }
+
+    @Test
     fun speechAndDocumentContractsHaveBoundedInputsAndExplicitEffects() {
         val speak = AndroidCapabilityCatalog.get("kira.android.voice.speak")!!
         assertTrue(speak.requiresUserConfirmation)
