@@ -1,0 +1,31 @@
+"""HNS-089 (paths): traversal, link escape, secret names and Kira's own data stay denied."""
+import os
+
+import pytest
+
+from kira.tools.access import PathPolicy
+from kira.tools.registry import ToolError
+
+
+def test_path_escapes_are_denied(tmp_path):
+    allowed, outside, data = tmp_path / "allowed", tmp_path / "outside", tmp_path / "allowed" / "kira_data"
+    for folder in (allowed, outside, data):
+        folder.mkdir()
+    (outside / "x.txt").write_text("x")
+    (allowed / ".env").write_text("x")
+    (data / "chat.db").write_text("x")
+    (allowed / "ok.txt").write_text("x")
+    policy = PathPolicy({"tools_allowed_paths": [str(allowed)]}, data_dir=data)
+    bad = [allowed / ".." / "outside" / "x.txt", allowed / ".env", data / "chat.db"]
+    if hasattr(os, "symlink"):
+        try:
+            os.symlink(outside, allowed / "link")
+            bad.append(allowed / "link" / "x.txt")
+        except OSError:
+            pass
+    assert policy.check(str(allowed / "ok.txt"))
+    for path in bad:
+        with pytest.raises(ToolError):
+            policy.check(str(path))
+    with pytest.raises(ToolError):
+        policy.check("ok.txt")
