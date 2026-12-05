@@ -66,6 +66,10 @@ internal class AndroidKeyStoreSecretVault {
         return generator.generateKey()
     }
 
+    fun deleteAllKeys() {
+        ProviderCatalog.all().forEach { definition -> deleteKey(aliasFor(definition.id)) }
+    }
+
     private fun deleteKey(alias: String) {
         KeyStore.getInstance("AndroidKeyStore").apply {
             load(null)
