@@ -92,12 +92,12 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-026 — IN PROGRESS (@Claude; validator and tests added) — Implement transition validator.** Reject illegal transitions, duplicate terminal transitions and stale sequence updates. Pending approvals persist across restart (`kira/harness/store.py`); full run checkpoints open.
 - [~] **HNS-027 — IN PROGRESS (@Claude; kira/harness/runtime.py, not wired) — Implement single HarnessRuntime shell.** Create the only top-level runtime entry and lifecycle owner under `kira/harness/runtime.py`.
 - [~] **HNS-028 — IN PROGRESS (@Claude; bounded loop with approval pause/resume; fake-model tests) — Implement bounded model/action loop.** Add one model→proposal→policy→execution→result loop with explicit turn/invocation caps; profiles cannot recurse.
-- [ ] **HNS-029 — Implement Run admission.** Validate input, identities, profile, budgets and policy version before a Run becomes active.
+- [~] **HNS-029 — IN PROGRESS (@Claude): empty input rejected; identities/budget/policy-version validation open. Implement Run admission.** Validate input, identities, profile, budgets and policy version before a Run becomes active.
 - [ ] **HNS-030 — Implement same-Run profile handoff.** Switch Chat/Coding/Research/Perception/KSE role inside the same Run, preserving ID, budget, approvals and cancellation.
 - [ ] **HNS-031 — Implement run-level cancellation.** Propagate one cancellation signal to streams, ACI calls and owned workers; late completions cannot revive a terminal Run.
-- [ ] **HNS-032 — Implement absolute deadlines and budgets.** Pass monotonic deadlines and remaining budgets through adapters; nested calls cannot extend limits.
+- [~] **HNS-032 — IN PROGRESS (@Claude): turn and active-time budget in Rust core; deadline propagation into adapters open. Implement absolute deadlines and budgets.** Pass monotonic deadlines and remaining budgets through adapters; nested calls cannot extend limits.
 - [ ] **HNS-033 — Implement event emission and ordering.** Emit ordered lifecycle events, bound queues and guarantee one terminal event.
-- [ ] **HNS-034 — Implement error mapping and recovery classification.** Convert adapter exceptions to typed outcomes; uncertain side effects require reconciliation, not retry.
+- [~] **HNS-034 — IN PROGRESS (@Claude): an action that raises ends in recovery_required, no auto retry; typed adapter outcomes and reconciliation open. Implement error mapping and recovery classification.** Convert adapter exceptions to typed outcomes; uncertain side effects require reconciliation, not retry.
 - [ ] **HNS-035 — Implement retry and replay guard.** Separate safe provider retries from side-effect retries; require idempotency/reconciliation before replay.
 - [ ] **HNS-036 — Implement pause/resume state transitions.** Pause the existing Run for approval or interruption and resume from its durable checkpoint.
 - [ ] **HNS-037 — Integrate runtime startup and shutdown.** Register exactly one runtime through `kira/ui/bootstrap.py`/`kira/app/feature_modules.py`; drain runs before teardown.

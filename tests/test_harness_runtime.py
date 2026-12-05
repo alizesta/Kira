@@ -62,3 +62,25 @@ class RuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_raising_action_requires_recovery_and_empty_input_is_rejected():
+    from kira.harness.contracts import identity as i
+    from kira.harness.contracts.run import RunInput, RunStatus
+    from kira.harness.runtime import HarnessRuntime
+
+    class Registry:
+        access = None
+
+        def execute(self, name, args, confirmed=False):
+            raise OSError("boom")
+
+    ids = (i.CharacterId("c"), i.SessionId("s"), i.ConversationId("v"), i.ProfileId("p"))
+    runtime = HarnessRuntime(lambda m: CALL, Registry())
+    state = runtime.submit(RunInput(*ids, "go"))
+    assert state.run.status == RunStatus.RECOVERY_REQUIRED, (state.run.status, state.error)
+    try:
+        runtime.submit(RunInput(*ids, "  "))
+    except ValueError:
+        return
+    raise AssertionError("empty input admitted")

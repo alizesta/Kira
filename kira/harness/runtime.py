@@ -1,4 +1,4 @@
-"""Thin vertical slice of the single Harness loop (HNS-027/028). Not wired into the app yet; state is in memory."""
+"""Thin vertical slice of the single Harness loop (HNS-027/028). Not wired into the app yet; state is in memory. Limits come from the Rust core."""
 from __future__ import annotations
 
 import threading
@@ -22,21 +22,25 @@ class RunState:
     pending: dict | None = None          # {"tool", "args", "summary"} while paused
     output: str = ""
     error: str = ""
-    turns: int = 0
+    budget: object = None                # kira_harness_core.Budget
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 class HarnessRuntime:
     """model(messages) -> reply text; actions go through Dispatcher into the existing ToolRegistry (sole policy gate)."""
 
-    def __init__(self, model, registry, max_turns: int = 6, verifiers=None):
-        self.verifiers = verifiers
+    def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600):
+        self.verifiers, self.max_active_seconds = verifiers, max_active_seconds
         self.model, self.registry, self.max_turns = model, registry, max_turns
 
     def submit(self, run_input: RunInput, cancel: threading.Event | None = None) -> RunState:
+        if not str(run_input.text or "").strip():            # admission (HNS-029)
+            raise ValueError("run input is empty")
+        import kira_harness_core
         state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}],
                          cancel if cancel is not None else threading.Event())
         state.dispatcher = Dispatcher(self.registry, self.verifiers)
+        state.budget = kira_harness_core.Budget(self.max_turns, self.max_active_seconds)
         with state.lock:
             self._to(state, S.ADMITTED)
             self._to(state, S.CONTEXT_READY)
@@ -48,6 +52,7 @@ class HarnessRuntime:
             if state.run.status != S.PAUSED or state.pending is None:
                 raise ValueError("run is not waiting for approval")
             call, state.pending = state.pending, None      # an approval is consumed exactly once
+            state.budget.resume()
 
             def step(st):
                 if not approved:
@@ -93,11 +98,11 @@ class HarnessRuntime:
 
     def _loop(self, state):
         while not self._stop_if_cancelled(state):
-            if state.turns >= self.max_turns:
-                state.error = "turn budget exhausted"
+            exhausted = state.budget.take_turn()
+            if exhausted:
+                state.error = exhausted
                 self._to(state, S.SAFE_STOP)
                 return
-            state.turns += 1
             self._to(state, S.MODEL_TURN)
             reply = str(self.model(list(state.messages)) or "")
             if self._stop_if_cancelled(state):
@@ -121,11 +126,17 @@ class HarnessRuntime:
 
     def _execute(self, state, call, confirmed=False):
         name, args = call["tool"], call.get("args") or {}
-        result = state.dispatcher.execute(name, args, confirmed=confirmed)
+        try:
+            result = state.dispatcher.execute(name, args, confirmed=confirmed)
+        except Exception as exc:                            # noqa: BLE001 - the effect may or may not have happened (HNS-034)
+            state.error = f"outcome of {name} is unknown: {type(exc).__name__}: {exc}"
+            self._to(state, S.RECOVERY_REQUIRED)            # never retried automatically
+            return
         if result.status == NEEDS_CONFIRM:
             state.pending = {"tool": result.tool, "args": dict(result.args), "summary": result.summary}
             self._to(state, S.APPROVAL_REQUIRED)
             self._to(state, S.PAUSED)
+            state.budget.pause()
             return
         if result.status in (OK, ERROR):
             self._to(state, S.ACTION_RUNNING)

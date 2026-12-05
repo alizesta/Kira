@@ -104,6 +104,42 @@ impl Grants {
     }
 }
 
+/// Per-run limits (HNS-032). Only active time counts: waiting for the owner's approval does not.
+pub struct Budget {
+    turns_left: u32,
+    time_left: std::time::Duration,
+    running_since: Option<std::time::Instant>,
+}
+
+impl Budget {
+    pub fn new(max_turns: u32, max_active: std::time::Duration, now: std::time::Instant) -> Self {
+        Self { turns_left: max_turns, time_left: max_active, running_since: Some(now) }
+    }
+    pub fn pause(&mut self, now: std::time::Instant) {
+        if let Some(since) = self.running_since.take() {
+            self.time_left = self.time_left.saturating_sub(now.saturating_duration_since(since));
+        }
+    }
+    pub fn resume(&mut self, now: std::time::Instant) {
+        self.running_since.get_or_insert(now);
+    }
+    pub fn expired(&self, now: std::time::Instant) -> bool {
+        let running = self.running_since.map_or_else(Default::default, |s| now.saturating_duration_since(s));
+        running >= self.time_left
+    }
+    /// "" when another model turn is allowed (and consumed), else the exhausted limit.
+    pub fn take_turn(&mut self, now: std::time::Instant) -> &'static str {
+        if self.expired(now) {
+            "time budget exhausted"
+        } else if self.turns_left == 0 {
+            "turn budget exhausted"
+        } else {
+            self.turns_left -= 1;
+            ""
+        }
+    }
+}
+
 #[cfg(feature = "python-extension")]
 mod python {
     use pyo3::exceptions::PyValueError;
@@ -153,6 +189,26 @@ mod python {
         }
     }
 
+    #[pyclass(name = "Budget")]
+    struct PyBudget(super::Budget);
+
+    #[pymethods]
+    impl PyBudget {
+        #[new]
+        fn new(max_turns: u32, max_active_seconds: u64) -> Self {
+            Self(super::Budget::new(max_turns, std::time::Duration::from_secs(max_active_seconds), std::time::Instant::now()))
+        }
+        fn take_turn(&mut self) -> &'static str {
+            self.0.take_turn(std::time::Instant::now())
+        }
+        fn pause(&mut self) {
+            self.0.pause(std::time::Instant::now())
+        }
+        fn resume(&mut self) {
+            self.0.resume(std::time::Instant::now())
+        }
+    }
+
     #[pyfunction]
     fn confirmation_reason(permission: u8, tainted: bool) -> &'static str {
         super::confirmation_reason(permission, tainted)
@@ -162,6 +218,7 @@ mod python {
     fn kira_harness_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<PyRepeatGuard>()?;
         m.add_class::<PyGrants>()?;
+        m.add_class::<PyBudget>()?;
         m.add_function(wrap_pyfunction!(confirmation_reason, m)?)?;
         m.add_function(wrap_pyfunction!(transition, m)?)
     }
@@ -187,6 +244,19 @@ mod tests {
         assert!(g.consume("a", now) && !g.consume("a", now));
         g.grant("a", now);
         assert!(!g.consume("a", now + GRANT_TTL));
+    }
+
+    #[test]
+    fn budget_ignores_paused_time() {
+        let s = std::time::Duration::from_secs;
+        let now = std::time::Instant::now();
+        let mut b = Budget::new(2, s(10), now);
+        assert_eq!(b.take_turn(now), "");
+        b.pause(now + s(4));
+        b.resume(now + s(100));
+        assert_eq!(b.take_turn(now + s(105)), "");
+        assert_eq!(b.take_turn(now + s(105)), "turn budget exhausted");
+        assert_eq!(b.take_turn(now + s(106)), "time budget exhausted");
     }
 
     #[test]
