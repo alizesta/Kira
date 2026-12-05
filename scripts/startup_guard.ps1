@@ -37,6 +37,17 @@ function Stop-ProcessTree([int]$ProcessId) {
   }
 }
 
+function Test-CleanShutdownNonce([string]$Nonce) {
+  $closedFile = Join-Path $script:GuardDir 'CLOSED.txt'
+  if (-not (Test-Path -LiteralPath $closedFile -PathType Leaf)) { return $false }
+  try {
+    $closedNonce = (Get-Content -LiteralPath $closedFile -Raw -ErrorAction Stop).Trim()
+    return [string]::Equals($closedNonce, $Nonce, [StringComparison]::Ordinal)
+  } catch {
+    return $false
+  }
+}
+
 # Collects all git output before reading $LASTEXITCODE: piping a native command
 # into "Select-Object -First 1" can stop it early and leave the exit code unset.
 function Invoke-Git([string[]]$GitArgs) {
@@ -364,6 +375,15 @@ try {
   while ((Get-Date) -lt $deadline) {
     $process.Refresh()
     if ($process.HasExited) {
+      # The owner may close Kira before Qt's first event-loop tick. bootstrap.py
+      # records a nonce-bound clean-shutdown marker in that case; do not turn an
+      # intentional close into a failed startup or create BLOCKED.json.
+      if ($process.ExitCode -eq 0 -and (Test-CleanShutdownNonce $nonce)) {
+        Write-GuardLog "STARTUP CANCELLED: Kira closed cleanly before its first Qt health signal (process $($process.Id))."
+        Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+        exit 0
+      }
       $failureReason = "Kira exited with code $($process.ExitCode) before its startup health signal."
       break
     }
