@@ -213,11 +213,10 @@ class KiraScreenCaptureService : Service() {
         val scaleX = image.width.toFloat() / displayMetrics.widthPixels.coerceAtLeast(1)
         val scaleY = image.height.toFloat() / displayMetrics.heightPixels.coerceAtLeast(1)
         val statusBarHeight = (systemDimension("status_bar_height") * scaleY).roundToInt()
-        val navigationBarHeight = (
-            systemDimension(
-                if (image.width > image.height) "navigation_bar_height_landscape" else "navigation_bar_height"
-            ).takeIf { it > 0 } ?: systemDimension("navigation_bar_height")
-        ) .let { (it * scaleY).roundToInt() }
+        val navigationBarHeightPixels = systemDimension(
+            if (image.width > image.height) "navigation_bar_height_landscape" else "navigation_bar_height"
+        ).takeIf { it > 0 } ?: systemDimension("navigation_bar_height")
+        val navigationBarHeight = (navigationBarHeightPixels * scaleY).roundToInt()
         val navigationBarWidth = (systemDimension("navigation_bar_width") * scaleX).roundToInt()
         val insets = ScreenFramePolicy.systemChromeInsets(
             image.width,
