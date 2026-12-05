@@ -265,12 +265,7 @@ mod python {
     }
 
     #[pyfunction]
-    fn confirmation_reason(permission: u8, tainted: bool) -> &'static str {
-        super::confirmation_reason(permission, tainted)
-    }
-
-    #[pyfunction]
-    fn path_sensitive_name(name: &str) -> bool {
+    fn sensitive_name(name: &str) -> bool {
         crate::path_policy::sensitive_name(name)
     }
 
@@ -284,7 +279,7 @@ mod python {
         crate::path_policy::root_of(real, &roots).map(str::to_owned)
     }
 
-    /// None = fine, else (kind, offending folder).
+    /// None when allowed, else ("system", "") / ("dir", part) / ("name", "").
     #[pyfunction]
     #[pyo3(signature = (real, root, blocked_roots))]
     fn path_blocked(real: &str, root: Option<&str>, blocked_roots: Vec<String>) -> Option<(&'static str, String)> {
@@ -296,17 +291,22 @@ mod python {
         })
     }
 
+    #[pyfunction]
+    fn confirmation_reason(permission: u8, tainted: bool) -> &'static str {
+        super::confirmation_reason(permission, tainted)
+    }
+
     #[pymodule]
     fn kira_harness_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<PyRepeatGuard>()?;
         m.add_class::<PyGrants>()?;
         m.add_class::<PyBudget>()?;
-        m.add_function(wrap_pyfunction!(path_sensitive_name, m)?)?;
+        #[cfg(feature = "store")]
+        m.add_class::<PyRunStore>()?;
+        m.add_function(wrap_pyfunction!(sensitive_name, m)?)?;
         m.add_function(wrap_pyfunction!(path_inside, m)?)?;
         m.add_function(wrap_pyfunction!(path_root_of, m)?)?;
         m.add_function(wrap_pyfunction!(path_blocked, m)?)?;
-        #[cfg(feature = "store")]
-        m.add_class::<PyRunStore>()?;
         m.add_function(wrap_pyfunction!(confirmation_reason, m)?)?;
         m.add_function(wrap_pyfunction!(transition, m)?)
     }
