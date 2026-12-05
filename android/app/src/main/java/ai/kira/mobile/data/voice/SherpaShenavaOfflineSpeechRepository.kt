@@ -51,7 +51,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
             properties.getProperty("model_length") == model.length().toString() &&
             properties.getProperty("tokens_length") == tokens.length().toString()
         if (!metadataValid) return false
-        return invalidBundleSignature != bundleSignature(variant, model, tokens)
+        return invalidBundleSignature != bundleSignature(variant, model, tokens, manifest)
     }
 
     override fun downloadModel(variant: ShenavaModelVariant, onProgress: (percent: Int) -> Unit) {
@@ -239,7 +239,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
             !tokens.isFile || tokens.length() !in MIN_TOKENS_BYTES..MAX_TOKENS_BYTES ||
             !manifest.isFile
         ) return false
-        val signature = bundleSignature(variant, model, tokens)
+        val signature = bundleSignature(variant, model, tokens, manifest)
         if (verifiedBundleSignature == signature) return true
         val properties = runCatching { Properties().apply { manifest.inputStream().use { load(it) } } }.getOrNull()
         val valid = properties != null &&
@@ -261,8 +261,9 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
     private fun bundleSignature(
         variant: ShenavaModelVariant,
         model: File,
-        tokens: File
-    ) = "${variant.storageKey}:${variant.revision}:${model.length()}:${model.lastModified()}:${tokens.length()}:${tokens.lastModified()}"
+        tokens: File,
+        manifest: File
+    ) = "${variant.storageKey}:${variant.revision}:${model.length()}:${model.lastModified()}:${tokens.length()}:${tokens.lastModified()}:${manifest.length()}:${manifest.lastModified()}"
     }
 
     private fun modelDirectory(variant: ShenavaModelVariant) = File(modelRoot, variant.storageKey)
