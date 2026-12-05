@@ -14,6 +14,8 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtCore import QObject, QProcess, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from .harness.adapters_chat import enabled as harness_enabled
+from .harness.kode_profile import run_mission
 from . import characters
 from . import chat_code as cc
 from .chat_render import message_html
@@ -653,7 +655,8 @@ class Kode(QObject):
         self._begin_busy()
         self._activity_start("در حال بررسی پروژه و ساخت برنامهٔ کار…" if readonly else "در حال تحلیل پروژه و برنامه‌ریزی تغییرات…")
         sess = self.session
-        job = _Job(lambda chunk: (setattr(agent, "emit", chunk), agent.run())[1], self)
+        runs = getattr(getattr(tool_agent, "_harness_store", None), "runs", None) if harness_enabled() else None
+        job = _Job(lambda chunk: (setattr(agent, "emit", chunk), run_mission(agent, runs))[1], self)
         job_box["job"] = job
         job._ui_chunk_callback = lambda line: self._auto_event(sess, line)
         job._ui_done_callback = lambda result: self._finished(
