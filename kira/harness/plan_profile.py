@@ -1,0 +1,50 @@
+"""A planned turn as a Harness run, first slice (HNS-090/091): the canonical plan stays TaskPlan,
+each turn gets a durable Run bound to it. Planning and step execution still live in ToolAgent."""
+from __future__ import annotations
+
+import time
+
+from ..request_trace import trace
+from ..tools.tasks import P_DONE
+from .contracts.identity import RunId
+from .contracts.run import RunStatus as S
+
+
+def run_planned_turn(agent, turn, store=None, character_id: str = "kira") -> dict:
+    """turn() unchanged. A turn that leaves its plan unfinished ends in safe_stop; resuming starts a new run."""
+    if store is None:
+        return turn()
+    run_id, sequence, owner = RunId.new().value, 0, agent._turn_session_id
+    store.create(run_id, character_id, int(time.time()))
+
+    def to(*targets):
+        nonlocal sequence
+        for target in targets:
+            try:
+                store.apply(run_id, target.value, sequence, int(time.time()))
+            except Exception as exc:                        # noqa: BLE001 - tools may have acted: the reply must survive
+                trace("run_store_error", run_id=run_id, error=type(exc).__name__)
+                return
+            sequence += 1
+
+    to(S.ADMITTED, S.CONTEXT_READY, S.MODEL_TURN)
+    started = time.time()
+    try:
+        result = turn()
+    except BaseException:
+        to(S.FAILED)
+        raise
+    plan_id = agent._turn_plan_ids.get(owner)
+    plan = agent.tasks.get(plan_id, session_id=owner) if plan_id else None
+    if plan is not None and plan.updated < started:         # left over from an earlier turn
+        plan = None
+    if plan is not None:
+        plan.run_id = run_id
+        agent.tasks.save()
+    if result.get("stopped"):
+        to(S.CANCELLED)
+    elif plan is not None and plan.status != P_DONE:
+        to(S.SAFE_STOP)
+    else:
+        to(S.FINALIZING, S.COMPLETED)
+    return result

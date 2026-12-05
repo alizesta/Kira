@@ -30,6 +30,7 @@ from .autonomy import AutonomyMixin
 from .access import PathPolicy
 from .builtin import build_registry
 from ..harness import adapters_chat as harness_bridge
+from ..harness.plan_profile import run_planned_turn
 from ..harness.store import make_pending_store
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
 from . import fast_commands
@@ -917,7 +918,9 @@ class ToolAgent(AutonomyMixin):
                 scope = role_scope("deep") if callable(role_scope) else nullcontext()
                 with scope:
                     if getattr(plan, "complex", False) and self.planning_enabled():
-                        return self.run_planned(router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool)
+                        runs = getattr(getattr(self, "_harness_store", None), "runs", None) if harness_bridge.enabled() else None
+                        return run_planned_turn(self, lambda: self.run_planned(
+                            router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool), runs)
                     if harness_bridge.enabled() and not getattr(plan, "index_only", False) and not getattr(plan, "resume", False):
                         return self._run_harness(router, messages, system_prompt, self.temperature(temperature), plan, on_chunk, on_event)
                     return self._run_simple(router, messages, system_prompt, self.temperature(temperature), plan, retry_index, on_chunk or (lambda s: None), on_event, on_tool)

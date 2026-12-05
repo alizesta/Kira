@@ -1,0 +1,54 @@
+"""HNS-090/091: a planned turn is recorded as a Harness run bound to its TaskPlan."""
+import pytest
+
+from kira.harness.plan_profile import run_planned_turn
+from kira.tools.tasks import P_DONE, P_PAUSED, TaskStore
+
+core = pytest.importorskip("kira_harness_core")
+
+
+class Store:
+    def __init__(self):
+        self.real, self.seen = core.RunStore(None), []
+
+    def create(self, *a):
+        self.real.create(*a)
+
+    def apply(self, run_id, target, sequence, now):
+        self.real.apply(run_id, target, sequence, now)
+        self.seen.append(target)
+
+
+class Agent:
+    _turn_session_id = "kira"
+
+    def __init__(self, tmp_path):
+        self.tasks, self._turn_plan_ids = TaskStore(tmp_path), {}
+
+    def turn(self, status=None, **result):
+        def go():
+            if status:
+                plan = self.tasks.new("goal", session_id="kira")
+                plan.status, plan.updated = status, plan.updated + 1
+                self._turn_plan_ids["kira"] = plan.id
+            return result
+        return go
+
+
+@pytest.mark.parametrize("status,result,end", [(P_DONE, {}, "completed"), (P_PAUSED, {}, "safe_stop"),
+                                               (P_PAUSED, {"stopped": True}, "cancelled"), (None, {}, "completed")])
+def test_outcome_and_binding(tmp_path, status, result, end):
+    agent, store = Agent(tmp_path), Store()
+    run_planned_turn(agent, agent.turn(status, **result), store)
+    assert store.seen[-1] == end
+    if status:
+        reloaded = TaskStore(tmp_path)
+        reloaded.load()
+        assert reloaded.latest("kira").run_id
+
+
+def test_crash_is_recorded(tmp_path):
+    store = Store()
+    with pytest.raises(KeyError):
+        run_planned_turn(Agent(tmp_path), lambda: {}["x"], store)
+    assert store.seen[-1] == "failed"
