@@ -1,6 +1,7 @@
 package ai.kira.mobile.application
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -70,6 +71,41 @@ class AndroidCapabilityDispatcher(
             characterId?.value,
             CapabilityInputValidator.digest(inputJson)
         )
+    }
+
+    /** Stores the one-use result returned by Android's MediaProjection consent activity. */
+    fun issueMediaProjectionConsent(
+        accountId: AccountId,
+        deviceId: DeviceId,
+        resultCode: Int,
+        resultData: Intent?
+    ): String {
+        require(resultCode == Activity.RESULT_OK && resultData != null) {
+            "Android MediaProjection consent was not granted."
+        }
+        requireActiveLocalScope(accountId, deviceId)
+        val token = UUID.randomUUID().toString()
+        val expiry = nowMillis().coerceAtLeast(0L) + CONFIRMATION_TTL_MILLIS
+        val capabilityId = "kira.android.screen.capture.start"
+        confirmations[token] = ConfirmationGrant(capabilityId, accountId.value, deviceId.value, expiry)
+        projectionGrants[token] = ProjectionGrant(
+            accountId.value, deviceId.value, resultCode, resultData, expiry
+        )
+        return token
+    }
+
+    /** Called only by the registered screen-capture handler after dispatcher validation. */
+    internal fun takeMediaProjectionConsent(
+        token: String,
+        accountId: AccountId,
+        deviceId: DeviceId
+    ): Pair<Int, Intent> {
+        val grant = projectionGrants.remove(token)
+            ?: throw SecurityException("MediaProjection consent grant is missing or already used.")
+        if (grant.accountId != accountId.value || grant.deviceId != deviceId.value ||
+            grant.expiresAtMillis < nowMillis()
+        ) throw SecurityException("MediaProjection consent grant is expired or outside its installation scope.")
+        return grant.resultCode to grant.resultData
     }
 
     /** Application composition only; handlers are never registered from model or Skill content. */
@@ -152,7 +188,7 @@ class AndroidCapabilityDispatcher(
             ) return failure(invocation.capabilityId, "USER_PREFERENCE_NOT_GRANTED")
             val input = CapabilityInputValidator.validate(descriptor, invocation.inputJson)
                 ?: return failure(invocation.capabilityId, "INVALID_INPUT")
-            if (!hasRequiredPermission(descriptor.permission, input)) {
+            if (!hasRequiredPermission(descriptor.permission, input, invocation)) {
                 return failure(invocation.capabilityId, "OS_PERMISSION_REQUIRED")
             }
             val needsGrant = descriptor.requiresUserConfirmation ||
@@ -215,7 +251,8 @@ class AndroidCapabilityDispatcher(
 
     private fun hasRequiredPermission(
         permission: ai.kira.mobile.domain.model.CapabilityPermission,
-        input: JSONObject
+        input: JSONObject,
+        invocation: CapabilityInvocation
     ): Boolean = when (permission) {
         ai.kira.mobile.domain.model.CapabilityPermission.NONE -> true
         ai.kira.mobile.domain.model.CapabilityPermission.RECORD_AUDIO ->
@@ -229,7 +266,12 @@ class AndroidCapabilityDispatcher(
                 appContext.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
                     PackageManager.PERMISSION_GRANTED
         }
-        ai.kira.mobile.domain.model.CapabilityPermission.MEDIA_PROJECTION,
+        ai.kira.mobile.domain.model.CapabilityPermission.MEDIA_PROJECTION -> {
+            val token = invocation.confirmationToken
+            val grant = token?.let { projectionGrants[it] }
+            grant != null && grant.accountId == invocation.accountId.value &&
+                grant.deviceId == invocation.deviceId.value && grant.expiresAtMillis >= nowMillis()
+        }
         ai.kira.mobile.domain.model.CapabilityPermission.CAMERA -> false
     }
 
