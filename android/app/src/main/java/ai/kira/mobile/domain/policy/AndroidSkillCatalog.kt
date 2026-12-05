@@ -32,17 +32,6 @@ object AndroidSkillCatalog {
             requiresUserConfirmation = false
         ),
         AndroidSkillDescriptor(
-            id = "kira.skill.voice.read_aloud",
-            version = 1,
-            displayName = "Read aloud",
-            description = "Speaks supplied text through Android TTS after explicit user approval.",
-            instruction = "Read only the text explicitly selected by the user. Do not start playback without a one-use user approval. Never speak hidden data or credentials.",
-            capabilityId = "kira.android.voice.speak",
-            supportedCharacters = characters,
-            risk = AndroidSkillRisk.EXPLICIT_DEVICE_OUTPUT,
-            requiresUserConfirmation = true
-        ),
-        AndroidSkillDescriptor(
             id = "kira.skill.document.inspect",
             version = 1,
             displayName = "Inspect selected document",
