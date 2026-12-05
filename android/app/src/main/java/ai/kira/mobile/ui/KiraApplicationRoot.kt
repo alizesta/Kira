@@ -16,6 +16,7 @@ import ai.kira.mobile.platform.audio.SpeechPlaybackState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -1067,11 +1068,174 @@ private fun SettingsLanding(
             Text(container.appContext.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CoreModeSettings(container, identity)
+        LocalDataPortabilitySettings(container, identity)
         NotificationPrivacySettings()
         PcDiscoverySettings()
         ScreenContextSettings()
         ProviderSettings(container, identity)
         VoiceSettings(container, identity, selectedCharacter)
+    }
+}
+
+@Composable
+private fun LocalDataPortabilitySettings(container: KiraContainer, identity: LocalIdentity?) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportConsent by remember(identity) { mutableStateOf(false) }
+    var importConsent by remember(identity) { mutableStateOf(false) }
+    var status by remember(identity) { mutableStateOf<String?>(null) }
+    var busy by remember(identity) { mutableStateOf(false) }
+    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingPreview by remember { mutableStateOf<ai.kira.mobile.application.LocalDataPortabilityService.Preview?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val current = identity
+        if (uri != null && current != null) {
+            scope.launch {
+                busy = true
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        container.localDataPortability.export(current.accountId, current.deviceId, explicitConsent = true)
+                    }
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("فایل خروجی باز نشد.")
+                    }
+                    status = "خروجی محلی با موفقیت ذخیره شد."
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    status = error.message ?: "ساخت خروجی ناموفق بود."
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val current = identity
+        if (uri != null && current != null && importConsent) {
+            scope.launch {
+                busy = true
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8 * 1024)
+                            var total = 0
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                require(total <= 16 * 1024 * 1024) { "فایل پشتیبان بیش از حد بزرگ است." }
+                                output.write(buffer, 0, read)
+                            }
+                            output.toByteArray()
+                        } ?: throw IllegalStateException("فایل ورودی باز نشد.")
+                    }
+                    val preview = withContext(Dispatchers.IO) {
+                        container.localDataPortability.preview(bytes, explicitConsent = true)
+                    }
+                    pendingBytes = bytes
+                    pendingPreview = preview
+                    status = null
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    status = error.message ?: "اعتبارسنجی فایل ناموفق بود."
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    KiraCard {
+        Text("پشتیبان‌گیری و انتقال دادهٔ محلی", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "فایل خروجی JSON رمزگذاری نشده است و ممکن است متن گفت‌وگوها و حافظه‌های بلندمدت خصوصی را دربرگیرد. آن را فقط در محل امن ذخیره و منتقل کن.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = exportConsent, onCheckedChange = { exportConsent = it })
+            Text("خطر ذخیرهٔ فایل بدون رمزگذاری را می‌پذیرم.")
+        }
+        Button(
+            enabled = identity != null && identity.accountId.value.startsWith("local:") && exportConsent && !busy,
+            onClick = { exportLauncher.launch("kira-local-data.json") }
+        ) { Text("ساخت فایل خروجی") }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "ورود داده فقط به‌صورت افزایشی انجام می‌شود؛ داده‌های فعلی بازنویسی نمی‌شوند. فایل تکراری دوباره وارد نخواهد شد.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = importConsent, onCheckedChange = { importConsent = it })
+            Text("با بررسی و افزودن داده‌های این فایل موافقم.")
+        }
+        Button(
+            enabled = identity != null && identity.accountId.value.startsWith("local:") && importConsent && !busy,
+            onClick = { importLauncher.launch(arrayOf("application/json", "application/octet-stream")) }
+        ) { Text("انتخاب فایل برای بررسی") }
+        if (busy) CircularProgressIndicator()
+        status?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    val preview = pendingPreview
+    val bytes = pendingBytes
+    if (preview != null && bytes != null && identity != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingPreview = null
+                pendingBytes = null
+            },
+            title = { Text("پیش‌نمایش ورود داده") },
+            text = {
+                Text(
+                    "گفت‌وگوها: ${preview.conversationCount}\nپیام‌ها: ${preview.messageCount}\nحافظه‌های بلندمدت: ${preview.longTermMemoryCount}\n\nبا تأیید، داده‌ها به‌صورت افزایشی اضافه می‌شوند؛ هیچ دادهٔ فعلی جایگزین یا حذف نمی‌شود."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                container.localDataPortability.importArchive(
+                                    bytes, identity.accountId, identity.deviceId, explicitConsent = true
+                                )
+                            }
+                            status = if (result.imported) {
+                                "ورود انجام شد: ${result.conversationsAdded} گفت‌وگو، ${result.messagesAdded} پیام و ${result.memoriesAdded} حافظه اضافه شد."
+                            } else "این فایل قبلاً وارد شده است؛ تغییری انجام نشد."
+                            pendingPreview = null
+                            pendingBytes = null
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            status = error.message ?: "ورود داده ناموفق بود."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("تأیید و افزودن") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingPreview = null
+                    pendingBytes = null
+                }) { Text("انصراف") }
+            }
+        )
     }
 }
 
