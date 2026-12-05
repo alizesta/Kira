@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from collections import deque
 from dataclasses import dataclass, field
 
 from ..request_trace import trace
@@ -24,6 +25,7 @@ class RunState:
     error: str = ""
     budget: object = None                # kira_harness_core.Budget
     lock: threading.Lock = field(default_factory=threading.Lock)
+    events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
 
 
 class HarnessRuntime:
@@ -31,6 +33,8 @@ class HarnessRuntime:
 
     def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600):
         self.verifiers, self.max_active_seconds = verifiers, max_active_seconds
+        if max_turns < 1 or max_active_seconds < 1:
+            raise ValueError("run budgets must be positive")
         self.model, self.registry, self.max_turns = model, registry, max_turns
 
     def submit(self, run_input: RunInput, cancel: threading.Event | None = None) -> RunState:
@@ -79,6 +83,7 @@ class HarnessRuntime:
     # ------------------------------------------------------------ internals
     def _to(self, state, target):
         state.run = transition(state.run, target, state.run.sequence)
+        state.events.append((state.run.sequence, target.value))
         trace("run_state", run_id=state.run.run_id.value, status=target.value, sequence=state.run.sequence)
 
     def _guard(self, state, step):

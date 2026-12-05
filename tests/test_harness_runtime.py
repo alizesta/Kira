@@ -105,3 +105,20 @@ def test_stop_during_action_that_needs_approval_cancels_run():
     runtime = HarnessRuntime(lambda m: '<kira_tool>{"tool": "x", "args": {}}</kira_tool>', Registry())
     state = runtime.submit(RunInput(CharacterId("a"), SessionId("s"), ConversationId("s"), ProfileId("chat"), "hi"), cancel=stop)
     assert state.run.status == RunStatus.CANCELLED and state.pending is None
+
+
+def test_events_are_ordered_with_one_terminal_and_budgets_validated():
+    import pytest
+    from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+    from kira.harness.contracts.run import RunInput
+    from kira.harness.runtime import HarnessRuntime
+
+    class Registry:
+        access = None
+
+    state = HarnessRuntime(lambda m: "ok", Registry()).submit(
+        RunInput(CharacterId("a"), SessionId("s"), ConversationId("s"), ProfileId("chat"), "hi"))
+    assert [n for n, _ in state.events] == list(range(1, len(state.events) + 1))
+    assert [s for _, s in state.events].count("completed") == 1 and state.events[-1][1] == "completed"
+    with pytest.raises(ValueError):
+        HarnessRuntime(lambda m: "", Registry(), max_turns=0)

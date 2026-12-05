@@ -13,6 +13,15 @@ def enabled() -> bool:
     return os.environ.get("KIRA_HARNESS", "").strip() == "1"
 
 
+def _character_of(agent) -> str:
+    """Chat sessions are keyed by their owning character; the active tab is only the fallback for ownerless turns."""
+    owner = str(agent._turn_session_id or "")
+    if owner:
+        return owner
+    from ..services.character_service import CharacterProfileService
+    return str(CharacterProfileService().active_id(agent.settings) or "kira")
+
+
 class _Capabilities:
     """ToolRegistry view that keeps ToolAgent's web lock, cancellation scope and result log."""
 
@@ -36,7 +45,7 @@ class ChatHarnessTurn:
         self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1)
         session = SessionId(str(agent._turn_session_id or "default"))
         text = str(self.history[-1].get("content") or "") if self.history else ""
-        self.run_input = RunInput(CharacterId("active"), session, ConversationId(session.value), ProfileId("chat"), text)
+        self.run_input = RunInput(CharacterId(_character_of(agent)), session, ConversationId(session.value), ProfileId("chat"), text)
 
     def start(self, cancel_event):
         return self.runtime.submit(self.run_input, cancel=cancel_event)
