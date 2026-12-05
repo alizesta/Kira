@@ -18,7 +18,7 @@ It deliberately excludes:
 
 `preview(bytes, explicitConsent)` validates format/version, size and record limits, character/role values, field bounds and SHA-256 digest without writing to SQLite. The UI should display the returned counts and obtain a second explicit confirmation before calling import.
 
-`import(...)` is transactional and additive. It generates new session, conversation, message and memory IDs, so existing records are not overwritten. The archive UUID is recorded in `app_metadata`; importing the same archive again is a no-op. A failed transaction leaves no partial import. The caller must pass the active installation-scoped local account and device IDs.
+`importArchive(...)` is transactional and additive. It generates new session, conversation, message and memory IDs, so existing records are not overwritten. The archive UUID is recorded in `app_metadata`; importing the same archive again is a no-op. A failed transaction leaves no partial import. The caller must pass the active installation-scoped local account and device IDs.
 
 ## Recovery guarantees
 
