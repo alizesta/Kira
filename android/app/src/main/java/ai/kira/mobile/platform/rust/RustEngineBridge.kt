@@ -1,5 +1,8 @@
 package ai.kira.mobile.platform.rust
 
+private const val SHENAVA_SAMPLE_RATE = 16_000
+private const val MAX_UTTERANCE_SAMPLES = 400_000
+
 import android.content.Context
 import androidx.annotation.Keep
 import androidx.annotation.WorkerThread
@@ -100,6 +103,8 @@ internal object RustEngineBridge {
     @Keep
     @JvmStatic private external fun nativeNormalizeTtsText(text: String): String
     @Keep
+    @JvmStatic private external fun nativeValidateAudio(handle: Long, sampleRate: Int, samples: FloatArray): String
+    @Keep
     @JvmStatic private external fun nativeCancelSession(handle: Long): String
     @Keep
     @JvmStatic private external fun nativeDestroySession(handle: Long): String
@@ -122,6 +127,9 @@ internal object RustEngineBridge {
 
     internal fun cancel(handle: Long): NativeBridgeResponse =
         parse(nativeCancelSession(handle))
+
+    internal fun validateAudio(handle: Long, sampleRate: Int, samples: FloatArray): NativeBridgeResponse =
+        parse(nativeValidateAudio(handle, sampleRate, samples))
 
     internal fun destroy(handle: Long): NativeBridgeResponse =
         parse(nativeDestroySession(handle))
@@ -220,6 +228,13 @@ internal class RustEngineSession internal constructor(
     suspend fun normalizeTtsText(text: String): String = withContext(Dispatchers.IO) {
         RustEngineBridge.normalizeTtsText(text)
     }
+
+    suspend fun validateAudio(samples: FloatArray, sampleRate: Int = SHENAVA_SAMPLE_RATE): NativeBridgeResponse =
+        withContext(Dispatchers.IO) {
+            require(sampleRate == SHENAVA_SAMPLE_RATE)
+            require(samples.size in 1..MAX_UTTERANCE_SAMPLES)
+            RustEngineBridge.validateAudio(requireOpenHandle(), sampleRate, samples).requireSuccess()
+        }
 
     suspend fun cancel(): NativeBridgeResponse = withContext(Dispatchers.IO) {
         RustEngineBridge.cancel(requireOpenHandle()).requireSuccess()
