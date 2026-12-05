@@ -7,6 +7,16 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import ai.kira.mobile.platform.rust.RustEngineBridge
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +41,8 @@ class AndroidTextToSpeechPlayer(context: Context) {
     @Volatile private var disposed = false
     @Volatile private var activeUtteranceId: String? = null
     private var focusRequest: AudioFocusRequest? = null
+    private val normalizationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var normalizationJob: Job? = null
 
     private val engine = TextToSpeech(appContext) { status ->
         initialized = status == TextToSpeech.SUCCESS && !disposed
@@ -74,48 +86,84 @@ class AndroidTextToSpeechPlayer(context: Context) {
             mutableState.value = SpeechPlaybackState.Failed("موتور گفتار هنوز آماده نشده است.")
             return
         }
+        normalizationJob?.cancel()
         stopInternal()
-        try {
-        val locale = Locale.forLanguageTag(languageTag)
-        val availability = engine.isLanguageAvailable(locale)
-        if (availability < TextToSpeech.LANG_AVAILABLE) {
-            mutableState.value = SpeechPlaybackState.Failed("صدای زبان انتخاب‌شده روی این دستگاه نصب نیست.")
-            return
-        }
-        if (engine.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) {
-            mutableState.value = SpeechPlaybackState.Failed("تنظیم زبان گفتار روی این دستگاه ممکن نشد.")
-            return
-        }
-
-        engine.setSpeechRate(rate)
-        engine.setPitch(pitch)
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setOnAudioFocusChangeListener { change ->
-                if (change == AudioManager.AUDIOFOCUS_LOSS ||
-                    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
-                    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
-                ) {
-                    stop()
+        normalizationJob = normalizationScope.launch {
+            val currentJob = currentCoroutineContext()[Job]
+            try {
+                val normalized = withContext(Dispatchers.IO) {
+                    RustEngineBridge.normalizeTtsText(text)
+                }
+                if (normalized.isBlank() || normalized.length > MAX_TEXT_LENGTH) {
+                    throw IllegalStateException("Rust TTS normalization returned an invalid result.")
+                }
+                synchronized(this@AndroidTextToSpeechPlayer) {
+                    if (disposed || normalizationJob !== currentJob) return@synchronized
+                    normalizationJob = null
+                    speakNormalized(normalized, languageTag, rate, pitch)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: LinkageError) {
+                synchronized(this@AndroidTextToSpeechPlayer) {
+                    if (!disposed && normalizationJob === currentJob) {
+                        normalizationJob = null
+                        mutableState.value = SpeechPlaybackState.Failed("موتور بومی پردازش گفتار در دسترس نیست.")
+                    }
+                }
+            } catch (_: Exception) {
+                synchronized(this@AndroidTextToSpeechPlayer) {
+                    if (!disposed && normalizationJob === currentJob) {
+                        normalizationJob = null
+                        mutableState.value = SpeechPlaybackState.Failed("آماده‌سازی متن گفتار ناموفق بود.")
+                    }
                 }
             }
-            .build()
-        if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            mutableState.value = SpeechPlaybackState.Failed("خروجی صوتی در حال حاضر در دسترس نیست.")
-            return
         }
-        focusRequest = request
-        val utteranceId = UUID.randomUUID().toString()
-        activeUtteranceId = utteranceId
-        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId)
-        if (result == TextToSpeech.ERROR) {
-            finishUtterance(utteranceId, "شروع پخش گفتار ناموفق بود.")
-        }
+    }
+
+    private fun speakNormalized(text: String, languageTag: String, rate: Float, pitch: Float) {
+        try {
+            val locale = Locale.forLanguageTag(languageTag)
+            val availability = engine.isLanguageAvailable(locale)
+            if (availability < TextToSpeech.LANG_AVAILABLE) {
+                mutableState.value = SpeechPlaybackState.Failed("صدای زبان انتخاب‌شده روی این دستگاه نصب نیست.")
+                return
+            }
+            if (engine.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) {
+                mutableState.value = SpeechPlaybackState.Failed("تنظیم زبان گفتار روی این دستگاه ممکن نشد.")
+                return
+            }
+
+            engine.setSpeechRate(rate)
+            engine.setPitch(pitch)
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener { change ->
+                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+                    ) {
+                        stop()
+                    }
+                }
+                .build()
+            if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                mutableState.value = SpeechPlaybackState.Failed("خروجی صوتی در حال حاضر در دسترس نیست.")
+                return
+            }
+            focusRequest = request
+            val utteranceId = UUID.randomUUID().toString()
+            activeUtteranceId = utteranceId
+            val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId)
+            if (result == TextToSpeech.ERROR) {
+                finishUtterance(utteranceId, "شروع پخش گفتار ناموفق بود.")
+            }
         } catch (_: Exception) {
             stopInternal()
             mutableState.value = SpeechPlaybackState.Failed("موتور گفتار نتوانست این متن را پخش کند.")
@@ -125,12 +173,17 @@ class AndroidTextToSpeechPlayer(context: Context) {
     @Synchronized
     fun stop() {
         if (disposed) return
+        normalizationJob?.cancel()
+        normalizationJob = null
         stopInternal()
     }
 
     @Synchronized
     fun shutdown() {
         if (disposed) return
+        normalizationJob?.cancel()
+        normalizationJob = null
+        normalizationScope.cancel()
         stopInternal()
         disposed = true
         initialized = false
