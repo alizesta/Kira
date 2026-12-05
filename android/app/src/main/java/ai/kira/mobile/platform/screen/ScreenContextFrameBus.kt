@@ -23,6 +23,7 @@ object ScreenContextFrameBus {
     val latestFrame: StateFlow<ScreenContextFrame?> = mutableLatestFrame.asStateFlow()
     val selectedFrame: StateFlow<ScreenContextFrame?> = mutableSelectedFrame.asStateFlow()
 
+    @Synchronized
     internal fun setActive(value: Boolean) {
         mutableActive.value = value
     }
@@ -31,24 +32,29 @@ object ScreenContextFrameBus {
         mutableStatus.value = value
     }
 
+    @Synchronized
     internal fun publish(frame: ScreenContextFrame) {
-        mutableLatestFrame.value = frame
+        if (mutableActive.value) mutableLatestFrame.value = frame
     }
 
+    @Synchronized
     internal fun pinLatestFrame() {
         mutableLatestFrame.value?.let { mutableSelectedFrame.value = it }
     }
 
     /** Publishes a user-captured still as a manually attachable frame; it is never sent automatically. */
+    @Synchronized
     internal fun publishSelected(frame: ScreenContextFrame) {
         mutableLatestFrame.value = null
         mutableSelectedFrame.value = frame
     }
 
+    @Synchronized
     internal fun clearLatestFrame() {
         mutableLatestFrame.value = null
     }
 
+    @Synchronized
     internal fun clearSelectedFrame() {
         mutableSelectedFrame.value = null
     }

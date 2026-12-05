@@ -58,6 +58,16 @@ class KiraScreenCaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_ERASE -> {
+                cancelExpiryWork()
+                mainHandler.removeCallbacks(sessionTimeout)
+                stopSession()
+                ScreenContextFrameBus.clearSelectedFrame()
+                ScreenContextFrameBus.clearLatestFrame()
+                ScreenContextFrameBus.setStatus("داده‌های تصویری موقت پاک شدند.")
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
             ACTION_STOP -> {
                 cancelExpiryWork()
                 mainHandler.removeCallbacks(sessionTimeout)
@@ -170,10 +180,12 @@ class KiraScreenCaptureService : Service() {
             null
         } ?: return
         try {
+            if (!ScreenContextFrameBus.active.value) return
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameAtElapsed < FRAME_INTERVAL_MILLIS) return
             lastFrameAtElapsed = now
             val frame = redactAndEncode(image) ?: return
+            if (!ScreenContextFrameBus.active.value) return
             ScreenContextFrameBus.publish(frame)
         } catch (_: Exception) {
             // A malformed/oversized frame is dropped; capture continues without retaining it.
@@ -349,8 +361,8 @@ class KiraScreenCaptureService : Service() {
         captureThread?.quitSafely()
         captureThread = null
         lastFrameAtElapsed = 0L
-        ScreenContextFrameBus.pinLatestFrame()
         ScreenContextFrameBus.setActive(false)
+        ScreenContextFrameBus.pinLatestFrame()
         ScreenContextFrameBus.clearLatestFrame()
         ScreenContextFrameBus.setStatus("نشست اشتراک صفحه متوقف شد؛ آخرین فریم فقط در حافظه برای انتخاب دستی باقی ماند.")
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -364,6 +376,7 @@ class KiraScreenCaptureService : Service() {
     companion object {
         private const val ACTION_START = "ai.kira.mobile.screen.START"
         private const val ACTION_STOP = "ai.kira.mobile.screen.STOP"
+        private const val ACTION_ERASE = "ai.kira.mobile.screen.ERASE"
         private const val EXTRA_RESULT_CODE = "screen_result_code"
         private const val EXTRA_RESULT_DATA = "screen_result_data"
         private const val CHANNEL_ID = "kira_screen_context"
@@ -387,6 +400,12 @@ class KiraScreenCaptureService : Service() {
         fun stop(context: Context) {
             context.startService(
                 Intent(context, KiraScreenCaptureService::class.java).setAction(ACTION_STOP)
+            )
+        }
+
+        fun erase(context: Context) {
+            context.startService(
+                Intent(context, KiraScreenCaptureService::class.java).setAction(ACTION_ERASE)
             )
         }
     }
