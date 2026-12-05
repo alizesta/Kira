@@ -4,7 +4,7 @@ use jni::JNIEnv;
 use kira_core::CharacterId;
 use kira_emotional_engine::{
     load_native_checkpoint, save_native_checkpoint, CharacterProfile, CharacterRegistry,
-    CharacterState, EmotionEvent, EventApplyOutcome,
+    CharacterState, EmotionEvent,
 };
 use kira_memory_engine::{
     retrieve::DEFAULT_TERM_DF_CAP, FactDraft, MemoryStore,
@@ -277,7 +277,7 @@ fn emotion_apply_event(
         Some(value) => value,
         None => return failure(Some(request_id), "internal", "Native character state is unavailable."),
     };
-    let outcome = match state.apply_event(&session.character_id, event) {
+    let applied = match state.apply_event(&event) {
         Ok(value) => value,
         Err(_) => return failure(Some(request_id), "invalid_argument", "Emotion event was rejected by the Rust domain engine."),
     };
@@ -308,10 +308,7 @@ fn emotion_apply_event(
         return failure(Some(request_id), "internal", "Emotion checkpoint could not be committed.");
     }
     runtime.characters = next_characters;
-    let outcome_name = match outcome {
-        EventApplyOutcome::Applied => "applied",
-        EventApplyOutcome::Duplicate => "duplicate",
-    };
+    let outcome_name = if applied { "applied" } else { "duplicate" };
     success(
         Some(request_id),
         json!({ "outcome": outcome_name, "snapshot": snapshot }),
