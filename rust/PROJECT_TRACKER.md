@@ -248,7 +248,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 12 — Harness quality and Jarvis capabilities (HNS-172–HNS-183)
 
 - [~] **HNS-172 — IN PROGRESS (@Claude; tests/harness_eval, baseline run pending) — Real-task eval set.** 20–30 fixed everyday scenarios with success, latency and token scores; rerun after each major change.
-- [~] **HNS-173 — IN PROGRESS (@Claude; tool results traced in ToolRegistry; model/run correlation pending) — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
+- [~] **HNS-173 — IN PROGRESS (@Claude; tool results traced in ToolRegistry; model, state and tool traces share the run id when no request id exists) — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
 - [~] **HNS-174 — IN PROGRESS (@Claude): fast turns bypass the Harness; model-turn latency is traced.** Open: measured baseline.
 - [~] **HNS-175 — IN PROGRESS (@Claude): verifier hook and blocked blind repeats in the dispatcher.** Open: per-tool postconditions.
 - [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.

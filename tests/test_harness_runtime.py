@@ -122,3 +122,18 @@ def test_events_are_ordered_with_one_terminal_and_budgets_validated():
     assert [s for _, s in state.events].count("completed") == 1 and state.events[-1][1] == "completed"
     with pytest.raises(ValueError):
         HarnessRuntime(lambda m: "", Registry(), max_turns=0)
+
+
+def test_run_traces_share_one_id():
+    from kira.request_trace import current_request_id
+    from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+    from kira.harness.contracts.run import RunInput
+    from kira.harness.runtime import HarnessRuntime
+
+    class Registry:
+        access = None
+
+    seen = []
+    state = HarnessRuntime(lambda m: seen.append(current_request_id()) or "ok", Registry()).submit(
+        RunInput(CharacterId("a"), SessionId("s"), ConversationId("s"), ProfileId("chat"), "hi"))
+    assert seen == [state.run.run_id.value] and current_request_id() == ""

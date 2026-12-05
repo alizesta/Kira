@@ -5,7 +5,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..request_trace import trace
+from ..request_trace import current_request_id, reset_request_id, set_request_id, trace
 from ..tools import protocol
 from ..tools.registry import NEEDS_CONFIRM, OK, ERROR
 from .contracts.identity import RunId
@@ -87,6 +87,8 @@ class HarnessRuntime:
         trace("run_state", run_id=state.run.run_id.value, status=target.value, sequence=state.run.sequence)
 
     def _guard(self, state, step):
+        # model, policy and tool traces of one run share an id (HNS-173)
+        token = None if current_request_id() else set_request_id(state.run.run_id.value)
         try:
             if not self._stop_if_cancelled(state):
                 step(state)
@@ -96,6 +98,9 @@ class HarnessRuntime:
             state.error = f"{type(exc).__name__}: {exc}"
             if state.run.status not in TERMINAL:
                 self._to(state, S.FAILED)
+        finally:
+            if token is not None:
+                reset_request_id(token)
 
     def _stop_if_cancelled(self, state) -> bool:
         if state.cancel.is_set() and state.run.status not in TERMINAL:
