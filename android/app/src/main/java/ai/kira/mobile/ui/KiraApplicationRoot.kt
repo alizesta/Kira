@@ -1145,6 +1145,7 @@ private fun SettingsLanding(
             Text(container.appContext.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CoreModeSettings(container, identity)
+        MobileSkillsSettings(container, identity, selectedCharacter)
         LocalDataPortabilitySettings(container, identity)
         NotificationPrivacySettings()
         PcDiscoverySettings()
@@ -1152,6 +1153,104 @@ private fun SettingsLanding(
         ProviderSettings(container, identity)
         SkillSettings(container, identity, selectedCharacter)
         VoiceSettings(container, identity, selectedCharacter)
+    }
+}
+
+@Composable
+private fun MobileSkillsSettings(
+    container: KiraContainer,
+    identity: LocalIdentity?,
+    selectedCharacter: String
+) {
+    val scope = rememberCoroutineScope()
+    val characterId = CharacterId.fromValue(selectedCharacter)
+    var enabledIds by remember(identity, selectedCharacter) { mutableStateOf(emptySet<String>()) }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var status by remember(identity, selectedCharacter) { mutableStateOf<String?>(null) }
+    val skills = remember(characterId) {
+        characterId?.let { container.characterSkillPreferences.availableSkills(it) }.orEmpty()
+    }
+
+    LaunchedEffect(identity, characterId) {
+        val current = identity
+        val character = characterId
+        if (current != null && character != null) {
+            try {
+                enabledIds = withContext(Dispatchers.IO) {
+                    container.characterSkillPreferences.enabledSkillIds(
+                        current.accountId, current.deviceId, character
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                status = "خواندن تنظیمات Skills ناموفق بود."
+            }
+        } else {
+            enabledIds = emptySet()
+        }
+    }
+
+    KiraCard {
+        Text("مهارت‌های موبایل", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "فعال‌سازی برای هر شخصیت جداگانه است و به‌صورت پیش‌فرض خاموش می‌ماند. متن Skill فقط راهنمای غیرقابل‌اعتماد است؛ مجوز Android یا اجازهٔ اجرای قابلیت ایجاد نمی‌کند.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "شخصیت انتخاب‌شده: " + (characterId?.value ?: "نامشخص"),
+            style = MaterialTheme.typography.labelMedium
+        )
+        if (characterId == null) {
+            Text("شخصیت انتخاب‌شده معتبر نیست.", color = MaterialTheme.colorScheme.error)
+        } else if (skills.isEmpty()) {
+            Text("برای این شخصیت Skill موبایل پشتیبانی‌شده‌ای موجود نیست.")
+        } else {
+            skills.forEach { skill ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(skill.displayName, style = MaterialTheme.typography.bodyMedium)
+                        Text(skill.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (skill.requiresUserConfirmation) {
+                            Text("هر بار اجرا به تأیید جداگانه نیاز دارد.", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Checkbox(
+                        checked = skill.id in enabledIds,
+                        enabled = identity != null && busyId == null,
+                        onCheckedChange = { enabled ->
+                            val current = identity ?: return@Checkbox
+                            val character = characterId ?: return@Checkbox
+                            busyId = skill.id
+                            status = null
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        container.characterSkillPreferences.setEnabled(
+                                            current.accountId, current.deviceId, character, skill.id, enabled
+                                        )
+                                    }
+                                    enabledIds = if (enabled) enabledIds + skill.id else enabledIds - skill.id
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    status = "تغییر وضعیت Skill ذخیره نشد."
+                                } finally {
+                                    busyId = null
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        Text(
+            "مهارت‌های دسکتاپ، اجرای فایل اجرایی، Shell و قابلیت‌های فاقد پیاده‌سازی Android رد می‌شوند؛ هیچ کد یا اسکریپتی از Skill اجرا نمی‌شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }
 
