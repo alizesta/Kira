@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 
+from .contracts.risk import risk_label
 from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
 from .contracts.run import RunInput, RunStatus as S
 from .gateway import ModelGateway
@@ -60,7 +61,9 @@ class ChatHarnessTurn:
         if state.run.status == S.COMPLETED:
             return state.output
         if state.run.status == S.PAUSED:
-            return f"⏸ {state.pending['summary']}\n\n(برای انجام همین کار «تأیید» بنویس؛ برای انصراف «لغو».)"
+            risk = risk_label(self.capabilities.agent.registry, state.pending["tool"])
+            head = f"⏸ [{risk}] " if risk else "⏸ "
+            return f"{head}{state.pending['summary']}\n\n(برای انجام همین کار «تأیید» بنویس؛ برای انصراف «لغو».)"
         if state.run.status == S.CANCELLED:
             return "باشه، لغو شد."
         done = "\n".join(f"[{r.tool}: {r.status}] {r.text[:300]}" for r in self.capabilities.results)

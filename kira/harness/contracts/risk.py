@@ -17,6 +17,16 @@ class SideEffect(str, Enum):
     SECURITY = "security_policy"
 
 
+LABELS = {SideEffect.READ_ONLY: "فقط خواندن", SideEffect.REVERSIBLE: "تغییر قابل‌برگشت", SideEffect.EXTERNAL: "ارتباط بیرونی",
+          SideEffect.DESTRUCTIVE: "مخرب یا سیستمی", SideEffect.SECURITY: "تنظیمات امنیتی"}
+
+
+def risk_label(registry, name: str) -> str:
+    """Shown beside an approval request (HNS-085); empty when the tool is unknown."""
+    tool = getattr(registry, "get", lambda _: None)(name)
+    return LABELS[classify(tool)] if tool is not None else ""
+
+
 def classify(tool) -> SideEffect:
     permission = AccessManager.policy_for(tool).permission
     if permission >= PROTECTED:

@@ -50,3 +50,11 @@ def test_a_succeeded_sensitive_action_is_not_replayed():
                                          ({"level": SENSITIVE}, SideEffect.DESTRUCTIVE)])
 def test_classification(kw, expected):
     assert classify(Tool("t", "d", lambda a: "", categories=("files",), **kw)) == expected
+
+
+def test_the_approval_prompt_names_the_risk():
+    from kira.harness.contracts.risk import risk_label
+
+    tool = Tool("t", "d", lambda a: "", level=SENSITIVE, categories=("files",))
+    assert risk_label({"t": tool}, "t") == "مخرب یا سیستمی"
+    assert risk_label({}, "missing") == ""
