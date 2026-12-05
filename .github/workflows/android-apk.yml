@@ -1,6 +1,9 @@
 name: Android APK
 
 on:
+  push:
+    branches:
+      - feature/android-harness
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
@@ -8,11 +11,19 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-debug-apk:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'feature/android') || startsWith(github.head_ref, 'feature/shared-skills')
-    name: Build installable debug APK
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'feature/android') || startsWith(github.head_ref, 'feature/shared-skills') || startsWith(github.ref_name, 'feature/android-harness')
+    name: Build Android APK with Rust JNI
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,25 +33,67 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle.kts
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android SDK and NDK
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.14206865"
+          yes | sdkmanager --licenses
+
+      - name: Set up pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.1
         with:
-          packages: platform-tools
+          targets: aarch64-linux-android
+          components: rustfmt, clippy
 
-      - name: Install required Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Install pinned cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
 
-      - name: Build APK
+      - name: Configure Android NDK for Cargo
+        run: |
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Cache Cargo dependencies and Android target output
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: android-rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          restore-keys: |
+            android-rust-${{ runner.os }}-
+
+      - name: Build debug APK (includes locked Rust JNI build)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleDebug
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Kira-Android-debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kira-Android-build-diagnostics
+          path: |
+            android/app/build/reports/**
+            android/app/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
