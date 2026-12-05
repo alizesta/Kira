@@ -1431,7 +1431,7 @@ private fun LocalDataErasureSettings(container: KiraContainer) {
     KiraCard {
         Text("حذف کامل داده‌های همین دستگاه", style = MaterialTheme.typography.titleMedium)
         Text(
-            "تمام گفت‌وگوها، حافظه‌ها، تنظیمات Kira/Ren/Mika، مسیرها و کلیدهای ارائه‌دهنده، نشست محلی Core، صف درخواست‌ها و داده‌های Rust از این نصب پاک می‌شوند. این عملیات حساب یا داده‌های ذخیره‌شده روی سرور Core را حذف نمی‌کند و مجوزهای سیستمی Android را تغییر نمی‌دهد.",
+            "تمام گفت‌وگوها، حافظه‌ها، تنظیمات Kira/Ren/Mika، مسیرها و کلیدهای ارائه‌دهنده، توکن‌های محلی Core، صف درخواست‌ها، مدل‌های دانلودشده و داده‌های Rust از این نصب پاک می‌شوند. حساب و داده‌های سرور Core حذف نمی‌شوند و نشست سرور هم با این عملیات باطل نمی‌شود. برای لغو نشست سرور، پیش از پاک‌سازی جداگانه Logout کن. مجوزهای سیستمی Android نیز تغییر نمی‌کنند.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
