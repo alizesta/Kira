@@ -85,6 +85,25 @@ impl RepeatGuard {
     }
 }
 
+pub const GRANT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// One-shot, expiring approvals bound to a digest of exactly one tool call.
+#[derive(Default)]
+pub struct Grants(std::collections::HashMap<String, std::time::Instant>);
+
+impl Grants {
+    pub fn grant(&mut self, digest: &str, now: std::time::Instant) {
+        self.0.retain(|_, expiry| *expiry > now);
+        self.0.insert(digest.to_owned(), now + GRANT_TTL);
+    }
+    pub fn consume(&mut self, digest: &str, now: std::time::Instant) -> bool {
+        self.0.remove(digest).is_some_and(|expiry| expiry > now)
+    }
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 #[cfg(feature = "python-extension")]
 mod python {
     use pyo3::exceptions::PyValueError;
@@ -113,6 +132,27 @@ mod python {
         }
     }
 
+    #[pyclass(name = "Grants")]
+    #[derive(Default)]
+    struct PyGrants(super::Grants);
+
+    #[pymethods]
+    impl PyGrants {
+        #[new]
+        fn new() -> Self {
+            Self::default()
+        }
+        fn grant(&mut self, digest: &str) {
+            self.0.grant(digest, std::time::Instant::now())
+        }
+        fn consume(&mut self, digest: &str) -> bool {
+            self.0.consume(digest, std::time::Instant::now())
+        }
+        fn clear(&mut self) {
+            self.0.clear()
+        }
+    }
+
     #[pyfunction]
     fn confirmation_reason(permission: u8, tainted: bool) -> &'static str {
         super::confirmation_reason(permission, tainted)
@@ -121,6 +161,7 @@ mod python {
     #[pymodule]
     fn kira_harness_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<PyRepeatGuard>()?;
+        m.add_class::<PyGrants>()?;
         m.add_function(wrap_pyfunction!(confirmation_reason, m)?)?;
         m.add_function(wrap_pyfunction!(transition, m)?)
     }
@@ -137,6 +178,15 @@ mod tests {
         assert!(g.allows("a"));
         g.record_failure("a");
         assert!(!g.allows("a") && g.allows("b"));
+    }
+
+    #[test]
+    fn grants_are_one_shot_and_expire() {
+        let (mut g, now) = (Grants::default(), std::time::Instant::now());
+        g.grant("a", now);
+        assert!(g.consume("a", now) && !g.consume("a", now));
+        g.grant("a", now);
+        assert!(!g.consume("a", now + GRANT_TTL));
     }
 
     #[test]

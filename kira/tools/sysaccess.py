@@ -48,7 +48,6 @@ CONFIRM_FROM = ELEVATED                       # ELEVATED and PROTECTED always ne
 BACKENDS = {"win32": "Windows API", "uia": "UI Automation", "com": "COM / Core Audio", "sendinput": "SendInput", "powershell-fixed": "PowerShell ثابت و کنترل‌شده",
             "winrt": "Windows Runtime", "filesystem": "فایل‌سیستم (PathPolicy)", "network": "شبکه (netguard)", "external": "MCP / ایجنت خارجی", "python": "کد داخلی Kira"}
 
-GRANT_TTL = 300.0
 JOURNAL_SIZE = 300
 EXTERNAL_TOOL_NAMES = {"read_file"}           # their RESULT is content written by somebody else
 EXTERNAL_CATEGORIES = {"web", "mcp", "agents"}
@@ -118,7 +117,11 @@ def _args_brief(args: dict) -> str:
 class _AccessTurnState:
     user_text: str = ""
     tainted: bool = False
-    grants: dict[str, float] = field(default_factory=dict)
+    grants: object = None                      # kira_harness_core.Grants, created on the first approval
+
+    def clear_grants(self) -> None:
+        if self.grants is not None:
+            self.grants.clear()
 
 
 class AccessManager:
@@ -160,7 +163,7 @@ class AccessManager:
         with self._lock:
             state = self._session_states.pop(owner, None)
             if state is not None:
-                state.grants.clear()
+                state.clear_grants()
         return state is not None
 
     # Compatibility accessors preserve the legacy no-session API while ToolAgent
@@ -180,10 +183,6 @@ class AccessManager:
     @_tainted.setter
     def _tainted(self, value: bool) -> None:
         self._state_for().tainted = bool(value)
-
-    @property
-    def _grants(self) -> dict[str, float]:
-        return self._state_for().grants
 
     # ------------------------------------------------------------ policy
     @staticmethod
@@ -244,28 +243,27 @@ class AccessManager:
 
     # ------------------------------------------------------------ one-shot confirmations bound to (tool, arguments)
     def grant(self, tool: str, args: dict):
+        import kira_harness_core                               # one-shot, expiring approvals live in the Rust core
         with self._lock:
-            now = time.time()
-            grants = self._grants
-            for digest, expiry in tuple(grants.items()):
-                if expiry <= now:
-                    grants.pop(digest, None)
-            grants[_digest(tool, args)] = now + GRANT_TTL
+            state = self._state_for()
+            if state.grants is None:
+                state.grants = kira_harness_core.Grants()
+            state.grants.grant(_digest(tool, args))
 
     def consume_grant(self, tool: str, args: dict) -> bool:
         with self._lock:
-            exp = self._grants.pop(_digest(tool, args), 0.0)
-            return exp > time.time()
+            grants = self._state_for().grants
+            return grants is not None and grants.consume(_digest(tool, args))
 
     def revoke_grants(self, session_id: str | None = None):
         """Revoke one Session's grants, or every grant when called without an owner."""
         with self._lock:
             if session_id is None:
-                self._fallback_state.grants.clear()
+                self._fallback_state.clear_grants()
                 for state in self._session_states.values():
-                    state.grants.clear()
+                    state.clear_grants()
             else:
-                self._state_for(str(session_id)).grants.clear()
+                self._state_for(str(session_id)).clear_grants()
 
     # ------------------------------------------------------------ backends
     def set_backend(self, name: str):
