@@ -18,6 +18,7 @@ class CharacterSkillPreferencesService(
         skillId: String
     ): Boolean {
         val descriptor = requireKnownSkill(skillId)
+        if (characterId !in descriptor.supportedCharacters) return false
         return preferences.get(accountId, deviceId, characterId, preferenceKey(descriptor)) == ENABLED
     }
 
