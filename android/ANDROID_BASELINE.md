@@ -16,7 +16,7 @@ Kira remains one product with two native clients:
 - Windows remains the desktop client and keeps the Python Harness, Model Gateway and desktop UI ownership defined by the canonical desktop architecture.
 - Android is a native Kotlin/Jetpack Compose client with Android-specific lifecycle, permission, storage, audio and UI adapters.
 - Rust continues to own shared domain engines (Memory, Emotion, Voice and Supervisor) according to the desktop architecture. Android consumes them through narrow native interfaces only in the later Rust integration phase.
-- Kira Core is the intended shared-account/API boundary. The current implementation exists only on the legacy reference branch and is not deployed; Connected mode cannot be enabled against an assumed URL.
+- Kira Core is the shared-account/API boundary. Server and OpenAPI source are integrated on the active branch, but the service is not deployed publicly and no production URL or operational evidence exists. Connected mode requires an explicitly configured live deployment; source integration is not full Harness parity.
 
 ### One orchestration authority
 
