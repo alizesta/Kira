@@ -436,7 +436,21 @@ class ImportRequest(BaseModel):
 
 @app.get("/v1/health")
 def health():
+    """Liveness only; database readiness is reported separately."""
     return {"status": "ok", "api_version": "1.0.0"}
+
+
+@app.get("/v1/health/ready")
+def readiness():
+    """Readiness check used by deployment health probes; never exposes DB errors."""
+    db = SessionLocal()
+    try:
+        db.execute(select(1))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Core database is unavailable.") from exc
+    finally:
+        db.close()
+    return {"status": "ready", "api_version": "1.0.0", "database": "ready"}
 
 
 @app.post("/v1/auth/register", status_code=201)
