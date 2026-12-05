@@ -43,30 +43,23 @@ class SkillExecutionServiceTest {
     }
 
     @Test
-    fun enabledSkillUsesOnlyItsFixedCapabilityAndForwardsApprovalToken() = kotlinx.coroutines.runBlocking {
+    fun explicitDeviceOutputSkillIsNotInstalledInInitialReadOnlySubset() = kotlinx.coroutines.runBlocking {
         val preferences = CharacterSkillPreferencesService(FakePreferences())
-        val account = AccountId("local:device")
-        val device = DeviceId("device")
-        preferences.setEnabled(account, device, CharacterId.KIRA, "kira.skill.voice.read_aloud", true)
-        var capabilityId = ""
-        var forwardedToken: String? = null
-        val service = SkillExecutionService(preferences) { id, _, _, _, _, token ->
-            capabilityId = id
-            forwardedToken = token
-            CapabilityExecutionResult(id, false, safeErrorCode = "USER_CONFIRMATION_REQUIRED")
+        var dispatched = false
+        val service = SkillExecutionService(preferences) { _, _, _, _, _, _ ->
+            dispatched = true
+            CapabilityExecutionResult("kira.android.voice.speak", true)
         }
 
         val result = service.execute(
             "kira.skill.voice.read_aloud",
-            account, device, CharacterId.KIRA,
-            """{"text":"Hello"}""",
-            userConfirmationToken = "one-use-token"
+            AccountId("local:device"), DeviceId("device"), CharacterId.KIRA,
+            """{"text":"Hello"}"""
         )
 
-        assertEquals("kira.android.voice.speak", capabilityId)
-        assertEquals("one-use-token", forwardedToken)
         assertFalse(result.success)
-        assertEquals("USER_CONFIRMATION_REQUIRED", result.safeErrorCode)
+        assertEquals("UNKNOWN_SKILL", result.safeErrorCode)
+        assertFalse(dispatched)
     }
 
     @Test
