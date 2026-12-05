@@ -60,7 +60,9 @@ jobs:
           build-warnings: warn
 
       - name: Install x86_64 Android Rust target for emulator smoke tests
-        run: rustup target add x86_64-linux-android
+        run: |
+          rustup target add --toolchain 1.100.1 x86_64-linux-android
+          rustup target list --toolchain 1.100.1 --installed | grep -Fx x86_64-linux-android
 
       - name: Install pinned cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
