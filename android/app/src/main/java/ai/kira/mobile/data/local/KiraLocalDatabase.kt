@@ -12,6 +12,35 @@ class KiraLocalDatabase(context: Context) :
 
     init { setWriteAheadLoggingEnabled(true) }
 
+    /**
+     * Clears every app-owned local record while preserving the database schema.
+     * SQLite cleanup reduces recoverable remnants but cannot promise forensic erasure on flash.
+     */
+    @Synchronized
+    fun eraseAllLocalData() {
+        val db = writableDatabase
+        db.execSQL("PRAGMA secure_delete = ON")
+        db.beginTransaction()
+        try {
+            listOf(
+                "messages", "local_memory", "conversations", "sessions",
+                "character_preferences", "device_preferences", "provider_models",
+                "provider_routes", "core_shared_documents", "core_shared_conflicts",
+                "core_account_settings", "core_account_settings_conflicts",
+                "chat_outbox", "app_metadata"
+            ).forEach { table -> db.delete(table, null, null) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+            if (cursor.moveToFirst() && cursor.getInt(0) != 0) {
+                throw SQLiteException("Local database checkpoint is busy; retry local data erasure.")
+            }
+        }
+        db.execSQL("VACUUM")
+    }
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
