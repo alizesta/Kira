@@ -61,7 +61,7 @@ class HttpCoreAccountRepositoryTest {
     }
 
     @Test
-    fun refreshCannotSwitchTheAuthenticatedAccount() = runBlocking {
+    fun refreshCannotSwitchTheAuthenticatedAccount() {
         val store = FakeTokenStore().apply {
             tokens = StoredCoreSessionTokens(
                 "old-access", "old-refresh", "550e8400-e29b-41d4-a716-446655440000", 100L, true
