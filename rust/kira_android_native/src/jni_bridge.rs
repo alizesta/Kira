@@ -100,10 +100,14 @@ fn read_java_string<'local>(
         return Err(());
     }
     let text: String = env.get_string(value).map_err(|_| ())?.into();
-    if text.encode_utf16().count() > max_utf16_units || text.len() > max_utf8_bytes {
+    if !text_within_bounds(&text, max_utf16_units, max_utf8_bytes) {
         return Err(());
     }
     Ok(text)
+}
+
+fn text_within_bounds(text: &str, max_utf16_units: usize, max_utf8_bytes: usize) -> bool {
+    text.encode_utf16().count() <= max_utf16_units && text.len() <= max_utf8_bytes
 }
 
 fn write_java_string<'local>(env: &mut JNIEnv<'local>, value: String) -> jstring {
@@ -917,15 +921,16 @@ mod tests {
     #[test]
     fn utf8_byte_bounds_do_not_mistake_persian_text_bytes_for_character_count() {
         let persian = "آ".repeat(MAX_TTS_CHARS);
-        assert_eq!(persian.encode_utf16().count(), MAX_TTS_CHARS);
-        assert!(persian.len() <= MAX_TTS_BYTES);
-        assert!(persian.encode_utf16().count() <= MAX_TTS_CHARS);
+        assert!(text_within_bounds(&persian, MAX_TTS_CHARS, MAX_TTS_BYTES));
 
         let over_limit = "آ".repeat(MAX_TTS_CHARS + 1);
-        assert!(over_limit.encode_utf16().count() > MAX_TTS_CHARS);
+        assert!(!text_within_bounds(&over_limit, MAX_TTS_CHARS, MAX_TTS_BYTES));
 
         let emoji = "😀".repeat(MAX_TTS_CHARS);
-        assert!(emoji.encode_utf16().count() > MAX_TTS_CHARS);
+        assert!(!text_within_bounds(&emoji, MAX_TTS_CHARS, MAX_TTS_BYTES));
+
+        let too_many_bytes = "a".repeat(MAX_TTS_BYTES + 1);
+        assert!(!text_within_bounds(&too_many_bytes, MAX_TTS_CHARS + 1, MAX_TTS_BYTES));
     }
 
     #[test]
