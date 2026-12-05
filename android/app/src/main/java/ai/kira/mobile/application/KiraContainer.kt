@@ -49,6 +49,7 @@ import ai.kira.mobile.domain.repository.ModelGateway
 import ai.kira.mobile.data.remote.OkHttpProviderTransport
 import ai.kira.mobile.application.routing.RoutedModelGateway
 import ai.kira.mobile.platform.documents.AndroidDocumentReader
+import ai.kira.mobile.platform.rust.RustDomainRepository
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
@@ -70,6 +71,9 @@ class KiraContainer(context: Context) {
     }
     val localMemoryRepository: LocalMemoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteLocalMemoryRepository(localDatabase)
+    }
+    val rustDomainRepository: RustDomainRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        RustDomainRepository(appContext.filesDir)
     }
     val sharedDocumentCache: SharedDocumentCache by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SqliteSharedDocumentCache(localDatabase)
@@ -175,6 +179,13 @@ class KiraContainer(context: Context) {
         if (voiceOutputControllerDelegate.isInitialized()) voiceOutputControllerDelegate.value.shutdown()
     }
     val chatInteractor: ChatInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        ChatInteractor(localIdentityRepository, conversationRepository, chatContextComposer, modelGateway, characterContextResolver)
+        ChatInteractor(
+            localIdentityRepository,
+            conversationRepository,
+            chatContextComposer,
+            modelGateway,
+            characterContextResolver,
+            rustDomainRepository
+        )
     }
 }
