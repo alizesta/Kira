@@ -33,6 +33,7 @@ import androidx.work.WorkManager
 import ai.kira.mobile.MainActivity
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * User-consented screen context session. Frames are redacted, bounded and published in RAM only.
@@ -208,11 +209,16 @@ class KiraScreenCaptureService : Service() {
         visible.setPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
         val canvas = Canvas(visible)
         val redactionPaint = Paint().apply { color = android.graphics.Color.BLACK }
-        val statusBarHeight = systemDimension("status_bar_height")
-        val navigationBarHeight = systemDimension(
-            if (image.width > image.height) "navigation_bar_height_landscape" else "navigation_bar_height"
-        ).takeIf { it > 0 } ?: systemDimension("navigation_bar_height")
-        val navigationBarWidth = systemDimension("navigation_bar_width")
+        val displayMetrics = resources.displayMetrics
+        val scaleX = image.width.toFloat() / displayMetrics.widthPixels.coerceAtLeast(1)
+        val scaleY = image.height.toFloat() / displayMetrics.heightPixels.coerceAtLeast(1)
+        val statusBarHeight = (systemDimension("status_bar_height") * scaleY).roundToInt()
+        val navigationBarHeight = (
+            systemDimension(
+                if (image.width > image.height) "navigation_bar_height_landscape" else "navigation_bar_height"
+            ).takeIf { it > 0 } ?: systemDimension("navigation_bar_height")
+        ) .let { (it * scaleY).roundToInt() }
+        val navigationBarWidth = (systemDimension("navigation_bar_width") * scaleX).roundToInt()
         val insets = ScreenFramePolicy.systemChromeInsets(
             image.width,
             image.height,
