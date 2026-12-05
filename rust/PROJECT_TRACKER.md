@@ -144,8 +144,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-069 — Adapt UI commands to ACI.** Route explicit UI/system commands through the same invocation validator and policy gate.
 - [~] **HNS-070 — IN PROGRESS (@Claude): `kira/harness/dispatcher.py` for Harness runs.** Open: native, MCP, plugin and UI-originated calls.
 - [~] **HNS-071 — IN PROGRESS (@Claude audit: `ToolRegistry.clean_args` already checks types, enums, unknown and required keys; generic size/range/path limits open) — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
-- [ ] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results.
-- [ ] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution.
+- [~] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results. (Outcome vocabulary in harness/contracts/result.py, traced by Dispatcher; consumers still read legacy statuses)
+- [~] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution. (Dispatcher enforces an allow-list at execution; profiles do not supply scopes yet)
 - [ ] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor.
 - [~] **HNS-075 — Prove every tool entry path converges.** Audit every production invocation path; each must reach the same ACI dispatcher exactly once. (audited and guarded by test; legacy paths in agent.py and autonomy.py bypass the Dispatcher until cutover)
 

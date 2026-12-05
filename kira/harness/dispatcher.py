@@ -4,19 +4,24 @@ from __future__ import annotations
 import json
 
 from ..request_trace import trace
-from ..tools.registry import OK, ERROR, NEEDS_CONFIRM, DENIED, READ, ToolResult
+from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, ToolResult
+from .contracts.result import Outcome, outcome_of
 
 
 class Dispatcher:
     """One instance per run. Refuses blind repeats and never reports an unverified action as done."""
 
-    def __init__(self, registry, verifiers=None):
+    def __init__(self, registry, verifiers=None, allowed=None):
+        self.allowed = None if allowed is None else frozenset(allowed)      # run scope (HNS-073); None = unscoped
         self.registry, self.access = registry, registry.access
         self.verifiers = dict(verifiers or {})                 # tool name -> check(args, result) -> bool
         import kira_harness_core                               # imported here: only Harness turns need the native core
         self._guard = kira_harness_core.RepeatGuard()
 
     def execute(self, name, args, confirmed=False):
+        if self.allowed is not None and name not in self.allowed:
+            trace("policy_decision", tool=name, decision="deny_scope")
+            return ToolResult(name, DENIED, "این ابزار در محدوده‌ی همین اجرا نیست و اجرا نشد.", args)
         key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
         if not self._guard.allows(key):
             trace("policy_decision", tool=name, decision="deny_repeat")
@@ -33,5 +38,6 @@ class Dispatcher:
                 result.text = "عملیات اجرا شد ولی نتیجه‌اش تأیید نشد.\n" + result.text
             trace("verify", tool=result.tool, passed=passed)
         if result.status not in (OK, NEEDS_CONFIRM):
-            self._guard.record_failure(key, result.status == ERROR and result.level > READ)
+            self._guard.record_failure(key, outcome_of(result) == Outcome.UNCERTAIN)
+        trace("capability_outcome", tool=result.tool, outcome=outcome_of(result).value)
         return result
