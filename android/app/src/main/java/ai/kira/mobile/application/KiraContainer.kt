@@ -129,7 +129,7 @@ class KiraContainer(context: Context) {
         LocalDataPortabilityService(localDatabase)
     }
     val capabilityDispatcher: AndroidCapabilityDispatcher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AndroidCapabilityDispatcher(appContext, localIdentityRepository).apply {
+        AndroidCapabilityDispatcher(appContext, localIdentityRepository, characterPreferencesRepository).apply {
             registerHandler("kira.android.voice.capture.start") { _, _ ->
                 voiceInputController.start()
                 JSONObject().put("accepted", true)
