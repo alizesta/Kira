@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -230,6 +231,12 @@ class SelfGitHubTools:
                 compile(content.lstrip("\ufeff"), path, "exec")
             except SyntaxError as exc:
                 raise ToolError(f"خطای نحوی در خط {exc.lineno}: {exc.msg}") from exc
+        parser = {".json": json.loads, ".toml": tomllib.loads}.get(PurePosixPath(path.lower()).suffix)
+        if parser is not None and content:                    # a broken config file would stop Kira after update
+            try:
+                parser(content.lstrip("\ufeff"))
+            except ValueError as exc:
+                raise ToolError(f"ساختار فایل {path} خراب است: {exc}") from exc
 
     @staticmethod
     def _diff(path: str, before: str | None, after: str | None) -> str:
