@@ -32,3 +32,11 @@ The wrapper distribution checksum is pinned in `gradle/wrapper/gradle-wrapper.pr
 Do not commit `local.properties`, signing keys, API credentials or generated build output. The current app contains the native shell and composition root; persistence, character profiles, provider routing and chat are added by their ordered implementation tasks.
 
 A successful build does not establish emulator/device acceptance. Record Gradle sync, Kotlin compilation, APK build, install/launch and real-device checks separately at the Phase 1 exit gate.
+
+## Release build
+
+Production signing is intentionally separate from debug signing. Configure the four environment variables documented in [RELEASE_AND_ROLLBACK.md](RELEASE_AND_ROLLBACK.md); the release pre-build task rejects missing signing values and keystores stored inside the repository. Set a new positive version code and semantic version name with Gradle properties.
+
+Use `assembleReleaseWithProvenance` to build the signed APK and a SHA-256 provenance record. The release variant enables R8 shrinking and retains JNI entrypoints through `app/proguard-rules.pro`. See [RELEASE_AND_ROLLBACK.md](RELEASE_AND_ROLLBACK.md) for certificate verification, staged rollout, feature-disable switches and migration-safe rollback.
+
+The wrapper JAR/scripts still require regeneration and verification against the pinned Gradle 9.9.3 distribution before production use. No release build or signing operation has been run as part of source implementation.
