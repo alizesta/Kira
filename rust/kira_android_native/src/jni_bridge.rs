@@ -25,6 +25,7 @@ const MAX_RETRIEVAL_QUERY_CHARS: usize = 500;
 const MAX_RETRIEVAL_ITEMS: usize = 6;
 const MAX_NOTE_CHARS: usize = 200;
 const MAX_TTS_CHARS: usize = 20_000;
+const MAX_TTS_BYTES: usize = MAX_TTS_CHARS * 4;
 
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<u64, Arc<NativeSession>>>> = OnceLock::new();
@@ -81,14 +82,15 @@ fn failure(request_id: Option<&str>, code: &str, message: &str) -> String {
 fn read_java_string<'local>(
     env: &mut JNIEnv<'local>,
     value: &JString<'local>,
-    max_chars: usize,
+    max_utf16_units: usize,
+    max_utf8_bytes: usize,
 ) -> Result<String, ()> {
     let length = env.get_string_length(value).map_err(|_| ())?;
-    if length < 0 || length as usize > max_chars {
+    if length < 0 || length as usize > max_utf16_units {
         return Err(());
     }
     let text: String = env.get_string(value).map_err(|_| ())?.into();
-    if text.len() > max_chars {
+    if text.encode_utf16().count() > max_utf16_units || text.len() > max_utf8_bytes {
         return Err(());
     }
     Ok(text)
@@ -627,11 +629,11 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     data_directory: JString<'_>,
 ) -> jstring {
     safe_jni_response(&mut env, |env| {
-        let character_id = match read_java_string(env, &character_id, 80) {
+        let character_id = match read_java_string(env, &character_id, 80, 80) {
             Ok(value) => value,
             Err(_) => return failure(None, "invalid_argument", "Character identifier is not valid UTF-8."),
         };
-        let data_directory = match read_java_string(env, &data_directory, 4096) {
+        let data_directory = match read_java_string(env, &data_directory, 4096, 4096) {
             Ok(value) => value,
             Err(_) => return failure(None, "invalid_argument", "Native data directory is not valid UTF-8."),
         };
@@ -646,7 +648,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     handle: jlong,
     request_json: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json, MAX_REQUEST_BYTES) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json, MAX_REQUEST_BYTES, MAX_REQUEST_BYTES) {
         Ok(value) => invoke(handle, value),
         Err(_) => failure(None, "invalid_argument", "Native request is not valid UTF-8."),
     })
@@ -658,7 +660,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     _class: JClass<'_>,
     text: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &text, MAX_TTS_CHARS) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &text, MAX_TTS_CHARS, MAX_TTS_BYTES) {
         Ok(value) => normalize_tts_response(value),
         Err(_) => failure(None, "invalid_argument", "Speech text is not valid UTF-8."),
     })
@@ -897,6 +899,20 @@ mod tests {
         assert_eq!(restored["payload"]["snapshot"]["character_id"], "kira");
         let _ = destroy_session(reopened);
         let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn utf8_byte_bounds_do_not_mistake_persian_text_bytes_for_character_count() {
+        let persian = "آ".repeat(MAX_TTS_CHARS);
+        assert_eq!(persian.encode_utf16().count(), MAX_TTS_CHARS);
+        assert!(persian.len() <= MAX_TTS_BYTES);
+        assert!(persian.encode_utf16().count() <= MAX_TTS_CHARS);
+
+        let over_limit = "آ".repeat(MAX_TTS_CHARS + 1);
+        assert!(over_limit.encode_utf16().count() > MAX_TTS_CHARS);
+
+        let emoji = "😀".repeat(MAX_TTS_CHARS);
+        assert!(emoji.encode_utf16().count() > MAX_TTS_CHARS);
     }
 
     #[test]
