@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.net.Uri
 import org.json.JSONObject
+import org.json.JSONArray
 import ai.kira.mobile.data.local.KiraLocalDatabase
 import ai.kira.mobile.data.local.SqliteChatOutboxRepository
 import ai.kira.mobile.data.local.AndroidKeyStoreCoreSessionStore
@@ -19,6 +20,11 @@ import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.ChatOutboxRepository
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.DeviceId
+import ai.kira.mobile.domain.model.CharacterId
+import ai.kira.mobile.domain.model.ConversationId
+import ai.kira.mobile.domain.model.SessionId
+import ai.kira.mobile.domain.model.LocalMemoryKind
+import ai.kira.mobile.domain.model.NewLocalMemory
 import ai.kira.mobile.domain.model.ChatOutboxRecovery
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
 import ai.kira.mobile.domain.repository.LocalMemoryRepository
@@ -132,6 +138,81 @@ class KiraContainer(context: Context) {
     }
     val capabilityDispatcher: AndroidCapabilityDispatcher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AndroidCapabilityDispatcher(appContext, localIdentityRepository, characterPreferencesRepository).apply {
+            registerHandler("kira.android.chat.history") { input, invocation ->
+                val character = invocation.characterId
+                    ?: throw IllegalArgumentException("Character scope is required for chat history.")
+                val records = conversationRepository.messages(
+                    invocation.accountId, invocation.deviceId, character,
+                    ConversationId(input.getString("conversation_id")), input.getInt("limit")
+                )
+                val items = JSONArray()
+                records.forEach { record ->
+                    items.put(JSONObject()
+                        .put("message_id", record.messageId.value)
+                        .put("turn_id", record.turnId)
+                        .put("role", record.role.storageValue)
+                        .put("content", record.content)
+                        .put("route", record.route)
+                        .put("sequence", record.sequence)
+                        .put("created_at", record.createdAtMillis))
+                }
+                JSONObject().put("messages", items)
+            }
+            registerHandler("kira.android.memory.read") { input, invocation ->
+                val character = invocation.characterId
+                    ?: throw IllegalArgumentException("Character scope is required for memory access.")
+                val entries = localMemoryRepository.active(
+                    invocation.accountId, invocation.deviceId, character,
+                    SessionId(input.getString("session_id")), System.currentTimeMillis(),
+                    input.getInt("limit")
+                )
+                val items = JSONArray()
+                entries.forEach { memory ->
+                    items.put(JSONObject()
+                        .put("memory_id", memory.memoryId)
+                        .put("kind", memory.kind.name)
+                        .put("content", memory.content)
+                        .put("created_at", memory.createdAtMillis)
+                        .put("expires_at", memory.expiresAtMillis ?: JSONObject.NULL))
+                }
+                JSONObject().put("memories", items)
+            }
+            registerHandler("kira.android.memory.write") { input, invocation ->
+                val character = invocation.characterId
+                    ?: throw IllegalArgumentException("Character scope is required for memory writes.")
+                val kind = runCatching { LocalMemoryKind.valueOf(input.getString("kind")) }
+                    .getOrElse { throw IllegalArgumentException("Unsupported local memory kind.") }
+                val sessionId = input.optString("session_id").takeIf { it.isNotBlank() }?.let(::SessionId)
+                val now = System.currentTimeMillis().coerceAtLeast(0L)
+                val expiresAt = when (kind) {
+                    LocalMemoryKind.LONG_TERM -> {
+                        require(sessionId == null && !input.has("ttl_millis")) {
+                            "Long-term memory cannot be session-scoped or expire."
+                        }
+                        null
+                    }
+                    LocalMemoryKind.SESSION -> {
+                        require(sessionId != null) { "Session memory requires an active session ID." }
+                        val ttl = if (input.has("ttl_millis")) input.getLong("ttl_millis") else DEFAULT_SESSION_MEMORY_TTL
+                        require(ttl in MIN_SESSION_MEMORY_TTL..MAX_SESSION_MEMORY_TTL)
+                        Math.addExact(now, ttl)
+                    }
+                }
+                val stored = localMemoryRepository.put(NewLocalMemory(
+                    invocation.accountId, invocation.deviceId, character, kind,
+                    sessionId, input.getString("content"), now, expiresAt
+                ))
+                JSONObject()
+                    .put("memory_id", stored.memoryId)
+                    .put("kind", stored.kind.name)
+                    .put("created_at", stored.createdAtMillis)
+            }
+            registerHandler("kira.android.provider.discover") { input, invocation ->
+                val models = providers.refresh(
+                    invocation.accountId, invocation.deviceId, input.getString("provider_id")
+                )
+                JSONObject().put("models", JSONArray(models))
+            }
             registerHandler("kira.android.voice.capture.start") { _, _ ->
                 voiceInputController.start()
                 if (voiceInputController.state.value !is VoiceInputState.Recording) {
@@ -227,6 +308,12 @@ class KiraContainer(context: Context) {
     fun shutdownVoiceOutputIfInitialized() {
         if (voiceOutputControllerDelegate.isInitialized()) voiceOutputControllerDelegate.value.shutdown()
     }
+    private companion object {
+        const val MIN_SESSION_MEMORY_TTL = 60_000L
+        const val DEFAULT_SESSION_MEMORY_TTL = 86_400_000L
+        const val MAX_SESSION_MEMORY_TTL = 604_800_000L
+    }
+
     val chatInteractor: ChatInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ChatInteractor(
             localIdentityRepository,
