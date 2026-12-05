@@ -127,6 +127,10 @@ class HarnessRuntime:
                 self._to(state, S.ACTION_RESULT)
                 self._feed(state, "?", "bad_args", "; ".join(errors))
                 continue
+            if state.budget.expired():                      # a slow model turn must not start an action past the deadline
+                state.error = "time budget exhausted"
+                self._to(state, S.SAFE_STOP)
+                return
             self._execute(state, calls[0])                  # one action at a time
             if state.run.status != S.ACTION_RESULT:
                 return

@@ -203,6 +203,9 @@ mod python {
         fn take_turn(&mut self) -> &'static str {
             self.0.take_turn(std::time::Instant::now())
         }
+        fn expired(&self) -> bool {
+            self.0.expired(std::time::Instant::now())
+        }
         fn pause(&mut self) {
             self.0.pause(std::time::Instant::now())
         }
