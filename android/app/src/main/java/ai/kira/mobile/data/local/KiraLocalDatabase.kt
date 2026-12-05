@@ -34,8 +34,8 @@ class KiraLocalDatabase(context: Context) :
             db.endTransaction()
         }
         db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
-            if (cursor.moveToFirst() && cursor.getInt(0) != 0) {
-                throw SQLiteException("Local database checkpoint is busy; retry local data erasure.")
+            if (!cursor.moveToFirst() || cursor.getInt(0) != 0) {
+                throw SQLiteException("Local database checkpoint did not complete; retry local data erasure.")
             }
         }
         db.execSQL("VACUUM")
