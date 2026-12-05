@@ -33,9 +33,10 @@ object AndroidCapabilityCatalog {
             CapabilityAvailability.IMPLEMENTED, false, 4_096, 15_000, 2, 26
         ),
         AndroidCapabilityDescriptor(
-            "kira.android.screen.capture.start", 1, emptyList(),
+            "kira.android.screen.capture.start", 1,
+            listOf(CapabilityInputField("consent_token", CapabilityInputType.STRING, maxLength = 36)),
             CapabilityPermission.MEDIA_PROJECTION, CapabilityEffect.DEVICE_CAPTURE,
-            CapabilityAvailability.IMPLEMENTED, true, 128, 15_000, 1, 26
+            CapabilityAvailability.IMPLEMENTED, true, 256, 15_000, 1, 26
         ),
         AndroidCapabilityDescriptor(
             "kira.android.screen.capture.stop", 1, emptyList(),
