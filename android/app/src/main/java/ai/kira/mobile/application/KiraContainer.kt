@@ -149,7 +149,12 @@ class KiraContainer(context: Context) {
     }
 
     /** Installation-local erasure; remote Core account data is never touched. */
+    fun trackActiveChatJob(job: Job): Boolean = activeChatJobs.track(job)
+
+    suspend fun cancelActiveChatJobs() = activeChatJobs.cancelAndJoinAll()
+
     suspend fun eraseAllLocalData() {
+        cancelActiveChatJobs()
         discardVoiceInputIfInitialized()
         stopVoiceOutputIfInitialized()
         rustDomainRepository.closeAll()

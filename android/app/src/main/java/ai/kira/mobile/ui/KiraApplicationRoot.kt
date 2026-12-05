@@ -100,6 +100,7 @@ import ai.kira.mobile.domain.model.LocalIdentity
 import ai.kira.mobile.ui.components.KiraCard
 import ai.kira.mobile.ui.theme.KiraPalette
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -504,7 +505,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
         sending = true
         draftResponse = ""
         errorText = null
-        scope.launch {
+        val chatJob = scope.launch(start = CoroutineStart.LAZY) {
             var outboxPrepared = false
 
             suspend fun settleOutboxAfterFailure(failure: Throwable? = null) {
@@ -696,6 +697,17 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             } finally {
                 sending = false
             }
+        }
+        chatJob.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                scope.launch { sending = false }
+            }
+        }
+        if (container.trackActiveChatJob(chatJob)) {
+            chatJob.start()
+        } else {
+            sending = false
+            errorText = "پاک‌سازی داده‌های محلی در حال اجراست؛ ارسال جدید پذیرفته نشد."
         }
     }
 
