@@ -228,21 +228,21 @@ class OkHttpCoreJsonTransport(
         }
 
         private const val API_VERSION = "1"
-        const val MAX_TOKEN_CHARS = 8192
-        const val MAX_PATH_CHARS = 512
-        const val MAX_QUERY_VALUE_CHARS = 1024
-        val ALLOWED_QUERY_KEYS = setOf("character_id", "cursor", "limit")
-        const val MAX_REQUEST_BYTES = 1 * 1024 * 1024
-        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-        const val MAX_ERROR_BYTES = 16 * 1024
-        const val CONNECT_TIMEOUT_SECONDS = 10L
-        const val READ_TIMEOUT_SECONDS = 30L
-        const val WRITE_TIMEOUT_SECONDS = 15L
-        const val CALL_TIMEOUT_SECONDS = 45L
-        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        val ALLOWED_METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE")
+        private const val MAX_TOKEN_CHARS = 8192
+        private const val MAX_PATH_CHARS = 512
+        private const val MAX_QUERY_VALUE_CHARS = 1024
+        private val ALLOWED_QUERY_KEYS = setOf("character_id", "cursor", "limit")
+        private const val MAX_REQUEST_BYTES = 1 * 1024 * 1024
+        private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+        private const val MAX_ERROR_BYTES = 16 * 1024
+        private const val CONNECT_TIMEOUT_SECONDS = 10L
+        private const val READ_TIMEOUT_SECONDS = 30L
+        private const val WRITE_TIMEOUT_SECONDS = 15L
+        private const val CALL_TIMEOUT_SECONDS = 45L
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val ALLOWED_METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE")
 
-        fun validateBaseUrl(value: String): HttpUrl {
+        private fun validateBaseUrl(value: String): HttpUrl {
             val parsed = value.trim().toHttpUrlOrNull()
                 ?: throw IllegalArgumentException("Core base URL must be a valid HTTPS URL.")
             require(parsed.isHttps) { "Kira Core requires HTTPS; cleartext HTTP is not supported." }
