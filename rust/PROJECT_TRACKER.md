@@ -163,7 +163,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-085 — Implement approval pause UI adapter.** Render action/risk evidence in Qt; UI displays a policy decision and cannot change it.
 - [~] **HNS-086 — IN PROGRESS (@Claude; Harness resumes the same Run once; resume after restart open) — Resume same Run after approval.** Consume approval once and resume exact paused invocation; no fresh run may broaden scope.
 - [~] **HNS-087 — IN PROGRESS (@Claude; replay, changed args and Stop revocation tested; policy/base version open) — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse. (expiry tested)
-- [~] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat. (verified: audit failure ends in recovery_required, no retry; blocking before execution when journal is down still open)
+- [~] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat. (verified: audit failure ends in recovery_required, no retry; blocking before execution when journal is down still open) (tested: failed POLICY_CHECK write blocks the action)
 - [~] **HNS-089 — IN PROGRESS (@Claude; path traversal, link escape, secret names, approval replay and tool-catalogue spoofing, taint, permission downgrade and cross-session approval covered; injection and taint bypass paths open) — Add adversarial policy tests.** Cover injection, confused deputy, path traversal, scope escalation, tool spoofing, taint bypass and policy downgrade.
 
 ### Phase 7 — Planning, RunStore and state migration (HNS-090–HNS-104)
@@ -205,7 +205,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 - [ ] **HNS-125 — Connect Chat submission to Harness admission.** Adapt `ChatApplicationService.submit_message()` to create one RunInput while preserving FIFO, attachments and UI semantics.
 - [ ] **HNS-126 — Adapt Chat provider events and stream rendering.** Map Harness events to Chat/ResponseHandler presentation without second lifecycle owner.
-- [ ] **HNS-127 — Preserve Chat transcript ownership.** Keep ChatPersistence/ChatHistoryFacade as sole transcript store; do not duplicate message history.
+- [~] **HNS-127 — Preserve Chat transcript ownership.** Keep ChatPersistence/ChatHistoryFacade as sole transcript store; do not duplicate message history. (guard test: Harness imports no transcript store; live Chat wiring open)
 - [ ] **HNS-128 — Preserve independent character sessions.** Allow isolated Kira/Ren/Mika sessions concurrently; serialize conflicting side effects/writers, not all chat.
 - [ ] **HNS-129 — Connect WebIntel/Research profile.** Use existing `kira/webintel` and WebSearch as same-Run capabilities; no separate research loop.
 - [ ] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation.
@@ -213,15 +213,15 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-132 — Enforce vision freshness and privacy boundary.** Preserve opt-in, foreground/privacy rechecks, RAM-only raw frames, cadence and stale/unknown labels.
 - [ ] **HNS-133 — Connect Game Mode as a profile constraint.** Preserve detection/audio/competitive-safe rules; no duplicate Game runtime or tool policy.
 - [ ] **HNS-134 — Connect VoiceApplicationService to Run turns.** Harness owns conversational turn identity/cancellation; existing voice facade/Rust runtime own audio devices.
-- [ ] **HNS-135 — Preserve one voice hardware and real-time owner.** Retain Rust voice runtime/bridges as audio authority; no PCM callbacks or hardware in Harness.
-- [ ] **HNS-136 — Connect Memory and Emotion domain contracts.** Use Rust memory/emotional engines only through existing service adapters and typed character IDs.
+- [~] **HNS-135 — Preserve one voice hardware and real-time owner.** Retain Rust voice runtime/bridges as audio authority; no PCM callbacks or hardware in Harness. (guard test: Harness imports no voice code; Voice wiring open)
+- [~] **HNS-136 — Connect Memory and Emotion domain contracts.** Use Rust memory/emotional engines only through existing service adapters and typed character IDs. (guard test: Harness imports no memory/emotion engine; adapter wiring open)
 - [~] **HNS-137 — Prove character isolation across every domain.** Test Run, context, transcript, memory, emotion, approvals, tools, voice settings and workspaces. (approvals isolation tested; other domains open)
 - [ ] **HNS-138 — Connect one shared Skills library.** Preserve shared installable registry for Kira/Ren/Mika with per-character enablement and untrusted instructions.
 - [ ] **HNS-139 — Connect Initiative and Reflection workflows.** Admit proactive work as bounded same-Harness Run; preserve consent, quiet hours, dedup and data owners.
 - [ ] **HNS-140 — Connect Qt progress and approval presentation.** Adapt feature controllers to one Run event/status contract; UI never executes policy or owns resumable state.
 - [ ] **HNS-141 — Connect settings and provider administration.** Keep settings/provider mutations with existing services; route protected operations through capability contracts.
 - [ ] **HNS-142 — Connect MCP and plugin distribution lifecycle.** Keep discovery/install/config separate from execution; all installed capabilities use ToolRegistry/ACI/policy.
-- [ ] **HNS-143 — Connect diagnostics and log reading.** Reuse RuntimeLogWriter, request_trace and bounded log tools; one trace ID spans the Run.
+- [~] **HNS-143 — Connect diagnostics and log reading.** Reuse RuntimeLogWriter, request_trace and bounded log tools; one trace ID spans the Run. (model, tool and run share one trace id, tested; log tools wiring open)
 - [ ] **HNS-144 — Prove user-facing capability parity.** Build a feature matrix for Chat, Voice, Vision, Game, Research, Kode, KSE, Skills, MCP and settings.
 
 ### Phase 10 — Verification, security, performance and Windows (HNS-145–HNS-162)
