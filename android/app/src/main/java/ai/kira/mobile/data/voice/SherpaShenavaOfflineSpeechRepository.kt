@@ -224,6 +224,8 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
             backups.forEachIndexed { index, backup ->
                 if (backup.exists()) backup.renameTo(replacements[index].second)
             }
+            verifiedBundleSignature = null
+            invalidBundleSignature = null
             throw error
         }
     }
@@ -233,12 +235,18 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         val model = File(directory, variant.modelFileName)
         val tokens = File(directory, variant.tokensFileName)
         val manifest = File(directory, MANIFEST_FILE)
-        if (!model.isFile || !tokens.isFile || !manifest.isFile) return false
+        if (!model.isFile || model.length() !in variant.minimumModelBytes..variant.maximumModelBytes ||
+            !tokens.isFile || tokens.length() !in MIN_TOKENS_BYTES..MAX_TOKENS_BYTES ||
+            !manifest.isFile
+        ) return false
         val signature = bundleSignature(variant, model, tokens)
         if (verifiedBundleSignature == signature) return true
         val properties = runCatching { Properties().apply { manifest.inputStream().use { load(it) } } }.getOrNull()
-        val valid = properties != null &&
-            properties.getProperty("model_sha256") == sha256(model) &&
+        val metadataValid = properties?.getProperty("revision") == variant.revision &&
+            properties.getProperty("model_length") == model.length().toString() &&
+            properties.getProperty("tokens_length") == tokens.length().toString()
+        val valid = metadataValid &&
+            properties?.getProperty("model_sha256") == sha256(model) &&
             properties.getProperty("tokens_sha256") == sha256(tokens)
         if (valid) {
             verifiedBundleSignature = signature
