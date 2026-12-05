@@ -44,8 +44,10 @@ internal class HttpCoreAccountRepository(
     override suspend fun refresh(): CoreAccountSession = withContext(Dispatchers.IO) {
         val current = tokenStore.read()
             ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, 401, message = "Sign in to Kira Core first.")
-        val expectedAccountId = current.accountId
-            ?: throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, message = "Stored Core session has no account binding.")
+        val expectedAccountId = current.accountId ?: run {
+            tokenStore.clear()
+            throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, message = "Stored Core session has no account binding.")
+        }
         val response = try {
             transport.request(
                 "POST", "/v1/auth/refresh",
