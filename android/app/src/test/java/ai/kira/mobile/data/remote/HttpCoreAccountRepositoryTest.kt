@@ -46,7 +46,7 @@ class HttpCoreAccountRepositoryTest {
         transport.responses["/v1/auth/refresh"] = JSONObject()
             .put("access_token", "new-access")
             .put("refresh_token", "new-refresh")
-            .put("account_id", "account-1")
+            .put("account_id", "550e8400-e29b-41d4-a716-446655440000")
             .put("token_type", "Bearer")
             .put("expires_in", 7200)
         transport.responses["/v1/devices"] = JSONObject()
