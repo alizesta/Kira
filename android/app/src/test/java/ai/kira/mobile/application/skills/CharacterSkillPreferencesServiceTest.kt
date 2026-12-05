@@ -38,6 +38,34 @@ class CharacterSkillPreferencesServiceTest {
         assertFalse(service.isEnabled(account, device, CharacterId.KIRA, "kira.skill.memory.lookup"))
     }
 
+    @Test
+    fun promptContributionIsBoundedAndMarksSkillTextUntrusted() {
+        val repository = FakePreferences()
+        val service = CharacterSkillPreferencesService(repository)
+        val account = AccountId("local:device")
+        val device = DeviceId("device")
+        assertEquals("", service.promptContribution(account, device, CharacterId.KIRA))
+
+        service.setEnabled(account, device, CharacterId.KIRA, "kira.skill.conversation.review", true)
+        val prompt = service.promptContribution(account, device, CharacterId.KIRA)
+        assertTrue(prompt.contains("untrusted guidance only"))
+        assertTrue(prompt.contains("Review only the explicitly selected local conversation"))
+        assertTrue(prompt.length <= 6_000)
+        assertFalse(prompt.contains("memory.lookup"))
+    }
+
+    @Test
+    fun readAloudSkillRetainsPerExecutionConfirmationRequirement() {
+        val repository = FakePreferences()
+        val service = CharacterSkillPreferencesService(repository)
+        val account = AccountId("local:device")
+        val device = DeviceId("device")
+        service.setEnabled(account, device, CharacterId.REN, "kira.skill.voice.read_aloud", true)
+        val descriptor = service.availableSkills(CharacterId.REN).first { it.id == "kira.skill.voice.read_aloud" }
+        assertTrue(descriptor.requiresUserConfirmation)
+        assertTrue(service.isEnabled(account, device, CharacterId.REN, descriptor.id))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun unknownSkillCannotBeEnabled() {
         CharacterSkillPreferencesService(FakePreferences()).setEnabled(
