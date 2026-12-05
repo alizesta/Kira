@@ -84,7 +84,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-010 — IN PROGRESS (@Claude; identities and Run types added; owner verification pending) — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
 - [x] **HNS-013 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
 - [x] **HNS-018 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Adapter, profile and facade protocols (merges 018–020).**
-- [ ] **HNS-021 — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
+- [x] **HNS-021 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
 
 
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
