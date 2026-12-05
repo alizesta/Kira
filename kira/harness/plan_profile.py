@@ -3,11 +3,21 @@ each turn gets a durable Run bound to it. Planning and step execution still live
 from __future__ import annotations
 
 import time
+from contextvars import ContextVar
 
 from ..request_trace import trace
 from ..tools.tasks import P_DONE
 from .contracts.identity import RunId
 from .contracts.run import RunStatus as S
+from .dispatcher import Dispatcher
+from .verifiers import file_verifiers
+
+_dispatcher: ContextVar = ContextVar("kira_plan_dispatcher", default=None)
+
+
+def step_executor(registry):
+    """Where a plan step runs: the run's Dispatcher (verified, no blind repeats) inside a Harness run, else the registry."""
+    return _dispatcher.get() or registry
 
 
 def run_planned_turn(agent, turn, store=None, character_id: str = "kira") -> dict:
@@ -29,11 +39,15 @@ def run_planned_turn(agent, turn, store=None, character_id: str = "kira") -> dic
 
     to(S.ADMITTED, S.CONTEXT_READY, S.MODEL_TURN)
     started = time.time()
+    policy = getattr(agent, "policy", None)
+    token = _dispatcher.set(Dispatcher(agent.registry, file_verifiers(policy) if policy is not None else None))
     try:
         result = turn()
     except BaseException:
         to(S.FAILED)
         raise
+    finally:
+        _dispatcher.reset(token)
     plan_id = agent._turn_plan_ids.get(owner)
     plan = agent.tasks.get(plan_id, session_id=owner) if plan_id else None
     if plan is not None and plan.updated < started:         # left over from an earlier turn

@@ -14,6 +14,7 @@ import re
 import time
 
 from . import protocol, planner
+from ..harness.plan_profile import step_executor
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ERROR, READ, SENSITIVE, clip
 from .tasks import (TaskStore, TaskPlan, Step, call_sig, classify_error, summarize_result, parse_control, _safe,
                     PENDING, RUNNING, REVIEW, DONE, FAILED, UNMET, SKIPPED, AWAITING,
@@ -739,11 +740,12 @@ class AutonomyMixin:
             if on_tool:
                 on_tool({"phase": "plan_step", "i": min(st.id, total) if st.id <= total else total, "n": total, "title": st.title})
                 on_tool({"phase": "tool_start", "tool": name, "label": label})
-            res = self.registry.execute(name, args)
+            executor = step_executor(self.registry)
+            res = executor.execute(name, args)
             st.attempts += 1
             if res.status == ERROR and tool.level == READ and classify_error(res.status, res.text) == "transient" and st.attempts < STEP_MAX_ATTEMPTS:
                 time.sleep(0.8)                                              # a temporary error of a READ-ONLY tool: one more try, never for actions
-                res = self.registry.execute(name, args)
+                res = executor.execute(name, args)
                 st.attempts += 1
             if on_tool:
                 on_tool({"phase": "tool_done", "tool": name, "label": label, "status": res.status, "ms": res.ms})

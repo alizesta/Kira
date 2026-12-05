@@ -1,7 +1,7 @@
 """HNS-090/091: a planned turn is recorded as a Harness run bound to its TaskPlan."""
 import pytest
 
-from kira.harness.plan_profile import run_planned_turn
+from kira.harness.plan_profile import run_planned_turn, step_executor
 from kira.tools.tasks import P_DONE, P_PAUSED, TaskStore
 
 core = pytest.importorskip("kira_harness_core")
@@ -21,6 +21,8 @@ class Store:
 
 class Agent:
     _turn_session_id = "kira"
+
+    registry = type("R", (), {"access": None})()
 
     def __init__(self, tmp_path):
         self.tasks, self._turn_plan_ids = TaskStore(tmp_path), {}
@@ -52,3 +54,10 @@ def test_crash_is_recorded(tmp_path):
     with pytest.raises(KeyError):
         run_planned_turn(Agent(tmp_path), lambda: {}["x"], store)
     assert store.seen[-1] == "failed"
+
+
+def test_steps_go_through_the_run_dispatcher_only_inside_a_run(tmp_path):
+    agent, seen = Agent(tmp_path), []
+    run_planned_turn(agent, lambda: seen.append(step_executor(agent.registry)) or {}, Store())
+    assert type(seen[0]).__name__ == "Dispatcher"
+    assert step_executor(agent.registry) is agent.registry
