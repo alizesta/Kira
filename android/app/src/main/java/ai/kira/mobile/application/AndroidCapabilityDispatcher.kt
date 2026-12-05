@@ -1,7 +1,6 @@
 package ai.kira.mobile.application
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,7 +10,6 @@ import android.os.Process
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.CapabilityEffect
 import ai.kira.mobile.domain.model.CapabilityExecutionResult
-import ai.kira.mobile.domain.model.CapabilityInputType
 import ai.kira.mobile.domain.model.CapabilityInvocation
 import ai.kira.mobile.domain.model.CapabilityOrigin
 import ai.kira.mobile.domain.model.DeviceId
@@ -27,6 +25,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Single fail-closed execution boundary for Android capabilities. Catalogue metadata is not
@@ -72,41 +71,6 @@ class AndroidCapabilityDispatcher(
             characterId?.value,
             CapabilityInputValidator.digest(inputJson)
         )
-    }
-
-    /** Stores the one-use result returned by Android's MediaProjection consent activity. */
-    internal fun issueMediaProjectionConsent(
-        accountId: AccountId,
-        deviceId: DeviceId,
-        resultCode: Int,
-        resultData: Intent?
-    ): String {
-        require(resultCode == Activity.RESULT_OK && resultData != null) {
-            "Android MediaProjection consent was not granted."
-        }
-        requireActiveLocalScope(accountId, deviceId)
-        val token = UUID.randomUUID().toString()
-        val expiry = nowMillis().coerceAtLeast(0L) + CONFIRMATION_TTL_MILLIS
-        val capabilityId = "kira.android.screen.capture.start"
-        confirmations[token] = ConfirmationGrant(capabilityId, accountId.value, deviceId.value, expiry)
-        projectionGrants[token] = ProjectionGrant(
-            accountId.value, deviceId.value, resultCode, resultData, expiry
-        )
-        return token
-    }
-
-    /** Called only by the registered screen-capture handler after dispatcher validation. */
-    internal fun takeMediaProjectionConsent(
-        token: String,
-        accountId: AccountId,
-        deviceId: DeviceId
-    ): Pair<Int, Intent> {
-        val grant = projectionGrants.remove(token)
-            ?: throw SecurityException("MediaProjection consent grant is missing or already used.")
-        if (grant.accountId != accountId.value || grant.deviceId != deviceId.value ||
-            grant.expiresAtMillis < nowMillis()
-        ) throw SecurityException("MediaProjection consent grant is expired or outside its installation scope.")
-        return grant.resultCode to grant.resultData
     }
 
     /** Accepts only the result of Android's system MediaProjection consent activity. */
@@ -329,10 +293,9 @@ class AndroidCapabilityDispatcher(
         ai.kira.mobile.domain.model.CapabilityPermission.MEDIA_PROJECTION -> {
             val notificationGrant = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            val token = invocation.confirmationToken
-            val grant = token?.let { projectionGrants[it] }
-            notificationGrant && grant != null && grant.accountId == invocation.accountId.value &&
-                grant.deviceId == invocation.deviceId.value && grant.expiresAtMillis >= nowMillis()
+            notificationGrant && screenProjectionConsents.isValid(
+                input.optString("consent_token"), invocation.accountId.value, invocation.deviceId.value
+            )
         }
         ai.kira.mobile.domain.model.CapabilityPermission.CAMERA -> false
     }
