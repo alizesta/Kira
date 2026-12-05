@@ -1,5 +1,7 @@
 # Kira Core API and feature-parity contract audit
 
+> Historical audit snapshot from 2026-12-04. For the current active-branch implementation and client comparison, see [CORE_OPERATIONAL_READINESS.md](CORE_OPERATIONAL_READINESS.md) and [ANDROID_WINDOWS_FEATURE_PARITY.md](ANDROID_WINDOWS_FEATURE_PARITY.md).
+
 **Audit date:** 2026-12-04  
 **Reference branch:** `feature/android-ai-assistant`  
 **Reference commit:** `28bf4fa19bf45436578132acb05faa24471b2620`  
