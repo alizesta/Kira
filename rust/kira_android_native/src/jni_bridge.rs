@@ -1,4 +1,4 @@
-use jni::objects::{JClass, JString};
+use jni::objects::{JClass, JFloatArray, JString};
 use jni::sys::{jint, jlong, jstring};
 use jni::JNIEnv;
 use kira_core::CharacterId;
@@ -619,6 +619,55 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     safe_jni_response(&mut env, |env| match read_java_string(env, &text) {
         Ok(value) => normalize_tts_response(value),
         Err(_) => failure(None, "invalid_argument", "Speech text is not valid UTF-8."),
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeValidateAudio(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    sample_rate: jint,
+    samples: JFloatArray<'_>,
+) -> jstring {
+    safe_jni_response(&mut env, |env| {
+        let length = match env.get_array_length(&samples) {
+            Ok(value) => value,
+            Err(_) => return failure(None, "invalid_argument", "Audio sample array is unavailable."),
+        };
+        if length <= 0 || length as usize > crate::MAX_UTTERANCE_SAMPLES {
+            return failure(None, "invalid_argument", "Audio sample count is outside the supported bound.");
+        }
+        let mut values = vec![0.0_f32; length as usize];
+        if env.get_float_array_region(&samples, 0, &mut values).is_err() {
+            return failure(None, "invalid_argument", "Audio samples could not be read safely.");
+        }
+        let session = match get_session(handle) {
+            Ok(value) => value,
+            Err("not_found") => return failure(None, "not_found", "Native session was not found."),
+            Err(_) => return failure(None, "internal", "Native session registry is unavailable."),
+        };
+        if session.cancelled.load(Ordering::Acquire) {
+            return failure(None, "cancelled", "Native session has been cancelled.");
+        }
+        let _operation = match session.operation_lock.lock() {
+            Ok(value) => value,
+            Err(_) => return failure(None, "internal", "Native session lock is unavailable."),
+        };
+        if session.cancelled.load(Ordering::Acquire) {
+            return failure(None, "cancelled", "Native session has been cancelled.");
+        }
+        if crate::validate_audio(sample_rate.max(0) as u32, &values).is_err() {
+            return failure(None, "invalid_argument", "Audio does not satisfy the Shenava PCM contract.");
+        }
+        success(
+            None,
+            json!({
+                "sample_rate": crate::SHENAVA_SAMPLE_RATE,
+                "sample_count": values.len(),
+                "duration_ms": (values.len() as u64 * 1000) / crate::SHENAVA_SAMPLE_RATE as u64
+            }),
+        )
     })
 }
 
