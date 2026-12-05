@@ -63,3 +63,26 @@ def test_secret_bearing_approval_is_not_stored():
     runtime = HarnessRuntime(lambda m: next(it), Leaky(), store=store)
     state = runtime.submit(RunInput(CharacterId("kira"), SessionId("s"), ConversationId("c"), ProfileId("chat"), "go"))
     assert state.run.status == S.PAUSED and store.take_pending(state.run.run_id.value) is None
+
+
+def test_runstore_pending_survives_restart_and_forgets(tmp_path):
+    from kira.harness.store import RunStorePending
+    first = RunStorePending(tmp_path)
+    _, state = _run([CALL, "ok"], first.runs)
+    rid = state.run.run_id.value
+    first.save("s1", {"tool": "demo", "args": {}, "summary": "demo", "created": 1.0}, rid)
+    del first
+    second = RunStorePending(tmp_path)                       # restart: the paused run and its ticket are still there
+    assert second.load()["s1"]["tool"] == "demo" and second.runs.get(rid)[0] == "paused"
+    second.forget("s1")
+    assert second.load() == {}
+    third = RunStorePending(tmp_path)                        # ticket gone: the paused run can no longer continue
+    assert third.runs.get(rid)[0] == "recovery_required"
+
+
+def test_runstore_pending_never_stores_secrets(tmp_path):
+    from kira.harness.store import RunStorePending
+    store = RunStorePending(tmp_path)
+    _, state = _run([CALL], store.runs)
+    store.save("s1", {"tool": "x", "args": {"k": "sk-ant-api03-" + "a" * 40}, "summary": "x", "created": 1.0}, state.run.run_id.value)
+    assert store.load() == {}

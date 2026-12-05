@@ -253,6 +253,9 @@ mod python {
         fn take_pending(&self, run_id: &str) -> PyResult<Option<String>> {
             self.0.take_pending(run_id).map_err(err)
         }
+        fn pending_all(&self) -> PyResult<Vec<(String, String)>> {
+            self.0.pending_all().map_err(err)
+        }
     }
 
     #[cfg(feature = "store")]
