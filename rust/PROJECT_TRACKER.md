@@ -173,7 +173,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-092 — IN PROGRESS (@Claude; Run and pending-approval transactions in Rust; plan/step/lease/idempotency open) — Define RunStore protocol.** Specify transactions for Run, Plan, Step, checkpoint, approval ref, budget, lease, idempotency, worker and artifact metadata.
 - [~] **HNS-093 — IN PROGRESS (@Claude; schema version 1, newer schema refused; migrations/constraints open) — Define RunStore schema and migrations.** Version schema, constraints, indices and upgrade/rollback rules; preserve SQLite portability.
 - [~] **HNS-094 — IN PROGRESS (@Claude; Rust SQLite store used by harness runs and approvals; TaskStore/KSE import open) — Implement single RunStore backend.** Reuse current SQLite facilities after transaction review; add no second database/service.
-- [ ] **HNS-095 — TaskStore inventory and transactional import (merges 095–096).**
+- [~] **HNS-095 — IN PROGRESS (@Claude; inventory in docs/HARNESS_TASK_STATE.md; import deferred to cutover). TaskStore inventory and transactional import (merges 095–096).**
 - [ ] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).**
 - [ ] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).**
 - [~] **HNS-102 — IN PROGRESS (@Claude; interrupted-run recovery, newer-schema and damaged-file tests; backup and rollback open). Backup, rollback and crash-recovery tests (merges 102–104).**
