@@ -2,6 +2,8 @@ package ai.kira.mobile.application
 
 import android.content.Context
 import android.os.Build
+import android.net.Uri
+import org.json.JSONObject
 import ai.kira.mobile.data.local.KiraLocalDatabase
 import ai.kira.mobile.data.local.SqliteChatOutboxRepository
 import ai.kira.mobile.data.local.AndroidKeyStoreCoreSessionStore
@@ -125,6 +127,34 @@ class KiraContainer(context: Context) {
     }
     val localDataPortability: LocalDataPortabilityService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         LocalDataPortabilityService(localDatabase)
+    }
+    val capabilityDispatcher: AndroidCapabilityDispatcher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        AndroidCapabilityDispatcher(appContext, localIdentityRepository).apply {
+            registerHandler("kira.android.voice.capture.start") { _, _ ->
+                voiceInputController.start()
+                JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.voice.capture.stop") { _, _ ->
+                voiceInputController.stop()
+                JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.voice.speak") { input, invocation ->
+                val character = invocation.characterId
+                    ?: throw IllegalArgumentException("Character scope is required for speech output.")
+                voiceOutputController.speak(
+                    invocation.accountId, invocation.deviceId, character, input.getString("text")
+                )
+                JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.document.read") { input, _ ->
+                val document = documentReader.read(Uri.parse(input.getString("uri")))
+                JSONObject()
+                    .put("display_name", document.displayName)
+                    .put("mime_type", document.mimeType)
+                    .put("byte_count", document.byteCount)
+                    .put("text", document.text)
+            }
+        }
     }
 
     private val recoveredOutboxScopes = mutableSetOf<String>()
