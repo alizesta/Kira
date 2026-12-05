@@ -1,10 +1,12 @@
 """Thin vertical slice of the single Harness loop (HNS-027/028). Not wired into the app yet; state is in memory. Limits come from the Rust core."""
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
 from collections import deque
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from ..request_trace import current_request_id, reset_request_id, set_request_id, trace
@@ -28,6 +30,12 @@ class RunState:
     budget: object = None                # kira_harness_core.Budget
     lock: threading.Lock = field(default_factory=threading.Lock)
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
+
+
+def _ticket(run_id: str, tool: str, args) -> str:
+    """Digest binding one approval to one run and one exact invocation (HNS-084)."""
+    text = json.dumps([run_id, tool, args], sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class HarnessRuntime:
@@ -63,9 +71,13 @@ class HarnessRuntime:
             if self.store is not None:
                 self.store.take_pending(state.run.run_id.value)
             state.budget.resume()
+            intact = call.get("ticket") in (None, _ticket(state.run.run_id.value, call["tool"], call["args"]))
 
             def step(st):
-                if not approved:
+                if approved and not intact:                # what was shown is not what would run
+                    self._to(st, S.ACTION_RESULT)
+                    self._feed(st, call["tool"], "denied", "مشخصات عملیات بعد از درخواست تأیید تغییر کرده؛ اجرا نشد.")
+                elif not approved:
                     self._to(st, S.ACTION_RESULT)
                     self._feed(st, call["tool"], "denied", "کاربر این عملیات را رد کرد؛ اجرا نشد.")
                 else:
@@ -161,7 +173,9 @@ class HarnessRuntime:
             self._to(state, S.RECOVERY_REQUIRED)            # never retried automatically
             return
         if result.status == NEEDS_CONFIRM:
-            state.pending = {"tool": result.tool, "args": dict(result.args), "summary": result.summary}
+            frozen = deepcopy(dict(result.args))
+            state.pending = {"tool": result.tool, "args": frozen, "summary": result.summary,
+                             "ticket": _ticket(state.run.run_id.value, result.tool, frozen)}
             self._to(state, S.APPROVAL_REQUIRED)
             self._to(state, S.PAUSED)
             state.budget.pause()

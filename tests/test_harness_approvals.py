@@ -39,3 +39,12 @@ def test_mcp_calls_only_go_through_registered_tools():
     callers = [p.relative_to(root).as_posix() for p in root.rglob("*.py")
                if re.search(r"\.call_tool\(", p.read_text(encoding="utf-8"))]
     assert callers == ["mcp/hub.py"]
+
+
+def test_ticket_changes_with_run_or_arguments():
+    from kira.harness.runtime import _ticket
+
+    base = _ticket("run-1", "write", {"path": "a"})
+    assert base == _ticket("run-1", "write", {"path": "a"})
+    assert base != _ticket("run-2", "write", {"path": "a"})
+    assert base != _ticket("run-1", "write", {"path": "b"})
