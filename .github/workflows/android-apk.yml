@@ -59,6 +59,9 @@ jobs:
           rust-src-dir: rust
           build-warnings: warn
 
+      - name: Install x86_64 Android Rust target for emulator smoke tests
+        run: rustup target add x86_64-linux-android
+
       - name: Install pinned cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
@@ -77,7 +80,10 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace --refresh-dependencies :app:assembleDebug
+          ./gradlew --no-daemon --stacktrace --refresh-dependencies \\
+            -Pkira.android.includeX86_64=true \\
+            :app:testDebugUnitTest \\
+            :app:assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -86,6 +92,27 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install and launch APK on API 36 x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n ai.kira.mobile/.MainActivity
+            sleep 5
+            adb shell pidof ai.kira.mobile
 
       - name: Upload build diagnostics
         if: always()

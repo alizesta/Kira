@@ -24,6 +24,11 @@ val notificationBridgeEnabled = providers.gradleProperty("kira.feature.notificat
     .orElse("true").get().toBooleanStrictOrNull()
     ?: throw GradleException("kira.feature.notificationBridge must be true or false.")
 
+val includeX86_64ForCi = providers.gradleProperty("kira.android.includeX86_64")
+    .orElse("false").get().toBooleanStrictOrNull()
+    ?: throw GradleException("kira.android.includeX86_64 must be true or false.")
+val rustAndroidAbis = if (includeX86_64ForCi) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a")
+
 val releaseKeystorePath = providers.environmentVariable("KIRA_ANDROID_KEYSTORE_PATH").orNull
 val releaseStorePassword = providers.environmentVariable("KIRA_ANDROID_KEYSTORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("KIRA_ANDROID_KEY_ALIAS").orNull
@@ -43,7 +48,7 @@ android {
         buildConfigField("boolean", "KIRA_ENABLE_SCREEN_CONTEXT", screenContextEnabled.toString())
         buildConfigField("boolean", "KIRA_ENABLE_NOTIFICATION_BRIDGE", notificationBridgeEnabled.toString())
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += rustAndroidAbis
         }
     }
 
@@ -86,7 +91,7 @@ val rustJniLibsDir = layout.buildDirectory.dir("generated/jniLibs/rust")
 
 val buildRustAndroid by tasks.registering(Exec::class) {
     group = "build"
-    description = "Build Kira's portable Rust domain engines for Android arm64-v8a."
+    description = "Build Kira's portable Rust domain engines for Android ABIs: ${rustAndroidAbis.joinToString()}."
     inputs.files(fileTree(rustWorkspaceDir) {
         include("**/*.rs", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
     })
@@ -118,16 +123,17 @@ val buildRustAndroid by tasks.registering(Exec::class) {
         environment("ANDROID_NDK_ROOT", pinnedNdk.absolutePath)
         rustJniLibsDir.get().asFile.mkdirs()
     }
+    val targetArguments = rustAndroidAbis.flatMap { abi -> listOf("-t", abi) }
     commandLine(
-        "cargo", "ndk",
-        "-t", "arm64-v8a",
-        "--platform", "26",
-        "-o", rustJniLibsDir.get().asFile.absolutePath,
-        "build",
-        "--manifest-path", rustWorkspaceDir.resolve("Cargo.toml").absolutePath,
-        "--package", "kira-android-native",
-        "--release",
-        "--locked"
+        listOf("cargo", "ndk") + targetArguments + listOf(
+            "--platform", "26",
+            "-o", rustJniLibsDir.get().asFile.absolutePath,
+            "build",
+            "--manifest-path", rustWorkspaceDir.resolve("Cargo.toml").absolutePath,
+            "--package", "kira-android-native",
+            "--release",
+            "--locked"
+        )
     )
 }
 
