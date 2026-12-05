@@ -38,6 +38,24 @@ class HttpCoreAccountRepositoryTest {
     }
 
     @Test
+    fun normalizesCanonicalUuidAndAcceptsCaseInsensitiveBearerTokenType() = runBlocking {
+        val store = FakeTokenStore()
+        val transport = FakeTransport()
+        transport.responses["/v1/auth/login"] = JSONObject()
+            .put("access_token", "access-1")
+            .put("refresh_token", "refresh-1")
+            .put("account_id", "550E8400-E29B-41D4-A716-446655440000")
+            .put("token_type", "bearer")
+            .put("expires_in", 3600)
+        transport.responses["/v1/devices"] = JSONObject()
+
+        val session = repository(store, transport).login("owner@example.com", "correct-horse-battery")
+
+        assertEquals("550e8400-e29b-41d4-a716-446655440000", session.accountId)
+        assertEquals("550e8400-e29b-41d4-a716-446655440000", store.tokens?.accountId)
+    }
+
+    @Test
     fun rejectsNonCanonicalAccountIdentifiersBeforePersistingTokens() = runBlocking {
         val store = FakeTokenStore()
         val transport = FakeTransport()

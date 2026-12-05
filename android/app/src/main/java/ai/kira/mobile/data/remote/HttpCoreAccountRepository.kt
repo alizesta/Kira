@@ -109,16 +109,23 @@ internal class HttpCoreAccountRepository(
     private fun persistRotatedTokens(response: JSONObject, expectedAccountId: String? = null) {
         val access = response.optString("access_token").trim()
         val refresh = response.optString("refresh_token").trim()
-        val accountId = response.optString("account_id").takeIf { it.isNotBlank() }
+        val rawAccountId = response.optString("account_id").takeIf { it.isNotBlank() }
+        val canonicalAccountId = rawAccountId?.let {
+            runCatching { java.util.UUID.fromString(it).toString() }.getOrNull()
+        }
+        val expectedCanonicalAccountId = expectedAccountId?.let {
+            runCatching { java.util.UUID.fromString(it).toString() }.getOrNull()
+        }
         val tokenType = response.optString("token_type")
         val expiresIn = response.optLong("expires_in", -1L)
-        val validAccountId = accountId?.let { value ->
-            runCatching { java.util.UUID.fromString(value).toString() == value.lowercase() }.getOrDefault(false)
-        } == true
+        val validAccountId = canonicalAccountId != null &&
+            rawAccountId?.lowercase() == canonicalAccountId
+        val accountMatches = expectedAccountId == null ||
+            (expectedCanonicalAccountId != null && canonicalAccountId == expectedCanonicalAccountId)
         if (access.isEmpty() || refresh.isEmpty() ||
             access.length > MAX_TOKEN_CHARS || refresh.length > MAX_TOKEN_CHARS ||
             access.any { it.isISOControl() } || refresh.any { it.isISOControl() } ||
-            !validAccountId || (expectedAccountId != null && accountId != expectedAccountId) || tokenType != "Bearer" ||
+            !validAccountId || !accountMatches || !tokenType.equals("Bearer", ignoreCase = true) ||
             expiresIn !in 1..MAX_TOKEN_LIFETIME_SECONDS
         ) {
             throw CoreTransportException(
@@ -130,7 +137,7 @@ internal class HttpCoreAccountRepository(
             StoredCoreSessionTokens(
                 accessToken = access,
                 refreshToken = refresh,
-                accountId = accountId,
+                accountId = canonicalAccountId!!,
                 expiresAtEpochSeconds = expiresIn?.let { nowSeconds() + it }
             )
         )
