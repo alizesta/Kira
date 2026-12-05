@@ -7,7 +7,7 @@ Status: implementation baseline prepared; release/device verification remains a 
 - Set -Pkira.versionCode=N to a positive integer strictly greater than every previously published build.
 - Set -Pkira.versionName=X.Y.Z using semantic-version form. Defaults exist only for development builds.
 - Record the source commit and release version together. Never reuse a published version code.
-- The local database is schema version 8. Downgrades are deliberately rejected. Do not install an older APK over a database already migrated by a newer build unless compatibility has been explicitly proven.
+- The app targets Android API 36 (minimum API 26); the Rust JNI contract is version 1 and the local database is schema version 8. Downgrades are deliberately rejected. Do not install an older APK over a database already migrated by a newer build unless compatibility has been explicitly proven.
 - Treat migrations as forward-only, additive/expand-contract changes. Validate upgrades from every supported schema before rollout. A failed migration is a stop-release event; ship a forward fix rather than deleting or resetting user data.
 - The JSON portability archive is not a complete device backup: it carries supported conversations/messages and long-term memory, not provider credentials, Core tokens, preferences, device identity or native Rust databases. Tell users this before relying on it for recovery.
 
@@ -20,7 +20,7 @@ Release signing reads only these environment variables:
 - KIRA_ANDROID_KEY_ALIAS
 - KIRA_ANDROID_KEY_PASSWORD
 
-The Gradle release pre-build gate fails if any value is missing, the keystore does not exist, or its canonical path is inside the repository. Never place signing material in source control, local.properties, Gradle properties, command-line arguments, build logs or release metadata. Store the keystore in a protected location with an offline backup and controlled access. Keep the same signing identity for all updates. If Play App Signing is used, distinguish the upload key from the Play-held app-signing key and record both certificate fingerprints.
+The Gradle release pre-build gate fails if any value is missing, the keystore does not exist, or its canonical path is inside the repository. Use an absolute keystore path outside the checkout. Never place signing material in source control, local.properties, Gradle properties, command-line arguments, build logs or release metadata. Store the keystore in a protected location with an offline backup and controlled access. Keep the same signing identity for all updates. If Play App Signing is used, distinguish the upload key from the Play-held app-signing key and record both certificate fingerprints.
 
 ## Reproducible build inputs
 
