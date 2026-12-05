@@ -49,10 +49,12 @@ jobs:
           yes | sdkmanager --licenses
 
       - name: Set up pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@1.100.1
+        uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          targets: aarch64-linux-android
+          toolchain: 1.100.1
+          target: aarch64-linux-android
           components: rustfmt, clippy
+          rust-src-dir: rust
 
       - name: Install pinned cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
@@ -61,17 +63,6 @@ jobs:
         run: |
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
-
-      - name: Cache Cargo dependencies and Android target output
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: android-rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-          restore-keys: |
-            android-rust-${{ runner.os }}-
 
       - name: Build debug APK (includes locked Rust JNI build)
         working-directory: android
