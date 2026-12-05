@@ -3,12 +3,13 @@ import os
 
 import pytest
 
+from harness_tmp import open_tmp  # noqa: F401
 from kira.tools.access import PathPolicy
 from kira.tools.registry import ToolError
 
 
-def test_path_escapes_are_denied(tmp_path):
-    allowed, outside, data = tmp_path / "allowed", tmp_path / "outside", tmp_path / "allowed" / "kira_data"
+def test_path_escapes_are_denied(open_tmp):
+    allowed, outside, data = open_tmp / "allowed", open_tmp / "outside", open_tmp / "allowed" / "kira_data"
     for folder in (allowed, outside, data):
         folder.mkdir()
     (outside / "x.txt").write_text("x")

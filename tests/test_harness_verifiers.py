@@ -6,15 +6,16 @@ pytest.importorskip("kira_harness_core")
 
 from kira.harness.dispatcher import Dispatcher
 from kira.harness.verifiers import file_verifiers
+from harness_tmp import open_tmp  # noqa: F401
 from kira.tools.access import PathPolicy
 from kira.tools.registry import ACTION, OK, ToolResult
 
 
 @pytest.fixture()
-def env(tmp_path):
-    docs = tmp_path / "docs"
+def env(open_tmp):
+    docs = open_tmp / "docs"
     docs.mkdir()
-    policy = PathPolicy({"tools_allowed_paths": [str(docs)]}, tmp_path / "data", tmp_path / "program")
+    policy = PathPolicy({"tools_allowed_paths": [str(docs)]}, open_tmp / "data", open_tmp / "program")
     return docs, policy, file_verifiers(policy)
 
 
@@ -35,9 +36,9 @@ def test_checks_look_at_the_disk(env):
     assert v["rename_item"]({"path": str(gone)}, None) and v["delete_folder"]({"path": str(docs / "x")}, None)
 
 
-def test_unresolvable_or_outside_paths_never_verify(env, tmp_path):
+def test_unresolvable_or_outside_paths_never_verify(env, open_tmp):
     _, _, v = env
-    outside = tmp_path / "outside.txt"
+    outside = open_tmp / "outside.txt"
     outside.write_text("x")
     assert not v["create_file"]({"path": str(outside), "content": "x"}, None)
     assert not v["delete_file"]({"path": ""}, None) and not v["make_folder"]({}, None)

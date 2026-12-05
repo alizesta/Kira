@@ -20,7 +20,7 @@ class Router:
 
 class BridgeTests(unittest.TestCase):
     def test_flagged_turn_uses_harness(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"KIRA_HARNESS": "1"}):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, mock.patch.dict(os.environ, {"KIRA_HARNESS": "1"}):
             agent = ToolAgent({}, Path(folder), Path(folder))
             chunks = []
             plan = ToolPlan(set())
@@ -30,7 +30,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(chunks, [result["text"]])
 
     def test_confirmation_resumes_the_same_run(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             agent = ToolAgent({}, Path(folder), Path(folder))
             calls = []
 
@@ -55,7 +55,7 @@ if __name__ == "__main__":
 class StoreTests(unittest.TestCase):
     def test_pending_round_trip(self):
         from kira.harness.store import PendingStore
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             store = PendingStore(folder)
             store.save("s", {"tool": "t", "args": {}, "summary": "x", "created": 1})
             self.assertIn("s", PendingStore(folder).load())
