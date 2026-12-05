@@ -200,8 +200,18 @@ class KiraFloatingAssistantService : Service() {
         (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
     override fun onDestroy() {
+        val wasRunning = FloatingAssistantState.running.value
         removeOverlay()
         FloatingAssistantState.setRunning(false)
+        if (wasRunning) {
+            FloatingAssistantState.setStatus(
+                if (Settings.canDrawOverlays(this)) {
+                    "دستیار شناور متوقف شد."
+                } else {
+                    "مجوز نمایش روی برنامه‌های دیگر لغو شده است؛ دستیار شناور متوقف شد."
+                }
+            )
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
