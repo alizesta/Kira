@@ -46,6 +46,43 @@ object AndroidCapabilityCatalog {
             CapabilityAvailability.IMPLEMENTED, true, 1_024, 30_000, 1, 26
         ),
         AndroidCapabilityDescriptor(
+            "kira.android.provider.discover.setup", 1,
+            listOf(
+                CapabilityInputField("provider_id", CapabilityInputType.STRING, maxLength = 64),
+                CapabilityInputField("api_key", CapabilityInputType.STRING, maxLength = 512)
+            ),
+            CapabilityPermission.NONE, CapabilityEffect.EXTERNAL_COMMUNICATION,
+            CapabilityAvailability.IMPLEMENTED, true, 2_048, 30_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.provider.connect", 1,
+            listOf(
+                CapabilityInputField("provider_id", CapabilityInputType.STRING, maxLength = 64),
+                CapabilityInputField("model_id", CapabilityInputType.STRING, maxLength = 128),
+                CapabilityInputField("api_key", CapabilityInputType.STRING, maxLength = 512)
+            ),
+            CapabilityPermission.NONE, CapabilityEffect.SYSTEM_CONFIGURATION,
+            CapabilityAvailability.IMPLEMENTED, true, 2_048, 10_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.provider.route.enabled", 1,
+            listOf(
+                CapabilityInputField("provider_id", CapabilityInputType.STRING, maxLength = 64),
+                CapabilityInputField("enabled", CapabilityInputType.BOOLEAN)
+            ),
+            CapabilityPermission.NONE, CapabilityEffect.SYSTEM_CONFIGURATION,
+            CapabilityAvailability.IMPLEMENTED, true, 1_024, 10_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.provider.route.move", 1,
+            listOf(
+                CapabilityInputField("provider_id", CapabilityInputType.STRING, maxLength = 64),
+                CapabilityInputField("delta", CapabilityInputType.INTEGER, minimum = -1, maximum = 1)
+            ),
+            CapabilityPermission.NONE, CapabilityEffect.SYSTEM_CONFIGURATION,
+            CapabilityAvailability.IMPLEMENTED, true, 1_024, 10_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
             "kira.android.voice.capture.start", 1, emptyList(),
             CapabilityPermission.RECORD_AUDIO, CapabilityEffect.DEVICE_CAPTURE,
             CapabilityAvailability.IMPLEMENTED, true, 128, 30_000, 1, 26
