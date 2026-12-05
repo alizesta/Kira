@@ -1146,6 +1146,7 @@ private fun SettingsLanding(
         CoreModeSettings(container, identity)
         MobileSkillsSettings(container, identity, selectedCharacter)
         LocalDataPortabilitySettings(container, identity)
+        LocalDataErasureSettings(container)
         NotificationPrivacySettings()
         PcDiscoverySettings()
         ScreenContextSettings(container, identity)
@@ -1414,6 +1415,93 @@ private fun LocalDataPortabilitySettings(container: KiraContainer, identity: Loc
         )
     }
 }
+
+
+@Composable
+private fun LocalDataErasureSettings(container: KiraContainer) {
+    val scope = rememberCoroutineScope()
+    var showDialog by remember { mutableStateOf(false) }
+    var confirmation by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var completed by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    KiraCard {
+        Text("حذف کامل داده‌های همین دستگاه", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "تمام گفت‌وگوها، حافظه‌ها، تنظیمات Kira/Ren/Mika، مسیرها و کلیدهای ارائه‌دهنده، نشست محلی Core، صف درخواست‌ها و داده‌های Rust از این نصب پاک می‌شوند. این عملیات حساب یا داده‌های ذخیره‌شده روی سرور Core را حذف نمی‌کند و مجوزهای سیستمی Android را تغییر نمی‌دهد.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "این عملیات برگشت‌ناپذیر است. پس از موفقیت، برنامه را ببند و دوباره اجرا کن تا هویت محلی تازه ساخته شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        Button(
+            enabled = !busy && !completed,
+            onClick = {
+                confirmation = ""
+                status = null
+                showDialog = true
+            }
+        ) { Text("حذف همهٔ داده‌های محلی") }
+        if (busy) CircularProgressIndicator()
+        status?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+        }
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showDialog = false },
+            title = { Text("تأیید حذف برگشت‌ناپذیر") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("همهٔ داده‌های محلی این نصب و اطلاعات تمام شخصیت‌ها پاک می‌شوند. اطلاعات سرور Core دست‌نخورده می‌ماند.")
+                    OutlinedTextField(
+                        value = confirmation,
+                        onValueChange = { confirmation = it },
+                        label = { Text("برای تأیید ERASE را وارد کن") },
+                        singleLine = true,
+                        enabled = !busy
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = confirmation == "ERASE" && !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            status = null
+                            try {
+                                withContext(Dispatchers.IO) { container.eraseAllLocalData() }
+                                completed = true
+                                status = "داده‌های محلی پاک شدند. برنامه را ببند و دوباره اجرا کن."
+                                showDialog = false
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                status = "پاک‌سازی کامل نشد. بخشی از داده‌ها ممکن است باقی مانده باشند؛ دوباره تلاش کن."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                ) { Text("حذف دائمی") }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showDialog = false }) { Text("انصراف") }
+            }
+        )
+    }
+}
+
 
 @Composable
 private fun NotificationPrivacySettings() {
