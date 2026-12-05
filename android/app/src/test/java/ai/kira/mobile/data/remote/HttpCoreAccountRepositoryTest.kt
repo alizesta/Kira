@@ -38,6 +38,26 @@ class HttpCoreAccountRepositoryTest {
     }
 
     @Test
+    fun rejectsNonCanonicalAccountIdentifiersBeforePersistingTokens() = runBlocking {
+        val store = FakeTokenStore()
+        val transport = FakeTransport()
+        transport.responses["/v1/auth/login"] = JSONObject()
+            .put("access_token", "access-1")
+            .put("refresh_token", "refresh-1")
+            .put("account_id", "1-1-1-1-1")
+            .put("token_type", "Bearer")
+            .put("expires_in", 3600)
+
+        val error = runCatching {
+            repository(store, transport).login("owner@example.com", "correct-horse-battery")
+        }.exceptionOrNull()
+
+        assertTrue(error is CoreTransportException)
+        assertTrue(store.tokens == null)
+        assertEquals(listOf("/v1/auth/login"), transport.paths)
+    }
+
+    @Test
     fun refreshReplacesBothTokensBeforeRegisteringDevice() = runBlocking {
         val store = FakeTokenStore().apply {
             tokens = StoredCoreSessionTokens("old-access", "old-refresh", "550e8400-e29b-41d4-a716-446655440000", 100L, true)

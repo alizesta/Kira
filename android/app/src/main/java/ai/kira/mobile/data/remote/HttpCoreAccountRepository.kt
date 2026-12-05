@@ -112,7 +112,9 @@ internal class HttpCoreAccountRepository(
         val accountId = response.optString("account_id").takeIf { it.isNotBlank() }
         val tokenType = response.optString("token_type")
         val expiresIn = response.optLong("expires_in", -1L)
-        val validAccountId = accountId?.let { runCatching { java.util.UUID.fromString(it) }.isSuccess } == true
+        val validAccountId = accountId?.let { value ->
+            runCatching { java.util.UUID.fromString(value).toString() == value.lowercase() }.getOrDefault(false)
+        } == true
         if (access.isEmpty() || refresh.isEmpty() ||
             access.length > MAX_TOKEN_CHARS || refresh.length > MAX_TOKEN_CHARS ||
             access.any { it.isISOControl() } || refresh.any { it.isISOControl() } ||
