@@ -1,5 +1,7 @@
 package ai.kira.mobile.ui
 
+import ai.kira.mobile.BuildConfig
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -1147,9 +1149,9 @@ private fun SettingsLanding(
         MobileSkillsSettings(container, identity, selectedCharacter)
         LocalDataPortabilitySettings(container, identity)
         LocalDataErasureSettings(container)
-        NotificationPrivacySettings()
+        if (BuildConfig.KIRA_ENABLE_NOTIFICATION_BRIDGE) NotificationPrivacySettings()
         PcDiscoverySettings()
-        ScreenContextSettings(container, identity)
+        if (BuildConfig.KIRA_ENABLE_SCREEN_CONTEXT) ScreenContextSettings(container, identity)
         ProviderSettings(container, identity)
         SkillSettings(container, identity, selectedCharacter)
         VoiceSettings(container, identity, selectedCharacter)
