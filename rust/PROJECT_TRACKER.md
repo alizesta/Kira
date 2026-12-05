@@ -163,7 +163,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-085 — Implement approval pause UI adapter.** Render action/risk evidence in Qt; UI displays a policy decision and cannot change it.
 - [~] **HNS-086 — IN PROGRESS (@Claude; Harness resumes the same Run once; resume after restart open) — Resume same Run after approval.** Consume approval once and resume exact paused invocation; no fresh run may broaden scope.
 - [~] **HNS-087 — IN PROGRESS (@Claude; replay, changed args and Stop revocation tested; policy/base version open) — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse.
-- [ ] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat.
+- [~] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat. (verified: audit failure ends in recovery_required, no retry; blocking before execution when journal is down still open)
 - [~] **HNS-089 — IN PROGRESS (@Claude; path traversal, link escape, secret names, approval replay and tool-catalogue spoofing covered; injection/taint/downgrade open) — Add adversarial policy tests.** Cover injection, confused deputy, path traversal, scope escalation, tool spoofing, taint bypass and policy downgrade.
 
 ### Phase 7 — Planning, RunStore and state migration (HNS-090–HNS-104)
