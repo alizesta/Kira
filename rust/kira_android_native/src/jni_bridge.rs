@@ -93,7 +93,8 @@ fn read_java_string<'local>(
     let length = unsafe {
         let raw_env = env.get_raw();
         let interface = *raw_env;
-        ((*interface).GetStringLength)(raw_env, value.as_raw())
+        let get_string_length = (*interface).GetStringLength.ok_or(())?;
+        get_string_length(raw_env, value.as_raw())
     };
     if length < 0 || length as usize > max_utf16_units {
         return Err(());
