@@ -73,6 +73,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ai.kira.mobile.application.KiraContainer
 import ai.kira.mobile.platform.documents.SelectedDocumentContext
@@ -933,6 +935,7 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
+                modifier = Modifier.semantics { contentDescription = "انتخاب سند برای پیام" },
                 onClick = { documentPicker.launch(ACCEPTED_DOCUMENT_MIME_TYPES) },
                 enabled = identity != null && !sending && !documentBusy
             ) {
@@ -943,10 +946,19 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 value = input,
                 onValueChange = { input = it },
                 enabled = !sending,
+                label = { Text("پیام") },
                 placeholder = { Text("پیامت رو بنویس…") },
+                supportingText = { Text("برای ارسال، دکمهٔ ارسال را بزن.") },
                 maxLines = 4
             )
             Button(
+                modifier = Modifier.semantics {
+                    contentDescription = if (voiceState is VoiceInputState.Recording) {
+                        "توقف ضبط صدا"
+                    } else {
+                        "شروع ضبط صدا"
+                    }
+                },
                 onClick = {
                     val current = identity
                     if (current == null) return@Button
@@ -976,6 +988,9 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 Text(if (voiceState is VoiceInputState.Recording) "توقف" else "میکروفون")
             }
             Button(
+                modifier = Modifier.semantics {
+                    contentDescription = if (sending) "در حال ارسال پیام" else "ارسال پیام"
+                },
                 onClick = ::sendMessage,
                 enabled = identity != null && !sending && (input.isNotBlank() || selectedDocument != null) && modeLoaded &&
                     (executionMode == MobileExecutionMode.DEVICE || coreConnectivity)
