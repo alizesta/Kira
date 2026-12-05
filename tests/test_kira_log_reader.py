@@ -66,10 +66,10 @@ class KiraLogReaderTests(unittest.TestCase):
         ])
         by_model = self.tool.run({"source": "gemini_trace.jsonl", "model": "HYDROGEN"})
         self.assertIn("gemini-4-hydrogen", by_model)
-        self.assertNotIn('"request_id": "b"', by_model)
+        self.assertNotIn("request_id=b", by_model)
         by_query = self.tool.run({"source": "gemini_trace.jsonl", "query": "gemini-3.8-flash"})
-        self.assertIn('"request_id": "b"', by_query)
-        self.assertNotIn('"request_id": "a"', by_query)
+        self.assertIn("request_id=b", by_query)
+        self.assertNotIn("request_id=a", by_query)
 
     def test_only_allowlisted_files_and_no_path_arguments(self):
         self.write_lines("secret.txt", ["ERROR must not be read"])

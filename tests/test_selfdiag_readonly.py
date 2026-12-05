@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from kira.tools.access import PathPolicy
-from kira.tools.registry import ToolError
+from kira.tools.registry import READ, ToolError
 from kira.tools.selfdiag import SelfDiagTools
 
 

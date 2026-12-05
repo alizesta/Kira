@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import unittest
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest import mock
 
@@ -59,6 +60,7 @@ class ToolAgentCancellationContextTests(unittest.TestCase):
         class Registry:
             def __init__(self):
                 self.seen_event = None
+                self.access = SimpleNamespace(use_session=lambda _owner: nullcontext())
 
             def get(self, _name):
                 return SimpleNamespace(categories=())
@@ -115,8 +117,7 @@ class WinRunnerCancellationTests(unittest.TestCase):
             self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
     def test_completed_process_wins_a_race_with_a_late_stop(self):
-        event = mock.Mock()
-        event.is_set.return_value = True
+        event = _CancelOnSecondCheck()          # Stop arrives after the process has started
         process = _FakeProcess(stdout=b'{"ok":true}', returncode=0)
 
         with mock.patch(
@@ -167,7 +168,7 @@ class AudioCancellationTests(unittest.TestCase):
                     "ok": False,
                     "fatal": True,
                     "cancelled": True,
-                    "error": "stopped",
+                    "error": "عملیات با درخواست Stop متوقف شد.",
                 },
             ),
         ):
@@ -189,7 +190,7 @@ class BluetoothCancellationTests(unittest.TestCase):
                 "ok": False,
                 "fatal": True,
                 "cancelled": True,
-                "error": "stopped",
+                "error": "عملیات با درخواست Stop متوقف شد.",
             },
         ):
             with self.assertRaises(ToolError) as raised:
