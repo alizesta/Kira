@@ -43,6 +43,7 @@ class AndroidCapabilityDispatcher(
     private val handlers = ConcurrentHashMap<String, suspend (JSONObject, CapabilityInvocation) -> JSONObject>()
     private val semaphores = ConcurrentHashMap<String, Semaphore>()
     private val confirmationLedger = CapabilityConfirmationLedger(nowMillis)
+    private val screenProjectionConsents = ScreenProjectionConsentLedger(nowMillis)
 
     /** Called only after an explicit user approval; grant is bound to exact scope, character and input. */
     suspend fun issueUserConfirmation(
@@ -107,6 +108,39 @@ class AndroidCapabilityDispatcher(
         ) throw SecurityException("MediaProjection consent grant is expired or outside its installation scope.")
         return grant.resultCode to grant.resultData
     }
+
+    /** Accepts only the result of Android's system MediaProjection consent activity. */
+    suspend fun dispatchScreenCaptureStart(
+        accountId: AccountId,
+        deviceId: DeviceId,
+        resultCode: Int,
+        resultData: Intent
+    ): CapabilityExecutionResult {
+        val consentToken = try {
+            withContext(Dispatchers.IO) {
+                requireActiveLocalScope(accountId, deviceId)
+                screenProjectionConsents.issue(accountId.value, deviceId.value, resultCode, resultData)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return failure("kira.android.screen.capture.start", "SYSTEM_CONSENT_INVALID")
+        }
+        val input = JSONObject().put("consent_token", consentToken).toString()
+        return dispatchFromUserInterface(
+            "kira.android.screen.capture.start", accountId, deviceId, null, input
+        )
+    }
+
+    /** Composition-root handler consumes the exact one-use OS consent payload. */
+    internal fun consumeScreenCaptureConsent(
+        input: JSONObject,
+        invocation: CapabilityInvocation
+    ): ScreenProjectionConsentLedger.Consent? = screenProjectionConsents.consume(
+        input.optString("consent_token"),
+        invocation.accountId.value,
+        invocation.deviceId.value
+    )
 
     /** Application composition only; handlers are never registered from model or Skill content. */
     internal fun registerHandler(
