@@ -1,0 +1,51 @@
+diff --git a/kira/tools/agent.py b/kira/tools/agent.py
+index f5e2125..dbc87a2 100644
+--- a/kira/tools/agent.py
++++ b/kira/tools/agent.py
+@@ -30,7 +30,7 @@ from .autonomy import AutonomyMixin
+ from .access import PathPolicy
+ from .builtin import build_registry
+ from ..harness import adapters_chat as harness_bridge
+-from ..harness.store import PendingStore
++from ..harness.store import make_pending_store
+ from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
+ from . import fast_commands
+ from ..webintel.session import CANCEL as WEB_CANCEL
+@@ -583,6 +583,9 @@ class ToolAgent(AutonomyMixin):
+         if normalized and words <= 8 and CANCEL_RX.search(normalized):
+             self._pending_by_session.pop(owner, None)
+             self._pending_new_sessions.discard(owner)
++            paused = getattr(self, "_harness_paused", {}).pop(owner, None)
++            if paused and paused[0] is pending:                     # the waiting Run ends as cancelled, not left paused
++                paused[1].runtime.cancel(paused[2])
+             return "باشه، لغو شد. هیچ تغییری ندادم." + self._after_confirm(pending, None, False)
+         if normalized and words <= 8 and is_bare_confirmation(normalized):
+             self._pending_by_session.pop(owner, None)
+@@ -607,6 +610,9 @@ class ToolAgent(AutonomyMixin):
+     def drop_all_pending(self):
+         """Global stop: nothing that was waiting for approval may run later."""
+         store = getattr(self, "_harness_store", None)
++        runs = getattr(store, "runs", None)
++        if runs is not None:
++            runs.stop_all(int(time.time()))                         # every live Run is cancelled in the durable store too
+         for owner in list(self._pending_by_session):
+             self._pending_by_session.pop(owner, None)
+             if store:
+@@ -926,7 +932,7 @@ class ToolAgent(AutonomyMixin):
+                     self._web_research_lock.release()
+ 
+     def _restore_harness_pending(self, data_dir):
+-        self._harness_store = PendingStore(data_dir)
++        self._harness_store = make_pending_store(data_dir)
+         if not harness_bridge.enabled():
+             return
+         for owner, item in self._harness_store.load().items():
+@@ -949,7 +955,7 @@ class ToolAgent(AutonomyMixin):
+             self._pending_new_sessions.add(owner)
+             self._harness_paused[owner] = (pending, turn, state)
+             self._harness_store.save(owner, {"tool": pending.tool, "args": pending.args,
+-                                             "summary": pending.summary, "created": pending.created})
++                                             "summary": pending.summary, "created": pending.created}, state.run.run_id.value)
+         if callable(emit) and not (state.output and turn.gateway.streamed.strip() == state.output.strip()):
+             emit(text)
+         turn.gateway.on_chunk = None                     # a resumed run returns its text instead of streaming
