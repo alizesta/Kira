@@ -56,7 +56,7 @@ class AndroidCapabilityDispatcher(
         require(explicitlyConfirmed) { "Explicit user confirmation is required." }
         val descriptor = AndroidCapabilityCatalog.get(capabilityId)
             ?: throw UnsupportedOperationException("Unknown Android capability.")
-        require(descriptor.requiresUserConfirmation) { "This capability does not accept confirmation grants." }
+        require(descriptor.requiresUserConfirmation || descriptor.effect != CapabilityEffect.READ_ONLY) { "This capability does not accept confirmation grants." }
         requireActiveLocalScope(accountId, deviceId)
         val token = UUID.randomUUID().toString()
         confirmations[token] = ConfirmationGrant(
@@ -76,6 +76,25 @@ class AndroidCapabilityDispatcher(
         check(handlers.putIfAbsent(capabilityId, handler) == null) {
             "A capability handler is already registered."
         }
+    }
+
+    /** Use only from an actual user-initiated UI callback; the callback itself is the confirmation gesture. */
+    suspend fun dispatchFromUserInterface(
+        capabilityId: String,
+        accountId: AccountId,
+        deviceId: DeviceId,
+        characterId: ai.kira.mobile.domain.model.CharacterId? = null,
+        inputJson: String = "{}"
+    ): CapabilityExecutionResult {
+        val descriptor = AndroidCapabilityCatalog.get(capabilityId)
+            ?: return failure(capabilityId, "UNKNOWN_CAPABILITY")
+        val token = if (descriptor.requiresUserConfirmation || descriptor.effect != CapabilityEffect.READ_ONLY) {
+            issueUserConfirmation(capabilityId, accountId, deviceId, explicitlyConfirmed = true)
+        } else null
+        return dispatch(CapabilityInvocation(
+            capabilityId, accountId, deviceId, characterId,
+            CapabilityOrigin.USER_INTERFACE, inputJson, token
+        ))
     }
 
     suspend fun dispatch(invocation: CapabilityInvocation): CapabilityExecutionResult {
@@ -99,7 +118,7 @@ class AndroidCapabilityDispatcher(
             if (!hasRequiredPermission(descriptor.permission, input)) {
                 return failure(invocation.capabilityId, "OS_PERMISSION_REQUIRED")
             }
-            if (descriptor.requiresUserConfirmation && !consumeConfirmation(invocation)) {
+            if ((descriptor.requiresUserConfirmation ||\n                    (invocation.origin != CapabilityOrigin.USER_INTERFACE && descriptor.effect != CapabilityEffect.READ_ONLY)) &&\n                !consumeConfirmation(invocation)) {
                 return failure(invocation.capabilityId, "USER_CONFIRMATION_REQUIRED")
             }
             val handler = handlers[descriptor.id]
