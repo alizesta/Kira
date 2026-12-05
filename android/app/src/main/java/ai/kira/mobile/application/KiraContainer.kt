@@ -45,6 +45,7 @@ import ai.kira.mobile.application.chat.CharacterContextResolver
 import ai.kira.mobile.application.voice.ShenavaOfflineSpeechInteractor
 import ai.kira.mobile.application.voice.AndroidVoiceInputController
 import ai.kira.mobile.application.voice.AndroidVoiceOutputController
+import ai.kira.mobile.application.voice.VoiceInputState
 import ai.kira.mobile.data.voice.SherpaShenavaOfflineSpeechRepository
 import ai.kira.mobile.domain.repository.ProviderRepository
 import ai.kira.mobile.domain.repository.ModelGateway
@@ -53,6 +54,7 @@ import ai.kira.mobile.application.routing.RoutedModelGateway
 import ai.kira.mobile.platform.documents.AndroidDocumentReader
 import ai.kira.mobile.platform.screen.KiraScreenCaptureService
 import ai.kira.mobile.platform.rust.RustDomainRepository
+import ai.kira.mobile.platform.screen.KiraScreenCaptureService
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
@@ -133,6 +135,9 @@ class KiraContainer(context: Context) {
         AndroidCapabilityDispatcher(appContext, localIdentityRepository, characterPreferencesRepository).apply {
             registerHandler("kira.android.voice.capture.start") { _, _ ->
                 voiceInputController.start()
+                if (voiceInputController.state.value !is VoiceInputState.Recording) {
+                    throw IllegalStateException("Voice capture did not enter the recording state.")
+                }
                 JSONObject().put("accepted", true)
             }
             registerHandler("kira.android.voice.capture.stop") { _, _ ->
@@ -154,6 +159,16 @@ class KiraContainer(context: Context) {
                     .put("mime_type", document.mimeType)
                     .put("byte_count", document.byteCount)
                     .put("text", document.text)
+            }
+            registerHandler("kira.android.screen.capture.start") { input, invocation ->
+                val consent = capabilityDispatcher.consumeScreenCaptureConsent(input, invocation)
+                    ?: throw SecurityException("Screen capture consent is missing, expired or already used.")
+                KiraScreenCaptureService.start(appContext, consent.resultCode, consent.resultData)
+                JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.screen.capture.stop") { _, _ ->
+                KiraScreenCaptureService.stop(appContext)
+                JSONObject().put("accepted", true)
             }
             registerHandler("kira.android.screen.capture.start") { _, invocation ->
                 val token = invocation.confirmationToken
