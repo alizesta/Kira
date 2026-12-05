@@ -319,6 +319,7 @@ class KiraContainer(context: Context) {
                 KiraScreenCaptureService.stop(appContext)
                 JSONObject().put("accepted", true)
             }
+            requireCompleteHandlerRegistry()
         }
     }
 
