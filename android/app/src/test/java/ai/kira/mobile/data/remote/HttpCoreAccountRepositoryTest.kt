@@ -61,6 +61,30 @@ class HttpCoreAccountRepositoryTest {
     }
 
     @Test
+    fun refreshCannotSwitchTheAuthenticatedAccount() = runBlocking {
+        val store = FakeTokenStore().apply {
+            tokens = StoredCoreSessionTokens(
+                "old-access", "old-refresh", "550e8400-e29b-41d4-a716-446655440000", 100L, true
+            )
+        }
+        val transport = FakeTransport()
+        transport.responses["/v1/auth/refresh"] = JSONObject()
+            .put("access_token", "new-access")
+            .put("refresh_token", "new-refresh")
+            .put("account_id", "550e8400-e29b-41d4-a716-446655440001")
+            .put("token_type", "Bearer")
+            .put("expires_in", 7200)
+
+        val error = org.junit.Assert.assertThrows(CoreTransportException::class.java) {
+            runBlocking { repository(store, transport).refresh() }
+        }
+
+        assertEquals(CoreFailureKind.INVALID_RESPONSE, error.kind)
+        assertEquals(null, store.tokens)
+        assertEquals(listOf("/v1/auth/refresh"), transport.paths)
+    }
+
+    @Test
     fun logoutClearsLocalTokensEvenWhenServerRevocationFails() = runBlocking {
         val store = FakeTokenStore().apply {
             tokens = StoredCoreSessionTokens("access", "refresh", "550e8400-e29b-41d4-a716-446655440000", null)
