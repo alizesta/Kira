@@ -36,6 +36,8 @@ import ai.kira.mobile.domain.model.NewChatOutboxEntry
 import ai.kira.mobile.domain.model.ChatOutboxStatus
 import ai.kira.mobile.domain.model.ChatOutboxMode
 import ai.kira.mobile.domain.model.ChatOutboxEntry
+import ai.kira.mobile.domain.model.CapabilityInvocation
+import ai.kira.mobile.domain.model.CapabilityOrigin
 import ai.kira.mobile.domain.model.ConversationSummary
 import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.ModelGatewayException
@@ -90,6 +92,27 @@ import ai.kira.mobile.ui.theme.KiraPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private suspend fun dispatchAutoplaySpeech(
+    container: KiraContainer,
+    accountId: ai.kira.mobile.domain.model.AccountId,
+    deviceId: ai.kira.mobile.domain.model.DeviceId,
+    characterId: CharacterId,
+    text: String
+) {
+    // Called only after the character's persisted autoplay preference was checked as enabled.
+    val capabilityId = "kira.android.voice.speak"
+    val token = container.capabilityDispatcher.issueUserConfirmation(
+        capabilityId, accountId, deviceId, explicitlyConfirmed = true
+    )
+    val result = container.capabilityDispatcher.dispatch(
+        CapabilityInvocation(
+            capabilityId, accountId, deviceId, characterId, CapabilityOrigin.MODEL,
+            JSONObject().put("text", text).toString(), token
+        )
+    )
+    check(result.success) { result.safeErrorCode ?: "VOICE_OUTPUT_DENIED" }
+}
 
 private const val MAX_VISIBLE_NOTIFICATION_DIGESTS = 5
 private const val MAX_DISCOVERED_PCS = 16
@@ -581,11 +604,9 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                         voiceOutputController.preferences(currentIdentity.accountId, currentIdentity.deviceId, character)
                     }
                     if (preferences.autoplay) {
-                        withContext(Dispatchers.IO) {
-                            voiceOutputController.speak(
-                                currentIdentity.accountId, currentIdentity.deviceId, character, completion.content
-                            )
-                        }
+                        dispatchAutoplaySpeech(
+                            container, currentIdentity.accountId, currentIdentity.deviceId, character, completion.content
+                        )
                     }
                 } else {
                     container.chatInteractor.send(
@@ -636,12 +657,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                                     voiceOutputController.preferences(currentIdentity.accountId, currentIdentity.deviceId, character)
                                 }
                                 if (preferences.autoplay) {
-                                    withContext(Dispatchers.IO) {
-                                        voiceOutputController.speak(
-                                            currentIdentity.accountId, currentIdentity.deviceId, character,
-                                            event.assistantMessage.content
-                                        )
-                                    }
+                                    dispatchAutoplaySpeech(
+                                        container, currentIdentity.accountId, currentIdentity.deviceId,
+                                        character, event.assistantMessage.content
+                                    )
                                 }
                             }
                         }
@@ -754,9 +773,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 items(connectedMessages, key = { it.id }) { message ->
                     ConnectedMessageBubble(message) {
                         identity?.let { currentIdentity ->
-                            scope.launch(Dispatchers.IO) {
-                                voiceOutputController.speak(
-                                    currentIdentity.accountId, currentIdentity.deviceId, character, message.content
+                            scope.launch {
+                                container.capabilityDispatcher.dispatchFromUserInterface(
+                                    "kira.android.voice.speak", currentIdentity.accountId, currentIdentity.deviceId,
+                                    character, JSONObject().put("text", message.content).toString()
                                 )
                             }
                         }
@@ -766,10 +786,10 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 items(messages, key = { it.messageId.value }) { message ->
                     MessageBubble(message) {
                         identity?.let { currentIdentity ->
-                            scope.launch(Dispatchers.IO) {
-                                voiceOutputController.speak(
-                                    currentIdentity.accountId, currentIdentity.deviceId,
-                                    message.characterId, message.content
+                            scope.launch {
+                                container.capabilityDispatcher.dispatchFromUserInterface(
+                                    "kira.android.voice.speak", currentIdentity.accountId, currentIdentity.deviceId,
+                                    message.characterId, JSONObject().put("text", message.content).toString()
                                 )
                             }
                         }
