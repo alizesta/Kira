@@ -78,8 +78,20 @@ fn failure(request_id: Option<&str>, code: &str, message: &str) -> String {
     response(request_id, false, code, Some(message), Value::Null)
 }
 
-fn read_java_string<'local>(env: &mut JNIEnv<'local>, value: &JString<'local>) -> Result<String, ()> {
-    env.get_string(value).map(|value| value.into()).map_err(|_| ())
+fn read_java_string<'local>(
+    env: &mut JNIEnv<'local>,
+    value: &JString<'local>,
+    max_chars: usize,
+) -> Result<String, ()> {
+    let length = env.get_string_length(value).map_err(|_| ())?;
+    if length < 0 || length as usize > max_chars {
+        return Err(());
+    }
+    let text: String = env.get_string(value).map_err(|_| ())?.into();
+    if text.len() > max_chars {
+        return Err(());
+    }
+    Ok(text)
 }
 
 fn write_java_string<'local>(env: &mut JNIEnv<'local>, value: String) -> jstring {
@@ -629,11 +641,11 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     data_directory: JString<'_>,
 ) -> jstring {
     safe_jni_response(&mut env, |env| {
-        let character_id = match read_java_string(env, &character_id) {
+        let character_id = match read_java_string(env, &character_id, 80) {
             Ok(value) => value,
             Err(_) => return failure(None, "invalid_argument", "Character identifier is not valid UTF-8."),
         };
-        let data_directory = match read_java_string(env, &data_directory) {
+        let data_directory = match read_java_string(env, &data_directory, 4096) {
             Ok(value) => value,
             Err(_) => return failure(None, "invalid_argument", "Native data directory is not valid UTF-8."),
         };
@@ -648,7 +660,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     handle: jlong,
     request_json: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &request_json, MAX_REQUEST_BYTES) {
         Ok(value) => invoke(handle, value),
         Err(_) => failure(None, "invalid_argument", "Native request is not valid UTF-8."),
     })
@@ -660,7 +672,7 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
     _class: JClass<'_>,
     text: JString<'_>,
 ) -> jstring {
-    safe_jni_response(&mut env, |env| match read_java_string(env, &text) {
+    safe_jni_response(&mut env, |env| match read_java_string(env, &text, MAX_TTS_CHARS) {
         Ok(value) => normalize_tts_response(value),
         Err(_) => failure(None, "invalid_argument", "Speech text is not valid UTF-8."),
     })
