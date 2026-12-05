@@ -1149,6 +1149,8 @@ private fun SettingsLanding(
             Spacer(Modifier.height(8.dp))
             Text(container.appContext.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        FloatingAssistantSettings()
+        CameraCaptureSettings(container, identity)
         CoreModeSettings(container, identity)
         MobileSkillsSettings(container, identity, selectedCharacter)
         LocalDataPortabilitySettings(container, identity)

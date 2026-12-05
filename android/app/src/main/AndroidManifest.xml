@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:name=".KiraMobileApplication"
@@ -19,6 +21,20 @@
             android:label="Kira screen context session"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <service
+            android:name=".platform.overlay.KiraFloatingAssistantService"
+            android:label="Kira floating assistant"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled floating Kira shortcut with open and stop controls only; no recording, capture or polling." />
+        </service>
+
+        <activity
+            android:name=".platform.camera.CameraCaptureActivity"
+            android:exported="false" />
 
         <service
             android:name=".platform.notifications.KiraNotificationListenerService"

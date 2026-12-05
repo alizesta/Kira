@@ -127,8 +127,8 @@ object AndroidCapabilityCatalog {
         ),
         AndroidCapabilityDescriptor(
             "kira.android.camera.capture", 1, emptyList(),
-            CapabilityPermission.CAMERA, CapabilityEffect.DEVICE_CAPTURE,
-            CapabilityAvailability.UNSUPPORTED, true, 128, 15_000, 1, 26
+            CapabilityPermission.NONE, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.IMPLEMENTED, true, 128, 15_000, 1, 26
         )
     ).associateBy { it.id }
 

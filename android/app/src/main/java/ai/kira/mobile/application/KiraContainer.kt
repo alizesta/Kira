@@ -1,6 +1,7 @@
 package ai.kira.mobile.application
 
 import android.content.Context
+import android.content.Intent
 import ai.kira.mobile.BuildConfig
 import android.os.Build
 import android.net.Uri
@@ -66,6 +67,7 @@ import ai.kira.mobile.data.remote.OkHttpProviderTransport
 import ai.kira.mobile.application.routing.RoutedModelGateway
 import ai.kira.mobile.platform.documents.AndroidDocumentReader
 import ai.kira.mobile.platform.screen.KiraScreenCaptureService
+import ai.kira.mobile.platform.camera.CameraCaptureActivity
 import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 import ai.kira.mobile.platform.rust.RustDomainRepository
 
@@ -355,6 +357,12 @@ class KiraContainer(context: Context) {
             registerHandler("kira.android.screen.capture.stop") { _, _ ->
                 KiraScreenCaptureService.stop(appContext)
                 JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.camera.capture") { _, _ ->
+                val intent = Intent(appContext, CameraCaptureActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(intent)
+                JSONObject().put("launched", true).put("capture_mode", "system_thumbnail")
             }
             requireCompleteHandlerRegistry()
         }

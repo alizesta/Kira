@@ -10,7 +10,8 @@ class CapabilityOriginPolicyTest {
     fun providerCredentialOperationsAreUiOnly() {
         listOf(
             "kira.android.provider.discover.setup",
-            "kira.android.provider.connect"
+            "kira.android.provider.connect",
+            "kira.android.camera.capture"
         ).forEach { capabilityId ->
             assertTrue(CapabilityOriginPolicy.allows(capabilityId, CapabilityOrigin.USER_INTERFACE))
             assertFalse(CapabilityOriginPolicy.allows(capabilityId, CapabilityOrigin.MODEL))

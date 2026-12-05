@@ -357,7 +357,8 @@ class AndroidCapabilityDispatcher(
         const val ContentResolverScheme = "content"
         val USER_INTERFACE_ONLY_CAPABILITIES = setOf(
             "kira.android.provider.discover.setup",
-            "kira.android.provider.connect"
+            "kira.android.provider.connect",
+            "kira.android.camera.capture"
         )
     }
 }

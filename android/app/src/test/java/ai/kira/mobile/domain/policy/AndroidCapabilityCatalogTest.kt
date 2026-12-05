@@ -2,6 +2,7 @@ package ai.kira.mobile.domain.policy
 
 import ai.kira.mobile.domain.model.CapabilityAvailability
 import ai.kira.mobile.domain.model.CapabilityEffect
+import ai.kira.mobile.domain.model.CapabilityPermission
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,10 +28,10 @@ class AndroidCapabilityCatalogTest {
             CapabilityAvailability.IMPLEMENTED,
             AndroidCapabilityCatalog.get("kira.android.screen.capture.start")?.availability
         )
-        assertEquals(
-            CapabilityAvailability.UNSUPPORTED,
-            AndroidCapabilityCatalog.get("kira.android.camera.capture")?.availability
-        )
+        val camera = AndroidCapabilityCatalog.get("kira.android.camera.capture")!!
+        assertEquals(CapabilityAvailability.IMPLEMENTED, camera.availability)
+        assertEquals(CapabilityPermission.NONE, camera.permission)
+        assertTrue(camera.requiresUserConfirmation)
         val systemConfiguration = AndroidCapabilityCatalog.all.filter {
             it.availability == CapabilityAvailability.IMPLEMENTED &&
                 it.effect == CapabilityEffect.SYSTEM_CONFIGURATION

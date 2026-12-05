@@ -39,6 +39,12 @@ object ScreenContextFrameBus {
         mutableLatestFrame.value?.let { mutableSelectedFrame.value = it }
     }
 
+    /** Publishes a user-captured still as a manually attachable frame; it is never sent automatically. */
+    internal fun publishSelected(frame: ScreenContextFrame) {
+        mutableLatestFrame.value = null
+        mutableSelectedFrame.value = frame
+    }
+
     internal fun clearLatestFrame() {
         mutableLatestFrame.value = null
     }

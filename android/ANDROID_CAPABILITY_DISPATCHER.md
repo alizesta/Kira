@@ -33,9 +33,9 @@ Every dispatch verifies the installation's current local account/device identity
 | \`kira.android.voice.speak.stop\` | One-use user grant | Stops active speech output |
 | \`kira.android.document.read\` | User-selected \`content://\` read grant | Reads only the selected supported text document with existing MIME/byte/character bounds |
 | \`kira.android.screen.capture.start\` | Android MediaProjection result + notification permission where required + one-use user grant | Consumes an in-memory, account/device-bound consent token and starts the foreground capture service |
-| \`kira.android.screen.capture.stop\` | One-use user grant | Stops the foreground capture service |
+| \`kira.android.screen.capture.stop\` | One-use user grant | Stops the foreground capture service |\n| \`kira.android.camera.capture\` | UI-origin-only + one-use user grant; no Kira CAMERA runtime permission | Opens the system camera UI and retains only its bounded thumbnail in RAM for manual chat attachment |
 
-\`kira.android.notifications.read\` and \`kira.android.camera.capture\` remain explicitly \`UNSUPPORTED\`; no handler is registered. A catalog entry is never treated as proof that a feature is available.
+\`kira.android.notifications.read\` remains explicitly \`UNSUPPORTED\`; no handler is registered. Camera capture is now a UI-only, system-camera thumbnail handoff; it is not continuous capture or a full-resolution camera pipeline. A catalog entry is never treated as proof that a feature is available.
 
 ## Confirmation and consent
 
@@ -55,4 +55,4 @@ JUnit coverage is authored for strict input schemas, payload bounds, confirmatio
 - `kira.android.provider.discover.setup` and `kira.android.provider.connect`: UI-origin-only setup operations. They accept the user's typed API key but reject MODEL and SKILL origins. Results contain only verified model/route metadata; the key is never returned.
 - `kira.android.provider.route.enabled` and `kira.android.provider.route.move`: confirmed route configuration changes.
 
-The UI's microphone, TTS, selected-document, screen-capture and provider-management actions now dispatch through this gate. Lifecycle teardown still stops active audio directly as a synchronous safety cleanup. Chat send remains on ChatInteractor plus the durable outbox; it is not duplicated as a capability while canonical Harness API work remains blocked under AND-029. Notification reads and camera capture remain unsupported and fail closed.
+The UI's microphone, TTS, selected-document, screen-capture and provider-management actions now dispatch through this gate. Lifecycle teardown still stops active audio directly as a synchronous safety cleanup. Chat send remains on ChatInteractor plus the durable outbox; it is not duplicated as a capability while canonical Harness API work remains blocked under AND-029. Notification reads remain unsupported and fail closed. Camera capture is restricted to the UI-origin-only system-camera handoff described above.
