@@ -29,6 +29,7 @@ IS_WIN = sys.platform == "win32"
 NO_WINDOW = 0x08000000 if IS_WIN else 0
 _ENV_NAME_RX = re.compile(r"^KIRA_[A-Z0-9_]{1,40}$")
 MAX_ENV_CHARS = 8000
+_SECRET_ENV_RX = re.compile(r"api_?key|token|secret|passw|credential", re.I)
 _FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 
@@ -108,9 +109,9 @@ def run_fixed(
             "cancelled": True,
         }
 
-    child_env = None
+    # Scripts never need the app's secrets, so the child does not inherit them (HNS-111).
+    child_env = {k: v for k, v in os.environ.items() if not _SECRET_ENV_RX.search(k)}
     if env:
-        child_env = dict(os.environ)
         for key, value in env.items():
             if not _ENV_NAME_RX.match(str(key)):
                 raise ValueError(f"نام متغیر محیطی «{key}» مجاز نیست (باید با KIRA_ شروع شود).")
