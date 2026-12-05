@@ -331,7 +331,11 @@ class KiraContainer(context: Context) {
         RoutedModelGateway(providerRepository, OkHttpProviderTransport())
     }
     val chatContextComposer: ChatContextComposer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        ChatContextComposer(conversationRepository, localMemory = localMemoryRepository)
+        ChatContextComposer(
+            conversationRepository,
+            localMemory = localMemoryRepository,
+            skillPreferences = characterSkillPreferences
+        )
     }
     val characterContextResolver: CharacterContextResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CharacterContextResolver(characterPreferencesRepository, sharedDocumentCache)
