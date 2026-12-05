@@ -15,9 +15,8 @@ Per-character enablement is stored through CharacterPreferencesRepository under 
 | kira.skill.conversation.review | kira.android.chat.history | Read-only, selected conversation only |
 | kira.skill.memory.lookup | kira.android.memory.read | Read-only, active character/session scope |
 | kira.skill.document.inspect | kira.android.document.read | Read-only, user-selected SAF URI grant only |
-| kira.skill.voice.read_aloud | kira.android.voice.speak | Device output; one-use user confirmation required |
 
-No Skill currently maps to device output (including TTS), local-memory writes, provider credential setup, route configuration, screen capture, notifications or camera. TTS remains available through its separately approved UI capability, but is excluded from the initial Skills subset because it is a device side effect rather than read-only access. These remain outside the mobile Skill allowlist even where the lower-level capability dispatcher supports a separately approved UI operation.
+No Skill maps to device output (including TTS), local-memory writes, provider credential setup, route configuration, screen capture, notifications or camera. TTS remains available through its separately approved capability, but is excluded from the initial Skills subset because it is a device side effect rather than read-only access. These remain outside the mobile Skill allowlist even where the lower-level capability dispatcher supports a separately approved UI operation.
 
 ## Execution
 
@@ -29,4 +28,4 @@ The current canonical Core/Harness tool-call contract is tracked separately unde
 
 ## Verification state
 
-JUnit coverage is authored for unique/implemented catalog mappings, per-character default-off enablement, bounded untrusted prompt contribution, fixed capability mapping, approval-token forwarding, disabled-skill rejection and desktop-skill rejection. Chat-context integration coverage verifies only enabled Skill guidance is added and remains within budget. Tests and Gradle compilation have not been run; Android device/emulator validation remains pending.
+JUnit coverage is authored for unique/implemented catalog mappings, per-character default-off enablement, bounded untrusted prompt contribution, fixed capability mapping, disabled-skill rejection and desktop-skill rejection. Chat-context integration coverage verifies only enabled Skill guidance is added and remains within budget. Tests and Gradle compilation have not been run; Android device/emulator validation remains pending.
