@@ -3,9 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val kiraVersionCode = providers.gradleProperty("kira.versionCode").orElse("1").get().toIntOrNull()
+val kiraVersionCodeInput = providers.gradleProperty("kira.versionCode").orNull
+val kiraVersionNameInput = providers.gradleProperty("kira.versionName").orNull
+val kiraVersionCode = if (kiraVersionCodeInput == null) 1 else kiraVersionCodeInput.toIntOrNull()
     ?: throw GradleException("kira.versionCode must be a positive integer.")
-val kiraVersionName = providers.gradleProperty("kira.versionName").orElse("0.1.0").get()
+val kiraVersionName = kiraVersionNameInput ?: "0.1.0"
 if (!Regex("""^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$""").matches(kiraVersionName)) {
     throw GradleException("kira.versionName must use semantic version form, for example 1.2.3.")
 }
@@ -152,8 +154,18 @@ val verifyReleaseSigning by tasks.registering {
     }
 }
 
+val verifyReleaseVersion by tasks.registering {
+    group = "verification"
+    description = "Require explicit release version values rather than development defaults."
+    doLast {
+        if (kiraVersionCodeInput.isNullOrBlank() || kiraVersionNameInput.isNullOrBlank()) {
+            throw GradleException("Release builds require explicit -Pkira.versionCode and -Pkira.versionName values.")
+        }
+    }
+}
+
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    dependsOn(verifyReleaseSigning)
+    dependsOn(verifyReleaseSigning, verifyReleaseVersion)
 }
 
 val writeReleaseProvenance by tasks.registering {
