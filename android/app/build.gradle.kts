@@ -141,7 +141,7 @@ val verifyReleaseSigning by tasks.registering {
             "KIRA_ANDROID_KEY_PASSWORD" to releaseKeyPassword
         ).filter { it.second.isNullOrBlank() }.map { it.first }
         if (missing.isNotEmpty()) {
-            throw GradleException("Release signing is not configured. Missing environment variables: \${missing.joinToString()}.")
+            throw GradleException("Release signing is not configured. Missing environment variables: " + missing.joinToString() + ".")
         }
         val keyFile = file(requireNotNull(releaseKeystorePath)).canonicalFile
         if (!keyFile.isFile) throw GradleException("Configured release keystore file does not exist.")
@@ -198,14 +198,14 @@ val writeReleaseProvenance by tasks.registering {
                 "source_commit=$sourceCommit",
                 "version_code=$kiraVersionCode",
                 "version_name=$kiraVersionName",
-                "artifact=\${apk.name}",
+                "artifact=" + apk.name,
                 "artifact_sha256=" + digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) },
-                "gradle_version=\${gradle.gradleVersion}",
+                "gradle_version=" + gradle.gradleVersion,
                 "android_gradle_plugin=9.5.0",
                 "kotlin_compose_plugin=2.5.0",
                 "android_ndk=29.0.14206865",
-                "rust_cargo_lock_sha256=\${if (cargoLock.isFile) sha256(cargoLock) else "missing"}",
-                "gradle_wrapper_properties_sha256=\${if (wrapperProperties.isFile) sha256(wrapperProperties) else "missing"}",
+                "rust_cargo_lock_sha256=" + (if (cargoLock.isFile) sha256(cargoLock) else "missing"),
+                "gradle_wrapper_properties_sha256=" + (if (wrapperProperties.isFile) sha256(wrapperProperties) else "missing"),
                 "screen_context_enabled=$screenContextEnabled",
                 "notification_bridge_enabled=$notificationBridgeEnabled"
             ).joinToString("\n", postfix = "\n")
