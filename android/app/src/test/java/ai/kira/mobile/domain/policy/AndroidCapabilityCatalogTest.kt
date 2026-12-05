@@ -3,7 +3,6 @@ package ai.kira.mobile.domain.policy
 import ai.kira.mobile.domain.model.CapabilityAvailability
 import ai.kira.mobile.domain.model.CapabilityEffect
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,7 +22,7 @@ class AndroidCapabilityCatalogTest {
     }
 
     @Test
-    fun unimplementedSystemCapabilitiesFailClosed() {
+    fun implementedAndUnsupportedSystemCapabilitiesAreExplicit() {
         assertEquals(
             CapabilityAvailability.IMPLEMENTED,
             AndroidCapabilityCatalog.get("kira.android.screen.capture.start")?.availability
@@ -32,10 +31,26 @@ class AndroidCapabilityCatalogTest {
             CapabilityAvailability.UNSUPPORTED,
             AndroidCapabilityCatalog.get("kira.android.camera.capture")?.availability
         )
-        assertFalse(AndroidCapabilityCatalog.all.any {
+        val systemConfiguration = AndroidCapabilityCatalog.all.filter {
             it.availability == CapabilityAvailability.IMPLEMENTED &&
                 it.effect == CapabilityEffect.SYSTEM_CONFIGURATION
-        })
+        }
+        assertTrue(systemConfiguration.isNotEmpty())
+        assertTrue(systemConfiguration.all { it.requiresUserConfirmation })
+    }
+
+    @Test
+    fun providerMutationsRequireConfirmationAndUseBoundedInputs() {
+        listOf(
+            "kira.android.provider.connect",
+            "kira.android.provider.route.enabled",
+            "kira.android.provider.route.move"
+        ).forEach { id ->
+            val descriptor = AndroidCapabilityCatalog.get(id)!!
+            assertTrue(descriptor.requiresUserConfirmation)
+            assertTrue(descriptor.maxInputBytes <= 2_048)
+        }
+        assertTrue(AndroidCapabilityCatalog.get("kira.android.provider.discover.setup")!!.requiresUserConfirmation)
     }
 
     @Test
