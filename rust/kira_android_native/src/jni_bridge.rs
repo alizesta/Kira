@@ -4,7 +4,7 @@ use jni::JNIEnv;
 use kira_core::CharacterId;
 use kira_emotional_engine::{
     load_native_checkpoint, save_native_checkpoint, CharacterProfile, CharacterRegistry,
-    CharacterState, EmotionEvent,
+    CharacterState, EmotionEvent, EventApplyOutcome,
 };
 use kira_memory_engine::{
     retrieve::DEFAULT_TERM_DF_CAP, FactDraft, MemoryStore,
@@ -85,10 +85,6 @@ fn read_java_string<'local>(
     max_utf16_units: usize,
     max_utf8_bytes: usize,
 ) -> Result<String, ()> {
-    let length = env.get_string_length(value).map_err(|_| ())?;
-    if length < 0 || length as usize > max_utf16_units {
-        return Err(());
-    }
     let text: String = env.get_string(value).map_err(|_| ())?.into();
     if text.encode_utf16().count() > max_utf16_units || text.len() > max_utf8_bytes {
         return Err(());
@@ -273,7 +269,7 @@ fn emotion_apply_event(
         Some(value) => value,
         None => return failure(Some(request_id), "internal", "Native character state is unavailable."),
     };
-    let applied = match state.apply_event(&event) {
+    let applied = match state.apply_event(&session.character_id, event) {
         Ok(value) => value,
         Err(_) => return failure(Some(request_id), "invalid_argument", "Emotion event was rejected by the Rust domain engine."),
     };
@@ -304,7 +300,10 @@ fn emotion_apply_event(
         return failure(Some(request_id), "internal", "Emotion checkpoint could not be committed.");
     }
     runtime.characters = next_characters;
-    let outcome_name = if applied { "applied" } else { "duplicate" };
+    let outcome_name = match applied {
+        EventApplyOutcome::Applied => "applied",
+        EventApplyOutcome::Duplicate => "duplicate",
+    };
     success(
         Some(request_id),
         json!({ "outcome": outcome_name, "snapshot": snapshot }),
@@ -509,7 +508,7 @@ fn invoke(handle: jlong, request_json: String) -> String {
         "emotion_apply_event" => emotion_apply_event(&session, request_id, payload),
         "memory_retrieve" => memory_retrieve(&session, request_id, payload),
         "memory_add_note" => memory_add_note(&session, request_id, payload),
-        "voice_resolve_prosody" => voice_resolve_prosody(request_id, payload),
+        "voice_resolve_prosody" => voice_resolve_prosody(request_id, payload.clone()),
         _ => failure(Some(request_id), "invalid_argument", "Unsupported native operation."),
     }
 }
