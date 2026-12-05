@@ -141,6 +141,86 @@ tasks.named("preBuild").configure {
     dependsOn(buildRustAndroid)
 }
 
+val sherpaOnnxAarFile = layout.buildDirectory.file("generated/dependencies/sherpa-onnx-2.0.3.aar")
+val downloadSherpaOnnxAar by tasks.registering {
+    group = "dependencies"
+    description = "Downloads and verifies the pinned sherpa-onnx Android AAR from its official release."
+    outputs.file(sherpaOnnxAarFile)
+    doLast {
+        val target = sherpaOnnxAarFile.get().asFile
+        val expectedSize = 52_411_426L
+        val expectedSha256 = "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50"
+
+        fun digest(file: File): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    md.update(buffer, 0, count)
+                }
+            }
+            return md.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        }
+
+        if (target.isFile && target.length() == expectedSize && digest(target) == expectedSha256) {
+            return@doLast
+        }
+
+        target.parentFile.mkdirs()
+        val temporary = File(target.parentFile, target.name + ".download")
+        temporary.delete()
+        val url = java.net.URL(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar"
+        )
+        try {
+            val connection = url.openConnection()
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 60_000
+            connection.setRequestProperty("User-Agent", "Kira-Android-Build/1")
+            connection.getInputStream().use { input ->
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > expectedSize) {
+                            throw GradleException("Downloaded sherpa-onnx AAR exceeds its pinned size.")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    if (total != expectedSize) {
+                        throw GradleException("Downloaded sherpa-onnx AAR has an unexpected size.")
+                    }
+                }
+            }
+            val actualSha256 = digest(temporary)
+            if (actualSha256 != expectedSha256) {
+                throw GradleException("Downloaded sherpa-onnx AAR failed its pinned SHA-256 check.")
+            }
+            try {
+                java.nio.file.Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } finally {
+            temporary.delete()
+        }
+    }
+}
+
 val verifyReleaseSigning by tasks.registering {
     group = "verification"
     description = "Fail closed unless release signing material is supplied from outside the repository."
@@ -254,7 +334,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
-    implementation("com.github.k2-fsa:sherpa-onnx:v2.0.3")
+    implementation(files(sherpaOnnxAarFile).builtBy(downloadSherpaOnnxAar))
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
