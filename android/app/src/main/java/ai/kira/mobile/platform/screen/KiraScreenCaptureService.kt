@@ -206,20 +206,46 @@ class KiraScreenCaptureService : Service() {
         }
         val visible = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
         visible.setPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-            val canvas = Canvas(visible)
-            val redactionPaint = Paint().apply { color = android.graphics.Color.BLACK }
-            val topRedaction = ScreenFramePolicy.systemChromeInset(image.height)
-            val bottomRedaction = topRedaction
-            canvas.drawRect(0f, 0f, image.width.toFloat(), topRedaction.toFloat(), redactionPaint)
+        val canvas = Canvas(visible)
+        val redactionPaint = Paint().apply { color = android.graphics.Color.BLACK }
+        val statusBarHeight = systemDimension("status_bar_height")
+        val navigationBarHeight = systemDimension(
+            if (image.width > image.height) "navigation_bar_height_landscape" else "navigation_bar_height"
+        ).takeIf { it > 0 } ?: systemDimension("navigation_bar_height")
+        val navigationBarWidth = systemDimension("navigation_bar_width")
+        val insets = ScreenFramePolicy.systemChromeInsets(
+            image.width,
+            image.height,
+            statusBarHeight,
+            navigationBarHeight,
+            navigationBarWidth
+        )
+        if (insets.top > 0) {
+            canvas.drawRect(0f, 0f, image.width.toFloat(), insets.top.toFloat(), redactionPaint)
+        }
+        if (insets.bottom > 0) {
             canvas.drawRect(
                 0f,
-                (image.height - bottomRedaction).toFloat(),
+                (image.height - insets.bottom).toFloat(),
                 image.width.toFloat(),
                 image.height.toFloat(),
                 redactionPaint
             )
+        }
+        if (insets.left > 0) {
+            canvas.drawRect(0f, 0f, insets.left.toFloat(), image.height.toFloat(), redactionPaint)
+        }
+        if (insets.right > 0) {
+            canvas.drawRect(
+                (image.width - insets.right).toFloat(),
+                0f,
+                image.width.toFloat(),
+                image.height.toFloat(),
+                redactionPaint
+            )
+        }
 
-            val outputBitmap = visible
+        val outputBitmap = visible
 
             return try {
                 val bytes = ByteArrayOutputStream().use { output ->
@@ -231,6 +257,12 @@ class KiraScreenCaptureService : Service() {
             } finally {
                 outputBitmap.recycle()
             }
+    }
+
+    private fun systemDimension(name: String): Int {
+        val resourceId = resources.getIdentifier(name, "dimen", "android")
+        if (resourceId == 0) return 0
+        return runCatching { resources.getDimensionPixelSize(resourceId) }.getOrDefault(0)
     }
 
     private fun scheduleExpiryWork() {
