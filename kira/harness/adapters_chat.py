@@ -57,6 +57,11 @@ class ChatHarnessTurn:
     def start(self, cancel_event):
         return self.runtime.submit(self.run_input, cancel=cancel_event)
 
+    def resume(self, state):
+        """Approved continuation. The first turn's UI callbacks are dead by now; the reply is returned instead of streamed."""
+        self.gateway.on_chunk = self.gateway.on_event = None
+        return self.runtime.resume(state, True)
+
     def text(self, state) -> str:
         if state.run.status == S.COMPLETED:
             return state.output
@@ -66,5 +71,5 @@ class ChatHarnessTurn:
             return f"{head}{state.pending['summary']}\n\n(برای انجام همین کار «تأیید» بنویس؛ برای انصراف «لغو».)"
         if state.run.status == S.CANCELLED:
             return "باشه، لغو شد."
-        done = "\n".join(f"[{r.tool}: {r.status}] {r.text[:300]}" for r in self.capabilities.results)
+        done = "\n".join(f"[{r.tool}: {r.status}] {r.text[:300]}" for r in self.capabilities.results if r.status != "needs_confirmation")
         return f"⚠️ کار کامل نشد ({state.error}).\n{done}".strip()

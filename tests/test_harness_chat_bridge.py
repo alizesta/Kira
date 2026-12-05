@@ -41,7 +41,14 @@ class BridgeTests(unittest.TestCase):
             agent.registry.execute = execute
             agent._execute_guarded = execute
             router = Router(['<kira_tool>{"tool": "demo", "args": {}}</kira_tool>', "انجام شد"])
-            agent._run_harness(router, [{"role": "user", "content": "x"}], "sys", 0.2, ToolPlan(set()), None, None)
+            alive = [True]
+
+            def ui(chunk):                                          # like a Qt signal that dies with its turn
+                if not alive[0]:
+                    raise RuntimeError("Signal source has been deleted")
+
+            agent._run_harness(router, [{"role": "user", "content": "x"}], "sys", 0.2, ToolPlan(set()), ui, ui)
+            alive[0] = False
             run_id = agent._harness_paused[""][2].run.run_id
             state = agent._harness_paused[""][2]
             reply = agent.handle_confirmation_reply("تأیید")

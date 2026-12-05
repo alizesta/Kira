@@ -595,7 +595,7 @@ class ToolAgent(AutonomyMixin):
             if paused and paused[0] is pending:                     # resume the same Run
                 _, turn, state = paused
                 state.cancel.clear()
-                turn.runtime.resume(state, True)
+                turn.resume(state)
                 return self._harness_outcome(turn, state, None)["text"]
             self.registry.access.grant(pending.tool, pending.args)
             executor = (verified_executor(self.registry, getattr(self, "policy", None))
