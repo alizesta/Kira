@@ -80,9 +80,9 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace --refresh-dependencies \\
-            -Pkira.android.includeX86_64=true \\
-            :app:testDebugUnitTest \\
+          ./gradlew --no-daemon --stacktrace --refresh-dependencies \
+            -Pkira.android.includeX86_64=true \
+            :app:testDebugUnitTest \
             :app:assembleDebug
 
       - name: Upload debug APK
