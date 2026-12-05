@@ -1,0 +1,44 @@
+"""Independent postconditions for file tools (HNS-175): after an action the Dispatcher looks at the disk instead of trusting the tool's text.
+
+Only unambiguous checks live here; a tool whose result path may legitimately differ (copy, batch, organise) has none rather than a guess,
+because a wrong "not verified" would make the Harness report a real success as a failure.
+"""
+from __future__ import annotations
+
+import os
+
+
+def _resolved(policy, value):
+    try:
+        return policy.check(value, must_exist=False) if value else None
+    except Exception:                                          # noqa: BLE001 - a path that cannot be resolved cannot be verified
+        return None
+
+
+def file_verifiers(policy) -> dict:
+    """tool name -> check(args, result) -> bool, resolved through the same PathPolicy the tools use."""
+    def folder_exists(args, _result):
+        path = _resolved(policy, args.get("path"))
+        return bool(path) and os.path.isdir(path)
+
+    def file_written(args, _result):
+        path = _resolved(policy, args.get("path"))
+        if not path or not os.path.isfile(path):
+            return False
+        return os.path.getsize(path) > 0 or not args.get("content")
+
+    def removed(key):
+        def check(args, _result):
+            path = _resolved(policy, args.get(key))
+            return path is not None and not os.path.lexists(path)
+        return check
+
+    return {
+        "make_folder": folder_exists,
+        "create_file": file_written,
+        "write_file": file_written,
+        "delete_file": removed("path"),
+        "delete_folder": removed("path"),
+        "move_file": removed("source"),
+        "rename_item": removed("path"),
+    }

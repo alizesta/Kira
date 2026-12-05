@@ -7,6 +7,7 @@ from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionI
 from .contracts.run import RunInput, RunStatus as S
 from .gateway import ModelGateway
 from .runtime import HarnessRuntime
+from .verifiers import file_verifiers
 
 
 def enabled() -> bool:
@@ -42,7 +43,7 @@ class ChatHarnessTurn:
         self.capabilities = _Capabilities(agent)
 
         self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event, on_chunk)
-        self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1,
+        self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1, verifiers=file_verifiers(agent.policy),
                                       store=getattr(getattr(agent, "_harness_store", None), "runs", None))
         session = SessionId(str(agent._turn_session_id or "default"))
         text = str(self.history[-1].get("content") or "") if self.history else ""
