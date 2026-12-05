@@ -183,7 +183,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-105 — Define the single ExecutionBroker contract.** One broker accepts an authorized invocation and selects an approved in-process adapter or bounded worker.
 - [ ] **HNS-106 — Adapt current process execution primitives.** Reuse `kira/auto_agent_process.py` and `kira/tools/winrunner.py`; add no second shell runner.
 - [ ] **HNS-107 — Adapt workspace lifecycle.** Reuse `kira/auto_agent_workspace.py`; bind workspace identity, repo revision and cleanup to Run.
-- [ ] **HNS-108 — Enforce path and reparse-point safety.** Reject traversal, symlink/junction/reparse escapes, hard-link surprises and out-of-scope writes.
+- [~] **HNS-108 — Enforce path and reparse-point safety.** Reject traversal, symlink/junction/reparse escapes, hard-link surprises and out-of-scope writes. (Kode writes: traversal, symlink, hard link covered; Windows junction cases and other writers not audited)
 - [ ] **HNS-109 — Enforce process-tree lifecycle.** Apply one deadline, process kill, output cap, cleanup and cancellation to all workers.
 - [ ] **HNS-110 — Enforce worker CPU/RAM/disk/output budgets.** Set limits and typed exhaustion outcomes; no fallback to unbounded host execution.
 - [~] **HNS-111 — IN PROGRESS (@Claude; Kode and PowerShell children do not inherit secret-named variables; argv/log audit open). Sanitize worker environment and secrets.** Allowlist environment; never expose tokens in prompts, argv, workspace or normal logs.

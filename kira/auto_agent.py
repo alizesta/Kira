@@ -234,6 +234,8 @@ class KodeAutonomousEngine:
             if cur.is_symlink():
                 raise ValueError("مسیر شامل symlink است.")
             cur = cur.parent
+        if target.is_file() and target.stat().st_nlink > 1:     # a hard link shares its content with a file elsewhere (HNS-108)
+            raise ValueError("فایل hard link است؛ نوشتن روی آن مجاز نیست.")
         return target
 
     def _lint(self, rel, text):
