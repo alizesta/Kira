@@ -17,17 +17,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import ai.kira.mobile.platform.screen.KiraScreenCaptureService
+import kotlinx.coroutines.launch
+import ai.kira.mobile.application.KiraContainer
+import ai.kira.mobile.domain.model.CapabilityInvocation
+import ai.kira.mobile.domain.model.CapabilityOrigin
+import ai.kira.mobile.domain.model.LocalIdentity
 import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 import ai.kira.mobile.ui.components.KiraCard
 
 @Composable
-internal fun ScreenContextSettings() {
+internal fun ScreenContextSettings(container: KiraContainer, identity: LocalIdentity?) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val active by ScreenContextFrameBus.active.collectAsState()
     val sessionStatus by ScreenContextFrameBus.status.collectAsState()
     val frame by ScreenContextFrameBus.latestFrame.collectAsState()
@@ -40,11 +46,32 @@ internal fun ScreenContextSettings() {
     ) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
-            try {
-                KiraScreenCaptureService.start(context, result.resultCode, data)
-                status = "درخواست شروع نشست صفحه ارسال شد."
-            } catch (_: Exception) {
-                status = "شروع نشست اشتراک صفحه ناموفق بود."
+            val current = identity
+            if (current == null) {
+                status = "هویت نصب آماده نیست."
+            } else {
+                scope.launch {
+                    try {
+                        val token = container.capabilityDispatcher.issueMediaProjectionConsent(
+                            current.accountId, current.deviceId, result.resultCode, data
+                        )
+                        val dispatched = container.capabilityDispatcher.dispatch(
+                            CapabilityInvocation(
+                                "kira.android.screen.capture.start",
+                                current.accountId,
+                                current.deviceId,
+                                null,
+                                CapabilityOrigin.USER_INTERFACE,
+                                "{}",
+                                token
+                            )
+                        )
+                        status = if (dispatched.success) "درخواست شروع نشست صفحه ارسال شد."
+                            else "شروع نشست صفحه رد شد: ${dispatched.safeErrorCode}"
+                    } catch (_: Exception) {
+                        status = "شروع نشست اشتراک صفحه ناموفق بود."
+                    }
+                }
             }
         } else {
             status = "درخواست اشتراک صفحه لغو شد؛ هیچ تصویری دریافت نشد."
@@ -77,8 +104,14 @@ internal fun ScreenContextSettings() {
         Button(
             onClick = {
                 if (active) {
-                    KiraScreenCaptureService.stop(context)
-                    status = "درخواست توقف نشست صفحه ارسال شد."
+                    val current = identity
+                    if (current != null) scope.launch {
+                        val dispatched = container.capabilityDispatcher.dispatchFromUserInterface(
+                            "kira.android.screen.capture.stop", current.accountId, current.deviceId
+                        )
+                        status = if (dispatched.success) "درخواست توقف نشست صفحه ارسال شد."
+                            else "توقف نشست صفحه ناموفق بود."
+                    }
                 } else if (
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
