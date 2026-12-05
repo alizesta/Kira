@@ -267,9 +267,11 @@ class AndroidCapabilityDispatcher(
                     PackageManager.PERMISSION_GRANTED
         }
         ai.kira.mobile.domain.model.CapabilityPermission.MEDIA_PROJECTION -> {
+            val notificationGrant = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             val token = invocation.confirmationToken
             val grant = token?.let { projectionGrants[it] }
-            grant != null && grant.accountId == invocation.accountId.value &&
+            notificationGrant && grant != null && grant.accountId == invocation.accountId.value &&
                 grant.deviceId == invocation.deviceId.value && grant.expiresAtMillis >= nowMillis()
         }
         ai.kira.mobile.domain.model.CapabilityPermission.CAMERA -> false
