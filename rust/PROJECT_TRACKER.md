@@ -123,10 +123,10 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 - [~] **HNS-052 — IN PROGRESS (@Claude): `kira/harness/gateway.py` over `HybridRouter`.** Text streaming done. Open: native function calling.
 - [ ] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request.
-- [ ] **HNS-054 — Normalize streamed provider events.** Adapt `ResponseHandler` and provider chunks to one bounded stream protocol with one terminal outcome.
+- [~] **HNS-054 — Normalize streamed provider events.** Adapt `ResponseHandler` and provider chunks to one bounded stream protocol with one terminal outcome. (gateway: bounded reply, late chunks dropped; provider event mapping open)
 - [ ] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation.
 - [ ] **HNS-056 — Preserve provider route policy.** Retain Route Manager ordering, explicit routes, role constraints, quota cooldowns and provider isolation.
-- [ ] **HNS-057 — Preserve local-model semantics.** Validate Ollama and local models through the same gateway/text-tool adapter.
+- [~] **HNS-057 — Preserve local-model semantics.** Validate Ollama and local models through the same gateway/text-tool adapter. (text-tool decoding across split chunks tested with a fake router; real Ollama run open)
 - [~] **HNS-058 — IN PROGRESS (@Claude; provider abort after Stop ends the Run cancelled; deadline-to-provider abort open). Unify model cancellation and timeout mapping.** Map provider abort, request cancellation and Run deadline to one outcome.
 - [~] **HNS-059 — Prevent duplicate response and tool replay.** Use emitted-output state and invocation idempotency to prevent failover from repeating side effects. (verified: interrupted reply executes nothing; successful-invocation ledger pending HNS-099) (Dispatcher refuses replaying a succeeded sensitive action within a run)
 - [ ] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry.
@@ -157,7 +157,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-079 — IN PROGRESS (@Claude; filesystem path rules decided in Rust, kira_harness_core path_policy; other scopes open) — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
 - [ ] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization.
 - [~] **HNS-081 — Integrate Game Mode safety constraints.** Preserve competitive-safe restrictions and route them through central policy. (verified: execution_guard binds Harness actions; detection rules unchanged and not re-audited)
-- [~] **HNS-082 — IN PROGRESS (@Claude; audit: external results already taint the turn in AccessManager; per-source provenance open) — Propagate provenance and taint.** Track web, clipboard, desktop/UIA, files, repository, MCP, plugin, model and tool-result sources.
+- [~] **HNS-082 — IN PROGRESS (@Claude; audit: external results already taint the turn in AccessManager; per-source provenance open) — Propagate provenance and taint.** Track web, clipboard, desktop/UIA, files, repository, MCP, plugin, model and tool-result sources. (taint source tool names kept per turn)
 - [~] **HNS-083 — Classify side-effect and protected action levels.** Define read-only, reversible write, external, destructive/system and security-policy actions with approval thresholds. (classify() in harness/contracts/risk.py; thresholds not yet driven by it)
 - [~] **HNS-084 — IN PROGRESS (@Claude; approval bound to run and exact arguments by digest; capability/policy version, expiry, nonce open). Implement immutable approval tickets.** Bind approval to run/invocation IDs, argument digest, capability version, scope, policy version, expiry and nonce. (policy version and 1h expiry now bound into the ticket)
 - [ ] **HNS-085 — Implement approval pause UI adapter.** Render action/risk evidence in Qt; UI displays a policy decision and cannot change it.

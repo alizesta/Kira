@@ -118,6 +118,7 @@ class _AccessTurnState:
     user_text: str = ""
     tainted: bool = False
     grants: object = None                      # kira_harness_core.Grants, created on the first approval
+    sources: set = field(default_factory=set)  # external tools read this turn
 
     def clear_grants(self) -> None:
         if self.grants is not None:
@@ -208,6 +209,12 @@ class AccessManager:
         with self._lock:
             self._turn_text = str(user_text or "")
             self._tainted = False
+            self._state_for().sources.clear()
+
+    @property
+    def taint_sources(self) -> tuple:
+        """Names of the external tools read in this turn (HNS-082)."""
+        return tuple(sorted(self._state_for().sources))
 
     def mark_tainted(self):
         """Only ever tightens: external content reached this turn by another route."""
@@ -288,6 +295,7 @@ class AccessManager:
                          summary=redact_secrets(" ".join(str(res.text).split()))[:220])
         if pol.external and res.status in ("ok", "error"):
             with self._lock:
+                self._state_for().sources.add(tool.name)
                 self._tainted = True                         # even an external error message may contain attacker-controlled instructions
 
     # ------------------------------------------------------------ report (READ tool windows_control_info)
