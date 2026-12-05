@@ -70,8 +70,7 @@ class AndroidVoiceOutputController(
         text: String
     ) {
         val setting = preferences(accountId, deviceId, characterId)
-        val normalized = RustEngineBridge.normalizeTtsText(text)
-        player.speak(normalized, setting.languageTag, setting.rate, setting.pitch)
+        player.speak(text, setting.languageTag, setting.rate, setting.pitch)
     }
 
     fun stop() = player.stop()

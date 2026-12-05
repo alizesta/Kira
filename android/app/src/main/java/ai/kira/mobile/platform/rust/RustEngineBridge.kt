@@ -1,6 +1,9 @@
 package ai.kira.mobile.platform.rust
 
-import android.content.Context
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.LinkOption
 import androidx.annotation.Keep
 import androidx.annotation.WorkerThread
 import kotlinx.coroutines.Dispatchers
@@ -111,18 +114,23 @@ internal object RustEngineBridge {
     @Keep
     @JvmStatic private external fun nativeDestroySession(handle: Long): String
 
-    suspend fun openSession(context: Context, characterId: String): RustEngineSession =
-        withContext(Dispatchers.IO) {
-            require(characterId in SUPPORTED_CHARACTERS)
-            val privateDirectory = context.applicationContext.filesDir.canonicalFile
-            require(privateDirectory.isDirectory && privateDirectory.parentFile != null)
-            val dataDirectory = privateDirectory.absolutePath
-            require(dataDirectory.length <= 4096)
-            val response = parse(nativeCreateSession(characterId, dataDirectory)).requireSuccess()
-            val handle = response.payload?.optLong("handle", 0L)?.takeIf { it > 0L }
-                ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Native session handle is missing.")
-            RustEngineSession(handle, characterId)
+    suspend fun openSession(
+        filesRoot: File,
+        characterId: String,
+        scopedDirectory: File
+    ): RustEngineSession = withContext(Dispatchers.IO) {
+        require(characterId in SUPPORTED_CHARACTERS)
+        val dataDirectory = RustStoragePathPolicy.resolve(filesRoot, scopedDirectory)
+        require(dataDirectory.absolutePath.length <= 4096)
+        val response = parse(nativeCreateSession(characterId, dataDirectory.absolutePath)).requireSuccess()
+        val returnedCharacter = response.payload?.optString("character_id")
+        require(returnedCharacter == characterId) {
+            "Native session character scope does not match the requested character."
         }
+        val handle = response.payload?.optLong("handle", 0L)?.takeIf { it > 0L }
+            ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Native session handle is missing.")
+        RustEngineSession(handle, characterId)
+    }
 
     internal fun invoke(handle: Long, requestJson: String): NativeBridgeResponse =
         parse(nativeInvoke(handle, requestJson))
@@ -170,6 +178,45 @@ internal object RustEngineBridge {
     private val SUPPORTED_CHARACTERS = setOf("kira", "ren", "mika")
 }
 
+/** Creates a per-account/device/character directory without following symlinks outside app-private files. */
+internal object RustStoragePathPolicy {
+    fun resolve(filesRoot: File, scopedDirectory: File): File {
+        val lexicalRoot = filesRoot.absoluteFile.toPath().normalize()
+        val requested = scopedDirectory.absoluteFile.toPath().normalize()
+        require(requested != lexicalRoot && requested.startsWith(lexicalRoot)) {
+            "Native storage must be a child of the app-private files directory."
+        }
+        val relative = lexicalRoot.relativize(requested)
+        require(!relative.toString().isBlank()) {
+            "Native storage scope directory is invalid."
+        }
+
+        val canonicalRoot = filesRoot.canonicalFile
+        require(canonicalRoot.isDirectory) { "App-private files directory is unavailable." }
+        val canonicalRootPath = canonicalRoot.toPath()
+        var current = canonicalRootPath
+        for (segment in relative) {
+            current = current.resolve(segment)
+            try {
+                Files.createDirectory(current)
+            } catch (_: FileAlreadyExistsException) {
+                // Existing directories are accepted only after the no-follow checks below.
+            }
+            require(!Files.isSymbolicLink(current) &&
+                Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)
+            ) {
+                "Native storage path contains a symbolic link or non-directory entry."
+            }
+        }
+
+        val resolved = current.toFile().canonicalFile
+        require(resolved != canonicalRoot && resolved.toPath().startsWith(canonicalRootPath)) {
+            "Native storage resolved outside the app-private files directory."
+        }
+        return resolved
+    }
+}
+
 internal class RustEngineSession internal constructor(
     handle: Long,
     val characterId: String
@@ -178,7 +225,7 @@ internal class RustEngineSession internal constructor(
 
     suspend fun healthCheck(request: NativeBridgeRequest = NativeBridgeRequest()): NativeBridgeResponse =
         withContext(Dispatchers.IO) {
-            RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess()
+            invokeRequest(request).requireSuccess()
         }
 
     suspend fun retrieveMemories(query: String, limit: Int = 6): List<JSONObject> =
@@ -207,7 +254,7 @@ internal class RustEngineSession internal constructor(
             operation = NativeBridgeRequest.Operation.MEMORY_ADD_NOTE,
             payload = JSONObject().put("text", text)
         )
-        RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess().payload
+        invokeRequest(request).requireSuccess().payload
             ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Rust memory result is missing.")
     }
 
@@ -261,6 +308,17 @@ internal class RustEngineSession internal constructor(
     suspend fun close() = withContext(Dispatchers.IO) {
         val activeHandle = handle.getAndSet(0L)
         if (activeHandle > 0L) RustEngineBridge.destroy(activeHandle).requireSuccess()
+    }
+
+    private fun invokeRequest(request: NativeBridgeRequest): NativeBridgeResponse {
+        val response = RustEngineBridge.invoke(requireOpenHandle(), request.toJson())
+        if (response.requestId != request.requestId) {
+            throw NativeBridgeException(
+                NativeBridgeErrorCode.ABI_MISMATCH,
+                "Native Rust response request identifier does not match the active request."
+            )
+        }
+        return response
     }
 
     private fun requireOpenHandle(): Long =

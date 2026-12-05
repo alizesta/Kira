@@ -3,9 +3,7 @@ package ai.kira.mobile.platform.rust
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.DeviceId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 
@@ -103,8 +101,7 @@ class RustDomainRepository(private val filesDirectory: File) {
                 filesDirectory,
                 "kira-native/" + scopeHash + "/" + characterId.value
             )
-            val canonicalPath = withContext(Dispatchers.IO) { directory.canonicalPath }
-            return RustEngineBridge.openSession(characterId.value, canonicalPath).also {
+            return RustEngineBridge.openSession(filesDirectory, characterId.value, directory).also {
                 sessions[sessionKey] = it
             }
         } finally {
