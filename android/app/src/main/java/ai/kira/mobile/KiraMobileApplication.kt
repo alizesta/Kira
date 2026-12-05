@@ -11,7 +11,10 @@ class KiraMobileApplication : Application() {
     val container: KiraContainer get() = containerDelegate.value
 
     override fun onTerminate() {
-        if (containerDelegate.isInitialized()) container.shutdownVoiceOutputIfInitialized()
+        if (containerDelegate.isInitialized()) {
+            container.shutdownVoiceInputIfInitialized()
+            container.shutdownVoiceOutputIfInitialized()
+        }
         super.onTerminate()
     }
 }

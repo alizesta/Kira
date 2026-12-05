@@ -3,11 +3,25 @@ package ai.kira.mobile.domain.policy
 import ai.kira.mobile.domain.model.CapabilityAvailability
 import ai.kira.mobile.domain.model.CapabilityEffect
 import ai.kira.mobile.domain.model.CapabilityPermission
+import ai.kira.mobile.application.CapabilityInputValidator
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidCapabilityCatalogTest {
+    @Test
+    fun memoryWriteAcceptsTheDeclaredMaximumPersianContent() {
+        val descriptor = AndroidCapabilityCatalog.get("kira.android.memory.write")!!
+        val input = JSONObject()
+            .put("content", "آ".repeat(8_000))
+            .put("kind", "LONG_TERM")
+            .toString()
+
+        assertTrue(input.toByteArray(Charsets.UTF_8).size <= descriptor.maxInputBytes)
+        assertTrue(CapabilityInputValidator.validate(descriptor, input) != null)
+    }
+
     @Test
     fun capabilityIdsAreStableUniqueAndVersioned() {
         val descriptors = AndroidCapabilityCatalog.all

@@ -410,8 +410,15 @@ class KiraContainer(context: Context) {
     val shenavaOfflineSpeechInteractor: ShenavaOfflineSpeechInteractor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ShenavaOfflineSpeechInteractor(shenavaOfflineSpeechRepository)
     }
-    val voiceInputController: AndroidVoiceInputController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    private val voiceInputControllerDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AndroidVoiceInputController(appContext, shenavaOfflineSpeechRepository)
+    }
+    val voiceInputController: AndroidVoiceInputController get() = voiceInputControllerDelegate.value
+    fun stopVoiceInputIfInitialized() {
+        if (voiceInputControllerDelegate.isInitialized()) voiceInputControllerDelegate.value.stop()
+    }
+    fun shutdownVoiceInputIfInitialized() {
+        if (voiceInputControllerDelegate.isInitialized()) voiceInputControllerDelegate.value.dispose()
     }
     private val voiceOutputControllerDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AndroidVoiceOutputController(appContext, characterPreferencesRepository)

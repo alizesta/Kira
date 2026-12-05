@@ -10,7 +10,7 @@ import ai.kira.mobile.ui.theme.KiraTheme
 class MainActivity : ComponentActivity() {
     override fun onStop() {
         val container = (application as KiraMobileApplication).container
-        container.voiceInputController.stop()
+        container.stopVoiceInputIfInitialized()
         container.stopVoiceOutputIfInitialized()
         super.onStop()
     }

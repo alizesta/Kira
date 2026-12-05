@@ -37,7 +37,7 @@ object AndroidCapabilityCatalog {
                 CapabilityInputField("ttl_millis", CapabilityInputType.INTEGER, required = false, minimum = 60_000, maximum = 604_800_000)
             ),
             CapabilityPermission.NONE, CapabilityEffect.LOCAL_WRITE,
-            CapabilityAvailability.IMPLEMENTED, true, 12_000, 10_000, 1, 26
+            CapabilityAvailability.IMPLEMENTED, true, 32_000, 10_000, 1, 26
         ),
         AndroidCapabilityDescriptor(
             "kira.android.provider.discover", 1,
