@@ -22,7 +22,7 @@ class SqliteLocalIdentityRepository(private val database: KiraLocalDatabase) : L
             val deviceId = stored?.let { runCatching { DeviceId(it) }.getOrNull() }
                 ?: DeviceId(UUID.randomUUID().toString())
 
-            db.insertWithOnConflict(
+            val inserted = db.insertWithOnConflict(
                 "app_metadata", null,
                 ContentValues().apply {
                     put("metadata_key", DEVICE_ID_KEY)
@@ -30,6 +30,7 @@ class SqliteLocalIdentityRepository(private val database: KiraLocalDatabase) : L
                 },
                 SQLiteDatabase.CONFLICT_REPLACE
             )
+            check(inserted != -1L) { "Local device identity could not be persisted." }
             db.setTransactionSuccessful()
             return LocalIdentity(AccountId("local:${deviceId.value}"), deviceId)
         } finally {

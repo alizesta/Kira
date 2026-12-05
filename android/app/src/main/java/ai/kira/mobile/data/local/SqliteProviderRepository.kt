@@ -103,12 +103,13 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
             "SELECT COUNT(*) FROM provider_routes WHERE account_id = ? AND device_id = ?",
             arrayOf(accountId.value, deviceId.value)
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-        db.insertWithOnConflict("provider_routes", null, ContentValues().apply {
+        val inserted = db.insertWithOnConflict("provider_routes", null, ContentValues().apply {
             put("account_id", accountId.value); put("device_id", deviceId.value)
             put("provider_id", definition.id); put("model_id", modelId); put("base_url", definition.baseUrl)
             put("enabled", existing?.third ?: 1); put("priority", priority); put("encrypted_api_key", encryptedKey)
             put("updated_at", System.currentTimeMillis())
         }, SQLiteDatabase.CONFLICT_REPLACE)
+        check(inserted != -1L) { "Provider route could not be persisted." }
     }
 
     @Synchronized

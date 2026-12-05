@@ -34,9 +34,10 @@ class SqliteLocalPreferencesRepository(private val database: KiraLocalDatabase) 
             put("preference_value", value)
             put("updated_at", System.currentTimeMillis())
         }
-        database.writableDatabase.insertWithOnConflict(
+        val inserted = database.writableDatabase.insertWithOnConflict(
             "device_preferences", null, values, SQLiteDatabase.CONFLICT_REPLACE
         )
+        check(inserted != -1L) { "Device preference could not be persisted." }
     }
 
     private fun validateKey(key: String) {

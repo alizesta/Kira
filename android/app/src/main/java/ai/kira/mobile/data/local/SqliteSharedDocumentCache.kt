@@ -38,7 +38,7 @@ class SqliteSharedDocumentCache(private val database: KiraLocalDatabase) : Share
                 key.arguments()
             ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
             if (currentRevision != null && document.serverRevision < currentRevision) return false
-            db.insertWithOnConflict(
+            val inserted = db.insertWithOnConflict(
                 "core_shared_documents", null,
                 ContentValues().apply {
                     put("account_id", key.accountId.value)
@@ -52,6 +52,7 @@ class SqliteSharedDocumentCache(private val database: KiraLocalDatabase) : Share
                 },
                 android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
             )
+            if (inserted == -1L) return false
             db.setTransactionSuccessful()
             return true
         } finally {
@@ -78,7 +79,7 @@ class SqliteSharedDocumentCache(private val database: KiraLocalDatabase) : Share
 
     @Synchronized
     override fun writeConflict(key: SharedDocumentKey, conflict: SharedDocumentConflict) {
-        database.writableDatabase.insertWithOnConflict(
+        val inserted = database.writableDatabase.insertWithOnConflict(
             "core_shared_conflicts", null,
             ContentValues().apply {
                 put("account_id", key.accountId.value)
@@ -93,6 +94,7 @@ class SqliteSharedDocumentCache(private val database: KiraLocalDatabase) : Share
             },
             android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
         )
+        check(inserted != -1L) { "Shared document conflict could not be persisted." }
     }
 
     @Synchronized

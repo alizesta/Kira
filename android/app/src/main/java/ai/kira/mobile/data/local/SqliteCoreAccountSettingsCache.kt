@@ -36,7 +36,7 @@ class SqliteCoreAccountSettingsCache(private val database: KiraLocalDatabase) : 
                 arrayOf(accountId.value, deviceId.value)
             ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
             if (revision != null && settings.revision < revision) return false
-            db.insertWithOnConflict(
+            val inserted = db.insertWithOnConflict(
                 "core_account_settings", null,
                 ContentValues().apply {
                     put("account_id", accountId.value)
@@ -47,6 +47,7 @@ class SqliteCoreAccountSettingsCache(private val database: KiraLocalDatabase) : 
                 },
                 android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
             )
+            if (inserted == -1L) return false
             db.setTransactionSuccessful()
             return true
         } finally {
@@ -88,7 +89,7 @@ class SqliteCoreAccountSettingsCache(private val database: KiraLocalDatabase) : 
         deviceId: DeviceId,
         conflict: CoreAccountSettingsConflict
     ) {
-        database.writableDatabase.insertWithOnConflict(
+        val inserted = database.writableDatabase.insertWithOnConflict(
             "core_account_settings_conflicts", null,
             ContentValues().apply {
                 put("account_id", accountId.value)
@@ -101,6 +102,7 @@ class SqliteCoreAccountSettingsCache(private val database: KiraLocalDatabase) : 
             },
             android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
         )
+        check(inserted != -1L) { "Core account settings conflict could not be persisted." }
     }
 
     @Synchronized

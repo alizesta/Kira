@@ -36,9 +36,10 @@ class SqliteCharacterPreferencesRepository(private val database: KiraLocalDataba
             put("preference_value", value)
             put("updated_at", System.currentTimeMillis())
         }
-        database.writableDatabase.insertWithOnConflict(
+        val inserted = database.writableDatabase.insertWithOnConflict(
             "character_preferences", null, values, SQLiteDatabase.CONFLICT_REPLACE
         )
+        check(inserted != -1L) { "Character preference could not be persisted." }
     }
 
     private fun validateKey(key: String) {
