@@ -189,7 +189,15 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) voiceController.start() else voiceController.permissionDenied()
+        val current = identity
+        if (granted && current != null) {
+            scope.launch {
+                val result = container.capabilityDispatcher.dispatchFromUserInterface(
+                    "kira.android.voice.capture.start", current.accountId, current.deviceId, character
+                )
+                if (!result.success) voiceController.permissionDenied()
+            }
+        } else voiceController.permissionDenied()
     }
     var executionMode by remember(identity?.accountId, identity?.deviceId) {
         mutableStateOf(MobileExecutionMode.DEVICE)
@@ -205,7 +213,22 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
                 documentBusy = true
                 documentStatus = null
                 try {
-                    selectedDocument = container.documentReader.read(uri)
+                    val current = identity ?: throw IllegalStateException("هویت نصب آماده نیست.")
+                    val result = container.capabilityDispatcher.dispatchFromUserInterface(
+                        "kira.android.document.read",
+                        current.accountId,
+                        current.deviceId,
+                        character,
+                        JSONObject().put("uri", uri.toString()).toString()
+                    )
+                    if (!result.success) throw SecurityException(result.safeErrorCode ?: "DOCUMENT_READ_DENIED")
+                    val parsed = JSONObject(result.outputJson)
+                    selectedDocument = SelectedDocumentContext(
+                        parsed.getString("display_name"),
+                        parsed.getString("mime_type"),
+                        parsed.getInt("byte_count"),
+                        parsed.getString("text")
+                    )
                     documentStatus = "سند فقط در پیش‌نویس قرار گرفت؛ برای ارسال باید خودت دکمهٔ ارسال را بزنی."
                 } catch (error: CancellationException) {
                     throw error
@@ -897,13 +920,24 @@ private fun ChatLanding(container: KiraContainer, characterId: String, identity:
             )
             Button(
                 onClick = {
+                    val current = identity
+                    if (current == null) return@Button
                     if (voiceState is VoiceInputState.Recording) {
-                        voiceController.stop()
+                        scope.launch {
+                            container.capabilityDispatcher.dispatchFromUserInterface(
+                                "kira.android.voice.capture.stop", current.accountId, current.deviceId, character
+                            )
+                        }
                     } else if (
                         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED
                     ) {
-                        voiceController.start()
+                        scope.launch {
+                            val result = container.capabilityDispatcher.dispatchFromUserInterface(
+                                "kira.android.voice.capture.start", current.accountId, current.deviceId, character
+                            )
+                            if (!result.success) voiceController.permissionDenied()
+                        }
                     } else {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
