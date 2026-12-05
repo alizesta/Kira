@@ -44,10 +44,13 @@ internal class ScreenProjectionConsentLedger(
 
     fun consume(token: String?, accountId: String, deviceId: String): Consent? {
         if (token.isNullOrBlank()) return null
-        val grant = grants.remove(token) ?: return null
-        if (grant.accountId != accountId || grant.deviceId != deviceId ||
-            grant.expiresAtMillis < nowMillis().coerceAtLeast(0L)
-        ) return null
+        val grant = grants[token] ?: return null
+        val now = nowMillis().coerceAtLeast(0L)
+        if (grant.accountId != accountId || grant.deviceId != deviceId || grant.expiresAtMillis < now) {
+            if (grant.expiresAtMillis < now) grants.remove(token, grant)
+            return null
+        }
+        if (!grants.remove(token, grant)) return null
         return Consent(grant.resultCode, Intent(grant.resultData))
     }
 
