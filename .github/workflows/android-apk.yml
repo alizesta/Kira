@@ -67,11 +67,17 @@ jobs:
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
+      - name: Verify Kotlin Compose plugin marker is reachable
+        run: |
+          marker="https://plugins.gradle.org/m2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.5.0/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.5.0.pom"
+          curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-delay 2 "$marker" --output "$RUNNER_TEMP/compose-plugin-marker.pom"
+          grep -E "<(groupId|artifactId|version)>" "$RUNNER_TEMP/compose-plugin-marker.pom"
+
       - name: Build debug APK (includes locked Rust JNI build)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          ./gradlew --no-daemon --stacktrace --refresh-dependencies :app:assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
