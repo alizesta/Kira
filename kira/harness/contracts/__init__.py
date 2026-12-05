@@ -15,6 +15,12 @@ from .error import (
     tool_unknown, tool_bad_args, tool_error, tool_timeout,
     model_error, model_cancelled, recovery_required, cancelled, internal_error,
 )
+from .profile import Profile, ProfileConfig, PROFILE_CONFIGS, get_profile_config, get_profile_budget
+from .adapter import Adapter, AdapterContext, ContextAdapter, ContextSegment
+from .facade import (
+    Facade, FacadeContext, FacadeResult, FacadeStatus,
+    ChatFacade, VoiceFacade, CodingFacade, KSEFacade,
+)
 
 __all__ = [
     # identity
@@ -36,4 +42,11 @@ __all__ = [
     "policy_denied", "approval_required", "approval_expired", "approval_tampered",
     "tool_unknown", "tool_bad_args", "tool_error", "tool_timeout",
     "model_error", "model_cancelled", "recovery_required", "cancelled", "internal_error",
+    # profile
+    "Profile", "ProfileConfig", "PROFILE_CONFIGS", "get_profile_config", "get_profile_budget",
+    # adapter
+    "Adapter", "AdapterContext", "ContextAdapter", "ContextSegment",
+    # facade
+    "Facade", "FacadeContext", "FacadeResult", "FacadeStatus",
+    "ChatFacade", "VoiceFacade", "CodingFacade", "KSEFacade",
 ]
