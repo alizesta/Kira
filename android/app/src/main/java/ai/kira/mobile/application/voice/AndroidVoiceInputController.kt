@@ -142,6 +142,7 @@ class AndroidVoiceInputController(
         val activeDownload = downloadJob
         activeCapture?.cancel()
         activeDownload?.cancel()
+        speech.cancelDownload()
         activeCapture?.cancelAndJoin()
         activeDownload?.cancelAndJoin()
         partialDecodeJob?.cancelAndJoin()
@@ -174,8 +175,8 @@ class AndroidVoiceInputController(
         if (disposed) return
         disposed = true
         capture.stop()
-        speech.cancelDownload()
         scope.cancel()
+        speech.cancelDownload()
         worker.close()
     }
 
