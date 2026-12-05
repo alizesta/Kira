@@ -82,7 +82,6 @@ class ProviderDiscoveryRemoteDataSource(
                         if (free) found += modelId
                     }
                     val verified = FreeModelPolicy.verifiedModels(id, found)
-                    if (verified.isEmpty()) throw IOException("No verified free chat models were found for this provider.")
                     verified
                 }
             }

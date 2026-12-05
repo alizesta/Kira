@@ -72,7 +72,6 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
         DeviceModeCapabilityBoundary.requireLocalScope(accountId, deviceId)
         val id = ProviderCatalog.get(providerId).id
         val models = FreeModelPolicy.verifiedModels(id, modelIds)
-        require(models.isNotEmpty())
         val db = database.writableDatabase
         db.beginTransaction()
         try {

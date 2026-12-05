@@ -49,7 +49,6 @@ class ProviderApplicationService(
         val id = ProviderCatalog.get(providerId).id
         val key = withContext(Dispatchers.IO) { repository.apiKey(accountId, deviceId, id) }
         val models = FreeModelPolicy.verifiedModels(id, discovery.discoverModels(id, key))
-        require(models.isNotEmpty()) { "No verified free model found; previous route settings are preserved." }
         withContext(Dispatchers.IO) {
             repository.cacheModels(accountId, deviceId, id, models)
             val current = repository.routes(accountId, deviceId).firstOrNull { it.providerId == id }

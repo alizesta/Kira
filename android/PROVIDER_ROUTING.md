@@ -9,7 +9,7 @@
 
 ## Free-only policy
 
-- Initial supported providers: Gemini, OpenRouter and Mistral.
+- Initial provider catalog: Gemini, OpenRouter and Mistral. A provider is eligible only when it currently exposes a verified free chat model; Mistral is presently configured as unsupported for free chat because its only previously allowlisted API model, Leanstral 26.03, was retired on 2026-06-30. Free moderation-only endpoints are not chat routes.
 - A provider is selected explicitly before its API key is submitted. An unknown key is never probed against multiple providers.
 - Gemini/Mistral use a narrow model allowlist. OpenRouter additionally requires input and output pricing to be exactly zero and a `:free` model ID.
 - Unknown models, paid models, missing pricing and unsupported chat capabilities are ineligible.
@@ -30,4 +30,5 @@
 - Provider route metadata and verified-free model IDs are stored in SQLite under account/device scope.
 - API keys are AES-GCM encrypted with a non-exportable Android Keystore key. Decryption/key invalidation fails closed and requires reconnect.
 - Provider endpoints are fixed in the supported catalog; arbitrary base URLs are rejected.
+- A successful refresh that returns zero eligible free models clears that provider cache and disables its selected route. A failed network refresh preserves the previous cache but never widens the allowlist.
 - The model cache is an eligibility snapshot, not a guarantee of provider uptime or quota.
