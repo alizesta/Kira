@@ -1917,7 +1917,16 @@ private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?)
                 status = null
                 scope.launch {
                     try {
-                        models = container.providers.discoverModels(current.accountId, current.deviceId, providerId, key)
+                        val dispatched = container.capabilityDispatcher.dispatchFromUserInterface(
+                            "kira.android.provider.discover.setup",
+                            current.accountId,
+                            current.deviceId,
+                            inputJson = JSONObject().put("provider_id", providerId).put("api_key", key).toString()
+                        )
+                        if (!dispatched.success) throw IllegalStateException(dispatched.safeErrorCode ?: "PROVIDER_DISCOVERY_FAILED")
+                        models = JSONObject(dispatched.outputJson).getJSONArray("models").let { array ->
+                            buildList { for (index in 0 until array.length()) add(array.getString(index)) }
+                        }
                         selectedModel = models.firstOrNull().orEmpty()
                         status = if (models.isEmpty()) "مدل رایگان قابل استفاده پیدا نشد." else "مدل‌های رایگان تأیید شدند."
                     } catch (error: CancellationException) {
@@ -1951,7 +1960,14 @@ private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?)
                     busy = true
                     scope.launch {
                         try {
-                            container.providers.connect(current.accountId, current.deviceId, providerId, modelId, key)
+                            val dispatched = container.capabilityDispatcher.dispatchFromUserInterface(
+                                "kira.android.provider.connect",
+                                current.accountId,
+                                current.deviceId,
+                                inputJson = JSONObject().put("provider_id", providerId)
+                                    .put("model_id", modelId).put("api_key", key).toString()
+                            )
+                            if (!dispatched.success) throw IllegalStateException(dispatched.safeErrorCode ?: "PROVIDER_CONNECT_FAILED")
                             apiKey = ""
                             routes = container.providers.routes(current.accountId, current.deviceId)
                             status = "مسیر رایگان ذخیره شد."
@@ -1991,7 +2007,12 @@ private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?)
                             busy = true
                             scope.launch {
                                 try {
-                                    container.providers.setEnabled(current.accountId, current.deviceId, route.providerId, enabled)
+                                    val dispatched = container.capabilityDispatcher.dispatchFromUserInterface(
+                                        "kira.android.provider.route.enabled", current.accountId, current.deviceId,
+                                        inputJson = JSONObject().put("provider_id", route.providerId)
+                                            .put("enabled", enabled).toString()
+                                    )
+                                    if (!dispatched.success) throw IllegalStateException(dispatched.safeErrorCode ?: "PROVIDER_ROUTE_UPDATE_FAILED")
                                     routes = container.providers.routes(current.accountId, current.deviceId)
                                 } catch (error: CancellationException) {
                                     throw error
@@ -2008,7 +2029,11 @@ private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?)
                             busy = true
                             scope.launch {
                                 try {
-                                    container.providers.move(current.accountId, current.deviceId, route.providerId, -1)
+                                    val dispatched = container.capabilityDispatcher.dispatchFromUserInterface(
+                                        "kira.android.provider.route.move", current.accountId, current.deviceId,
+                                        inputJson = JSONObject().put("provider_id", route.providerId).put("delta", -1).toString()
+                                    )
+                                    if (!dispatched.success) throw IllegalStateException(dispatched.safeErrorCode ?: "PROVIDER_ROUTE_MOVE_FAILED")
                                     routes = container.providers.routes(current.accountId, current.deviceId)
                                 } catch (error: CancellationException) {
                                     throw error
@@ -2025,7 +2050,11 @@ private fun ProviderSettings(container: KiraContainer, identity: LocalIdentity?)
                             busy = true
                             scope.launch {
                                 try {
-                                    container.providers.move(current.accountId, current.deviceId, route.providerId, 1)
+                                    val dispatched = container.capabilityDispatcher.dispatchFromUserInterface(
+                                        "kira.android.provider.route.move", current.accountId, current.deviceId,
+                                        inputJson = JSONObject().put("provider_id", route.providerId).put("delta", 1).toString()
+                                    )
+                                    if (!dispatched.success) throw IllegalStateException(dispatched.safeErrorCode ?: "PROVIDER_ROUTE_MOVE_FAILED")
                                     routes = container.providers.routes(current.accountId, current.deviceId)
                                 } catch (error: CancellationException) {
                                     throw error
