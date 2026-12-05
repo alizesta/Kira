@@ -218,6 +218,9 @@ class AndroidCapabilityDispatcher(
         if (invocation.origin == CapabilityOrigin.USER_PREFERENCE &&
             invocation.capabilityId != "kira.android.voice.speak"
         ) return failure(invocation.capabilityId, "INVALID_CAPABILITY_ORIGIN")
+        if (invocation.capabilityId in USER_INTERFACE_ONLY_CAPABILITIES &&
+            invocation.origin != CapabilityOrigin.USER_INTERFACE
+        ) return failure(invocation.capabilityId, "USER_INTERFACE_ONLY")
         try {
             withContext(Dispatchers.IO) {
                 requireActiveLocalScope(invocation.accountId, invocation.deviceId)
@@ -321,5 +324,9 @@ class AndroidCapabilityDispatcher(
     private companion object {
         const val MAX_OUTPUT_BYTES = 1_048_576
         const val ContentResolverScheme = "content"
+        val USER_INTERFACE_ONLY_CAPABILITIES = setOf(
+            "kira.android.provider.discover.setup",
+            "kira.android.provider.connect"
+        )
     }
 }
