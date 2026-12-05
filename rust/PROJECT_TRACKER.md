@@ -114,8 +114,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-045 — Connect Rust emotional-context adapter.** Use `MoodStateService` and Rust `emotional_engine` as sole emotion/relationship/learning authority.
 - [ ] **HNS-046 — Connect shared Skills context.** Select shared installable skills by character/profile; skills are untrusted instructions and never grant permission.
 - [ ] **HNS-047 — Connect perception context adapter.** Consume typed RAM-bounded observations with source, timestamp, privacy and freshness.
-- [ ] **HNS-048 — Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
-- [ ] **HNS-049 — Implement context ordering and deduplication.** Define precedence, stable ordering, duplicate suppression and provenance for every context segment.
+- [~] **HNS-048 — IN PROGRESS (@Claude; optional system-prompt budget with fixed drop order, off by default; cross-source token budget open). Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
+- [~] **HNS-049 — IN PROGRESS (@Claude; stable named segments and exact-duplicate suppression; per-source provenance open). Implement context ordering and deduplication.** Define precedence, stable ordering, duplicate suppression and provenance for every context segment.
 - [ ] **HNS-050 — Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
 - [ ] **HNS-051 — Scope context caches and disposal.** Key cache by character/session/run, enforce TTL/size and clear ephemeral data on close.
 

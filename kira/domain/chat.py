@@ -143,6 +143,7 @@ class ContextRequest:
     turn_extra: Mapping[str, Any] | None = None
     max_context_chars: int = 0
     character_block: str = ""
+    max_system_chars: int = 0
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,8 @@ class ContextResult:
     character_id: str
     retained_context_chars: int
     dropped_messages: int = 0
+    segments: tuple[str, ...] = ()
+    omitted_segments: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class ChatRequest:

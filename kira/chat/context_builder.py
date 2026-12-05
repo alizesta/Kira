@@ -68,30 +68,24 @@ class ContextBuilder:
             **({"character_block": request.character_block} if request.character_block else {}),
         )
         prompt = str(prompt or "").strip()
-        # Apply Kira's UI-design workflow only to relevant turns; other characters
-        # and non-UI tasks keep the exact historical prompt.
+        # Segments are appended in precedence order: base policy/persona prompt,
+        # Kira's UI-design workflow (relevant turns only), character service layer,
+        # body-control notes, tool context, then active capabilities.
+        layers: list[tuple[str, str]] = []
         if (
             str(request.character_id or "").strip().lower() == "kira"
             and request.settings.get("ui_design_guidance_enabled", True) is not False
         ):
-            ui_guidance = guidance_for_task(latest_user_text(messages))
-            if ui_guidance:
-                prompt = (prompt + "\n\n" + ui_guidance).strip()
-
-        # Keep the historical order: base character/policy prompt, character
-        # service layer, body-control notes, then the deterministic brain hint.
-        layers = [
-            request.character_context,
-            request.body_context,
-            request.tool_context,
+            layers.append(("ui_design", guidance_for_task(latest_user_text(messages))))
+        layers += [
+            ("character", request.character_context),
+            ("body", request.body_context),
+            ("tools", request.tool_context),
         ]
         capabilities = tuple(str(item).strip() for item in request.active_capabilities if str(item).strip())
         if capabilities:
-            layers.append("ACTIVE CAPABILITIES:\n- " + "\n- ".join(capabilities))
-        for layer in layers:
-            text = str(layer or "").strip()
-            if text:
-                prompt = (prompt + "\n\n" + text).strip() if prompt else text
+            layers.append(("capabilities", "ACTIVE CAPABILITIES:\n- " + "\n- ".join(capabilities)))
+        prompt, segments, omitted = self._compose(prompt, layers, request.max_system_chars)
 
         if self._prompt_enricher is not None:
             prompt = str(self._prompt_enricher(prompt) or prompt)
@@ -102,6 +96,42 @@ class ContextBuilder:
             character_id=str(request.character_id or ""),
             retained_context_chars=self._context_chars(messages),
             dropped_messages=dropped,
+            segments=segments,
+            omitted_segments=omitted,
+        )
+
+    # Optional segments, least important first. The base prompt and the tool
+    # contract are never dropped, so a tight budget cannot remove policy.
+    _DROP_ORDER = ("ui_design", "capabilities", "body", "character")
+
+    @classmethod
+    def _compose(
+        cls, base: str, layers: Sequence[tuple[str, str]], max_chars: int
+    ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+        """Join named segments, skipping exact repeats and honouring an optional budget."""
+        kept: list[tuple[str, str]] = [("base", base)] if base else []
+        seen = {base}
+        for name, raw in layers:
+            text = str(raw or "").strip()
+            if text and text not in seen:
+                seen.add(text)
+                kept.append((name, text))
+        omitted: list[str] = []
+        try:
+            budget = int(max_chars)
+        except (TypeError, ValueError):
+            budget = 0
+        if budget > 0:
+            for victim in cls._DROP_ORDER:
+                if len("\n\n".join(text for _, text in kept)) <= budget:
+                    break
+                if any(name == victim for name, _ in kept):
+                    kept = [item for item in kept if item[0] != victim]
+                    omitted.append(victim)
+        return (
+            "\n\n".join(text for _, text in kept),
+            tuple(name for name, _ in kept),
+            tuple(omitted),
         )
 
     @staticmethod
