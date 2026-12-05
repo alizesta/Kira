@@ -148,19 +148,37 @@ class KiraContainer(context: Context) {
     suspend fun eraseAllLocalData() {
         rustDomainRepository.closeAll()
 
-        val privateRoot = appContext.filesDir.canonicalFile
-        val nativeDirectory = File(privateRoot, "kira-native").canonicalFile
-        require(nativeDirectory.parentFile == privateRoot && nativeDirectory.name == "kira-native") {
-            "Rust data directory escaped app-private storage."
-        }
-        if (nativeDirectory.exists() && !nativeDirectory.deleteRecursively()) {
-            throw IllegalStateException("Rust local data could not be completely deleted; retry erasure.")
-        }
+        listOfNotNull(
+            appContext.filesDir,
+            appContext.cacheDir,
+            appContext.codeCacheDir,
+            appContext.noBackupFilesDir,
+            appContext.externalCacheDir
+        ).distinctBy { it.canonicalPath }.forEach(::erasePrivateDirectoryContents)
 
         AndroidKeyStoreSecretVault().deleteAllKeys()
         AndroidKeyStoreCoreSessionStore(appContext).erase()
         NotificationCapabilityPreferences.clear(appContext)
         localDatabase.eraseAllLocalData()
+    }
+
+    private fun erasePrivateDirectoryContents(directory: File) {
+        if (!directory.exists()) return
+        val root = directory.canonicalFile
+        check(root.isDirectory) { "App-private storage directory is unavailable." }
+        val children = root.listFiles()
+            ?: throw IllegalStateException("App-private storage contents could not be listed.")
+        children.forEach { child ->
+            check(!java.nio.file.Files.isSymbolicLink(child.toPath())) {
+                "Refusing to follow a symbolic link during local data erasure."
+            }
+            check(child.canonicalFile.parentFile == root) {
+                "App-private file escaped its storage directory."
+            }
+            if (!child.deleteRecursively()) {
+                throw IllegalStateException("App-private files could not be completely deleted; retry erasure.")
+            }
+        }
     }
     val characterSkillPreferences: CharacterSkillPreferencesService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CharacterSkillPreferencesService(characterPreferencesRepository)
