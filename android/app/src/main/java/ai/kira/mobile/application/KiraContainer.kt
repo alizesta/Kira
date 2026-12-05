@@ -11,6 +11,7 @@ import ai.kira.mobile.platform.notifications.NotificationCapabilityPreferences
 import org.json.JSONObject
 import org.json.JSONArray
 import ai.kira.mobile.data.local.KiraLocalDatabase
+import ai.kira.mobile.data.remote.OkHttpCoreJsonTransport
 import ai.kira.mobile.data.local.SqliteChatOutboxRepository
 import ai.kira.mobile.data.local.AndroidKeyStoreCoreSessionStore
 import ai.kira.mobile.data.local.SqliteCharacterPreferencesRepository
@@ -154,6 +155,7 @@ class KiraContainer(context: Context) {
     suspend fun cancelActiveChatJobs() = activeChatJobs.cancelAndJoinAll()
 
     suspend fun eraseAllLocalData() {
+        OkHttpCoreJsonTransport.beginLocalDataErasure()
         cancelActiveChatJobs()
         discardVoiceInputIfInitialized()
         stopVoiceOutputIfInitialized()

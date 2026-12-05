@@ -4,6 +4,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
@@ -105,6 +106,12 @@ class OkHttpCoreJsonTransport(
         }
 
         val call = client.newCall(builder.build())
+        if (!registerActiveCall(call)) {
+            throw CoreTransportException(
+                CoreFailureKind.REQUEST_REJECTED,
+                message = "Core requests are disabled while local data erasure is in progress."
+            )
+        }
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
@@ -150,6 +157,8 @@ class OkHttpCoreJsonTransport(
                 CoreFailureKind.NETWORK_UNCERTAIN,
                 message = "The Kira Core request outcome is uncertain.", cause = error
             )
+        } finally {
+            unregisterActiveCall(call)
         }
     }
 
@@ -196,8 +205,29 @@ class OkHttpCoreJsonTransport(
         }
     }
 
-    private companion object {
-        const val API_VERSION = "1"
+    companion object {
+        private val activeCallLock = Any()
+        private val activeCalls = linkedSetOf<Call>()
+        private var localErasureInProgress = false
+
+        /** Stops in-flight Core requests and prevents new ones for the rest of this process. */
+        fun beginLocalDataErasure() {
+            val calls = synchronized(activeCallLock) {
+                localErasureInProgress = true
+                activeCalls.toList()
+            }
+            calls.forEach(Call::cancel)
+        }
+
+        private fun registerActiveCall(call: Call): Boolean = synchronized(activeCallLock) {
+            if (localErasureInProgress) false else activeCalls.add(call)
+        }
+
+        private fun unregisterActiveCall(call: Call) {
+            synchronized(activeCallLock) { activeCalls.remove(call) }
+        }
+
+        private const val API_VERSION = "1"
         const val MAX_TOKEN_CHARS = 8192
         const val MAX_PATH_CHARS = 512
         const val MAX_QUERY_VALUE_CHARS = 1024
