@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 pytest.importorskip("kira_harness_core")
 
+from tests._open_tmp import open_tmp  # noqa: F401
 from kira.harness.dispatcher import Dispatcher
 from kira.harness.verifiers import file_verifiers
-from harness_tmp import open_tmp  # noqa: F401
 from kira.tools.access import PathPolicy
 from kira.tools.registry import ACTION, OK, ToolResult
 

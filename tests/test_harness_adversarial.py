@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from harness_tmp import open_tmp  # noqa: F401
+from tests._open_tmp import open_tmp  # noqa: F401
 from kira.tools.access import PathPolicy
 from kira.tools.registry import ToolError
 
