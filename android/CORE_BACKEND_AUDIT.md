@@ -1,5 +1,7 @@
 # Kira Core backend and deployment audit
 
+> Historical audit snapshot from 2026-12-04. Its statement that the backend source was absent from the active branch is superseded: server/ and shared/contracts/ are now source-integrated on feature/android-harness. Current deployment readiness and remaining blockers are tracked in [CORE_OPERATIONAL_READINESS.md](CORE_OPERATIONAL_READINESS.md).
+
 **Audit date:** 2026-12-04  
 **Reference branch:** `feature/android-ai-assistant` (legacy source); backend implementation and cursor pagination are now source-integrated into `feature/android-harness`  
 **Reference commit:** `28bf4fa19bf45436578132acb05faa24471b2620`  
