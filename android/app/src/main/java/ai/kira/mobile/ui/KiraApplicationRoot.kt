@@ -1500,8 +1500,10 @@ private fun LocalDataErasureSettings(container: KiraContainer) {
                                 completed = true
                                 status = "داده‌های محلی پاک شدند."
                                 showDialog = false
-                                Toast.makeText(context, "داده‌های محلی پاک شدند. برنامه را دوباره باز کن.", Toast.LENGTH_LONG).show()
-                                context.findActivity()?.finishAffinity()
+                                runCatching {
+                                    Toast.makeText(context, "داده‌های محلی پاک شدند. برنامه را دوباره باز کن.", Toast.LENGTH_LONG).show()
+                                }
+                                runCatching { context.findActivity()?.finishAffinity() }
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (_: Exception) {
