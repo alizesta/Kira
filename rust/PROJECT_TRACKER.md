@@ -101,11 +101,11 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-035 — IN PROGRESS (@Claude; a failed side-effect action is never repeated within a run; idempotency/reconciliation open) — Implement retry and replay guard.** Separate safe provider retries from side-effect retries; require idempotency/reconciliation before replay.
 - [~] **HNS-036 — IN PROGRESS (@Claude; live approval pause/resume works, released sessions drop saved approvals; durable run checkpoint open) — Implement pause/resume state transitions.** Pause the existing Run for approval or interruption and resume from its durable checkpoint.
 - [ ] **HNS-037 — Integrate runtime startup and shutdown.** Register exactly one runtime through `kira/ui/bootstrap.py`/`kira/app/feature_modules.py`; drain runs before teardown.
-- [ ] **HNS-038 — Verify runtime is the sole top-level loop.** Trace production entry points and add a regression check that no profile starts a nested agent loop.
+- [~] **HNS-038 — IN PROGRESS (@Claude; regression test added; legacy Chat/Kode loops remain until cutover) — Verify runtime is the sole top-level loop.** Trace production entry points and add a regression check that no profile starts a nested agent loop.
 
 ### Phase 3 — Context, trust and character/session model (HNS-039–HNS-051)
 
-- [ ] **HNS-039 — Inventory all prompt/context assembly paths.** Find production prompt builders and call sites for Chat, ToolAgent, Kode, KSE and provider-specific requests.
+- [x] **HNS-039 — DONE (@Claude; docs/HARNESS_PROMPT_PATHS.md) — Inventory all prompt/context assembly paths.** Find production prompt builders and call sites for Chat, ToolAgent, Kode, KSE and provider-specific requests.
 - [ ] **HNS-040 — Make ContextBuilder the one model-context composer.** Keep `kira/chat/context_builder.py` canonical; other builders become typed sources/adapters.
 - [ ] **HNS-041 — Implement character/profile resolution.** Resolve Kira/Ren/Mika persona, boundaries, traits and voice preferences once per Run.
 - [ ] **HNS-042 — Bind session and conversation identity.** Map IDs explicitly; never infer character/conversation ownership from active-tab globals.
