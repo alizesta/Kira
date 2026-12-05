@@ -85,6 +85,19 @@ fn read_java_string<'local>(
     max_utf16_units: usize,
     max_utf8_bytes: usize,
 ) -> Result<String, ()> {
+    if env.exception_check().map_err(|_| ())? {
+        return Err(());
+    }
+    // SAFETY: env and value are valid JNI references for this native frame;
+    // the pending-exception check above satisfies the JNI precondition.
+    let length = unsafe {
+        let raw_env = env.get_raw();
+        let interface = *raw_env;
+        ((*interface).GetStringLength)(raw_env, value.as_raw())
+    };
+    if length < 0 || length as usize > max_utf16_units {
+        return Err(());
+    }
     let text: String = env.get_string(value).map_err(|_| ())?.into();
     if text.encode_utf16().count() > max_utf16_units || text.len() > max_utf8_bytes {
         return Err(());
@@ -621,11 +634,11 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeCreateSession(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    character_id: JString<'_>,
-    data_directory: JString<'_>,
+pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeCreateSession<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    character_id: JString<'local>,
+    data_directory: JString<'local>,
 ) -> jstring {
     safe_jni_response(&mut env, |env| {
         let character_id = match read_java_string(env, &character_id, 80, 80) {
@@ -641,11 +654,11 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
 }
 
 #[no_mangle]
-pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeInvoke(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
+pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeInvoke<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    request_json: JString<'_>,
+    request_json: JString<'local>,
 ) -> jstring {
     safe_jni_response(&mut env, |env| match read_java_string(env, &request_json, MAX_REQUEST_BYTES, MAX_REQUEST_BYTES) {
         Ok(value) => invoke(handle, value),
@@ -654,10 +667,10 @@ pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_native
 }
 
 #[no_mangle]
-pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeNormalizeTtsText(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    text: JString<'_>,
+pub extern "system" fn Java_ai_kira_mobile_platform_rust_RustEngineBridge_nativeNormalizeTtsText<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    text: JString<'local>,
 ) -> jstring {
     safe_jni_response(&mut env, |env| match read_java_string(env, &text, MAX_TTS_CHARS, MAX_TTS_BYTES) {
         Ok(value) => normalize_tts_response(value),
