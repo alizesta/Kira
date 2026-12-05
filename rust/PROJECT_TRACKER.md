@@ -176,7 +176,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-095 — TaskStore inventory and transactional import (merges 095–096).**
 - [ ] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).**
 - [ ] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).**
-- [ ] **HNS-102 — Backup, rollback and crash-recovery tests (merges 102–104).**
+- [~] **HNS-102 — IN PROGRESS (@Claude; interrupted-run recovery, newer-schema and damaged-file tests; backup and rollback open). Backup, rollback and crash-recovery tests (merges 102–104).**
 
 ### Phase 8 — Execution broker, coding and KSE integration (HNS-105–HNS-124)
 

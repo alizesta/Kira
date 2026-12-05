@@ -86,3 +86,13 @@ def test_runstore_pending_never_stores_secrets(tmp_path):
     _, state = _run([CALL], store.runs)
     store.save("s1", {"tool": "x", "args": {"k": "sk-ant-api03-" + "a" * 40}, "summary": "x", "created": 1.0}, state.run.run_id.value)
     assert store.load() == {}
+
+
+def test_damaged_run_store_falls_back_and_is_left_untouched(tmp_path):
+    from kira.harness.store import PendingStore, make_pending_store
+
+    damaged = tmp_path / "kira_harness_runs.db"
+    damaged.write_bytes(b"not a database" * 100)
+    store = make_pending_store(tmp_path)
+    assert isinstance(store, PendingStore) and store.load() == {}
+    assert damaged.read_bytes() == b"not a database" * 100
