@@ -22,11 +22,16 @@ _KNOWN_FOLDERS = {                       # Windows Known Folder IDs: they also f
     "Videos": "18989B1D-99B5-455B-841C-AB7C74E4DDFC",
     "Music": "4BD8D571-6D19-48D3-BE97-422220080E43",
 }
-SENSITIVE_DIR_NAMES = {".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config", "appdata", "$recycle.bin", "system volume information"}
-SENSITIVE_NAME_RX = re.compile(
-    r"(?i)(?:\.pem$|\.key$|\.pfx$|\.p12$|\.ppk$|\.kdbx?$|\.keystore$|\.jks$|\.gpg$|\.asc$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.env(?:\..*)?$"
-    r"|^\.npmrc$|^\.netrc$|^\.git-credentials$|^cookies?(?:\.sqlite)?$|^login data$|^web data$|^local state$"
-    r"|password|passwd|credential|secret|api[-_ ]?key|private[-_ ]?key|seed[-_ ]?phrase|recovery[-_ ]?code|wallet\.dat|رمز\s*عبور|پسورد|رمز\s*ورود)")
+class _SensitiveName:
+    """Secret-looking names are judged by the Rust core (rust/kira_harness_core/src/path_policy.rs)."""
+
+    @staticmethod
+    def search(name) -> bool:
+        import kira_harness_core
+        return kira_harness_core.path_sensitive_name(str(name))
+
+
+SENSITIVE_NAME_RX = _SensitiveName()
 EXECUTABLE_EXT = {".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".msp", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
                   ".hta", ".reg", ".lnk", ".url", ".jar", ".dll", ".cpl", ".pif", ".gadget", ".application", ".appx", ".msix"}
 
@@ -58,13 +63,6 @@ def _known_folder(guid: str):
 
 def _norm(path) -> str:
     return os.path.normcase(os.path.realpath(os.path.expandvars(os.path.expanduser(str(path)))))
-
-
-def _inside(path: str, root: str) -> bool:
-    try:
-        return os.path.commonpath([path, root]) == root
-    except ValueError:                                              # different drives
-        return False
 
 
 class PathPolicy:
@@ -144,25 +142,20 @@ class PathPolicy:
 
     def blocked_reason(self, real: str, root: str | None = None) -> str | None:
         """Why a resolved path must not be touched (None = fine). root = the allowed folder it lies in (names ABOVE it are not judged)."""
-        for b in self._blocked_roots():
-            if _inside(real, b):
-                return "این پوشه‌ی سیستمی یا اطلاعات خود Kira است (تنظیمات، کلیدها، گفتگوها) و در دسترس نیست."
-        for part in Path(real).parts:
-            if part.lower() in SENSITIVE_DIR_NAMES:
-                return f"پوشه‌ی «{part}» حساس است و در دسترس نیست."
-        below = Path(real).parts
-        if root:
-            below = below[len(Path(root).parts):]
-        if any(SENSITIVE_NAME_RX.search(part) for part in below):
-            return "نام این فایل/پوشه (یا پوشه‌ی بالاسری‌اش) شبیه اطلاعات محرمانه است (کلید، رمز، .env ...) و برای حفظ حریم خصوصی باز نمی‌شود."
-        return None
+        import kira_harness_core
+        verdict = kira_harness_core.path_blocked(real, root, self._blocked_roots())
+        if verdict is None:
+            return None
+        kind, part = verdict
+        if kind == "system":
+            return "این پوشه‌ی سیستمی یا اطلاعات خود Kira است (تنظیمات، کلیدها، گفتگوها) و در دسترس نیست."
+        if kind == "dir":
+            return f"پوشه‌ی «{part}» حساس است و در دسترس نیست."
+        return "نام این فایل/پوشه (یا پوشه‌ی بالاسری‌اش) شبیه اطلاعات محرمانه است (کلید، رمز، .env ...) و برای حفظ حریم خصوصی باز نمی‌شود."
 
     def _root_of(self, real: str) -> str | None:
-        best = None
-        for r in self.roots():
-            if _inside(real, r) and (best is None or len(r) > len(best)):
-                best = r
-        return best
+        import kira_harness_core
+        return kira_harness_core.path_root_of(real, self.roots())
 
     def is_allowed(self, path) -> bool:
         try:

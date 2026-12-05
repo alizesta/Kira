@@ -6,6 +6,7 @@ pub enum Status {
     ActionRunning, ActionResult, Finalizing, Completed, Failed, Cancelled, Expired, SafeStop, RecoveryRequired,
 }
 
+pub mod path_policy;
 #[cfg(feature = "store")]
 pub mod store;
 
@@ -268,11 +269,42 @@ mod python {
         super::confirmation_reason(permission, tainted)
     }
 
+    #[pyfunction]
+    fn path_sensitive_name(name: &str) -> bool {
+        crate::path_policy::sensitive_name(name)
+    }
+
+    #[pyfunction]
+    fn path_inside(path: &str, root: &str) -> bool {
+        crate::path_policy::inside(path, root)
+    }
+
+    #[pyfunction]
+    fn path_root_of(real: &str, roots: Vec<String>) -> Option<String> {
+        crate::path_policy::root_of(real, &roots).map(str::to_owned)
+    }
+
+    /// None = fine, else (kind, offending folder).
+    #[pyfunction]
+    #[pyo3(signature = (real, root, blocked_roots))]
+    fn path_blocked(real: &str, root: Option<&str>, blocked_roots: Vec<String>) -> Option<(&'static str, String)> {
+        use crate::path_policy::Blocked;
+        crate::path_policy::blocked(real, root, &blocked_roots).map(|b| match b {
+            Blocked::SystemRoot => ("system", String::new()),
+            Blocked::SensitiveDir(part) => ("dir", part),
+            Blocked::SensitiveName => ("name", String::new()),
+        })
+    }
+
     #[pymodule]
     fn kira_harness_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<PyRepeatGuard>()?;
         m.add_class::<PyGrants>()?;
         m.add_class::<PyBudget>()?;
+        m.add_function(wrap_pyfunction!(path_sensitive_name, m)?)?;
+        m.add_function(wrap_pyfunction!(path_inside, m)?)?;
+        m.add_function(wrap_pyfunction!(path_root_of, m)?)?;
+        m.add_function(wrap_pyfunction!(path_blocked, m)?)?;
         #[cfg(feature = "store")]
         m.add_class::<PyRunStore>()?;
         m.add_function(wrap_pyfunction!(confirmation_reason, m)?)?;
