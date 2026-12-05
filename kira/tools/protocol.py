@@ -87,10 +87,12 @@ def strip_calls(text: str) -> str:
     return _STRAY_RX.sub("", text or "").strip()
 
 
+_FORGE_RX = re.compile(r"<\s*/?\s*kira_tool", re.I)     # also covers kira_tool_result, any case or spacing
+
+
 def neutralize(text: str) -> str:
     """Tool output is data: it must not be able to forge a tool call or close its own result block."""
-    return (str(text).replace("<kira_tool", "‹kira_tool").replace("</kira_tool", "‹/kira_tool")
-            .replace("<kira_tool_result", "‹kira_tool_result").replace("</kira_tool_result", "‹/kira_tool_result"))
+    return _FORGE_RX.sub(lambda m: "‹" + m.group(0)[1:], str(text))
 
 
 def canonical_call(call: dict) -> str:
@@ -101,6 +103,7 @@ def canonical_call(call: dict) -> str:
 
 
 def result_block(tool: str, status: str, text: str) -> str:
+    tool, status = (re.sub(r'[<>"\r\n]', "", str(v))[:128] for v in (tool, status))   # a model-chosen name cannot forge attributes
     return f'<{RESULT_TAG} tool="{tool}" status="{status}">\n{neutralize(text)}\n</{RESULT_TAG}>'
 
 

@@ -116,7 +116,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-047 — Connect perception context adapter.** Consume typed RAM-bounded observations with source, timestamp, privacy and freshness.
 - [~] **HNS-048 — IN PROGRESS (@Claude; optional system-prompt budget with fixed drop order, off by default; cross-source token budget open). Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
 - [~] **HNS-049 — IN PROGRESS (@Claude; stable named segments and exact-duplicate suppression; per-source provenance open). Implement context ordering and deduplication.** Define precedence, stable ordering, duplicate suppression and provenance for every context segment.
-- [ ] **HNS-050 — Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
+- [~] **HNS-050 — IN PROGRESS (@Claude; tool results cannot forge protocol tags or attributes, external results taint the turn; labelled context sources open). Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
 - [ ] **HNS-051 — Scope context caches and disposal.** Key cache by character/session/run, enforce TTL/size and clear ephemeral data on close.
 
 ### Phase 4 — One model gateway and provider compatibility (HNS-052–HNS-061)
