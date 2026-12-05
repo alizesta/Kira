@@ -36,7 +36,7 @@ object AndroidSkillCatalog {
             version = 1,
             displayName = "Read aloud",
             description = "Speaks supplied text through Android TTS after explicit user approval.",
-            instruction = "Read only the text explicitly selected by the user. Do not start playback without a one-use user approval or verified per-character autoplay preference. Never speak hidden data or credentials.",
+            instruction = "Read only the text explicitly selected by the user. Do not start playback without a one-use user approval. Never speak hidden data or credentials.",
             capabilityId = "kira.android.voice.speak",
             supportedCharacters = characters,
             risk = AndroidSkillRisk.EXPLICIT_DEVICE_OUTPUT,
