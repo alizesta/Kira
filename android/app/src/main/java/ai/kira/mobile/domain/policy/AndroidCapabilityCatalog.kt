@@ -11,6 +11,41 @@ import ai.kira.mobile.domain.model.CapabilityPermission
 object AndroidCapabilityCatalog {
     private val descriptors = listOf(
         AndroidCapabilityDescriptor(
+            "kira.android.chat.history", 1,
+            listOf(
+                CapabilityInputField("conversation_id", CapabilityInputType.STRING, maxLength = 128),
+                CapabilityInputField("limit", CapabilityInputType.INTEGER, minimum = 1, maximum = 200)
+            ),
+            CapabilityPermission.NONE, CapabilityEffect.READ_ONLY,
+            CapabilityAvailability.IMPLEMENTED, false, 4_096, 10_000, 2, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.memory.read", 1,
+            listOf(
+                CapabilityInputField("session_id", CapabilityInputType.STRING, maxLength = 128),
+                CapabilityInputField("limit", CapabilityInputType.INTEGER, minimum = 1, maximum = 40)
+            ),
+            CapabilityPermission.NONE, CapabilityEffect.READ_ONLY,
+            CapabilityAvailability.IMPLEMENTED, false, 4_096, 5_000, 2, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.memory.write", 1,
+            listOf(
+                CapabilityInputField("content", CapabilityInputType.STRING, maxLength = 8_000),
+                CapabilityInputField("kind", CapabilityInputType.STRING, maxLength = 16),
+                CapabilityInputField("session_id", CapabilityInputType.STRING, required = false, maxLength = 128),
+                CapabilityInputField("ttl_millis", CapabilityInputType.INTEGER, required = false, minimum = 60_000, maximum = 604_800_000)
+            ),
+            CapabilityPermission.NONE, CapabilityEffect.LOCAL_WRITE,
+            CapabilityAvailability.IMPLEMENTED, true, 12_000, 10_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.provider.discover", 1,
+            listOf(CapabilityInputField("provider_id", CapabilityInputType.STRING, maxLength = 64)),
+            CapabilityPermission.NONE, CapabilityEffect.EXTERNAL_COMMUNICATION,
+            CapabilityAvailability.IMPLEMENTED, true, 1_024, 30_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
             "kira.android.voice.capture.start", 1, emptyList(),
             CapabilityPermission.RECORD_AUDIO, CapabilityEffect.DEVICE_CAPTURE,
             CapabilityAvailability.IMPLEMENTED, true, 128, 30_000, 1, 26
