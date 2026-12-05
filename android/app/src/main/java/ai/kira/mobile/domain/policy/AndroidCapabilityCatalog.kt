@@ -35,7 +35,12 @@ object AndroidCapabilityCatalog {
         AndroidCapabilityDescriptor(
             "kira.android.screen.capture.start", 1, emptyList(),
             CapabilityPermission.MEDIA_PROJECTION, CapabilityEffect.DEVICE_CAPTURE,
-            CapabilityAvailability.REQUIRES_RUNTIME_CONSENT, true, 128, 15_000, 1, 26
+            CapabilityAvailability.IMPLEMENTED, true, 128, 15_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.screen.capture.stop", 1, emptyList(),
+            CapabilityPermission.NONE, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.IMPLEMENTED, false, 128, 10_000, 1, 26
         ),
         AndroidCapabilityDescriptor(
             "kira.android.notifications.read", 1, emptyList(),
