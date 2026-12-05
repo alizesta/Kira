@@ -83,9 +83,11 @@ class ChatContextComposer(
         val baseInstruction = if (memoryBlock.isEmpty()) systemInstruction else {
             systemInstruction + "\n\n" + memoryBlock
         }
-        val skillBlock = skillPreferences?.promptContribution(accountId, deviceId, characterId).orEmpty()
         val skillBudget = (budget.maxComposedSystemInstructionChars - baseInstruction.length - 2).coerceAtLeast(0)
-        val boundedSkillBlock = if (skillBlock.isBlank() || skillBudget == 0) "" else safePrefix(skillBlock, skillBudget)
+        val skillBlock = if (skillBudget > 0) {
+            skillPreferences?.promptContribution(accountId, deviceId, characterId, skillBudget).orEmpty()
+        } else ""
+        val boundedSkillBlock = if (skillBlock.isBlank()) "" else safePrefix(skillBlock, skillBudget)
         val composedSystemInstruction = if (boundedSkillBlock.isEmpty()) baseInstruction else {
             baseInstruction + "\n\n" + boundedSkillBlock
         }
