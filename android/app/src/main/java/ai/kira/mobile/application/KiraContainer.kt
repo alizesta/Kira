@@ -270,10 +270,41 @@ class KiraContainer(context: Context) {
                     invocation.accountId, invocation.deviceId, character, kind,
                     sessionId, input.getString("content"), now, expiresAt
                 ))
+                var semanticIndexed = false
+                if (kind == LocalMemoryKind.LONG_TERM) {
+                    val content = stored.content
+                    var excerptEnd = minOf(content.length, 200)
+                    if (excerptEnd > 0 && excerptEnd < content.length &&
+                        Character.isHighSurrogate(content[excerptEnd - 1]) &&
+                        Character.isLowSurrogate(content[excerptEnd])
+                    ) {
+                        excerptEnd--
+                    }
+                    val excerpt = content.substring(0, excerptEnd).trim()
+                    if (excerpt.isNotEmpty()) {
+                        semanticIndexed = try {
+                            rustDomainRepository.remember(
+                                invocation.accountId,
+                                invocation.deviceId,
+                                character,
+                                "memory-" + stored.memoryId,
+                                excerpt
+                            )
+                            true
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        } catch (_: LinkageError) {
+                            false
+                        }
+                    }
+                }
                 JSONObject()
                     .put("memory_id", stored.memoryId)
                     .put("kind", stored.kind.name)
                     .put("created_at", stored.createdAtMillis)
+                    .put("semantic_indexed", semanticIndexed)
             }
             registerHandler("kira.android.provider.discover") { input, invocation ->
                 val models = providers.refresh(

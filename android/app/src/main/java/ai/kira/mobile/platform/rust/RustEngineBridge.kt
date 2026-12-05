@@ -235,7 +235,7 @@ internal class RustEngineSession internal constructor(
                 operation = NativeBridgeRequest.Operation.MEMORY_RETRIEVE,
                 payload = JSONObject().put("query", query).put("limit", limit)
             )
-            val response = RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess()
+            val response = invokeRequest(request).requireSuccess()
             val facts = response.payload?.optJSONArray("facts") ?: return@withContext emptyList()
             buildList {
                 for (index in 0 until facts.length()) {
@@ -263,13 +263,13 @@ internal class RustEngineSession internal constructor(
             operation = NativeBridgeRequest.Operation.EMOTION_APPLY_EVENT,
             payload = JSONObject().put("event", JSONObject(event.toString()))
         )
-        RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess().payload
+        invokeRequest(request).requireSuccess().payload
             ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Rust emotion result is missing.")
     }
 
     suspend fun emotionSnapshot(): JSONObject = withContext(Dispatchers.IO) {
         val request = NativeBridgeRequest(operation = NativeBridgeRequest.Operation.EMOTION_SNAPSHOT)
-        RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess().payload
+        invokeRequest(request).requireSuccess().payload
             ?.optJSONObject("snapshot")
             ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Rust emotion snapshot is missing.")
     }
@@ -290,7 +290,7 @@ internal class RustEngineSession internal constructor(
             operation = NativeBridgeRequest.Operation.VOICE_PROSODY,
             payload = payload
         )
-        RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess().payload
+        invokeRequest(request).requireSuccess().payload
             ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Rust voice prosody result is missing.")
     }
 

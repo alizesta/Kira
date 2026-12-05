@@ -5,6 +5,8 @@ import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.DeviceId
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
 
 /**
@@ -29,12 +31,22 @@ class RustDomainRepository(private val filesDirectory: File) {
     ): List<String> {
         val boundedQuery = safePrefix(query.trim(), MAX_QUERY_CHARS)
         if (boundedQuery.isBlank()) return emptyList()
-        return sessionFor(accountId, deviceId, characterId)
-            .retrieveMemories(boundedQuery, limit)
-            .mapNotNull { fact ->
-                fact.optString("text")
-                    .takeIf { it.isNotBlank() && it != "null" }
-            }
+        return try {
+            sessionFor(accountId, deviceId, characterId)
+                .retrieveMemories(boundedQuery, limit)
+                .mapNotNull { fact ->
+                    fact.optString("text")
+                        .takeIf { it.isNotBlank() && it != "null" }
+                }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: NativeBridgeException) {
+            emptyList()
+        } catch (_: IOException) {
+            emptyList()
+        } catch (_: LinkageError) {
+            emptyList()
+        }
     }
 
     /** User-authored, explicitly requested memory write. requestId is the idempotency key. */
