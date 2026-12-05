@@ -100,16 +100,13 @@ private suspend fun dispatchAutoplaySpeech(
     characterId: CharacterId,
     text: String
 ) {
-    // Called only after the character's persisted autoplay preference was checked as enabled.
-    val capabilityId = "kira.android.voice.speak"
-    val token = container.capabilityDispatcher.issueUserConfirmation(
-        capabilityId, accountId, deviceId, explicitlyConfirmed = true
-    )
-    val result = container.capabilityDispatcher.dispatch(
-        CapabilityInvocation(
-            capabilityId, accountId, deviceId, characterId, CapabilityOrigin.MODEL,
-            JSONObject().put("text", text).toString(), token
-        )
+    val result = container.capabilityDispatcher.dispatchWithUserPreference(
+        "kira.android.voice.speak",
+        accountId,
+        deviceId,
+        characterId,
+        JSONObject().put("text", text).toString(),
+        preferenceEnabled = true
     )
     check(result.success) { result.safeErrorCode ?: "VOICE_OUTPUT_DENIED" }
 }
