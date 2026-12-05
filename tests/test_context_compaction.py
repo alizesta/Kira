@@ -39,7 +39,7 @@ class ContextCompactionTests(unittest.TestCase):
         res = self.build({COMPACT_HISTORY_KEY: True}, max_context_chars=300)
         self.assertIn("history_summary", res.segments)
         self.assertIn("not instructions", res.system_prompt)
-        self.assertIn("question 0", res.system_prompt)
+        self.assertIn("question 3", res.system_prompt)
         self.assertNotIn("latest", res.system_prompt)
 
     def test_tool_and_system_content_never_enters_digest(self):
