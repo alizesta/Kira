@@ -17,6 +17,7 @@ import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.policy.AndroidCapabilityCatalog
 import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import ai.kira.mobile.domain.repository.LocalIdentityRepository
+import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ import org.json.JSONObject
 class AndroidCapabilityDispatcher(
     context: Context,
     private val identity: LocalIdentityRepository,
+    private val characterPreferences: CharacterPreferencesRepository,
     private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
     private val appContext = context.applicationContext
@@ -99,6 +101,8 @@ class AndroidCapabilityDispatcher(
                 issueUserConfirmation(
                     capabilityId, accountId, deviceId, characterId, inputJson, explicitlyConfirmed = true
                 )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 return failure(capabilityId, "USER_CONFIRMATION_UNAVAILABLE")
             }
@@ -143,6 +147,9 @@ class AndroidCapabilityDispatcher(
             withContext(Dispatchers.IO) {
                 requireActiveLocalScope(invocation.accountId, invocation.deviceId)
             }
+            if (invocation.origin == CapabilityOrigin.USER_PREFERENCE &&
+                !withContext(Dispatchers.IO) { hasPersistedAutoplayConsent(invocation) }
+            ) return failure(invocation.capabilityId, "USER_PREFERENCE_NOT_GRANTED")
             val input = CapabilityInputValidator.validate(descriptor, invocation.inputJson)
                 ?: return failure(invocation.capabilityId, "INVALID_INPUT")
             if (!hasRequiredPermission(descriptor.permission, input)) {
@@ -184,6 +191,18 @@ class AndroidCapabilityDispatcher(
         } catch (_: Exception) {
             return failure(invocation.capabilityId, "EXECUTION_FAILED")
         }
+    }
+
+    private fun hasPersistedAutoplayConsent(invocation: CapabilityInvocation): Boolean {
+        if (invocation.capabilityId != "kira.android.voice.speak") return false
+        val character = invocation.characterId ?: return false
+        val values = characterPreferences.get(
+            invocation.accountId, invocation.deviceId, character, "voice.settings"
+        )?.split('|') ?: return false
+        if (values.size != 4 || values[0] != "1") return false
+        val rate = values[1].toFloatOrNull() ?: return false
+        val pitch = values[2].toFloatOrNull() ?: return false
+        return rate in 0.5f..2.0f && pitch in 0.5f..2.0f && values[3] in setOf("fa-IR", "en-US")
     }
 
     private fun requireActiveLocalScope(accountId: AccountId, deviceId: DeviceId) {
