@@ -75,7 +75,7 @@ class AndroidCapabilityDispatcher(
     }
 
     /** Stores the one-use result returned by Android's MediaProjection consent activity. */
-    fun issueMediaProjectionConsent(
+    internal fun issueMediaProjectionConsent(
         accountId: AccountId,
         deviceId: DeviceId,
         resultCode: Int,
@@ -156,7 +156,7 @@ class AndroidCapabilityDispatcher(
     }
 
     /** Use only from an actual user-initiated UI callback; the callback is the approval gesture. */
-    suspend fun dispatchFromUserInterface(
+    internal suspend fun dispatchFromUserInterface(
         capabilityId: String,
         accountId: AccountId,
         deviceId: DeviceId,
@@ -201,7 +201,33 @@ class AndroidCapabilityDispatcher(
         ))
     }
 
-    suspend fun dispatch(invocation: CapabilityInvocation): CapabilityExecutionResult {
+    /** Model adapters call this API; origin is fixed here and cannot be supplied by model JSON. */
+    suspend fun dispatchFromModel(
+        capabilityId: String,
+        accountId: AccountId,
+        deviceId: DeviceId,
+        characterId: ai.kira.mobile.domain.model.CharacterId?,
+        inputJson: String,
+        userConfirmationToken: String? = null
+    ): CapabilityExecutionResult = dispatch(CapabilityInvocation(
+        capabilityId, accountId, deviceId, characterId,
+        CapabilityOrigin.MODEL, inputJson, userConfirmationToken
+    ))
+
+    /** Skill adapters call this API; origin is fixed here and cannot be supplied by Skill content. */
+    suspend fun dispatchFromSkill(
+        capabilityId: String,
+        accountId: AccountId,
+        deviceId: DeviceId,
+        characterId: ai.kira.mobile.domain.model.CharacterId?,
+        inputJson: String,
+        userConfirmationToken: String? = null
+    ): CapabilityExecutionResult = dispatch(CapabilityInvocation(
+        capabilityId, accountId, deviceId, characterId,
+        CapabilityOrigin.SKILL, inputJson, userConfirmationToken
+    ))
+
+    internal suspend fun dispatch(invocation: CapabilityInvocation): CapabilityExecutionResult {
         val descriptor = AndroidCapabilityCatalog.get(invocation.capabilityId)
             ?: return failure(invocation.capabilityId, "UNKNOWN_CAPABILITY")
         if (descriptor.availability != ai.kira.mobile.domain.model.CapabilityAvailability.IMPLEMENTED) {
