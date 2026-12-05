@@ -57,6 +57,7 @@ jobs:
           target: aarch64-linux-android
           components: rustfmt, clippy
           rust-src-dir: rust
+          build-warnings: warn
 
       - name: Install pinned cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
