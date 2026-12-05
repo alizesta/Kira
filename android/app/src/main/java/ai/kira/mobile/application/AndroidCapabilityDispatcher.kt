@@ -118,7 +118,9 @@ class AndroidCapabilityDispatcher(
             if (!hasRequiredPermission(descriptor.permission, input)) {
                 return failure(invocation.capabilityId, "OS_PERMISSION_REQUIRED")
             }
-            if ((descriptor.requiresUserConfirmation ||\n                    (invocation.origin != CapabilityOrigin.USER_INTERFACE && descriptor.effect != CapabilityEffect.READ_ONLY)) &&\n                !consumeConfirmation(invocation)) {
+            if ((descriptor.requiresUserConfirmation ||
+                    (invocation.origin != CapabilityOrigin.USER_INTERFACE && descriptor.effect != CapabilityEffect.READ_ONLY)) &&
+                !consumeConfirmation(invocation)) {
                 return failure(invocation.capabilityId, "USER_CONFIRMATION_REQUIRED")
             }
             val handler = handlers[descriptor.id]
