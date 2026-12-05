@@ -54,7 +54,6 @@ import ai.kira.mobile.application.routing.RoutedModelGateway
 import ai.kira.mobile.platform.documents.AndroidDocumentReader
 import ai.kira.mobile.platform.screen.KiraScreenCaptureService
 import ai.kira.mobile.platform.rust.RustDomainRepository
-import ai.kira.mobile.platform.screen.KiraScreenCaptureService
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
@@ -164,19 +163,6 @@ class KiraContainer(context: Context) {
                 val consent = capabilityDispatcher.consumeScreenCaptureConsent(input, invocation)
                     ?: throw SecurityException("Screen capture consent is missing, expired or already used.")
                 KiraScreenCaptureService.start(appContext, consent.resultCode, consent.resultData)
-                JSONObject().put("accepted", true)
-            }
-            registerHandler("kira.android.screen.capture.stop") { _, _ ->
-                KiraScreenCaptureService.stop(appContext)
-                JSONObject().put("accepted", true)
-            }
-            registerHandler("kira.android.screen.capture.start") { _, invocation ->
-                val token = invocation.confirmationToken
-                    ?: throw SecurityException("MediaProjection consent token is required.")
-                val (resultCode, resultData) = takeMediaProjectionConsent(
-                    token, invocation.accountId, invocation.deviceId
-                )
-                KiraScreenCaptureService.start(appContext, resultCode, resultData)
                 JSONObject().put("accepted", true)
             }
             registerHandler("kira.android.screen.capture.stop") { _, _ ->
