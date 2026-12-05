@@ -188,4 +188,8 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
     reg.register(Tool("move_file", "move ONE file into another allowed folder (never overwrites)", files.move_file,
                       (Param("source", "string", "full file path", True), Param("destination_folder", "string", "full destination folder path", True)),
                       SENSITIVE, ("files",), confirm_summary=files.confirm_move, precheck=files.precheck_move))
+    # HNS-178: password / banking targets are refused, send / purchase tools always need approval (also for tools registered later).
+    from .access_tiers import install as _install_access_tiers
+    extra = (policy.settings or {}).get("access_excluded_patterns")
+    _install_access_tiers(reg, tuple(extra) if isinstance(extra, (list, tuple)) else ())
     return reg
