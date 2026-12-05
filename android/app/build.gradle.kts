@@ -1,3 +1,7 @@
+import java.io.File
+import java.security.MessageDigest
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -90,7 +94,7 @@ val buildRustAndroid by tasks.registering(Exec::class) {
     workingDir(rustWorkspaceDir)
     doFirst {
         val localPropertiesFile = rootProject.file("local.properties")
-        val localProperties = java.util.Properties()
+        val localProperties = Properties()
         if (localPropertiesFile.isFile) {
             localPropertiesFile.inputStream().use { localProperties.load(it) }
         }
@@ -102,13 +106,12 @@ val buildRustAndroid by tasks.registering(Exec::class) {
         if (!pinnedNdk.isDirectory) {
             throw GradleException("Android NDK 29.0.14206865 is required at $pinnedNdk.")
         }
-        val cargoNdkVersion = java.io.ByteArrayOutputStream()
-        project.exec {
-            workingDir(rustWorkspaceDir)
-            commandLine("cargo", "ndk", "--version")
-            standardOutput = cargoNdkVersion
-        }
-        if (!cargoNdkVersion.toString().contains("4.1.2")) {
+        val cargoNdkProcess = ProcessBuilder("cargo", "ndk", "--version")
+            .directory(rustWorkspaceDir)
+            .redirectErrorStream(true)
+            .start()
+        val cargoNdkVersion = cargoNdkProcess.inputStream.bufferedReader().use { it.readText() }
+        if (cargoNdkProcess.waitFor() != 0 || !cargoNdkVersion.contains("4.1.2")) {
             throw GradleException("Install the pinned cargo-ndk 4.1.2 tool with: cargo install cargo-ndk --version 4.1.2 --locked")
         }
         environment("ANDROID_NDK_HOME", pinnedNdk.absolutePath)
@@ -196,7 +199,7 @@ val writeReleaseProvenance by tasks.registering {
         if (!Regex("^[0-9a-fA-F]{40}$").matches(sourceCommit)) {
             throw GradleException("KIRA_SOURCE_COMMIT must be a full 40-character Git commit SHA.")
         }
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance("SHA-256")
         apk.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
@@ -205,9 +208,9 @@ val writeReleaseProvenance by tasks.registering {
                 digest.update(buffer, 0, count)
             }
         }
-        fun sha256(file: java.io.File): String =
-            java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        fun sha256(file: File): String =
+            MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
         val wrapperProperties = rootProject.projectDir.resolve("gradle/wrapper/gradle-wrapper.properties")
         val cargoLock = repositoryRoot.resolve("rust/Cargo.lock")
@@ -219,7 +222,7 @@ val writeReleaseProvenance by tasks.registering {
                 "version_code=$kiraVersionCode",
                 "version_name=$kiraVersionName",
                 "artifact=" + apk.name,
-                "artifact_sha256=" + digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) },
+                "artifact_sha256=" + digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) },
                 "gradle_version=" + gradle.gradleVersion,
                 "android_gradle_plugin=9.5.0",
                 "kotlin_compose_plugin=2.5.0",
