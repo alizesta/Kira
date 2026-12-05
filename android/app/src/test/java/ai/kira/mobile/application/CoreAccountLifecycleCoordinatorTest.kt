@@ -84,6 +84,26 @@ class CoreAccountLifecycleCoordinatorTest {
     }
 
     @Test
+    fun loginCanRecoverWhenReadingThePreviousLocalSessionFails() = runBlocking {
+        val deviceId = DeviceId(DEVICE_ID)
+        val settings = FakeSettingsCache()
+        val documents = FakeSharedDocumentCache()
+        val next = CoreAccountSession(ACCOUNT_B, deviceId, 300L, true)
+        val accounts = FakeAccounts(
+            initial = null,
+            next = next,
+            currentSessionFailure = IllegalStateException("Stored Keystore session is invalid.")
+        )
+
+        val result = coordinator(accounts, settings, documents)
+            .login("owner@example.com", "correct-password")
+
+        assertEquals(ACCOUNT_B, result.accountId)
+        assertEquals(1, accounts.loginCalls)
+        assertTrue(accounts.currentSession() == next)
+    }
+
+    @Test
     fun loggingBackIntoSameAccountDoesNotInvalidateItsCache() = runBlocking {
         val deviceId = DeviceId(DEVICE_ID)
         val settings = FakeSettingsCache()
@@ -106,13 +126,17 @@ class CoreAccountLifecycleCoordinatorTest {
 
     private class FakeAccounts(
         private var current: CoreAccountSession?,
-        private val next: CoreAccountSession?
+        private val next: CoreAccountSession?,
+        private val currentSessionFailure: Exception? = null
     ) : CoreAccountRepository {
+        var loginCalls = 0
+            private set
+
         override suspend fun register(email: String, password: String, displayName: String) =
-            next ?: error("No next session configured.")
+            (next ?: error("No next session configured.")).also { current = it }
 
         override suspend fun login(email: String, password: String) =
-            (next ?: error("No next session configured.")).also { current = it }
+            (next ?: error("No next session configured.")).also { current = it; loginCalls++ }
 
         override suspend fun refresh() = current ?: error("No active session.")
 
@@ -121,7 +145,10 @@ class CoreAccountLifecycleCoordinatorTest {
             return CoreLogoutResult(localSessionCleared = true, serverRevocationConfirmed = false)
         }
 
-        override suspend fun currentSession() = current
+        override suspend fun currentSession(): CoreAccountSession? {
+            currentSessionFailure?.let { throw it }
+            return current
+        }
     }
 
     private object FakeIdentity : LocalIdentityRepository {

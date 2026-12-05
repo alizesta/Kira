@@ -25,7 +25,7 @@ class CoreAccountLifecycleCoordinator(
 ) {
     suspend fun login(email: String, password: String): CoreAccountSession = withContext(Dispatchers.IO) {
         val deviceId = identity.getOrCreate().deviceId
-        val previous = accounts.currentSession()
+        val previous = currentSessionOrNull()
         val current = accounts.login(email, password)
         invalidatePreviousAccountIfChanged(previous?.accountId, current.accountId, deviceId.value)
         current
@@ -49,13 +49,7 @@ class CoreAccountLifecycleCoordinator(
 
     suspend fun logout(): CoreLogoutResult = withContext(Dispatchers.IO) {
         val deviceId = identity.getOrCreate().deviceId
-        val previous = try {
-            accounts.currentSession()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
+        val previous = currentSessionOrNull()
         // Repository logout still clears local ciphertext even when reading it failed.
         val result = accounts.logout()
         previous?.accountId?.let { accountId ->
@@ -66,6 +60,16 @@ class CoreAccountLifecycleCoordinator(
 
     suspend fun currentSession(): CoreAccountSession? = withContext(Dispatchers.IO) {
         accounts.currentSession()
+    }
+
+    private suspend fun currentSessionOrNull(): CoreAccountSession? = try {
+        accounts.currentSession()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // A corrupt or invalidated local Keystore session is cleared by the repository;
+        // it must not prevent a fresh login or registration.
+        null
     }
 
     private fun invalidatePreviousAccountIfChanged(
