@@ -1,6 +1,10 @@
 package ai.kira.mobile.ui
 
 import ai.kira.mobile.BuildConfig
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.widget.Toast
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -1419,8 +1423,18 @@ private fun LocalDataPortabilitySettings(container: KiraContainer, identity: Loc
 }
 
 
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (true) {
+        if (current is Activity) return current
+        current = (current as? ContextWrapper)?.baseContext ?: return null
+    }
+}
+
 @Composable
 private fun LocalDataErasureSettings(container: KiraContainer) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showDialog by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf("") }
@@ -1436,7 +1450,7 @@ private fun LocalDataErasureSettings(container: KiraContainer) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            "این عملیات برگشت‌ناپذیر است. پس از موفقیت، برنامه را ببند و دوباره اجرا کن تا هویت محلی تازه ساخته شود.",
+            "این عملیات برگشت‌ناپذیر است. پس از پاک‌سازی، برنامه بسته می‌شود؛ برای ساخت هویت محلی تازه آن را دوباره باز کن.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error
         )
@@ -1484,8 +1498,10 @@ private fun LocalDataErasureSettings(container: KiraContainer) {
                             try {
                                 withContext(Dispatchers.IO) { container.eraseAllLocalData() }
                                 completed = true
-                                status = "داده‌های محلی پاک شدند. برنامه را ببند و دوباره اجرا کن."
+                                status = "داده‌های محلی پاک شدند."
                                 showDialog = false
+                                Toast.makeText(context, "داده‌های محلی پاک شدند. برنامه را دوباره باز کن.", Toast.LENGTH_LONG).show()
+                                context.findActivity()?.finishAffinity()
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (_: Exception) {
