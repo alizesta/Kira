@@ -1,13 +1,15 @@
 """Thin vertical slice of the single Harness loop (HNS-027/028). Not wired into the app yet; state is in memory. Limits come from the Rust core."""
 from __future__ import annotations
 
+import json
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
 from ..request_trace import current_request_id, reset_request_id, set_request_id, trace
 from ..tools import protocol
-from ..tools.registry import NEEDS_CONFIRM, OK, ERROR
+from ..tools.registry import NEEDS_CONFIRM, OK, ERROR, redact_secrets
 from .contracts.identity import RunId
 from .dispatcher import Dispatcher
 from .contracts.run import Run, RunInput, RunStatus as S
@@ -31,8 +33,8 @@ class RunState:
 class HarnessRuntime:
     """model(messages) -> reply text; actions go through Dispatcher into the existing ToolRegistry (sole policy gate)."""
 
-    def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600):
-        self.verifiers, self.max_active_seconds = verifiers, max_active_seconds
+    def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600, store=None):
+        self.verifiers, self.max_active_seconds, self.store = verifiers, max_active_seconds, store   # store: kira_harness_core.RunStore
         if max_turns < 1 or max_active_seconds < 1:
             raise ValueError("run budgets must be positive")
         self.model, self.registry, self.max_turns = model, registry, max_turns
@@ -43,6 +45,8 @@ class HarnessRuntime:
         import kira_harness_core
         state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}],
                          cancel if cancel is not None else threading.Event())
+        if self.store is not None:
+            self.store.create(state.run.run_id.value, str(run_input.character_id.value), int(time.time()))
         state.dispatcher = Dispatcher(self.registry, self.verifiers)
         state.budget = kira_harness_core.Budget(self.max_turns, self.max_active_seconds)
         with state.lock:
@@ -56,6 +60,8 @@ class HarnessRuntime:
             if state.run.status != S.PAUSED or state.pending is None:
                 raise ValueError("run is not waiting for approval")
             call, state.pending = state.pending, None      # an approval is consumed exactly once
+            if self.store is not None:
+                self.store.take_pending(state.run.run_id.value)
             state.budget.resume()
 
             def step(st):
@@ -82,7 +88,10 @@ class HarnessRuntime:
 
     # ------------------------------------------------------------ internals
     def _to(self, state, target):
-        state.run = transition(state.run, target, state.run.sequence)
+        before = state.run.sequence
+        state.run = transition(state.run, target, before)
+        if self.store is not None:                          # the durable copy is validated again by the same Rust core
+            self.store.apply(state.run.run_id.value, target.value, before, int(time.time()))
         state.events.append((state.run.sequence, target.value))
         trace("run_state", run_id=state.run.run_id.value, status=target.value, sequence=state.run.sequence)
 
@@ -97,7 +106,10 @@ class HarnessRuntime:
         except Exception as exc:                            # noqa: BLE001 - a run always ends in a known state
             state.error = f"{type(exc).__name__}: {exc}"
             if state.run.status not in TERMINAL:
-                self._to(state, S.FAILED)
+                try:
+                    self._to(state, S.FAILED)
+                except Exception as persist:                # noqa: BLE001 - keep the original failure visible
+                    state.error += f"; store: {persist}"
         finally:
             if token is not None:
                 reset_request_id(token)
@@ -153,11 +165,19 @@ class HarnessRuntime:
             self._to(state, S.APPROVAL_REQUIRED)
             self._to(state, S.PAUSED)
             state.budget.pause()
+            self._save_pending(state)
             return
         if result.status in (OK, ERROR):
             self._to(state, S.ACTION_RUNNING)
         self._to(state, S.ACTION_RESULT)
         self._feed(state, result.tool, result.status, result.text)
+
+    def _save_pending(self, state):
+        if self.store is None or state.pending is None:
+            return
+        text = json.dumps(state.pending, ensure_ascii=False, default=str)
+        if redact_secrets(text) == text:                    # secrets are never written to disk
+            self.store.save_pending(state.run.run_id.value, text)
 
     @staticmethod
     def _feed(state, tool, status, text):

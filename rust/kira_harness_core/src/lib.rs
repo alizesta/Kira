@@ -6,6 +6,9 @@ pub enum Status {
     ActionRunning, ActionResult, Finalizing, Completed, Failed, Cancelled, Expired, SafeStop, RecoveryRequired,
 }
 
+#[cfg(feature = "store")]
+pub mod store;
+
 use Status::*;
 
 const NAMES: [(Status, &str); 17] = [
@@ -214,6 +217,49 @@ mod python {
         }
     }
 
+    #[cfg(feature = "store")]
+    #[pyclass(name = "RunStore")]
+    struct PyRunStore(crate::store::RunStore);
+
+    #[cfg(feature = "store")]
+    #[pymethods]
+    impl PyRunStore {
+        /// `path=None` keeps the store in memory (tests, incognito).
+        #[new]
+        #[pyo3(signature = (path=None))]
+        fn new(path: Option<&str>) -> PyResult<Self> {
+            let store = match path {
+                Some(p) => crate::store::RunStore::open(std::path::Path::new(p)),
+                None => crate::store::RunStore::in_memory(),
+            };
+            store.map(Self).map_err(err)
+        }
+        fn create(&self, run_id: &str, character: &str, now: i64) -> PyResult<(String, u64)> {
+            self.0.create(run_id, character, now).map(|r| (r.status, r.sequence)).map_err(err)
+        }
+        fn get(&self, run_id: &str) -> PyResult<(String, u64)> {
+            self.0.get(run_id).map(|r| (r.status, r.sequence)).map_err(err)
+        }
+        /// Returns the new sequence; raises ValueError on an illegal or stale transition.
+        fn apply(&self, run_id: &str, to: &str, expected: u64, now: i64) -> PyResult<u64> {
+            self.0.apply(run_id, to, expected, now).map(|r| r.sequence).map_err(err)
+        }
+        fn stop_all(&self, now: i64) -> PyResult<usize> {
+            self.0.stop_all(now).map_err(err)
+        }
+        fn save_pending(&self, run_id: &str, payload: &str) -> PyResult<()> {
+            self.0.save_pending(run_id, payload).map_err(err)
+        }
+        fn take_pending(&self, run_id: &str) -> PyResult<Option<String>> {
+            self.0.take_pending(run_id).map_err(err)
+        }
+    }
+
+    #[cfg(feature = "store")]
+    fn err(e: crate::store::StoreError) -> PyErr {
+        PyValueError::new_err(e.to_string())
+    }
+
     #[pyfunction]
     fn confirmation_reason(permission: u8, tainted: bool) -> &'static str {
         super::confirmation_reason(permission, tainted)
@@ -224,6 +270,8 @@ mod python {
         m.add_class::<PyRepeatGuard>()?;
         m.add_class::<PyGrants>()?;
         m.add_class::<PyBudget>()?;
+        #[cfg(feature = "store")]
+        m.add_class::<PyRunStore>()?;
         m.add_function(wrap_pyfunction!(confirmation_reason, m)?)?;
         m.add_function(wrap_pyfunction!(transition, m)?)
     }

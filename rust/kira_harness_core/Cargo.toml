@@ -11,8 +11,10 @@ name = "kira_harness_core"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = []
+default = ["store"]
+store = ["dep:rusqlite"]
 python-extension = ["dep:pyo3", "pyo3/extension-module"]
 
 [dependencies]
 pyo3 = { version = "0.30.1", optional = true }
+rusqlite = { version = "0.32", features = ["bundled"], optional = true }
