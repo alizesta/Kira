@@ -5,6 +5,7 @@ import androidx.annotation.Keep
 import androidx.annotation.WorkerThread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -57,7 +58,8 @@ internal data class NativeBridgeRequest(
         EMOTION_SNAPSHOT("emotion_snapshot"),
         EMOTION_APPLY_EVENT("emotion_apply_event"),
         MEMORY_RETRIEVE("memory_retrieve"),
-        MEMORY_ADD_NOTE("memory_add_note")
+        MEMORY_ADD_NOTE("memory_add_note"),
+        VOICE_PROSODY("voice_resolve_prosody")
     }
 
     fun toJson(): String {
@@ -227,6 +229,22 @@ internal class RustEngineSession internal constructor(
 
     suspend fun normalizeTtsText(text: String): String = withContext(Dispatchers.IO) {
         RustEngineBridge.normalizeTtsText(text)
+    }
+
+    suspend fun resolveVoiceProsody(
+        emotions: List<String>,
+        intensity: Float? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        require(emotions.size <= 2 && emotions.all { it.isNotBlank() && it.length <= 32 })
+        require(intensity == null || intensity.isFinite())
+        val payload = JSONObject().put("emotions", JSONArray(emotions))
+        intensity?.let { payload.put("intensity", it.toDouble()) }
+        val request = NativeBridgeRequest(
+            operation = NativeBridgeRequest.Operation.VOICE_PROSODY,
+            payload = payload
+        )
+        RustEngineBridge.invoke(requireOpenHandle(), request.toJson()).requireSuccess().payload
+            ?: throw NativeBridgeException(NativeBridgeErrorCode.INTERNAL, "Rust voice prosody result is missing.")
     }
 
     suspend fun validateAudio(samples: FloatArray, sampleRate: Int = SHENAVA_SAMPLE_RATE): NativeBridgeResponse =
