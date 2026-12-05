@@ -1,0 +1,8 @@
+[
+  {"name": "plain answer", "replies": ["سلام"], "tools": [], "end": "completed", "ran": []},
+  {"name": "read then answer", "replies": ["@read", "done"], "tools": ["ok"], "end": "completed", "ran": ["read"]},
+  {"name": "failed read then answer", "replies": ["@read", "sorry"], "tools": ["error"], "end": "completed", "ran": ["read"]},
+  {"name": "blind repeat is refused", "replies": ["@write", "@write", "sorry"], "tools": ["error"], "end": "completed", "ran": ["write"]},
+  {"name": "sensitive pauses", "replies": ["@erase"], "tools": ["needs_confirmation"], "end": "paused", "ran": ["erase"]},
+  {"name": "endless tools stop on budget", "replies": ["@read", "@read", "@read"], "tools": ["ok", "ok", "ok"], "max_turns": 3, "end": "safe_stop", "ran": ["read", "read", "read"]}
+]

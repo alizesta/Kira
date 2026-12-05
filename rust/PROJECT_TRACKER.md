@@ -226,8 +226,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 10 — Verification, security, performance and Windows (HNS-145–HNS-162)
 
-- [ ] **HNS-145 — Fixtures and contract tests (merges 145–148).** Fake providers/tools; state, ACI, policy and approval cases.
-- [ ] **HNS-149 — Golden corpus and replay (merges 149–150).** Extends the HNS-172 scenarios.
+- [~] **HNS-145 — Fixtures and contract tests (merges 145–148).** Fake providers/tools; state, ACI, policy and approval cases. (fake model/tool fixtures and state, policy, approval tests in tests/test_harness_*)
+- [~] **HNS-149 — Golden corpus and replay (merges 149–150).** Extends the HNS-172 scenarios. (six golden run scenarios in tests/golden/harness_runs.json; HNS-172 live scenarios open)
 - [~] **HNS-151 — Fault, injection and concurrency tests (merges 151–153).** (duplicate approvals, stop-while-paused, parallel character runs tested; fault and injection matrix open)
 - [ ] **HNS-154 — Personal-PC security check (merges 154–156, 159).** Job Object/restricted worker, supervisor boundary, secrets, egress, dependencies.
 - [ ] **HNS-157 — Performance and soak (merges 157–158).**
