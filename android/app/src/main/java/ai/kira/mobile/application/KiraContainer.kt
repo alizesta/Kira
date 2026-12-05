@@ -157,10 +157,11 @@ class KiraContainer(context: Context) {
         cancelActiveChatJobs()
         discardVoiceInputIfInitialized()
         stopVoiceOutputIfInitialized()
-        rustDomainRepository.closeAll()
         ScreenContextFrameBus.clearForErasure()
         KiraScreenCaptureService.erase(appContext)
         KiraFloatingAssistantService.stop(appContext)
+        NotificationCapabilityPreferences.clear(appContext)
+        rustDomainRepository.closeAll()
 
         listOfNotNull(
             appContext.filesDir,
@@ -172,7 +173,6 @@ class KiraContainer(context: Context) {
 
         AndroidKeyStoreSecretVault().deleteAllKeys()
         AndroidKeyStoreCoreSessionStore(appContext).erase()
-        NotificationCapabilityPreferences.clear(appContext)
         localDatabase.eraseAllLocalData()
     }
 
