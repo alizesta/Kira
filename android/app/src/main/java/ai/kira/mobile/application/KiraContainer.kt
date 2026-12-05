@@ -213,6 +213,38 @@ class KiraContainer(context: Context) {
                 )
                 JSONObject().put("models", JSONArray(models))
             }
+            registerHandler("kira.android.provider.discover.setup") { input, invocation ->
+                val models = providers.discoverModels(
+                    invocation.accountId, invocation.deviceId,
+                    input.getString("provider_id"), input.getString("api_key")
+                )
+                JSONObject().put("models", JSONArray(models))
+            }
+            registerHandler("kira.android.provider.connect") { input, invocation ->
+                val route = providers.connect(
+                    invocation.accountId, invocation.deviceId,
+                    input.getString("provider_id"), input.getString("model_id"), input.getString("api_key")
+                )
+                JSONObject()
+                    .put("provider_id", route.providerId)
+                    .put("model_id", route.modelId)
+                    .put("enabled", route.enabled)
+            }
+            registerHandler("kira.android.provider.route.enabled") { input, invocation ->
+                providers.setEnabled(
+                    invocation.accountId, invocation.deviceId,
+                    input.getString("provider_id"), input.getBoolean("enabled")
+                )
+                JSONObject().put("updated", true)
+            }
+            registerHandler("kira.android.provider.route.move") { input, invocation ->
+                val delta = input.getInt("delta")
+                require(delta == -1 || delta == 1)
+                providers.move(
+                    invocation.accountId, invocation.deviceId, input.getString("provider_id"), delta
+                )
+                JSONObject().put("updated", true)
+            }
             registerHandler("kira.android.voice.capture.start") { _, _ ->
                 voiceInputController.start()
                 if (voiceInputController.state.value !is VoiceInputState.Recording) {
