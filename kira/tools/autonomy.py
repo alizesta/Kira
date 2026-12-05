@@ -709,7 +709,7 @@ class AutonomyMixin:
             requested = tp.step(requested_step)
             if requested is None:
                 results.append(ToolResult(name, BAD_ARGS, f"مرحله‌ی {requested_step} در برنامه وجود ندارد یا شناسه‌ی آن مبهم است؛ این فراخوانی اجرا نشد.", args, tool.level))
-                notes.append(f"rejected tool call for unknown or ambiguous step {requested_step}")
+                notes.append(f"rejected tool call for unknown step {requested_step} (missing or ambiguous)")
                 continue
             if requested.tool != name:
                 results.append(ToolResult(name, BAD_ARGS, f"ابزار «{name}» با ابزار تعریف‌شده برای مرحله‌ی {requested.id} («{requested.tool or 'بدون ابزار'}») مطابقت ندارد؛ برنامه باید اصلاح شود.", args, tool.level))

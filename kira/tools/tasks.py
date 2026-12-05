@@ -22,6 +22,7 @@ import re
 import tempfile
 import threading
 import time
+from pathlib import Path
 import uuid
 from dataclasses import dataclass, field
 
@@ -430,7 +431,7 @@ class TaskStore:
     """The active plan plus a few finished ones, in ``kira_tasks.json`` (memory only when no folder is given)."""
 
     def __init__(self, data_dir=None):
-        self.path = (data_dir / FILE_NAME) if data_dir is not None else None
+        self.path = (Path(data_dir) / FILE_NAME) if data_dir is not None else None
         self.plans: list[TaskPlan] = []
         self.lock = threading.RLock()
         self._load_failed = False
