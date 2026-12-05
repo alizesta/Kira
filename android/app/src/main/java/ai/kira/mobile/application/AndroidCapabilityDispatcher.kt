@@ -120,6 +120,19 @@ class AndroidCapabilityDispatcher(
         }
     }
 
+    /** Fails composition if any catalog entry claims implementation without a fixed handler. */
+    internal fun requireCompleteHandlerRegistry() {
+        val expected = AndroidCapabilityCatalog.all
+            .filter { it.availability == ai.kira.mobile.domain.model.CapabilityAvailability.IMPLEMENTED }
+            .map { it.id }
+            .toSet()
+        val actual = handlers.keys.toSet()
+        check(actual == expected) {
+            "Capability handler registry mismatch; missing=" + (expected - actual).sorted() +
+                ", unexpected=" + (actual - expected).sorted()
+        }
+    }
+
     /** Use only from an actual user-initiated UI callback; the callback is the approval gesture. */
     internal suspend fun dispatchFromUserInterface(
         capabilityId: String,
