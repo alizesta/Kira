@@ -51,6 +51,7 @@ import ai.kira.mobile.domain.repository.ModelGateway
 import ai.kira.mobile.data.remote.OkHttpProviderTransport
 import ai.kira.mobile.application.routing.RoutedModelGateway
 import ai.kira.mobile.platform.documents.AndroidDocumentReader
+import ai.kira.mobile.platform.screen.KiraScreenCaptureService
 import ai.kira.mobile.platform.rust.RustDomainRepository
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
@@ -153,6 +154,19 @@ class KiraContainer(context: Context) {
                     .put("mime_type", document.mimeType)
                     .put("byte_count", document.byteCount)
                     .put("text", document.text)
+            }
+            registerHandler("kira.android.screen.capture.start") { _, invocation ->
+                val token = invocation.confirmationToken
+                    ?: throw SecurityException("MediaProjection consent token is required.")
+                val (resultCode, resultData) = takeMediaProjectionConsent(
+                    token, invocation.accountId, invocation.deviceId
+                )
+                KiraScreenCaptureService.start(appContext, resultCode, resultData)
+                JSONObject().put("accepted", true)
+            }
+            registerHandler("kira.android.screen.capture.stop") { _, _ ->
+                KiraScreenCaptureService.stop(appContext)
+                JSONObject().put("accepted", true)
             }
         }
     }
