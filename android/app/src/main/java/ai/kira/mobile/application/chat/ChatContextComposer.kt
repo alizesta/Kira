@@ -11,6 +11,7 @@ import ai.kira.mobile.domain.model.ModelMessageRole
 import ai.kira.mobile.domain.model.SessionId
 import ai.kira.mobile.domain.repository.ConversationRepository
 import ai.kira.mobile.domain.repository.LocalMemoryRepository
+import ai.kira.mobile.application.skills.CharacterSkillPreferencesService
 
 data class ChatContextBudget(
     val maxInputTokens: Int = 6_144,
@@ -55,7 +56,8 @@ class ChatContextComposer(
     private val conversations: ConversationRepository,
     val budget: ChatContextBudget = ChatContextBudget(),
     private val localMemory: LocalMemoryRepository? = null,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val skillPreferences: CharacterSkillPreferencesService? = null
 ) {
     fun compose(
         accountId: AccountId,
@@ -78,11 +80,17 @@ class ChatContextComposer(
             localMemory?.active(accountId, deviceId, characterId, sessionId, memoryNow, MAX_MEMORY_ENTRIES).orEmpty(),
             semanticMemories
         )
-        val composedSystemInstruction = if (memoryBlock.isEmpty()) systemInstruction else {
+        val baseInstruction = if (memoryBlock.isEmpty()) systemInstruction else {
             systemInstruction + "\n\n" + memoryBlock
         }
+        val skillBlock = skillPreferences?.promptContribution(accountId, deviceId, characterId).orEmpty()
+        val skillBudget = (budget.maxComposedSystemInstructionChars - baseInstruction.length - 2).coerceAtLeast(0)
+        val boundedSkillBlock = if (skillBlock.isBlank() || skillBudget == 0) "" else safePrefix(skillBlock, skillBudget)
+        val composedSystemInstruction = if (boundedSkillBlock.isEmpty()) baseInstruction else {
+            baseInstruction + "\n\n" + boundedSkillBlock
+        }
         require(composedSystemInstruction.length <= budget.maxComposedSystemInstructionChars) {
-            "Character instruction and local memory exceed the configured system context limit."
+            "Character instruction, local memory and mobile Skills exceed the configured context limit."
         }
         var remainingTokens = budget.maxInputTokens - estimateTokens(composedSystemInstruction)
         require(remainingTokens > 0) { "System instruction and local memory leave no input budget for conversation history." }
