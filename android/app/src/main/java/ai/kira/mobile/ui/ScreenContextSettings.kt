@@ -12,7 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -110,7 +108,8 @@ internal fun ScreenContextSettings(container: KiraContainer, identity: LocalIden
                 } else {
                     requestProjectionConsent()
                 }
-            }
+            },
+            enabled = identity != null
         ) { Text(if (active) "توقف اشتراک صفحه" else "شروع اشتراک صفحه") }
         Text(
             if (active) "نشست صفحه فعال است؛ برای توقف از همین‌جا یا اعلان دائمی استفاده کن."
