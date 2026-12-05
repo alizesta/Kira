@@ -1,0 +1,55 @@
+package ai.kira.mobile.domain.policy
+
+import ai.kira.mobile.domain.model.AndroidCapabilityDescriptor
+import ai.kira.mobile.domain.model.CapabilityAvailability
+import ai.kira.mobile.domain.model.CapabilityEffect
+import ai.kira.mobile.domain.model.CapabilityInputField
+import ai.kira.mobile.domain.model.CapabilityInputType
+import ai.kira.mobile.domain.model.CapabilityPermission
+
+/** Versioned inventory only. The dispatcher and Android OS independently authorize each invocation. */
+object AndroidCapabilityCatalog {
+    private val descriptors = listOf(
+        AndroidCapabilityDescriptor(
+            "kira.android.voice.capture.start", 1, emptyList(),
+            CapabilityPermission.RECORD_AUDIO, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.IMPLEMENTED, true, 128, 30_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.voice.capture.stop", 1, emptyList(),
+            CapabilityPermission.NONE, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.IMPLEMENTED, false, 128, 10_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.voice.speak", 1,
+            listOf(CapabilityInputField("text", CapabilityInputType.STRING, maxLength = 20_000)),
+            CapabilityPermission.NONE, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.IMPLEMENTED, true, 24_000, 30_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.document.read", 1,
+            listOf(CapabilityInputField("uri", CapabilityInputType.STRING, maxLength = 2_048)),
+            CapabilityPermission.USER_SELECTED_DOCUMENT, CapabilityEffect.READ_ONLY,
+            CapabilityAvailability.IMPLEMENTED, false, 4_096, 15_000, 2, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.screen.capture.start", 1, emptyList(),
+            CapabilityPermission.MEDIA_PROJECTION, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.REQUIRES_RUNTIME_CONSENT, true, 128, 15_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.notifications.read", 1, emptyList(),
+            CapabilityPermission.NOTIFICATION_LISTENER, CapabilityEffect.READ_ONLY,
+            CapabilityAvailability.UNSUPPORTED, false, 128, 5_000, 1, 26
+        ),
+        AndroidCapabilityDescriptor(
+            "kira.android.camera.capture", 1, emptyList(),
+            CapabilityPermission.CAMERA, CapabilityEffect.DEVICE_CAPTURE,
+            CapabilityAvailability.UNSUPPORTED, true, 128, 15_000, 1, 26
+        )
+    ).associateBy { it.id }
+
+    val all: List<AndroidCapabilityDescriptor> = descriptors.values.sortedBy { it.id }
+
+    fun get(id: String): AndroidCapabilityDescriptor? = descriptors[id]
+}
