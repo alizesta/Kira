@@ -33,7 +33,8 @@ Every dispatch verifies the installation's current local account/device identity
 | \`kira.android.voice.speak.stop\` | One-use user grant | Stops active speech output |
 | \`kira.android.document.read\` | User-selected \`content://\` read grant | Reads only the selected supported text document with existing MIME/byte/character bounds |
 | \`kira.android.screen.capture.start\` | Android MediaProjection result + notification permission where required + one-use user grant | Consumes an in-memory, account/device-bound consent token and starts the foreground capture service |
-| \`kira.android.screen.capture.stop\` | One-use user grant | Stops the foreground capture service |\n| \`kira.android.camera.capture\` | UI-origin-only + one-use user grant; no Kira CAMERA runtime permission | Opens the system camera UI and retains only its bounded thumbnail in RAM for manual chat attachment |
+| \`kira.android.screen.capture.stop\` | One-use user grant | Stops the foreground capture service |
+| \`kira.android.camera.capture\` | UI-origin-only + one-use user grant; no Kira CAMERA runtime permission | Opens the system camera UI and retains only its bounded thumbnail in RAM for manual chat attachment |
 
 \`kira.android.notifications.read\` remains explicitly \`UNSUPPORTED\`; no handler is registered. Camera capture is now a UI-only, system-camera thumbnail handoff; it is not continuous capture or a full-resolution camera pipeline. A catalog entry is never treated as proof that a feature is available.
 
