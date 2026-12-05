@@ -82,9 +82,10 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 1 — Contract foundation and typed boundaries (HNS-010–HNS-024)
 
 - [~] **HNS-010 — IN PROGRESS (@Claude; identities and Run types added; owner verification pending) — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
-- [ ] **HNS-013 — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
-- [ ] **HNS-018 — Adapter, profile and facade protocols (merges 018–020).**
+- [x] **HNS-013 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
+- [x] **HNS-018 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING — Adapter, profile and facade protocols (merges 018–020).**
 - [ ] **HNS-021 — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
+
 
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
 
@@ -103,6 +104,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-037 — Integrate runtime startup and shutdown.** Register exactly one runtime through `kira/ui/bootstrap.py`/`kira/app/feature_modules.py`; drain runs before teardown.
 - [~] **HNS-038 — IN PROGRESS (@Claude; regression test added; legacy Chat/Kode loops remain until cutover) — Verify runtime is the sole top-level loop.** Trace production entry points and add a regression check that no profile starts a nested agent loop.
 
+
 ### Phase 3 — Context, trust and character/session model (HNS-039–HNS-051)
 
 - [x] **HNS-039 — DONE (@Claude; docs/HARNESS_PROMPT_PATHS.md) — Inventory all prompt/context assembly paths.** Find production prompt builders and call sites for Chat, ToolAgent, Kode, KSE and provider-specific requests.
@@ -119,6 +121,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-050 — IN PROGRESS (@Claude; tool results cannot forge protocol tags or attributes, external results taint the turn; labelled context sources open). Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
 - [ ] **HNS-051 — Scope context caches and disposal.** Key cache by character/session/run, enforce TTL/size and clear ephemeral data on close.
 
+
 ### Phase 4 — One model gateway and provider compatibility (HNS-052–HNS-061)
 
 - [~] **HNS-052 — IN PROGRESS (@Claude): `kira/harness/gateway.py` over `HybridRouter`.** Text streaming done. Open: native function calling.
@@ -131,6 +134,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-059 — Prevent duplicate response and tool replay.** Use emitted-output state and invocation idempotency to prevent failover from repeating side effects. (verified: interrupted reply executes nothing; successful-invocation ledger pending HNS-099) (Dispatcher refuses replaying a succeeded sensitive action within a run)
 - [ ] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry.
 - [~] **HNS-061 — IN PROGRESS (@Claude; fake-router contract tests; provider parity open). Add model-gateway contract tests.** Test provider parity with fixtures/mocks; do not make real external calls or change defaults.
+
 
 ### Phase 5 — One capability catalogue, ACI and dispatch (HNS-062–HNS-075)
 
@@ -149,6 +153,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor.
 - [~] **HNS-075 — Prove every tool entry path converges.** Audit every production invocation path; each must reach the same ACI dispatcher exactly once. (audited and guarded by test; legacy paths in agent.py and autonomy.py bypass the Dispatcher until cutover)
 
+
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)
 
 - [~] **HNS-076 — Specify CapabilityPolicyEngine decision contract.** Define deterministic inputs, policy version, precedence and ALLOW/DENY/REQUIRE_APPROVAL. (PolicyDecision contract and POLICY_VERSION exist; precedence spec and engine open)
@@ -166,6 +171,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat. (verified: audit failure ends in recovery_required, no retry; blocking before execution when journal is down still open) (tested: failed POLICY_CHECK write blocks the action)
 - [~] **HNS-089 — IN PROGRESS (@Claude; path traversal, link escape, secret names, approval replay and tool-catalogue spoofing, taint, permission downgrade and cross-session approval covered; injection and taint bypass paths open) — Add adversarial policy tests.** Cover injection, confused deputy, path traversal, scope escalation, tool spoofing, taint bypass and policy downgrade.
 
+
 ### Phase 7 — Planning, RunStore and state migration (HNS-090–HNS-104)
 
 - [~] **HNS-090 — Adapt existing planner parsing.** Keep `kira/tools/planner.py` plan/review parsing as a Harness planner adapter; remove independent execution decisions. (inventory: planner.py parsing is already side-effect free and forces confirmation on sensitive tools; planned turns are recorded as Harness runs via harness/plan_profile.py; planned tool steps execute through the run Dispatcher with file verifiers; step loop and confirmation still in ToolAgent)
@@ -177,6 +183,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).**
 - [ ] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).**
 - [~] **HNS-102 — IN PROGRESS (@Claude; interrupted-run recovery, newer-schema and damaged-file tests; backup and rollback open). Backup, rollback and crash-recovery tests (merges 102–104).**
+
 
 ### Phase 8 — Execution broker, coding and KSE integration (HNS-105–HNS-124)
 
@@ -201,6 +208,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-123 — Implement KSE same-Run end-to-end flow.** Inspect→diagnose→plan→review→approval→stage→validate→deliver/deploy→verify→report share one Run.
 - [ ] **HNS-124 — Prove coding and KSE have no nested loops.** Static call graph and integration tests show only Harness owns model/tool/review orchestration.
 
+
 ### Phase 9 — Existing Kira feature adapters and parity (HNS-125–HNS-144)
 
 - [ ] **HNS-125 — Connect Chat submission to Harness admission.** Adapt `ChatApplicationService.submit_message()` to create one RunInput while preserving FIFO, attachments and UI semantics.
@@ -224,6 +232,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-143 — Connect diagnostics and log reading.** Reuse RuntimeLogWriter, request_trace and bounded log tools; one trace ID spans the Run. (model, tool and run share one trace id, tested; log tools wiring open)
 - [ ] **HNS-144 — Prove user-facing capability parity.** Build a feature matrix for Chat, Voice, Vision, Game, Research, Kode, KSE, Skills, MCP and settings.
 
+
 ### Phase 10 — Verification, security, performance and Windows (HNS-145–HNS-162)
 
 - [~] **HNS-145 — Fixtures and contract tests (merges 145–148).** Fake providers/tools; state, ACI, policy and approval cases. (fake model/tool fixtures and state, policy, approval tests in tests/test_harness_*)
@@ -232,6 +241,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-154 — Personal-PC security check (merges 154–156, 159).** Job Object/restricted worker, supervisor boundary, secrets, egress, dependencies.
 - [ ] **HNS-157 — Performance and soak (merges 157–158).**
 - [ ] **HNS-160 — Runbook, run metrics and cutover readiness (merges 160–162).**
+
 
 ### Phase 11 — Controlled cutover and retirement (HNS-163–HNS-171)
 
@@ -244,6 +254,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-169 — Remove dead adapters and duplicate paths.** Repository call-site audit; remove only unreachable code and obsolete writers after migration proof.
 - [ ] **HNS-170 — Complete Windows data migration and recovery acceptance.** Use copied real Kira/Ren/Mika data; verify backup, restore, restart, recovery and no cross-character leakage.
 - [ ] **HNS-171 — Owner acceptance and architecture freeze.** Confirm all features retained, one execution/policy/store/dispatch authority active, retirements reversible and gates documented.
+
 
 ### Phase 12 — Harness quality and Jarvis capabilities (HNS-172–HNS-183)
 
