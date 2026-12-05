@@ -17,6 +17,7 @@ object ScreenContextFrameBus {
     private val mutableStatus = MutableStateFlow<String?>(null)
     private val mutableLatestFrame = MutableStateFlow<ScreenContextFrame?>(null)
     private val mutableSelectedFrame = MutableStateFlow<ScreenContextFrame?>(null)
+    private var frameGeneration = 0L
 
     val active: StateFlow<Boolean> = mutableActive.asStateFlow()
     val status: StateFlow<String?> = mutableStatus.asStateFlow()
@@ -44,9 +45,22 @@ object ScreenContextFrameBus {
 
     /** Publishes a user-captured still as a manually attachable frame; it is never sent automatically. */
     @Synchronized
-    internal fun publishSelected(frame: ScreenContextFrame) {
+    internal fun currentGeneration(): Long = frameGeneration
+
+    @Synchronized
+    internal fun publishSelected(frame: ScreenContextFrame, expectedGeneration: Long): Boolean {
+        if (expectedGeneration != frameGeneration) return false
         mutableLatestFrame.value = null
         mutableSelectedFrame.value = frame
+        return true
+    }
+
+    @Synchronized
+    internal fun clearForErasure() {
+        frameGeneration++
+        mutableActive.value = false
+        mutableLatestFrame.value = null
+        mutableSelectedFrame.value = null
     }
 
     @Synchronized

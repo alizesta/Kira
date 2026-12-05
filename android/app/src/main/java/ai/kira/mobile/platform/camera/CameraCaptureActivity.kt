@@ -11,6 +11,8 @@ import ai.kira.mobile.platform.screen.ScreenContextFrameBus
  * Kira never opens the camera device or requests CAMERA permission itself.
  */
 class CameraCaptureActivity : ComponentActivity() {
+    private var frameGenerationAtLaunch: Long = 0L
+
     private val cameraLauncher = registerForActivityResult(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
@@ -21,10 +23,13 @@ class CameraCaptureActivity : ComponentActivity() {
             if (frame == null) {
                 ScreenContextFrameBus.setStatus("تصویر دوربین از محدودیت اندازه یا حجم مجاز عبور کرد و نگه‌داری نشد.")
             } else {
-                ScreenContextFrameBus.publishSelected(frame)
-                ScreenContextFrameBus.setStatus(
-                    "پیش‌نمایش دوربین آماده است؛ فقط با انتخاب پیوست و فشردن ارسال در چت استفاده می‌شود."
-                )
+                if (ScreenContextFrameBus.publishSelected(frame, frameGenerationAtLaunch)) {
+                    ScreenContextFrameBus.setStatus(
+                        "پیش‌نمایش دوربین آماده است؛ فقط با انتخاب پیوست و فشردن ارسال در چت استفاده می‌شود."
+                    )
+                } else {
+                    ScreenContextFrameBus.setStatus("تصویر پس از پاک‌سازی داده‌ها دور انداخته شد.")
+                }
             }
         }
         finish()
@@ -33,6 +38,7 @@ class CameraCaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
+            frameGenerationAtLaunch = ScreenContextFrameBus.currentGeneration()
             try {
                 cameraLauncher.launch(null)
             } catch (_: Exception) {

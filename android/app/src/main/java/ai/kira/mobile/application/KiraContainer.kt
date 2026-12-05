@@ -153,11 +153,9 @@ class KiraContainer(context: Context) {
         discardVoiceInputIfInitialized()
         stopVoiceOutputIfInitialized()
         rustDomainRepository.closeAll()
-        ScreenContextFrameBus.setActive(false)
+        ScreenContextFrameBus.clearForErasure()
         KiraScreenCaptureService.erase(appContext)
         KiraFloatingAssistantService.stop(appContext)
-        ScreenContextFrameBus.clearSelectedFrame()
-        ScreenContextFrameBus.clearLatestFrame()
 
         listOfNotNull(
             appContext.filesDir,
