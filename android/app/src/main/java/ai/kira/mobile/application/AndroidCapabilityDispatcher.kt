@@ -236,6 +236,9 @@ class AndroidCapabilityDispatcher(
         if (Build.VERSION.SDK_INT < descriptor.minimumAndroidApi) {
             return failure(invocation.capabilityId, "ANDROID_VERSION_UNSUPPORTED")
         }
+        if (!CapabilityOriginPolicy.allows(invocation.capabilityId, invocation.origin)) {
+            return failure(invocation.capabilityId, "UI_ONLY_CAPABILITY")
+        }
         if (invocation.origin == CapabilityOrigin.USER_PREFERENCE &&
             invocation.capabilityId != "kira.android.voice.speak"
         ) return failure(invocation.capabilityId, "INVALID_CAPABILITY_ORIGIN")
