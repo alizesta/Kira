@@ -128,7 +128,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-056 — Preserve provider route policy.** Retain Route Manager ordering, explicit routes, role constraints, quota cooldowns and provider isolation.
 - [ ] **HNS-057 — Preserve local-model semantics.** Validate Ollama and local models through the same gateway/text-tool adapter.
 - [~] **HNS-058 — IN PROGRESS (@Claude; provider abort after Stop ends the Run cancelled; deadline-to-provider abort open). Unify model cancellation and timeout mapping.** Map provider abort, request cancellation and Run deadline to one outcome.
-- [ ] **HNS-059 — Prevent duplicate response and tool replay.** Use emitted-output state and invocation idempotency to prevent failover from repeating side effects.
+- [~] **HNS-059 — Prevent duplicate response and tool replay.** Use emitted-output state and invocation idempotency to prevent failover from repeating side effects. (verified: interrupted reply executes nothing; successful-invocation ledger pending HNS-099)
 - [ ] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry.
 - [~] **HNS-061 — IN PROGRESS (@Claude; fake-router contract tests; provider parity open). Add model-gateway contract tests.** Test provider parity with fixtures/mocks; do not make real external calls or change defaults.
 
