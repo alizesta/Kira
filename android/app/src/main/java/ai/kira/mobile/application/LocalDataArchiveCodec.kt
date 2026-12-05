@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.UUID
@@ -41,11 +42,15 @@ internal object LocalDataArchiveCodec {
 
     fun parseAndValidate(bytes: ByteArray): Parsed {
         require(bytes.isNotEmpty() && bytes.size <= MAX_ARCHIVE_BYTES) { "Archive size is invalid." }
-        val text = StandardCharsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
+        val text = try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (error: CharacterCodingException) {
+            throw IllegalArgumentException("Archive encoding is invalid.", error)
+        }
         val envelope = JSONObject(text)
         requireKeys(envelope, setOf("format", "version", "archive_id", "created_at", "payload", "sha256"))
         require(envelope.getString("format") == FORMAT) { "Unsupported archive format." }
