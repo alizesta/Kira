@@ -54,16 +54,12 @@ class CharacterSkillPreferencesServiceTest {
         assertFalse(prompt.contains("memory.lookup"))
     }
 
-    @Test
-    fun readAloudSkillRetainsPerExecutionConfirmationRequirement() {
-        val repository = FakePreferences()
-        val service = CharacterSkillPreferencesService(repository)
-        val account = AccountId("local:device")
-        val device = DeviceId("device")
-        service.setEnabled(account, device, CharacterId.REN, "kira.skill.voice.read_aloud", true)
-        val descriptor = service.availableSkills(CharacterId.REN).first { it.id == "kira.skill.voice.read_aloud" }
-        assertTrue(descriptor.requiresUserConfirmation)
-        assertTrue(service.isEnabled(account, device, CharacterId.REN, descriptor.id))
+    @Test(expected = IllegalArgumentException::class)
+    fun explicitDeviceOutputSkillIsNotInInitialReadOnlySubset() {
+        CharacterSkillPreferencesService(FakePreferences()).setEnabled(
+            AccountId("local:device"), DeviceId("device"), CharacterId.REN,
+            "kira.skill.voice.read_aloud", true
+        )
     }
 
     @Test(expected = IllegalArgumentException::class)
