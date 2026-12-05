@@ -66,6 +66,7 @@ import ai.kira.mobile.data.remote.OkHttpProviderTransport
 import ai.kira.mobile.application.routing.RoutedModelGateway
 import ai.kira.mobile.platform.documents.AndroidDocumentReader
 import ai.kira.mobile.platform.screen.KiraScreenCaptureService
+import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 import ai.kira.mobile.platform.rust.RustDomainRepository
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
@@ -147,6 +148,9 @@ class KiraContainer(context: Context) {
     /** Installation-local erasure; remote Core account data is never touched. */
     suspend fun eraseAllLocalData() {
         rustDomainRepository.closeAll()
+        KiraScreenCaptureService.stop(appContext)
+        ScreenContextFrameBus.clearSelectedFrame()
+        ScreenContextFrameBus.clearLatestFrame()
 
         listOfNotNull(
             appContext.filesDir,
