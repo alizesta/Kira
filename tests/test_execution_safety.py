@@ -100,6 +100,7 @@ class ToolArgumentValidationTests(unittest.TestCase):
             params=(Param("percent", "integer", required=True),),
             level=ACTION,
         )
+        self.registry = ToolRegistry()
         self.registry.register(tool)
         result = self.registry.execute("set_volume", {"percent": 50, "percennt": 80})
         self.assertEqual(result.status, BAD_ARGS)

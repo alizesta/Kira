@@ -220,7 +220,12 @@ class GeminiLedToolPlanningTests(unittest.TestCase):
             self.assertFalse(plan.index_only)
             self.assertEqual(plan.schema_categories, {"selfdiag"})
             self.assertEqual(plan.fast_call["tool"], "kira_read_logs")
-            result = agent._run_once(None, [], "", 0.2, plan)
+            class Router:                                       # the model analyses what the reader returned
+                def chat_stream(self, messages, *a, on_chunk=None, **k):
+                    on_chunk(messages[-1]["content"])
+                    return {"text": messages[-1]["content"]}
+
+            result = agent._run_once(Router(), [], "", 0.2, plan)
 
             self.assertEqual(result["tools"][0]["tool"], "kira_read_logs")
             self.assertEqual(result["tools"][0]["status"], "ok")
@@ -302,7 +307,7 @@ class SemanticPlannerRoutingTests(unittest.TestCase):
 
         class Registry:
             web_context = None
-            def catalog(self, categories):
+            def catalog_for_selected_categories(self, categories):
                 return ",".join(sorted(categories))
         agent = ToolAgent.__new__(ToolAgent)
         agent.registry = Registry()

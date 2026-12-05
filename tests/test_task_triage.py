@@ -32,6 +32,7 @@ def _agent(**settings):
     agent.settings = {"tools_mode": "auto", "agent_planning": "off", **settings}
     agent.registry = build_registry(PathPolicy({}))
     agent._competitive_safe_mode = False
+    agent.mcp, agent._mcp_attempted, agent._mcp_lock = None, True, threading.Lock()
     agent.registry.execution_guard = agent._game_mode_execution_guard
     agent._pending_by_session = {}
     agent._pending_new_sessions = set()
@@ -112,8 +113,9 @@ class TriagePlanTests(unittest.TestCase):
 
     def test_empty_selected_schema_scope_never_means_all_tools(self):
         agent = _agent()
-        self.assertEqual(agent.registry.schemas_for_selected_categories(set()), [])
-        self.assertEqual(agent.registry.catalog_for_selected_categories(set()), "")
+        always = [t.name for t in agent.registry.all() if t.always_visible]      # only the inventory meta tool
+        self.assertEqual([s["name"] for s in agent.registry.schemas_for_selected_categories(set())], always)
+        self.assertEqual(len(agent.registry.catalog_for_selected_categories(set()).splitlines()), len(always))
 
     def test_triage_prompt_is_a_small_fraction_of_the_full_catalog(self):
         agent = _agent()

@@ -77,16 +77,17 @@ class LazyToolAgentTests(unittest.TestCase):
         self.assertFalse(lazy.release_session("kira"))
         self.assertEqual(created, [])
 
-    def test_normal_chat_and_idle_callbacks_do_not_create_agent(self):
+    def test_idle_callbacks_do_not_create_agent_but_a_chat_turn_does(self):
         created = []
         lazy = LazyToolAgent(lambda: created.append(_FakeToolAgent()) or created[-1])
         lazy.set_settings({"tools_mode": "auto"})
         lazy.begin_turn("kira")
 
-        self.assertIsNone(lazy.plan("سلام، حالت چطوره؟", session_id="kira"))
         self.assertIsNone(lazy.tasks.active("kira"))
         self.assertFalse(lazy.is_task_running("kira"))
         self.assertEqual(created, [])
+        lazy.plan("سلام، حالت چطوره؟", session_id="kira")       # the model, not keywords, decides about tools
+        self.assertEqual(len(created), 1)
 
     def test_first_actionable_request_creates_agent_once_and_applies_pending_state(self):
         created = []
@@ -135,7 +136,7 @@ class LazyToolAgentTests(unittest.TestCase):
             created = []
             lazy = LazyToolAgent(lambda: created.append(_FakeToolAgent()) or created[-1], data_dir=Path(directory))
             lazy.set_settings({"tools_mode": "auto"})
-            self.assertIsNone(lazy.plan("جواب سؤال قبلی", session_id="kira"))
+            self.assertIsNone(lazy.tasks.active("kira"))
             self.assertFalse(lazy.realized)
             result = lazy.plan("این مسیر را انتخاب کن", session_id="ren")
             self.assertEqual(result, ("این مسیر را انتخاب کن", "ren"))

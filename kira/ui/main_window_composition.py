@@ -583,7 +583,8 @@ def initialize_main_window(
             menu.removeAction(stale_action)
             stale_action.deleteLater()
         self.views.desktop_vision_monitor_actions.clear()
-        for monitor in self.adapters.game_mode.capture_service.list_monitors():
+        monitors = self.adapters.game_mode.capture_service.list_monitors()
+        for monitor in monitors:
             label = monitor.name + (" · اصلی" if monitor.primary else "")
             action = menu.addAction(label)
             action.setCheckable(True)
