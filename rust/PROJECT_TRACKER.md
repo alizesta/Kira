@@ -76,7 +76,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-001 — IN PROGRESS (@Claude; see docs/HARNESS_AUDIT.md) — Single source audit (merges 001–006).** Capability inventory, execution-loop traces, duplicate-ownership matrix, data stores, dependencies and threat/policy surface.
 - [x] **HNS-007 — Preserve historical task evidence.** Full former KSE tracker archived in `docs/KSE_TRACKER_ARCHIVE_2026-12-04.md`; old IDs remain historical.
 - [x] **HNS-008 — Record the single-owner architecture decision.** English/Persian target architecture exists; this tracker and package-layout section refine its execution plan. Architecture-boundary tests and owner acceptance remain pending.
-- [~] **HNS-009 — Migration and rollback sequence (@Claude, awaiting owner approval).** Order: tool turns → fast turns → index/complex → Kode → KSE. Each path moves behind `KIRA_HARNESS=1` (`start_kira_harness.bat`); rollback is `start_kira.bat`. A turn runs in exactly one loop; the old loop is removed only after HNS-172 shows no regression. No data migration yet (run state is in memory). Native core is built by install.bat. Temporary chat bridge: `kira/harness/adapters_chat.py`.
+- [~] **HNS-009 — Migration and rollback sequence (@Claude, order approved by owner 2026-12-05).** Order: tool turns → fast turns → index/complex → Kode → KSE. Each path moves behind `KIRA_HARNESS=1` (`start_kira_harness.bat`); rollback is `start_kira.bat`. A turn runs in exactly one loop; the old loop is removed only after HNS-172 shows no regression. No data migration yet (run state is in memory). Native core is built by install.bat. Temporary chat bridge: `kira/harness/adapters_chat.py`.
 
 
 ### Phase 1 — Contract foundation and typed boundaries (HNS-010–HNS-024)
@@ -108,10 +108,10 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [x] **HNS-039 — DONE (@Claude; docs/HARNESS_PROMPT_PATHS.md) — Inventory all prompt/context assembly paths.** Find production prompt builders and call sites for Chat, ToolAgent, Kode, KSE and provider-specific requests.
 - [~] **HNS-040 — IN PROGRESS (@Claude; Chat and Gemini Live compose through ContextBuilder; Kode/utility prompts open) — Make ContextBuilder the one model-context composer.** Keep `kira/chat/context_builder.py` canonical; other builders become typed sources/adapters.
 - [~] **HNS-041 — IN PROGRESS (@Claude; harness Run takes its character from the owning session; persona/voice resolution open) — Implement character/profile resolution.** Resolve Kira/Ren/Mika persona, boundaries, traits and voice preferences once per Run.
-- [ ] **HNS-042 — Bind session and conversation identity.** Map IDs explicitly; never infer character/conversation ownership from active-tab globals.
-- [ ] **HNS-043 — Connect transcript context adapter.** Read prior messages via ChatPersistence/ChatHistoryFacade without transferring transcript ownership.
-- [ ] **HNS-044 — Connect Rust semantic-memory adapter.** Use `MemoryServiceAdapter` and Rust `memory_engine` as sole long-term semantic memory authority.
-- [ ] **HNS-045 — Connect Rust emotional-context adapter.** Use `MoodStateService` and Rust `emotional_engine` as sole emotion/relationship/learning authority.
+- [~] **HNS-042 — Bind session and conversation identity.** Map IDs explicitly; never infer character/conversation ownership from active-tab globals. (chat bridge binds run to the owning session/character; other paths open)
+- [~] **HNS-043 — Connect transcript context adapter.** Read prior messages via ChatPersistence/ChatHistoryFacade without transferring transcript ownership. (Harness reuses the chat history as is; no new adapter)
+- [~] **HNS-044 — Connect Rust semantic-memory adapter.** Use `MemoryServiceAdapter` and Rust `memory_engine` as sole long-term semantic memory authority. (memory reaches Harness turns through the existing prompt builder)
+- [~] **HNS-045 — Connect Rust emotional-context adapter.** Use `MoodStateService` and Rust `emotional_engine` as sole emotion/relationship/learning authority. (mood reaches Harness turns through the existing prompt builder)
 - [ ] **HNS-046 — Connect shared Skills context.** Select shared installable skills by character/profile; skills are untrusted instructions and never grant permission.
 - [ ] **HNS-047 — Connect perception context adapter.** Consume typed RAM-bounded observations with source, timestamp, privacy and freshness.
 - [~] **HNS-048 — IN PROGRESS (@Claude; optional system-prompt budget with fixed drop order, off by default; cross-source token budget open). Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
