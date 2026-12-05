@@ -2,6 +2,8 @@ package ai.kira.mobile.platform.rust
 
 import java.io.File
 import java.nio.file.Files
+import java.io.IOException
+import org.junit.Assume.assumeNoException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -54,7 +56,15 @@ class RustStoragePathPolicyTest {
         val outside = Files.createTempDirectory("kira-rust-outside").toFile()
         try {
             val link = File(root, "kira-native")
-            Files.createSymbolicLink(link.toPath(), outside.toPath())
+            try {
+                Files.createSymbolicLink(link.toPath(), outside.toPath())
+            } catch (error: IOException) {
+                assumeNoException(error)
+            } catch (error: UnsupportedOperationException) {
+                assumeNoException(error)
+            } catch (error: SecurityException) {
+                assumeNoException(error)
+            }
             assertThrows(IllegalArgumentException::class.java) {
                 RustStoragePathPolicy.resolve(root, File(link, "account/device/kira"))
             }
