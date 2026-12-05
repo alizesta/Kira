@@ -20,10 +20,11 @@ object NotificationCapabilityPreferences {
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val saved = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(ENABLED, enabled)
-            .apply()
+            .commit()
+        check(saved) { "Notification consent could not be persisted." }
     }
 
     fun hasListenerAccess(context: Context): Boolean {
