@@ -512,8 +512,52 @@ fn invoke(handle: jlong, request_json: String) -> String {
         "emotion_apply_event" => emotion_apply_event(&session, request_id, payload),
         "memory_retrieve" => memory_retrieve(&session, request_id, payload),
         "memory_add_note" => memory_add_note(&session, request_id, payload),
+        "voice_resolve_prosody" => voice_resolve_prosody(request_id, payload),
         _ => failure(Some(request_id), "invalid_argument", "Unsupported native operation."),
     }
+}
+
+fn voice_resolve_prosody(request_id: &str, payload: Value) -> String {
+    let object = match payload.as_object() {
+        Some(value) => value,
+        None => return failure(Some(request_id), "invalid_argument", "Voice prosody payload must be an object."),
+    };
+    let emotions = match object.get("emotions").and_then(Value::as_array) {
+        Some(value) if value.len() <= 2 => value,
+        _ => return failure(Some(request_id), "invalid_argument", "At most two emotion labels are supported."),
+    };
+    let mut emotion_names = Vec::with_capacity(emotions.len());
+    for emotion in emotions {
+        match emotion.as_str() {
+            Some(value) if !value.trim().is_empty() && value.chars().count() <= 32 => {
+                emotion_names.push(value.to_owned());
+            }
+            _ => return failure(Some(request_id), "invalid_argument", "Invalid voice emotion label."),
+        }
+    }
+    let intensity = match object.get("intensity") {
+        None | Some(Value::Null) => None,
+        Some(value) => match value.as_f64() {
+            Some(number) if number.is_finite() => Some(number as f32),
+            _ => return failure(Some(request_id), "invalid_argument", "Invalid voice intensity."),
+        },
+    };
+    let emotion_refs: Vec<&str> = emotion_names.iter().map(String::as_str).collect();
+    let profile = kira_voice_text::resolve_prosody(&emotion_refs, intensity);
+    success(
+        Some(request_id),
+        json!({
+            "length_scale": profile.length_scale,
+            "noise_scale": profile.noise_scale,
+            "noise_w": profile.noise_w,
+            "gain_db": profile.gain_db,
+            "pitch_semitones": profile.pitch_semitones,
+            "pause_comma_ms": profile.pause_comma_ms,
+            "pause_sentence_ms": profile.pause_sentence_ms,
+            "emotion_ids": profile.emotion_ids,
+            "intensity": profile.intensity
+        }),
+    )
 }
 
 fn normalize_tts_text(text: String) -> String {
