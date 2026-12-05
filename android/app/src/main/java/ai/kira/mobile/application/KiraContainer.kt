@@ -283,14 +283,16 @@ class KiraContainer(context: Context) {
                     val excerpt = content.substring(0, excerptEnd).trim()
                     if (excerpt.isNotEmpty()) {
                         semanticIndexed = try {
-                            rustDomainRepository.remember(
-                                invocation.accountId,
-                                invocation.deviceId,
-                                character,
-                                "memory-" + stored.memoryId,
-                                excerpt
-                            )
-                            true
+                            kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                                rustDomainRepository.remember(
+                                    invocation.accountId,
+                                    invocation.deviceId,
+                                    character,
+                                    "memory-" + stored.memoryId,
+                                    excerpt
+                                )
+                                true
+                            } ?: false
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
