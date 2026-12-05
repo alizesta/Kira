@@ -67,7 +67,10 @@ internal class AndroidKeyStoreSecretVault {
     }
 
     fun deleteAllKeys() {
-        ProviderCatalog.all().forEach { definition -> deleteKey(aliasFor(definition.id)) }
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val aliases = java.util.Collections.list(store.aliases())
+            .filter { it.startsWith(PROVIDER_ALIAS_PREFIX) }
+        aliases.forEach { store.deleteEntry(it) }
     }
 
     private fun deleteKey(alias: String) {
@@ -78,9 +81,10 @@ internal class AndroidKeyStoreSecretVault {
     }
 
     private fun aliasFor(providerId: String): String =
-        "kira.android.provider." + ProviderCatalog.get(providerId).id + ".v1"
+        PROVIDER_ALIAS_PREFIX + ProviderCatalog.get(providerId).id + ".v1"
 
     private companion object {
+        const val PROVIDER_ALIAS_PREFIX = "kira.android.provider."
         const val IV_LENGTH = 12
         const val TAG_LENGTH_BITS = 128
     }
