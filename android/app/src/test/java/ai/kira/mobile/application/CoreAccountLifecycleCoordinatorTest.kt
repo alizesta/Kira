@@ -84,6 +84,25 @@ class CoreAccountLifecycleCoordinatorTest {
     }
 
     @Test
+    fun registrationCanRecoverWhenReadingThePreviousLocalSessionFails() = runBlocking {
+        val deviceId = DeviceId(DEVICE_ID)
+        val settings = FakeSettingsCache()
+        val documents = FakeSharedDocumentCache()
+        val next = CoreAccountSession(ACCOUNT_B, deviceId, 300L, true)
+        val accounts = FakeAccounts(
+            initial = null,
+            next = next,
+            currentSessionFailure = IllegalStateException("Stored Keystore session is invalid.")
+        )
+
+        val result = coordinator(accounts, settings, documents)
+            .register("owner@example.com", "correct-password", "Owner")
+
+        assertEquals(ACCOUNT_B, result.accountId)
+        assertTrue(accounts.currentSession() == next)
+    }
+
+    @Test
     fun loginCanRecoverWhenReadingThePreviousLocalSessionFails() = runBlocking {
         val deviceId = DeviceId(DEVICE_ID)
         val settings = FakeSettingsCache()

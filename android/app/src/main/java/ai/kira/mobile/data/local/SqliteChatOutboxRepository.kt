@@ -161,13 +161,17 @@ class SqliteChatOutboxRepository(
         characterId: CharacterId?,
         limit: Int
     ): List<ChatOutboxEntry> {
+        // Connected-mode outbox entries are keyed by a Core account, which is not
+        // part of the local device scope. Never mix their unresolved counts across
+        // Core account switches; Connected history is authoritative on the server.
         val selection = buildString {
-            append("account_id = ? AND device_id = ? AND status IN (?, ?)")
+            append("account_id = ? AND device_id = ? AND execution_mode = ? AND status IN (?, ?)")
             if (characterId != null) append(" AND character_id = ?")
         }
         val args = buildList {
             add(accountId.value)
             add(deviceId.value)
+            add(ChatOutboxMode.DEVICE.name)
             add(ChatOutboxStatus.UNCERTAIN.name)
             add(ChatOutboxStatus.ABANDONED.name)
             characterId?.let { add(it.value) }

@@ -37,7 +37,7 @@ class CoreAccountLifecycleCoordinator(
         displayName: String = ""
     ): CoreAccountSession = withContext(Dispatchers.IO) {
         val deviceId = identity.getOrCreate().deviceId
-        val previous = accounts.currentSession()
+        val previous = currentSessionOrNull()
         val current = accounts.register(email, password, displayName)
         invalidatePreviousAccountIfChanged(previous?.accountId, current.accountId, deviceId.value)
         current
