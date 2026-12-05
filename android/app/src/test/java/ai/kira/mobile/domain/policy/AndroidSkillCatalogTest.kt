@@ -22,13 +22,9 @@ class AndroidSkillCatalogTest {
             assertEquals(setOf(CharacterId.KIRA, CharacterId.REN, CharacterId.MIKA), skill.supportedCharacters)
             val capability = AndroidCapabilityCatalog.get(skill.capabilityId)!!
             assertEquals(CapabilityAvailability.IMPLEMENTED, capability.availability)
-            when (skill.risk) {
-                AndroidSkillRisk.READ_ONLY -> assertEquals(CapabilityEffect.READ_ONLY, capability.effect)
-                AndroidSkillRisk.EXPLICIT_DEVICE_OUTPUT -> {
-                    assertEquals(CapabilityEffect.DEVICE_CAPTURE, capability.effect)
-                    assertTrue(skill.requiresUserConfirmation)
-                }
-            }
+            assertEquals(AndroidSkillRisk.READ_ONLY, skill.risk)
+            assertEquals(CapabilityEffect.READ_ONLY, capability.effect)
+            assertTrue(!skill.requiresUserConfirmation)
         }
     }
 
