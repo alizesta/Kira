@@ -53,13 +53,19 @@ internal class CapabilityConfirmationLedger(
         inputDigest: String
     ): Boolean {
         if (token.isNullOrBlank()) return false
-        val grant = grants.remove(token) ?: return false
-        return grant.capabilityId == capabilityId &&
+        val grant = grants[token] ?: return false
+        val now = nowMillis().coerceAtLeast(0L)
+        val matches = grant.capabilityId == capabilityId &&
             grant.accountId == accountId &&
             grant.deviceId == deviceId &&
             grant.characterId == characterId &&
             grant.inputDigest == inputDigest &&
-            grant.expiresAtMillis >= nowMillis().coerceAtLeast(0L)
+            grant.expiresAtMillis >= now
+        if (!matches) {
+            if (grant.expiresAtMillis < now) grants.remove(token, grant)
+            return false
+        }
+        return grants.remove(token, grant)
     }
 
     companion object {
