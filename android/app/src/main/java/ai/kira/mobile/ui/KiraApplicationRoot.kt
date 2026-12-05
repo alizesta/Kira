@@ -86,6 +86,7 @@ import ai.kira.mobile.application.routing.ProviderRouteSelector
 import androidx.compose.material3.Checkbox
 import ai.kira.mobile.domain.model.CharacterCatalog
 import ai.kira.mobile.domain.model.CharacterId
+import ai.kira.mobile.domain.policy.AndroidSkillCatalog
 import ai.kira.mobile.domain.model.LocalIdentity
 import ai.kira.mobile.ui.components.KiraCard
 import ai.kira.mobile.ui.theme.KiraPalette
@@ -1134,6 +1135,7 @@ private fun SettingsLanding(
         PcDiscoverySettings()
         ScreenContextSettings(container, identity)
         ProviderSettings(container, identity)
+        SkillSettings(container, identity, selectedCharacter)
         VoiceSettings(container, identity, selectedCharacter)
     }
 }
@@ -1763,6 +1765,95 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
     }
 }
 
+@Composable
+private fun SkillSettings(container: KiraContainer, identity: LocalIdentity?, selectedCharacter: String) {
+    val scope = rememberCoroutineScope()
+    val character = CharacterId.fromValue(selectedCharacter)
+    val skills = AndroidSkillCatalog.all
+    var enabledSkills by remember(identity, character) { mutableStateOf(emptyMap<String, Boolean>()) }
+    var busySkill by remember(identity, character) { mutableStateOf<String?>(null) }
+    var status by remember(identity, character) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(identity, character) {
+        val current = identity
+        if (current != null && character != null) {
+            try {
+                enabledSkills = withContext(Dispatchers.IO) {
+                    skills.associate { skill ->
+                        skill.id to container.characterSkillPreferences.isEnabled(
+                            current.accountId, current.deviceId, character, skill.id
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                status = "بارگذاری وضعیت مهارت‌ها ناموفق بود."
+            }
+        } else {
+            enabledSkills = emptyMap()
+        }
+    }
+
+    KiraCard {
+        Text("مهارت‌های موبایل", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "مهارت‌ها فقط از قابلیت‌های ثابت و مجاز Android استفاده می‌کنند؛ متن یا کد Skill اجرا نمی‌شود. فعال‌سازی مهارت، مجوز سیستم یا تأیید عملیات حساس را اعطا نمی‌کند.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (character == null) {
+            Text("شخصیت انتخاب‌شده پشتیبانی نمی‌شود.", color = MaterialTheme.colorScheme.error)
+        } else {
+            skills.filter { character in it.supportedCharacters }.forEach { skill ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(skill.displayName, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            skill.description +
+                                if (skill.requiresUserConfirmation) " تأیید جداگانه لازم است." else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = enabledSkills[skill.id] == true,
+                        onCheckedChange = { enabled ->
+                            val current = identity ?: return@Switch
+                            val activeCharacter = character ?: return@Switch
+                            val previous = enabledSkills[skill.id] == true
+                            enabledSkills = enabledSkills + (skill.id to enabled)
+                            busySkill = skill.id
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        container.characterSkillPreferences.setEnabled(
+                                            current.accountId, current.deviceId, activeCharacter, skill.id, enabled
+                                        )
+                                    }
+                                    status = null
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    enabledSkills = enabledSkills + (skill.id to previous)
+                                    status = "ذخیرهٔ وضعیت مهارت انجام نشد."
+                                } finally {
+                                    busySkill = null
+                                }
+                            }
+                        },
+                        enabled = identity != null && busySkill == null
+                    )
+                }
+            }
+        }
+        if (status != null) {
+            Text(status!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
 private fun VoiceSettings(
     container: KiraContainer,
     identity: LocalIdentity?,
