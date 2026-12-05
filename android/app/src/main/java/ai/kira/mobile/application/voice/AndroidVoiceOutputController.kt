@@ -1,12 +1,14 @@
 package ai.kira.mobile.application.voice
 
 import android.content.Context
+import androidx.annotation.WorkerThread
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
 import ai.kira.mobile.platform.audio.AndroidTextToSpeechPlayer
 import ai.kira.mobile.platform.audio.SpeechPlaybackState
+import ai.kira.mobile.platform.rust.RustEngineBridge
 import kotlinx.coroutines.flow.StateFlow
 
 data class CharacterVoicePreferences(
@@ -60,6 +62,7 @@ class AndroidVoiceOutputController(
         preferences.put(accountId, deviceId, characterId, SETTINGS_KEY, encoded)
     }
 
+    @WorkerThread
     fun speak(
         accountId: AccountId,
         deviceId: DeviceId,
@@ -67,7 +70,8 @@ class AndroidVoiceOutputController(
         text: String
     ) {
         val setting = preferences(accountId, deviceId, characterId)
-        player.speak(text, setting.languageTag, setting.rate, setting.pitch)
+        val normalized = RustEngineBridge.normalizeTtsText(text)
+        player.speak(normalized, setting.languageTag, setting.rate, setting.pitch)
     }
 
     fun stop() = player.stop()
