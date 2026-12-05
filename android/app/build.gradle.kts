@@ -1,6 +1,6 @@
 import java.io.File
 import java.net.URL
-import AtomicMoveNotSupportedException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
