@@ -134,8 +134,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 5 — One capability catalogue, ACI and dispatch (HNS-062–HNS-075)
 
-- [ ] **HNS-062 — Define stable capability IDs.** Map every executable built-in/system/MCP/plugin operation to a stable non-display ID.
-- [ ] **HNS-063 — Extend Tool descriptors with ACI metadata.** Add schema version, input/output limits, side-effect class, scope, resource ceilings, timeout and idempotency.
+- [~] **HNS-062 — Define stable capability IDs.** Map every executable built-in/system/MCP/plugin operation to a stable non-display ID. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
+- [~] **HNS-063 — Extend Tool descriptors with ACI metadata.** Add schema version, input/output limits, side-effect class, scope, resource ceilings, timeout and idempotency. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
 - [x] **HNS-064 — DONE (@Claude; regression test in tests/test_harness_aci_boundaries.py) — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
 - [ ] **HNS-065 — Adapt native function calls to ToolRegistry.** Register native calls as descriptors; every invocation goes through registry authority.
 - [x] **HNS-066 — DONE (@Claude; parser only, regression test) — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.

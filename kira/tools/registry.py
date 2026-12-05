@@ -67,6 +67,20 @@ class Tool:
     external: bool = False               # its RESULT is content written by somebody else (web page, document, MCP / agent output)
     always_visible: bool = False          # model can discover this meta/tool-introspection capability in every tool turn
 
+    @property
+    def capability_id(self) -> str:
+        """Stable non-display ID (HNS-062): never derived from the description or category."""
+        return f"kira.{self.name}"
+
+    @property
+    def side_effect(self) -> str:
+        """HNS-063: read | action | sensitive, from the declared level."""
+        return LEVEL_NAMES[self.level]
+
+    @property
+    def idempotent(self) -> bool:
+        return self.level == READ                    # anything that acts is assumed unsafe to repeat
+
     def signature(self) -> str:
         parts = [f"{p.name}{'*' if p.required else '?'}: {p.type}" for p in self.params]
         return f"{self.name}({', '.join(parts)})"
@@ -255,6 +269,10 @@ class ToolRegistry:
     def get(self, name: str) -> Tool | None:
         with self._tools_lock:
             return self._tools.get(str(name or "").strip())
+
+    def by_capability_id(self, capability_id: str) -> Tool | None:
+        prefix, _, name = str(capability_id or "").partition(".")
+        return self.get(name) if prefix == "kira" and name else None
 
     def names(self) -> list[str]:
         with self._tools_lock:
