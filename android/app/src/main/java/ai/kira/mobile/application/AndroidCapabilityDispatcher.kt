@@ -42,6 +42,7 @@ class AndroidCapabilityDispatcher(
     private val handlers = ConcurrentHashMap<String, suspend (JSONObject, CapabilityInvocation) -> JSONObject>()
     private val semaphores = ConcurrentHashMap<String, Semaphore>()
     private val confirmationLedger = CapabilityConfirmationLedger(nowMillis)
+    private val auditTrail = CapabilityAuditTrail(nowMillis)
     private val screenProjectionConsents = ScreenProjectionConsentLedger(nowMillis)
 
     /** Called only after an explicit user approval; grant is bound to exact scope, character and input. */
@@ -192,6 +193,20 @@ class AndroidCapabilityDispatcher(
     ))
 
     internal suspend fun dispatch(invocation: CapabilityInvocation): CapabilityExecutionResult {
+        return try {
+            execute(invocation).also { result -> auditTrail.record(invocation, result) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            auditTrail.record(
+                invocation,
+                CapabilityExecutionResult(invocation.capabilityId, false, safeErrorCode = "CANCELLED")
+            )
+            throw cancelled
+        }
+    }
+
+    internal fun recentAuditEvents(): List<CapabilityAuditTrail.Event> = auditTrail.snapshot()
+
+    private suspend fun execute(invocation: CapabilityInvocation): CapabilityExecutionResult {
         val descriptor = AndroidCapabilityCatalog.get(invocation.capabilityId)
             ?: return failure(invocation.capabilityId, "UNKNOWN_CAPABILITY")
         if (descriptor.availability != ai.kira.mobile.domain.model.CapabilityAvailability.IMPLEMENTED) {
