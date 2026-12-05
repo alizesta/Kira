@@ -1069,7 +1069,6 @@ private fun SettingsLanding(
         }
         CoreModeSettings(container, identity)
         LocalDataPortabilitySettings(container, identity)
-        LocalDataPortabilitySettings(container, identity)
         NotificationPrivacySettings()
         PcDiscoverySettings()
         ScreenContextSettings()
