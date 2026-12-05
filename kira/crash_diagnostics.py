@@ -40,7 +40,15 @@ def _write_exception(
 
 
 def install_crash_diagnostics(data_dir: str | Path) -> Path:
-    """Install process-wide hooks once and keep the faulthandler descriptor alive."""
+    """Install process-wide hooks and keep the faulthandler descriptor alive.
+
+    Windows intentionally captures only the current thread in the native fault
+    handler. Windows can deliver handled first-chance COM exceptions to that
+    handler; enumerating every Python thread while native threads are starting
+    or tearing down can make the diagnostic path itself unsafe. The explicit
+    Python thread exception hook below continues to record uncaught worker
+    exceptions independently.
+    """
     global _HANDLE, _INSTALLED
     target = Path(data_dir) / "logs" / "crash_native.log"
     with _LOCK:
@@ -49,7 +57,7 @@ def install_crash_diagnostics(data_dir: str | Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         handle = target.open("a", encoding="utf-8", buffering=1)
         try:
-            faulthandler.enable(file=handle, all_threads=True)
+            faulthandler.enable(file=handle, all_threads=sys.platform != "win32")
         except Exception:
             handle.close()
             raise
