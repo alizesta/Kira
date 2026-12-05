@@ -27,3 +27,20 @@ def test_history_precedes_run_messages_and_text_streams_once():
 def test_interrupted_stream_is_an_error_not_a_reply():
     with pytest.raises(RuntimeError):
         ModelGateway(Router(["نیمه"], {"interrupted": True}), "P", 0.5)([{"role": "user", "content": "q"}])
+
+
+class _Router:
+    def __init__(self, pieces):
+        self.pieces = pieces
+
+    def chat_stream(self, messages, prompt, temp, on_chunk=None, on_event=None):
+        for p in self.pieces:
+            on_chunk(p)
+        return {}
+
+
+def test_text_streams_once():
+    seen = []
+    g = ModelGateway(_Router(["سلام ", "دنیا"]), "", 0.2, on_chunk=seen.append)
+    out = g([{}])
+    assert "".join(seen) == out == g.streamed
