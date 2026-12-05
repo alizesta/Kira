@@ -161,6 +161,7 @@ git log -1 --format="  %%h  %%cs  %%s"
 if "%NEEDS_INSTALL%"=="1" (
   echo.
   echo [4/4] Setup files changed. Running dependency/model setup...
+  if "%NEEDS_RUST%"=="1" set "KIRA_SKIP_RUST=1"
   call install.bat
   if errorlevel 1 goto :install_fail
 ) else (

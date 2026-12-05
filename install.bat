@@ -200,6 +200,13 @@ if errorlevel 1 (
   set "OLLAMA_SETUP_FAILED=1"
 )
 
+if not defined KIRA_SKIP_RUST (
+  echo.
+  echo [RUST] Building Kira native engines...
+  call scripts\build_rust_extension.bat
+  if errorlevel 1 set "RUST_SETUP_FAILED=1"
+)
+
 :install_done
 echo.
 echo ============================================================
@@ -207,6 +214,7 @@ echo                    KIRA SETUP FINISHED
 echo ============================================================
 echo Data folder: %KIRA_DATA_DIR%
 echo Future updates will reuse this folder automatically.
+if defined RUST_SETUP_FAILED echo WARNING: Native Rust engines were not built; Kira tools and memory need them. Rerun scripts\build_rust_extension.bat.
 if defined VOICE_SETUP_FAILED echo WARNING: Local voice setup needs attention.
 if defined AUDIO_SETUP_FAILED echo WARNING: Optional audio dependencies need attention.
 if defined OCR_SETUP_FAILED echo WARNING: OCR Python dependencies need attention; other Vision features remain available.
