@@ -168,16 +168,24 @@ class KiraContainer(context: Context) {
         check(root.isDirectory) { "App-private storage directory is unavailable." }
         val children = root.listFiles()
             ?: throw IllegalStateException("App-private storage contents could not be listed.")
-        children.forEach { child ->
-            check(!java.nio.file.Files.isSymbolicLink(child.toPath())) {
-                "Refusing to follow a symbolic link during local data erasure."
-            }
-            check(child.canonicalFile.parentFile == root) {
-                "App-private file escaped its storage directory."
-            }
-            if (!child.deleteRecursively()) {
-                throw IllegalStateException("App-private files could not be completely deleted; retry erasure.")
-            }
+        children.forEach { child -> erasePrivateEntry(child, root) }
+    }
+
+    private fun erasePrivateEntry(entry: File, root: File) {
+        check(!java.nio.file.Files.isSymbolicLink(entry.toPath())) {
+            "Refusing to follow a symbolic link during local data erasure."
+        }
+        val canonicalEntry = entry.canonicalFile.toPath()
+        check(canonicalEntry.startsWith(root.toPath()) && canonicalEntry != root.toPath()) {
+            "App-private file escaped its storage directory."
+        }
+        if (entry.isDirectory) {
+            val nested = entry.listFiles()
+                ?: throw IllegalStateException("App-private directory contents could not be listed.")
+            nested.forEach { child -> erasePrivateEntry(child, root) }
+        }
+        if (!entry.delete()) {
+            throw IllegalStateException("App-private files could not be completely deleted; retry erasure.")
         }
     }
     val characterSkillPreferences: CharacterSkillPreferencesService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
