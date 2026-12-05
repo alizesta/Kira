@@ -44,6 +44,8 @@ internal class HttpCoreAccountRepository(
     override suspend fun refresh(): CoreAccountSession = withContext(Dispatchers.IO) {
         val current = tokenStore.read()
             ?: throw CoreTransportException(CoreFailureKind.UNAUTHORIZED, 401, message = "Sign in to Kira Core first.")
+        val expectedAccountId = current.accountId
+            ?: throw CoreTransportException(CoreFailureKind.INVALID_RESPONSE, message = "Stored Core session has no account binding.")
         val response = try {
             transport.request(
                 "POST", "/v1/auth/refresh",
@@ -57,7 +59,7 @@ internal class HttpCoreAccountRepository(
             throw error
         }
         try {
-            persistRotatedTokens(response)
+            persistRotatedTokens(response, expectedAccountId)
         } catch (error: Exception) {
             tokenStore.clear()
             throw error
@@ -102,7 +104,7 @@ internal class HttpCoreAccountRepository(
         return registerDeviceAndReturnSession()
     }
 
-    private fun persistRotatedTokens(response: JSONObject) {
+    private fun persistRotatedTokens(response: JSONObject, expectedAccountId: String? = null) {
         val access = response.optString("access_token").trim()
         val refresh = response.optString("refresh_token").trim()
         val accountId = response.optString("account_id").takeIf { it.isNotBlank() }
@@ -112,7 +114,7 @@ internal class HttpCoreAccountRepository(
         if (access.isEmpty() || refresh.isEmpty() ||
             access.length > MAX_TOKEN_CHARS || refresh.length > MAX_TOKEN_CHARS ||
             access.any { it.isISOControl() } || refresh.any { it.isISOControl() } ||
-            !validAccountId || tokenType != "Bearer" ||
+            !validAccountId || (expectedAccountId != null && accountId != expectedAccountId) || tokenType != "Bearer" ||
             expiresIn !in 1..MAX_TOKEN_LIFETIME_SECONDS
         ) {
             throw CoreTransportException(
