@@ -3,6 +3,26 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val kiraVersionCode = providers.gradleProperty("kira.versionCode").orElse("1").get().toIntOrNull()
+    ?: throw GradleException("kira.versionCode must be a positive integer.")
+val kiraVersionName = providers.gradleProperty("kira.versionName").orElse("0.1.0").get()
+if (!Regex("""^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$""").matches(kiraVersionName)) {
+    throw GradleException("kira.versionName must use semantic version form, for example 1.2.3.")
+}
+if (kiraVersionCode <= 0) throw GradleException("kira.versionCode must be positive.")
+
+val screenContextEnabled = providers.gradleProperty("kira.feature.screenContext")
+    .orElse("true").get().toBooleanStrictOrNull()
+    ?: throw GradleException("kira.feature.screenContext must be true or false.")
+val notificationBridgeEnabled = providers.gradleProperty("kira.feature.notificationBridge")
+    .orElse("true").get().toBooleanStrictOrNull()
+    ?: throw GradleException("kira.feature.notificationBridge must be true or false.")
+
+val releaseKeystorePath = providers.environmentVariable("KIRA_ANDROID_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("KIRA_ANDROID_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("KIRA_ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("KIRA_ANDROID_KEY_PASSWORD").orNull
+
 android {
     namespace = "ai.kira.mobile"
     compileSdk = 37
@@ -12,8 +32,10 @@ android {
         applicationId = "ai.kira.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = kiraVersionCode
+        versionName = kiraVersionName
+        buildConfigField("boolean", "KIRA_ENABLE_SCREEN_CONTEXT", screenContextEnabled.toString())
+        buildConfigField("boolean", "KIRA_ENABLE_NOTIFICATION_BRIDGE", notificationBridgeEnabled.toString())
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -21,6 +43,27 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file(releaseKeystorePath ?: "missing-release-signing-key.jks")
+            storePassword = releaseStorePassword.orEmpty()
+            keyAlias = releaseKeyAlias.orEmpty()
+            keyPassword = releaseKeyPassword.orEmpty()
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
 
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs/rust"))
@@ -85,6 +128,95 @@ val buildRustAndroid by tasks.registering(Exec::class) {
 
 tasks.named("preBuild").configure {
     dependsOn(buildRustAndroid)
+}
+
+val verifyReleaseSigning by tasks.registering {
+    group = "verification"
+    description = "Fail closed unless release signing material is supplied from outside the repository."
+    doLast {
+        val missing = listOf(
+            "KIRA_ANDROID_KEYSTORE_PATH" to releaseKeystorePath,
+            "KIRA_ANDROID_KEYSTORE_PASSWORD" to releaseStorePassword,
+            "KIRA_ANDROID_KEY_ALIAS" to releaseKeyAlias,
+            "KIRA_ANDROID_KEY_PASSWORD" to releaseKeyPassword
+        ).filter { it.second.isNullOrBlank() }.map { it.first }
+        if (missing.isNotEmpty()) {
+            throw GradleException("Release signing is not configured. Missing environment variables: \${missing.joinToString()}.")
+        }
+        val keyFile = file(requireNotNull(releaseKeystorePath)).canonicalFile
+        if (!keyFile.isFile) throw GradleException("Configured release keystore file does not exist.")
+        val repositoryRoot = rootProject.projectDir.parentFile.canonicalFile.toPath()
+        if (keyFile.toPath().startsWith(repositoryRoot)) {
+            throw GradleException("Release keystore must be stored outside the repository.")
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseSigning)
+}
+
+val writeReleaseProvenance by tasks.registering {
+    group = "distribution"
+    description = "Builds a SHA-256 provenance record for the signed release APK."
+    dependsOn("assembleRelease")
+    doLast {
+        val apk = layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile
+        if (!apk.isFile) throw GradleException("Signed release APK is missing.")
+        val repositoryRoot = rootProject.projectDir.parentFile
+        val sourceCommit = providers.environmentVariable("KIRA_SOURCE_COMMIT").orNull ?: run {
+            val process = ProcessBuilder("git", "rev-parse", "HEAD")
+                .directory(repositoryRoot)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+            if (process.waitFor() != 0) throw GradleException("Cannot resolve source Git commit; set KIRA_SOURCE_COMMIT.")
+            output
+        }
+        if (!Regex("^[0-9a-fA-F]{40}$").matches(sourceCommit)) {
+            throw GradleException("KIRA_SOURCE_COMMIT must be a full 40-character Git commit SHA.")
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        apk.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        fun sha256(file: java.io.File): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+        val wrapperProperties = rootProject.projectDir.resolve("gradle/wrapper/gradle-wrapper.properties")
+        val cargoLock = repositoryRoot.resolve("rust/Cargo.lock")
+        val output = layout.buildDirectory.file("outputs/release/release-provenance.properties").get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(
+            listOf(
+                "source_commit=$sourceCommit",
+                "version_code=$kiraVersionCode",
+                "version_name=$kiraVersionName",
+                "artifact=\${apk.name}",
+                "artifact_sha256=" + digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) },
+                "gradle_version=\${gradle.gradleVersion}",
+                "android_gradle_plugin=9.5.0",
+                "kotlin_compose_plugin=2.5.0",
+                "android_ndk=29.0.14206865",
+                "rust_cargo_lock_sha256=\${if (cargoLock.isFile) sha256(cargoLock) else "missing"}",
+                "gradle_wrapper_properties_sha256=\${if (wrapperProperties.isFile) sha256(wrapperProperties) else "missing"}",
+                "screen_context_enabled=$screenContextEnabled",
+                "notification_bridge_enabled=$notificationBridgeEnabled"
+            ).joinToString("\n", postfix = "\n")
+        )
+    }
+}
+
+tasks.register("assembleReleaseWithProvenance") {
+    group = "distribution"
+    description = "Assembles the signed APK and its release provenance record."
+    dependsOn(writeReleaseProvenance)
 }
 
 dependencies {
