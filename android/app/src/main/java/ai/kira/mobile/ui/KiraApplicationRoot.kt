@@ -88,7 +88,6 @@ import ai.kira.mobile.application.routing.ProviderRouteSelector
 import androidx.compose.material3.Checkbox
 import ai.kira.mobile.domain.model.CharacterCatalog
 import ai.kira.mobile.domain.model.CharacterId
-import ai.kira.mobile.domain.policy.AndroidSkillCatalog
 import ai.kira.mobile.domain.model.LocalIdentity
 import ai.kira.mobile.ui.components.KiraCard
 import ai.kira.mobile.ui.theme.KiraPalette
@@ -1883,7 +1882,7 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
 private fun SkillSettings(container: KiraContainer, identity: LocalIdentity?, selectedCharacter: String) {
     val scope = rememberCoroutineScope()
     val character = CharacterId.fromValue(selectedCharacter)
-    val skills = AndroidSkillCatalog.all
+    val skills = if (character != null) container.characterSkillPreferences.availableSkills(character) else emptyList()
     var enabledSkills by remember(identity, character) { mutableStateOf(emptyMap<String, Boolean>()) }
     var busySkill by remember(identity, character) { mutableStateOf<String?>(null) }
     var status by remember(identity, character) { mutableStateOf<String?>(null) }
