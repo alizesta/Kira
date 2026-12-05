@@ -137,3 +137,24 @@ def test_run_traces_share_one_id():
     state = HarnessRuntime(lambda m: seen.append(current_request_id()) or "ok", Registry()).submit(
         RunInput(CharacterId("a"), SessionId("s"), ConversationId("s"), ProfileId("chat"), "hi"))
     assert seen == [state.run.run_id.value] and current_request_id() == ""
+
+
+def test_provider_abort_after_stop_ends_cancelled():
+    import threading
+
+    from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+    from kira.harness.contracts.run import RunInput, RunStatus
+    from kira.harness.runtime import HarnessRuntime
+
+    stop = threading.Event()
+
+    def model(_messages):
+        stop.set()
+        raise RuntimeError("aborted")
+
+    class Registry:
+        access = None
+
+    run_input = RunInput(CharacterId("kira"), SessionId("s"), ConversationId("s"), ProfileId("chat"), "x")
+    state = HarnessRuntime(model, Registry()).submit(run_input, cancel=stop)
+    assert state.run.status == RunStatus.CANCELLED and not state.error

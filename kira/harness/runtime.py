@@ -116,6 +116,12 @@ class HarnessRuntime:
                 if state.run.status == S.PAUSED:            # a stop that arrived mid-action must not leave an approval waiting
                     self._stop_if_cancelled(state)
         except Exception as exc:                            # noqa: BLE001 - a run always ends in a known state
+            if state.cancel.is_set() and state.run.status == S.MODEL_TURN:   # aborting the provider is a stop, not a failure (HNS-058)
+                try:
+                    self._stop_if_cancelled(state)
+                    return
+                except Exception as persist:                # noqa: BLE001
+                    exc = persist
             state.error = f"{type(exc).__name__}: {exc}"
             if state.run.status not in TERMINAL:
                 try:
