@@ -3,7 +3,9 @@ package ai.kira.mobile.platform.rust
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.CharacterId
 import ai.kira.mobile.domain.model.DeviceId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 
@@ -18,6 +20,8 @@ class RustDomainRepository(private val filesDirectory: File) {
     private val sessions = mutableMapOf<String, RustEngineSession>()
     private var activeOwnerScope: String? = null
 
+    private companion object { const val MAX_QUERY_CHARS = 500 }
+
     suspend fun retrieveMemoryContext(
         accountId: AccountId,
         deviceId: DeviceId,
@@ -25,9 +29,10 @@ class RustDomainRepository(private val filesDirectory: File) {
         query: String,
         limit: Int = 6
     ): List<String> {
-        if (query.isBlank()) return emptyList()
+        val boundedQuery = safePrefix(query.trim(), MAX_QUERY_CHARS)
+        if (boundedQuery.isBlank()) return emptyList()
         return sessionFor(accountId, deviceId, characterId)
-            .retrieveMemories(query, limit)
+            .retrieveMemories(boundedQuery, limit)
             .mapNotNull { fact ->
                 fact.optString("text")
                     .takeIf { it.isNotBlank() && it != "null" }
@@ -98,13 +103,24 @@ class RustDomainRepository(private val filesDirectory: File) {
                 filesDirectory,
                 "kira-native/" + scopeHash + "/" + characterId.value
             )
-            val canonicalPath = directory.canonicalPath
+            val canonicalPath = withContext(Dispatchers.IO) { directory.canonicalPath }
             return RustEngineBridge.openSession(characterId.value, canonicalPath).also {
                 sessions[sessionKey] = it
             }
         } finally {
             sessionMutex.unlock()
         }
+    }
+
+    private fun safePrefix(value: String, maxChars: Int): String {
+        if (value.length <= maxChars) return value
+        var end = maxChars
+        if (end > 0 && end < value.length &&
+            Character.isHighSurrogate(value[end - 1]) && Character.isLowSurrogate(value[end])
+        ) {
+            end--
+        }
+        return value.substring(0, end)
     }
 
     private fun sha256(value: String): String {
