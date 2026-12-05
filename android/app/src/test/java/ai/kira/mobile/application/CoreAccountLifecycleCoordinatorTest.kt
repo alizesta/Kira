@@ -127,8 +127,9 @@ class CoreAccountLifecycleCoordinatorTest {
     private class FakeAccounts(
         private var current: CoreAccountSession?,
         private val next: CoreAccountSession?,
-        private val currentSessionFailure: Exception? = null
+        currentSessionFailure: Exception? = null
     ) : CoreAccountRepository {
+        private var pendingCurrentSessionFailure = currentSessionFailure
         var loginCalls = 0
             private set
 
@@ -146,7 +147,10 @@ class CoreAccountLifecycleCoordinatorTest {
         }
 
         override suspend fun currentSession(): CoreAccountSession? {
-            currentSessionFailure?.let { throw it }
+            pendingCurrentSessionFailure?.let {
+                pendingCurrentSessionFailure = null
+                throw it
+            }
             return current
         }
     }
