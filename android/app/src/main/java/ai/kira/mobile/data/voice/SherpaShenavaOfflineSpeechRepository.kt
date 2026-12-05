@@ -17,6 +17,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Properties
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -38,8 +39,10 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
     @Volatile private var verifiedBundleSignature: String? = null
     @Volatile private var invalidBundleSignature: String? = null
     @Volatile private var activeDownloadCall: Call? = null
+    private val downloadCancellationRequested = AtomicBoolean(false)
 
     override fun cancelDownload() {
+        downloadCancellationRequested.set(true)
         activeDownloadCall?.cancel()
     }
 
@@ -62,6 +65,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
 
     override fun downloadModel(variant: ShenavaModelVariant, onProgress: (percent: Int) -> Unit) {
         synchronized(downloadLock) {
+            downloadCancellationRequested.set(false)
             if (verifyBundle(variant)) {
                 onProgress(100)
                 return
@@ -175,35 +179,51 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         maximumBytes: Long,
         onProgress: (downloaded: Long, total: Long) -> Unit
     ) {
+        if (downloadCancellationRequested.get()) throw IOException("Shenava download was cancelled.")
         val request = Request.Builder().url(url).header("User-Agent", "Kira-Android").get().build()
         val call = client.newCall(request)
         activeDownloadCall = call
         try {
+            if (downloadCancellationRequested.get()) {
+                call.cancel()
+                throw IOException("Shenava download was cancelled.")
+            }
             call.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Shenava download failed (HTTP ${response.code}).")
-            val body = response.body ?: throw IOException("Shenava download returned an empty body.")
-            val expectedLength = body.contentLength()
-            if (expectedLength > maximumBytes) throw IOException("Shenava artifact exceeds the allowed size.")
-            var downloaded = 0L
-            body.byteStream().use { input ->
-                FileOutputStream(destination, false).use { output ->
-                    val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (count == 0) continue
-                        downloaded += count
-                        if (downloaded > maximumBytes) throw IOException("Shenava artifact exceeds the allowed size.")
-                        output.write(buffer, 0, count)
-                        onProgress(downloaded, expectedLength)
-                    }
-                    output.fd.sync()
+                if (!response.isSuccessful) {
+                    throw IOException("Shenava download failed (HTTP ${response.code}).")
                 }
-            }
-            if (expectedLength > 0L && downloaded != expectedLength) {
-                throw IOException("Shenava download was incomplete.")
-            }
-            if (downloaded < minimumBytes) throw IOException("Downloaded Shenava artifact is incomplete.")
+                val body = response.body ?: throw IOException("Shenava download returned an empty body.")
+                val expectedLength = body.contentLength()
+                if (expectedLength > maximumBytes) {
+                    throw IOException("Shenava artifact exceeds the allowed size.")
+                }
+                var downloaded = 0L
+                body.byteStream().use { input ->
+                    FileOutputStream(destination, false).use { output ->
+                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                        while (true) {
+                            if (downloadCancellationRequested.get()) {
+                                throw IOException("Shenava download was cancelled.")
+                            }
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            downloaded += count
+                            if (downloaded > maximumBytes) {
+                                throw IOException("Shenava artifact exceeds the allowed size.")
+                            }
+                            output.write(buffer, 0, count)
+                            onProgress(downloaded, expectedLength)
+                        }
+                        output.fd.sync()
+                    }
+                }
+                if (expectedLength > 0L && downloaded != expectedLength) {
+                    throw IOException("Shenava download was incomplete.")
+                }
+                if (downloaded < minimumBytes) {
+                    throw IOException("Downloaded Shenava artifact is incomplete.")
+                }
             }
         } finally {
             if (activeDownloadCall === call) activeDownloadCall = null
