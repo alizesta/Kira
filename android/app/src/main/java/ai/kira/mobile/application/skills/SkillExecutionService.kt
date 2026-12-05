@@ -1,6 +1,5 @@
 package ai.kira.mobile.application.skills
 
-import ai.kira.mobile.application.AndroidCapabilityDispatcher
 import ai.kira.mobile.application.CapabilityOriginPolicy
 import ai.kira.mobile.domain.model.AccountId
 import ai.kira.mobile.domain.model.AndroidSkillRisk
@@ -13,13 +12,24 @@ import ai.kira.mobile.domain.policy.AndroidSkillCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+fun interface SkillCapabilityGateway {
+    suspend fun dispatch(
+        capabilityId: String,
+        accountId: AccountId,
+        deviceId: DeviceId,
+        characterId: CharacterId,
+        inputJson: String,
+        userConfirmationToken: String?
+    ): ai.kira.mobile.domain.model.CapabilityExecutionResult
+}
+
 /**
  * Executes only fixed, declarative Android Skills. Skill text is never interpreted as code and
  * cannot choose/register an arbitrary capability; each catalog entry maps to one fixed capability.
  */
 class SkillExecutionService(
     private val preferences: CharacterSkillPreferencesService,
-    private val dispatcher: AndroidCapabilityDispatcher
+    private val capabilityGateway: SkillCapabilityGateway
 ) {
     suspend fun execute(
         skillId: String,
@@ -61,7 +71,7 @@ class SkillExecutionService(
             }
         }
 
-        val result = dispatcher.dispatchFromSkill(
+        val result = capabilityGateway.dispatch(
             capability.id, accountId, deviceId, characterId, inputJson, userConfirmationToken
         )
         return SkillExecutionResult(
