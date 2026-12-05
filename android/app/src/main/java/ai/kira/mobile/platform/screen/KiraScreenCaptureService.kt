@@ -62,7 +62,8 @@ class KiraScreenCaptureService : Service() {
                 cancelExpiryWork()
                 mainHandler.removeCallbacks(sessionTimeout)
                 stopSession()
-                ScreenContextFrameBus.clearForErasure()
+                ScreenContextFrameBus.clearSelectedFrame()
+                ScreenContextFrameBus.clearLatestFrame()
                 ScreenContextFrameBus.setStatus("داده‌های تصویری موقت پاک شدند.")
                 stopSelfResult(startId)
                 return START_NOT_STICKY
