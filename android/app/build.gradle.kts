@@ -72,7 +72,7 @@ android {
         }
     }
 
-    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs/rust"))
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("generated/jniLibs/rust"))
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
