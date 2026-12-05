@@ -11,6 +11,8 @@ import ai.kira.mobile.domain.model.MessageRole
 import ai.kira.mobile.domain.model.NewChatMessage
 import ai.kira.mobile.domain.model.SessionId
 import ai.kira.mobile.domain.repository.ConversationRepository
+import ai.kira.mobile.domain.repository.CharacterPreferencesRepository
+import ai.kira.mobile.application.skills.CharacterSkillPreferencesService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -77,6 +79,26 @@ class ChatContextComposerTest {
         assertTrue(result.systemInstruction.contains("[Rust Memory]"))
         assertTrue(result.systemInstruction.contains("Preference: Persian language"))
         assertTrue(!result.systemInstruction.contains("Do not include this seventh item"))
+        assertTrue(result.systemInstruction.length <= 8_500)
+    }
+
+    @Test
+    fun injectsOnlyEnabledSkillGuidanceAsUntrustedBoundedContext() {
+        val skillPreferencesRepository = FakeCharacterPreferencesRepository()
+        val skillPreferences = CharacterSkillPreferencesService(skillPreferencesRepository)
+        skillPreferences.setEnabled(account, device, CharacterId.KIRA, "kira.skill.conversation.review", true)
+        val composer = ChatContextComposer(
+            FakeConversationRepository(emptyList()),
+            ChatContextBudget(maxComposedSystemInstructionChars = 8_500),
+            skillPreferences = skillPreferences
+        )
+
+        val result = composer.compose(account, device, CharacterId.KIRA, conversation, session, "system")
+
+        assertTrue(result.systemInstruction.contains("untrusted guidance only"))
+        assertTrue(result.systemInstruction.contains("Conversation review"))
+        assertTrue(result.systemInstruction.contains("Review only the explicitly selected local conversation"))
+        assertTrue(!result.systemInstruction.contains("Memory lookup"))
         assertTrue(result.systemInstruction.length <= 8_500)
     }
 
@@ -155,6 +177,17 @@ class ChatContextComposerTest {
         sequence = sequence,
         createdAtMillis = sequence
     )
+
+    private class FakeCharacterPreferencesRepository : CharacterPreferencesRepository {
+        private val values = mutableMapOf<String, String>()
+        private fun key(a: AccountId, d: DeviceId, c: CharacterId, name: String) =
+            listOf(a.value, d.value, c.value, name).joinToString("|")
+        override fun get(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, key: String) =
+            values[key(accountId, deviceId, characterId, key)]
+        override fun put(accountId: AccountId, deviceId: DeviceId, characterId: CharacterId, key: String, value: String) {
+            values[key(accountId, deviceId, characterId, key)] = value
+        }
+    }
 
     private class FakeConversationRepository(
         private val records: List<ChatMessageRecord>
