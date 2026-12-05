@@ -35,6 +35,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
     private val downloadLock = Any()
     private val inferenceLock = Any()
     @Volatile private var verifiedBundleSignature: String? = null
+    @Volatile private var invalidBundleSignature: String? = null
 
     override fun isModelDownloaded(variant: ShenavaModelVariant): Boolean {
         val directory = modelDirectory(variant)
@@ -46,14 +47,16 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         if (!manifest.isFile) return false
         val properties = runCatching { Properties().apply { manifest.inputStream().use { load(it) } } }.getOrNull()
             ?: return false
-        return properties.getProperty("revision") == variant.revision &&
+        val metadataValid = properties.getProperty("revision") == variant.revision &&
             properties.getProperty("model_length") == model.length().toString() &&
             properties.getProperty("tokens_length") == tokens.length().toString()
+        if (!metadataValid) return false
+        return invalidBundleSignature != bundleSignature(variant, model, tokens)
     }
 
     override fun downloadModel(variant: ShenavaModelVariant, onProgress: (percent: Int) -> Unit) {
         synchronized(downloadLock) {
-            if (isModelDownloaded(variant)) {
+            if (verifyBundle(variant)) {
                 onProgress(100)
                 return
             }
@@ -194,7 +197,7 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         }
     }
 
-    private fun replaceBundle(replacements: List<Pair<File, File>>) {
+    private fun replaceBundle(variant: ShenavaModelVariant, replacements: List<Pair<File, File>>) {
         val backups = replacements.map { (_, destination) -> File(destination.parentFile, destination.name + ".backup") }
         val installed = BooleanArray(replacements.size)
         backups.forEach { it.delete() }
@@ -208,8 +211,12 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
                 if (!source.renameTo(destination)) throw IOException("Unable to install a verified Shenava artifact.")
                 installed[index] = true
             }
-            backups.forEach(File::delete)
             verifiedBundleSignature = null
+            invalidBundleSignature = null
+            if (!verifyBundle(variant)) {
+                throw IOException("Installed Shenava model bundle failed its SHA-256 integrity check.")
+            }
+            backups.forEach { backup -> runCatching { backup.delete() } }
         } catch (error: Exception) {
             replacements.forEachIndexed { index, (_, destination) ->
                 if (installed[index]) destination.delete()
@@ -227,14 +234,27 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         val tokens = File(directory, variant.tokensFileName)
         val manifest = File(directory, MANIFEST_FILE)
         if (!model.isFile || !tokens.isFile || !manifest.isFile) return false
-        val signature = "${variant.revision}:${model.length()}:${model.lastModified()}:${tokens.length()}:${tokens.lastModified()}"
+        val signature = bundleSignature(variant, model, tokens)
         if (verifiedBundleSignature == signature) return true
         val properties = runCatching { Properties().apply { manifest.inputStream().use { load(it) } } }.getOrNull()
-            ?: return false
-        val valid = properties.getProperty("model_sha256") == sha256(model) &&
+        val valid = properties != null &&
+            properties.getProperty("model_sha256") == sha256(model) &&
             properties.getProperty("tokens_sha256") == sha256(tokens)
-        if (valid) verifiedBundleSignature = signature
+        if (valid) {
+            verifiedBundleSignature = signature
+            invalidBundleSignature = null
+        } else {
+            verifiedBundleSignature = null
+            invalidBundleSignature = signature
+        }
         return valid
+    }
+
+    private fun bundleSignature(
+        variant: ShenavaModelVariant,
+        model: File,
+        tokens: File
+    ) = "${variant.storageKey}:${variant.revision}:${model.length()}:${model.lastModified()}:${tokens.length()}:${tokens.lastModified()}"
     }
 
     private fun modelDirectory(variant: ShenavaModelVariant) = File(modelRoot, variant.storageKey)
