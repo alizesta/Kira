@@ -7,6 +7,7 @@ import ai.kira.mobile.domain.model.DeviceId
 import ai.kira.mobile.domain.policy.DeviceModeCapabilityBoundary
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 /**
@@ -43,6 +44,7 @@ class LocalDataPortabilityService(
         val conversations = JSONArray()
         val memories = JSONArray()
         var messageCount = 0
+        var estimatedArchiveBytes = 512L
         val db = database.readableDatabase
         // A single WAL snapshot prevents conversations, messages and memories coming from different moments.
         db.beginTransactionNonExclusive()
@@ -57,11 +59,16 @@ class LocalDataPortabilityService(
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val conversationId = cursor.getString(0)
+                    val sourceSessionId = cursor.getString(1)
+                    val characterId = cursor.getString(2)
+                    val title = cursor.getString(3)
+                    estimatedArchiveBytes += 192L + estimateJsonStrings(conversationId, sourceSessionId, characterId, title)
+                    require(estimatedArchiveBytes <= MAX_ARCHIVE_BYTES) { "Export exceeds the archive size limit." }
                     val item = JSONObject()
                         .put("source_conversation_id", conversationId)
-                        .put("source_session_id", cursor.getString(1))
-                        .put("character_id", cursor.getString(2))
-                        .put("title", cursor.getString(3))
+                        .put("source_session_id", sourceSessionId)
+                        .put("character_id", characterId)
+                        .put("title", title)
                         .put("created_at", cursor.getLong(4))
                         .put("updated_at", cursor.getLong(5))
                     val messages = JSONArray()
@@ -76,11 +83,17 @@ class LocalDataPortabilityService(
                         arrayOf(accountId.value, deviceId.value, conversationId)
                     ).use { rows ->
                         while (rows.moveToNext()) {
+                            val turnId = rows.getString(0)
+                            val role = rows.getString(1)
+                            val content = rows.getString(2)
+                            val route = rows.getString(3)
+                            estimatedArchiveBytes += 96L + estimateJsonStrings(turnId, role, content, route)
+                            require(estimatedArchiveBytes <= MAX_ARCHIVE_BYTES) { "Export exceeds the archive size limit." }
                             messages.put(JSONObject()
-                                .put("turn_id", rows.getString(0))
-                                .put("role", rows.getString(1))
-                                .put("content", rows.getString(2))
-                                .put("route", rows.getString(3))
+                                .put("turn_id", turnId)
+                                .put("role", role)
+                                .put("content", content)
+                                .put("route", route)
                                 .put("sequence", rows.getLong(4))
                                 .put("created_at", rows.getLong(5)))
                             messageCount++
@@ -104,9 +117,13 @@ class LocalDataPortabilityService(
                 arrayOf(accountId.value, deviceId.value)
             ).use { cursor ->
                 while (cursor.moveToNext()) {
+                    val characterId = cursor.getString(0)
+                    val content = cursor.getString(1)
+                    estimatedArchiveBytes += 64L + estimateJsonStrings(characterId, content)
+                    require(estimatedArchiveBytes <= MAX_ARCHIVE_BYTES) { "Export exceeds the archive size limit." }
                     memories.put(JSONObject()
-                        .put("character_id", cursor.getString(0))
-                        .put("content", cursor.getString(1))
+                        .put("character_id", characterId)
+                        .put("content", content)
                         .put("created_at", cursor.getLong(2)))
                     require(memories.length() <= MAX_MEMORIES) { "Export exceeds the memory limit." }
                 }
@@ -213,6 +230,9 @@ class LocalDataPortabilityService(
         }
     }
 
+    private fun estimateJsonStrings(vararg values: String): Long =
+        values.sumOf { JSONObject.quote(it).toByteArray(StandardCharsets.UTF_8).size.toLong() }
+
     private fun LocalDataArchiveCodec.Preview.toServicePreview() = Preview(
         archiveId = archiveId,
         createdAtMillis = createdAtMillis,
@@ -228,6 +248,7 @@ class LocalDataPortabilityService(
         const val VERSION = 1
         const val MAX_CONVERSATIONS = 500
         const val MAX_MESSAGES = 20_000
+        const val MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
         const val MAX_MEMORIES = 5_000
         const val IMPORT_MARKER_PREFIX = "imported_archive:"
     }
