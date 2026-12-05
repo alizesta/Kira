@@ -235,32 +235,6 @@ fn request_payload<'a>(object: &'a serde_json::Map<String, Value>) -> Result<&'a
     }
 }
 
-fn snapshot_and_persist(
-    runtime: &mut NativeCharacterRuntime,
-    character_id: &CharacterId,
-) -> Result<Value, &'static str> {
-    let (now, _) = now_unix_seconds()?;
-    let mut next_characters = runtime.characters.clone();
-    let snapshot_json = next_characters
-        .aggregate_snapshot_json(character_id, now)
-        .map_err(|_| "emotion")?;
-    let snapshot: Value = serde_json::from_str(&snapshot_json).map_err(|_| "emotion")?;
-    let captured_at = snapshot
-        .get("captured_at")
-        .and_then(Value::as_f64)
-        .filter(|value| value.is_finite() && *value >= 0.0)
-        .ok_or("emotion")?;
-    save_native_checkpoint(
-        &runtime.emotion_directory,
-        character_id,
-        captured_at,
-        &snapshot_json,
-    )
-    .map_err(|_| "storage")?;
-    runtime.characters = next_characters;
-    Ok(snapshot)
-}
-
 fn emotion_apply_event(
     session: &NativeSession,
     request_id: &str,
@@ -336,15 +310,24 @@ fn emotion_apply_event(
 }
 
 fn emotion_snapshot(session: &NativeSession, request_id: &str) -> String {
-    let mut runtime = match session.runtime.lock() {
+    let runtime = match session.runtime.lock() {
         Ok(value) => value,
         Err(_) => return failure(Some(request_id), "internal", "Native character runtime lock is unavailable."),
     };
-    match snapshot_and_persist(&mut runtime, &session.character_id) {
-        Ok(snapshot) => success(Some(request_id), json!({ "snapshot": snapshot })),
-        Err("storage") => failure(Some(request_id), "internal", "Emotion checkpoint could not be committed."),
-        Err(_) => failure(Some(request_id), "internal", "Emotion snapshot could not be produced."),
-    }
+    let mut current = runtime.characters.clone();
+    let (now, _) = match now_unix_seconds() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "System clock is unavailable."),
+    };
+    let snapshot_json = match current.aggregate_snapshot_json(&session.character_id, now) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Emotion snapshot could not be produced."),
+    };
+    let snapshot: Value = match serde_json::from_str(&snapshot_json) {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "Emotion snapshot serialization failed."),
+    };
+    success(Some(request_id), json!({ "snapshot": snapshot }))
 }
 
 fn memory_retrieve(
