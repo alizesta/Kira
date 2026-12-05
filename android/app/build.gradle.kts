@@ -27,7 +27,7 @@ val releaseKeyPassword = providers.environmentVariable("KIRA_ANDROID_KEY_PASSWOR
 
 android {
     namespace = "ai.kira.mobile"
-    compileSdk = 37
+    compileSdk = 36
     ndkVersion = "29.0.14206865"
 
     defaultConfig {

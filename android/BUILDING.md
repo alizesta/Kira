@@ -3,7 +3,7 @@
 ## Toolchain
 
 - JDK 17
-- Android SDK Platform 37
+- Android SDK Platform 36
 - Android Gradle Plugin 9.5.0
 - Gradle Wrapper 9.9.3
 - Kotlin Compose plugin 2.5.0
