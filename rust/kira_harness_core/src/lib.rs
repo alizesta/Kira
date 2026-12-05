@@ -54,6 +54,22 @@ pub fn transition(from: &str, to: &str, sequence: u64, expected: u64) -> Result<
     }
 }
 
+/// Permission levels, matching `kira/tools/sysaccess.py`.
+pub const CONTROL: u8 = 2;
+pub const FILE: u8 = 3;
+pub const ELEVATED: u8 = 4;
+pub const PROTECTED: u8 = 5;
+
+/// "" when no confirmation is needed, else why one is. Unknown levels fail closed.
+pub fn confirmation_reason(permission: u8, tainted: bool) -> &'static str {
+    match permission {
+        ELEVATED => "elevated",
+        CONTROL | FILE if tainted => "tainted",
+        1..=FILE => "",
+        _ => "protected",
+    }
+}
+
 pub const MAX_SAME_FAILURE: u32 = 2;
 
 /// Per-run policy rule: an action that keeps failing is not retried blindly (HNS-175).
@@ -97,9 +113,15 @@ mod python {
         }
     }
 
+    #[pyfunction]
+    fn confirmation_reason(permission: u8, tainted: bool) -> &'static str {
+        super::confirmation_reason(permission, tainted)
+    }
+
     #[pymodule]
     fn kira_harness_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<PyRepeatGuard>()?;
+        m.add_function(wrap_pyfunction!(confirmation_reason, m)?)?;
         m.add_function(wrap_pyfunction!(transition, m)?)
     }
 }
@@ -115,6 +137,16 @@ mod tests {
         assert!(g.allows("a"));
         g.record_failure("a");
         assert!(!g.allows("a") && g.allows("b"));
+    }
+
+    #[test]
+    fn confirmations() {
+        assert_eq!(confirmation_reason(1, true), "");
+        assert_eq!(confirmation_reason(CONTROL, false), "");
+        assert_eq!(confirmation_reason(FILE, true), "tainted");
+        assert_eq!(confirmation_reason(ELEVATED, false), "elevated");
+        assert_eq!(confirmation_reason(PROTECTED, false), "protected");
+        assert_eq!(confirmation_reason(0, false), "protected");
     }
 
     #[test]

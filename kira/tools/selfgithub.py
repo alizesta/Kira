@@ -48,6 +48,7 @@ PROTECTED_EXACT = frozenset({
     "kira/plugins/__init__.py",
     "kira/tools/registry.py",
     "kira/tools/sysaccess.py",
+    "scripts/build_rust_extension.bat",
     "kira/tools/access.py",
     "kira/tools/selfdiag.py",
     "kira/tools/agent.py",

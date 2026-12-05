@@ -152,7 +152,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)
 
 - [ ] **HNS-076 — Specify CapabilityPolicyEngine decision contract.** Define deterministic inputs, policy version, precedence and ALLOW/DENY/REQUIRE_APPROVAL.
-- [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Repeat guard moved to Rust. Open: legacy loops, permission levels in Rust, supervisor targets.
+- [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Repeat guard and confirmation decision (all loops) moved to Rust. Open: intent/grant logic in Rust, supervisor targets.
 - [ ] **HNS-078 — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution.
 - [ ] **HNS-079 — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
 - [ ] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization.

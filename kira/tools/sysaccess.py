@@ -235,15 +235,12 @@ class AccessManager:
             return False
 
     def confirmation_reason(self, tool, pol: Policy) -> str:
-        """'' when no confirmation is needed, else why one is (shown to the user)."""
-        if pol.always_confirm:
-            return "elevated" if pol.permission == ELEVATED else "protected"
-        if self._tainted and pol.permission in (CONTROL, FILE):
-            # A keyword intent guard is not an argument-level authorization:
-            # external content can steer a broad "create/open" request toward a
-            # different target, so every state-changing action needs confirmation.
-            return "tainted"
-        return ""
+        """'' when no confirmation is needed, else why one is (shown to the user). Decided by the Rust Harness core.
+
+        After external content, a keyword intent guard is not an argument-level authorization, so state-changing actions need confirmation.
+        """
+        import kira_harness_core
+        return kira_harness_core.confirmation_reason(pol.permission, bool(self._tainted))
 
     # ------------------------------------------------------------ one-shot confirmations bound to (tool, arguments)
     def grant(self, tool: str, args: dict):
