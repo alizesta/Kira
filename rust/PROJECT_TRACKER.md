@@ -162,7 +162,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-084 — IN PROGRESS (@Claude; approval bound to run and exact arguments by digest; capability/policy version, expiry, nonce open). Implement immutable approval tickets.** Bind approval to run/invocation IDs, argument digest, capability version, scope, policy version, expiry and nonce. (policy version and 1h expiry now bound into the ticket)
 - [~] **HNS-085 — Implement approval pause UI adapter.** Render action/risk evidence in Qt; UI displays a policy decision and cannot change it. (chat approval prompt shows the risk class; dedicated Qt view open)
 - [~] **HNS-086 — IN PROGRESS (@Claude; Harness resumes the same Run once; resume after restart open) — Resume same Run after approval.** Consume approval once and resume exact paused invocation; no fresh run may broaden scope.
-- [~] **HNS-087 — IN PROGRESS (@Claude; replay, changed args and Stop revocation tested; policy/base version open) — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse. (expiry tested)
+- [~] **HNS-087 — IN PROGRESS (@Claude; replay, changed args and Stop revocation tested; policy/base version open) — Reject stale, replayed and substituted approvals.** Test expiry, duplicate clicks, changed args/base/policy and cross-character approval reuse. (expiry tested) (concurrent duplicate clicks tested)
 - [~] **HNS-088 — Make protected policy/audit failure fail closed.** Block protected action when policy/audit durability is unavailable; preserve safe ordinary chat. (verified: audit failure ends in recovery_required, no retry; blocking before execution when journal is down still open) (tested: failed POLICY_CHECK write blocks the action)
 - [~] **HNS-089 — IN PROGRESS (@Claude; path traversal, link escape, secret names, approval replay and tool-catalogue spoofing, taint, permission downgrade and cross-session approval covered; injection and taint bypass paths open) — Add adversarial policy tests.** Cover injection, confused deputy, path traversal, scope escalation, tool spoofing, taint bypass and policy downgrade.
 
@@ -206,7 +206,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-125 — Connect Chat submission to Harness admission.** Adapt `ChatApplicationService.submit_message()` to create one RunInput while preserving FIFO, attachments and UI semantics.
 - [ ] **HNS-126 — Adapt Chat provider events and stream rendering.** Map Harness events to Chat/ResponseHandler presentation without second lifecycle owner.
 - [~] **HNS-127 — Preserve Chat transcript ownership.** Keep ChatPersistence/ChatHistoryFacade as sole transcript store; do not duplicate message history. (guard test: Harness imports no transcript store; live Chat wiring open)
-- [ ] **HNS-128 — Preserve independent character sessions.** Allow isolated Kira/Ren/Mika sessions concurrently; serialize conflicting side effects/writers, not all chat.
+- [~] **HNS-128 — Preserve independent character sessions.** Allow isolated Kira/Ren/Mika sessions concurrently; serialize conflicting side effects/writers, not all chat. (parallel character runs isolated in Harness test; live Chat wiring and writer serialization open)
 - [ ] **HNS-129 — Connect WebIntel/Research profile.** Use existing `kira/webintel` and WebSearch as same-Run capabilities; no separate research loop.
 - [ ] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation.
 - [ ] **HNS-131 — Connect Eye Mode and desktop observation.** Use DesktopCaptureService, PerceptionEngine and DesktopContext; Harness consumes approved observations.
@@ -228,7 +228,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 - [ ] **HNS-145 — Fixtures and contract tests (merges 145–148).** Fake providers/tools; state, ACI, policy and approval cases.
 - [ ] **HNS-149 — Golden corpus and replay (merges 149–150).** Extends the HNS-172 scenarios.
-- [ ] **HNS-151 — Fault, injection and concurrency tests (merges 151–153).**
+- [~] **HNS-151 — Fault, injection and concurrency tests (merges 151–153).** (duplicate approvals, stop-while-paused, parallel character runs tested; fault and injection matrix open)
 - [ ] **HNS-154 — Personal-PC security check (merges 154–156, 159).** Job Object/restricted worker, supervisor boundary, secrets, egress, dependencies.
 - [ ] **HNS-157 — Performance and soak (merges 157–158).**
 - [ ] **HNS-160 — Runbook, run metrics and cutover readiness (merges 160–162).**
