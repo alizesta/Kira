@@ -143,6 +143,10 @@ class KiraContainer(context: Context) {
                 voiceInputController.stop()
                 JSONObject().put("accepted", true)
             }
+            registerHandler("kira.android.voice.speak.stop") { _, _ ->
+                voiceOutputController.stop()
+                JSONObject().put("accepted", true)
+            }
             registerHandler("kira.android.voice.speak") { input, invocation ->
                 val character = invocation.characterId
                     ?: throw IllegalArgumentException("Character scope is required for speech output.")
