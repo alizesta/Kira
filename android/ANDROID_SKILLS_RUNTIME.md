@@ -17,13 +17,13 @@ Per-character enablement is stored through CharacterPreferencesRepository under 
 | kira.skill.document.inspect | kira.android.document.read | Read-only, user-selected SAF URI grant only |
 | kira.skill.voice.read_aloud | kira.android.voice.speak | Device output; one-use user confirmation required |
 
-No Skill currently maps to local-memory writes, provider credential setup, route configuration, screen capture, notifications or camera. These remain outside the mobile Skill allowlist even where the lower-level capability dispatcher supports a separately approved UI operation.
+No Skill currently maps to device output (including TTS), local-memory writes, provider credential setup, route configuration, screen capture, notifications or camera. TTS remains available through its separately approved UI capability, but is excluded from the initial Skills subset because it is a device side effect rather than read-only access. These remain outside the mobile Skill allowlist even where the lower-level capability dispatcher supports a separately approved UI operation.
 
 ## Execution
 
 SkillExecutionService accepts a Skill ID, active local identity, character, bounded capability input and optional one-use confirmation token. It rejects unknown IDs, kira.desktop.* Skills, disabled Skills, unsupported characters, unavailable capabilities and any risk/capability mismatch. It then invokes a fixed SkillCapabilityGateway bound by KiraContainer to AndroidCapabilityDispatcher.dispatchFromSkill.
 
-The dispatcher independently enforces local scope, strict capability schema, OS permission or SAF grant, origin policy, confirmation token, concurrency, timeout and output limits. Read-aloud requires a confirmation token bound to the exact text, character and account/device scope. Skill code cannot mint that token. No Skill execution result is considered successful until the dispatcher returns success.
+The dispatcher independently enforces local scope, strict capability schema, OS permission or SAF grant, origin policy, confirmation token, concurrency, timeout and output limits. The initial Skill descriptors are read-only. Any future device-output Skill must add a user approval flow and a one-use token bound to the exact input, character and account/device scope before it can be added. No Skill execution result is considered successful until the dispatcher returns success.
 
 The current canonical Core/Harness tool-call contract is tracked separately under AND-029 and remains blocked pending a server-owned versioned API. The runtime service and prompt metadata are exposed in the Android container, but no invented API endpoint or parallel chat orchestration path is introduced here.
 
