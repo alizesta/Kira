@@ -135,6 +135,7 @@ fn open_runtime(
     let canonical_directory = fs::canonicalize(input_path).map_err(|_| "storage")?;
     let runtime_key = format!("{}::{}", canonical_directory.to_string_lossy(), character_id.as_str());
     let mut cache = runtimes().lock().map_err(|_| "internal")?;
+    cache.retain(|_, runtime| runtime.strong_count() > 0);
     if let Some(existing) = cache.get(&runtime_key).and_then(Weak::upgrade) {
         return Ok(existing);
     }
@@ -265,6 +266,13 @@ fn emotion_apply_event(
         Ok(value) => value,
         Err(_) => return failure(Some(request_id), "invalid_argument", "Emotion event schema is invalid."),
     };
+    let (wall_clock, _) = match now_unix_seconds() {
+        Ok(value) => value,
+        Err(_) => return failure(Some(request_id), "internal", "System clock is unavailable."),
+    };
+    if event.occurred_at > wall_clock + 300.0 {
+        return failure(Some(request_id), "invalid_argument", "Emotion event timestamp is too far in the future.");
+    }
     if event.character_id != session.character_id.as_str() {
         return failure(Some(request_id), "invalid_argument", "Emotion event character scope does not match the session.");
     }
