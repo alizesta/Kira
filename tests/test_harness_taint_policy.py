@@ -38,3 +38,21 @@ def test_an_approval_is_bound_to_its_session_arguments_and_one_use():
         assert not access.consume_grant("delete_file", {"path": "y"})
         assert access.consume_grant("delete_file", {"path": "x"})
         assert not access.consume_grant("delete_file", {"path": "x"})
+
+
+def test_a_resumed_plan_keeps_its_taint(tmp_path):
+    from kira.tools.autonomy import AutonomyMixin
+    from kira.tools.tasks import TaskStore
+
+    access = AccessManager(None)
+    agent = SimpleNamespace(registry=SimpleNamespace(access=access))
+    store = TaskStore(tmp_path)
+    plan = store.new("g", session_id="kira")
+    access.mark_tainted()
+    AutonomyMixin._carry_taint(agent, plan)
+    store.save()
+    access.begin_turn("continue")
+    reloaded = TaskStore(tmp_path)
+    reloaded.load()
+    AutonomyMixin._carry_taint(agent, reloaded.latest("kira"))
+    assert access.tainted

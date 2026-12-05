@@ -152,6 +152,7 @@ class TaskPlan:
     goal_verified: bool = False                             # true only when every final success criterion has evidence
     goal_review_reason: str = ""                            # why final criteria were not proven
     run_id: str = ""                                        # last Harness run that worked on this plan
+    tainted: bool = False                                   # its state holds text derived from external content
 
     # ---------------------------------------------------------------- steps
     def step(self, sid) -> Step | None:
@@ -388,7 +389,7 @@ class TaskPlan:
     def to_dict(self) -> dict:
         return {"id": self.id, "goal": _safe(self.goal, 240), "success_criteria": [_safe(x, 240) for x in self.success_criteria][:6],
                 "goal_reviewed": self.goal_reviewed, "goal_verified": self.goal_verified, "goal_review_reason": _safe(self.goal_review_reason, 220),
-                "session_id": self.session_id, "run_id": self.run_id, "status": self.status, "created": self.created, "updated": self.updated,
+                "session_id": self.session_id, "run_id": self.run_id, "tainted": self.tainted, "status": self.status, "created": self.created, "updated": self.updated,
                 "steps": [s.to_dict() for s in self.steps], "assumptions": [_safe(a, 160) for a in self.assumptions][:6],
                 "missing": [_safe(m, 160) for m in self.missing][:5], "question": _safe(self.question, 300),
                 "answers": [_safe(a, 160) for a in self.answers][-4:], "user_updates": [_safe(a, 160) for a in self.user_updates][-4:],
@@ -403,6 +404,7 @@ class TaskPlan:
         p.goal_review_reason = _safe(d.get("goal_review_reason", ""), 220)
         p.session_id = str(d.get("session_id") or "kira")
         p.run_id = str(d.get("run_id") or "")[:64]
+        p.tainted = bool(d.get("tainted"))
         raw_steps = d.get("steps", [])
         if not isinstance(raw_steps, list) or any(not isinstance(item, dict) for item in raw_steps):
             raise ValueError("task steps must be a list of objects")

@@ -209,6 +209,11 @@ class AccessManager:
             self._turn_text = str(user_text or "")
             self._tainted = False
 
+    def mark_tainted(self):
+        """Only ever tightens: external content reached this turn by another route."""
+        with self._lock:
+            self._tainted = True
+
     @property
     def session_id(self) -> str:
         """Current Session owner; empty outside a ToolAgent session scope."""

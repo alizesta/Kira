@@ -300,6 +300,15 @@ class AutonomyMixin:
             gate.finish()
         return res, gate
 
+    def _carry_taint(self, tp: TaskPlan):
+        """Taint lives with the plan: resuming a task that read external content must not start clean (HNS-089)."""
+        access = getattr(self.registry, "access", None)
+        if access is None:
+            return
+        if tp.tainted:
+            access.mark_tainted()
+        tp.tainted = tp.tainted or bool(access.tainted)
+
     def _poll(self, tp: TaskPlan):
         owner = tp.session_id
         if owner in self._cancel_plan_requests:
@@ -335,7 +344,11 @@ class AutonomyMixin:
                 self.tasks.save()
                 if on_tool:
                     on_tool({"phase": "plan_ready", "n": len(tp.steps), "estimate": tp.estimate_text(), "resumed": True})
-            return self._execute_loop(router, cur, system_prompt, temp, plan, tp, initial, retry_index, on_event, emit, on_tool, executed, max_steps, max_replans)
+            self._carry_taint(tp)
+            try:
+                return self._execute_loop(router, cur, system_prompt, temp, plan, tp, initial, retry_index, on_event, emit, on_tool, executed, max_steps, max_replans)
+            finally:
+                self._carry_taint(tp)
         finally:
             self._running_plan_sessions.discard(owner)
             self.tasks.save()
@@ -346,6 +359,8 @@ class AutonomyMixin:
         previous = prev.render_state(900) if prev is not None else ""
         attempts = 0
         while True:
+            if prev is not None and prev.tainted:
+                self.registry.access.mark_tainted()
             prompt = system_prompt + "\n\n" + self.tools_block(plan) + "\n\n" + planner.plan_prompt(max_steps, previous)
             res, gate = self._call(router, cur, prompt, temp, retry_index, on_event, emit)
             if res.get("stopped") or self._cancel.is_set():
