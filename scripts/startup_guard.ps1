@@ -392,7 +392,7 @@ try {
         $health = Get-Content -LiteralPath $script:HealthFile -Raw | ConvertFrom-Json
         if (
           $health.status -eq 'healthy' -and $health.nonce -eq $nonce -and
-          $health.revision -eq $launchRevision -and [int]$health.pid -eq $process.Id
+          $health.revision -eq $launchRevision -and ([int]$health.pid -eq $process.Id -or [int]$health.parent_pid -eq $process.Id)
         ) {
           $healthy = $true
           break

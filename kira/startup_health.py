@@ -60,6 +60,7 @@ def signal_startup_healthy() -> bool:
             "nonce": nonce,
             "revision": revision,
             "pid": os.getpid(),
+            "parent_pid": os.getppid(),             # a venv pythonw.exe is a launcher: the app is its child
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         temporary = guard_dir / f".HEALTHY.{os.getpid()}.{nonce}.tmp"
