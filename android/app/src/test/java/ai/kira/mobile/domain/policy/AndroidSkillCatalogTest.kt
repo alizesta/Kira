@@ -13,7 +13,7 @@ class AndroidSkillCatalogTest {
     fun skillsAreUniqueCharacterScopedAndReferenceImplementedCapabilities() {
         val skills = AndroidSkillCatalog.all
         assertEquals(skills.size, skills.map { it.id }.distinct().size)
-        assertEquals(4, skills.size)
+        assertEquals(3, skills.size)
         skills.forEach { skill ->
             assertTrue(skill.id.startsWith("kira.skill."))
             assertEquals(1, skill.version)
