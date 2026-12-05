@@ -43,6 +43,9 @@ pub struct RunStore {
     conn: Mutex<Connection>,
 }
 
+/// Bump with a migration whenever the tables change (HNS-093).
+const SCHEMA_VERSION: i64 = 1;
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, character TEXT NOT NULL, status TEXT NOT NULL,
@@ -60,7 +63,13 @@ impl RunStore {
     }
 
     fn init(conn: Connection) -> Result<Self, StoreError> {
+        let found: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if found > SCHEMA_VERSION {
+            // written by a newer Kira (e.g. after a rollback): do not guess at it
+            return Err(StoreError::Db(format!("run store schema {found} is newer than {SCHEMA_VERSION}")));
+        }
         conn.execute_batch(SCHEMA)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         let store = Self { conn: Mutex::new(conn) };
         store.recover_interrupted()?;
         Ok(store)
@@ -208,6 +217,13 @@ impl RunStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn newer_schema_is_refused() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", 99).unwrap();
+        assert!(super::RunStore::init(conn).is_err());
+    }
+
     use super::*;
 
     fn run_to_paused(s: &RunStore, id: &str) -> RunRecord {
