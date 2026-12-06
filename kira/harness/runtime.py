@@ -64,6 +64,34 @@ class HarnessRuntime:
             self._guard(state, self._loop)
         return state
 
+    def handoff(self, state: RunState, new_profile_id: str, new_budget=None) -> RunState:
+        """Switch to a new profile within the same Run (HNS-030).
+        
+        Preserves run_id, sequence, budget (unless new_budget provided), approvals, and cancellation.
+        Only allowed from non-terminal states.
+        """
+        from .contracts.identity import ProfileId
+        
+        with state.lock:
+            if state.run.status in TERMINAL:
+                raise ValueError(f"cannot handoff from terminal state: {state.run.status}")
+            if state.run.status == S.PAUSED:
+                raise ValueError("cannot handoff while paused for approval")
+            
+            new_profile = ProfileId(new_profile_id)
+            state.run = state.run.with_profile(new_profile)
+            
+            # Update budget if provided
+            if new_budget is not None:
+                import kira_harness_core
+                state.budget = kira_harness_core.Budget(new_budget[0], new_budget[1])
+            
+            # Clear pending since profile change invalidates the pending approval
+            state.pending = None
+            
+            trace("run_handoff", run_id=state.run.run_id.value, new_profile=new_profile_id)
+            return state
+
     def resume(self, state: RunState, approved: bool) -> RunState:
         with state.lock:
             if state.run.status != S.PAUSED or state.pending is None:
