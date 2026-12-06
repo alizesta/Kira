@@ -15,7 +15,10 @@ class HarnessRuntimeModule:
     runtime: HarnessRuntime | None = None
     lock: threading.Lock = threading.Lock()
 
-    def start(self, model_factory, registry, max_turns: int = 6, max_active_seconds: int = 600, store=None) -> None:
+    def start(self) -> None:
+        """Lifecycle hook: the runtime is created by attach() only when KIRA_HARNESS=1."""
+
+    def attach(self, model_factory, registry, max_turns: int = 6, max_active_seconds: int = 600, store=None) -> None:
         """Create the single HarnessRuntime instance."""
         with self.lock:
             if self.runtime is not None:

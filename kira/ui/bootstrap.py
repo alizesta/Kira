@@ -276,7 +276,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             router_factory = provider_service.create_router
             router = router_factory(settings)
             
-            harness_runtime_module.start(
+            harness_runtime_module.attach(
                 model_factory=lambda: ModelGateway(router, "", 0.7),
                 registry=container.resolve("tool_registry") if container.has("tool_registry") else None,
                 max_turns=6,
