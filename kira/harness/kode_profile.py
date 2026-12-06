@@ -1,5 +1,5 @@
 """Kode as a Harness run (HNS-114): the mission is a durable Run and every model turn, action and approval moves it.
-Run states follow what the engine really does. The plan loop, model calls and gates still live in the Kode engine."""
+The loop (model turns, actions, finish gates, stop rules) lives in kode_loop.py; the engine only provides capabilities."""
 from __future__ import annotations
 
 import time
@@ -9,44 +9,30 @@ from .contracts.identity import RunId
 from .contracts.run import RunStatus as S
 from .run_recorder import RunRecorder
 
-TOOLS = ("plan", "list", "map", "read", "search", "write", "replace", "delete", "run", "shell", "diff", "git", "lint",
-         "review", "memory")
-
 
 class _Mission(RunRecorder):
-    """One Kode Run, driven by what the engine really does."""
+    """One Kode Run, driven by the Harness loop."""
 
     def __init__(self, store, run_id: str):
         super().__init__(store, run_id)
-        self.depth = self.actions = self.approvals = 0
+        self.actions = self.approvals = 0
 
-    # ---- engine hooks (installed on the instance; the engine file is untouched)
-    def model(self, ask):
-        def turn(*args, **kwargs):
-            if self.status != S.MODEL_TURN:                    # a malformed reply or a gate block asks again in the same turn
-                self.to(S.MODEL_TURN)
-            return ask(*args, **kwargs)
-        return turn
+    # ---- called by the loop in kode_loop.py
+    def turn(self):
+        if self.status != S.MODEL_TURN:                        # a malformed reply or a gate block asks again in the same turn
+            self.to(S.MODEL_TURN)
 
-    def action(self, tool):
-        def act(args):
-            if self.depth or self.status != S.MODEL_TURN:      # nested call (git -> diff) or the pre-loop AST map
-                return tool(args)
-            self.depth += 1
-            try:
-                self.to(S.ACTION_PENDING, S.POLICY_CHECK)
-                self.actions += 1
-                try:
-                    return tool(args)
-                finally:
-                    if self.status == S.POLICY_CHECK:
-                        self.to(S.ACTION_RUNNING)
-                    if self.status == S.ACTION_RUNNING:
-                        self.to(S.ACTION_RESULT)
-            finally:
-                self.depth -= 1
-        return act
+    def begin(self):
+        self.to(S.ACTION_PENDING, S.POLICY_CHECK)
+        self.actions += 1
 
+    def end(self):
+        if self.status == S.POLICY_CHECK:
+            self.to(S.ACTION_RUNNING)
+        if self.status == S.ACTION_RUNNING:
+            self.to(S.ACTION_RESULT)
+
+    # ---- hooks installed on the engine for what happens inside one tool
     def process(self, run):
         def start(*args, **kwargs):
             if self.status == S.POLICY_CHECK:                  # a command is really starting now
@@ -67,12 +53,9 @@ class _Mission(RunRecorder):
 
 
 def _instrument(agent, mission: _Mission) -> bool:
-    if not hasattr(agent, "_ask_model"):
+    if not hasattr(agent, "mission"):                          # an agent whose loop is not the Harness loop
         return False
-    agent._ask_model = mission.model(agent._ask_model)
-    for name in TOOLS:
-        if hasattr(agent, f"tool_{name}"):
-            setattr(agent, f"tool_{name}", mission.action(getattr(agent, f"tool_{name}")))
+    agent.mission = mission
     if hasattr(agent, "_exec"):
         agent._exec = mission.process(agent._exec)
     if hasattr(agent, "approve"):
