@@ -47,3 +47,27 @@ class ModelGateway:
         if self.response.get("interrupted"):
             raise RuntimeError("ارتباط با مدل قطع شد")
         return gate.raw if gate.is_call else gate.visible
+
+    def chat_with_tools(self, run_messages, tools) -> dict:
+        """Native function calling path (HNS-065). Delegates to router's chat_with_tools."""
+        started = time.monotonic()
+        self._closed = False
+        self.streamed = ""
+        try:
+            result = self.router.chat_with_tools(
+                messages=list(run_messages[1:]),
+                system_prompt=self.system_prompt,
+                temperature=self.temperature,
+                tools=tools,
+                on_event=self.on_event,
+            )
+        except Exception as exc:
+            if "interrupted" in str(exc):
+                raise RuntimeError("ارتباط با مدل قطع شد")
+            raise
+        finally:
+            self._closed = True
+            trace("model_turn", ms=int((time.monotonic() - started) * 1000), tool_calling=True)
+        if self.response.get("interrupted"):
+            raise RuntimeError("ارتباط با مدل قطع شد")
+        return result
