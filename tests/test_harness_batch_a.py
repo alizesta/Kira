@@ -123,3 +123,24 @@ class Misc(unittest.TestCase):
         self.assertEqual(log.visible_to("ren"), []); self.assertEqual(log.drop_cancelled(2), 1)
         self.assertTrue(is_protected_setting("openai_api_key")); self.assertFalse(is_protected_setting("theme"))
         self.assertFalse(mcp_descriptor("t", "s", {})["auto_approve"])
+
+
+class Coding(unittest.TestCase):
+    def test_gates(self):
+        from kira.harness.coding_gates import CheckLedger, PatchBinding
+        from kira.harness.compaction import compact
+        b = PatchBinding("r", "h", "rev", ("kira/",), True)
+        self.assertIsNone(b.check("r", "h", "rev", ["kira/a.py"]))
+        for args in (("x", "h", "rev", []), ("r", "z", "rev", []), ("r", "h", "old", []), ("r", "h", "rev", ["data/x"])):
+            self.assertIsNotNone(b.check(*args))
+        self.assertIsNotNone(PatchBinding("r", "h", "rev", ("kira/",)).check("r", "h", "rev", []))
+        l = CheckLedger("rev")
+        self.assertFalse(l.passed())
+        l.record("t", "authored"); self.assertFalse(l.passed())
+        with self.assertRaises(ValueError): l.record("t", "executed", revision="old")
+        with self.assertRaises(ValueError): l.record("t", "waived")
+        l.record("t", "executed", revision="rev"); self.assertTrue(l.passed())
+        l.record("u", "blocked"); self.assertFalse(l.passed())
+        msgs = [{"role": "system", "content": "S"}] + [{"role": "user", "content": "x" * 3000}] * 8
+        out = compact(msgs, keep_last=2)
+        self.assertEqual(out[0], msgs[0]); self.assertEqual(len(out), 4)
