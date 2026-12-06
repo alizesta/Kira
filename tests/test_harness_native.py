@@ -116,3 +116,28 @@ class ArgSizeTests(unittest.TestCase):
         with self.assertRaises(ToolError) as cm:
             registry.clean_args(tool, {"data": "x" * (MAX_ARGS_SIZE + 1)})
         self.assertEqual(cm.exception.status, BAD_ARGS) if hasattr(cm.exception, "status") else None
+
+
+class DeadlineTests(unittest.TestCase):
+    def test_slow_model_turn_ends_in_safe_stop_not_failure(self):
+        import time
+        def slow(messages):
+            time.sleep(0.25)
+            return CALL
+        rt = HarnessRuntime(slow, FakeRegistry(), max_active_seconds=1)
+        rt.deadline = 0.1                                   # shorter than one model turn
+        state = rt.submit(RunInput(CharacterId("kira"), SessionId("s"), ConversationId("c"), ProfileId("chat"), "go"))
+        self.assertEqual(state.run.status, S.SAFE_STOP)
+        self.assertEqual(state.error, "time budget exhausted")
+
+    def test_waiting_for_approval_does_not_spend_active_time(self):
+        import time
+        reg = FakeRegistry(sensitive=True)
+        it = iter([CALL, "ok"])
+        rt = HarnessRuntime(lambda m: next(it), reg, max_active_seconds=1)
+        rt.deadline = 0.3
+        state = rt.submit(RunInput(CharacterId("kira"), SessionId("s"), ConversationId("c"), ProfileId("chat"), "go"))
+        self.assertEqual(state.run.status, S.PAUSED)
+        time.sleep(0.5)
+        rt.resume(state, True)
+        self.assertEqual(state.run.status, S.COMPLETED)

@@ -34,6 +34,10 @@ class RunState:
     error: str = ""
     budget: object = None                # kira_harness_core.Budget
     lock: threading.Lock = field(default_factory=threading.Lock)
+    timed_out: bool = False                # the active-time deadline fired (HNS-032/058)
+    timer: object = None
+    active_used: float = 0.0
+    active_start: float = 0.0
     escalate: bool = False                 # triage turn asked for the PC: caller re-runs with the full catalog
     last_result: object = None
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
@@ -52,6 +56,7 @@ class HarnessRuntime:
                  triage: bool = False, escalate_on=()):
         self.triage, self.escalate_on = triage, frozenset(escalate_on)
         self.metrics = RunMetrics()
+        self.deadline = float(max_active_seconds)             # active-time limit; tests shorten it below the Rust budget's whole seconds
         self._subscribers: list = []
         self.verifiers, self.max_active_seconds, self.store = verifiers, max_active_seconds, store   # store: kira_harness_core.RunStore
         if max_turns < 1 or max_active_seconds < 1:
@@ -167,6 +172,7 @@ class HarnessRuntime:
     def _guard(self, state, step):
         # model, policy and tool traces of one run share an id (HNS-173)
         token = None if current_request_id() else set_request_id(state.run.run_id.value)
+        self._arm(state)
         try:
             if not self._stop_if_cancelled(state):
                 step(state)
@@ -186,14 +192,37 @@ class HarnessRuntime:
                 except Exception as persist:                # noqa: BLE001 - keep the original failure visible
                     state.error += f"; store: {persist}"
         finally:
+            self._disarm(state)
             if token is not None:
                 reset_request_id(token)
+
+    def _arm(self, state):
+        """Active time only: the clock runs while the Run works and stops while it waits for an approval (HNS-032)."""
+        state.active_start = time.monotonic()
+        remaining = self.deadline - state.active_used
+        if remaining <= 0:
+            state.timed_out = True
+            return
+        timer = threading.Timer(remaining, lambda: setattr(state, "timed_out", True))
+        timer.daemon = True
+        state.timer = timer
+        timer.start()
+
+    @staticmethod
+    def _disarm(state):
+        if state.timer is not None:
+            state.timer.cancel()
+            state.timer = None
+        state.active_used += time.monotonic() - state.active_start
 
     def _stop_if_cancelled(self, state) -> bool:
         if state.cancel.is_set() and state.run.status not in TERMINAL:
             state.pending = None
             self._to(state, S.CANCELLED)
-        return state.cancel.is_set()
+        elif state.timed_out and state.run.status not in TERMINAL and state.run.status != S.PAUSED:
+            state.pending, state.error = None, "time budget exhausted"
+            self._to(state, S.SAFE_STOP)                      # a deadline is a safe stop, never a failure
+        return state.cancel.is_set() or (state.timed_out and state.run.status in TERMINAL)
 
     def _loop(self, state):
         while not self._stop_if_cancelled(state):
