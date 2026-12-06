@@ -36,6 +36,7 @@ class RunInput:
     conversation_id: ConversationId
     profile_id: ProfileId
     text: str
+    policy_version: str = ""            # empty = current; a different value is refused at admission
 
 
 @dataclass(frozen=True)

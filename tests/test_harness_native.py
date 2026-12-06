@@ -80,3 +80,28 @@ class WiringTests(unittest.TestCase):
         reg.get = lambda n: SimpleNamespace(name=n, level=1, categories=(), external=False)
         res = Dispatcher(reg).execute("read_password", {})
         self.assertEqual((res.status, reg.executed), (DENIED, 0))
+
+
+class AdmissionTests(unittest.TestCase):
+    def _input(self, **kw):
+        return RunInput(CharacterId("kira"), SessionId("s"), ConversationId("c"), ProfileId("chat"), "go", **kw)
+
+    def test_other_policy_version_is_refused(self):
+        with self.assertRaises(ValueError):
+            HarnessRuntime(lambda m: "hi", FakeRegistry()).submit(self._input(policy_version="0"))
+
+    def test_subscribers_see_ordered_transitions_and_cannot_break_a_run(self):
+        seen = []
+        rt = HarnessRuntime(lambda m: "hi", FakeRegistry())
+        rt.subscribe(lambda *a: seen.append(a))
+        rt.subscribe(lambda *a: 1 / 0)
+        state = rt.submit(self._input())
+        self.assertEqual(state.run.status, S.COMPLETED)
+        self.assertEqual([x[1] for x in seen], sorted(x[1] for x in seen))
+        self.assertEqual(seen[-1][2], "completed")
+
+    def test_each_approval_has_its_own_nonce(self):
+        reg = FakeRegistry(sensitive=True)
+        a = HarnessRuntime(iter([CALL, "ok"]).__next__ and (lambda it=iter([CALL, "ok"]): lambda m: next(it))(), reg).submit(self._input())
+        b = HarnessRuntime((lambda it=iter([CALL, "ok"]): lambda m: next(it))(), reg).submit(self._input())
+        self.assertNotEqual(a.pending["nonce"], b.pending["nonce"])

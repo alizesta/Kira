@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 import threading
 import time
 from collections import deque
@@ -38,9 +39,9 @@ class RunState:
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
 
 
-def _ticket(run_id: str, tool: str, args, expires=0) -> str:
+def _ticket(run_id: str, tool: str, args, expires=0, nonce="") -> str:
     """Digest binding one approval to one run, one exact invocation, the policy version and an expiry (HNS-084)."""
-    text = json.dumps([run_id, tool, args, POLICY_VERSION, expires], sort_keys=True, ensure_ascii=False, default=str)
+    text = json.dumps([run_id, tool, args, POLICY_VERSION, expires, nonce], sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -51,6 +52,7 @@ class HarnessRuntime:
                  triage: bool = False, escalate_on=()):
         self.triage, self.escalate_on = triage, frozenset(escalate_on)
         self.metrics = RunMetrics()
+        self._subscribers: list = []
         self.verifiers, self.max_active_seconds, self.store = verifiers, max_active_seconds, store   # store: kira_harness_core.RunStore
         if max_turns < 1 or max_active_seconds < 1:
             raise ValueError("run budgets must be positive")
@@ -59,6 +61,8 @@ class HarnessRuntime:
     def submit(self, run_input: RunInput, cancel: threading.Event | None = None) -> RunState:
         if not str(run_input.text or "").strip():            # admission (HNS-029)
             raise ValueError("run input is empty")
+        if run_input.policy_version not in ("", POLICY_VERSION):          # admission (HNS-029)
+            raise ValueError("run was built for another policy version")
         import kira_harness_core
         state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}],
                          cancel if cancel is not None else threading.Event())
@@ -109,7 +113,7 @@ class HarnessRuntime:
                 self.store.take_pending(state.run.run_id.value)
             state.budget.resume()
             expires = call.get("expires", 0)
-            intact = call.get("ticket") in (None, _ticket(state.run.run_id.value, call["tool"], call["args"], expires))
+            intact = call.get("ticket") in (None, _ticket(state.run.run_id.value, call["tool"], call["args"], expires, call.get("nonce", "")))
             stale = bool(expires) and time.time() > expires
 
             def step(st):
@@ -132,6 +136,10 @@ class HarnessRuntime:
             self._guard(state, step)
         return state
 
+    def subscribe(self, callback) -> None:
+        """callback(run_id, sequence, status) for every transition, in order; a failing subscriber never affects the run (HNS-033)."""
+        self._subscribers.append(callback)
+
     def cancel(self, state: RunState):
         state.cancel.set()
         if state.lock.acquire(blocking=False):             # otherwise the running loop observes the event
@@ -149,6 +157,11 @@ class HarnessRuntime:
         state.events.append((state.run.sequence, target.value))
         if target in TERMINAL:
             self.metrics.record(target.name)
+        for callback in tuple(self._subscribers):
+            try:
+                callback(state.run.run_id.value, state.run.sequence, target.value)
+            except Exception:                                   # noqa: BLE001
+                pass
         trace("run_state", run_id=state.run.run_id.value, status=target.value, sequence=state.run.sequence)
 
     def _guard(self, state, step):
@@ -261,8 +274,9 @@ class HarnessRuntime:
         if result.status == NEEDS_CONFIRM:
             frozen = deepcopy(dict(result.args))
             expires = int(time.time()) + APPROVAL_TTL
-            state.pending = {"tool": result.tool, "args": frozen, "summary": result.summary, "expires": expires,
-                             "ticket": _ticket(state.run.run_id.value, result.tool, frozen, expires)}
+            nonce = secrets.token_hex(8)
+            state.pending = {"tool": result.tool, "args": frozen, "summary": result.summary, "expires": expires, "nonce": nonce,
+                             "ticket": _ticket(state.run.run_id.value, result.tool, frozen, expires, nonce)}
             self._to(state, S.APPROVAL_REQUIRED)
             self._to(state, S.PAUSED)
             state.budget.pause()
