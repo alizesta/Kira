@@ -14,25 +14,29 @@ def digest(value) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def snapshot_evidence(snapshot) -> str:
+    """Evidence of a complete repository index; an incomplete one is refused."""
+    if not snapshot.complete:
+        raise RuntimeError("repository index is incomplete: " + ", ".join(snapshot.diagnostics[:5]))
+    return digest({"snapshot": snapshot.snapshot_id, "revision": snapshot.source_revision,
+                   "files": len(snapshot.files), "diagnostics": list(snapshot.diagnostics)})
+
+
+def health_evidence(result) -> str:
+    """Evidence of a complete, fresh health run; anything else is refused."""
+    if not result.complete or result.stale:
+        raise RuntimeError("health result is incomplete or stale")
+    return digest(result.snapshot)
+
+
 def inspect_step(introspection):
     """introspection: kira.kse.introspection.SelfIntrospectionService."""
-    def run() -> str:
-        snapshot = introspection.build_index()
-        if not snapshot.complete:
-            raise RuntimeError("repository index is incomplete: " + ", ".join(snapshot.diagnostics[:5]))
-        return digest({"snapshot": snapshot.snapshot_id, "revision": snapshot.source_revision,
-                       "files": len(snapshot.files), "diagnostics": list(snapshot.diagnostics)})
-    return run
+    return lambda: snapshot_evidence(introspection.build_index())
 
 
 def diagnose_step(health, correlation_id: str | None = None):
     """health: kira.kse.health.SelfHealthService."""
-    def run() -> str:
-        result = health.check_health(correlation_id=correlation_id)
-        if not result.complete or result.stale:
-            raise RuntimeError("health result is incomplete or stale")
-        return digest(result.snapshot)
-    return run
+    return lambda: health_evidence(health.check_health(correlation_id=correlation_id))
 
 
 def read_only_steps(introspection, health, correlation_id: str | None = None) -> dict:
