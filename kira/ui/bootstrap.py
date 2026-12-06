@@ -398,6 +398,8 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         )
         register_standard_probe_suite(health_service, health_probes)
         container.register_instance("self_health_service", health_service)
+        from ..harness.kse_check import attach_health
+        attach_health(health_service)
         mark_phase("window_composed")
     except Exception:
         if "module_manager" in locals():
