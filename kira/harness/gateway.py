@@ -16,6 +16,7 @@ class ModelGateway:
         self.router, self.system_prompt, self.temperature = router, system_prompt, temperature
         self.history, self.on_event, self.response = list(history), on_event, {}
         self._closed = False
+        self.outcome = ""                                      # one terminal outcome per model call (HNS-054)
         self.character_id, self.profile = "kira", "chat"
         self.schemas = self.native_prompt = None                # set by the chat bridge when native calling may be used
 
@@ -34,7 +35,7 @@ class ModelGateway:
     def __call__(self, run_messages) -> str:
         started = time.monotonic()
         gate = protocol.ToolGate(self._emit)                    # tool blocks are swallowed, text streams
-        self.streamed, self._closed, received = "", False, 0
+        self.streamed, self._closed, received, self.outcome = "", False, 0, ""
 
         def feed(piece):
             nonlocal received
@@ -51,10 +52,13 @@ class ModelGateway:
         gate.finish()
         self._closed = True
         if received > MAX_REPLY_CHARS:                          # the router may have swallowed the error
+            self.outcome = "overflow"
             raise RuntimeError("پاسخ مدل از سقف مجاز بزرگ‌تر شد")
         trace("model_turn", ms=int((time.monotonic() - started) * 1000))
         if self.response.get("interrupted"):
+            self.outcome = "interrupted"
             raise RuntimeError("ارتباط با مدل قطع شد")
+        self.outcome = "completed"
         return gate.raw if gate.is_call else gate.visible
 
     def native_turn(self, run_messages):

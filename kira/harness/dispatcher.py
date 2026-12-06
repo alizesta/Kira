@@ -13,7 +13,8 @@ from .contracts.result import Outcome, outcome_of
 class Dispatcher:
     """One instance per run. Refuses blind repeats and never reports an unverified action as done."""
 
-    def __init__(self, registry, verifiers=None, allowed=None):
+    def __init__(self, registry, verifiers=None, allowed=None, scope_check=None):
+        self.scope_check = scope_check                         # (name, args) -> reason | None, from harness.scope.evaluate (HNS-079)
         self.allowed = None if allowed is None else frozenset(allowed)      # run scope (HNS-073); None = unscoped
         self.registry, self.access = registry, registry.access
         self.verifiers = dict(verifiers or {})                 # tool name -> check(args, result) -> bool
@@ -27,6 +28,7 @@ class Dispatcher:
         denial = first_denial((
             ("deny_scope", lambda: None if self.allowed is None or name in self.allowed
              else "این ابزار در محدوده‌ی همین اجرا نیست و اجرا نشد."),
+            ("deny_out_of_scope", lambda: self.scope_check(name, args) if self.scope_check else None),
             ("deny_excluded", lambda: "این کار (رمز عبور/بانکی) هرگز خودکار انجام نمی‌شود."
              if tool is not None and access_tiers.tier_of(tool) == access_tiers.EXCLUDED else None),
             ("deny_replay", lambda: "این عملیات حساس همین حالا در همین اجرا انجام شده؛ دوباره اجرا نشد." if key in self._done else None),
