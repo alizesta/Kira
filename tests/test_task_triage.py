@@ -30,7 +30,9 @@ class _ScriptedRouter:
 def _agent(**settings):
     agent = ToolAgent.__new__(ToolAgent)
     agent.settings = {"tools_mode": "auto", "agent_planning": "off", **settings}
-    agent.registry = build_registry(PathPolicy({}))
+    agent.policy = PathPolicy({})
+    agent.registry = build_registry(agent.policy)
+    agent._harness_paused, agent._harness_store = {}, None
     agent._competitive_safe_mode = False
     agent.mcp, agent._mcp_attempted, agent._mcp_lock = None, True, threading.Lock()
     agent.registry.execution_guard = agent._game_mode_execution_guard

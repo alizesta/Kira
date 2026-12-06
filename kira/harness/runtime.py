@@ -31,6 +31,8 @@ class RunState:
     error: str = ""
     budget: object = None                # kira_harness_core.Budget
     lock: threading.Lock = field(default_factory=threading.Lock)
+    escalate: bool = False                 # triage turn asked for the PC: caller re-runs with the full catalog
+    last_result: object = None
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
 
 
@@ -43,7 +45,9 @@ def _ticket(run_id: str, tool: str, args, expires=0) -> str:
 class HarnessRuntime:
     """model(messages) -> reply text; actions go through Dispatcher into the existing ToolRegistry (sole policy gate)."""
 
-    def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600, store=None):
+    def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600, store=None,
+                 triage: bool = False, escalate_on=()):
+        self.triage, self.escalate_on = triage, frozenset(escalate_on)
         self.verifiers, self.max_active_seconds, self.store = verifiers, max_active_seconds, store   # store: kira_harness_core.RunStore
         if max_turns < 1 or max_active_seconds < 1:
             raise ValueError("run budgets must be positive")
@@ -181,13 +185,21 @@ class HarnessRuntime:
                 self._to(state, S.SAFE_STOP)
                 return
             self._to(state, S.MODEL_TURN)
-            reply = str(self.model(list(state.messages)) or "")
+            first = not any(m["role"] == "assistant" for m in state.messages)
+            reply, native = self._ask(state)
             if self._stop_if_cancelled(state):
                 return
-            found, errors = decode_calls(reply)
+            found, errors = decode_calls(reply, native)
             calls = [{"tool": i.tool, "args": i.args} for i in found]
-            state.messages.append({"role": "assistant", "content": reply})
-            if not calls and not errors:
+            wanted = bool(calls or errors)
+            if wanted and (self.triage or any(c["tool"] in self.escalate_on for c in calls)):
+                state.escalate, state.output = True, ""        # nothing was shown or executed yet
+                self._to(state, S.FINALIZING)
+                self._to(state, S.COMPLETED)
+                return
+            shown = reply if not native else "\n".join(filter(None, [reply, *(protocol.canonical_call(c) for c in calls)]))
+            state.messages.append({"role": "assistant", "content": shown or "(درخواست ابزار)"})
+            if not wanted:
                 state.output = protocol.strip_calls(reply)
                 self._to(state, S.FINALIZING)
                 self._to(state, S.COMPLETED)
@@ -205,6 +217,32 @@ class HarnessRuntime:
             self._execute(state, calls[0])                  # one action at a time
             if state.run.status != S.ACTION_RESULT:
                 return
+            if first and len(calls) == 1 and self._self_explanatory(state):
+                self._to(state, S.FINALIZING)
+                self._to(state, S.COMPLETED)
+                return
+
+    def _ask(self, state):
+        """One model turn: native function calling when the route offers it, otherwise the text protocol."""
+        native_turn = None if self.triage else getattr(self.model, "native_turn", None)
+        if callable(native_turn):
+            res = native_turn(list(state.messages))
+            if res is not None:
+                text, calls = str(res.get("text") or ""), (res.get("tool_calls") or [])[:protocol.MAX_CALLS_PER_ROUND]
+                if not text.strip() and not calls:
+                    raise RuntimeError("مدل در پاسخ Native Function Calling نه متن برگرداند و نه فراخوانی ابزار.")
+                return text, calls
+        return str(self.model(list(state.messages)) or ""), None
+
+    @staticmethod
+    def _self_explanatory(state) -> bool:
+        """One successful call of a self-explanatory tool shows its own output instead of paying a second model call."""
+        from ..tools import fast_commands
+        res = state.last_result
+        if res is None or res.status != OK or not fast_commands.is_direct_result_tool(res.tool):
+            return False
+        state.output = f"✅ {res.text}"
+        return True
 
     def _execute(self, state, call, confirmed=False):
         name, args = call["tool"], call.get("args") or {}
@@ -214,6 +252,7 @@ class HarnessRuntime:
             state.error = f"outcome of {name} is unknown: {type(exc).__name__}: {exc}"
             self._to(state, S.RECOVERY_REQUIRED)            # never retried automatically
             return
+        state.last_result = result
         if result.status == NEEDS_CONFIRM:
             frozen = deepcopy(dict(result.args))
             expires = int(time.time()) + APPROVAL_TTL

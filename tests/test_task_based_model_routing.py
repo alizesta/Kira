@@ -174,10 +174,10 @@ class ToolTaskTierTests(unittest.TestCase):
             router = _ToolRouter()
             agent.planning_enabled = lambda: True
             agent._schema_categories = lambda plan: set()
-            agent.run_planned = lambda *args, **kwargs: router.role
+            agent.run_planned = lambda *args, **kwargs: {"text": router.role, "stopped": False}
             plan = ToolPlan(categories=set(), complex=True, session_id="kira")
             result = agent._run_once(router, [], "system", 0.4, plan)
-            self.assertEqual(result, "deep")
+            self.assertEqual(result["text"], "deep")
             self.assertEqual(router.entered_roles, ["deep"])
 
     def test_deterministic_fast_command_does_not_enter_model_tier(self):

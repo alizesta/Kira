@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 
+from ..tools import protocol
 from .contracts.risk import risk_label
 from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
 from .contracts.run import RunInput, RunStatus as S
@@ -48,8 +49,17 @@ class ChatHarnessTurn:
         self.capabilities = _Capabilities(agent)
 
         self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event, on_chunk)
+        triage = bool(getattr(plan, "index_only", False))
+        if not triage and callable(getattr(router, "chat_with_tools", None)):
+            categories = agent._schema_categories(plan)
+            model.schemas = lambda: agent.registry.schemas_for_selected_categories(categories)
+            model.native_prompt = system_prompt + "\n\n" + (agent.native_block(plan) if getattr(plan, "direct", False)
+                                                              else agent.tools_block(plan, last_round=False))
+        full_catalog = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
+        escalate_on = () if full_catalog.issubset(agent._schema_categories(plan)) else (protocol.USE_TOOLS,)
         self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1, verifiers=file_verifiers(agent.policy),
-                                      store=getattr(getattr(agent, "_harness_store", None), "runs", None))
+                                      store=getattr(getattr(agent, "_harness_store", None), "runs", None),
+                                      triage=triage, escalate_on=escalate_on)
         session = SessionId(str(agent._turn_session_id or "default"))
         text = str(self.history[-1].get("content") or "") if self.history else ""
         self.run_input = RunInput(CharacterId(_character_of(agent)), session, ConversationId(session.value), ProfileId("chat"), text)

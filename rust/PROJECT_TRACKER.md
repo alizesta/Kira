@@ -248,7 +248,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-163 — Add side-effect-free compatibility comparison mode.** Compare legacy/Harness decisions using deterministic replay only; never execute tools twice. _Note: `harness/compat.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [ ] **HNS-164 — Validate shadow comparison evidence.** Review mismatches in routing, context, calls, output, cancellation, persistence and policy before switching.
 - [ ] **HNS-165 — Cut Chat over to single Harness path.** Enable under owner-controlled switch with immediate rollback; verify transcript/session behavior.
-- [ ] **HNS-166 — Retire ToolAgent independent model/tool loop.** Only after ACI convergence/parity; keep necessary compatibility adapters until callers migrate.
+- [~] **HNS-166 — Retire ToolAgent independent model/tool loop.** Only after ACI convergence/parity; keep necessary compatibility adapters until callers migrate. _Note: ToolAgent `_run_simple` removed 2026-12-06; native calls, triage escalation and direct answers now live in HarnessRuntime. `run_planned` (autonomy.py) remains._
 - [ ] **HNS-167 — Retire Kode independent model loop.** Only after coding, patch, validation, Git and cancellation operate through Harness.
 - [ ] **HNS-168 — Retire KSE independent lifecycle/state writers.** Only after RunStore migration, audit preservation, approval parity and supervisor recovery pass.
 - [ ] **HNS-169 — Remove dead adapters and duplicate paths.** Repository call-site audit; remove only unreachable code and obsolete writers after migration proof.

@@ -15,6 +15,7 @@ class ModelGateway:
         self.router, self.system_prompt, self.temperature = router, system_prompt, temperature
         self.history, self.on_event, self.response = list(history), on_event, {}
         self._closed = False
+        self.schemas = self.native_prompt = None                # set by the chat bridge when native calling may be used
 
     def _emit(self, piece):
         if self._closed:                                       # a provider callback after the end is dropped
@@ -48,26 +49,23 @@ class ModelGateway:
             raise RuntimeError("ارتباط با مدل قطع شد")
         return gate.raw if gate.is_call else gate.visible
 
-    def chat_with_tools(self, run_messages, tools) -> dict:
-        """Native function calling path (HNS-065). Delegates to router's chat_with_tools."""
+    def native_turn(self, run_messages):
+        """Native function calling (HNS-065): {"text", "tool_calls"}, or None when no route supports it (text protocol follows)."""
+        if self.schemas is None or not callable(getattr(self.router, "chat_with_tools", None)):
+            return None
         started = time.monotonic()
-        self._closed = False
-        self.streamed = ""
         try:
-            result = self.router.chat_with_tools(
-                messages=list(run_messages[1:]),
-                system_prompt=self.system_prompt,
-                temperature=self.temperature,
-                tools=tools,
-                on_event=self.on_event,
-            )
-        except Exception as exc:
-            if "interrupted" in str(exc):
-                raise RuntimeError("ارتباط با مدل قطع شد")
-            raise
+            result = self.router.chat_with_tools(self.history + list(run_messages[1:]), self.native_prompt or self.system_prompt,
+                                                 self.temperature, self.schemas(), on_event=self.on_event)
         finally:
-            self._closed = True
             trace("model_turn", ms=int((time.monotonic() - started) * 1000), tool_calling=True)
-        if isinstance(result, dict) and result.get("interrupted"):
+        if result is None:
+            return None
+        self.response = result
+        if result.get("interrupted"):
             raise RuntimeError("ارتباط با مدل قطع شد")
+        if not result.get("tool_calls") and str(result.get("text") or "").strip():
+            self._closed = False
+            self.streamed = ""
+            self._emit(str(result["text"]))
         return result
