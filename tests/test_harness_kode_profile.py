@@ -88,3 +88,10 @@ def test_denied_shell_never_runs():
     seen = _shell(False)
     i = seen.index("approval_required")
     assert seen[i:i + 3] == ["approval_required", "paused", "action_result"] and "action_running" not in seen
+
+
+def test_failed_check_is_recorded_as_blocked_not_passed():
+    from kira.harness.coding_gates import CheckLedger
+    ledger = CheckLedger("")
+    ledger.record("pytest", "blocked", "exit 1")
+    assert not ledger.passed() and ledger.summary()["blocked"] == 1

@@ -83,6 +83,8 @@ class KodeAutonomousEngine:
         self._dirty = False                                   # files changed ...
         self._checked = False                                 # ... and a check passed after the last change
         self._gate_used = False
+        from .harness.coding_gates import CheckLedger
+        self.check_ledger = CheckLedger(source_revision="")      # authored/executed/blocked/waived per check (HNS-116)
         self._finish_gate_blocks = 0
         self.approve = approve or (lambda command: False)      # asked for `shell` and folder deletes; no callback = refuse
         self.shell = shell if shell is not None else self._default_shell()
@@ -740,9 +742,12 @@ class KodeAutonomousEngine:
             self._observed_snapshot = snapshot(self.work)
             self._checked = True
             self._checked_fingerprint = self._state_fingerprint()
+            self.check_ledger.source_revision = self._checked_fingerprint
+            self.check_ledger.record(" ".join(args)[:120], "executed", revision=self._checked_fingerprint)
         else:
             self._checked = False
             self._checked_fingerprint = None
+            self.check_ledger.record(" ".join(args)[:120], "blocked", "exit %s%s" % (code, " (workspace changed)" if changed else ""))
         self._show_log("🧪 " + " ".join(args), code, out)
         if changed:
             out += "\nWorkspace changed during check; plan, check and review gates were invalidated: " + ", ".join(paths[:20])
@@ -968,6 +973,9 @@ class KodeAutonomousEngine:
         if removed:
             lines += ["", "## حذف‌شده"] + [f"- {r}" for r in removed]
         lines += ["", "## اجراها"] + ([f"- `{redact_secrets(a)}` → exit {c}" for a, c in self.runs] or ["- (هیچ تستی اجرا نشد)"])
+        if self.check_ledger.checks:
+            counts = self.check_ledger.summary()
+            lines += ["", "## چک‌ها (ledger)", f"- اجراشده: {counts['executed']} · مسدود/ناموفق: {counts['blocked']} · معاف: {counts['waived']}"]
         if self.lint_runs:
             lines += ["", "## Lint"] + [f"- `{a}` → exit {c}" for a, c in self.lint_runs]
         lines += ["", "## بازبینی"] + (["- تغییرات توسط بازبین مستقل بررسی شد."] if self._reviewed else ["- بازبینی تمیز تأیید نشد؛ گزارش تغییرات را بررسی کن."])
