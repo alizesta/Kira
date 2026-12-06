@@ -1,0 +1,74 @@
+import time
+import unittest
+
+from kira.harness import compat, git_policy, isolation, worker_protocol as wp
+from kira.harness.context_cache import ScopedCache
+from kira.harness.model_request import ModelRequest
+from kira.harness.tool_calls import decode_calls
+
+
+class T(unittest.TestCase):
+    def test_decode(self):
+        n, e = decode_calls(native=[{"function": {"name": "a", "arguments": '{"x":1}'}}, {"name": "b", "arguments": {}}, {"x": 1}])
+        self.assertEqual([i.tool for i in n], ["a", "b"]); self.assertEqual(n[0].args, {"x": 1}); self.assertEqual(len(e), 1)
+        t, e = decode_calls('<kira_tool>{"tool":"c","args":{"y":2}}</kira_tool>')
+        self.assertEqual((t[0].tool, t[0].args), ("c", {"y": 2}))
+        self.assertEqual(decode_calls(native=[{"name": "a", "arguments": "{bad"}])[1].__len__(), 1)
+
+    def test_request(self):
+        with self.assertRaises(ValueError):
+            ModelRequest("", "kira", "chat", ())
+        r = ModelRequest("r", "kira", "chat", (), cancelled=lambda: True)
+        self.assertTrue(r.is_cancelled())
+
+    def test_cache(self):
+        now = [0]
+        c = ScopedCache(ttl=10, max_items=2, clock=lambda: now[0])
+        c.put("kira", "s", "r1", "ctx", 1)
+        self.assertIsNone(c.get("ren", "s", "r1", "ctx"))
+        self.assertEqual(c.get("kira", "s", "r1", "ctx"), 1)
+        now[0] = 11
+        self.assertIsNone(c.get("kira", "s", "r1", "ctx"))
+        c.put("kira", "s", "r1", "a", 1); self.assertEqual(c.clear_run("r1"), 1)
+
+    def test_protocol(self):
+        k = b"k" * 16
+        rx = wp.Receiver(k, "r")
+        f = wp.encode(k, "r", 0, "go", {"a": 1}, time.time() + 5)
+        self.assertEqual(rx.decode(f)["payload"], {"a": 1})
+        with self.assertRaises(wp.ProtocolError):
+            rx.decode(f)                                           # replay
+        with self.assertRaises(wp.ProtocolError):
+            wp.Receiver(b"x" * 16, "r").decode(f)                   # bad key
+        with self.assertRaises(wp.ProtocolError):
+            wp.Receiver(k, "other").decode(f)
+        with self.assertRaises(wp.ProtocolError):
+            wp.Receiver(k, "r").decode(wp.encode(k, "r", 0, "g", {}, time.time() - 1))
+
+    def test_isolation(self):
+        self.assertTrue(isolation.allowed("read", isolation.Tier.NONE))
+        self.assertFalse(isolation.allowed("shell", isolation.Tier.PROCESS))
+        self.assertFalse(isolation.allowed("mystery", isolation.Tier.PROCESS))
+
+    def test_git(self):
+        c = git_policy.classify_git
+        self.assertEqual(c(["git", "status"]), "read")
+        self.assertEqual(c(["git", "commit", "-m", "x"]), "write")
+        self.assertEqual(c(["git", "push"]), "remote")
+        self.assertEqual(c(["git", "push", "--force"]), "destructive")
+        self.assertEqual(c(["git", "reset", "--hard"]), "destructive")
+        self.assertEqual(c(["git", "branch"]), "read")
+        self.assertEqual(c(["git", "branch", "x"]), "write")
+        self.assertEqual(c(["git", "weird"]), "unknown")
+        self.assertTrue(git_policy.needs_approval(["git", "weird"]))
+
+    def test_compat(self):
+        compat.declare("p", streaming=True)
+        self.assertTrue(compat.supports("p", "streaming")); self.assertFalse(compat.supports("p", "vision"))
+        with self.assertRaises(ValueError):
+            compat.declare("q", bogus=True)
+        self.assertEqual(compat.compare_decisions({"route": 1, "tools": 2}, {"route": 1, "tools": 3}), ["tools"])
+
+
+if __name__ == "__main__":
+    unittest.main()

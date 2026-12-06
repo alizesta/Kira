@@ -119,20 +119,20 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-048 — IN PROGRESS (@Claude; optional system-prompt budget with fixed drop order, off by default; cross-source token budget open). Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
 - [~] **HNS-049 — IN PROGRESS (@Claude; stable named segments and exact-duplicate suppression; per-source provenance open). Implement context ordering and deduplication.** Define precedence, stable ordering, duplicate suppression and provenance for every context segment.
 - [~] **HNS-050 — IN PROGRESS (@Claude; tool results cannot forge protocol tags or attributes, external results taint the turn; labelled context sources open). Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
-- [ ] **HNS-051 — Scope context caches and disposal.** Key cache by character/session/run, enforce TTL/size and clear ephemeral data on close.
+- [~] **HNS-051 — Scope context caches and disposal.** Key cache by character/session/run, enforce TTL/size and clear ephemeral data on close. _Note: `harness/context_cache.py (ScopedCache) done; not wired`._
 
 
 ### Phase 4 — One model gateway and provider compatibility (HNS-052–HNS-061)
 
 - [~] **HNS-052 — IN PROGRESS (@Claude): `kira/harness/gateway.py` over `HybridRouter`.** Text streaming done. Open: native function calling.
-- [ ] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request.
+- [~] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request. _Note: `harness/model_request.py (ModelRequest) done; providers not yet using it`._
 - [~] **HNS-054 — Normalize streamed provider events.** Adapt `ResponseHandler` and provider chunks to one bounded stream protocol with one terminal outcome. (gateway: bounded reply, late chunks dropped; provider event mapping open)
-- [ ] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation.
+- [~] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation. _Note: `harness/tool_calls.py decode_calls (native+text) done; agent not yet using it`._
 - [ ] **HNS-056 — Preserve provider route policy.** Retain Route Manager ordering, explicit routes, role constraints, quota cooldowns and provider isolation.
 - [~] **HNS-057 — Preserve local-model semantics.** Validate Ollama and local models through the same gateway/text-tool adapter. (text-tool decoding across split chunks tested with a fake router; real Ollama run open)
 - [~] **HNS-058 — IN PROGRESS (@Claude; provider abort after Stop ends the Run cancelled; deadline-to-provider abort open). Unify model cancellation and timeout mapping.** Map provider abort, request cancellation and Run deadline to one outcome.
 - [~] **HNS-059 — Prevent duplicate response and tool replay.** Use emitted-output state and invocation idempotency to prevent failover from repeating side effects. (verified: interrupted reply executes nothing; successful-invocation ledger pending HNS-099) (Dispatcher refuses replaying a succeeded sensitive action within a run)
-- [ ] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry.
+- [~] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry. _Note: `harness/compat.py matrix API done; per-provider data not filled`._
 - [~] **HNS-061 — IN PROGRESS (@Claude; fake-router contract tests; provider parity open). Add model-gateway contract tests.** Test provider parity with fixtures/mocks; do not make real external calls or change defaults.
 
 
@@ -194,12 +194,12 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-109 — Enforce process-tree lifecycle.** Apply one deadline, process kill, output cap, cleanup and cancellation to all workers. (Kode runner verified: tree kill on stop/deadline, output cap; winrunner and other workers not unified)
 - [~] **HNS-110 — Enforce worker CPU/RAM/disk/output budgets.** Set limits and typed exhaustion outcomes; no fallback to unbounded host execution. (time and output caps enforced and typed; CPU/RAM/disk limits open)
 - [~] **HNS-111 — IN PROGRESS (@Claude; Kode and PowerShell children do not inherit secret-named variables; argv/log audit open). Sanitize worker environment and secrets.** Allowlist environment; never expose tokens in prompts, argv, workspace or normal logs.
-- [ ] **HNS-112 — Implement worker protocol and handshake.** Define bounded versioned IPC, authentication, sequence, deadlines and structured results.
-- [ ] **HNS-113 — Select Windows isolation tiers.** Implement capability-specific restricted worker profiles; block high-risk work if required isolation is absent.
+- [~] **HNS-112 — Implement worker protocol and handshake.** Define bounded versioned IPC, authentication, sequence, deadlines and structured results. _Note: `harness/worker_protocol.py (HMAC, seq, deadline, size) done; no worker yet`._
+- [~] **HNS-113 — Select Windows isolation tiers.** Implement capability-specific restricted worker profiles; block high-risk work if required isolation is absent. _Note: `harness/isolation.py tier policy done; Windows Job Object not implemented`._
 - [~] **HNS-114 — Convert Kode into a Harness coding profile.** Move model calls, plan loop, approval and finalization out of `KodeAutonomousEngine.run()`; retain code capabilities. (first slice: missions recorded as Harness runs under KIRA_HARNESS=1; loop not moved yet)
 - [ ] **HNS-115 — Integrate staged patch generation.** Use `StagedPatchService`; bind patch hash, base revision, allowed paths and approval to the Run.
 - [ ] **HNS-116 — Integrate coding validation and postconditions.** Use KSE validation tiers and exact source revision; distinguish authored/executed/blocked/waived checks.
-- [ ] **HNS-117 — Route Git operations through ACI policy.** Separate read/status/diff from commit/push/revert; require exact branch/base/diff approval.
+- [~] **HNS-117 — Route Git operations through ACI policy.** Separate read/status/diff from commit/push/revert; require exact branch/base/diff approval. _Note: `harness/git_policy.py classifier/approval scope done; not wired to Kode/agent`._
 - [ ] **HNS-118 — Convert KSE inspection and diagnosis into capabilities.** Keep introspection, health, diagnosis and evidence services; call them through same Run/ACI.
 - [ ] **HNS-119 — Convert KSE review and repair into capabilities.** Keep finding validation, repair policies/registry and proposals; Harness owns lifecycle/approval.
 - [ ] **HNS-120 — Convert KSE update and deployment into a profile.** Harness requests deployment; existing Rust supervisor remains only verifier/activator/rollback authority.
@@ -245,7 +245,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 11 — Controlled cutover and retirement (HNS-163–HNS-171)
 
-- [ ] **HNS-163 — Add side-effect-free compatibility comparison mode.** Compare legacy/Harness decisions using deterministic replay only; never execute tools twice.
+- [~] **HNS-163 — Add side-effect-free compatibility comparison mode.** Compare legacy/Harness decisions using deterministic replay only; never execute tools twice. _Note: `harness/compat.py compare_decisions done; no replay recorder yet`._
 - [ ] **HNS-164 — Validate shadow comparison evidence.** Review mismatches in routing, context, calls, output, cancellation, persistence and policy before switching.
 - [ ] **HNS-165 — Cut Chat over to single Harness path.** Enable under owner-controlled switch with immediate rollback; verify transcript/session behavior.
 - [ ] **HNS-166 — Retire ToolAgent independent model/tool loop.** Only after ACI convergence/parity; keep necessary compatibility adapters until callers migrate.
