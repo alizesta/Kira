@@ -14,7 +14,9 @@ from ..tools import protocol
 from .tool_calls import decode_calls
 from ..tools.registry import NEEDS_CONFIRM, OK, ERROR, redact_secrets
 from .contracts.identity import RunId
+from .compaction import compact
 from .dispatcher import Dispatcher
+from .ledger import RunMetrics
 from .contracts.risk import APPROVAL_TTL, POLICY_VERSION
 from .contracts.run import Run, RunInput, RunStatus as S
 from .lifecycle.state_machine import TERMINAL, transition
@@ -48,6 +50,7 @@ class HarnessRuntime:
     def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600, store=None,
                  triage: bool = False, escalate_on=()):
         self.triage, self.escalate_on = triage, frozenset(escalate_on)
+        self.metrics = RunMetrics()
         self.verifiers, self.max_active_seconds, self.store = verifiers, max_active_seconds, store   # store: kira_harness_core.RunStore
         if max_turns < 1 or max_active_seconds < 1:
             raise ValueError("run budgets must be positive")
@@ -144,6 +147,8 @@ class HarnessRuntime:
         if self.store is not None:                          # the durable copy is validated again by the same Rust core
             self.store.apply(state.run.run_id.value, target.value, before, int(time.time()))
         state.events.append((state.run.sequence, target.value))
+        if target in TERMINAL:
+            self.metrics.record(target.name)
         trace("run_state", run_id=state.run.run_id.value, status=target.value, sequence=state.run.sequence)
 
     def _guard(self, state, step):
@@ -226,13 +231,13 @@ class HarnessRuntime:
         """One model turn: native function calling when the route offers it, otherwise the text protocol."""
         native_turn = None if self.triage else getattr(self.model, "native_turn", None)
         if callable(native_turn):
-            res = native_turn(list(state.messages))
+            res = native_turn(compact(state.messages))
             if res is not None:
                 text, calls = str(res.get("text") or ""), (res.get("tool_calls") or [])[:protocol.MAX_CALLS_PER_ROUND]
                 if not text.strip() and not calls:
                     raise RuntimeError("مدل در پاسخ Native Function Calling نه متن برگرداند و نه فراخوانی ابزار.")
                 return text, calls
-        return str(self.model(list(state.messages)) or ""), None
+        return str(self.model(compact(state.messages)) or ""), None
 
     @staticmethod
     def _self_explanatory(state) -> bool:

@@ -5,6 +5,7 @@ import json
 
 from ..request_trace import trace
 from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, SENSITIVE, ToolResult
+from . import access_tiers
 from .contracts.result import Outcome, outcome_of
 
 
@@ -23,6 +24,10 @@ class Dispatcher:
         if self.allowed is not None and name not in self.allowed:
             trace("policy_decision", tool=name, decision="deny_scope")
             return ToolResult(name, DENIED, "این ابزار در محدوده‌ی همین اجرا نیست و اجرا نشد.", args)
+        tool = getattr(self.registry, "get", lambda _n: None)(name)
+        if tool is not None and access_tiers.tier_of(tool) == access_tiers.EXCLUDED:
+            trace("policy_decision", tool=name, decision="deny_excluded")
+            return ToolResult(name, DENIED, "این کار (رمز عبور/بانکی) هرگز خودکار انجام نمی‌شود.", args)
         key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
         if key in self._done:
             trace("policy_decision", tool=name, decision="deny_replay")

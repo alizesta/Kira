@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from ..auto_agent_process import run_bounded_process
 from ..tools.registry import redact_secrets
 from .contracts.result import Outcome
+from .worker_budget import BudgetExhausted, WorkerBudget, check
 
 _SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)", re.I)
 MAX_TIMEOUT, MAX_OUTPUT = 600, 1_000_000
@@ -31,13 +32,18 @@ class BrokerResult:
 
 
 class ExecutionBroker:
-    def __init__(self, authorize, should_stop=lambda: False):
+    def __init__(self, authorize, should_stop=lambda: False, budget: WorkerBudget | None = None):
+        self.budget = budget or WorkerBudget(cpu_seconds=MAX_TIMEOUT, output_bytes=MAX_OUTPUT)
         self.authorize, self.should_stop = authorize, should_stop       # authorize(request) -> bool, from the policy gate
 
     def run(self, request: ProcessRequest) -> BrokerResult:
         if not request.argv or not request.cwd or not os.path.isdir(request.cwd):
             return BrokerResult(Outcome.FAILED, "درخواست اجرا ناقص یا پوشه‌ی کار نامعتبر است.")
-        if not 1 <= request.timeout <= MAX_TIMEOUT or not 1 <= request.max_output <= MAX_OUTPUT:
+        try:
+            if request.timeout < 1 or request.max_output < 1:
+                raise BudgetExhausted("limits", "non-positive", "1")
+            check(self.budget, cpu_seconds=request.timeout, output_bytes=request.max_output)
+        except BudgetExhausted:
             return BrokerResult(Outcome.DENIED, "سقف زمان یا خروجی خارج از محدوده‌ی مجاز است.")   # never silently unbounded
         if not self.authorize(request):
             return BrokerResult(Outcome.DENIED, "این اجرا مجوز سیاست مرکزی ندارد.")

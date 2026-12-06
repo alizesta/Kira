@@ -56,3 +56,27 @@ class NativeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WiringTests(unittest.TestCase):
+    def test_metrics_record_terminal_status(self):
+        rt = HarnessRuntime(lambda m: "hi", FakeRegistry())
+        rt.submit(RunInput(CharacterId("kira"), SessionId("s"), ConversationId("c"), ProfileId("chat"), "go"))
+        self.assertEqual(rt.metrics.counts, {"COMPLETED": 1})
+
+    def test_long_runs_are_compacted_for_the_model(self):
+        seen = []
+        replies = iter([CALL] * 8 + ["done"])
+        rt = HarnessRuntime(lambda m: (seen.append(m), next(replies))[1], FakeRegistry(), max_turns=12)
+        rt.submit(RunInput(CharacterId("kira"), SessionId("s"), ConversationId("c"), ProfileId("chat"), "x" * 13000))
+        self.assertEqual(seen[-1][0]["content"], "x" * 13000)          # stable prefix
+        self.assertLessEqual(len(seen[-1]), 8)
+
+    def test_excluded_tool_is_denied(self):
+        from types import SimpleNamespace
+        from kira.harness.dispatcher import Dispatcher
+        from kira.tools.registry import DENIED
+        reg = FakeRegistry()
+        reg.get = lambda n: SimpleNamespace(name=n, level=1, categories=(), external=False)
+        res = Dispatcher(reg).execute("read_password", {})
+        self.assertEqual((res.status, reg.executed), (DENIED, 0))
