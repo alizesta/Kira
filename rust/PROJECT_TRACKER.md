@@ -150,7 +150,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-071 — IN PROGRESS (@Claude audit: `ToolRegistry.clean_args` already checks types, enums, unknown and required keys; generic size/range/path limits open) — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
 - [~] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results. (Outcome vocabulary in harness/contracts/result.py, traced by Dispatcher; consumers still read legacy statuses)
 - [~] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution. (Dispatcher enforces an allow-list at execution; profiles do not supply scopes yet)
-- [ ] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor.
+- [~] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor. _Note: guarded by `tests/test_harness_architecture_guards.py`; legacy paths still default (needs Windows run + owner)._
 - [~] **HNS-075 — Prove every tool entry path converges.** Audit every production invocation path; each must reach the same ACI dispatcher exactly once. (audited and guarded by test; legacy paths in agent.py and autonomy.py bypass the Dispatcher until cutover)
 
 
@@ -160,7 +160,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Repeat guard and confirmation decision (all loops) moved to Rust. One-shot grants moved to Rust. Open: intent gate and taint state in Rust, supervisor targets.
 - [~] **HNS-078 — IN PROGRESS (@Claude; unknown tool, bad arguments and policy faults covered by fail-closed tests; central precedence open) — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution.
 - [~] **HNS-079 — IN PROGRESS (@Claude; filesystem path rules decided in Rust, kira_harness_core path_policy; other scopes open) — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
-- [ ] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization.
+- [~] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization. _Note: guarded by `tests/test_harness_architecture_guards.py`; legacy paths still default (needs Windows run + owner)._
 - [~] **HNS-081 — Integrate Game Mode safety constraints.** Preserve competitive-safe restrictions and route them through central policy. (verified: execution_guard binds Harness actions; detection rules unchanged and not re-audited)
 - [~] **HNS-082 — IN PROGRESS (@Claude; audit: external results already taint the turn in AccessManager; per-source provenance open) — Propagate provenance and taint.** Track web, clipboard, desktop/UIA, files, repository, MCP, plugin, model and tool-result sources. (taint source tool names kept per turn)
 - [~] **HNS-083 — Classify side-effect and protected action levels.** Define read-only, reversible write, external, destructive/system and security-policy actions with approval thresholds. (classify() in harness/contracts/risk.py; thresholds not yet driven by it)
@@ -188,7 +188,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 8 — Execution broker, coding and KSE integration (HNS-105–HNS-124)
 
 - [~] **HNS-105 — Define the single ExecutionBroker contract.** One broker accepts an authorized invocation and selects an approved in-process adapter or bounded worker. _Note: `harness/broker.py` implemented and tested; not yet the default path (needs Windows run + owner)._
-- [ ] **HNS-106 — Adapt current process execution primitives.** Reuse `kira/auto_agent_process.py` and `kira/tools/winrunner.py`; add no second shell runner.
+- [~] **HNS-106 — Adapt current process execution primitives.** Reuse `kira/auto_agent_process.py` and `kira/tools/winrunner.py`; add no second shell runner. _Note: guarded by `tests/test_harness_architecture_guards.py`; legacy paths still default (needs Windows run + owner)._
 - [~] **HNS-107 — Adapt workspace lifecycle.** Reuse `kira/auto_agent_workspace.py`; bind workspace identity, repo revision and cleanup to Run. _Note: `harness/workspace_binding.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-108 — Enforce path and reparse-point safety.** Reject traversal, symlink/junction/reparse escapes, hard-link surprises and out-of-scope writes. (Kode writes: traversal, symlink, hard link covered; Windows junction cases and other writers not audited)
 - [~] **HNS-109 — Enforce process-tree lifecycle.** Apply one deadline, process kill, output cap, cleanup and cancellation to all workers. (Kode runner verified: tree kill on stop/deadline, output cap; winrunner and other workers not unified)
@@ -206,7 +206,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-121 — Preserve KSE audit chain as protected evidence.** Migrate lifecycle pointers only; retain tamper-evident audit, redaction and intent-before-side-effect. _Note: `harness/kse_profile.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-122 — Integrate maintenance admission without a second scheduler.** Manual/proactive maintenance enters Run admission through existing triggers; no parallel scheduler. _Note: `harness/background.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-123 — Implement KSE same-Run end-to-end flow.** Inspect→diagnose→plan→review→approval→stage→validate→deliver/deploy→verify→report share one Run. _Note: `harness/kse_profile.py KseFlow` implemented and tested; not yet the default path (needs Windows run + owner)._
-- [ ] **HNS-124 — Prove coding and KSE have no nested loops.** Static call graph and integration tests show only Harness owns model/tool/review orchestration.
+- [~] **HNS-124 — Prove coding and KSE have no nested loops.** Static call graph and integration tests show only Harness owns model/tool/review orchestration. _Note: guarded by `tests/test_harness_architecture_guards.py`; legacy paths still default (needs Windows run + owner)._
 
 
 ### Phase 9 — Existing Kira feature adapters and parity (HNS-125–HNS-144)

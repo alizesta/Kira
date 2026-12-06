@@ -1,0 +1,36 @@
+"""Static guards: Harness owns orchestration, adds no second shell runner and no nested loops."""
+import ast
+import pathlib
+import unittest
+
+H = pathlib.Path(__file__).resolve().parent.parent / "kira" / "harness"
+SRC = {p.name: p.read_text(encoding="utf-8") for p in H.glob("*.py")}
+
+
+class ArchitectureGuards(unittest.TestCase):
+    def test_no_second_shell_runner(self):                      # HNS-106
+        for name, text in SRC.items():
+            self.assertNotIn("subprocess", text, name)
+            self.assertNotIn("os.system", text, name)
+
+    def test_only_runtime_loops_over_model(self):               # HNS-124
+        for name, text in SRC.items():
+            if name in ("runtime.py", "gateway.py", "plan_profile.py"):
+                continue
+            for node in ast.walk(ast.parse(text)):
+                if isinstance(node, (ast.While, ast.For)):
+                    body = ast.dump(node)
+                    self.assertNotIn("chat_stream", body, name)
+                    self.assertNotIn("chat_with_tools", body, name)
+
+    def test_legacy_tool_api_still_importable(self):            # HNS-074
+        from kira.tools.registry import Param, Tool, ToolResult
+        self.assertTrue(all((Param, Tool, ToolResult)))
+
+    def test_access_manager_is_policy_authority(self):          # HNS-080
+        self.assertNotIn("import AccessManager", SRC["dispatcher.py"])
+        self.assertNotIn("access.allow", SRC["dispatcher.py"])
+
+
+if __name__ == "__main__":
+    unittest.main()

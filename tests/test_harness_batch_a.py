@@ -80,9 +80,9 @@ class Shutdown(unittest.TestCase):
         class M:  # minimal model stub
             pass
         m = HarnessRuntimeModule()
-        m.start(lambda: M(), None)
+        m.attach(lambda: M(), None)
         first = m.get()
-        m.start(lambda: M(), None)
+        m.attach(lambda: M(), None)
         self.assertIs(m.get(), first)
         m.shutdown()
         self.assertIsNone(m.get())
