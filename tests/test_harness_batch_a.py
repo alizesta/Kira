@@ -106,3 +106,20 @@ class Sources(unittest.TestCase):
     def test_parity(self):
         from kira.harness.parity import missing
         self.assertEqual(missing(), [])
+
+
+class Misc(unittest.TestCase):
+    def test_ui_provenance_settings(self):
+        from types import SimpleNamespace as N
+        from kira.harness.provenance import SourceLog
+        from kira.harness.settings_policy import is_protected_setting, mcp_descriptor
+        from kira.harness.ui_contract import VoiceTurn, to_ui
+        u = to_ui(N(run_id="r", status="AWAITING_APPROVAL"))
+        self.assertTrue(u.needs_approval and not u.terminal)
+        self.assertTrue(to_ui(N(run_id="r", status="completed")).terminal)
+        self.assertTrue(VoiceTurn("r", "u1").matches("r", "u1")); self.assertFalse(VoiceTurn("r", "u1").matches("r", "u2"))
+        log = SourceLog("r", "kira")
+        self.assertIsNone(log.add(1, "file:///etc/passwd")); log.add(1, "https://a.com"); log.add(2, "https://b.com")
+        self.assertEqual(log.visible_to("ren"), []); self.assertEqual(log.drop_cancelled(2), 1)
+        self.assertTrue(is_protected_setting("openai_api_key")); self.assertFalse(is_protected_setting("theme"))
+        self.assertFalse(mcp_descriptor("t", "s", {})["auto_approve"])

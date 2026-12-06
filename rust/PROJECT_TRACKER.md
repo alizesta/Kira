@@ -212,23 +212,23 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 9 — Existing Kira feature adapters and parity (HNS-125–HNS-144)
 
 - [ ] **HNS-125 — Connect Chat submission to Harness admission.** Adapt `ChatApplicationService.submit_message()` to create one RunInput while preserving FIFO, attachments and UI semantics.
-- [ ] **HNS-126 — Adapt Chat provider events and stream rendering.** Map Harness events to Chat/ResponseHandler presentation without second lifecycle owner.
+- [~] **HNS-126 — Adapt Chat provider events and stream rendering.** Map Harness events to Chat/ResponseHandler presentation without second lifecycle owner. _Note: `harness/ui_contract.py to_ui mapping done; ResponseHandler not yet using it`._
 - [~] **HNS-127 — Preserve Chat transcript ownership.** Keep ChatPersistence/ChatHistoryFacade as sole transcript store; do not duplicate message history. (guard test: Harness imports no transcript store; live Chat wiring open)
 - [~] **HNS-128 — Preserve independent character sessions.** Allow isolated Kira/Ren/Mika sessions concurrently; serialize conflicting side effects/writers, not all chat. (parallel character runs isolated in Harness test; live Chat wiring and writer serialization open)
 - [ ] **HNS-129 — Connect WebIntel/Research profile.** Use existing `kira/webintel` and WebSearch as same-Run capabilities; no separate research loop.
-- [ ] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation.
+- [~] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation. _Note: `harness/provenance.py SourceLog (run/invocation/character scoped, http(s) only, cancel drop) done; webintel not wired`._
 - [ ] **HNS-131 — Connect Eye Mode and desktop observation.** Use DesktopCaptureService, PerceptionEngine and DesktopContext; Harness consumes approved observations.
 - [~] **HNS-132 — Enforce vision freshness and privacy boundary.** Preserve opt-in, foreground/privacy rechecks, RAM-only raw frames, cadence and stale/unknown labels. _Note: `perception_context enforces opt-in/privacy/freshness labels; raw-frame handling stays in perception engine`._
 - [ ] **HNS-133 — Connect Game Mode as a profile constraint.** Preserve detection/audio/competitive-safe rules; no duplicate Game runtime or tool policy.
-- [ ] **HNS-134 — Connect VoiceApplicationService to Run turns.** Harness owns conversational turn identity/cancellation; existing voice facade/Rust runtime own audio devices.
+- [~] **HNS-134 — Connect VoiceApplicationService to Run turns.** Harness owns conversational turn identity/cancellation; existing voice facade/Rust runtime own audio devices. _Note: `ui_contract.VoiceTurn identity only; voice service not wired`._
 - [~] **HNS-135 — Preserve one voice hardware and real-time owner.** Retain Rust voice runtime/bridges as audio authority; no PCM callbacks or hardware in Harness. (guard test: Harness imports no voice code; Voice wiring open)
 - [~] **HNS-136 — Connect Memory and Emotion domain contracts.** Use Rust memory/emotional engines only through existing service adapters and typed character IDs. (guard test: Harness imports no memory/emotion engine; adapter wiring open)
 - [~] **HNS-137 — Prove character isolation across every domain.** Test Run, context, transcript, memory, emotion, approvals, tools, voice settings and workspaces. (approvals isolation tested; other domains open)
 - [~] **HNS-138 — Connect one shared Skills library.** Preserve shared installable registry for Kira/Ren/Mika with per-character enablement and untrusted instructions. _Note: `skills_context uses the shared SharedSkillService; enablement stays per-character`._
 - [ ] **HNS-139 — Connect Initiative and Reflection workflows.** Admit proactive work as bounded same-Harness Run; preserve consent, quiet hours, dedup and data owners.
-- [ ] **HNS-140 — Connect Qt progress and approval presentation.** Adapt feature controllers to one Run event/status contract; UI never executes policy or owns resumable state.
-- [ ] **HNS-141 — Connect settings and provider administration.** Keep settings/provider mutations with existing services; route protected operations through capability contracts.
-- [ ] **HNS-142 — Connect MCP and plugin distribution lifecycle.** Keep discovery/install/config separate from execution; all installed capabilities use ToolRegistry/ACI/policy.
+- [~] **HNS-140 — Connect Qt progress and approval presentation.** Adapt feature controllers to one Run event/status contract; UI never executes policy or owns resumable state. _Note: `ui_contract.UiStatus single status contract; controllers not yet migrated`._
+- [~] **HNS-141 — Connect settings and provider administration.** Keep settings/provider mutations with existing services; route protected operations through capability contracts. _Note: `harness/settings_policy.py protected-key rule done; settings service not wired`._
+- [~] **HNS-142 — Connect MCP and plugin distribution lifecycle.** Keep discovery/install/config separate from execution; all installed capabilities use ToolRegistry/ACI/policy. _Note: `settings_policy.mcp_descriptor (external, never auto-approve) done; hub not wired`._
 - [~] **HNS-143 — Connect diagnostics and log reading.** Reuse RuntimeLogWriter, request_trace and bounded log tools; one trace ID spans the Run. (model, tool and run share one trace id, tested; log tools wiring open)
 - [~] **HNS-144 — Prove user-facing capability parity.** Build a feature matrix for Chat, Voice, Vision, Game, Research, Kode, KSE, Skills, MCP and settings. _Note: `harness/parity.py matrix of modules per feature + existence test; behaviour tests not yet`._
 
