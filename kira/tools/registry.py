@@ -82,6 +82,19 @@ class Tool:
     def idempotent(self) -> bool:
         return self.level == READ                    # anything that acts is assumed unsafe to repeat
 
+    @property
+    def schema_version(self) -> int:
+        return 1
+
+    @property
+    def limits(self) -> dict:
+        """HNS-063: input/output ceilings and timeout every capability runs under (MCP and plugin tools inherit the same)."""
+        return {"max_input": MAX_ARGS_SIZE, "max_output": self.max_chars, "timeout_seconds": 600}
+
+    @property
+    def scope(self) -> str:
+        return "external" if self.external else ("local_write" if self.level > READ else "local_read")
+
     def signature(self) -> str:
         parts = [f"{p.name}{'*' if p.required else '?'}: {p.type}" for p in self.params]
         return f"{self.name}({', '.join(parts)})"

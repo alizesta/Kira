@@ -30,7 +30,9 @@ from .autonomy import AutonomyMixin
 from .access import PathPolicy
 from .builtin import build_registry
 from ..harness import adapters_chat as harness_bridge
+from ..harness.dispatcher import Dispatcher
 from ..harness.plan_profile import run_planned_turn, verified_executor
+from ..harness.verifiers import file_verifiers
 from ..harness.store import make_pending_store
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
 from . import fast_commands
@@ -666,7 +668,7 @@ class ToolAgent(AutonomyMixin):
                     args if isinstance(args, dict) else {},
                 )
             else:
-                res = self._execute_guarded(name, args)
+                res = self._dispatch(name, args)
             self._turn_cache[sig] = res
             if res.status == NEEDS_CONFIRM:
                 self._pending_by_session[self._turn_session_id] = Pending(
@@ -681,6 +683,11 @@ class ToolAgent(AutonomyMixin):
                 on_tool({"phase": "tool_done", "tool": name, "label": label, "status": res.status, "ms": res.ms})
             results.append(res)
         return results
+
+    def _dispatch(self, name, args):
+        """Fast-path calls reach the registry through the same Harness Dispatcher as every other path (HNS-075)."""
+        from ..harness.adapters_chat import _Capabilities
+        return Dispatcher(_Capabilities(self), file_verifiers(getattr(self, "policy", None))).execute(name, args)
 
     def _execute_guarded(self, name, args):
         """Execute one tool. In a single-call (direct) turn the web-research lock is taken only around web tools,

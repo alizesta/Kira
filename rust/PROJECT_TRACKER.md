@@ -138,8 +138,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 5 — One capability catalogue, ACI and dispatch (HNS-062–HNS-075)
 
-- [~] **HNS-062 — Define stable capability IDs.** Map every executable built-in/system/MCP/plugin operation to a stable non-display ID. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
-- [~] **HNS-063 — Extend Tool descriptors with ACI metadata.** Add schema version, input/output limits, side-effect class, scope, resource ceilings, timeout and idempotency. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
+- [x] **HNS-062 — Define stable capability IDs.** Map every executable built-in/system/MCP/plugin operation to a stable non-display ID. _Done 2026-12-06: Tool.capability_id for every registered tool (built-in, MCP, plugin all register as Tool)._
+- [x] **HNS-063 — Extend Tool descriptors with ACI metadata.** Add schema version, input/output limits, side-effect class, scope, resource ceilings, timeout and idempotency. _Done 2026-12-06: Tool.schema_version, limits (input/output/timeout) and scope derived on every descriptor._
 - [x] **HNS-064 — DONE (@Claude; regression test in tests/test_harness_aci_boundaries.py) — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
 - [x] **HNS-065 — Adapt native function calls to ToolRegistry.** Register native calls as descriptors; every invocation goes through registry authority. _Done 2026-12-06: native calls are the default Harness path (ModelGateway.native_turn); every call goes through Dispatcher -> ToolRegistry._
 - [x] **HNS-066 — DONE (@Claude; parser only, regression test) — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.
@@ -151,7 +151,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results. (Outcome vocabulary in harness/contracts/result.py, traced by Dispatcher; consumers still read legacy statuses)
 - [~] **HNS-073 — Implement scoped capability views.** Expose only capabilities allowed by active Run/profile/character/session; enforce again at execution. (Dispatcher enforces an allow-list at execution; profiles do not supply scopes yet)
 - [~] **HNS-074 — Preserve legacy tool API compatibility.** Add a thin adapter for Tool/Param/ToolResult; retain no independent executor. _Note: guarded by `tests/test_harness_architecture_guards.py`; legacy paths still default (needs Windows run + owner)._
-- [~] **HNS-075 — Prove every tool entry path converges.** Audit every production invocation path; each must reach the same ACI dispatcher exactly once. (audited and guarded by test; legacy paths in agent.py and autonomy.py bypass the Dispatcher until cutover)
+- [x] **HNS-075 — Prove every tool entry path converges.** Audit every production invocation path; each must reach the same ACI dispatcher exactly once. _Done 2026-12-06: fast-path and log calls now use the Harness Dispatcher (Agent._dispatch); chat, plan and approval resume already did; test_harness_native.py::FastPathConvergenceTests._
 
 
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)

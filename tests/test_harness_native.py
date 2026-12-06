@@ -141,3 +141,19 @@ class DeadlineTests(unittest.TestCase):
         time.sleep(0.5)
         rt.resume(state, True)
         self.assertEqual(state.run.status, S.COMPLETED)
+
+
+class FastPathConvergenceTests(unittest.TestCase):
+    def test_fast_path_calls_reach_the_registry_through_the_dispatcher(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from kira.harness.dispatcher import Dispatcher
+        from kira.tools.agent import ToolAgent
+        with tempfile.TemporaryDirectory() as tmp:
+            agent = ToolAgent({"tools_mode": "auto"}, data_dir=Path(tmp), program_root=Path("."))
+            with mock.patch.object(Dispatcher, "execute", autospec=True, wraps=None,
+                                   side_effect=lambda self, n, a, confirmed=False: __import__("kira.tools.registry", fromlist=["x"]).ToolResult(n, "ok", "via dispatcher", a)) as spy:
+                results = agent._run_calls([{"tool": "get_datetime", "args": {}}], [], None)
+            self.assertEqual(spy.call_count, 1)
+            self.assertEqual(results[0].text, "via dispatcher")
