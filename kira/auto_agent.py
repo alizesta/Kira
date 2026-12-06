@@ -895,6 +895,8 @@ class KodeAutonomousEngine:
                 self.work = self.work.resolve()
                 before = snapshot(self.work)
                 self._before_hashes = before
+                from .harness.workspace_binding import revision_of
+                self.workspace_revision = revision_of(before)      # identity of the copy this mission started from (HNS-107)
                 self._observed_snapshot = dict(before)
                 for rel in before:
                     f = self.work / rel

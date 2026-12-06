@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from ..request_trace import current_request_id, reset_request_id, set_request_id, trace
 from ..tools import protocol
+from .tool_calls import decode_calls
 from ..tools.registry import NEEDS_CONFIRM, OK, ERROR, redact_secrets
 from .contracts.identity import RunId
 from .dispatcher import Dispatcher
@@ -183,7 +184,8 @@ class HarnessRuntime:
             reply = str(self.model(list(state.messages)) or "")
             if self._stop_if_cancelled(state):
                 return
-            calls, errors = protocol.parse_calls(reply)
+            found, errors = decode_calls(reply)
+            calls = [{"tool": i.tool, "args": i.args} for i in found]
             state.messages.append({"role": "assistant", "content": reply})
             if not calls and not errors:
                 state.output = protocol.strip_calls(reply)
