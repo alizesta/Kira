@@ -51,6 +51,12 @@ class RunStorePending:
     def __init__(self, data_dir):
         import kira_harness_core
         path = str(Path(data_dir) / "kira_harness_runs.db") if data_dir is not None else None
+        if path and Path(path).is_file():                      # a verified snapshot before every start (HNS-102)
+            try:
+                from .backup import backup
+                backup(path, Path(data_dir) / "harness_backups")
+            except Exception:                                  # noqa: BLE001 - a failed backup never blocks startup
+                pass
         self.runs = kira_harness_core.RunStore(path)
         self._ids: dict[str, str] = {}                         # owner -> run id of its waiting approval
         self.lock = threading.Lock()
