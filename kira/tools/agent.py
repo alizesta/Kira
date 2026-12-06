@@ -598,8 +598,7 @@ class ToolAgent(AutonomyMixin):
                 turn.resume(state)
                 return self._harness_outcome(turn, state, None)["text"]
             self.registry.access.grant(pending.tool, pending.args)
-            executor = (verified_executor(self.registry, getattr(self, "policy", None))
-                        if harness_bridge.enabled() else self.registry)
+            executor = verified_executor(self.registry, getattr(self, "policy", None))
             result = executor.execute(pending.tool, pending.args, confirmed=True)
             tool_meta = self.registry.get(result.tool)
             if result.ok and tool_meta is not None and tool_meta.verifies_result:
@@ -910,7 +909,7 @@ class ToolAgent(AutonomyMixin):
                 scope = role_scope("deep") if callable(role_scope) else nullcontext()
                 with scope:
                     if getattr(plan, "complex", False) and self.planning_enabled():
-                        runs = getattr(getattr(self, "_harness_store", None), "runs", None) if harness_bridge.enabled() else None
+                        runs = getattr(getattr(self, "_harness_store", None), "runs", None)
                         return run_planned_turn(self, lambda: self.run_planned(
                             router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool), runs)
                     return self._run_harness(router, messages, system_prompt, self.temperature(temperature), plan, on_chunk, on_event)
@@ -926,8 +925,6 @@ class ToolAgent(AutonomyMixin):
 
     def _restore_harness_pending(self, data_dir):
         self._harness_store = make_pending_store(data_dir)
-        if not harness_bridge.enabled():
-            return
         for owner, item in self._harness_store.load().items():
             try:
                 pending = Pending(str(item["tool"]), dict(item["args"]), str(item["summary"]), float(item["created"]), session_id=owner)

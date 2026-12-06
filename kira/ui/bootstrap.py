@@ -264,25 +264,6 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             )
         mark_phase("modules_started")
 
-        # Initialize HarnessRuntime (HNS-037)
-        harness_runtime_module = container.resolve("harness_runtime_module")
-        from ..harness.adapters_chat import enabled as _harness_enabled
-        if harness_runtime_module is not None and _harness_enabled():   # off by default: no router/startup cost
-            from ..harness.gateway import ModelGateway
-            from ..harness.harness_runtime_module import get_harness_runtime_module
-            
-            # Create router and gateway for the model
-            provider_service = container.resolve("provider_application_service")
-            router_factory = provider_service.create_router
-            router = router_factory(settings)
-            
-            harness_runtime_module.attach(
-                model_factory=lambda: ModelGateway(router, "", 0.7),
-                registry=container.resolve("tool_registry") if container.has("tool_registry") else None,
-                max_turns=6,
-                max_active_seconds=600,
-                store=None,  # In-memory for now
-            )
         mark_phase("harness_ready")
 
         session_manager = SessionManager(ChatSession)

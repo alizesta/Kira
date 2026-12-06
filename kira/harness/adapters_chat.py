@@ -1,7 +1,5 @@
-"""Default bridge from the ToolAgent turn into HarnessRuntime (KIRA_HARNESS=0 rolls back)."""
+"""Bridge from the ToolAgent turn into HarnessRuntime: the only chat execution path."""
 from __future__ import annotations
-
-import os
 
 from ..tools import protocol
 from .contracts.risk import risk_label
@@ -10,10 +8,6 @@ from .contracts.run import RunInput, RunStatus as S
 from .gateway import ModelGateway
 from .runtime import HarnessRuntime
 from .verifiers import file_verifiers
-
-
-def enabled() -> bool:
-    return os.environ.get("KIRA_HARNESS", "1").strip() != "0"      # default on; KIRA_HARNESS=0 is the owner rollback switch
 
 
 def _character_of(agent) -> str:
