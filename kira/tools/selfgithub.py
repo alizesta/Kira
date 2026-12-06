@@ -79,7 +79,6 @@ PROTECTED_EXACT = frozenset({
     "install.bat",
     "start_kira.vbs",
     "start_kira.bat",
-    "start_kira_harness.bat",
     "kira/lazy_tool_agent.py",
     "kira/ui/main_window_chat.py",   # global stop
     "kira/tools/selfinfo.py",

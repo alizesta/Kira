@@ -1,4 +1,4 @@
-"""Opt-in bridge from the existing ToolAgent turn into HarnessRuntime (KIRA_HARNESS=1). Temporary until cutover."""
+"""Default bridge from the ToolAgent turn into HarnessRuntime (KIRA_HARNESS=0 rolls back)."""
 from __future__ import annotations
 
 import os
@@ -12,7 +12,7 @@ from .verifiers import file_verifiers
 
 
 def enabled() -> bool:
-    return os.environ.get("KIRA_HARNESS", "").strip() == "1"
+    return os.environ.get("KIRA_HARNESS", "1").strip() != "0"      # default on; KIRA_HARNESS=0 is the owner rollback switch
 
 
 def _character_of(agent) -> str:
