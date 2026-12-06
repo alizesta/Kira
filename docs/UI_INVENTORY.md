@@ -243,6 +243,6 @@ Feature controllers: main_window_session.py, main_window_chat.py, main_window_ru
 
 Chat/appearance: chat_shell.py, dashboard_chat.py, appearance_runtime.py, theme.py, dash_theme.py, ui_icons.py, custom_window_frame.py, motion_manager.py, responsive_layout.py, window_fluid_guard.py.
 
-Pages/components: pages/appearance_page.py, assistant_page.py, characters_page.py, preferences_page.py, voice_page.py, eye_vision_page.py, skills_page.py, help_page.py, news_feed_page.py, news_feed_panel.py; components/chat_composer.py, chat_header.py, model_combo.py, models_panel.py, route_editor.py and related UI components.
+Pages/components: pages/appearance_page.py, assistant_page.py, characters_page.py, preferences_page.py, voice_page.py, eye_vision_page.py, skills_page.py, help_page.py, news_feed_panel.py; components/chat_composer.py, chat_header.py, model_combo.py, models_panel.py, route_editor.py and related UI components.
 
 Existing hand-offs used: docs/CHAT_UI_HANDOFF.md, docs/DASHBOARD_UI_HANDOFF.md, docs/UI_MOTION_FOUNDATION.md, docs/MODULE_OWNERSHIP.md.
