@@ -82,9 +82,9 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 1 — Contract foundation and typed boundaries (HNS-010–HNS-024)
 
 - [x] **HNS-010 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Package, identities and Run contract (merges 010–012).** Import-safe `kira/harness/` with typed IDs and Run types.
-- [x] **HNS-013 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
-- [x] **HNS-018 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Adapter, profile and facade protocols (merges 018–020).**
-- [x] **HNS-021 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
+- [~] **HNS-013 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Invocation, policy, budget, event and error contracts (merges 013–017).** Add each only as the vertical slice needs it.
+- [~] **HNS-018 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Adapter, profile and facade protocols (merges 018–020).**
+- [~] **HNS-021 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Schema evolution, boundary checks and v1 freeze (merges 021–024).** Freeze only after the vertical slice works.
 
 
 ### Phase 2 — One Run lifecycle and runtime (HNS-025–HNS-038)
@@ -94,7 +94,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-027 — IN PROGRESS (@Claude; kira/harness/runtime.py, not wired) — Implement single HarnessRuntime shell.** Create the only top-level runtime entry and lifecycle owner under `kira/harness/runtime.py`.
 - [~] **HNS-028 — IN PROGRESS (@Claude; bounded loop with approval pause/resume; fake-model tests) — Implement bounded model/action loop.** Add one model→proposal→policy→execution→result loop with explicit turn/invocation caps; profiles cannot recurse.
 - [~] **HNS-029 — IN PROGRESS (@Claude): input, identities and budgets validated; policy-version validation open. Implement Run admission.** Validate input, identities, profile, budgets and policy version before a Run becomes active.
-- [x] **HNS-030 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Implement same-Run profile handoff.** Switch Chat/Coding/Research/Perception/KSE role inside the same Run, preserving ID, budget, approvals and cancellation.
+- [~] **HNS-030 — SOURCE/DOC COMPLETE — OWNER VERIFICATION PENDING (@CludeCODELOCAL) — Implement same-Run profile handoff.** Switch Chat/Coding/Research/Perception/KSE role inside the same Run, preserving ID, budget, approvals and cancellation.
 - [~] **HNS-031 — IN PROGRESS (@Claude; stop during an action no longer leaves a pending approval) — Implement run-level cancellation.** Propagate one cancellation signal to streams, ACI calls and owned workers; late completions cannot revive a terminal Run.
 - [~] **HNS-032 — IN PROGRESS (@Claude): turn and active-time budget in Rust core, no action starts past the deadline; deadline propagation into adapters open. Implement absolute deadlines and budgets.** Pass monotonic deadlines and remaining budgets through adapters; nested calls cannot extend limits.
 - [~] **HNS-033 — IN PROGRESS (@Claude; bounded ordered run events, one terminal event tested; subscribers open) — Implement event emission and ordering.** Emit ordered lifecycle events, bound queues and guarantee one terminal event.

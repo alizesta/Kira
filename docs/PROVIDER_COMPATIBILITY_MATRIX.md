@@ -14,7 +14,7 @@
 | `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | OpenAI-compat | ✅ |
 | `mistral` | Mistral | `https://api.mistral.ai/v1` | OpenAI-compat | ✅ |
 | `google` | Google AI Studio | `https://generativelanguage.googleapis.com/v1beta/openai` | OpenAI-compat | ✅ |
-| `cloudflare` | Cloudflare Workers AI | (dynamic) | Custom | ✅ |
+| `cloudflare` | Cloudflare Workers AI | (empty in `api_manager.py`; built from Account ID) | Custom | ✅ |
 | `apinex` | APInex | `https://api.apinex.bond/v1` | OpenAI-compat | ✅ |
 | `ollama` | Ollama (local) | `http://localhost:11434/v1` | OpenAI-compat | ❌ (local) |
 
@@ -54,7 +54,7 @@
 | APInex | SSE | ✅ | 64KB | 200,000 |
 | Ollama | SSE | ❌ | 64KB | 200,000 |
 
-**Note:** All providers except Ollama support native function calling. Ollama uses text protocol (`<kira_tool>` blocks).
+**Note:** Ollama exposes `chat_with_tools` (native calling, model-dependent); the text protocol (`<kira_tool>` blocks) remains the fallback for all providers.
 
 ---
 
@@ -78,7 +78,7 @@
 
 | Provider | Vision Models | Max Image Size | Supported Formats |
 |----------|---------------|----------------|-------------------|
-| Groq | ❌ | N/A | N/A |
+| Groq | unverified | N/A | N/A |
 | OpenRouter | ✅ (many) | 20MB | PNG, JPEG, WebP |
 | Mistral | ✅ (Pixtral) | 20MB | PNG, JPEG |
 | Google | ✅ (Gemini) | 20MB | PNG, JPEG, WebP |
@@ -173,7 +173,7 @@
 1. **All cloud providers use OpenAI-compatible chat_stream** - single code path in `ModelGateway`
 2. **Cancellation**: HTTP request cancellation via `should_stop()` callback
 3. **Streaming**: All use SSE, max 200k chars per reply (HNS-054)
-4. **Tool calls**: Native function calling for all except Ollama (uses text protocol)
+4. **Tool calls**: Native function calling where the model supports it; text protocol is the fallback
 5. **Vision**: Only via native function calling (not text protocol)
 6. **Free chains**: Google has auto-probing for free vision models
 7. **Cloudflare**: Requires Account ID, separate verification flow

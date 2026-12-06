@@ -68,6 +68,6 @@ class ModelGateway:
         finally:
             self._closed = True
             trace("model_turn", ms=int((time.monotonic() - started) * 1000), tool_calling=True)
-        if self.response.get("interrupted"):
+        if isinstance(result, dict) and result.get("interrupted"):
             raise RuntimeError("ارتباط با مدل قطع شد")
         return result
