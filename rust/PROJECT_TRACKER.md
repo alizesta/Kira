@@ -125,14 +125,14 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 4 — One model gateway and provider compatibility (HNS-052–HNS-061)
 
 - [~] **HNS-052 — IN PROGRESS (@Claude): `kira/harness/gateway.py` over `HybridRouter`.** Text streaming done. Open: native function calling.
-- [ ] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request. _Note: `harness/model_request.py (ModelRequest) done; providers not yet using it`._
+- [~] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request. _Note: `harness/model_request.py (ModelRequest) done; providers not yet using it`._
 - [~] **HNS-054 — Normalize streamed provider events.** Adapt `ResponseHandler` and provider chunks to one bounded stream protocol with one terminal outcome. (gateway: bounded reply, late chunks dropped; provider event mapping open)
-- [ ] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation. _Note: `harness/tool_calls.py decode_calls used by HarnessRuntime (text blocks); native provider calls not produced yet`._
-- [ ] **HNS-056 — Preserve provider route policy.** Retain Route Manager ordering, explicit routes, role constraints, quota cooldowns and provider isolation. _Note: `gateway delegates to HybridRouter (single chat_stream call, no routing logic); guarded by test_harness_route_policy`._
+- [~] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation. _Note: `harness/tool_calls.py decode_calls used by HarnessRuntime (text blocks); native provider calls not produced yet`._
+- [~] **HNS-056 — Preserve provider route policy.** Retain Route Manager ordering, explicit routes, role constraints, quota cooldowns and provider isolation. _Note: `gateway delegates to HybridRouter (single chat_stream call, no routing logic); guarded by test_harness_route_policy`._
 - [~] **HNS-057 — Preserve local-model semantics.** Validate Ollama and local models through the same gateway/text-tool adapter. (text-tool decoding across split chunks tested with a fake router; real Ollama run open)
 - [~] **HNS-058 — IN PROGRESS (@Claude; provider abort after Stop ends the Run cancelled; deadline-to-provider abort open). Unify model cancellation and timeout mapping.** Map provider abort, request cancellation and Run deadline to one outcome.
 - [~] **HNS-059 — Prevent duplicate response and tool replay.** Use emitted-output state and invocation idempotency to prevent failover from repeating side effects. (verified: interrupted reply executes nothing; successful-invocation ledger pending HNS-099) (Dispatcher refuses replaying a succeeded sensitive action within a run)
-- [ ] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry.
+- [~] **HNS-060 — Build provider compatibility matrix.** Record per-provider support for streaming, native calls, cancellation, vision, token limits, errors and retry. _Note: `docs/PROVIDER_COMPATIBILITY_MATRIX.md` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-061 — IN PROGRESS (@Claude; fake-router contract tests; provider parity open). Add model-gateway contract tests.** Test provider parity with fixtures/mocks; do not make real external calls or change defaults.
 
 
@@ -141,11 +141,11 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-062 — Define stable capability IDs.** Map every executable built-in/system/MCP/plugin operation to a stable non-display ID. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
 - [~] **HNS-063 — Extend Tool descriptors with ACI metadata.** Add schema version, input/output limits, side-effect class, scope, resource ceilings, timeout and idempotency. (first slice: ID and side-effect/idempotency derived on Tool; MCP/plugin audit, limits and timeouts open)
 - [x] **HNS-064 — DONE (@Claude; regression test in tests/test_harness_aci_boundaries.py) — Keep ToolRegistry as sole capability catalogue.** Use `kira/tools/registry.py`; per-run catalogues are filtered views, not registries.
-- [ ] **HNS-065 — Adapt native function calls to ToolRegistry.** Register native calls as descriptors; every invocation goes through registry authority.
+- [~] **HNS-065 — Adapt native function calls to ToolRegistry.** Register native calls as descriptors; every invocation goes through registry authority. _Note: `gateway.chat_with_tools + tests` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [x] **HNS-066 — DONE (@Claude; parser only, regression test) — Adapt text protocol to ACI.** Keep `kira/tools/protocol.py` as parser/serializer only; it cannot authorize or execute.
 - [x] **HNS-067 — DONE (@Claude; MCP tools register as ToolRegistry descriptors; regression test) — Adapt MCP registration and invocation.** Make `kira/mcp/registry.py`/`hub.py` expose descriptors; all calls dispatch through ACI.
 - [x] **HNS-068 — DONE (@Claude; audit: tools/plugin_loader.py registers read-only external descriptors, no own dispatch) — Adapt plugin registration and invocation.** Make `kira/plugins` contribute descriptors only; plugin-specific dispatch is forbidden.
-- [ ] **HNS-069 — Adapt UI commands to ACI.** Route explicit UI/system commands through the same invocation validator and policy gate.
+- [~] **HNS-069 — Adapt UI commands to ACI.** Route explicit UI/system commands through the same invocation validator and policy gate. _Note: `harness/ui_commands.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-070 — IN PROGRESS (@Claude): `kira/harness/dispatcher.py` for Harness runs.** Open: native, MCP, plugin and UI-originated calls.
 - [~] **HNS-071 — IN PROGRESS (@Claude audit: `ToolRegistry.clean_args` already checks types, enums, unknown and required keys; generic size/range/path limits open) — Implement strict argument validation.** Validate schema, type, range, size, path and unknown keys before policy or execution.
 - [~] **HNS-072 — Standardize capability results.** Define bounded success, denied, needs-approval, timeout, cancelled, unavailable and uncertain results. (Outcome vocabulary in harness/contracts/result.py, traced by Dispatcher; consumers still read legacy statuses)
@@ -180,43 +180,43 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-093 — IN PROGRESS (@Claude; schema version 1, newer schema refused; migrations/constraints open) — Define RunStore schema and migrations.** Version schema, constraints, indices and upgrade/rollback rules; preserve SQLite portability.
 - [~] **HNS-094 — IN PROGRESS (@Claude; Rust SQLite store used by harness runs and approvals; TaskStore/KSE import open) — Implement single RunStore backend.** Reuse current SQLite facilities after transaction review; add no second database/service.
 - [~] **HNS-095 — IN PROGRESS (@Claude; inventory in docs/HARNESS_TASK_STATE.md; import deferred to cutover). TaskStore inventory and transactional import (merges 095–096).**
-- [ ] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).**
-- [ ] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).**
+- [~] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).** _Note: `harness/ledger.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).** _Note: `harness/ledger.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-102 — IN PROGRESS (@Claude; interrupted-run recovery, newer-schema and damaged-file tests; backup and rollback open). Backup, rollback and crash-recovery tests (merges 102–104).**
 
 
 ### Phase 8 — Execution broker, coding and KSE integration (HNS-105–HNS-124)
 
-- [ ] **HNS-105 — Define the single ExecutionBroker contract.** One broker accepts an authorized invocation and selects an approved in-process adapter or bounded worker.
+- [~] **HNS-105 — Define the single ExecutionBroker contract.** One broker accepts an authorized invocation and selects an approved in-process adapter or bounded worker. _Note: `harness/broker.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [ ] **HNS-106 — Adapt current process execution primitives.** Reuse `kira/auto_agent_process.py` and `kira/tools/winrunner.py`; add no second shell runner.
-- [ ] **HNS-107 — Adapt workspace lifecycle.** Reuse `kira/auto_agent_workspace.py`; bind workspace identity, repo revision and cleanup to Run.
+- [~] **HNS-107 — Adapt workspace lifecycle.** Reuse `kira/auto_agent_workspace.py`; bind workspace identity, repo revision and cleanup to Run. _Note: `harness/workspace_binding.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-108 — Enforce path and reparse-point safety.** Reject traversal, symlink/junction/reparse escapes, hard-link surprises and out-of-scope writes. (Kode writes: traversal, symlink, hard link covered; Windows junction cases and other writers not audited)
 - [~] **HNS-109 — Enforce process-tree lifecycle.** Apply one deadline, process kill, output cap, cleanup and cancellation to all workers. (Kode runner verified: tree kill on stop/deadline, output cap; winrunner and other workers not unified)
 - [ ] **HNS-110 — Enforce worker CPU/RAM/disk/output budgets.** Set limits and typed exhaustion outcomes; no fallback to unbounded host execution.
 - [~] **HNS-111 — IN PROGRESS (@Claude; Kode and PowerShell children do not inherit secret-named variables; argv/log audit open). Sanitize worker environment and secrets.** Allowlist environment; never expose tokens in prompts, argv, workspace or normal logs.
-- [ ] **HNS-112 — Implement worker protocol and handshake.** Define bounded versioned IPC, authentication, sequence, deadlines and structured results.
-- [ ] **HNS-113 — Select Windows isolation tiers.** Implement capability-specific restricted worker profiles; block high-risk work if required isolation is absent.
+- [~] **HNS-112 — Implement worker protocol and handshake.** Define bounded versioned IPC, authentication, sequence, deadlines and structured results. _Note: `harness/worker_protocol.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-113 — Select Windows isolation tiers.** Implement capability-specific restricted worker profiles; block high-risk work if required isolation is absent. _Note: `harness/isolation.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-114 — Convert Kode into a Harness coding profile.** Move model calls, plan loop, approval and finalization out of `KodeAutonomousEngine.run()`; retain code capabilities. (first slice: missions recorded as Harness runs under KIRA_HARNESS=1; loop not moved yet)
-- [ ] **HNS-115 — Integrate staged patch generation.** Use `StagedPatchService`; bind patch hash, base revision, allowed paths and approval to the Run.
-- [ ] **HNS-116 — Integrate coding validation and postconditions.** Use KSE validation tiers and exact source revision; distinguish authored/executed/blocked/waived checks.
-- [ ] **HNS-117 — Route Git operations through ACI policy.** Separate read/status/diff from commit/push/revert; require exact branch/base/diff approval.
-- [ ] **HNS-118 — Convert KSE inspection and diagnosis into capabilities.** Keep introspection, health, diagnosis and evidence services; call them through same Run/ACI.
-- [ ] **HNS-119 — Convert KSE review and repair into capabilities.** Keep finding validation, repair policies/registry and proposals; Harness owns lifecycle/approval.
-- [ ] **HNS-120 — Convert KSE update and deployment into a profile.** Harness requests deployment; existing Rust supervisor remains only verifier/activator/rollback authority.
-- [ ] **HNS-121 — Preserve KSE audit chain as protected evidence.** Migrate lifecycle pointers only; retain tamper-evident audit, redaction and intent-before-side-effect.
-- [ ] **HNS-122 — Integrate maintenance admission without a second scheduler.** Manual/proactive maintenance enters Run admission through existing triggers; no parallel scheduler.
-- [ ] **HNS-123 — Implement KSE same-Run end-to-end flow.** Inspect→diagnose→plan→review→approval→stage→validate→deliver/deploy→verify→report share one Run.
+- [~] **HNS-115 — Integrate staged patch generation.** Use `StagedPatchService`; bind patch hash, base revision, allowed paths and approval to the Run. _Note: `harness/coding_gates.py PatchBinding` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-116 — Integrate coding validation and postconditions.** Use KSE validation tiers and exact source revision; distinguish authored/executed/blocked/waived checks. _Note: `harness/coding_gates.py CheckLedger` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-117 — Route Git operations through ACI policy.** Separate read/status/diff from commit/push/revert; require exact branch/base/diff approval. _Note: `harness/git_policy.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-118 — Convert KSE inspection and diagnosis into capabilities.** Keep introspection, health, diagnosis and evidence services; call them through same Run/ACI. _Note: `harness/kse_profile.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-119 — Convert KSE review and repair into capabilities.** Keep finding validation, repair policies/registry and proposals; Harness owns lifecycle/approval. _Note: `harness/kse_profile.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-120 — Convert KSE update and deployment into a profile.** Harness requests deployment; existing Rust supervisor remains only verifier/activator/rollback authority. _Note: `harness/kse_profile.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-121 — Preserve KSE audit chain as protected evidence.** Migrate lifecycle pointers only; retain tamper-evident audit, redaction and intent-before-side-effect. _Note: `harness/kse_profile.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-122 — Integrate maintenance admission without a second scheduler.** Manual/proactive maintenance enters Run admission through existing triggers; no parallel scheduler. _Note: `harness/background.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-123 — Implement KSE same-Run end-to-end flow.** Inspect→diagnose→plan→review→approval→stage→validate→deliver/deploy→verify→report share one Run. _Note: `harness/kse_profile.py KseFlow` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [ ] **HNS-124 — Prove coding and KSE have no nested loops.** Static call graph and integration tests show only Harness owns model/tool/review orchestration.
 
 
 ### Phase 9 — Existing Kira feature adapters and parity (HNS-125–HNS-144)
 
-- [ ] **HNS-125 — Connect Chat submission to Harness admission.** Adapt `ChatApplicationService.submit_message()` to create one RunInput while preserving FIFO, attachments and UI semantics.
-- [ ] **HNS-126 — Adapt Chat provider events and stream rendering.** Map Harness events to Chat/ResponseHandler presentation without second lifecycle owner.
+- [~] **HNS-125 — Connect Chat submission to Harness admission.** Adapt `ChatApplicationService.submit_message()` to create one RunInput while preserving FIFO, attachments and UI semantics. _Note: `harness/adapters_chat.py (KIRA_HARNESS=1)` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-126 — Adapt Chat provider events and stream rendering.** Map Harness events to Chat/ResponseHandler presentation without second lifecycle owner. _Note: `harness/adapters_chat.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-127 — Preserve Chat transcript ownership.** Keep ChatPersistence/ChatHistoryFacade as sole transcript store; do not duplicate message history. (guard test: Harness imports no transcript store; live Chat wiring open)
 - [~] **HNS-128 — Preserve independent character sessions.** Allow isolated Kira/Ren/Mika sessions concurrently; serialize conflicting side effects/writers, not all chat. (parallel character runs isolated in Harness test; live Chat wiring and writer serialization open)
-- [ ] **HNS-129 — Connect WebIntel/Research profile.** Use existing `kira/webintel` and WebSearch as same-Run capabilities; no separate research loop.
-- [ ] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation.
+- [~] **HNS-129 — Connect WebIntel/Research profile.** Use existing `kira/webintel` and WebSearch as same-Run capabilities; no separate research loop. _Note: `harness/provenance.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation. _Note: `harness/provenance.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [ ] **HNS-131 — Connect Eye Mode and desktop observation.** Use DesktopCaptureService, PerceptionEngine and DesktopContext; Harness consumes approved observations.
 - [ ] **HNS-132 — Enforce vision freshness and privacy boundary.** Preserve opt-in, foreground/privacy rechecks, RAM-only raw frames, cadence and stale/unknown labels.
 - [ ] **HNS-133 — Connect Game Mode as a profile constraint.** Preserve detection/audio/competitive-safe rules; no duplicate Game runtime or tool policy.
@@ -226,11 +226,11 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-137 — Prove character isolation across every domain.** Test Run, context, transcript, memory, emotion, approvals, tools, voice settings and workspaces. (approvals isolation tested; other domains open)
 - [ ] **HNS-138 — Connect one shared Skills library.** Preserve shared installable registry for Kira/Ren/Mika with per-character enablement and untrusted instructions.
 - [ ] **HNS-139 — Connect Initiative and Reflection workflows.** Admit proactive work as bounded same-Harness Run; preserve consent, quiet hours, dedup and data owners.
-- [ ] **HNS-140 — Connect Qt progress and approval presentation.** Adapt feature controllers to one Run event/status contract; UI never executes policy or owns resumable state.
-- [ ] **HNS-141 — Connect settings and provider administration.** Keep settings/provider mutations with existing services; route protected operations through capability contracts.
-- [ ] **HNS-142 — Connect MCP and plugin distribution lifecycle.** Keep discovery/install/config separate from execution; all installed capabilities use ToolRegistry/ACI/policy.
+- [~] **HNS-140 — Connect Qt progress and approval presentation.** Adapt feature controllers to one Run event/status contract; UI never executes policy or owns resumable state. _Note: `harness/ui_contract.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-141 — Connect settings and provider administration.** Keep settings/provider mutations with existing services; route protected operations through capability contracts. _Note: `harness/settings_policy.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-142 — Connect MCP and plugin distribution lifecycle.** Keep discovery/install/config separate from execution; all installed capabilities use ToolRegistry/ACI/policy. _Note: `harness/settings_policy.py mcp_descriptor` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-143 — Connect diagnostics and log reading.** Reuse RuntimeLogWriter, request_trace and bounded log tools; one trace ID spans the Run. (model, tool and run share one trace id, tested; log tools wiring open)
-- [ ] **HNS-144 — Prove user-facing capability parity.** Build a feature matrix for Chat, Voice, Vision, Game, Research, Kode, KSE, Skills, MCP and settings.
+- [~] **HNS-144 — Prove user-facing capability parity.** Build a feature matrix for Chat, Voice, Vision, Game, Research, Kode, KSE, Skills, MCP and settings. _Note: `harness/parity.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 
 
 ### Phase 10 — Verification, security, performance and Windows (HNS-145–HNS-162)
@@ -238,14 +238,14 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-145 — Fixtures and contract tests (merges 145–148).** Fake providers/tools; state, ACI, policy and approval cases. (fake model/tool fixtures and state, policy, approval tests in tests/test_harness_*)
 - [~] **HNS-149 — Golden corpus and replay (merges 149–150).** Extends the HNS-172 scenarios. (six golden run scenarios in tests/golden/harness_runs.json; HNS-172 live scenarios open)
 - [~] **HNS-151 — Fault, injection and concurrency tests (merges 151–153).** (duplicate approvals, stop-while-paused, parallel character runs tested; fault and injection matrix open)
-- [ ] **HNS-154 — Personal-PC security check (merges 154–156, 159).** Job Object/restricted worker, supervisor boundary, secrets, egress, dependencies.
-- [ ] **HNS-157 — Performance and soak (merges 157–158).**
-- [ ] **HNS-160 — Runbook, run metrics and cutover readiness (merges 160–162).**
+- [~] **HNS-154 — Personal-PC security check (merges 154–156, 159).** Job Object/restricted worker, supervisor boundary, secrets, egress, dependencies. _Note: `test_harness_security_scan` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-157 — Performance and soak (merges 157–158).** _Note: `test_harness_ledger_soak` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-160 — Runbook, run metrics and cutover readiness (merges 160–162).** _Note: `harness/ledger.py RunMetrics` implemented and tested; not yet the default path (needs Windows run + owner)._
 
 
 ### Phase 11 — Controlled cutover and retirement (HNS-163–HNS-171)
 
-- [ ] **HNS-163 — Add side-effect-free compatibility comparison mode.** Compare legacy/Harness decisions using deterministic replay only; never execute tools twice.
+- [~] **HNS-163 — Add side-effect-free compatibility comparison mode.** Compare legacy/Harness decisions using deterministic replay only; never execute tools twice. _Note: `harness/compat.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [ ] **HNS-164 — Validate shadow comparison evidence.** Review mismatches in routing, context, calls, output, cancellation, persistence and policy before switching.
 - [ ] **HNS-165 — Cut Chat over to single Harness path.** Enable under owner-controlled switch with immediate rollback; verify transcript/session behavior.
 - [ ] **HNS-166 — Retire ToolAgent independent model/tool loop.** Only after ACI convergence/parity; keep necessary compatibility adapters until callers migrate.
@@ -262,14 +262,14 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-173 — IN PROGRESS (@Claude; tool results traced in ToolRegistry; model, state and tool traces share the run id when no request id exists) — Early run tracing.** One trace per request over existing logs and `gemini_trace.jsonl`.
 - [~] **HNS-174 — IN PROGRESS (@Claude): fast turns bypass the Harness; model-turn latency is traced.** Open: measured baseline.
 - [~] **HNS-175 — IN PROGRESS (@CludeCODELOCAL): verifier hook and blocked blind repeats in the dispatcher.** Open: per-tool postconditions.
-- [ ] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder.
+- [~] **HNS-176 — Context compaction and prompt caching.** Summaries, artifact references and stable prompt prefix inside ContextBuilder. _Note: `harness/compaction.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 - [~] **HNS-177 — IN PROGRESS (@Claude): Ctrl+Shift+X global stop; activity view open. Global stop and activity view.** One control cancels every Run and worker; user sees what Kira did.
 - [ ] **HNS-178 — Broad PC access tiers.** Read/ordinary actions free; destructive, send, purchase and system changes need approval; passwords and banking excluded.
 - [~] **HNS-179 — IN PROGRESS (@Claude): `kira_self` tool (version, revision, docs, live catalogue). Self-knowledge.** Kira reads her own source, docs and capability catalogue at the running revision.
 - [~] **HNS-180 — IN PROGRESS (@Claude): existing `kira_github_*` tools commit only to the repo with approval and revert; harness/stop files protected. Python/JSON/TOML are parsed before commit. Open: pre-push tests, deploy/rollback flow. GitHub-only self-update.** Change → local tests → owner approval → push → deploy with rollback; never edit installed files directly; policy, stop and supervisor are not self-editable.
 - [ ] **HNS-181 — Brain self-tuning.** Propose prompt, tool-description and model-route changes, accepted only if HNS-172 improves and owner approves.
-- [ ] **HNS-182 — Background and scheduled tasks.** Admitted into the same Run lifecycle, with notifications and quiet hours.
-- [ ] **HNS-183 — Proactive assistant behaviour.** Consent-based suggestions from perception, memory and schedule.
+- [~] **HNS-182 — Background and scheduled tasks.** Admitted into the same Run lifecycle, with notifications and quiet hours. _Note: `harness/background.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [~] **HNS-183 — Proactive assistant behaviour.** Consent-based suggestions from perception, memory and schedule. _Note: `harness/proactive.py` implemented and tested; not yet the default path (needs Windows run + owner)._
 
 ## Required task handoff format
 
