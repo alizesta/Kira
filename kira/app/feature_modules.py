@@ -40,6 +40,7 @@ APPLICATION_FEATURE_DEPENDENCIES = {
     "brain_application": (),
     "reflection_application": ("brain_application",),
     "voice_application": (),
+    "harness_runtime": ("provider", "memory"),
 }
 
 OPTIONAL_APPLICATION_MODULES = frozenset({
@@ -200,6 +201,12 @@ def register_application_modules(
         from .voice_composition import create_voice_application_service_factory
         return create_voice_application_service_factory()
 
+    def create_harness_runtime() -> Any:
+        from ..harness.harness_runtime_module import create_harness_runtime_module
+        module = create_harness_runtime_module()
+        # Lazy initialization: actual runtime created when first used
+        return module
+
     factories: dict[str, Callable[[], Any]] = {
         "memory_service": selected("memory_service", create_memory_service),
         "mood_service": selected("mood_service", create_mood_service),
@@ -258,6 +265,7 @@ def register_application_modules(
         "voice_application_service_factory": selected(
             "voice_application_service_factory", create_voice_factory
         ),
+        "harness_runtime_module": selected("harness_runtime_module", create_harness_runtime),
     }
 
     modules = (
@@ -284,6 +292,7 @@ def register_application_modules(
         ("brain_application", "brain_application_service"),
         ("reflection_application", "reflection_application_service"),
         ("voice_application", "voice_application_service_factory"),
+        ("harness_runtime", "harness_runtime_module"),
     )
     for module_id, service_key in modules:
         module_manager.register(
