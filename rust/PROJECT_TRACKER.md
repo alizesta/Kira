@@ -200,13 +200,13 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-115 — Integrate staged patch generation.** Use `StagedPatchService`; bind patch hash, base revision, allowed paths and approval to the Run.
 - [ ] **HNS-116 — Integrate coding validation and postconditions.** Use KSE validation tiers and exact source revision; distinguish authored/executed/blocked/waived checks.
 - [~] **HNS-117 — Route Git operations through ACI policy.** Separate read/status/diff from commit/push/revert; require exact branch/base/diff approval. _Note: `harness/git_policy.py classifier/approval scope done; not wired to Kode/agent`._
-- [ ] **HNS-118 — Convert KSE inspection and diagnosis into capabilities.** Keep introspection, health, diagnosis and evidence services; call them through same Run/ACI.
-- [ ] **HNS-119 — Convert KSE review and repair into capabilities.** Keep finding validation, repair policies/registry and proposals; Harness owns lifecycle/approval.
-- [ ] **HNS-120 — Convert KSE update and deployment into a profile.** Harness requests deployment; existing Rust supervisor remains only verifier/activator/rollback authority.
-- [ ] **HNS-121 — Preserve KSE audit chain as protected evidence.** Migrate lifecycle pointers only; retain tamper-evident audit, redaction and intent-before-side-effect.
-- [ ] **HNS-122 — Integrate maintenance admission without a second scheduler.** Manual/proactive maintenance enters Run admission through existing triggers; no parallel scheduler.
-- [ ] **HNS-123 — Implement KSE same-Run end-to-end flow.** Inspect→diagnose→plan→review→approval→stage→validate→deliver/deploy→verify→report share one Run.
-- [ ] **HNS-124 — Prove coding and KSE have no nested loops.** Static call graph and integration tests show only Harness owns model/tool/review orchestration.
+- [~] **HNS-118 — Convert KSE inspection and diagnosis into capabilities.** Keep introspection, health, diagnosis and evidence services; call them through same Run/ACI. _Note: `harness/kse_profile.py declares phase→KSE module map, ordered KseFlow with approval gate; KSE services untouched; not yet driven by a real Run`._
+- [~] **HNS-119 — Convert KSE review and repair into capabilities.** Keep finding validation, repair policies/registry and proposals; Harness owns lifecycle/approval. _Note: `harness/kse_profile.py declares phase→KSE module map, ordered KseFlow with approval gate; KSE services untouched; not yet driven by a real Run`._
+- [~] **HNS-120 — Convert KSE update and deployment into a profile.** Harness requests deployment; existing Rust supervisor remains only verifier/activator/rollback authority. _Note: `harness/kse_profile.py declares phase→KSE module map, ordered KseFlow with approval gate; KSE services untouched; not yet driven by a real Run`._
+- [~] **HNS-121 — Preserve KSE audit chain as protected evidence.** Migrate lifecycle pointers only; retain tamper-evident audit, redaction and intent-before-side-effect. _Note: `harness/kse_profile.py declares phase→KSE module map, ordered KseFlow with approval gate; KSE services untouched; not yet driven by a real Run`._
+- [~] **HNS-122 — Integrate maintenance admission without a second scheduler.** Manual/proactive maintenance enters Run admission through existing triggers; no parallel scheduler. _Note: `harness/kse_profile.py declares phase→KSE module map, ordered KseFlow with approval gate; KSE services untouched; not yet driven by a real Run`._
+- [~] **HNS-123 — Implement KSE same-Run end-to-end flow.** Inspect→diagnose→plan→review→approval→stage→validate→deliver/deploy→verify→report share one Run. _Note: `harness/kse_profile.py declares phase→KSE module map, ordered KseFlow with approval gate; KSE services untouched; not yet driven by a real Run`._
+- [~] **HNS-124 — Prove coding and KSE have no nested loops.** Static call graph and integration tests show only Harness owns model/tool/review orchestration. _Note: textual check that kira/kse never references ModelGateway/ToolAgent/HarnessRuntime; no call-graph yet._
 
 
 ### Phase 9 — Existing Kira feature adapters and parity (HNS-125–HNS-144)
