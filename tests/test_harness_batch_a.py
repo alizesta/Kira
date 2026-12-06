@@ -72,3 +72,17 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Shutdown(unittest.TestCase):
+    def test_module_start_once_and_shutdown(self):
+        from kira.harness.harness_runtime_module import HarnessRuntimeModule
+        class M:  # minimal model stub
+            pass
+        m = HarnessRuntimeModule()
+        m.start(lambda: M(), None)
+        first = m.get()
+        m.start(lambda: M(), None)
+        self.assertIs(m.get(), first)
+        m.shutdown()
+        self.assertIsNone(m.get())

@@ -266,7 +266,8 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
 
         # Initialize HarnessRuntime (HNS-037)
         harness_runtime_module = container.resolve("harness_runtime_module")
-        if harness_runtime_module is not None:
+        from ..harness.adapters_chat import enabled as _harness_enabled
+        if harness_runtime_module is not None and _harness_enabled():   # off by default: no router/startup cost
             from ..harness.gateway import ModelGateway
             from ..harness.harness_runtime_module import get_harness_runtime_module
             

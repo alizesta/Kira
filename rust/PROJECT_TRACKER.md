@@ -101,7 +101,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-034 — IN PROGRESS (@Claude): an action that raises ends in recovery_required, no auto retry; typed adapter outcomes and reconciliation open. Implement error mapping and recovery classification.** Convert adapter exceptions to typed outcomes; uncertain side effects require reconciliation, not retry.
 - [~] **HNS-035 — IN PROGRESS (@Claude; a failed side-effect action is never repeated within a run; idempotency/reconciliation open) — Implement retry and replay guard.** Separate safe provider retries from side-effect retries; require idempotency/reconciliation before replay.
 - [~] **HNS-036 — IN PROGRESS (@Claude; live approval pause/resume works, released sessions drop saved approvals; durable run checkpoint open) — Implement pause/resume state transitions.** Pause the existing Run for approval or interruption and resume from its durable checkpoint.
-- [ ] **HNS-037 — Integrate runtime startup and shutdown.** Register exactly one runtime through `kira/ui/bootstrap.py`/`kira/app/feature_modules.py`; drain runs before teardown.
+- [~] **HNS-037 — Integrate runtime startup and shutdown.** Register exactly one runtime through `kira/ui/bootstrap.py`/`kira/app/feature_modules.py`; drain runs before teardown. _Note: wired in bootstrap only when KIRA_HARNESS=1; shutdown stops active runs via store; single-instance test added._
 - [~] **HNS-038 — IN PROGRESS (@Claude; regression test added; legacy Chat/Kode loops remain until cutover) — Verify runtime is the sole top-level loop.** Trace production entry points and add a regression check that no profile starts a nested agent loop.
 
 
