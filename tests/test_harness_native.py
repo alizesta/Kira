@@ -105,6 +105,16 @@ class AdmissionTests(unittest.TestCase):
         a = HarnessRuntime(iter([CALL, "ok"]).__next__ and (lambda it=iter([CALL, "ok"]): lambda m: next(it))(), reg).submit(self._input())
         b = HarnessRuntime((lambda it=iter([CALL, "ok"]): lambda m: next(it))(), reg).submit(self._input())
         self.assertNotEqual(a.pending["nonce"], b.pending["nonce"])
+    def test_missing_approval_ticket_is_rejected(self):
+        reg = FakeRegistry(sensitive=True)
+        replies = iter([CALL, "ok"])
+        rt = HarnessRuntime(lambda _messages: next(replies), reg)
+        state = rt.submit(self._input())
+        self.assertEqual(state.run.status, S.PAUSED)
+        state.pending.pop("ticket")
+        rt.resume(state, True)
+        self.assertEqual(reg.executed, 0)
+        self.assertEqual(state.output, "ok")
 
 
 class ArgSizeTests(unittest.TestCase):
