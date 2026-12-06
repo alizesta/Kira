@@ -118,7 +118,7 @@ class HarnessRuntime:
                 self.store.take_pending(state.run.run_id.value)
             state.budget.resume()
             expires = call.get("expires", 0)
-            intact = call.get("ticket") in (None, _ticket(state.run.run_id.value, call["tool"], call["args"], expires, call.get("nonce", "")))
+            intact = call.get("ticket") == _ticket(state.run.run_id.value, call["tool"], call["args"], expires, call.get("nonce", ""))
             stale = bool(expires) and time.time() > expires
 
             def step(st):
