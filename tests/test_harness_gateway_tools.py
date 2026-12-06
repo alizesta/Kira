@@ -10,7 +10,7 @@ class _Router:
 def _gw(result):
     g = ModelGateway.__new__(ModelGateway)
     g.router = _Router(result); g.system_prompt = ""; g.temperature = 0.4
-    g.on_event = None; g.history = []; g.schemas = lambda: [1]; g.native_prompt = None; g.response = {}; g.on_chunk = None; g._closed = False; g.streamed = ""
+    g.on_event = None; g.character_id = "kira"; g.profile = "chat"; g.history = []; g.schemas = lambda: [1]; g.native_prompt = None; g.response = {}; g.on_chunk = None; g._closed = False; g.streamed = ""
     return g
 
 

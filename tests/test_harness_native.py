@@ -167,3 +167,16 @@ class FastPathConvergenceTests(unittest.TestCase):
                 results = agent._run_calls([{"tool": "get_datetime", "args": {}}], [], None)
             self.assertEqual(spy.call_count, 1)
             self.assertEqual(results[0].text, "via dispatcher")
+
+
+class PolicyEngineTests(unittest.TestCase):
+    def test_precedence_and_fail_closed(self):
+        from kira.harness.contracts.policy import ALLOW, DENY, REQUIRE_APPROVAL
+        from kira.harness.policy_engine import combine, first_denial
+        self.assertEqual(combine(ALLOW, REQUIRE_APPROVAL, DENY), DENY)
+        self.assertEqual(combine(ALLOW, REQUIRE_APPROVAL), REQUIRE_APPROVAL)
+        self.assertEqual(combine(), DENY)
+        self.assertEqual(first_denial([("a", lambda: None), ("b", lambda: "no")]), ("b", "no"))
+        name, reason = first_denial([("fault", lambda: 1 / 0)])
+        self.assertEqual(name, "fault")
+        self.assertIn("denied", reason)

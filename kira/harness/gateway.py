@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import time
 
-from ..request_trace import trace
+from ..request_trace import current_request_id, trace
+from .model_request import ModelRequest
 from ..tools import protocol
 
 MAX_REPLY_CHARS = 200_000                 # a runaway stream ends the run instead of filling memory (HNS-054)
@@ -15,7 +16,13 @@ class ModelGateway:
         self.router, self.system_prompt, self.temperature = router, system_prompt, temperature
         self.history, self.on_event, self.response = list(history), on_event, {}
         self._closed = False
+        self.character_id, self.profile = "kira", "chat"
         self.schemas = self.native_prompt = None                # set by the chat bridge when native calling may be used
+
+    def request(self, run_messages, tools=()) -> ModelRequest:
+        """The provider-neutral request every model call is validated through (HNS-053)."""
+        return ModelRequest(current_request_id() or "run", str(self.character_id or "kira"), self.profile,
+                            tuple(self.history) + tuple(run_messages[1:]), tuple(tools))
 
     def _emit(self, piece):
         if self._closed:                                       # a provider callback after the end is dropped
@@ -38,6 +45,7 @@ class ModelGateway:
                 raise RuntimeError("پاسخ مدل از سقف مجاز بزرگ‌تر شد")
             gate.feed(piece)
 
+        self.request(run_messages)
         self.response = self.router.chat_stream(self.history + list(run_messages[1:]), self.system_prompt,
                                                 self.temperature, on_chunk=feed, on_event=self.on_event)
         gate.finish()
@@ -54,6 +62,7 @@ class ModelGateway:
         if self.schemas is None or not callable(getattr(self.router, "chat_with_tools", None)):
             return None
         started = time.monotonic()
+        self.request(run_messages)
         try:
             result = self.router.chat_with_tools(self.history + list(run_messages[1:]), self.native_prompt or self.system_prompt,
                                                  self.temperature, self.schemas(), on_event=self.on_event)

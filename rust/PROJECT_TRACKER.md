@@ -125,7 +125,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 4 — One model gateway and provider compatibility (HNS-052–HNS-061)
 
 - [~] **HNS-052 — IN PROGRESS (@Claude): `kira/harness/gateway.py` over `HybridRouter`.** Text streaming done. Open: native function calling.
-- [~] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request. _Note: `harness/model_request.py (ModelRequest) done; providers not yet using it`._
+- [x] **HNS-053 — Normalize model request contracts.** Map Run identity, profile, context, tools, budgets and cancellation to one provider-neutral request. _Done 2026-12-07: ModelGateway builds and validates a ModelRequest for every streamed and native provider call._
 - [~] **HNS-054 — Normalize streamed provider events.** Adapt `ResponseHandler` and provider chunks to one bounded stream protocol with one terminal outcome. (gateway: bounded reply, late chunks dropped; provider event mapping open)
 - [x] **HNS-055 — Normalize native and text tool-call decoding.** Convert provider-native calls and legacy `kira_tool` blocks into the same validated invocation. _Done 2026-12-06: HarnessRuntime decodes native provider calls and kira_tool text blocks through decode_calls (test_harness_native.py)._
 - [~] **HNS-056 — Preserve provider route policy.** Retain Route Manager ordering, explicit routes, role constraints, quota cooldowns and provider isolation. _Note: `gateway delegates to HybridRouter (single chat_stream call, no routing logic); guarded by test_harness_route_policy`._
@@ -156,9 +156,9 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 
 ### Phase 6 — Central policy, approval and provenance (HNS-076–HNS-089)
 
-- [~] **HNS-076 — Specify CapabilityPolicyEngine decision contract.** Define deterministic inputs, policy version, precedence and ALLOW/DENY/REQUIRE_APPROVAL. (PolicyDecision contract and POLICY_VERSION exist; precedence spec and engine open)
+- [x] **HNS-076 — Specify CapabilityPolicyEngine decision contract.** Define deterministic inputs, policy version, precedence and ALLOW/DENY/REQUIRE_APPROVAL. _Done 2026-12-07: harness/policy_engine.py: deterministic precedence DENY > REQUIRE_APPROVAL > ALLOW, nothing decided = DENY._
 - [~] **HNS-077 — IN PROGRESS (@Claude): Harness actions are decided only by `ToolRegistry`/`AccessManager`.** Repeat guard and confirmation decision (all loops) moved to Rust. One-shot grants moved to Rust. Open: intent gate and taint state in Rust, supervisor targets.
-- [~] **HNS-078 — IN PROGRESS (@Claude; unknown tool, bad arguments and policy faults covered by fail-closed tests; central precedence open) — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution.
+- [x] **HNS-078 — Centralize deny precedence and fail-closed behavior.** Unknown capability, malformed input, missing policy and policy faults deny protected execution. _Done 2026-12-07: Dispatcher pre-checks run through policy_engine.first_denial; a faulting check denies (fail closed); test_harness_native.py::PolicyEngineTests._
 - [~] **HNS-079 — IN PROGRESS (@Claude; filesystem path rules decided in Rust, kira_harness_core path_policy; other scopes open) — Implement scope evaluation.** Check character, session, workspace, repository revision, filesystem, process, network and resource scope.
 - [~] **HNS-080 — Integrate existing AccessManager constraints.** Retain grants, taint, explicit-request and path rules as constraints; remove separate final authorization. _Note: guarded by `tests/test_harness_architecture_guards.py`; legacy paths still default (needs Windows run + owner)._
 - [~] **HNS-081 — Integrate Game Mode safety constraints.** Preserve competitive-safe restrictions and route them through central policy. (verified: execution_guard binds Harness actions; detection rules unchanged and not re-audited)

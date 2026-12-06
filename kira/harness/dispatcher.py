@@ -6,6 +6,7 @@ import json
 from ..request_trace import trace
 from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, SENSITIVE, ToolResult
 from . import access_tiers
+from .policy_engine import first_denial
 from .contracts.result import Outcome, outcome_of
 
 
@@ -21,20 +22,20 @@ class Dispatcher:
         self._done = set()                                     # sensitive actions that already succeeded in this run (HNS-059)
 
     def execute(self, name, args, confirmed=False):
-        if self.allowed is not None and name not in self.allowed:
-            trace("policy_decision", tool=name, decision="deny_scope")
-            return ToolResult(name, DENIED, "این ابزار در محدوده‌ی همین اجرا نیست و اجرا نشد.", args)
-        tool = getattr(self.registry, "get", lambda _n: None)(name)
-        if tool is not None and access_tiers.tier_of(tool) == access_tiers.EXCLUDED:
-            trace("policy_decision", tool=name, decision="deny_excluded")
-            return ToolResult(name, DENIED, "این کار (رمز عبور/بانکی) هرگز خودکار انجام نمی‌شود.", args)
         key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
-        if key in self._done:
-            trace("policy_decision", tool=name, decision="deny_replay")
-            return ToolResult(name, DENIED, "این عملیات حساس همین حالا در همین اجرا انجام شده؛ دوباره اجرا نشد.", args)
-        if not self._guard.allows(key):
-            trace("policy_decision", tool=name, decision="deny_repeat")
-            return ToolResult(name, DENIED, "همین عملیات قبلاً ناموفق بوده؛ دوباره اجرا نشد. روش دیگری امتحان کن یا صادقانه بگو نشد.", args)
+        tool = getattr(self.registry, "get", lambda _n: None)(name)
+        denial = first_denial((
+            ("deny_scope", lambda: None if self.allowed is None or name in self.allowed
+             else "این ابزار در محدوده‌ی همین اجرا نیست و اجرا نشد."),
+            ("deny_excluded", lambda: "این کار (رمز عبور/بانکی) هرگز خودکار انجام نمی‌شود."
+             if tool is not None and access_tiers.tier_of(tool) == access_tiers.EXCLUDED else None),
+            ("deny_replay", lambda: "این عملیات حساس همین حالا در همین اجرا انجام شده؛ دوباره اجرا نشد." if key in self._done else None),
+            ("deny_repeat", lambda: None if self._guard.allows(key)
+             else "همین عملیات قبلاً ناموفق بوده؛ دوباره اجرا نشد. روش دیگری امتحان کن یا صادقانه بگو نشد."),
+        ))
+        if denial is not None:
+            trace("policy_decision", tool=name, decision=denial[0])
+            return ToolResult(name, DENIED, denial[1], args)
         result = self.registry.execute(name, args, confirmed=confirmed)
         check = self.verifiers.get(result.tool)
         if result.status == OK and check is not None:

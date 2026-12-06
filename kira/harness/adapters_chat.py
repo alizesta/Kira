@@ -43,6 +43,7 @@ class ChatHarnessTurn:
         self.capabilities = _Capabilities(agent)
 
         self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event, on_chunk)
+        model.character_id = _character_of(agent)
         triage = bool(getattr(plan, "index_only", False))
         if not triage and callable(getattr(router, "chat_with_tools", None)):
             categories = agent._schema_categories(plan)
