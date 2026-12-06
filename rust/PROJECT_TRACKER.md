@@ -180,7 +180,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-093 — IN PROGRESS (@Claude; schema version 1, newer schema refused; migrations/constraints open) — Define RunStore schema and migrations.** Version schema, constraints, indices and upgrade/rollback rules; preserve SQLite portability.
 - [~] **HNS-094 — IN PROGRESS (@Claude; Rust SQLite store used by harness runs and approvals; TaskStore/KSE import open) — Implement single RunStore backend.** Reuse current SQLite facilities after transaction review; add no second database/service.
 - [~] **HNS-095 — IN PROGRESS (@Claude; inventory in docs/HARNESS_TASK_STATE.md; import deferred to cutover). TaskStore inventory and transactional import (merges 095–096).**
-- [ ] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).**
+- [~] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).** _Note: KSE MaintenanceCoordinator already owns lease/budget/checkpoint; ledger.py adds idempotency; RunStore migration not done._
 - [~] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).** _Note: harness/ledger.py IdempotencyLedger, WriterLease, artifact_ref done; KSE coordinator not yet using them._
 - [~] **HNS-102 — IN PROGRESS (@Claude; interrupted-run recovery, newer-schema and damaged-file tests; backup and rollback open). Backup, rollback and crash-recovery tests (merges 102–104).**
 
@@ -217,7 +217,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-128 — Preserve independent character sessions.** Allow isolated Kira/Ren/Mika sessions concurrently; serialize conflicting side effects/writers, not all chat. (parallel character runs isolated in Harness test; live Chat wiring and writer serialization open)
 - [~] **HNS-129 — Connect WebIntel/Research profile.** Use existing `kira/webintel` and WebSearch as same-Run capabilities; no separate research loop. _Note: RESEARCH profile config exists; webintel not yet bound._
 - [~] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation. _Note: `harness/provenance.py SourceLog (run/invocation/character scoped, http(s) only, cancel drop) done; webintel not wired`._
-- [ ] **HNS-131 — Connect Eye Mode and desktop observation.** Use DesktopCaptureService, PerceptionEngine and DesktopContext; Harness consumes approved observations.
+- [~] **HNS-131 — Connect Eye Mode and desktop observation.** Use DesktopCaptureService, PerceptionEngine and DesktopContext; Harness consumes approved observations. _Note: context_sources.perception_context consumes PerceptionEvent with privacy gate; capture service untouched._
 - [~] **HNS-132 — Enforce vision freshness and privacy boundary.** Preserve opt-in, foreground/privacy rechecks, RAM-only raw frames, cadence and stale/unknown labels. _Note: `perception_context enforces opt-in/privacy/freshness labels; raw-frame handling stays in perception engine`._
 - [~] **HNS-133 — Connect Game Mode as a profile constraint.** Preserve detection/audio/competitive-safe rules; no duplicate Game runtime or tool policy. _Note: GAME profile config exists (4 turns, limited categories); game_mode rules untouched._
 - [~] **HNS-134 — Connect VoiceApplicationService to Run turns.** Harness owns conversational turn identity/cancellation; existing voice facade/Rust runtime own audio devices. _Note: `ui_contract.VoiceTurn identity only; voice service not wired`._
