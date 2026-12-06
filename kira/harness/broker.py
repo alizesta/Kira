@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from ..auto_agent_process import run_bounded_process
 from ..tools.registry import redact_secrets
 from .contracts.result import Outcome
+from .isolation import Tier, allowed
 from .worker_budget import BudgetExhausted, WorkerBudget, check
 
 _SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)", re.I)
@@ -22,6 +23,9 @@ class ProcessRequest:
     timeout: int = 60
     max_output: int = 100_000
     run_id: str = ""
+    capability: str = "validate"       # isolation tier is decided by capability (HNS-113)
+    env: tuple | None = None            # extra (key, value) pairs, applied after secret scrubbing
+    max_observation: int = 0            # 0 = same as max_output
 
 
 @dataclass(frozen=True)
@@ -32,7 +36,9 @@ class BrokerResult:
 
 
 class ExecutionBroker:
-    def __init__(self, authorize, should_stop=lambda: False, budget: WorkerBudget | None = None):
+    def __init__(self, authorize, should_stop=lambda: False, budget: WorkerBudget | None = None,
+                 available: Tier = Tier.PROCESS):
+        self.available = available
         self.budget = budget or WorkerBudget(cpu_seconds=MAX_TIMEOUT, output_bytes=MAX_OUTPUT)
         self.authorize, self.should_stop = authorize, should_stop       # authorize(request) -> bool, from the policy gate
 
@@ -45,13 +51,16 @@ class ExecutionBroker:
             check(self.budget, cpu_seconds=request.timeout, output_bytes=request.max_output)
         except BudgetExhausted:
             return BrokerResult(Outcome.DENIED, "سقف زمان یا خروجی خارج از محدوده‌ی مجاز است.")   # never silently unbounded
+        if not allowed(request.capability, self.available):
+            return BrokerResult(Outcome.DENIED, "سطح ایزوله‌سازی لازم برای این کار در دسترس نیست.")
         if not self.authorize(request):
             return BrokerResult(Outcome.DENIED, "این اجرا مجوز سیاست مرکزی ندارد.")
         env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
+        env.update(dict(request.env or ()))
         try:
             res = run_bounded_process(list(request.argv), cwd=request.cwd, env=env, should_stop=self.should_stop,
                                       timeout=request.timeout, max_capture_bytes=request.max_output,
-                                      max_observation=request.max_output, redact=redact_secrets)
+                                      max_observation=request.max_observation or request.max_output, redact=redact_secrets)
         except OSError as exc:
             return BrokerResult(Outcome.UNAVAILABLE, f"اجرا ممکن نشد: {type(exc).__name__}")
         return self._map(res)

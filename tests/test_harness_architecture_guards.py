@@ -31,6 +31,14 @@ class ArchitectureGuards(unittest.TestCase):
         self.assertNotIn("import AccessManager", SRC["dispatcher.py"])
         self.assertNotIn("access.allow", SRC["dispatcher.py"])
 
+    def test_ui_tool_runs_through_dispatcher(self):             # HNS-069
+        import inspect
+        from kira.tools.agent import ToolAgent
+        src = inspect.getsource(ToolAgent.run_ui_tool)
+        self.assertIn("run_ui_command", src)
+        self.assertIn("Dispatcher", src)
+        self.assertNotIn("registry.execute", src)
+
 
 if __name__ == "__main__":
     unittest.main()

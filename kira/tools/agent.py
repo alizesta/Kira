@@ -689,6 +689,13 @@ class ToolAgent(AutonomyMixin):
             results.append(res)
         return results
 
+    def run_ui_tool(self, name, args=None, *, confirmed=False):
+        """Explicit UI/system commands use the same validator and policy gate as model calls (HNS-069)."""
+        from ..harness.adapters_chat import _Capabilities
+        from ..harness.ui_commands import run_ui_command
+        return run_ui_command(None, name, args, confirmed=confirmed,
+                              dispatcher=Dispatcher(_Capabilities(self), file_verifiers(getattr(self, "policy", None))))
+
     def _dispatch(self, name, args):
         """Fast-path calls reach the registry through the same Harness Dispatcher as every other path (HNS-075)."""
         from ..harness.adapters_chat import _Capabilities

@@ -21,7 +21,6 @@ from .code_agent import (
     MAX_FILE_BYTES, SKIP_DIRS, _is_sensitive, project_tree, redact_secrets, safe_project_file,
 )
 from .ui_design_guidance import guidance_for_task
-from .auto_agent_process import run_bounded_process
 from .auto_agent_workspace import (  # noqa: F401
     MAX_STEPS,
     MAX_OBSERVATION,
@@ -705,17 +704,13 @@ class KodeAutonomousEngine:
         return args
 
     def _exec(self, cmd):
-        """Run a bounded command through the dedicated process lifecycle helper."""
-        return run_bounded_process(
-            cmd,
-            cwd=self.work,
-            env=self._clean_env(),
-            should_stop=self.should_stop,
-            timeout=RUN_TIMEOUT,
-            max_capture_bytes=MAX_CAPTURE_BYTES,
-            max_observation=MAX_OBSERVATION,
-            redact=redact_secrets,
-        )
+        """Run a validated check command through the one ExecutionBroker (HNS-105/113); the allow-list in validate_run is the gate."""
+        from .harness.broker import ExecutionBroker, ProcessRequest
+        env = {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
+        broker = ExecutionBroker(lambda _r: True, should_stop=self.should_stop)
+        res = broker.run(ProcessRequest(tuple(cmd), str(self.work), timeout=RUN_TIMEOUT, max_output=MAX_CAPTURE_BYTES,
+                                        max_observation=MAX_OBSERVATION, env=tuple(env.items())))
+        return (res.code if res.code is not None else -1), res.text
 
     def _show_log(self, title, code, text):
         self.emit(f"{title} ← exit {code}\n```\n{_clip(text.strip() or '(بدون خروجی)', 1800)}\n```")
