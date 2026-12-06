@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 
 from ..tools import protocol
 from .provenance import SourceLog
+from .ui_contract import LABELS, to_ui
 from .contracts.risk import risk_label
 from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
 from .contracts.run import RunInput, RunStatus as S
@@ -28,7 +30,8 @@ def _character_of(agent) -> str:
 class _Capabilities:
     """ToolRegistry view that keeps ToolAgent's web lock, cancellation scope and result log."""
 
-    def __init__(self, agent):
+    def __init__(self, agent, on_tool=None):
+        self.on_tool = on_tool
         self.agent, self.access, self.results = agent, agent.registry.access, []
         self.sources = SourceLog("", str(getattr(agent, "_turn_session_id", "") or "kira"))      # research evidence of this turn, per character (HNS-130)
         self.tainted = False                                   # outlives the turn: a resumed Run still carries what it read
@@ -36,10 +39,16 @@ class _Capabilities:
     def execute(self, name, args, confirmed=False):
         if self.tainted:
             self.access.mark_tainted()
+        from ..tools.agent import TOOL_LABELS
+        label = TOOL_LABELS.get(name, name)
+        if self.on_tool:                                       # the UI shows which tool runs (same events the old loop sent)
+            self.on_tool({"phase": "tool_start", "tool": name, "label": label})
         result = (self.agent.registry.execute(name, args, confirmed=True) if confirmed
                   else self.agent._execute_guarded(name, args))
         self.tainted = self.tainted or bool(getattr(self.access, "tainted", False))
         self.results.append(result)
+        if self.on_tool:
+            self.on_tool({"phase": "tool_done", "tool": name, "label": label, "status": result.status, "ms": result.ms})
         if "web" in (getattr(getattr(self.agent.registry, "get", lambda _n: None)(name), "categories", ()) or ()):
             for url in _URL.findall(str(result.text or ""))[:20]:
                 self.sources.add(len(self.results), url.rstrip(".,)"))
@@ -47,10 +56,10 @@ class _Capabilities:
 
 
 class ChatHarnessTurn:
-    def __init__(self, agent, router, messages, system_prompt, temperature, plan, on_event, on_chunk=None):
+    def __init__(self, agent, router, messages, system_prompt, temperature, plan, on_event, on_chunk=None, on_tool=None):
         self.history = list(messages)
         prompt = system_prompt + "\n\n" + agent.tools_block(plan, last_round=False)
-        self.capabilities = _Capabilities(agent)
+        self.capabilities = _Capabilities(agent, on_tool)
 
         self.gateway = model = ModelGateway(router, prompt, temperature, self.history, on_event, on_chunk)
         model.character_id = _character_of(agent)
@@ -65,6 +74,13 @@ class ChatHarnessTurn:
         self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1, verifiers=file_verifiers(agent.policy),
                                       store=getattr(getattr(agent, "_harness_store", None), "runs", None),
                                       triage=triage, escalate_on=escalate_on)
+        if on_tool:                                            # one status contract for the UI (HNS-126/140)
+            def announce(run_id, sequence, status):
+                if str(status).upper() not in LABELS:
+                    return                                     # internal steps are not shown
+                ui = to_ui(SimpleNamespace(run_id=run_id, status=status))
+                on_tool({"phase": "run_status", "label": ui.label, "terminal": ui.terminal, "needs_approval": ui.needs_approval})
+            self.runtime.subscribe(announce)
         session = SessionId(str(agent._turn_session_id or "default"))
         text = str(self.history[-1].get("content") or "") if self.history else ""
         self.run_input = RunInput(CharacterId(_character_of(agent)), session, ConversationId(session.value), ProfileId("chat"), text)

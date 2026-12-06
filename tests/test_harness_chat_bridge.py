@@ -68,3 +68,28 @@ class StoreTests(unittest.TestCase):
             self.assertIn("s", PendingStore(folder).load())
             store.forget("s")
             self.assertEqual(store.load(), {})
+
+
+def test_ui_receives_tool_and_run_status_events():
+    import tempfile
+    from pathlib import Path
+    from kira.tools.agent import ToolAgent
+    events = []
+
+    class Router:
+        def __init__(self):
+            self.replies = iter(['<kira_tool>{"tool": "get_datetime", "args": {}}</kira_tool>', "ساعت را گفتم."])
+
+        def chat_stream(self, messages, prompt, temp, on_chunk=None, on_event=None, **kw):
+            text = next(self.replies)
+            on_chunk(text)
+            return {"text": text}
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        agent = ToolAgent({"tools_mode": "auto"}, data_dir=Path(tmp), program_root=Path("."))
+        plan = agent.plan("ساعت چند است؟ لطفا بگو", session_id="kira")
+        plan.index_only, plan.fast_call = False, None
+        agent.run(Router(), [{"role": "user", "content": "ساعت چند است؟ لطفا بگو"}], "sys", 0.2, plan,
+                  on_chunk=lambda s: None, on_tool=events.append)
+    phases = [e["phase"] for e in events]
+    assert "tool_start" in phases and "tool_done" in phases and "run_status" in phases

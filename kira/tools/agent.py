@@ -924,7 +924,7 @@ class ToolAgent(AutonomyMixin):
                         runs = getattr(getattr(self, "_harness_store", None), "runs", None)
                         return run_planned_turn(self, lambda: self.run_planned(
                             router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool), runs)
-                    return self._run_harness(router, messages, system_prompt, self.temperature(temperature), plan, on_chunk, on_event)
+                    return self._run_harness(router, messages, system_prompt, self.temperature(temperature), plan, on_chunk, on_event, on_tool)
             finally:
                 self._active_schema_scope.reset(schema_scope_token)
                 with self._runtime_lock:
@@ -945,8 +945,8 @@ class ToolAgent(AutonomyMixin):
             if time.time() - pending.created <= CONFIRM_TTL:       # retained only to reject a non-resumable approval
                 self._pending_by_session[owner] = pending
 
-    def _run_harness(self, router, messages, system_prompt, temp, plan, emit, on_event):
-        turn = harness_bridge.ChatHarnessTurn(self, router, messages, system_prompt, temp, plan, on_event, emit)
+    def _run_harness(self, router, messages, system_prompt, temp, plan, emit, on_event, on_tool=None):
+        turn = harness_bridge.ChatHarnessTurn(self, router, messages, system_prompt, temp, plan, on_event, emit, on_tool)
         return self._harness_outcome(turn, turn.start(self._cancel), emit)
 
     def _harness_outcome(self, turn, state, emit):

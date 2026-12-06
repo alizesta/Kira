@@ -275,6 +275,9 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
                     activity.finish(key, f"در انتظار تأیید برای {label}", state="stopped")
                 elif status:
                     activity.finish(key, f"{label}: {status}", state="failed")
+        elif phase == "run_status":
+            if self.context.state.cur is self.context.state.front and not e.get("terminal"):
+                self.context.views.status.setText(("⏸ " if e.get("needs_approval") else "") + str(e.get("label") or ""))
         elif phase == "plan_step":
             label = f"مرحله {e.get('i', '?')} از {e.get('n', '?')}: {e.get('title', '')}"
             if self.context.state.cur is self.context.state.front:
