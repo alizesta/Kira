@@ -118,6 +118,13 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
          Param("limit", "integer", "maximum evidence hits (1-100)", False, 10)),
         READ, ("selfdiag",), backend="python", max_chars=12000,
     ))
+    from ..harness.kse_check import MaintenanceCheck
+    reg.register(Tool(
+        "kira_maintenance_check",
+        "READ-ONLY run Kira's own maintenance inspection (repository index) and health diagnosis; reports revision, evidence hashes and per-component health, never changes anything",
+        MaintenanceCheck(policy.program_root).run, (),
+        READ, ("selfdiag",), backend="python", max_chars=8000,
+    ))
     reg.register(Tool("kira_github_read", "read one of Kira's own source files as it is on GitHub (do this before editing)", github.read,
                       (Param("path", "string", "repo file, e.g. kira/websearch.py", True),
                        Param("start", "integer", "character offset to continue from", False, 0)),
