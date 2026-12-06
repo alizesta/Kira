@@ -752,7 +752,11 @@ class KodeAutonomousEngine:
             raise ValueError("command خالی یا بیش از حد بلند است.")
         if self.shell is None:
             raise ValueError("ترمینال PowerShell فقط روی Windows فعال است؛ از run استفاده کن.")
-        if not self.approve(command):
+        shown = command
+        if command.lower().startswith("git "):
+            from .harness.git_policy import classify_git
+            shown = f"[git: {classify_git(command.split())}] {command}"      # HNS-117: kind is visible in the approval
+        if not self.approve(shown):
             raise ValueError("کاربر اجرای این دستور را تأیید نکرد؛ راه دیگری امتحان کن یا با finish بگو چه چیزی مسدود شد.")
         program, args = self.shell
         before_shell = snapshot(self.work)
