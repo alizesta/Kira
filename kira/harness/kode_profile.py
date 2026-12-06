@@ -7,23 +7,18 @@ import time
 from ..request_trace import trace
 from .contracts.identity import RunId
 from .contracts.run import RunStatus as S
+from .run_recorder import RunRecorder
 
 TOOLS = ("plan", "list", "map", "read", "search", "write", "replace", "delete", "run", "shell", "diff", "git", "lint",
          "review", "memory")
 
 
-class _Mission:
-    """Sequence and status of one Run. A failed write is raised, never swallowed (no silent fallback)."""
+class _Mission(RunRecorder):
+    """One Kode Run, driven by what the engine really does."""
 
     def __init__(self, store, run_id: str):
-        self.store, self.run_id, self.sequence, self.status = store, run_id, 0, S.CREATED
+        super().__init__(store, run_id)
         self.depth = self.actions = self.approvals = 0
-
-    def to(self, *targets):
-        for target in targets:
-            self.store.apply(self.run_id, target.value, self.sequence, int(time.time()))
-            self.sequence += 1
-            self.status = target
 
     # ---- engine hooks (installed on the instance; the engine file is untouched)
     def model(self, ask):
