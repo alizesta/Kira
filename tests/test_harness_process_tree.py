@@ -14,10 +14,11 @@ def _run(code, tmp_path, stop=lambda: False, timeout=20):
 
 @pytest.mark.parametrize("stop,timeout", [(lambda: True, 20), (lambda: False, 1)])
 def test_grandchild_does_not_survive(tmp_path, stop, timeout):
-    child = "import time,pathlib; time.sleep(3); pathlib.Path('survived').write_text('x')"
+    # Child sleeps 30s to avoid race: kill should happen well before 30s.
+    child = "import time,pathlib; time.sleep(30); pathlib.Path('survived').write_text('x')"
     code = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}]); time.sleep(30)"
     status, _ = _run(code, tmp_path, stop, timeout)
-    time.sleep(3.5)
+    time.sleep(1.5)
     assert status == -1 and not (tmp_path / "survived").exists()
 
 
