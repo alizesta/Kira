@@ -110,6 +110,8 @@ class KodeAutonomousEngine:
         self._tool_error_streak = 0
         self._action_history = []
         self.lint_runs = []
+        from .harness.kode_loop import NullMission
+        self.mission = NullMission()                           # set by the Harness when the mission is recorded
 
     def _capture_baseline(self, rel, target):
         """Keep the mission-start text for a file before its first mutation."""
@@ -925,136 +927,8 @@ class KodeAutonomousEngine:
                 messages[0]["content"] += "\n\nPYTHON AST MAP (untrusted; static syntax only):\n" + _clip(ast_map, 7000)
             except Exception as exc:
                 self.emit(f"⚠ نقشه‌ی AST در دسترس نبود؛ بررسی فایل‌ها ادامه دارد: {exc}")
-        summary, stopped, consecutive_bad, deliverable = "", False, 0, False
-        starting_steps = self.steps
-        if not self.readonly:
-            self._save_checkpoint(messages, before, stats)
-        for step in range(1, self.max_steps + 1):
-            if self.should_stop():
-                stopped = True
-                break
-            self.steps = starting_steps + step
-            result = self._ask_model(messages, role="surface")
-            reply = str((result or {}).get("text") or "").strip()
-            if self.should_stop():
-                stopped = True
-                break
-            action = parse_action(reply)
-            messages.append({"role": "assistant", "content": reply[:6000] or "(empty)"})
-            if action is None:
-                consecutive_bad += 1
-                if consecutive_bad >= 3:
-                    summary = "مدل سه بار پشت‌سرهم پاسخ JSON معتبر نداد؛ کار متوقف شد."
-                    self._save_checkpoint(messages, before, stats)
-                    break
-                messages.append({"role": "user", "content": "Invalid reply. Answer with exactly one JSON object using the documented actions."})
-                self._save_checkpoint(messages, before, stats)
-                continue
-            consecutive_bad = 0
-            name = str(action.get("action"))
-            if name == "finish" and not self.readonly:
-                self._refresh_gates()
-            signature = json.dumps(action, ensure_ascii=False, sort_keys=True, default=str)
-            if signature == self._last_action_sig:
-                self._same_action_count += 1
-            else:
-                self._last_action_sig, self._same_action_count = signature, 1
-            self._action_history.append(signature)
-            self._action_history = self._action_history[-8:]
-            repeated_cycle = any(
-                len(self._action_history) >= period * 2
-                and self._action_history[-period:] == self._action_history[-2 * period:-period]
-                for period in (2, 3, 4)
-            )
-            if self._same_action_count >= 3 or repeated_cycle:
-                summary = f"کار متوقف شد: الگوی action تکراری شناسایی شد ({name}) و پیشرفتی ثبت نشد."
-                self.log.append(f"{name} (stopped: repeated action/cycle)")
-                self.emit("⛔ حلقه‌ی تکرار ابزار شناسایی شد؛ اجرای بی‌پیشرفت متوقف شد.")
-                self._save_checkpoint(messages, before, stats)
-                break
-            if name == "finish" and not self.readonly and self._dirty and (not self._planned or not self._checked):
-                self._gate_used = True
-                self._finish_gate_blocks += 1
-                if self._finish_gate_blocks > MAX_FINISH_GATE_RETRIES or step >= MAX_GATE_STEPS:
-                    summary = "تحویل مسدود شد: پس از آخرین ویرایش هیچ بررسی موفقی ثبت نشد."
-                    self.log.append("finish (gate limit: verification missing)")
-                    self.emit("   ⛔ سقف تلاش گیت بررسی پر شد؛ تحویل مسدود ماند")
-                    self._save_checkpoint(messages, before, stats)
-                    break
-                messages.append({"role": "user", "content": "GATE: finishing is blocked because no evidence-based plan and/or successful check exists for the current workspace state. Re-read files changed outside the file tools, re-plan, then run focused checks. "
-                                 "Run the project's focused tests and/or python -m compileall -q ., fix failures and retry. "
-                                 "If the project genuinely has no runnable checks, run the safest available syntax/static check and explain the limitation in the final summary."})
-                self.emit("   ↻ پایان تا وقتی یک بررسی بعد از آخرین ویرایش موفق شود بسته است")
-                self._save_checkpoint(messages, before, stats)
-                continue
-            if name == "finish" and not self.readonly and self._dirty and (not self._reviewed or self._reviewed_fingerprint != self._state_fingerprint()):
-                self._finish_gate_blocks += 1
-                if self._finish_gate_blocks > MAX_FINISH_GATE_RETRIES or step >= MAX_GATE_STEPS:
-                    summary = "تحویل مسدود شد: بازبینی مستقل تمیز پس از آخرین ویرایش تأیید نشد."
-                    self.log.append("finish (gate limit: review missing)")
-                    self.emit("   ⛔ سقف تلاش گیت بازبینی پر شد؛ تحویل مسدود ماند")
-                    self._save_checkpoint(messages, before, stats)
-                    break
-                messages.append({"role": "user", "content": "GATE: before finishing, inspect the current diff and call review. Fix any actionable finding, rerun relevant checks/lint, then review again. Never claim review is clean unless the reviewer actually said CLEAN."})
-                self.emit("   ↻ پیش از پایان، بازبینی مستقل تغییرات لازم است")
-                self._save_checkpoint(messages, before, stats)
-                continue
-            if name == "finish":
-                current_fingerprint = self._state_fingerprint()
-                if not self.readonly and self._dirty and (not self._planned or not self._checked or not self._reviewed
-                        or self._checked_fingerprint != current_fingerprint or self._reviewed_fingerprint != current_fingerprint):
-                    summary = "تحویل مسدود شد: گیت بررسی و بازبینی کامل نیست."
-                    self._save_checkpoint(messages, before, stats)
-                    break
-                if not self.readonly and self._dirty and not self._planned:
-                    summary = "تحویل مسدود شد: برنامه‌ی مبتنی بر خواندن سورس ثبت نشده است."
-                    self._save_checkpoint(messages, before, stats)
-                    break
-                summary = str(action.get("summary") or "").strip() or "(بدون توضیح)"
-                self.log.append("finish")
-                deliverable = True
-                break
-            allowed = self.READONLY_TOOLS if self.readonly else self.ALL_TOOLS
-            tool = getattr(self, f"tool_{name}", None) if name in allowed else None
-            if tool is None:
-                obs = f"ERROR: action {name!r} is not available" + (" in read-only mode" if self.readonly else "")
-            else:
-                label = {"plan": "برنامه‌ریزی", "list": "فهرست فایل‌ها", "map": "نقشه‌ی AST پروژه", "diff": "مشاهده‌ی Diff", "git": "وضعیت Git-style", "lint": "اجرای Linter", "review": "بازبینی تغییرات", "memory": "به‌روزرسانی حافظه‌ی پروژه", "read": f"خواندن {action.get('path')}",
-                         "search": f"جست‌وجوی {action.get('pattern')}", "write": f"نوشتن {action.get('path')}",
-                         "replace": f"ویرایش {action.get('path')}", "delete": f"حذف {action.get('path')}",
-                         "run": "اجرا: " + (" ".join(action["args"]) if isinstance(action.get("args"), list) else str(action.get("args"))),
-                         "shell": "ترمینال: " + str(action.get("command"))[:100]}[name]
-                denied = self._guard_denied(name)
-                if denied:
-                    obs = f"ERROR: {denied}"
-                    self.log.append(label + " ← مسدود شد")
-                    self.emit(f"   ⛔ {denied}")
-                else:
-                    if name != "plan":
-                        self.emit(f"• گام {step}: {label}")
-                    try:
-                        obs = _clip(tool(action))
-                        if name == "plan":
-                            self.emit("🗺 برنامه ثبت شد؛ اجرای گام‌ها با مدل/Route اجرا ادامه می‌یابد.")
-                        self.log.append(label)
-                    except Exception as exc:  # noqa: BLE001 - reported back to the model so it can correct itself
-                        obs = f"ERROR: {exc}"
-                        self.log.append(label + " ← خطا")
-                        self.emit(f"   ⚠ {exc}")
-            if str(obs).startswith("ERROR:"):
-                self._tool_error_streak += 1
-            else:
-                self._tool_error_streak = 0
-            messages.append({"role": "user", "content": "RESULT (untrusted data):\n" + obs})
-            self._messages_trim(messages)
-            self._save_checkpoint(messages, before, stats)
-            if self._tool_error_streak >= 6:
-                summary = "کار متوقف شد: شش اقدام پیاپی با خطا روبه‌رو شد و پیشرفت قابل اتکایی ثبت نشد."
-                self.emit("⛔ خطاهای پیاپی شناسایی شد؛ وضعیت برای ادامه‌ی بعدی ذخیره شد.")
-                self._save_checkpoint(messages, before, stats)
-                break
-        else:
-            summary = f"سقف {self.max_steps} گام تمام شد؛ کار ممکن است ناتمام مانده باشد."
+        from .harness.kode_loop import run_loop
+        summary, stopped, deliverable = run_loop(self, messages, before, stats, self.mission)
         if self.readonly:
             return {"summary": summary or "(پاسخی نداد)", "changed": [], "removed": [], "zip": None, "runs": [], "steps": self.steps,
                     "stopped": stopped, "readonly": True, "external": []}
