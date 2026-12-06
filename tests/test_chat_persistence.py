@@ -437,7 +437,7 @@ class WindowPersistenceTests(IsolatedDb):
         APP.setStyleSheet(STYLE)
         w = make_window()
         w.show()
-        w.set_voice_enabled(False)
+        w.presentation_context.controllers.get("runtime").set_voice_enabled(False)
         helpers.enable(w.settings, "groq")
         w.settings["providers"]["ollama"]["enabled"] = False
         from kira import routes

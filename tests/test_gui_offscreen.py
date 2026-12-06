@@ -469,7 +469,7 @@ class GuiTests(unittest.TestCase):
     def test_15_chat_end_to_end_keeps_history_across_provider_switch(self):
         w = self.win
         w.voice_btn.setChecked(False)
-        w.set_voice_enabled(False)
+        w.presentation_context.controllers.get("runtime").set_voice_enabled(False)
         self.enable_cloud("groq", "cloudflare")
         seen = []
 
@@ -493,7 +493,7 @@ class GuiTests(unittest.TestCase):
 
     def test_14_all_providers_down_app_stays_usable(self):
         w = self.win
-        w.set_voice_enabled(False)
+        w.presentation_context.controllers.get("runtime").set_voice_enabled(False)
         self.enable_cloud("groq")
         with mock.patch("requests.post", side_effect=requests.ConnectionError("down")):
             self.send("سلام")

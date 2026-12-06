@@ -76,7 +76,7 @@ class RouteGuiTests(unittest.TestCase):
         APP.setStyleSheet(STYLE)
         self.win = make_window()
         self.win.show()
-        self.win.set_voice_enabled(False)
+        self.win.presentation_context.controllers.get("runtime").set_voice_enabled(False)
         APP.processEvents()
 
     def tearDown(self):
