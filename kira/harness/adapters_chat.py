@@ -1,13 +1,19 @@
 """Bridge from the ToolAgent turn into HarnessRuntime: the only chat execution path."""
 from __future__ import annotations
 
+import re
+
 from ..tools import protocol
+from .provenance import SourceLog
 from .contracts.risk import risk_label
 from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
 from .contracts.run import RunInput, RunStatus as S
 from .gateway import ModelGateway
 from .runtime import HarnessRuntime
 from .verifiers import file_verifiers
+
+
+_URL = re.compile(r"https?://[^\s<>\"')\]]+")
 
 
 def _character_of(agent) -> str:
@@ -24,6 +30,7 @@ class _Capabilities:
 
     def __init__(self, agent):
         self.agent, self.access, self.results = agent, agent.registry.access, []
+        self.sources = SourceLog("", str(getattr(agent, "_turn_session_id", "") or "kira"))      # research evidence of this turn, per character (HNS-130)
         self.tainted = False                                   # outlives the turn: a resumed Run still carries what it read
 
     def execute(self, name, args, confirmed=False):
@@ -33,6 +40,9 @@ class _Capabilities:
                   else self.agent._execute_guarded(name, args))
         self.tainted = self.tainted or bool(getattr(self.access, "tainted", False))
         self.results.append(result)
+        if "web" in (getattr(getattr(self.agent.registry, "get", lambda _n: None)(name), "categories", ()) or ()):
+            for url in _URL.findall(str(result.text or ""))[:20]:
+                self.sources.add(len(self.results), url.rstrip(".,)"))
         return result
 
 

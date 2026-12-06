@@ -180,3 +180,20 @@ class PolicyEngineTests(unittest.TestCase):
         name, reason = first_denial([("fault", lambda: 1 / 0)])
         self.assertEqual(name, "fault")
         self.assertIn("denied", reason)
+
+
+class SourceWiringTests(unittest.TestCase):
+    def test_web_results_are_logged_as_sources_per_character(self):
+        from types import SimpleNamespace
+        from kira.harness import adapters_chat as ac
+        from kira.tools.registry import ToolResult
+        registry = SimpleNamespace(access=SimpleNamespace(tainted=False),
+                                   execute=lambda *a, **k: ToolResult("web_search", "ok", "see https://example.com/a, and http://x.org/b)", {}),
+                                   get=lambda n: SimpleNamespace(categories=("web",)))
+        agent = SimpleNamespace(registry=registry, _turn_session_id="kira", settings={},
+                                _execute_guarded=lambda n, a: registry.execute(n, a))
+        cap = ac._Capabilities(agent)
+        cap.execute("web_search", {})
+        urls = [s.url for s in cap.sources.visible_to("kira")]
+        self.assertEqual(urls, ["https://example.com/a", "http://x.org/b"])
+        self.assertEqual(cap.sources.visible_to("ren"), [])
