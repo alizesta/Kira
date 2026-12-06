@@ -114,8 +114,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [~] **HNS-043 — Connect transcript context adapter.** Read prior messages via ChatPersistence/ChatHistoryFacade without transferring transcript ownership. (Harness reuses the chat history as is; no new adapter)
 - [~] **HNS-044 — Connect Rust semantic-memory adapter.** Use `MemoryServiceAdapter` and Rust `memory_engine` as sole long-term semantic memory authority. (memory reaches Harness turns through the existing prompt builder)
 - [~] **HNS-045 — Connect Rust emotional-context adapter.** Use `MoodStateService` and Rust `emotional_engine` as sole emotion/relationship/learning authority. (mood reaches Harness turns through the existing prompt builder)
-- [ ] **HNS-046 — Connect shared Skills context.** Select shared installable skills by character/profile; skills are untrusted instructions and never grant permission.
-- [ ] **HNS-047 — Connect perception context adapter.** Consume typed RAM-bounded observations with source, timestamp, privacy and freshness.
+- [~] **HNS-046 — Connect shared Skills context.** Select shared installable skills by character/profile; skills are untrusted instructions and never grant permission. _Note: `harness/context_sources.py skills_context (per-character, untrusted) done; not wired to ContextBuilder`._
+- [~] **HNS-047 — Connect perception context adapter.** Consume typed RAM-bounded observations with source, timestamp, privacy and freshness. _Note: `context_sources.perception_context (freshness, privacy gate, dedupe) done; not wired`._
 - [~] **HNS-048 — IN PROGRESS (@Claude; optional system-prompt budget with fixed drop order, off by default; cross-source token budget open). Implement one context budget.** Set token/character budget and deterministic priority/compaction across policy, persona, history, memory, skills and observations.
 - [~] **HNS-049 — IN PROGRESS (@Claude; stable named segments and exact-duplicate suppression; per-source provenance open). Implement context ordering and deduplication.** Define precedence, stable ordering, duplicate suppression and provenance for every context segment.
 - [~] **HNS-050 — IN PROGRESS (@Claude; tool results cannot forge protocol tags or attributes, external results taint the turn; labelled context sources open). Implement trust labels and injection boundaries.** Separate trusted policy, owner input, model output and external data; context cannot mutate policy.
@@ -218,19 +218,19 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [ ] **HNS-129 — Connect WebIntel/Research profile.** Use existing `kira/webintel` and WebSearch as same-Run capabilities; no separate research loop.
 - [ ] **HNS-130 — Preserve source provenance and research cancellation.** Bind URLs/evidence, freshness, character scope and cancellation to Run/Invocation.
 - [ ] **HNS-131 — Connect Eye Mode and desktop observation.** Use DesktopCaptureService, PerceptionEngine and DesktopContext; Harness consumes approved observations.
-- [ ] **HNS-132 — Enforce vision freshness and privacy boundary.** Preserve opt-in, foreground/privacy rechecks, RAM-only raw frames, cadence and stale/unknown labels.
+- [~] **HNS-132 — Enforce vision freshness and privacy boundary.** Preserve opt-in, foreground/privacy rechecks, RAM-only raw frames, cadence and stale/unknown labels. _Note: `perception_context enforces opt-in/privacy/freshness labels; raw-frame handling stays in perception engine`._
 - [ ] **HNS-133 — Connect Game Mode as a profile constraint.** Preserve detection/audio/competitive-safe rules; no duplicate Game runtime or tool policy.
 - [ ] **HNS-134 — Connect VoiceApplicationService to Run turns.** Harness owns conversational turn identity/cancellation; existing voice facade/Rust runtime own audio devices.
 - [~] **HNS-135 — Preserve one voice hardware and real-time owner.** Retain Rust voice runtime/bridges as audio authority; no PCM callbacks or hardware in Harness. (guard test: Harness imports no voice code; Voice wiring open)
 - [~] **HNS-136 — Connect Memory and Emotion domain contracts.** Use Rust memory/emotional engines only through existing service adapters and typed character IDs. (guard test: Harness imports no memory/emotion engine; adapter wiring open)
 - [~] **HNS-137 — Prove character isolation across every domain.** Test Run, context, transcript, memory, emotion, approvals, tools, voice settings and workspaces. (approvals isolation tested; other domains open)
-- [ ] **HNS-138 — Connect one shared Skills library.** Preserve shared installable registry for Kira/Ren/Mika with per-character enablement and untrusted instructions.
+- [~] **HNS-138 — Connect one shared Skills library.** Preserve shared installable registry for Kira/Ren/Mika with per-character enablement and untrusted instructions. _Note: `skills_context uses the shared SharedSkillService; enablement stays per-character`._
 - [ ] **HNS-139 — Connect Initiative and Reflection workflows.** Admit proactive work as bounded same-Harness Run; preserve consent, quiet hours, dedup and data owners.
 - [ ] **HNS-140 — Connect Qt progress and approval presentation.** Adapt feature controllers to one Run event/status contract; UI never executes policy or owns resumable state.
 - [ ] **HNS-141 — Connect settings and provider administration.** Keep settings/provider mutations with existing services; route protected operations through capability contracts.
 - [ ] **HNS-142 — Connect MCP and plugin distribution lifecycle.** Keep discovery/install/config separate from execution; all installed capabilities use ToolRegistry/ACI/policy.
 - [~] **HNS-143 — Connect diagnostics and log reading.** Reuse RuntimeLogWriter, request_trace and bounded log tools; one trace ID spans the Run. (model, tool and run share one trace id, tested; log tools wiring open)
-- [ ] **HNS-144 — Prove user-facing capability parity.** Build a feature matrix for Chat, Voice, Vision, Game, Research, Kode, KSE, Skills, MCP and settings.
+- [~] **HNS-144 — Prove user-facing capability parity.** Build a feature matrix for Chat, Voice, Vision, Game, Research, Kode, KSE, Skills, MCP and settings. _Note: `harness/parity.py matrix of modules per feature + existence test; behaviour tests not yet`._
 
 
 ### Phase 10 — Verification, security, performance and Windows (HNS-145–HNS-162)

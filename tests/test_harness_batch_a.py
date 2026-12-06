@@ -86,3 +86,23 @@ class Shutdown(unittest.TestCase):
         self.assertIs(m.get(), first)
         m.shutdown()
         self.assertIsNone(m.get())
+
+
+class Sources(unittest.TestCase):
+    def test_perception(self):
+        from datetime import datetime, timedelta, timezone
+        from kira.harness.context_sources import perception_context, skills_context
+        from kira.perception.events import PerceptionEvent
+        now = datetime.now(timezone.utc)
+        ev = PerceptionEvent("w", (now - timedelta(seconds=5)).isoformat(), "VS Code", dedupe_key="a")
+        old = PerceptionEvent("w", (now - timedelta(seconds=9999)).isoformat(), "old", dedupe_key="b")
+        bad = PerceptionEvent("w", "garbage", "odd", dedupe_key="c")
+        out = perception_context([ev, old, bad], enabled=True, now=now)
+        self.assertIn("[fresh]", out); self.assertIn("[unknown]", out); self.assertNotIn("old", out)
+        self.assertEqual(perception_context([ev], enabled=False), "")
+        self.assertEqual(perception_context([ev], enabled=True, privacy_ok=False), "")
+        self.assertEqual(skills_context(None, {}, "kira"), "")
+
+    def test_parity(self):
+        from kira.harness.parity import missing
+        self.assertEqual(missing(), [])
