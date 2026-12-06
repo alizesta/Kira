@@ -21,6 +21,7 @@ from typing import Any, Callable
 from ..request_trace import trace
 
 READ, ACTION, SENSITIVE = 1, 2, 3
+MAX_ARGS_SIZE = 2_000_000                       # generic ceiling on argument payload (HNS-071)
 LEVEL_NAMES = {READ: "read", ACTION: "action", SENSITIVE: "sensitive"}
 
 OK, ERROR, DENIED, NEEDS_CONFIRM, BAD_ARGS, UNKNOWN = "ok", "error", "denied", "needs_confirmation", "bad_args", "unknown_tool"
@@ -311,6 +312,8 @@ class ToolRegistry:
             args = {}
         if not isinstance(args, dict):
             raise ToolError("آرگومان‌های ابزار باید یک شیء JSON باشند.", BAD_ARGS)
+        if len(args) > 64 or sum(len(v) for v in args.values() if isinstance(v, (str, bytes, list, dict))) > MAX_ARGS_SIZE:
+            raise ToolError("آرگومان‌های ابزار از سقف مجاز بزرگ‌ترند؛ اجرا نشد.", BAD_ARGS)
         known = {p.name: p for p in tool.params}
         internal_keys = {"_kse_head", "_kse_digest"} if tool.name.startswith("kira_github_") and tool.precheck else set()
         unknown = [str(key) for key in args if key not in known and key not in internal_keys]

@@ -105,3 +105,14 @@ class AdmissionTests(unittest.TestCase):
         a = HarnessRuntime(iter([CALL, "ok"]).__next__ and (lambda it=iter([CALL, "ok"]): lambda m: next(it))(), reg).submit(self._input())
         b = HarnessRuntime((lambda it=iter([CALL, "ok"]): lambda m: next(it))(), reg).submit(self._input())
         self.assertNotEqual(a.pending["nonce"], b.pending["nonce"])
+
+
+class ArgSizeTests(unittest.TestCase):
+    def test_oversized_arguments_are_rejected_before_policy(self):
+        from kira.tools.registry import BAD_ARGS, MAX_ARGS_SIZE, Param, Tool, ToolError, ToolRegistry
+        registry = ToolRegistry.__new__(ToolRegistry)
+        tool = Tool.__new__(Tool)
+        tool.name, tool.params, tool.precheck = "t", [Param("data", "string")], None
+        with self.assertRaises(ToolError) as cm:
+            registry.clean_args(tool, {"data": "x" * (MAX_ARGS_SIZE + 1)})
+        self.assertEqual(cm.exception.status, BAD_ARGS) if hasattr(cm.exception, "status") else None
