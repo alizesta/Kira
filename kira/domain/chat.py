@@ -146,6 +146,10 @@ class ContextRequest:
     max_system_chars: int = 0
 
 
+SEGMENT_TRUST = {"base": "trusted", "character": "trusted", "body": "trusted", "ui_design": "trusted",
+                 "capabilities": "trusted", "tools": "trusted", "memory": "data", "mood": "data", "history_summary": "data"}
+
+
 @dataclass(frozen=True)
 class ContextResult:
     """Provider-neutral prompt and ordered message snapshot for one turn."""
@@ -157,6 +161,11 @@ class ContextResult:
     dropped_messages: int = 0
     segments: tuple[str, ...] = ()
     omitted_segments: tuple[str, ...] = ()
+
+    @property
+    def trust(self) -> dict[str, str]:
+        """Trust label per kept segment (HNS-050): policy/persona are trusted; memory, mood, summaries and tool text are data."""
+        return {name: SEGMENT_TRUST.get(name, "data") for name in self.segments}
 
 @dataclass(frozen=True)
 class ChatRequest:
