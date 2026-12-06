@@ -133,8 +133,11 @@ class SettingsStore:
             for key in keys
         }
 
-    def set(self, key: str, value: Any, *, character_id: str | None = None) -> dict[str, Any]:
+    def set(self, key: str, value: Any, *, character_id: str | None = None, approved: bool = False) -> dict[str, Any]:
         spec, concrete_key = self._require_spec(key)
+        from .harness.settings_policy import is_protected_setting
+        if is_protected_setting(concrete_key) and not spec.sensitive and not approved:
+            raise SettingsStoreError("Protected settings need an approved capability call.")
         if spec.sensitive:
             raise SettingsStoreError("Credentials must be updated through the secret settings operation.")
         validated = self._validate(spec, value)
