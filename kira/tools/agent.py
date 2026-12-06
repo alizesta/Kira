@@ -131,6 +131,7 @@ class Pending:
     step_id: int | None = None        # the step of a task this confirmation belongs to (autonomy.py)
     plan_id: str = ""
     session_id: str = ""
+    restored: bool = False           # approval survived disk reload, but its in-memory Run did not
 
 
 class ToolAgent(AutonomyMixin):
@@ -593,8 +594,12 @@ class ToolAgent(AutonomyMixin):
         if normalized and words <= 8 and is_bare_confirmation(normalized):
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
+            if pending.restored:
+                # The approval ticket was persisted, but the Run/Dispatcher checkpoint was not.
+                # Never execute a restored ticket through the legacy confirmation path.
+                return "This approval cannot safely resume after restart. Please submit the request again; nothing was executed."
             paused = getattr(self, "_harness_paused", {}).pop(owner, None)
-            if paused and paused[0] is pending:                     # resume the same Run
+            if paused and paused[0] is pending:                     # resume the same in-memory Run
                 _, turn, state = paused
                 state.cancel.clear()
                 turn.resume(state)
@@ -934,10 +939,10 @@ class ToolAgent(AutonomyMixin):
         self._harness_store = make_pending_store(data_dir)
         for owner, item in self._harness_store.load().items():
             try:
-                pending = Pending(str(item["tool"]), dict(item["args"]), str(item["summary"]), float(item["created"]), session_id=owner)
+                pending = Pending(str(item["tool"]), dict(item["args"]), str(item["summary"]), float(item["created"]), session_id=owner, restored=True)
             except (KeyError, TypeError, ValueError):
                 continue
-            if time.time() - pending.created <= CONFIRM_TTL:       # still needs the user's explicit confirmation
+            if time.time() - pending.created <= CONFIRM_TTL:       # retained only to reject a non-resumable approval
                 self._pending_by_session[owner] = pending
 
     def _run_harness(self, router, messages, system_prompt, temp, plan, emit, on_event):
