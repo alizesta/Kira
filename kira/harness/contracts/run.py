@@ -1,7 +1,7 @@
 """Run contract (HNS-010)."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from .identity import CharacterId, ConversationId, ProfileId, RunId, SessionId
@@ -45,3 +45,8 @@ class Run:
     status: RunStatus = RunStatus.CREATED
     sequence: int = 0
     schema_version: int = SCHEMA_VERSION
+
+    def with_profile(self, profile_id: ProfileId) -> "Run":
+        """Return a new Run with updated profile (for HNS-030 handoff)."""
+        new_input = replace(self.input, profile_id=profile_id)
+        return replace(self, input=new_input)
