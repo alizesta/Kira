@@ -134,8 +134,6 @@ def _process_memory_snapshot() -> dict[str, float] | None:
         return None
 
 
-
-
 def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -> None:
     # Install Python/thread/native crash hooks before Qt or provider threads start.
     try:
@@ -189,6 +187,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             "modules_registered": "Preparing services...",
             "modules_started": "Starting services...",
             "window_composed": "Building your workspace...",
+            "harness_ready": "Initializing Harness runtime...",
         }
         splash.showMessage(
             progress_labels.get(name, "Starting your workspace..."),
@@ -264,6 +263,26 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
                 f"Required application modules failed to start: {required_failed}"
             )
         mark_phase("modules_started")
+
+        # Initialize HarnessRuntime (HNS-037)
+        harness_runtime_module = container.resolve("harness_runtime_module")
+        if harness_runtime_module is not None:
+            from ..harness.gateway import ModelGateway
+            from ..harness.harness_runtime_module import get_harness_runtime_module
+            
+            # Create router and gateway for the model
+            provider_service = container.resolve("provider_application_service")
+            router_factory = provider_service.create_router
+            router = router_factory(settings)
+            
+            harness_runtime_module.start(
+                model_factory=lambda: ModelGateway(router, "", 0.7),
+                registry=container.resolve("tool_registry") if container.has("tool_registry") else None,
+                max_turns=6,
+                max_active_seconds=600,
+                store=None,  # In-memory for now
+            )
+        mark_phase("harness_ready")
 
         session_manager = SessionManager(ChatSession)
         tool_agent = LazyToolAgent(
@@ -427,6 +446,18 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     app.aboutToQuit.connect(ui_bridge_runtime.close)
     app.aboutToQuit.connect(module_manager.shutdown)
     app.aboutToQuit.connect(event_bus.close)
+    
+    # Harness runtime shutdown (HNS-037)
+    def _shutdown_harness():
+        try:
+            harness_module = container.resolve("harness_runtime_module")
+            if harness_module is not None:
+                harness_module.shutdown()
+        except Exception:
+            pass  # diagnostics must never block shutdown
+    
+    app.aboutToQuit.connect(_shutdown_harness)
+    
     # Flush only after all application services have emitted their shutdown diagnostics.
     app.aboutToQuit.connect(console_log_capture.restore)
     if os.environ.pop("KIRA_AUTOSTART", "") == "1" and getattr(window.presentation_context.views, "tray", None) is not None:
