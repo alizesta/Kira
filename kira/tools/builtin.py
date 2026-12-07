@@ -159,6 +159,20 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
     reg.register(Tool("open_url", "open an http/https link in the default browser", apps.open_url,
                       (Param("url", "string", "full http(s) link", True),), ACTION, ("apps",)))
 
+    # Owner reminders (HNS-122): stored in settings, shown later as suggestion cards; the tool itself runs nothing.
+    from .reminders import ReminderTools
+    from ..config import save_settings as _save_settings
+    reminders = ReminderTools(lambda: policy.settings, _save_settings)
+    reg.register(Tool("reminders", "owner reminders: action=add (text, plus in_minutes or at 'YYYY-MM-DD HH:MM' local time; optional task = a background job offered when it shows), action=list, action=cancel (key). A reminder only appears later as a card the owner can accept or dismiss",
+                      reminders.run,
+                      (Param("action", "string", "add | list | cancel", True, "list", ("add", "list", "cancel")),
+                       Param("text", "string", "reminder text, max 200 characters"),
+                       Param("in_minutes", "integer", "minutes from now"),
+                       Param("at", "string", "local time, YYYY-MM-DD HH:MM"),
+                       Param("task", "string", "optional background job to offer when the reminder shows"),
+                       Param("key", "string", "reminder key, for cancel")),
+                      ACTION, ("time",), backend="python"))
+
     # ---------------- Windows Control Layer: apps + Bluetooth + audio (+ future wallpaper / tray / system) ----------------
     layer = WindowsControlLayer(reg)
     layer.register_module(AppsModule(apps))
