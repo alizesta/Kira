@@ -14,13 +14,16 @@ from ..request_trace import current_request_id, reset_request_id, set_request_id
 from ..tools import protocol
 from .tool_calls import decode_calls
 from ..tools.registry import NEEDS_CONFIRM, OK, ERROR, redact_secrets
-from .contracts.identity import RunId
+from .contracts.identity import CharacterId, ConversationId, ProfileId, RunId, SessionId
 from .compaction import compact
 from .dispatcher import Dispatcher
 from .ledger import RunMetrics
 from .contracts.risk import APPROVAL_TTL, POLICY_VERSION
 from .contracts.run import Run, RunInput, RunStatus as S
 from .lifecycle.state_machine import TERMINAL, transition
+
+CHECKPOINT_VERSION = 1
+CHECKPOINT_LIMIT = 256_000            # a larger checkpoint is not stored: that run then cannot be restored (fails closed)
 
 
 @dataclass
@@ -40,6 +43,7 @@ class RunState:
     active_start: float = 0.0
     escalate: bool = False                 # triage turn asked for the PC: caller re-runs with the full catalog
     last_result: object = None
+    restored: bool = False                 # rebuilt from the durable checkpoint after a restart (HNS-036)
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
 
 
@@ -81,6 +85,49 @@ class HarnessRuntime:
             self._guard(state, self._loop)
         return state
 
+    def restore(self, run_id: str) -> RunState | None:
+        """Rebuild a Run that was paused for approval before a restart (HNS-036).
+
+        Nothing is executed here; resume() still decides. Returns None (fail closed) when there is no intact checkpoint,
+        the run is not paused, or the approval ticket no longer matches this policy version.
+        Budgets carry over: turns and active time already spent are not given back.
+        """
+        if self.store is None:
+            return None
+        import kira_harness_core
+        try:
+            payload = next((text for rid, text in self.store.pending_all() if rid == run_id), None)
+            if payload is None:
+                return None
+            record = json.loads(payload)
+            cp = record["checkpoint"]
+            status, sequence = self.store.get(run_id)
+            if status != S.PAUSED.value or cp["v"] != CHECKPOINT_VERSION:
+                return None
+            tool, args, expires, nonce = record["tool"], record["args"], record.get("expires", 0), record.get("nonce", "")
+            if record["ticket"] != _ticket(run_id, tool, args, expires, nonce):
+                return None
+            run_input = RunInput(CharacterId(cp["character"]), SessionId(cp["session"]), ConversationId(cp["conversation"]),
+                                 ProfileId(cp["profile"]), str(cp["text"]))
+            messages = [{"role": m["role"], "content": m["content"]} for m in cp["messages"]
+                        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+            if not messages:
+                return None
+            used = max(0.0, float(cp["active_used"]))
+            pending = {"tool": tool, "args": args, "summary": record.get("summary", ""), "expires": expires,
+                       "nonce": nonce, "ticket": record["ticket"]}
+            sequence = int(sequence)
+        except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+            return None
+        turns_used = sum(1 for m in messages if m["role"] == "assistant")
+        state = RunState(Run(RunId(run_id), run_input, S.PAUSED, sequence), messages, threading.Event())
+        state.dispatcher = Dispatcher(self.registry, self.verifiers)
+        state.budget = kira_harness_core.Budget(max(0, self.max_turns - turns_used), max(0, int(self.max_active_seconds - used)))
+        state.budget.pause()                                  # waiting for the owner costs no active time
+        state.pending, state.active_used, state.restored = pending, used, True
+        trace("run_restored", run_id=run_id, sequence=sequence)
+        return state
+
     def handoff(self, state: RunState, new_profile_id: str, new_budget=None) -> RunState:
         """Switch to a new profile within the same Run (HNS-030).
         
@@ -115,7 +162,9 @@ class HarnessRuntime:
                 raise ValueError("run is not waiting for approval")
             call, state.pending = state.pending, None      # an approval is consumed exactly once
             if self.store is not None:
-                self.store.take_pending(state.run.run_id.value)
+                taken = self.store.take_pending(state.run.run_id.value)
+                if state.restored and taken is None:         # another copy of this restored run already answered it
+                    raise ValueError("approval was already consumed")
             state.budget.resume()
             expires = call.get("expires", 0)
             intact = call.get("ticket") == _ticket(state.run.run_id.value, call["tool"], call["args"], expires, call.get("nonce", ""))
@@ -316,10 +365,19 @@ class HarnessRuntime:
         self._to(state, S.ACTION_RESULT)
         self._feed(state, result.tool, result.status, result.text)
 
+    def _checkpoint(self, state) -> dict:
+        """What restore() needs to continue this exact Run after a restart (HNS-036)."""
+        inp = state.run.input
+        return {"v": CHECKPOINT_VERSION, "character": inp.character_id.value, "session": inp.session_id.value,
+                "conversation": inp.conversation_id.value, "profile": inp.profile_id.value, "text": inp.text,
+                "messages": state.messages, "active_used": state.active_used + (time.monotonic() - state.active_start)}
+
     def _save_pending(self, state):
         if self.store is None or state.pending is None:
             return
-        text = json.dumps(state.pending, ensure_ascii=False, default=str)
+        text = json.dumps({**state.pending, "checkpoint": self._checkpoint(state)}, ensure_ascii=False, default=str)
+        if redact_secrets(text) != text or len(text) > CHECKPOINT_LIMIT:   # a checkpoint with secrets is never written
+            text = json.dumps(state.pending, ensure_ascii=False, default=str)   # the ticket alone: not restorable, fails closed
         if redact_secrets(text) == text:                    # secrets are never written to disk
             self.store.save_pending(state.run.run_id.value, text)
 
