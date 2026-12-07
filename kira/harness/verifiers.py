@@ -39,7 +39,35 @@ def file_verifiers(policy) -> dict:
             return True                                        # case-only rename: Windows still finds the old spelling
         return removed("path")(args, result)
 
+    def appended(args, _result):
+        path = _resolved(policy, args.get("path"))
+        if not path or not os.path.isfile(path):
+            return False
+        tail = str(args.get("content") or "").rstrip()
+        if not tail:
+            return True
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(max(0, os.path.getsize(path) - len(tail.encode("utf-8")) - 8))
+                return tail in handle.read().decode("utf-8")
+        except UnicodeDecodeError:
+            return os.path.getsize(path) > 0               # another encoding: size alone is all that can be said
+        except OSError:
+            return False
+
+    def copied(args, _result):
+        source, folder = _resolved(policy, args.get("source")), _resolved(policy, args.get("destination_folder"))
+        if not source or not folder or not os.path.lexists(source) or not os.path.isdir(folder):
+            return False
+        name = str(args.get("new_name") or os.path.basename(source.rstrip("\\/")))
+        if os.path.lexists(os.path.join(folder, name)):
+            return True
+        stem = os.path.splitext(name)[0].casefold()           # a collision may have produced a numbered name
+        return any(entry.casefold().startswith(stem) for entry in os.listdir(folder))
+
     return {
+        "append_text": appended,
+        "copy_item": copied,
         "make_folder": folder_exists,
         "create_file": file_written,
         "write_file": file_written,

@@ -53,3 +53,19 @@ def test_dispatcher_does_not_report_a_lying_tool_as_done(env):
     assert result.status == "error" and "تأیید نشد" in result.text
     target.write_text("hi")
     assert d.execute("create_file", {"path": str(target), "content": "hi"}).status == "denied"   # no blind repeat after the failure
+
+
+def test_append_and_copy_are_checked_on_disk(env):
+    docs, _, v = env
+    note = docs / "n.txt"
+    note.write_text("hello\n", encoding="utf-8")
+    assert not v["append_text"]({"path": str(note), "content": "world"}, None)
+    note.write_text("hello\nworld\n", encoding="utf-8")
+    assert v["append_text"]({"path": str(note), "content": "world"}, None)
+    dest = docs / "dest"
+    dest.mkdir()
+    args = {"source": str(note), "destination_folder": str(dest)}
+    assert not v["copy_item"](args, None)
+    (dest / "n.txt").write_text("x")
+    assert v["copy_item"](args, None)
+    assert not v["copy_item"]({**args, "source": str(docs / "missing.txt")}, None)
