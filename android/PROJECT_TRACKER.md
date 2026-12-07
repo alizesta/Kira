@@ -221,6 +221,32 @@ The previous implementation plan AND-000–AND-040 is preserved verbatim in [the
 
 **Execution rule:** work in dependency order. Do not start broad refactors before establishing a reproducible build/test baseline. Preserve the native modular-monolith architecture and the single Harness/Core orchestration authority. Do not create a second Android Harness, duplicate Rust domain ownership, or use GitHub Actions unless the owner explicitly authorizes it.
 
+## 8.1 Open carry-over tasks from the archived implementation plan
+
+The following original tasks were not complete at the time of archival. Their original IDs are retained and they are restored here in original phase/dependency order. A task may have partial implementation; the status remains blocked until its stated acceptance evidence exists. These carry-overs are part of the active queue and must not be silently treated as completed.
+
+### Phase 1 — Native foundation
+
+- [!] **AND-008 — Complete first debug APK and runtime baseline. BLOCKED — AND-041 must first establish a reproducible local Android toolchain; then assemble the debug APK, install it on an API 26+ emulator/device, launch it and record runtime evidence.** The source implementation exists, but no successful Gradle build, APK installation or first-launch evidence was recorded. GitHub Actions remain disabled.
+
+### Phase 3 — Persian voice and audio
+
+- [!] **AND-016 — Establish voice quality and resource baseline. BLOCKED — AND-050 / owner-device verification required.** Run `VOICE_QUALITY_BASELINE.md` on a supported physical Android device; attach the Persian corpus results and measured WER, latency, RAM/CPU/thermal behavior, TTS language availability, interruption handling and missing-model/offline behavior. Source-level smoke checks do not satisfy this task.
+
+### Phase 4 — Core connected mode
+
+- [!] **AND-019 — Complete shared Core history pagination. BLOCKED — server contract and implementation required.** Android currently handles the server's fixed limits (200 conversations / 5,000 messages) honestly and does not fabricate cursors, but true cursor pagination is still absent server-side despite the OpenAPI declaration. Implement and test a stable, signed/opaque cursor contract with deterministic ordering and scope validation in Core/OpenAPI, then integrate it in Android and verify multi-page history, empty pages, invalid/expired cursors, account/character isolation and concurrent updates. Coordinate this work with AND-048; do not mark complete based on the bounded fixed-limit fallback.
+
+### Phase 6 — Skills and canonical Harness integration
+
+- [!] **AND-029 — Integrate the canonical Harness API. BLOCKED — AND-047 / canonical server contract required.** The Android client still uses transitional `/v1/chat/messages`; the versioned Run, Invocation, event stream/reconnect cursor, cancellation and approval contracts must be published and implemented by the Core/Harness owner before Android integration. Keep Android blocked rather than inventing endpoints or duplicating orchestration. Complete only after contract tests prove the canonical lifecycle end-to-end.
+
+### Phase 7 — Native Android capabilities and PC pairing
+
+- [!] **AND-031 — Complete authenticated desktop pairing and connectivity. PARTIALLY IMPLEMENTED / BLOCKED — desktop pairing service required.** Preserve the already implemented opt-in, read-only notification adapter and local PC discovery. Complete the missing authenticated pairing flow only after the desktop side provides discovery plus an authenticated HTTPS pairing/session contract. Verify explicit consent, identity binding, replay protection, TLS, expiry/revocation, reconnect and permission/lifecycle behavior. Do not rewrite the completed notification/discovery work.
+
+**Carry-over count:** 5 open tasks (4 previously marked blocked plus AND-019, which was incorrectly marked implementation-complete while its required server pagination remained absent). The tasks above retain their original IDs; AND-041–AND-051 remain the new quality-remediation tasks.
+
 ### Phase A — Establish a trustworthy verification baseline (AND-041–AND-042)
 
 - [ ] **AND-041 — Reconcile and prove the Android build toolchain.** Inspect the actual Gradle wrapper, AGP, Kotlin/Compose plugin, JDK, SDK/Build Tools and NDK configuration against the frozen baseline in `ANDROID_BASELINE.md`. Resolve the documented Gradle 9.9.3 / Kotlin 2.5.0 compatibility risk with a reproducible local sync and build. Remove the default JitPack repository unless a concrete dependency requires it; remove unnecessary NDK pinning or document its exact native-build requirement. Verify wrapper JAR/scripts and dependency resolution. Record exact versions and commands; do not claim success from configuration inspection alone.
@@ -250,9 +276,10 @@ The previous implementation plan AND-000–AND-040 is preserved verbatim in [the
 
 - [ ] **AND-051 — Execute the complete Android security, accessibility, performance and release gate.** Run the checks in `QUALITY_AND_ACCESSIBILITY_BUDGETS.md`, `SECURITY_PRIVACY_REVIEW.md` and `RELEASE_AND_ROLLBACK.md`: account/character/device isolation, secret/log/manifest/backup review, migrations and data-erasure recovery, TalkBack, contrast, 200% font scaling, Persian RTL/English LTR, touch targets, cold/warm launch, history latency, PSS, battery, APK size, crash/ANR and release signing/provenance. Install, upgrade and rollback the actual release APK on the declared device matrix. Attach reproducible evidence and obtain explicit owner acceptance; keep every unmeasured budget marked pending.
 
-**Active task count:** 11 (AND-041–AND-051).  
+**Active remediation task count:** 11 (AND-041–AND-051).  
 **Prior implementation history:** 41 task IDs (AND-000–AND-040), preserved in the dated archive.  
-**Current verified release state:** not established until AND-041 onward produces build, test, backend and device evidence.
+**Open carry-over count:** 5 (AND-008, AND-016, AND-019, AND-029, AND-031), restored above in original phase order.  
+**Current verified release state:** not established until carry-over tasks and AND-041 onward produce build, test, backend and device evidence.
 
 ### Rules for phase-end verification
 
