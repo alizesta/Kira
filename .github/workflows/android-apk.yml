@@ -43,12 +43,31 @@ jobs:
 
       - name: Install pinned Android SDK and NDK
         run: |
-          sdkmanager --install \
+          # Android 17 currently publishes its preview SDK package as android-37.0.
+          # Include preview channels so sdkmanager can resolve that package.
+          sdkmanager --channel=3 --install \
             "platform-tools" \
-            "platforms;android-37" \
+            "platforms;android-37.0" \
             "build-tools;36.0.0" \
             "ndk;29.0.14206865"
           yes | sdkmanager --licenses
+
+          # AGP resolves compileSdk 37 using platforms/android-37.
+          # Some SDK repositories install the preview package under android-37.0.
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            if [ -d "$ANDROID_HOME/platforms/android-37.0" ]; then
+              ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+            else
+              echo "Android 37 SDK package was not installed; available platforms:"
+              find "$ANDROID_HOME/platforms" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' || true
+              exit 1
+            fi
+          fi
+
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          test -d "$ANDROID_HOME/ndk/29.0.14206865"
+          echo "Resolved Android 37 platform and pinned build tools/NDK."
 
       - name: Set up pinned Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v2
