@@ -31,3 +31,9 @@ def test_deadline_stop_and_secrets(monkeypatch):
     assert ExecutionBroker(lambda r: True, should_stop=lambda: True).run(req("import time;time.sleep(30)")).outcome == Outcome.CANCELLED
     out = ExecutionBroker(lambda r: True).run(req("import os;print(os.environ.get('MY_API_KEY'))"))
     assert "sk-secret-value" not in out.text
+
+
+def test_worker_env_has_no_secret_names(monkeypatch):            # HNS-111
+    monkeypatch.setenv("MY_API_KEY", "sekret123")
+    r = ExecutionBroker(lambda _r: True).run(req("import os;print(os.environ.get('MY_API_KEY'))"))
+    assert "sekret123" not in r.text
