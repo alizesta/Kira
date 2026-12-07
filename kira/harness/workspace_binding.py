@@ -59,3 +59,18 @@ def close_workspace(binding: WorkspaceBinding, parent) -> bool:
         return False
     shutil.rmtree(root, ignore_errors=True)
     return not root.exists()
+
+
+def remove_session(session_dir, work=None) -> bool:
+    """Delete a mission's session directory, but only when it is a real directory that contains the work copy
+    (never a filesystem root, the home folder, or a path the mission did not create)."""
+    d = Path(session_dir).resolve()
+    if d == Path(d.anchor) or d == Path.home().resolve() or len(d.parts) < 3 or not d.is_dir():
+        return False
+    if work is not None:
+        try:
+            Path(work).resolve().relative_to(d)
+        except (ValueError, OSError):
+            return False
+    shutil.rmtree(d, ignore_errors=True)
+    return True

@@ -218,3 +218,12 @@ class ScopedViewTests(unittest.TestCase):                          # HNS-073
         rt = HarnessRuntime(None, object(), allowed=["a"])
         self.assertEqual(rt.allowed, frozenset({"a"}))
         self.assertIsNone(HarnessRuntime(None, object()).allowed)
+
+
+def test_remove_session_only_deletes_directory_containing_work(tmp_path):
+    from kira.harness.workspace_binding import remove_session
+    s = tmp_path / "a" / "sess"; (s / "proj").mkdir(parents=True)
+    other = tmp_path / "elsewhere"; other.mkdir()
+    assert remove_session(s, other) is False and s.exists()
+    assert remove_session(s, s / "proj") is True and not s.exists()
+    assert remove_session("/") is False

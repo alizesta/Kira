@@ -956,7 +956,8 @@ class KodeAutonomousEngine:
         report = self._report(summary, changed, removed, stats, stopped, external)
         zip_path, zip_info = self._zip(report)
         self.emit(f"📦 زیپ ساخته و سلامتش بررسی شد: {zip_path.name} ({zip_info['files']} فایل)")
-        shutil.rmtree(self.session_dir, ignore_errors=True)
+        from .harness.workspace_binding import remove_session
+        remove_session(self.session_dir, self.work)
         return {"summary": summary, "changed": changed, "removed": removed, "zip": zip_path, "runs": list(self.runs),
                 "steps": self.steps, "stopped": stopped, "readonly": False, "external": external, "zip_info": zip_info}
 
