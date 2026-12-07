@@ -41,3 +41,31 @@ def diagnose_step(health, correlation_id: str | None = None):
 
 def read_only_steps(introspection, health, correlation_id: str | None = None) -> dict:
     return {"inspect": inspect_step(introspection), "diagnose": diagnose_step(health, correlation_id)}
+
+
+def plan_step(planner, introspection, intent):
+    """Real plan phase: SelfChangePlanner builds the plan from fresh evidence; its plan_sha256 is the proposal digest.
+    intent: kira.kse.change_planner.ChangeIntent. A stale or unevidenced plan raises and fails the phase."""
+    def run():
+        snapshot = introspection.build_index()
+        revision = snapshot.source_revision
+        plan = planner.create_plan(intent, snapshot, current_revision=revision)
+        run.plan = plan
+        return plan.plan_sha256
+    run.plan = None
+    return run
+
+
+def review_step(planner, introspection, plan_getter):
+    """Real review phase: the same plan is validated again against a fresh snapshot; any drift is not clean."""
+    def run():
+        plan = plan_getter()
+        if plan is None:
+            return False
+        snapshot = introspection.build_index()
+        try:
+            planner.validate_plan(plan, snapshot, current_revision=snapshot.source_revision)
+        except Exception:                                    # noqa: BLE001 - a plan that no longer validates is not reviewed clean
+            return False
+        return True
+    return run
