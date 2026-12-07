@@ -110,11 +110,11 @@ class SqliteConversationRepository(private val database: KiraLocalDatabase) : Co
             })
             db.execSQL(
                 "UPDATE conversations SET updated_at = ? WHERE account_id = ? AND device_id = ? AND conversation_id = ?",
-                arrayOf(message.createdAtMillis, message.accountId.value, message.deviceId.value, message.conversationId.value)
+                arrayOf<Any>(message.createdAtMillis, message.accountId.value, message.deviceId.value, message.conversationId.value)
             )
             db.execSQL(
                 "UPDATE sessions SET last_active_at = ? WHERE account_id = ? AND device_id = ? AND session_id = ?",
-                arrayOf(message.createdAtMillis, message.accountId.value, message.deviceId.value, message.sessionId.value)
+                arrayOf<Any>(message.createdAtMillis, message.accountId.value, message.deviceId.value, message.sessionId.value)
             )
             db.setTransactionSuccessful()
             return ChatMessageRecord(

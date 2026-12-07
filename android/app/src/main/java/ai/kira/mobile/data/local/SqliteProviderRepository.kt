@@ -144,7 +144,7 @@ class SqliteProviderRepository(private val database: KiraLocalDatabase) : Provid
             ids.forEachIndexed { priority, id ->
                 db.execSQL(
                     "UPDATE provider_routes SET priority = ? WHERE account_id = ? AND device_id = ? AND provider_id = ?",
-                    arrayOf(priority, accountId.value, deviceId.value, id)
+                    arrayOf<Any>(priority, accountId.value, deviceId.value, id)
                 )
             }
             db.setTransactionSuccessful()
