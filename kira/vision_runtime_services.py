@@ -619,6 +619,8 @@ class VisionAnalysisCoordinator:
             profile=game_mode_profile if source == "game" else None,
             ok=bool(ok), result=result, source=source,
             window_info=current, session_id=session_id,
+            age_seconds=max(0.0, float(latency_ms or 0) / 1000.0),
+            foreground_ok=True if source == "desktop" else bool(same_window),
         )
         self._trace(
             "analysis_result", source=source, ok=bool(ok),

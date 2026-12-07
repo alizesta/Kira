@@ -43,3 +43,11 @@ class PolicyModules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_vision_consume_result_drops_stale_frame():
+    from kira.app.vision_application import VisionApplicationService
+    svc = VisionApplicationService()
+    ok = lambda age: svc.consume_result(enabled=True, profile=None, ok=True, result=f"note{age}", source="desktop",
+                                        age_seconds=age, foreground_ok=True)
+    assert ok(60.0) is None

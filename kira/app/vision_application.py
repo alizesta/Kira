@@ -96,9 +96,14 @@ class VisionApplicationService:
     def consume_result(self, *, enabled: bool, profile: str | None, ok: bool,
                        result: Any, source: str = GAME_SOURCE,
                        window_info: dict | None = None,
-                       session_id: str | None = None) -> str | None:
+                       session_id: str | None = None,
+                       age_seconds: float | None = None, foreground_ok: bool | None = None) -> str | None:
         if not self.capture_allowed(enabled, profile, source=source, window_info=window_info):
             return None
+        if age_seconds is not None:                      # freshness/privacy label (HNS-132): only a fresh frame becomes evidence
+            from ..harness.vision_policy import label, usable
+            if not usable(label(opted_in=True, age_seconds=age_seconds, foreground_ok=foreground_ok)):
+                return None
         message = str(result or "").strip()
         if not ok and not message:
             message = "تحلیل تصویر ناموفق بود."
