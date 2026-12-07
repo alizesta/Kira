@@ -314,7 +314,7 @@ val writeReleaseProvenance by tasks.registering {
                 "artifact=" + apk.name,
                 "artifact_sha256=" + digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) },
                 "gradle_version=" + gradle.gradleVersion,
-                "android_gradle_plugin=9.5.0",
+                "android_gradle_plugin=9.4.0",
                 "kotlin_compose_plugin=2.5.0",
                 "android_ndk=29.0.14206865",
                 "rust_cargo_lock_sha256=" + (if (cargoLock.isFile) sha256(cargoLock) else "missing"),

@@ -73,33 +73,35 @@ No selected-tab global or implicit active-character singleton may be used as the
 
 | Component | Selected baseline | Reason / constraint |
 |---|---:|---|
-| JDK | 17 | Required baseline in AGP 9.5 release compatibility information |
-| Android Gradle Plugin | 9.5.0 | Stable release supporting compile API 37 |
-| Gradle Wrapper | 9.9.3 | Current stable patch with security fixes; AGP 9.5 requires Gradle 9.6.0 or newer |
-| Kotlin Compose compiler plugin | 2.5.0 | Stable Compose plugin release. Kotlin 2.5.0 is compatible with Gradle 8.14–9.8.1; Gradle 9.9.3 is newer than that fully-tested range and must be verified at the Phase 1 build gate |
+| JDK | 17 | Required by the selected Android Gradle Plugin line |
+| Android Gradle Plugin | 9.4.0 | Within Kotlin 2.5.0's fully supported AGP range and supports compile API 37 |
+| Gradle Wrapper | 9.8.1 | Within Kotlin 2.5.0's fully supported Gradle range and above AGP 9.4's Gradle 9.6 minimum |
+| Kotlin Compose compiler plugin | 2.5.0 | Fully supported with Gradle 8.14–9.8.1 and AGP 8.8.2–9.4.1 |
 | Compose BOM | 2026.09.00 | Stable BOM snapshot; keeps Compose artifacts aligned |
-| compileSdk | 37 | Supported by AGP 9.5 |
+| compileSdk | 37 | Supported by AGP 9.4.0 |
 | targetSdk | 36 | Current app target baseline; re-evaluate against Play policy before release |
 | minSdk | 26 | Android 8.0 baseline inherited from legacy app |
-| Build Tools | AGP-managed 36.0.0 | Use AGP default unless a concrete native dependency requires a pin |
-| NDK | Not required for the first text-chat slice | Pin only when the sherpa/Rust native work reaches its owning phase; AGP 9.5 default is 28.2.13676358 |
-| Primary production ABI | arm64-v8a | Initial physical-device target |
+| Build Tools | AGP-managed 36.0.0 | AGP 9.4 default; do not add an independent pin |
+| Android NDK | 29.0.14206865 | Required by the current Gradle preBuild Rust JNI task and 16 KB-alignment target; do not replace with the AGP default without revalidating native outputs |
+| Rust toolchain | 1.100.1 | Pinned by rust/rust-toolchain.toml for the Android aggregation crate |
+| cargo-ndk | 4.1.2 | Exact version checked by the Gradle native-build preflight |
+| Primary production ABI | arm64-v8a | Initial physical-device target; x86_64 remains opt-in |
 | Emulator ABI | x86_64 | Development/emulator coverage where supported by native dependencies |
 
-The legacy build used AGP 9.3.1 / Gradle 9.7.0 / Kotlin Compose plugin 2.4.21 / compileSdk 37. The new baseline adopts the stable Kotlin 2.5.0 Compose plugin released on 2026-12-02. That pair was close to compatible, but this baseline adopts the newer stable AGP/Gradle line. The project must prove the selected combination at the Phase 1 exit gate before it is treated as build-verified.
+The legacy build used AGP 9.3.1 / Gradle 9.7.0 / Kotlin Compose plugin 2.4.21 / compileSdk 37. The current baseline selects AGP 9.4.0, Gradle 9.8.1 and Kotlin Compose plugin 2.5.0 so both Gradle and AGP are inside Kotlin's published fully supported ranges; AGP 9.4.0 also supports compile API 37. The wrapper distribution and JAR checksums are pinned. This is a compatibility reconciliation, not evidence that the project has synced or built: the selected combination still requires the local Phase 1 build gate.
 
 ### Direct dependency and license inventory
 
 | Dependency | Legacy pinned version | License observed / expected | Phase |
 |---|---:|---|---|
-| Android Gradle Plugin | 9.3.1 in legacy; baseline 9.5.0 | Apache-2.0 | Foundation |
-| Gradle distribution/wrapper | 9.7.0 in legacy; baseline 9.9.1 | Apache-2.0 | Foundation |
+| Android Gradle Plugin | 9.3.1 in legacy; baseline 9.4.0 | Apache-2.0 | Foundation |
+| Gradle distribution/wrapper | 9.7.0 in legacy; baseline 9.8.1 | Apache-2.0 | Foundation |
 | Kotlin Compose plugin | 2.5.0 | Apache-2.0 | Foundation |
 | AndroidX Core KTX | 1.19.1 | Apache-2.0 | Foundation |
 | AndroidX Activity Compose | 1.13.0 | Apache-2.0 | Foundation |
 | Jetpack Compose BOM / Material 3 | 2026.09.00 | Apache-2.0 | Foundation |
 | OkHttp | 4.12.0 | Apache-2.0 | Remote transport phase |
-| sherpa-onnx | v2.0.2 | Apache-2.0 for runtime; each downloaded model has its own license/provenance requirement | Voice phase |
+| sherpa-onnx | v2.0.3 | Apache-2.0 for runtime; each downloaded model has its own license/provenance requirement | Voice phase |
 | JUnit | 4.13.2 | EPL-1.0 | Phase-end JVM tests |
 
 License review is limited to direct dependencies and upstream project metadata. Transitive dependency licenses, actual resolved artifact versions, native AAR contents and model-specific licenses must be generated/reviewed after dependency resolution. Do not ship a model merely because the runtime is Apache-2.0.
@@ -163,9 +165,9 @@ This command is the selected local build entry point, not a claim that it has ru
 
 - [Canonical Kira Harness architecture](../docs/KIRA_HARNESS_ARCHITECTURE_FA.md)
 - [Canonical desktop implementation tracker](../rust/PROJECT_TRACKER.md)
-- [Android Gradle Plugin 9.5 compatibility and API 37 support](https://developer.android.com/build/releases/agp-9-5-0-release-notes)
+- [Android Gradle Plugin 9.4.0 compatibility and API 37 support](https://developer.android.com/build/releases/agp-9-4-0-release-notes)
 - [AGP / Gradle compatibility matrix](https://developer.android.com/build/releases/about-agp)
-- [Gradle 9.9.3 release notes and security fixes](https://docs.gradle.org/9.9.3/release-notes.html) — distribution SHA-256: `4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b`
+- [Gradle 9.8.1 release notes](https://docs.gradle.org/9.8.1/release-notes.html) — distribution SHA-256: `dce76f55f8e251a3a1f130eb120f30b3d271de2b76c9b0729d316b5a1b6dc01f`; wrapper JAR SHA-256: `3b8a25775a69158b5ad2b1d17a80a88dc7b40a352a73eb27d06c612a7ce68e98`
 - [Kotlin 2.5.0 release notes](https://kotlinlang.org/docs/whatsnew25.html) · [Compose plugin 2.5.0](https://plugins.gradle.org/plugin/org.jetbrains.kotlin.plugin.compose/2.5.0)
 - [Compose BOM guidance](https://developer.android.com/develop/ui/compose/bom)
 - [OkHttp 4.12.0 Maven license metadata](https://central.sonatype.com/artifact/com.squareup.okhttp3/okhttp/4.12.0/bundle)
