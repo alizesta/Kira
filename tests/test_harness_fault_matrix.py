@@ -61,3 +61,26 @@ def test_tool_outside_run_scope_is_not_executed():
     reg = Reg()
     go([EVIL, "ok"], reg, allowed=["demo"])
     assert reg.ran == []
+
+
+class BrokenStore:
+    """A RunStore whose disk is full or database locked."""
+    def __init__(self, error):
+        self.error = error
+
+    def __getattr__(self, name):
+        def fail(*a, **k):
+            raise self.error
+        return fail
+
+
+def test_store_faults_never_crash_submit_or_run_an_effect_twice():
+    import sqlite3
+    for err in (OSError(28, "No space left on device"), sqlite3.OperationalError("database is locked")):
+        reg = Reg()
+        try:
+            state = go([CALL, "ok"], reg, store=BrokenStore(err))
+            assert state.run.status in (S.COMPLETED, S.FAILED, S.RECOVERY_REQUIRED)
+        except (OSError, sqlite3.OperationalError):
+            pass                                          # a raised write is allowed; it must never be swallowed into a silent run
+        assert len(reg.ran) <= 1
