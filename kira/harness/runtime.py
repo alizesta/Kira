@@ -156,7 +156,9 @@ class HarnessRuntime:
             trace("run_handoff", run_id=state.run.run_id.value, new_profile=new_profile_id)
             return state
 
-    def resume(self, state: RunState, approved: bool) -> RunState:
+    def resume(self, state: RunState, approved: bool, finish: bool = False) -> RunState:
+        """Answer the approval. `finish` ends the Run after this one action instead of asking the model again:
+        used for a restored Run, which has no model route after a restart (HNS-036)."""
         with state.lock:
             if state.run.status != S.PAUSED or state.pending is None:
                 raise ValueError("run is not waiting for approval")
@@ -171,21 +173,25 @@ class HarnessRuntime:
             stale = bool(expires) and time.time() > expires
 
             def step(st):
+                refusal = ""
                 if approved and stale:
-                    self._to(st, S.ACTION_RESULT)
-                    self._feed(st, call["tool"], "denied", "مهلت این تأیید تمام شده؛ اجرا نشد. در صورت نیاز دوباره درخواست کن.")
+                    refusal = "مهلت این تأیید تمام شده؛ اجرا نشد. در صورت نیاز دوباره درخواست کن."
                 elif approved and not intact:                # what was shown is not what would run
-                    self._to(st, S.ACTION_RESULT)
-                    self._feed(st, call["tool"], "denied", "مشخصات عملیات بعد از درخواست تأیید تغییر کرده؛ اجرا نشد.")
+                    refusal = "مشخصات عملیات بعد از درخواست تأیید تغییر کرده؛ اجرا نشد."
                 elif not approved:
+                    refusal = "کاربر این عملیات را رد کرد؛ اجرا نشد."
+                if refusal:
                     self._to(st, S.ACTION_RESULT)
-                    self._feed(st, call["tool"], "denied", "کاربر این عملیات را رد کرد؛ اجرا نشد.")
+                    self._feed(st, call["tool"], "denied", refusal)
                 else:
                     self._to(st, S.POLICY_CHECK)
                     self.registry.access.grant(call["tool"], call["args"])
                     self._execute(st, call, confirmed=True)
                 if st.run.status == S.ACTION_RESULT:
-                    self._loop(st)
+                    if finish:
+                        self._finish(st, refusal)
+                    else:
+                        self._loop(st)
 
             self._guard(state, step)
         return state
@@ -339,6 +345,16 @@ class HarnessRuntime:
             return False
         state.output = f"✅ {res.text}"
         return True
+
+    def _finish(self, state, refusal=""):
+        """A restored Run has no model route: show the one action's real result and end the Run (HNS-036)."""
+        res = state.last_result
+        if refusal:
+            state.output = refusal
+        elif res is not None:
+            state.output = f"✅ {res.text}" if res.status == OK else f"❌ انجام نشد: {res.text}"
+        self._to(state, S.FINALIZING)
+        self._to(state, S.COMPLETED)
 
     def _execute(self, state, call, confirmed=False):
         name, args = call["tool"], call.get("args") or {}
