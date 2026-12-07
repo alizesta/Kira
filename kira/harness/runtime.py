@@ -18,6 +18,7 @@ from .contracts.identity import CharacterId, ConversationId, ProfileId, RunId, S
 from .compaction import compact
 from .dispatcher import Dispatcher
 from .ledger import RunMetrics
+from .contracts.result import Outcome, describe, outcome_of
 from .contracts.risk import APPROVAL_TTL, POLICY_VERSION
 from .contracts.run import Run, RunInput, RunStatus as S
 from .lifecycle.state_machine import TERMINAL, transition
@@ -342,9 +343,9 @@ class HarnessRuntime:
         """One successful call of a self-explanatory tool shows its own output instead of paying a second model call."""
         from ..tools import fast_commands
         res = state.last_result
-        if res is None or res.status != OK or not fast_commands.is_direct_result_tool(res.tool):
+        if res is None or outcome_of(res) != Outcome.SUCCESS or not fast_commands.is_direct_result_tool(res.tool):
             return False
-        state.output = f"✅ {res.text}"
+        state.output = describe(res)
         return True
 
     def _finish(self, state, refusal=""):
@@ -353,7 +354,7 @@ class HarnessRuntime:
         if refusal:
             state.output = refusal
         elif res is not None:
-            state.output = f"✅ {res.text}" if res.status == OK else f"❌ انجام نشد: {res.text}"
+            state.output = describe(res)                      # one bounded wording for every outcome (HNS-072)
         self._to(state, S.FINALIZING)
         self._to(state, S.COMPLETED)
 
