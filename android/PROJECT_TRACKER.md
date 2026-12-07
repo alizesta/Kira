@@ -221,6 +221,8 @@ The previous implementation plan AND-000–AND-040 is preserved verbatim in [the
 
 **Execution rule:** work in dependency order. Do not start broad refactors before establishing a reproducible build/test baseline. Preserve the native modular-monolith architecture and the single Harness/Core orchestration authority. Do not create a second Android Harness, duplicate Rust domain ownership, or use GitHub Actions unless the owner explicitly authorizes it.
 
+**Current handoff:** AND-041 configuration work is on `feature/android-harness`; local build proof remains blocked by the missing Android toolchain in the current execution environment. Do not start AND-042 until the AND-041 build gate has actually run.
+
 ## 8.1 Open carry-over tasks from the archived implementation plan
 
 The following original tasks were not complete at the time of archival. Their original IDs are retained and they are restored here in original phase/dependency order. A task may have partial implementation; the status remains blocked until its stated acceptance evidence exists. These carry-overs are part of the active queue and must not be silently treated as completed.
@@ -249,7 +251,7 @@ The following original tasks were not complete at the time of archival. Their or
 
 ### Phase A — Establish a trustworthy verification baseline (AND-041–AND-042)
 
-- [ ] **AND-041 — Reconcile and prove the Android build toolchain.** Inspect the actual Gradle wrapper, AGP, Kotlin/Compose plugin, JDK, SDK/Build Tools and NDK configuration against the frozen baseline in `ANDROID_BASELINE.md`. Resolve the documented Gradle 9.9.3 / Kotlin 2.5.0 compatibility risk with a reproducible local sync and build. Remove the default JitPack repository unless a concrete dependency requires it; remove unnecessary NDK pinning or document its exact native-build requirement. Verify wrapper JAR/scripts and dependency resolution. Record exact versions and commands; do not claim success from configuration inspection alone.
+- [!] **AND-041 — Reconcile and prove the Android build toolchain. BLOCKED — source/configuration reconciliation is committed, but the required local Gradle sync, dependency resolution, Kotlin compile, Rust NDK build and APK build cannot run in the current GitHub-only environment because JDK 17, Android SDK Platform 37, NDK 29.0.14206865 and cargo-ndk 4.1.2 are unavailable.** Implemented: AGP 9.4.0 + Gradle 9.8.1 + Kotlin Compose 2.5.0; removed unused JitPack; retained and documented the required NDK/Rust native build; updated toolchain/build documentation and wrapper checksums. Safe next action: run the documented local `:app:assembleDebug` gate in a provisioned Android checkout and record actual output. GitHub Actions were not used; the tracker requires explicit owner authorization.
 - [ ] **AND-042 — Establish an executable automated test gate.** Run the existing Android JVM/JUnit suite and relevant Rust tests/checks with the pinned toolchain; repair test compilation, fixtures and environment failures. Add a repeatable local verification entry point that runs Kotlin compile/tests, Android debug assembly and Rust checks without GitHub Actions. Record which tests genuinely ran and their results; distinguish unavailable device/backend checks from passing tests.
 
 ### Phase B — Reduce structural complexity without changing product behavior (AND-043–AND-044)
