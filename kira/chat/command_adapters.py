@@ -33,6 +33,7 @@ def create_default_command_registry(
     desktop_action_matcher: Callable[[str], str | None],
     desktop_action_handler: Callable[[str], Any],
     game_mode_handler: Callable[[str], str] | None = None,
+    schedule_handler: Callable[[str, int], bool] | None = None,
 ) -> CommandRegistry:
     """Build the compatibility adapter set from injected existing command owners."""
     registry = CommandRegistry(permission_checker=permission_checker)
@@ -133,6 +134,27 @@ def create_default_command_registry(
             )
         return NO_MATCH
 
+    if schedule_handler is not None:
+        from .schedule_command import parse_schedule
+
+        def match_schedule(text, context):
+            parsed = None if context.metadata.get("has_attachments") else parse_schedule(text)
+            return {"minutes": parsed[0], "task": parsed[1]} if parsed else None
+
+        def execute_schedule(_context, arguments):
+            ok = schedule_handler(str(arguments["task"]), int(arguments["minutes"]))
+            return "کار پس‌زمینه زمان‌بندی شد." if ok else "کارهای پس‌زمینه خاموش است؛ اول از تنظیمات روشنش کن."
+
+        registry.register(CommandDefinition(
+            command_id="chat.schedule",
+            name="schedule",
+            description="Queue a background job after a delay (minutes) in the existing background service.",
+            parameters={"type": "object", "properties": {"minutes": {"type": "integer"}, "task": {"type": "string"}},
+                        "required": ["minutes", "task"], "additionalProperties": False},
+            required_permissions=(),
+            matcher=match_schedule,
+            handler=execute_schedule,
+        ))
     registry.register(CommandDefinition(
         command_id="chat.game_mode",
         name="game_mode",

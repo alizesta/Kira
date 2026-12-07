@@ -744,6 +744,7 @@ class ChatController(WindowFeatureController):
             desktop_action_matcher=match_safe_action,
             desktop_action_handler=lambda text: run_safe_action(text, allow_desktop=True),
             game_mode_handler=lambda action: self.feature_controller("attachments_vision").handle_game_mode_command(action),
+            schedule_handler=lambda task, minutes: self.feature_controller("session").schedule_background(task, minutes),
         )
         self.context.services.chat_application_service.set_command_registry(registry)
         self.command_registry = registry

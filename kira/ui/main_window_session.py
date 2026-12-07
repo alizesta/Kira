@@ -1242,6 +1242,14 @@ class SessionController(WindowFeatureController):
         except Exception:  # noqa: BLE001 - optional feature never interrupts chat
             _log.exception("Background pulse failed")
 
+    def schedule_background(self, task: str, minutes: int) -> bool:
+        """`/schedule`: queue the text in the one background service (created on first use); False when the owner has it off."""
+        import time
+        if getattr(self, "_background_service", None) is None:
+            self.background_pulse()
+        service = getattr(self, "_background_service", None)
+        return bool(service and service.schedule(task, time.time() + max(0, int(minutes)) * 60))
+
     def _paint_suggestions(self):
         """Show each new proactive suggestion as a card in the visible chat: text plus accept / dismiss links."""
         from .proactive_cards import card_html
