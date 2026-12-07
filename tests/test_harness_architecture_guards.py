@@ -42,3 +42,17 @@ class ArchitectureGuards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_registry_execute_has_only_the_known_call_sites():
+    """HNS-070: every capability call (native, MCP, plugin, UI) ends in ToolRegistry.execute from one of these places."""
+    import re
+    from pathlib import Path
+    allowed = {"kira/harness/dispatcher.py", "kira/harness/background_profile.py", "kira/harness/adapters_chat.py",
+               "kira/harness/plan_loop.py", "kira/tools/agent.py"}
+    found = set()
+    for p in Path("kira").rglob("*.py"):
+        if re.search(r"\bregistry\.execute\(", p.read_text(encoding="utf-8")):
+            found.add(p.as_posix())
+    extra = {f for f in found if f not in allowed and not f.startswith("kira/tools/")}
+    assert not extra, extra
