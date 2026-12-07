@@ -56,3 +56,10 @@ def test_registry_execute_has_only_the_known_call_sites():
             found.add(p.as_posix())
     extra = {f for f in found if f not in allowed and not f.startswith("kira/tools/")}
     assert not extra, extra
+
+
+def test_planner_module_makes_no_execution_decisions():
+    import pathlib
+    src = pathlib.Path("kira/tools/planner.py").read_text(encoding="utf-8")
+    for banned in ("registry.execute(", "subprocess", "os.system", ".run_tool("):
+        assert banned not in src
