@@ -106,3 +106,27 @@ def test_patch_binding_refuses_path_outside_plan():
     b = PatchBinding("p1", "h", "rev", ("kira/a.py",), approved=True)
     assert b.check("p1", "h", "rev", ["kira/a.py"]) is None
     assert b.check("p1", "h", "rev", ["kira/b.py"])
+
+
+def test_deliver_and_verify_steps_use_the_supervisor_and_roll_back_when_unhealthy():
+    import pytest
+    from types import SimpleNamespace
+    from kira.harness.kse_steps import deliver_step, verify_step
+
+    class Dep:
+        rolled = False
+
+        def activate_staged_candidate(self, bundle_id):
+            return SimpleNamespace(bundle_id=bundle_id, source_commit="c", active_path="p")
+
+        def rollback(self):
+            self.rolled = True
+    dep, holder = Dep(), {}
+    with pytest.raises(RuntimeError):
+        deliver_step(dep, holder, lambda: "b1")()                    # no binding from stage: refused
+    holder.update(binding=object(), artifact=object())
+    assert deliver_step(dep, holder, lambda: "b1")()
+    sha, healthy = verify_step(dep, holder, lambda active: False)()
+    assert healthy is False and dep.rolled
+    with pytest.raises(RuntimeError):
+        verify_step(dep, {}, lambda a: True)()

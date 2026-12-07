@@ -135,3 +135,30 @@ def report_step(orchestrator, report_dir, introspection=None):
         store_report(report, Path(report_dir))
         return report.report_sha256
     return run
+
+
+def deliver_step(deployment, holder, bundle_id_getter):
+    """Real deliver phase: only the supervisor adapter activates; the staged patch binding must exist (carried from stage).
+    Returns the activation sha256 the orchestrator records."""
+    def run():
+        if holder.get("binding") is None or holder.get("artifact") is None:
+            raise RuntimeError("deliver refused: no approved patch binding from the stage phase")
+        active = deployment.activate_staged_candidate(bundle_id_getter())
+        holder["active"] = active
+        return hashlib.sha256(json.dumps([active.bundle_id, active.source_commit, active.active_path]).encode()).hexdigest()
+    return run
+
+
+def verify_step(deployment, holder, health_check):
+    """Real verify phase: the active update must be the delivered one and healthy; an unhealthy update is rolled back
+    by the supervisor. Returns (sha256, healthy)."""
+    def run():
+        active = holder.get("active")
+        if active is None:
+            raise RuntimeError("verify refused: nothing was delivered")
+        healthy = bool(health_check(active))
+        if not healthy and hasattr(deployment, "rollback"):
+            deployment.rollback()
+        sha = hashlib.sha256(json.dumps([active.bundle_id, healthy]).encode()).hexdigest()
+        return sha, healthy
+    return run

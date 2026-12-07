@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 from .kse_profile import KseRun
-from .kse_steps import diagnose_step, inspect_step, plan_step, report_step, review_step, stage_step, validate_step
+from .kse_steps import deliver_step, diagnose_step, inspect_step, plan_step, report_step, review_step, stage_step, validate_step, verify_step
 
 
 class OwnerApproval:
@@ -43,7 +43,9 @@ def _unavailable(name):
 
 class MaintenanceService:
     def __init__(self, store, introspection, health, planner, journal_dir, extra_steps: dict | None = None, character_id="kira",
-                 patch_service=None, changes=None, staging_worktree=None, validation_registry=None, owner_results=None):
+                 patch_service=None, changes=None, staging_worktree=None, validation_registry=None, owner_results=None,
+                 deployment=None, bundle_id=None, health_check=None):
+        self.deployment, self.bundle_id, self.health_check = deployment, bundle_id, health_check
         self.patch_service, self.changes, self.staging_worktree = patch_service, changes, staging_worktree
         self.validation_registry, self.owner_results, self.staged = validation_registry, owner_results, {}
         self.store, self.introspection, self.health, self.planner = store, introspection, health, planner
@@ -73,6 +75,9 @@ class MaintenanceService:
                 steps["validate"] = validate_step(self.validation_registry, self.staging_worktree,
                                                   lambda: self.staged["artifact"].patch_sha256, owner_results=self.owner_results,
                                                   source_revision=revision, correlation_id=corr)
+        if self.deployment and self.bundle_id and self.health_check:
+            steps["deliver"] = deliver_step(self.deployment, self.staged, self.bundle_id)
+            steps["verify"] = verify_step(self.deployment, self.staged, self.health_check)
         steps["report"] = report_step(orch, self.journal_dir / "reports")
         steps.update(self.extra)
         self.task = (task_id, revision, corr)
