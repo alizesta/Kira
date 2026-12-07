@@ -134,37 +134,14 @@ def run_fixed(
 
     try:
         process = subprocess.Popen(command, **options)
-        deadline = time.monotonic() + max(0.1, float(timeout))
-        while True:
-            if cancel_event is not None and cancel_event.is_set():
-                try:
-                    # If the process has already exited and its output is ready,
-                    # preserve the completed result instead of misreporting Stop.
-                    stdout, stderr = process.communicate(timeout=0)
-                    break
-                except subprocess.TimeoutExpired:
-                    _terminate_process_tree(process)
-                    process.communicate()
-                    return {
-                        "ok": False,
-                        "error": "عملیات با درخواست Stop متوقف شد.",
-                        "fatal": True,
-                        "cancelled": True,
-                    }
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                _terminate_process_tree(process)
-                process.communicate()
-                return {
-                    "ok": False,
-                    "error": f"پاسخ API {api_name} بیش از {str(timeout).translate(_FA_DIGITS)} ثانیه طول کشید",
-                    "fatal": True,
-                }
-            try:
-                stdout, stderr = process.communicate(timeout=min(0.1, remaining))
-                break
-            except subprocess.TimeoutExpired:
-                continue
+        from ..harness.process_limits import communicate_capped
+        stdout, stderr, status = communicate_capped(process, timeout=timeout, cancel_event=cancel_event, kill=_terminate_process_tree)
+        if status == "cancelled":
+            return {"ok": False, "error": "عملیات با درخواست Stop متوقف شد.", "fatal": True, "cancelled": True}
+        if status == "timeout":
+            return {"ok": False, "error": f"پاسخ API {api_name} بیش از {str(timeout).translate(_FA_DIGITS)} ثانیه طول کشید", "fatal": True}
+        if status == "overflow":
+            return {"ok": False, "error": "خروجی اسکریپت از سقف مجاز بیشتر شد و متوقف شد.", "fatal": True}
     except FileNotFoundError:
         return {"ok": False, "error": "Windows PowerShell (powershell.exe) پیدا نشد", "fatal": True}
     except OSError as exc:
