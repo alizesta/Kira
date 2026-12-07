@@ -1196,14 +1196,17 @@ class SessionController(WindowFeatureController):
 
     def background_pulse(self):
         """Owner opt-in background work: the existing UI poll is the only timer. The Run executes on a worker thread
-        (it calls the model); finished results are shown here, on the UI thread, never from the worker."""
+        (it calls the model); finished results and proactive suggestions are shown here, on the UI thread, never from the worker."""
         import threading
         try:
             service = getattr(self, "_background_service", None)
             if service is None:
                 from ..app.background_application import BackgroundApplicationService
                 from ..harness.adapters_chat import background_runtime
+                from ..harness.signal_sources import settings_schedule
+                from .proactive_cards import SuggestionBoard
                 self._background_events = []
+                self._suggestion_board = SuggestionBoard()
                 services = self.context.services
 
                 def factory():
@@ -1221,19 +1224,46 @@ class SessionController(WindowFeatureController):
 
                 service = self._background_service = BackgroundApplicationService(
                     lambda: services.settings, factory, notify,
+                    signal_sources=(settings_schedule(lambda: services.settings),),
                     character_id=str(getattr(getattr(self.context.state, "front", None), "cid", "") or "kira"))
                 self._background_lock = threading.Lock()
             while self._background_events:
                 self.add_chat("assistant", self._background_events.pop(0))
+            self._paint_suggestions()
+            board = self._suggestion_board
             if self._background_lock.acquire(blocking=False):
                 def work():
                     try:
-                        service.pulse()
+                        board.apply_answers(service)            # the owner's clicks, applied off the UI thread
+                        board.offer(service.pulse())
                     finally:
                         self._background_lock.release()
                 threading.Thread(target=work, daemon=True, name="kira-background").start()
         except Exception:  # noqa: BLE001 - optional feature never interrupts chat
             _log.exception("Background pulse failed")
+
+    def _paint_suggestions(self):
+        """Show each new proactive suggestion as a card in the visible chat: text plus accept / dismiss links."""
+        from .proactive_cards import card_html
+        for item in self._suggestion_board.take_new():
+            view = getattr(getattr(self.context.state, "front", None), "view", None)
+            if view is None:
+                continue
+            view.append(card_html(item))
+            bar = view.verticalScrollBar()
+            bar.setValue(bar.maximum())
+            if not self.window.isActiveWindow():
+                QApplication.alert(self.window, 0)
+
+    def _answer_suggestion(self, action, sid):
+        """The owner clicked a card link. A stale or repeated click does nothing; accepting only queues a normal background Job."""
+        from .proactive_cards import ACCEPT_PLAIN, ACCEPT_WITH_ACTION
+        board = getattr(self, "_suggestion_board", None)
+        if board is None:
+            return
+        item = board.answer(action, sid)
+        if item is not None and action == "accept":
+            self.add_chat("assistant", ACCEPT_WITH_ACTION if item.action else ACCEPT_PLAIN)
 
     def maybe_proactive_checkin(self):
         """Apply desktop-only safety gates, then delegate Initiative policy to its application service."""
@@ -1604,6 +1634,11 @@ class SessionController(WindowFeatureController):
         """Handle local message actions while preserving normal external links."""
         if url.scheme() == "kira-action":
             parts = [part for part in url.path().strip("/").split("/") if part]
+            from .proactive_cards import parse_link
+            answered = parse_link(parts)
+            if answered is not None:                         # a proactive suggestion card (HNS-183)
+                self._answer_suggestion(*answered)
+                return
             if len(parts) >= 3 and parts[0] == "message":
                 action, key = parts[1], parts[2]
             else:
