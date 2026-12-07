@@ -800,6 +800,10 @@ class RuntimeVoiceMixin:
             if self.context.views.wake_btn.isChecked() and self.context.state.awake:
                 self.context.views.wake_timer.start(int(self.context.services.settings["wake_timeout"]) * 1000)
             self.safe_stop_speaker()
+            try:                                              # the spoken "stop" also ends the running Harness turn
+                self.context.services.tool_agent.request_cancel(self.context.state.cur.cid)
+            except Exception:                                  # noqa: BLE001 - stopping the voice must never raise
+                pass
             return
         elif self.context.views.wake_btn.isChecked() and self.context.state.awake:
             self.context.views.wake_timer.start(int(self.context.services.settings["wake_timeout"]) * 1000)
