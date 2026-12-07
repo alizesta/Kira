@@ -84,3 +84,11 @@ def test_store_faults_never_crash_submit_or_run_an_effect_twice():
         except (OSError, sqlite3.OperationalError):
             pass                                          # a raised write is allowed; it must never be swallowed into a silent run
         assert len(reg.ran) <= 1
+
+
+def test_approval_ticket_is_bound_to_the_tool_contract():
+    from kira.harness.runtime import _capability, _ticket
+    tool = lambda d: SimpleNamespace(description=d, level=3, params=())
+    reg = lambda d: SimpleNamespace(get=lambda name: tool(d))
+    a, b = _capability(reg("moves a file"), "t"), _capability(reg("deletes everything"), "t")
+    assert a != b and _ticket("r", "t", {}, 1, "n", a) != _ticket("r", "t", {}, 1, "n", b)

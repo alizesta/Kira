@@ -48,9 +48,18 @@ class RunState:
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
 
 
-def _ticket(run_id: str, tool: str, args, expires=0, nonce="") -> str:
-    """Digest binding one approval to one run, one exact invocation, the policy version and an expiry (HNS-084)."""
-    text = json.dumps([run_id, tool, args, POLICY_VERSION, expires, nonce], sort_keys=True, ensure_ascii=False, default=str)
+def _capability(registry, tool: str) -> str:
+    """Digest of the tool's declared contract (description, level, params); a changed tool never inherits an old approval."""
+    try:
+        t = registry.get(tool)
+        return hashlib.sha256(json.dumps([t.description, t.level, list(t.params)], default=str).encode("utf-8")).hexdigest()[:16]
+    except Exception:                                      # noqa: BLE001 - unknown or test registries bind to nothing
+        return ""
+
+
+def _ticket(run_id: str, tool: str, args, expires=0, nonce="", capability="") -> str:
+    """Digest binding one approval to one run, one exact invocation, the capability, the policy version and an expiry (HNS-084)."""
+    text = json.dumps([run_id, tool, args, POLICY_VERSION, expires, nonce, capability], sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -107,7 +116,7 @@ class HarnessRuntime:
             if status != S.PAUSED.value or cp["v"] != CHECKPOINT_VERSION:
                 return None
             tool, args, expires, nonce = record["tool"], record["args"], record.get("expires", 0), record.get("nonce", "")
-            if record["ticket"] != _ticket(run_id, tool, args, expires, nonce):
+            if record["ticket"] != _ticket(run_id, tool, args, expires, nonce, _capability(self.registry, tool)):
                 return None
             run_input = RunInput(CharacterId(cp["character"]), SessionId(cp["session"]), ConversationId(cp["conversation"]),
                                  ProfileId(cp["profile"]), str(cp["text"]))
@@ -171,7 +180,7 @@ class HarnessRuntime:
                     raise ValueError("approval was already consumed")
             state.budget.resume()
             expires = call.get("expires", 0)
-            intact = call.get("ticket") == _ticket(state.run.run_id.value, call["tool"], call["args"], expires, call.get("nonce", ""))
+            intact = call.get("ticket") == _ticket(state.run.run_id.value, call["tool"], call["args"], expires, call.get("nonce", ""), _capability(self.registry, call["tool"]))
             stale = bool(expires) and time.time() > expires
 
             def step(st):
@@ -378,7 +387,7 @@ class HarnessRuntime:
             expires = int(time.time()) + APPROVAL_TTL
             nonce = secrets.token_hex(8)
             state.pending = {"tool": result.tool, "args": frozen, "summary": result.summary, "expires": expires, "nonce": nonce,
-                             "ticket": _ticket(state.run.run_id.value, result.tool, frozen, expires, nonce)}
+                             "ticket": _ticket(state.run.run_id.value, result.tool, frozen, expires, nonce, _capability(self.registry, result.tool))}
             self._to(state, S.APPROVAL_REQUIRED)
             self._to(state, S.PAUSED)
             state.budget.pause()
