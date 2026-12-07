@@ -13,7 +13,7 @@ from .background import Job
 
 KINDS = ("perception", "memory", "schedule")
 COOLDOWN = 3600.0                    # same signal key: at most once an hour
-DISMISS_COOLDOWN = 7 * 86400.0       # a dismissed key stays quiet for a week
+DISMISS_COOLDOWN = 7 * 86400.0       # an answered (accepted or dismissed) key stays quiet for a week
 MAX_PER_DAY = 5
 TEXT_LIMIT = 200
 
@@ -71,9 +71,13 @@ class ProactiveAdvisor:
         return out
 
     def accept(self, sid: str, queue=None) -> Job | None:
-        """The owner said yes. With an action, the Job is queued (queue.add) and returned; None if unknown or no action."""
+        """The owner said yes. With an action, the Job is queued (queue.add) and returned; None if unknown or no action.
+        An answered suggestion is not offered again for a week, whether or not it had an action."""
         item = self._pending.pop(sid, None)
-        if item is None or not item.action:
+        if item is None:
+            return None
+        self._quiet_until[item.key] = self.clock() + DISMISS_COOLDOWN
+        if not item.action:
             return None
         job = Job(f"proactive:{item.sid}", self.character_id, item.action)
         if queue is not None and not queue.add(job):
