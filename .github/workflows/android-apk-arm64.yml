@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-arm64-apk-${{ github.ref }}
+  # Each ARM64 artifact request gets its own runner instead of waiting behind an older compile.
+  group: android-arm64-apk-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
