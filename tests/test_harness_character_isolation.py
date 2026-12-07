@@ -86,3 +86,12 @@ def test_run_plan_has_stable_action_ids_and_acceptance(tmp_path):
     assert plan.action_id(plan.steps[0]) == "run-9:1" == plan.action_id(plan.steps[0])
     acc = plan.acceptance()
     assert acc["steps"] == 2 and acc["done"] == 1 and acc["verified"] == 1 and acc["goal_verified"] is False
+
+
+def test_character_resolution_reads_only_its_own_overrides():
+    from kira.harness.character_resolution import resolve_character
+    settings = {"character_voice": {"ren": {"rate": 5}, "mika": {"rate": -5}}, "character_notes": {"ren": "n"}}
+    ren = resolve_character(settings, {"id": "ren", "name": "Ren", "prompt": "p"})
+    mika = resolve_character(settings, {"id": "mika", "name": "Mika"})
+    assert ren.voice == {"rate": 5} and ren.notes == "n" and ren.prompt == "p"
+    assert mika.voice == {"rate": -5} and mika.notes == "" and resolve_character({}, {}).character_id == "kira"
