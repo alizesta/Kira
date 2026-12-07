@@ -1194,6 +1194,47 @@ class SessionController(WindowFeatureController):
         if kind in ("user", "assistant"):
             self._schedule_conversation_list_refresh()
 
+    def background_pulse(self):
+        """Owner opt-in background work: the existing UI poll is the only timer. The Run executes on a worker thread
+        (it calls the model); finished results are shown here, on the UI thread, never from the worker."""
+        import threading
+        try:
+            service = getattr(self, "_background_service", None)
+            if service is None:
+                from ..app.background_application import BackgroundApplicationService
+                from ..harness.adapters_chat import background_runtime
+                self._background_events = []
+                services = self.context.services
+
+                def factory():
+                    return background_runtime(services.tool_agent, self.context.session.client,
+                                              "You are Kira working in the background. Be brief; use only the tools you are given.")
+
+                def notify(job, state, event):
+                    text = ""
+                    if event == "completed" and state is not None:
+                        text = str(getattr(state, "output", "") or "").strip()
+                    elif event == "needs_approval":
+                        text = "یه کار پس‌زمینه منتظر تأییدته."
+                    if text:
+                        self._background_events.append(text)
+
+                service = self._background_service = BackgroundApplicationService(
+                    lambda: services.settings, factory, notify,
+                    character_id=str(getattr(getattr(self.context.state, "front", None), "cid", "") or "kira"))
+                self._background_lock = threading.Lock()
+            while self._background_events:
+                self.add_chat("assistant", self._background_events.pop(0))
+            if self._background_lock.acquire(blocking=False):
+                def work():
+                    try:
+                        service.pulse()
+                    finally:
+                        self._background_lock.release()
+                threading.Thread(target=work, daemon=True, name="kira-background").start()
+        except Exception:  # noqa: BLE001 - optional feature never interrupts chat
+            _log.exception("Background pulse failed")
+
     def maybe_proactive_checkin(self):
         """Apply desktop-only safety gates, then delegate Initiative policy to its application service."""
         monotonic_now = time.monotonic()
@@ -1296,6 +1337,7 @@ class SessionController(WindowFeatureController):
         # The existing UI poll is the scheduler; this controller throttles it to 30 seconds.
         # maybe_proactive_checkin owns its logged fail-closed boundary.
         self.maybe_proactive_checkin()
+        self.background_pulse()
 
         face_map = {
             "neutral": "neutral", "happy": "happy", "sad": "sad", "angry": "angry",

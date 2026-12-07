@@ -99,3 +99,20 @@ def test_tool_done_event_carries_standard_outcome():             # HNS-072
     from kira.harness.contracts.result import outcome_of
     from kira.tools.registry import DENIED, ToolResult
     assert outcome_of(ToolResult("t", DENIED, "x")).value == "denied"
+
+
+def test_background_runtime_scope_contains_only_free_tier_tools():
+    from types import SimpleNamespace
+    from kira.harness import adapters_chat as ac
+    from kira.harness.access_tiers import tier_of, FREE
+    tools = [SimpleNamespace(name="read_file", categories=(), level=0, permission=0), SimpleNamespace(name="send_email", categories=(), level=0, permission=0),
+             SimpleNamespace(name="delete_file", categories=(), level=0, permission=0)]
+    from unittest import mock
+    agent = mock.MagicMock()
+    agent.registry.for_selected_categories.return_value = tools
+    agent._turn_session_id = "kira"
+    agent.tools_block.return_value = ""
+    agent._harness_store = None
+    rt = ac.background_runtime(agent, router=SimpleNamespace(), system_prompt="s")
+    assert all(tier_of(t) == FREE for t in tools if t.name in rt.allowed)
+    assert "send_email" not in rt.allowed

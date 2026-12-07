@@ -67,6 +67,18 @@ def _scope_names(agent, plan):
         return None
 
 
+def background_runtime(agent, router, system_prompt: str, *, max_turns: int = 4):
+    """Runtime for background/scheduled Runs: same Dispatcher and stores as chat, but only tools in the owner's
+    free tier are in scope (anything needing approval is simply not reachable from the background)."""
+    from .access_tiers import FREE, tier_of
+    prompt = system_prompt + "\n\n" + agent.tools_block(None, last_round=False)
+    free = [t.name for t in agent.registry.for_selected_categories(set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}) if tier_of(t) == FREE]
+    model = ModelGateway(router, prompt, 0.3, [], None, None)
+    model.character_id = _character_of(agent)
+    return HarnessRuntime(model, _Capabilities(agent, None), max_turns=max_turns, verifiers=file_verifiers(agent.policy),
+                          store=getattr(getattr(agent, "_harness_store", None), "runs", None), allowed=free)
+
+
 class ChatHarnessTurn:
     def __init__(self, agent, router, messages, system_prompt, temperature, plan, on_event, on_chunk=None, on_tool=None):
         self.history = list(messages)
