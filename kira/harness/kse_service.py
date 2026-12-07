@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 from .kse_profile import KseRun
-from .kse_steps import diagnose_step, inspect_step, plan_step, review_step, stage_step, validate_step
+from .kse_steps import diagnose_step, inspect_step, plan_step, report_step, review_step, stage_step, validate_step
 
 
 class OwnerApproval:
@@ -73,6 +73,7 @@ class MaintenanceService:
                 steps["validate"] = validate_step(self.validation_registry, self.staging_worktree,
                                                   lambda: self.staged["artifact"].patch_sha256, owner_results=self.owner_results,
                                                   source_revision=revision, correlation_id=corr)
+        steps["report"] = report_step(orch, self.journal_dir / "reports")
         steps.update(self.extra)
         self.task = (task_id, revision, corr)
         self.run = KseRun(self.store, orch, steps, self.character_id)

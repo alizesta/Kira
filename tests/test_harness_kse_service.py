@@ -89,3 +89,13 @@ def test_approved_run_stages_and_validates_then_stops_at_unconnected_delivery(tm
         assert (root / "a.py").read_text(encoding="utf-8").endswith("return 1\n")      # the live repository is untouched
     finally:
         health.close()
+
+
+def test_report_step_builds_stored_report_from_orchestrator(tmp_path):
+    from kira.harness.kse_steps import report_step
+    from kira.kse.maintenance_orchestrator import SelfMaintenanceOrchestrator
+    from kira.kse.workflow_lifecycle import AuditJournal
+    orch = SelfMaintenanceOrchestrator(task_id="t1", journal=AuditJournal(tmp_path / "j.jsonl", workflow_id="t1"),
+                                       source_revision="a" * 40, correlation_id="c1")
+    sha = report_step(orch, tmp_path / "r")()
+    assert len(sha) == 64 and list((tmp_path / "r").glob(f"maintenance-{sha}.json"))

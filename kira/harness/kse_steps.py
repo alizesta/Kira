@@ -117,3 +117,14 @@ def stage_step(patch_service, introspection, plan_getter, changes, repository_ro
             current_revision=snapshot.source_revision, staging_revision=plan.base_revision)
         return None
     return run
+
+
+def report_step(orchestrator, report_dir, introspection=None):
+    """Build and store the run report from the orchestrator's real state; returns its sha256."""
+    def run():
+        from pathlib import Path
+        from ..kse.maintenance_report import MaintenanceReportBuilder, store_report
+        report = MaintenanceReportBuilder().build(orchestrator.snapshot, checks=None, deployment=None, rollback=None)
+        store_report(report, Path(report_dir))
+        return report.report_sha256
+    return run
