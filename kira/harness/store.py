@@ -44,6 +44,9 @@ class PendingStore:
             if data.pop(owner, None) is not None:
                 self._write(data)
 
+    def run_id_of(self, owner: str) -> str | None:
+        return None                                            # the JSON fallback keeps no durable Run
+
 
 class RunStorePending:
     """Owner-keyed approval tickets kept in the Rust RunStore (HNS-026C); same interface as PendingStore."""
@@ -74,10 +77,21 @@ class RunStorePending:
         return out
 
     def save(self, owner: str, record: dict, run_id: str | None = None):
-        text = json.dumps({**record, "owner": owner}, ensure_ascii=False, default=str)
-        if redact_secrets(text) != text or run_id is None:     # secrets are never written to disk
+        if run_id is None:
             return self.forget(owner)
         with self.lock:
+            existing = {}
+            for rid, payload in self.runs.pending_all():       # keep the Run's ticket and checkpoint the runtime wrote (HNS-036)
+                if rid == run_id:
+                    try:
+                        existing = json.loads(payload)
+                    except ValueError:
+                        existing = {}
+            text = json.dumps({**existing, **record, "owner": owner}, ensure_ascii=False, default=str)
+            if redact_secrets(text) != text:                   # secrets are never written to disk
+                self._ids.pop(owner, None)
+                self.runs.take_pending(run_id)
+                return
             self.runs.save_pending(run_id, text)
             self._ids[owner] = run_id
 
@@ -86,6 +100,10 @@ class RunStorePending:
             run_id = self._ids.pop(owner, None)
             if run_id is not None:
                 self.runs.take_pending(run_id)
+
+    def run_id_of(self, owner: str) -> str | None:
+        with self.lock:
+            return self._ids.get(owner)
 
 
 def make_pending_store(data_dir):
