@@ -1,0 +1,109 @@
+name: Android ARM64 APK (fast path)
+
+on:
+  push:
+    branches:
+      - feature/android-harness
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-arm64-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-arm64-apk:
+    name: Build ARM64 debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle.kts
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install pinned Android SDK and NDK
+        run: |
+          sdkmanager --channel=3 --install \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.14206865"
+          yes | sdkmanager --licenses
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            test -d "$ANDROID_HOME/platforms/android-37.0"
+            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+          fi
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          test -d "$ANDROID_HOME/ndk/29.0.14206865"
+
+      - name: Set up pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: 1.100.1
+          target: aarch64-linux-android
+          components: rustfmt, clippy
+          rust-src-dir: rust
+          build-warnings: warn
+
+      - name: Install pinned cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Configure Android NDK for Cargo
+        run: |
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Verify Kotlin Compose plugin marker is reachable
+        run: |
+          marker="https://plugins.gradle.org/m2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.5.0/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.5.0.pom"
+          curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-delay 2 "$marker" --output "$RUNNER_TEMP/compose-plugin-marker.pom"
+
+      - name: Build ARM64 debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK artifact
+        run: |
+          apk="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          sha256sum "$apk"
+          ls -lh "$apk"
+
+      - name: Upload ARM64 debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kira-Android-ARM64-debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kira-Android-ARM64-build-diagnostics
+          path: |
+            android/app/build/reports/**
+            android/app/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
