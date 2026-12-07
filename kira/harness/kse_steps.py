@@ -115,6 +115,13 @@ def stage_step(patch_service, introspection, plan_getter, changes, repository_ro
         holder["artifact"] = patch_service.prepare_patch(
             plan, snapshot, changes, repository_root=repository_root, staging_worktree=staging_worktree,
             current_revision=snapshot.source_revision, staging_revision=plan.base_revision)
+        from .coding_gates import PatchBinding
+        art = holder["artifact"]
+        binding = PatchBinding(plan.plan_id, art.patch_sha256, plan.base_revision, tuple(plan.affected_paths), approved=True)
+        reason = binding.check(plan.plan_id, art.patch_sha256, art.manifest.base_revision, art.staged_files)
+        if reason:
+            raise RuntimeError(f"patch binding refused: {reason}")
+        holder["binding"] = binding
         return None
     return run
 

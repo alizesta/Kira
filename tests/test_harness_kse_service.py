@@ -99,3 +99,10 @@ def test_report_step_builds_stored_report_from_orchestrator(tmp_path):
                                        source_revision="a" * 40, correlation_id="c1")
     sha = report_step(orch, tmp_path / "r")()
     assert len(sha) == 64 and list((tmp_path / "r").glob(f"maintenance-{sha}.json"))
+
+
+def test_patch_binding_refuses_path_outside_plan():
+    from kira.harness.coding_gates import PatchBinding
+    b = PatchBinding("p1", "h", "rev", ("kira/a.py",), approved=True)
+    assert b.check("p1", "h", "rev", ["kira/a.py"]) is None
+    assert b.check("p1", "h", "rev", ["kira/b.py"])
