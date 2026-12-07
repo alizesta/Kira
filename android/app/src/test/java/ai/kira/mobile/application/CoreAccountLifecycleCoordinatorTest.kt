@@ -29,7 +29,7 @@ class CoreAccountLifecycleCoordinatorTest {
         val settings = FakeSettingsCache()
         val documents = FakeSharedDocumentCache()
         val accounts = FakeAccounts(
-            initial = CoreAccountSession(oldAccount, deviceId, 100L, true),
+            current = CoreAccountSession(oldAccount, deviceId, 100L, true),
             next = CoreAccountSession(newAccount, deviceId, 200L, true)
         )
         val coordinator = coordinator(accounts, settings, documents)
@@ -49,7 +49,7 @@ class CoreAccountLifecycleCoordinatorTest {
         val settings = FakeSettingsCache()
         val documents = FakeSharedDocumentCache()
         val accounts = FakeAccounts(
-            initial = CoreAccountSession(ACCOUNT_A, deviceId, 100L, true),
+            current = CoreAccountSession(ACCOUNT_A, deviceId, 100L, true),
             next = null
         )
         val coordinator = coordinator(accounts, settings, documents)
@@ -70,7 +70,7 @@ class CoreAccountLifecycleCoordinatorTest {
         val settings = FakeSettingsCache()
         val documents = FakeSharedDocumentCache()
         val accounts = FakeAccounts(
-            initial = CoreAccountSession(ACCOUNT_A, deviceId, 100L, true),
+            current = CoreAccountSession(ACCOUNT_A, deviceId, 100L, true),
             next = CoreAccountSession(ACCOUNT_A, deviceId, 200L, true)
         )
         val coordinator = coordinator(accounts, settings, documents)
@@ -90,7 +90,7 @@ class CoreAccountLifecycleCoordinatorTest {
         val documents = FakeSharedDocumentCache()
         val next = CoreAccountSession(ACCOUNT_B, deviceId, 300L, true)
         val accounts = FakeAccounts(
-            initial = null,
+            current = null,
             next = next,
             currentSessionFailure = IllegalStateException("Stored Keystore session is invalid.")
         )
@@ -109,7 +109,7 @@ class CoreAccountLifecycleCoordinatorTest {
         val documents = FakeSharedDocumentCache()
         val next = CoreAccountSession(ACCOUNT_B, deviceId, 300L, true)
         val accounts = FakeAccounts(
-            initial = null,
+            current = null,
             next = next,
             currentSessionFailure = IllegalStateException("Stored Keystore session is invalid.")
         )
@@ -128,7 +128,7 @@ class CoreAccountLifecycleCoordinatorTest {
         val settings = FakeSettingsCache()
         val documents = FakeSharedDocumentCache()
         val accounts = FakeAccounts(
-            initial = CoreAccountSession(ACCOUNT_A, deviceId, 100L, true),
+            current = CoreAccountSession(ACCOUNT_A, deviceId, 100L, true),
             next = CoreAccountSession(ACCOUNT_A, deviceId, 300L, true)
         )
         coordinator(accounts, settings, documents).login("owner@example.com", "correct-password")

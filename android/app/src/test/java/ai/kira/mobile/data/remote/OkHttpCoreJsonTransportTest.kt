@@ -17,20 +17,20 @@ class OkHttpCoreJsonTransportTest {
     @Test
     fun rejectsCleartextCoreEndpoint() {
         assertThrows(IllegalArgumentException::class.java) {
-            OkHttpCoreJsonTransport("http://core.example.com/") { "token" }
+            OkHttpCoreJsonTransport("http://core.example.com/", accessToken = { "token" })
         }
     }
 
     @Test
     fun rejectsCredentialsEmbeddedInBaseUrl() {
         assertThrows(IllegalArgumentException::class.java) {
-            OkHttpCoreJsonTransport("https://user:secret@core.example.com/") { "token" }
+            OkHttpCoreJsonTransport("https://user:secret@core.example.com/", accessToken = { "token" })
         }
     }
 
     @Test
     fun rejectsUnversionedAndTraversalPathsBeforeNetworkAccess() {
-        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "token" }
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/", accessToken = { "token" })
         assertThrows(IllegalArgumentException::class.java) {
             transport.request("GET", "/admin/users")
         }
@@ -41,7 +41,7 @@ class OkHttpCoreJsonTransportTest {
 
     @Test
     fun rejectsMissingSessionBeforeNetworkAccess() {
-        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { null }
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/", accessToken = { null })
         val error = assertThrows(CoreTransportException::class.java) {
             transport.request("GET", "/v1/characters")
         }
@@ -143,7 +143,7 @@ class OkHttpCoreJsonTransportTest {
                     .toResponseBody("application/json".toMediaType()))
                 .build()
         }).build()
-        val transport = OkHttpCoreJsonTransport("https://core.example.com/", { "token" }, client)
+        val transport = OkHttpCoreJsonTransport(baseUrl = "https://core.example.com/", accessToken = { "token" }, client = client)
 
         transport.requestWithQuery(
             "GET", "/v1/conversations",
@@ -157,7 +157,7 @@ class OkHttpCoreJsonTransportTest {
 
     @Test
     fun rejectsUnknownOrInvalidHistoryQueryParametersBeforeNetworkAccess() {
-        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "token" }
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/", accessToken = { "token" })
         assertThrows(IllegalArgumentException::class.java) {
             transport.requestWithQuery("GET", "/v1/conversations", mapOf("include_secrets" to "true"))
         }
@@ -168,7 +168,7 @@ class OkHttpCoreJsonTransportTest {
 
     @Test
     fun rejectsOversizedRequestBody() {
-        val transport = OkHttpCoreJsonTransport("https://core.example.com/") { "token" }
+        val transport = OkHttpCoreJsonTransport("https://core.example.com/", accessToken = { "token" })
         val error = assertThrows(CoreTransportException::class.java) {
             transport.request("POST", "/v1/test", JSONObject().put("data", "x".repeat(1_100_000)))
         }

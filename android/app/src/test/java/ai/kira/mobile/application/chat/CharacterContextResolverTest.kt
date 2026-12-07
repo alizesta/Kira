@@ -110,5 +110,21 @@ class CharacterContextResolverTest {
         override fun clearConflict(key: SharedDocumentKey) {
             conflicts.remove(key)
         }
+        override fun pruneExpired(nowMillis: Long, maxAgeMillis: Long): Int {
+            require(nowMillis >= 0L && maxAgeMillis >= 0L)
+            val cutoff = (nowMillis - maxAgeMillis).coerceAtLeast(0L)
+            val expired = documents.filter { (key, document) ->
+                !document.dirty && document.updatedAtMillis < cutoff
+            }.keys.toList()
+            expired.forEach(documents::remove)
+            return expired.size
+        }
+        override fun clearCleanScope(accountId: AccountId, deviceId: DeviceId): Int {
+            val cleanKeys = documents.filter { (key, document) ->
+                key.accountId == accountId && key.deviceId == deviceId && !document.dirty
+            }.keys.toList()
+            cleanKeys.forEach(documents::remove)
+            return cleanKeys.size
+        }
     }
 }
