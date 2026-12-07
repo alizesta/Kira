@@ -48,6 +48,9 @@ class _Capabilities:
                   else self.agent._execute_guarded(name, args))
         self.tainted = self.tainted or bool(getattr(self.access, "tainted", False))
         self.results.append(result)
+        log = getattr(self.agent, "activity", None)
+        if log is not None:                                    # what Kira did, for the activity view (HNS-177)
+            log.record("tool", name, outcome_of(result).value)
         if self.on_tool:
             self.on_tool({"phase": "tool_done", "tool": name, "label": label, "status": result.status, "outcome": outcome_of(result).value, "ms": result.ms})
         if "web" in (getattr(getattr(self.agent.registry, "get", lambda _n: None)(name), "categories", ()) or ()):
