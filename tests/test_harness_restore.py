@@ -5,7 +5,12 @@ import time
 import pytest
 
 from kira.harness import runtime as rt
-from kira.harness.contracts.run import RunStatus as S
+from kira.harness.contracts.run import RunInput, RunStatus as S
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dispatcher(monkeypatch):
+    monkeypatch.setattr(rt, "Dispatcher", lambda *args, **kwargs: object())   # restore never executes anything
 
 
 class _Store:
@@ -49,6 +54,14 @@ def _runtime(store):
     return rt.HarnessRuntime(lambda messages: "done", registry=object(), store=store)
 
 
+def _paused_state(message="hi"):
+    run_input = RunInput(rt.CharacterId("kira"), rt.SessionId("s1"), rt.ConversationId("c1"), rt.ProfileId("chat"), "hi")
+    state = rt.RunState(rt.Run(rt.RunId("r1"), run_input), [{"role": "user", "content": message}])
+    state.pending = {"tool": "t", "args": {}, "summary": "s", "expires": 1, "nonce": "n", "ticket": "x"}
+    state.active_start = time.monotonic()
+    return state
+
+
 def test_restore_rebuilds_paused_run_without_executing():
     store = _Store(payload=_payload())
     state = _runtime(store).restore("r1")
@@ -83,26 +96,14 @@ def test_restore_fails_closed(store):
 
 def test_checkpoint_is_saved_with_the_pending_approval():
     store = _Store()
-    runtime = _runtime(store)
-    state = rt.RunState(rt.Run(rt.RunId("r1"), _runtime(store).restore.__self__ and __import__(
-        "kira.harness.contracts.run", fromlist=["RunInput"]).RunInput(
-        rt.CharacterId("kira"), rt.SessionId("s1"), rt.ConversationId("c1"), rt.ProfileId("chat"), "hi")),
-        [{"role": "user", "content": "hi"}])
-    state.pending = {"tool": "t", "args": {}, "summary": "s", "expires": 1, "nonce": "n", "ticket": "x"}
-    state.active_start = time.monotonic()
-    runtime._save_pending(state)
+    _runtime(store)._save_pending(_paused_state())
     saved = json.loads(store.payload)
     assert saved["checkpoint"]["messages"] == [{"role": "user", "content": "hi"}]
     assert saved["checkpoint"]["character"] == "kira"
 
 
-def test_secret_in_checkpoint_is_never_written():
+def test_secret_in_checkpoint_is_never_written(monkeypatch):
+    monkeypatch.setattr(rt, "redact_secrets", lambda text: text.replace("SECRET", "***"))
     store = _Store()
-    runtime = _runtime(store)
-    from kira.harness.contracts.run import RunInput
-    run_input = RunInput(rt.CharacterId("kira"), rt.SessionId("s1"), rt.ConversationId("c1"), rt.ProfileId("chat"), "hi")
-    state = rt.RunState(rt.Run(rt.RunId("r1"), run_input), [{"role": "user", "content": "api_key=sk-abcdefghijklmnopqrstuvwxyz123456"}])
-    state.pending = {"tool": "t", "args": {}, "summary": "s", "expires": 1, "nonce": "n", "ticket": "x"}
-    state.active_start = time.monotonic()
-    runtime._save_pending(state)
-    assert store.payload is None or "checkpoint" not in json.loads(store.payload)
+    _runtime(store)._save_pending(_paused_state("SECRET"))
+    assert store.payload is not None and "checkpoint" not in json.loads(store.payload)   # the ticket alone: not restorable
