@@ -156,6 +156,16 @@ class TaskPlan:
     run_id: str = ""                                        # last Harness run that worked on this plan
     tainted: bool = False                                   # its state holds text derived from external content
 
+    def action_id(self, step) -> str:
+        """Stable id of one step's action inside the Run: the same step always has the same id (HNS-091)."""
+        return f"{self.run_id or self.id}:{step.id}"
+
+    def acceptance(self) -> dict:
+        """The plan's progress, evidence and acceptance in one place, read from the canonical model."""
+        done = [x for x in self.steps if x.status == DONE]
+        return {"steps": len(self.steps), "done": len(done), "verified": sum(1 for x in done if x.verified == "ok"),
+                "criteria": list(self.success_criteria), "goal_verified": bool(self.goal_verified)}
+
     # ---------------------------------------------------------------- steps
     def step(self, sid) -> Step | None:
         if isinstance(sid, bool):

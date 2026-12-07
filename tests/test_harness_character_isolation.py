@@ -75,3 +75,14 @@ def test_context_of_one_run_never_contains_another_runs_text():
         rt = HarnessRuntime(model, SimpleNamespace(access=SimpleNamespace(grant=lambda *a: None)))
         rt.submit(RunInput(CharacterId(cid), SessionId(cid), ConversationId(cid), ProfileId("chat"), text))
     assert "secret-for-a" not in seen[1]
+
+
+def test_run_plan_has_stable_action_ids_and_acceptance(tmp_path):
+    from kira.tools.tasks import DONE, TaskStore
+    plan = TaskStore(tmp_path).new("goal", session_id="a")
+    plan.run_id = "run-9"
+    from kira.tools.tasks import Step
+    plan.steps = [Step(1, "one", tool="t", status=DONE, verified="ok"), Step(2, "two", depends_on=[1])]
+    assert plan.action_id(plan.steps[0]) == "run-9:1" == plan.action_id(plan.steps[0])
+    acc = plan.acceptance()
+    assert acc["steps"] == 2 and acc["done"] == 1 and acc["verified"] == 1 and acc["goal_verified"] is False
