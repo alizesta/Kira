@@ -210,3 +210,11 @@ class RunStoreStepTests(unittest.TestCase):                       # HNS-092
         self.assertFalse(s.claim_idempotent("x", "r"))
         self.assertTrue(s.acquire_lease("f", "r", 1, 5))
         self.assertFalse(s.acquire_lease("f", "q", 2, 5))
+
+
+class ScopedViewTests(unittest.TestCase):                          # HNS-073
+    def test_runtime_passes_scope_to_dispatcher(self):
+        from kira.harness.runtime import HarnessRuntime
+        rt = HarnessRuntime(None, object(), allowed=["a"])
+        self.assertEqual(rt.allowed, frozenset({"a"}))
+        self.assertIsNone(HarnessRuntime(None, object()).allowed)

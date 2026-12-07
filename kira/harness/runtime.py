@@ -57,7 +57,8 @@ class HarnessRuntime:
     """model(messages) -> reply text; actions go through Dispatcher into the existing ToolRegistry (sole policy gate)."""
 
     def __init__(self, model, registry, max_turns: int = 6, verifiers=None, max_active_seconds: int = 600, store=None,
-                 triage: bool = False, escalate_on=()):
+                 triage: bool = False, escalate_on=(), allowed=None):
+        self.allowed = None if allowed is None else frozenset(allowed)     # run scope: only these capabilities (HNS-073)
         self.triage, self.escalate_on = triage, frozenset(escalate_on)
         self.metrics = RunMetrics()
         self.deadline = float(max_active_seconds)             # active-time limit; tests shorten it below the Rust budget's whole seconds
@@ -77,7 +78,7 @@ class HarnessRuntime:
                          cancel if cancel is not None else threading.Event())
         if self.store is not None:
             self.store.create(state.run.run_id.value, str(run_input.character_id.value), int(time.time()))
-        state.dispatcher = Dispatcher(self.registry, self.verifiers)
+        state.dispatcher = Dispatcher(self.registry, self.verifiers, allowed=self.allowed)
         state.budget = kira_harness_core.Budget(self.max_turns, self.max_active_seconds)
         with state.lock:
             self._to(state, S.ADMITTED)
@@ -121,7 +122,7 @@ class HarnessRuntime:
             return None
         turns_used = sum(1 for m in messages if m["role"] == "assistant")
         state = RunState(Run(RunId(run_id), run_input, S.PAUSED, sequence), messages, threading.Event())
-        state.dispatcher = Dispatcher(self.registry, self.verifiers)
+        state.dispatcher = Dispatcher(self.registry, self.verifiers, allowed=self.allowed)
         state.budget = kira_harness_core.Budget(max(0, self.max_turns - turns_used), max(0, int(self.max_active_seconds - used)))
         state.budget.pause()                                  # waiting for the owner costs no active time
         state.pending, state.active_used, state.restored = pending, used, True

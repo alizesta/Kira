@@ -56,6 +56,14 @@ class _Capabilities:
         return result
 
 
+def _scope_names(agent, plan):
+    """The capabilities this turn's profile exposes; the Dispatcher enforces the same list at execution (HNS-073)."""
+    try:
+        return [t.name for t in agent.registry.for_selected_categories(set(plan.categories or ()))] if plan.categories else None
+    except Exception:                                      # noqa: BLE001 - unknown scope never widens access, but never blocks chat either
+        return None
+
+
 class ChatHarnessTurn:
     def __init__(self, agent, router, messages, system_prompt, temperature, plan, on_event, on_chunk=None, on_tool=None):
         self.history = list(messages)
@@ -71,10 +79,12 @@ class ChatHarnessTurn:
             model.native_prompt = system_prompt + "\n\n" + (agent.native_block(plan) if getattr(plan, "direct", False)
                                                               else agent.tools_block(plan, last_round=False))
         full_catalog = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
-        escalate_on = () if full_catalog.issubset(agent._schema_categories(plan)) else (protocol.USE_TOOLS,)
+        full = full_catalog.issubset(agent._schema_categories(plan))
+        escalate_on = () if full else (protocol.USE_TOOLS,)
+        scope = None if full or triage else _scope_names(agent, plan)
         self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1, verifiers=file_verifiers(agent.policy),
                                       store=getattr(getattr(agent, "_harness_store", None), "runs", None),
-                                      triage=triage, escalate_on=escalate_on)
+                                      triage=triage, escalate_on=escalate_on, allowed=scope)
         if on_tool:                                            # one status contract for the UI (HNS-126/140)
             def announce(run_id, sequence, status):
                 if str(status).upper() not in LABELS:
