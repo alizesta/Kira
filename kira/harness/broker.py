@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
+import sys
+import time
 from dataclasses import dataclass
 
 from ..auto_agent_process import run_bounded_process
 from ..tools.registry import redact_secrets
 from .contracts.result import Outcome
 from .isolation import Tier, allowed
+from .worker_protocol import ProtocolError, Receiver, encode
 from .worker_budget import BudgetExhausted, WorkerBudget, check
 
 _SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)", re.I)
@@ -73,3 +77,20 @@ class ExecutionBroker:
         if code == -1 and "ثانیه متوقف شد)" in text:
             return BrokerResult(Outcome.TIMEOUT, text)
         return BrokerResult(Outcome.SUCCESS if code == 0 else Outcome.FAILED, text, code)
+
+    def call_worker(self, run_id: str, cwd: str, kind: str, payload: dict, timeout: int = 30) -> dict | None:
+        """Host the protocol worker (HNS-112): send one authenticated frame, accept only an authenticated, ordered reply."""
+        key = secrets.token_bytes(32)
+        frame = encode(key, run_id, 0, kind, payload, time.time() + timeout)
+        req = ProcessRequest((sys.executable, "-m", "kira.harness.worker_main"), cwd, timeout=timeout, run_id=run_id,
+                             env=(("KIRA_WORKER_SECRET", key.hex()), ("KIRA_WORKER_RUN", run_id),
+                                  ("KIRA_WORKER_FRAME", frame.decode())))
+        res = self.run(req)
+        if res.outcome != Outcome.SUCCESS:
+            return None
+        receiver = Receiver(key, run_id)
+        receiver._next = 1                                   # the worker's reply is frame 1
+        try:
+            return receiver.decode(res.text.strip().splitlines()[-1].encode())
+        except (ProtocolError, IndexError):
+            return None
