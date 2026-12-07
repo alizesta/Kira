@@ -887,6 +887,9 @@ class KodeAutonomousEngine:
                 messages = list(checkpoint.get("messages") or [])
                 self.emit(f"♻️ مأموریت نیمه‌تمام از گام {self.steps} بازیابی شد؛ بررسی و بازبینی نهایی دوباره الزامی است.")
             else:
+                if not self.work_parent:
+                    from .harness.workspace_binding import cleanup_stale_sessions
+                    cleanup_stale_sessions(self.session_dir.parent)
                 self.emit("📂 در حال ساخت نسخه‌ی کاری پایدار از پروژه (فایل‌های حساس کپی نمی‌شوند)…")
                 if self.session_dir.exists():
                     shutil.rmtree(self.session_dir, ignore_errors=True)

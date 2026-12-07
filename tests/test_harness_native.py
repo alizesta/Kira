@@ -227,3 +227,17 @@ def test_remove_session_only_deletes_directory_containing_work(tmp_path):
     assert remove_session(s, other) is False and s.exists()
     assert remove_session(s, s / "proj") is True and not s.exists()
     assert remove_session("/") is False
+
+
+def test_cleanup_stale_sessions_removes_only_old_session_folders(tmp_path):
+    import os
+    import time
+    from kira.harness.workspace_binding import cleanup_stale_sessions
+    old, fresh, other = tmp_path / ("a" * 20), tmp_path / ("b" * 20), tmp_path / "keep-me"
+    for d in (old, fresh, other):
+        d.mkdir()
+    long_ago = time.time() - 40 * 86400
+    os.utime(old, (long_ago, long_ago))
+    os.utime(other, (long_ago, long_ago))
+    assert cleanup_stale_sessions(tmp_path) == ["a" * 20]
+    assert fresh.exists() and other.exists() and not old.exists()

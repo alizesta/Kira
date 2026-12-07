@@ -74,3 +74,23 @@ def remove_session(session_dir, work=None) -> bool:
             return False
     shutil.rmtree(d, ignore_errors=True)
     return True
+
+
+def cleanup_stale_sessions(sessions_root, max_age_days: int = 14, now=None) -> list:
+    """Remove abandoned Kode session folders (crash or Stop never resumed) older than the limit. Only direct children named
+    like a session key (20 hex chars) of the given root are ever touched; the root itself and everything else stay."""
+    import re
+    import time
+    root, removed = Path(sessions_root), []
+    if not root.is_dir() or root.parent == root or root.resolve() == Path.home().resolve():
+        return removed
+    limit = (time.time() if now is None else now) - max_age_days * 86400
+    for child in root.iterdir():
+        try:
+            if (re.fullmatch(r"[0-9a-f]{20}", child.name) and child.is_dir() and not child.is_symlink()
+                    and child.stat().st_mtime < limit):
+                shutil.rmtree(child, ignore_errors=True)
+                removed.append(child.name)
+        except OSError:
+            continue
+    return removed
