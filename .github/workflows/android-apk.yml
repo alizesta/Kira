@@ -97,14 +97,8 @@ jobs:
           curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-delay 2 "$marker" --output "$RUNNER_TEMP/compose-plugin-marker.pom"
           grep -E "<(groupId|artifactId|version)>" "$RUNNER_TEMP/compose-plugin-marker.pom"
 
-      - name: Build debug APK (includes locked Rust JNI build)
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace --refresh-dependencies \
-            -Pkira.android.includeX86_64=true \
-            :app:testDebugUnitTest \
-            :app:assembleDebug
+      - name: Run repeatable Rust and Android verification gate
+        run: python android/scripts/verify_android.py --include-x86_64 --refresh-dependencies
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
