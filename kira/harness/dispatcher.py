@@ -7,7 +7,7 @@ from ..request_trace import trace
 from ..tools.registry import OK, NEEDS_CONFIRM, DENIED, SENSITIVE, ToolResult
 from . import access_tiers
 from .policy_engine import first_denial
-from .contracts.result import Outcome, outcome_of
+from .contracts.result import Outcome, outcome_of, stamp
 
 
 class Dispatcher:
@@ -37,7 +37,9 @@ class Dispatcher:
         ))
         if denial is not None:
             trace("policy_decision", tool=name, decision=denial[0])
-            return ToolResult(name, DENIED, denial[1], args)
+            denied = ToolResult(name, DENIED, denial[1], args)
+            stamp(denied)
+            return denied
         result = self.registry.execute(name, args, confirmed=confirmed)
         check = self.verifiers.get(result.tool)
         if result.status == OK and check is not None:
@@ -49,9 +51,10 @@ class Dispatcher:
                 result.status = "error"
                 result.text = "عملیات اجرا شد ولی نتیجه‌اش تأیید نشد.\n" + result.text
             trace("verify", tool=result.tool, passed=passed)
+        outcome = stamp(result)                                # every consumer reads this one vocabulary (HNS-072)
         if result.status not in (OK, NEEDS_CONFIRM):
-            self._guard.record_failure(key, outcome_of(result) == Outcome.UNCERTAIN)
+            self._guard.record_failure(key, outcome == Outcome.UNCERTAIN)
         if result.status == OK and result.level >= SENSITIVE:
             self._done.add(key)
-        trace("capability_outcome", tool=result.tool, outcome=outcome_of(result).value)
+        trace("capability_outcome", tool=result.tool, outcome=outcome.value)
         return result
