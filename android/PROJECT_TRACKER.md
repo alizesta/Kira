@@ -221,7 +221,7 @@ The previous implementation plan AND-000–AND-040 is preserved verbatim in [the
 
 **Execution rule:** work in dependency order. Do not start broad refactors before establishing a reproducible build/test baseline. Preserve the native modular-monolith architecture and the single Harness/Core orchestration authority. Do not create a second Android Harness, duplicate Rust domain ownership, or use GitHub Actions unless the owner explicitly authorizes it.
 
-**Current handoff:** AND-041 configuration work is on `feature/android-harness`; local build proof remains blocked by the missing Android toolchain in the current execution environment. Do not start AND-042 until the AND-041 build gate has actually run.
+**Current handoff:** AND-041 and AND-008 now have hosted build and API 36 emulator evidence recorded below. Next task: AND-042 — run the relevant Rust workspace checks/tests and add the repeatable verification entry point; retain the distinction between hosted-runner evidence and developer-machine/owner-device acceptance.
 
 ## 8.1 Open carry-over tasks from the archived implementation plan
 
@@ -229,7 +229,7 @@ The following original tasks were not complete at the time of archival. Their or
 
 ### Phase 1 — Native foundation
 
-- [!] **AND-008 — Complete first debug APK and runtime baseline. BLOCKED — AND-041 must first establish a reproducible local Android toolchain; then assemble the debug APK, install it on an API 26+ emulator/device, launch it and record runtime evidence.** The source implementation exists, but no successful Gradle build, APK installation or first-launch evidence was recorded. GitHub Actions remain disabled.
+- [x] **AND-008 — Complete first debug APK and runtime baseline. IMPLEMENTATION COMPLETE — PHASE GATE PENDING.** A debug APK was built with both `arm64-v8a` and `x86_64` Rust JNI libraries, installed on an API 36 x86_64 emulator and launched successfully in GitHub Actions run `47804345205` (#1762, commit `97fa231f41ba525955969a594e838c993c569732`). The emulator API exceeds the API 26 minimum. Artifact `Kira-Android-debug-APK` (ID `16050979593`) contains the verified output; owner physical-device acceptance remains separate.
 
 ### Phase 3 — Persian voice and audio
 
@@ -247,11 +247,11 @@ The following original tasks were not complete at the time of archival. Their or
 
 - [!] **AND-031 — Complete authenticated desktop pairing and connectivity. PARTIALLY IMPLEMENTED / BLOCKED — desktop pairing service required.** Preserve the already implemented opt-in, read-only notification adapter and local PC discovery. Complete the missing authenticated pairing flow only after the desktop side provides discovery plus an authenticated HTTPS pairing/session contract. Verify explicit consent, identity binding, replay protection, TLS, expiry/revocation, reconnect and permission/lifecycle behavior. Do not rewrite the completed notification/discovery work.
 
-**Carry-over count:** 5 open tasks (4 previously marked blocked plus AND-019, which was incorrectly marked implementation-complete while its required server pagination remained absent). The tasks above retain their original IDs; AND-041–AND-051 remain the new quality-remediation tasks.
+**Carry-over count:** 5 historical tasks; 1 complete (AND-008), 4 remain open (AND-016, AND-019, AND-029, AND-031). AND-041–AND-051 are the new quality-remediation tasks.
 
 ### Phase A — Establish a trustworthy verification baseline (AND-041–AND-042)
 
-- [!] **AND-041 — Reconcile and prove the Android build toolchain. BLOCKED — source/configuration reconciliation is committed, but the full local Gradle sync, dependency resolution, Kotlin compile, Rust NDK build and APK build cannot run in the current execution environment. JDK 21 is available and satisfies the JDK 17+ runtime requirement; Android SDK Platform 37, Build Tools 36.0.0, NDK 29.0.14206865 and cargo-ndk 4.1.2 are absent, and outbound DNS/network access prevents downloading the Gradle distribution and dependencies.** Implemented: AGP 9.4.0 + Gradle 9.8.1 + Kotlin Compose 2.5.0; removed unused JitPack; retained and documented the required NDK/Rust native build; updated toolchain/build documentation and official wrapper checksums. Safe next action: provision the missing SDK/NDK/cargo-ndk and run the documented local `:app:assembleDebug` gate. GitHub Actions were not used; the tracker requires explicit owner authorization.
+- [x] **AND-041 — Reconcile and prove the Android build toolchain. IMPLEMENTATION COMPLETE — PHASE GATE PENDING.** Reconciled AGP 9.4.0 + Gradle 9.8.1 + Kotlin Compose 2.5.0; removed unused JitPack; retained and documented NDK 29.0.14206865 because the current `preBuild` compiles Rust JNI; pinned Rust 1.100.1 and cargo-ndk 4.1.2; updated wrapper/distribution checksums and build instructions. **Verified evidence:** GitHub Actions full workflow run `47804345205` (#1762), commit `97fa231f41ba525955969a594e838c993c569732`, Ubuntu/JDK 17. Command: `./gradlew --no-daemon --stacktrace --refresh-dependencies -Pkira.android.includeX86_64=true :app:testDebugUnitTest :app:assembleDebug`. Kotlin/JVM result: 131 tests passed, 0 failures, 0 errors, 0 skipped. The locked Rust JNI build and debug APK assembly passed for `arm64-v8a` and `x86_64`; API 36 x86_64 emulator install and launch passed. Artifact `Kira-Android-debug-APK` (ID `16050979593`) contains the universal debug APK; APK SHA-256 `e4de00fd234bb5c5659181d820fc4b6ae22bdeba152a1aab750d1bca2872ffa7`. Independent `readelf -lW` inspection confirmed all 18 packaged native libraries have 16 KB (`0x4000`) LOAD alignment. This proves the pinned build on the hosted Linux runner; a separate developer-machine build and owner physical-device acceptance are not claimed.
 - [ ] **AND-042 — Establish an executable automated test gate.** Run the existing Android JVM/JUnit suite and relevant Rust tests/checks with the pinned toolchain; repair test compilation, fixtures and environment failures. Add a repeatable local verification entry point that runs Kotlin compile/tests, Android debug assembly and Rust checks without GitHub Actions. Record which tests genuinely ran and their results; distinguish unavailable device/backend checks from passing tests.
 
 ### Phase B — Reduce structural complexity without changing product behavior (AND-043–AND-044)
@@ -278,10 +278,10 @@ The following original tasks were not complete at the time of archival. Their or
 
 - [ ] **AND-051 — Execute the complete Android security, accessibility, performance and release gate.** Run the checks in `QUALITY_AND_ACCESSIBILITY_BUDGETS.md`, `SECURITY_PRIVACY_REVIEW.md` and `RELEASE_AND_ROLLBACK.md`: account/character/device isolation, secret/log/manifest/backup review, migrations and data-erasure recovery, TalkBack, contrast, 200% font scaling, Persian RTL/English LTR, touch targets, cold/warm launch, history latency, PSS, battery, APK size, crash/ANR and release signing/provenance. Install, upgrade and rollback the actual release APK on the declared device matrix. Attach reproducible evidence and obtain explicit owner acceptance; keep every unmeasured budget marked pending.
 
-**Active remediation task count:** 11 (AND-041–AND-051).  
+**Active remediation task IDs:** 11 (AND-041–AND-051); 1 complete (AND-041), 10 not yet complete.
 **Prior implementation history:** 41 task IDs (AND-000–AND-040), preserved in the dated archive.  
-**Open carry-over count:** 5 (AND-008, AND-016, AND-019, AND-029, AND-031), restored above in original phase order.  
-**Current verified release state:** not established until carry-over tasks and AND-041 onward produce build, test, backend and device evidence.
+**Open carry-over count:** 4 (AND-016, AND-019, AND-029, AND-031).
+**Current verified release state:** debug APK build, 131 JVM tests and API 36 emulator smoke test are verified; full release is not established until Rust workspace tests, owner physical-device/voice checks, remaining carry-overs, backend readiness and AND-042 onward are evidenced.
 
 ### Rules for phase-end verification
 
@@ -320,4 +320,4 @@ Every phase closeout must separately record its phase-gate commands, tests actua
 
 Android is complete when it provides the accepted native experience for Kira/Ren/Mika, uses the canonical shared product contracts and Harness when connected, remains predictably useful in its explicitly limited device mode, protects account/character/device boundaries, uses Android-native permissions and lifecycle correctly, and does not introduce a competing Harness, policy engine, model loop or semantic-memory/emotion owner. All migrations are reversible, user data is preserved, release evidence is reproducible, and the owner has accepted the target device behavior.
 
-**Tracker transition (2026-12-07):** The original AND-000–AND-040 implementation plan is archived in `../docs/ANDROID_IMPLEMENTATION_TASKS_ARCHIVE_2026-12-07.md`. The active queue is now AND-041–AND-051, targeting verified build/test readiness, structural maintainability, chat concurrency, Outbox recovery, canonical Harness/Core integration, native/device acceptance and release quality. No new task is marked complete; no build, test, CI workflow, APK install or device acceptance is claimed by this document.
+**Tracker transition (2026-12-07; updated after CI run #1762):** The original AND-000–AND-040 implementation plan is archived in `../docs/ANDROID_IMPLEMENTATION_TASKS_ARCHIVE_2026-12-07.md`. The active queue is AND-041–AND-051. AND-008 and AND-041 now have successful build and API 36 emulator evidence; the complete Android release is not accepted. Rust workspace checks/tests, owner physical-device and voice checks, remaining Core/pairing carry-overs, security/accessibility/performance release gates and owner acceptance remain separate work.
