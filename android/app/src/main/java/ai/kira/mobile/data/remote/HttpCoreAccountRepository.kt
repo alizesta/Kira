@@ -150,7 +150,7 @@ internal class HttpCoreAccountRepository(
                 accessToken = access,
                 refreshToken = refresh,
                 accountId = canonicalAccountId!!,
-                expiresAtEpochSeconds = expiresIn?.let { nowSeconds() + it }
+                expiresAtEpochSeconds = nowSeconds() + expiresIn
             )
         )
     }
@@ -189,7 +189,7 @@ internal class HttpCoreAccountRepository(
         require(password.length in MIN_PASSWORD_CHARS..MAX_PASSWORD_CHARS) {
             "Password length is outside the supported range."
         }
-        require(displayName.length <= MAX_DISPLAY_NAME_CHARS && displayName.none { it == '\\n' || it == '\\r' }) {
+        require(displayName.length <= MAX_DISPLAY_NAME_CHARS && displayName.none { it == '\n' || it == '\r' }) {
             "Display name is too long or invalid."
         }
     }
@@ -202,6 +202,7 @@ internal class HttpCoreAccountRepository(
         const val MAX_DISPLAY_NAME_CHARS = 80
         const val MAX_DEVICE_NAME_CHARS = 100
         const val MAX_APP_VERSION_CHARS = 40
+        const val MAX_TOKEN_CHARS = 8192
         const val MAX_TOKEN_LIFETIME_SECONDS = 31_536_000L
     }
 }

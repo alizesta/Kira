@@ -49,7 +49,6 @@ import ai.kira.mobile.data.remote.ProviderDiscoveryRemoteDataSource
 import ai.kira.mobile.data.remote.HttpCoreAccountRepository
 import ai.kira.mobile.data.remote.HttpCoreAccountDataRepository
 import ai.kira.mobile.data.remote.HttpCoreRevisionedApi
-import ai.kira.mobile.data.remote.OkHttpCoreJsonTransport
 import ai.kira.mobile.application.provider.ProviderApplicationService
 import ai.kira.mobile.application.skills.CharacterSkillPreferencesService
 import ai.kira.mobile.application.skills.SkillExecutionService
@@ -72,10 +71,12 @@ import ai.kira.mobile.platform.overlay.KiraFloatingAssistantService
 import ai.kira.mobile.platform.camera.CameraCaptureActivity
 import ai.kira.mobile.platform.screen.ScreenContextFrameBus
 import ai.kira.mobile.platform.rust.RustDomainRepository
+import kotlinx.coroutines.Job
 
 /** Single process-level dependency composition root. Database opening remains lazy. */
 class KiraContainer(context: Context) {
     val appContext: Context = context.applicationContext
+    private val activeChatJobs = ActiveJobRegistry()
     val documentReader: AndroidDocumentReader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AndroidDocumentReader(appContext.contentResolver)
     }

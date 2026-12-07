@@ -1724,34 +1724,6 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
             }
             baseUrl = stored.first
             mode = MobileExecutionMode.fromStorage(stored.second)
-            if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
-            Button(
-                onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            val result = container.coreAccountLifecycle(baseUrl).logout()
-                            routeSnapshot = "[]"
-                            credentialConsent = false
-                            credentialDeleteConfirmation = false
-                            coreApiKey = ""
-                            status = if (result.serverRevocationConfirmed) {
-                                "از حساب Core خارج شدی؛ داده‌های محلی و conflictهای حل‌نشده حفظ شدند."
-                            } else {
-                                "نشست محلی پاک شد؛ لغو نشست در سرور تأیید نشد. داده‌های محلی و conflictها حفظ شدند."
-                            }
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (_: Exception) {
-                            status = "خروج محلی از Core کامل نشد؛ وضعیت نشست را دوباره بررسی کن."
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-                enabled = !busy
-            ) { Text("خروج از حساب Core") }
-        }
         if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
                 try {
                     val session = container.coreAccountRepository(baseUrl).currentSession()
@@ -1953,6 +1925,34 @@ private fun CoreModeSettings(container: KiraContainer, identity: LocalIdentity?)
             Button(onClick = { authenticate(shouldRegister = true) }, enabled = identity != null && !busy && displayName.length <= 80) {
                 Text("ثبت‌نام و فعال‌سازی")
             }
+        }
+        if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
+            Button(
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val result = container.coreAccountLifecycle(baseUrl).logout()
+                            routeSnapshot = "[]"
+                            credentialConsent = false
+                            credentialDeleteConfirmation = false
+                            coreApiKey = ""
+                            status = if (result.serverRevocationConfirmed) {
+                                "از حساب Core خارج شدی؛ داده‌های محلی و conflictهای حل‌نشده حفظ شدند."
+                            } else {
+                                "نشست محلی پاک شد؛ لغو نشست در سرور تأیید نشد. داده‌های محلی و conflictها حفظ شدند."
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            status = "خروج محلی از Core کامل نشد؛ وضعیت نشست را دوباره بررسی کن."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = !busy
+            ) { Text("خروج از حساب Core") }
         }
         if (mode == MobileExecutionMode.CONNECTED && baseUrl.isNotBlank()) {
             Text("مسیرهای ابری اعلام‌شده توسط Core", style = MaterialTheme.typography.labelLarge)

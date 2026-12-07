@@ -324,7 +324,6 @@ class SherpaShenavaOfflineSpeechRepository(context: Context) : ShenavaOfflineSpe
         tokens: File,
         manifest: File
     ) = "${variant.storageKey}:${variant.revision}:${model.length()}:${model.lastModified()}:${tokens.length()}:${tokens.lastModified()}:${manifest.length()}:${manifest.lastModified()}"
-    }
 
     private fun modelDirectory(variant: ShenavaModelVariant) = File(modelRoot, variant.storageKey)
 
