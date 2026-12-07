@@ -7,6 +7,13 @@ import sys
 from pathlib import Path
 
 
+def score(path) -> float:
+    """Fraction of the fixed scenarios that passed (0.0 to 1.0); a missing or unrun scenario counts as not passed."""
+    ids = {s["id"] for s in json.loads(Path(__file__).with_name("scenarios.json").read_text(encoding="utf-8"))}
+    rows = {r["id"]: r for r in json.loads(Path(path).read_text(encoding="utf-8")) if r["id"] in ids}
+    return sum(bool(r.get("ok")) for r in rows.values()) / len(ids) if ids else 0.0
+
+
 def main(path):
     ids = {s["id"] for s in json.loads(Path(__file__).with_name("scenarios.json").read_text(encoding="utf-8"))}
     rows = {r["id"]: r for r in json.loads(Path(path).read_text(encoding="utf-8")) if r["id"] in ids}

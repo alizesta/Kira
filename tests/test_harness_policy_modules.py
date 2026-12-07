@@ -71,3 +71,15 @@ def test_memory_mood_and_observation_blocks_reach_the_turn_prompt():
                          character_id="kira", tool_context="OBSERVATION")
     out = ContextBuilder(builder).build(req)
     assert seen["memory_block"] == "MEM" and seen["mood_block"] == "MOOD" and "OBSERVATION" in out.system_prompt
+
+
+def test_self_tuning_reads_eval_results_and_never_edits_files(tmp_path):
+    import json
+    from kira.harness.self_tuning import Proposal, decide
+    ids = [row["id"] for row in json.load(open("tests/harness_eval/scenarios.json", encoding="utf-8"))]
+    write = lambda name, n: (tmp_path / name).write_text(json.dumps([{"id": i, "ok": k < n} for k, i in enumerate(ids)]))
+    write("base.json", 5), write("better.json", 9), write("same.json", 5)
+    p = Proposal("prompt", "system", "be shorter")
+    assert decide(p, tmp_path / "base.json", tmp_path / "better.json", True)["accepted"]
+    assert not decide(p, tmp_path / "base.json", tmp_path / "better.json", False)["accepted"]
+    assert not decide(p, tmp_path / "base.json", tmp_path / "same.json", True)["accepted"]
