@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 from .kse_profile import KseRun
-from .kse_steps import diagnose_step, inspect_step, plan_step, review_step
+from .kse_steps import diagnose_step, inspect_step, plan_step, review_step, stage_step, validate_step
 
 
 class OwnerApproval:
@@ -42,7 +42,10 @@ def _unavailable(name):
 
 
 class MaintenanceService:
-    def __init__(self, store, introspection, health, planner, journal_dir, extra_steps: dict | None = None, character_id="kira"):
+    def __init__(self, store, introspection, health, planner, journal_dir, extra_steps: dict | None = None, character_id="kira",
+                 patch_service=None, changes=None, staging_worktree=None, validation_registry=None, owner_results=None):
+        self.patch_service, self.changes, self.staging_worktree = patch_service, changes, staging_worktree
+        self.validation_registry, self.owner_results, self.staged = validation_registry, owner_results, {}
         self.store, self.introspection, self.health, self.planner = store, introspection, health, planner
         self.journal_dir, self.extra, self.character_id = Path(journal_dir), dict(extra_steps or {}), character_id
         self.run: KseRun | None = None
@@ -63,6 +66,13 @@ class MaintenanceService:
                  "plan": plan, "review": review_step(self.planner, self.introspection, lambda: plan.plan),
                  "stage": _unavailable("stage"), "validate": _unavailable("validate"), "deliver": _unavailable("deliver"),
                  "verify": _unavailable("verify"), "report": _unavailable("report")}
+        if self.patch_service and self.changes and self.staging_worktree:
+            steps["stage"] = stage_step(self.patch_service, self.introspection, lambda: plan.plan, self.changes,
+                                        self.introspection.root, self.staging_worktree, self.staged)
+            if self.validation_registry:
+                steps["validate"] = validate_step(self.validation_registry, self.staging_worktree,
+                                                  lambda: self.staged["artifact"].patch_sha256, owner_results=self.owner_results,
+                                                  source_revision=revision, correlation_id=corr)
         steps.update(self.extra)
         self.task = (task_id, revision, corr)
         self.run = KseRun(self.store, orch, steps, self.character_id)

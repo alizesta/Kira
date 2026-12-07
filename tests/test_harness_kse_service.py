@@ -51,3 +51,41 @@ def test_deny_cancels(tmp_path):
         assert svc.deny() == "cancelled"
     finally:
         health.close()
+
+
+def test_validate_step_runs_checks_through_the_broker(tmp_path):
+    import sys
+    from kira.harness.kse_steps import validate_step
+    from kira.kse.validation import ValidationCheckDefinition, ValidationRegistry, ValidationTier
+    reg = ValidationRegistry([ValidationCheckDefinition("py.ok", ValidationTier.STATIC, "ok", f'"{sys.executable}" -c "print(1)"'),
+                              ValidationCheckDefinition("py.bad", ValidationTier.STATIC, "bad", f'"{sys.executable}" -c "raise SystemExit(3)"')])
+    sha, ok = validate_step(reg, tmp_path, lambda: "a" * 64)()
+    assert len(sha) == 64 and ok is False
+    reg = ValidationRegistry([ValidationCheckDefinition("py.ok", ValidationTier.STATIC, "ok", f'"{sys.executable}" -c "print(1)"')])
+    assert validate_step(reg, tmp_path, lambda: "a" * 64)()[1] is True
+
+
+def test_approved_run_stages_and_validates_then_stops_at_unconnected_delivery(tmp_path):
+    import sys
+    from kira.kse.staged_patch import StagedPatchService
+    from kira.kse.validation import ValidationCheckDefinition, ValidationRegistry, ValidationTier
+    health = SelfHealthService(source_revision="abcdef1")
+    health.register_probe("core", lambda: ProbeResult("HEALTHY"))
+    root = tmp_path / "r"; root.mkdir()
+    intro = repo(root)
+    rev = SelfIntrospectionService.read_head(root)
+    stage = tmp_path / "stage"
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", str(stage), rev], cwd=root, check=True, capture_output=True)
+    reg = ValidationRegistry([ValidationCheckDefinition("py.ok", ValidationTier.STATIC, "ok", f'"{sys.executable}" -c "print(1)"')])
+    svc = MaintenanceService(core.RunStore(), intro, health, SelfChangePlanner(), tmp_path / "audit",
+                             patch_service=StagedPatchService(), changes={"a.py": "def f():\n    return 2\n"},
+                             staging_worktree=stage, validation_registry=reg)
+    try:
+        assert svc.start(intent()) == "paused"
+        assert svc.approve(svc.approval_token()) in ("failed", "recovery_required")
+        assert "deliver" in svc.run.error and "not connected" in svc.run.error
+        done = {n for n, st in svc.store.steps(svc.run.run_id) if st == "done"}
+        assert {"stage", "validate"} <= done
+        assert (root / "a.py").read_text(encoding="utf-8").endswith("return 1\n")      # the live repository is untouched
+    finally:
+        health.close()

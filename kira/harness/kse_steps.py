@@ -69,3 +69,51 @@ def review_step(planner, introspection, plan_getter):
             return False
         return True
     return run
+
+
+def validate_step(registry, workspace, patch_sha256_getter, *, owner_results=None, source_revision=None,
+                  correlation_id=None, timeout=300, runner=None):
+    """Real validation phase: every executable check of the registry runs in the staged workspace through the one
+    ExecutionBroker; owner-only checks pass only with owner-supplied results. Returns (report sha256, promotable)."""
+    import shlex
+    import time
+
+    from ..kse.validation import CheckStatus, ValidationCheckResult
+    from .broker import ExecutionBroker, ProcessRequest
+    from .contracts.result import Outcome
+
+    def run():
+        broker = runner or ExecutionBroker(lambda _r: True)
+        results = dict(owner_results or {})
+        for definition in registry.checks:
+            if definition.owner_only or definition.check_id in results or not definition.command:
+                continue
+            started = time.time()
+            res = broker.run(ProcessRequest(tuple(shlex.split(definition.command, posix=True)), str(workspace),
+                                            timeout=timeout, max_output=200_000))
+            passed = res.outcome == Outcome.SUCCESS
+            results[definition.check_id] = ValidationCheckResult(
+                definition.check_id, CheckStatus.PASS if passed else CheckStatus.FAIL,
+                detail=(res.text or "")[-1500:], command=definition.command, exit_code=res.code,
+                duration_ms=int((time.time() - started) * 1000),
+                evidence_refs=({"ref_id": "log-" + definition.check_id.replace(".", "-"), "kind": "log",
+                                "sha256": hashlib.sha256((res.text or "").encode("utf-8")).hexdigest()},))
+        report = registry.build_report(patch_sha256=patch_sha256_getter(), results=results,
+                                       source_revision=source_revision, correlation_id=correlation_id)
+        return digest(report.to_dict()), report.promotable
+    return run
+
+
+def stage_step(patch_service, introspection, plan_getter, changes, repository_root, staging_worktree, holder):
+    """Real stage phase: StagedPatchService writes only below the caller-provisioned staging worktree and binds the
+    patch hash to the plan; the artifact is kept in `holder` for validation and delivery. Runs only after approval."""
+    def run():
+        plan = plan_getter()
+        if plan is None:
+            raise RuntimeError("no plan to stage")
+        snapshot = introspection.build_index()
+        holder["artifact"] = patch_service.prepare_patch(
+            plan, snapshot, changes, repository_root=repository_root, staging_worktree=staging_worktree,
+            current_revision=snapshot.source_revision, staging_revision=plan.base_revision)
+        return None
+    return run
