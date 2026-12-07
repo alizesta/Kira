@@ -1,5 +1,5 @@
 """Signal producers for proactive suggestions (HNS-183). A source is `source(now) -> iterable[Signal]`; the advisor still decides
-whether anything may surface (consent, quiet hours, cooldown, daily cap), so a source only reports what is true."""
+whether anything may surface (quiet hours, cooldown, caps), so a source only reports what is true."""
 from __future__ import annotations
 
 from .proactive import Signal
@@ -10,10 +10,11 @@ MAX_ITEMS = 50
 
 
 def settings_schedule(get_settings):
-    """Owner-written reminders in settings `proactive_schedule`: [{"key", "text", "at" (epoch seconds), "action" (optional task)}].
+    """Owner reminders in settings `proactive_schedule`: [{"key", "text", "at" (epoch seconds), "action" (optional task)}].
 
-    Malformed entries are skipped, never guessed. The reminder only surfaces once `at` has passed and only if the owner
-    opted in to the `schedule` kind; accepting runs `action` as a normal background Job.
+    Entries are written by the owner's own `reminders` tool call or by hand, so they are owner-requested signals: they need
+    no `proactive_consent` kind (background work itself must still be enabled). Malformed entries are skipped, never guessed.
+    A reminder surfaces once `at` has passed; accepting runs `action`, if any, as a normal background Job.
     """
     def source(now: float):
         try:
@@ -34,6 +35,6 @@ def settings_schedule(get_settings):
                 continue
             if not key or not text or now - at > STALE_AFTER:
                 continue
-            out.append(Signal("schedule", f"schedule:{key}", text, str(item.get("action") or ""), due=at))
+            out.append(Signal("schedule", f"schedule:{key}", text, str(item.get("action") or ""), due=at, owner=True))
         return out
     return source
