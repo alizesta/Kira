@@ -57,3 +57,17 @@ def test_utility_prompts_use_the_one_context_composer():
     from kira.chat.context_builder import ContextBuilder
     out = ContextBuilder.compose_system("base", ("ui_design", "design"), ("ui_design", "design"), ("x", ""))
     assert out == "base\n\ndesign"
+
+
+def test_memory_mood_and_observation_blocks_reach_the_turn_prompt():
+    from kira.chat.context_builder import ContextBuilder
+    from kira.domain.chat import ContextRequest
+    seen = {}
+
+    def builder(settings, **kw):
+        seen.update(kw)
+        return "base"
+    req = ContextRequest(messages=({"role": "user", "content": "hi"},), settings={}, memory="MEM", mood="MOOD",
+                         character_id="kira", tool_context="OBSERVATION")
+    out = ContextBuilder(builder).build(req)
+    assert seen["memory_block"] == "MEM" and seen["mood_block"] == "MOOD" and "OBSERVATION" in out.system_prompt
