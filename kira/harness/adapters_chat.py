@@ -5,6 +5,7 @@ import re
 from types import SimpleNamespace
 
 from ..tools import protocol
+from .contracts.result import outcome_of
 from .provenance import SourceLog
 from .ui_contract import LABELS, to_ui
 from .contracts.risk import risk_label
@@ -48,7 +49,7 @@ class _Capabilities:
         self.tainted = self.tainted or bool(getattr(self.access, "tainted", False))
         self.results.append(result)
         if self.on_tool:
-            self.on_tool({"phase": "tool_done", "tool": name, "label": label, "status": result.status, "ms": result.ms})
+            self.on_tool({"phase": "tool_done", "tool": name, "label": label, "status": result.status, "outcome": outcome_of(result).value, "ms": result.ms})
         if "web" in (getattr(getattr(self.agent.registry, "get", lambda _n: None)(name), "categories", ()) or ()):
             for url in _URL.findall(str(result.text or ""))[:20]:
                 self.sources.add(len(self.results), url.rstrip(".,)"))

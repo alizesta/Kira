@@ -14,6 +14,8 @@ Safety rules enforced here, in code (not by trusting the model):
 """
 from __future__ import annotations
 
+from ..harness.contracts.result import outcome_of
+
 import json
 import logging
 import re
@@ -721,7 +723,7 @@ class ToolAgent(AutonomyMixin):
             else:
                 self._memoize(res)
             if on_tool:
-                on_tool({"phase": "tool_done", "tool": name, "label": label, "status": res.status, "ms": res.ms})
+                on_tool({"phase": "tool_done", "tool": name, "label": label, "status": res.status, "outcome": outcome_of(res).value, "ms": res.ms})
             results.append(res)
         return results
 

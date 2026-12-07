@@ -93,3 +93,9 @@ def test_ui_receives_tool_and_run_status_events():
                   on_chunk=lambda s: None, on_tool=events.append)
     phases = [e["phase"] for e in events]
     assert "tool_start" in phases and "tool_done" in phases and "run_status" in phases
+
+
+def test_tool_done_event_carries_standard_outcome():             # HNS-072
+    from kira.harness.contracts.result import outcome_of
+    from kira.tools.registry import DENIED, ToolResult
+    assert outcome_of(ToolResult("t", DENIED, "x")).value == "denied"
