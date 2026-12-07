@@ -3,6 +3,8 @@ queues a normal background Job (read-only unattended, approvals for the rest). N
 
 Signals come from perception, memory and schedule producers; this module only decides whether one may surface:
 the kind must be opted in (default: none), not in quiet hours, not repeated inside its cooldown, not past the daily cap.
+A signal the owner asked for explicitly (`owner=True`, e.g. a reminder the owner set) needs no kind consent and does not
+count toward the daily cap, but still waits out quiet hours and its cooldown.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ class Signal:
     text: str                        # what Kira would say
     action: str = ""                 # optional background task to run if the owner accepts
     due: float = 0.0                 # schedule signals surface only once due
+    owner: bool = False              # the owner asked for exactly this (a reminder they set)
 
 
 @dataclass(frozen=True)
@@ -59,14 +62,17 @@ class ProactiveAdvisor:
         out: list[Suggestion] = []
         for s in signals:
             text = " ".join(str(s.text or "").split())[:TEXT_LIMIT]
-            if (s.kind not in allowed or not text or not str(s.key or "").strip() or s.due > now
-                    or self._quiet_until.get(s.key, 0.0) > now or len(self._shown) >= self.max_per_day):
+            owner = bool(getattr(s, "owner", False))
+            if (not owner and s.kind not in allowed) or not text or not str(s.key or "").strip() or s.due > now:
+                continue
+            if self._quiet_until.get(s.key, 0.0) > now or (not owner and len(self._shown) >= self.max_per_day):
                 continue
             self._n += 1
             item = Suggestion(f"s{self._n}", s.kind, s.key, text, " ".join(str(s.action or "").split()))
             self._pending[item.sid] = item
             self._quiet_until[s.key] = now + COOLDOWN
-            self._shown.append(now)
+            if not owner:
+                self._shown.append(now)
             out.append(item)
         return out
 
