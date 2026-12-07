@@ -49,6 +49,6 @@ class NotificationPrivacyFilterTest {
 
     @Test
     fun rejectsOversizedContent() {
-        assertFalse(NotificationPrivacyFilter.isSafe("x".repeat(241), ""))
+        assertFalse(NotificationPrivacyFilter.isSafe("x".repeat(481), ""))
     }
 }

@@ -39,7 +39,7 @@ class HttpCoreChatRepositoryTest {
     }
 
     @Test
-    fun rejectsResponseForDifferentCharacterOrConversation() = runBlocking {
+    fun rejectsResponseForDifferentCharacterOrConversation() {
         val transport = FakeTransport()
         transport.responses["POST:/v1/chat/messages"] = completion().put("character_id", "ren")
         val repository = HttpCoreChatRepository(transport)
