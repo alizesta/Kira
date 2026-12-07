@@ -180,8 +180,8 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 - [x] **HNS-093 — Define RunStore schema and migrations.** Version schema, constraints, indices and upgrade/rollback rules; preserve SQLite portability. _Done 2026-12-07: Schema v2 is an additive migration (v1 data untouched); a newer schema is refused; backup before every open._
 - [x] **HNS-094 — Implement single RunStore backend.** Reuse current SQLite facilities after transaction review; add no second database/service. _Done 2026-12-07: TaskStore keeps its state in the same RunStore database (schema v3 `docs`); no second database._
 - [x] **HNS-095 — TaskStore inventory and transactional import (merges 095–096).** _Done 2026-12-07: Legacy `kira_tasks.json` is imported once on first load and never modified; damaged state blocks overwrite; the lazy reader opens the DB read-only._
-- [~] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).** _Note: `harness/ledger.py` implemented and tested; not yet the default path (needs Windows run + owner)._
-- [~] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).** _Note: `harness/ledger.py` implemented and tested; not yet the default path (needs Windows run + owner)._
+- [x] **HNS-097 — KSE state, checkpoint, budget and lease migration (merges 097–098).** _Done 2026-12-07: KseRun records every phase as a RunStore step; Run state/steps live in the one store._
+- [x] **HNS-099 — Writer leases, idempotency ledger and artifact refs (merges 099–101).** _Done 2026-12-07: KseRun takes a single `kse:writer` lease from the RunStore and claims stage/deliver once per Run (idempotency); tests added._
 - [x] **HNS-102 — . Backup, rollback and crash-recovery tests (merges 102–104).** _Done 2026-12-07: harness/backup.py (online backup, integrity-checked restore, damaged copy kept, 5 kept) runs before every RunStore open; tests/test_harness_backup.py; interrupted-run recovery and newer-schema refusal already tested in Rust._
 
 

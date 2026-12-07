@@ -16,6 +16,9 @@ class Store:
     def create(self, *a):
         self.real.create(*a)
 
+    def __getattr__(self, name):                 # steps, leases, idempotency go to the real store
+        return getattr(self.real, name)
+
     def apply(self, run_id, target, sequence, now):
         self.real.apply(run_id, target, sequence, now)
         self.seen.append(target)
@@ -109,3 +112,17 @@ def test_unhealthy_deploy_fails(tmp_path):
     run, orch, store, calls = build(tmp_path, verify=lambda: (SHA, False))
     run.start()
     assert run.approve({"approval_id": "x"}) == "failed" and "report" not in calls
+
+
+def test_second_maintenance_run_cannot_take_the_writer_lease(tmp_path):      # HNS-099
+    run, orch, store, calls = build(tmp_path)
+    store.real.acquire_lease("kse:writer", "other-run", int(__import__("time").time()), 3600)
+    run.start()
+    assert "writer lease" in run.error and calls == []
+
+
+def test_phases_are_recorded_as_steps(tmp_path):                             # HNS-097
+    run, orch, store, calls = build(tmp_path)
+    run.start()
+    done = {name for name, state in store.real.steps(run.run_id) if state == "done"}
+    assert {"inspect", "diagnose", "plan", "review"} <= done

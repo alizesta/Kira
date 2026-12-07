@@ -10,6 +10,7 @@ CAPABILITIES = {                     # phase -> KSE module that owns the work
     "deliver": "kira.kse.update_delivery", "verify": "kira.kse.regression_gate", "report": "kira.kse.maintenance_report",
 }
 NEEDS_APPROVAL = frozenset({"stage", "deliver"})        # no patch is written and nothing is delivered without the owner
+WRITER_LEASE, LEASE_SECONDS = "kse:writer", 3600
 AUDIT_MODULE = "kira.kse.workflow_lifecycle"             # tamper-evident chain stays here (HNS-121)
 
 
@@ -72,6 +73,10 @@ class KseRun:
         run_id = RunId.new().value
         self.store.create(run_id, self.character_id, int(time.time()))
         self.rec, self.flow = RunRecorder(self.store, run_id), KseFlow(run_id)
+        if not self.store.acquire_lease(WRITER_LEASE, run_id, int(time.time()), LEASE_SECONDS):
+            self.error = "another maintenance Run holds the KSE writer lease"        # single writer (HNS-099)
+            self.rec.to(S.FAILED)
+            return self.status
         self.rec.to(S.ADMITTED, S.CONTEXT_READY)
         try:
             self._do("inspect", lambda: self._orch_pair(self.orch.start_inspection, self.steps["inspect"],
@@ -108,6 +113,7 @@ class KseRun:
             self._do("verify", self._verify)
             self._do("report", lambda: self.orch.complete(self.steps["report"]()))
             self.rec.to(S.FINALIZING, S.COMPLETED)
+            self._release()
         except _Ended:
             pass
         return self.status
@@ -118,6 +124,7 @@ class KseRun:
             raise ValueError("run is not waiting for approval")
         self.orch.deny(reason_code)
         self.rec.to(S.CANCELLED)
+        self._release()
         return self.status
 
     # ------------------------------------------------------------ internals
@@ -146,8 +153,15 @@ class KseRun:
     def _do(self, phase: str, work):
         from .contracts.run import RunStatus as S
         from ..request_trace import trace
+        import time
         self.rec.to(S.MODEL_TURN, S.ACTION_PENDING, S.POLICY_CHECK, S.ACTION_RUNNING)
+        if phase in ("stage", "deliver") and not self.store.claim_idempotent(f"kse:{self.run_id}:{phase}", self.run_id):
+            self.error = f"{phase}: already attempted for this Run; not repeated"     # effects run at most once (HNS-099)
+            self._abort()
+            raise _Ended()
+        self.store.set_step(self.run_id, phase, "running", int(time.time()))
         out = self._guard(phase, work)
+        self.store.set_step(self.run_id, phase, "done", int(time.time()))
         self.rec.to(S.ACTION_RESULT)
         self.flow.advance(phase)
         trace("kse_phase", run_id=self.run_id, step=phase)
@@ -174,3 +188,10 @@ class KseRun:
             except Exception as exc:                            # noqa: BLE001 - keep the first failure visible
                 self.error += f"; audit: {exc}"
         self.rec.to(S.RECOVERY_REQUIRED if uncertain else S.FAILED)
+        self._release()
+
+    def _release(self):
+        try:
+            self.store.release_lease(WRITER_LEASE, self.run_id)
+        except Exception:                                       # noqa: BLE001 - the lease also expires by itself
+            pass
