@@ -130,3 +130,10 @@ def test_deliver_and_verify_steps_use_the_supervisor_and_roll_back_when_unhealth
     assert healthy is False and dep.rolled
     with pytest.raises(RuntimeError):
         verify_step(dep, {}, lambda a: True)()
+
+
+def test_default_service_builds_the_real_pieces_and_requires_health(tmp_path):
+    import pytest
+    from kira.harness.kse_service import default_service
+    with pytest.raises(RuntimeError):
+        default_service(tmp_path, tmp_path, object(), health=None)

@@ -93,3 +93,27 @@ class MaintenanceService:
 
     def deny(self):
         return self.run.deny()
+
+
+def default_service(program_root, data_dir, store, *, health=None, supervisor_executable=None, bundle_id=None,
+                    character_id="kira") -> MaintenanceService:
+    """The default KSE path (HNS-119/120): the existing planner, patch service, health service and Rust supervisor
+    adapter, all driven by one Harness Run. The supervisor stays the only activator; without it deliver fails safely."""
+    from pathlib import Path
+    from ..kse.change_planner import SelfChangePlanner
+    from ..kse.introspection import SelfIntrospectionService
+    from ..kse.staged_patch import StagedPatchService
+    from .kse_check import _services
+    health = health or _services.get("health")
+    if health is None:
+        raise RuntimeError("health service is not ready")
+    introspection = SelfIntrospectionService(program_root, SelfIntrospectionService.read_head(program_root))
+    planner = SelfChangePlanner()
+    deployment = None
+    if supervisor_executable and Path(supervisor_executable).is_file():
+        from ..kse.update_delivery import SupervisorProcessDeploymentAdapter
+        deployment = SupervisorProcessDeploymentAdapter(Path(supervisor_executable))
+    return MaintenanceService(store, introspection, health, planner, Path(data_dir) / "kse_journal",
+                              character_id=character_id, patch_service=StagedPatchService(planner),
+                              deployment=deployment, bundle_id=bundle_id,
+                              health_check=lambda active: health.check_health().snapshot.get("overall") in ("healthy", "ok"))
