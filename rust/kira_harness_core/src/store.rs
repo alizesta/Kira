@@ -44,7 +44,7 @@ pub struct RunStore {
 }
 
 /// Bump with a migration whenever the tables change (HNS-093).
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS runs (
@@ -52,6 +52,17 @@ CREATE TABLE IF NOT EXISTS runs (
     sequence INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pending (
     run_id TEXT PRIMARY KEY REFERENCES runs(run_id), payload TEXT NOT NULL);";
+
+/// v2 (HNS-092/093): plan steps, resource leases and idempotency keys. Additive: v1 data is never touched.
+const SCHEMA_V2: &str = "
+CREATE TABLE IF NOT EXISTS steps (
+    run_id TEXT NOT NULL REFERENCES runs(run_id), step_id TEXT NOT NULL, status TEXT NOT NULL,
+    updated_at INTEGER NOT NULL, PRIMARY KEY (run_id, step_id));
+CREATE TABLE IF NOT EXISTS leases (
+    resource TEXT PRIMARY KEY, run_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS idempotency (
+    key TEXT PRIMARY KEY, run_id TEXT NOT NULL, result TEXT);
+CREATE INDEX IF NOT EXISTS idx_steps_run ON steps(run_id);";
 
 impl RunStore {
     pub fn open(path: &Path) -> Result<Self, StoreError> {
@@ -69,6 +80,7 @@ impl RunStore {
             return Err(StoreError::Db(format!("run store schema {found} is newer than {SCHEMA_VERSION}")));
         }
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(SCHEMA_V2)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         let store = Self { conn: Mutex::new(conn) };
         store.recover_interrupted()?;
@@ -181,6 +193,68 @@ impl RunStore {
         Ok(ids.len())
     }
 
+    pub fn set_step(&self, run_id: &str, step_id: &str, status: &str, now: i64) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        Self::fetch(&conn, run_id)?;
+        conn.execute(
+            "INSERT INTO steps (run_id, step_id, status, updated_at) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(run_id, step_id) DO UPDATE SET status=?3, updated_at=?4",
+            params![run_id, step_id, status, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn steps(&self, run_id: &str) -> Result<Vec<(String, String)>, StoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT step_id, status FROM steps WHERE run_id=?1 ORDER BY step_id")?;
+        let rows = stmt.query_map(params![run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// One owner per resource until it expires or is released. Returns false when another run holds it.
+    pub fn acquire_lease(&self, resource: &str, run_id: &str, now: i64, ttl: i64) -> Result<bool, StoreError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let held: Option<(String, i64)> = tx
+            .query_row("SELECT run_id, expires_at FROM leases WHERE resource=?1", params![resource],
+                       |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let free = held.as_ref().is_none_or(|(owner, exp)| owner == run_id || *exp <= now);
+        if free {
+            tx.execute(
+                "INSERT INTO leases (resource, run_id, expires_at) VALUES (?1,?2,?3)
+                 ON CONFLICT(resource) DO UPDATE SET run_id=?2, expires_at=?3",
+                params![resource, run_id, now + ttl],
+            )?;
+        }
+        tx.commit()?;
+        Ok(free)
+    }
+
+    pub fn release_lease(&self, resource: &str, run_id: &str) -> Result<(), StoreError> {
+        self.lock()?.execute("DELETE FROM leases WHERE resource=?1 AND run_id=?2", params![resource, run_id])?;
+        Ok(())
+    }
+
+    /// First caller wins: true means the effect may run, false means it already ran (or is running).
+    pub fn claim_idempotent(&self, key: &str, run_id: &str) -> Result<bool, StoreError> {
+        let n = self.lock()?.execute(
+            "INSERT OR IGNORE INTO idempotency (key, run_id) VALUES (?1,?2)", params![key, run_id])?;
+        Ok(n == 1)
+    }
+
+    pub fn record_idempotent(&self, key: &str, result: &str) -> Result<(), StoreError> {
+        self.lock()?.execute("UPDATE idempotency SET result=?2 WHERE key=?1", params![key, result])?;
+        Ok(())
+    }
+
+    pub fn idempotent_result(&self, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.lock()?
+            .query_row("SELECT result FROM idempotency WHERE key=?1", params![key], |r| r.get::<_, Option<String>>(0))
+            .optional()?.flatten())
+    }
+
     /// Store the paused invocation. The caller must have redacted secrets already.
     pub fn save_pending(&self, run_id: &str, payload: &str) -> Result<(), StoreError> {
         let conn = self.lock()?;
@@ -217,6 +291,25 @@ impl RunStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn steps_leases_and_idempotency() {
+        let s = super::RunStore::in_memory().unwrap();
+        s.create("r1", "c", 1).unwrap();
+        s.set_step("r1", "a", "running", 2).unwrap();
+        s.set_step("r1", "a", "done", 3).unwrap();
+        assert_eq!(s.steps("r1").unwrap(), vec![("a".to_string(), "done".to_string())]);
+        assert!(s.set_step("nope", "a", "x", 1).is_err());
+        assert!(s.acquire_lease("file:x", "r1", 10, 5).unwrap());
+        assert!(!s.acquire_lease("file:x", "r2", 12, 5).unwrap());
+        assert!(s.acquire_lease("file:x", "r2", 15, 5).unwrap());
+        s.release_lease("file:x", "r2").unwrap();
+        assert!(s.acquire_lease("file:x", "r3", 16, 5).unwrap());
+        assert!(s.claim_idempotent("k", "r1").unwrap());
+        assert!(!s.claim_idempotent("k", "r1").unwrap());
+        s.record_idempotent("k", "ok").unwrap();
+        assert_eq!(s.idempotent_result("k").unwrap().as_deref(), Some("ok"));
+    }
+
     #[test]
     fn newer_schema_is_refused() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();

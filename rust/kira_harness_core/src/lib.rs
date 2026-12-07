@@ -257,6 +257,27 @@ mod python {
         fn pending_all(&self) -> PyResult<Vec<(String, String)>> {
             self.0.pending_all().map_err(err)
         }
+        fn set_step(&self, run_id: &str, step_id: &str, status: &str, now: i64) -> PyResult<()> {
+            self.0.set_step(run_id, step_id, status, now).map_err(err)
+        }
+        fn steps(&self, run_id: &str) -> PyResult<Vec<(String, String)>> {
+            self.0.steps(run_id).map_err(err)
+        }
+        fn acquire_lease(&self, resource: &str, run_id: &str, now: i64, ttl: i64) -> PyResult<bool> {
+            self.0.acquire_lease(resource, run_id, now, ttl).map_err(err)
+        }
+        fn release_lease(&self, resource: &str, run_id: &str) -> PyResult<()> {
+            self.0.release_lease(resource, run_id).map_err(err)
+        }
+        fn claim_idempotent(&self, key: &str, run_id: &str) -> PyResult<bool> {
+            self.0.claim_idempotent(key, run_id).map_err(err)
+        }
+        fn record_idempotent(&self, key: &str, result: &str) -> PyResult<()> {
+            self.0.record_idempotent(key, result).map_err(err)
+        }
+        fn idempotent_result(&self, key: &str) -> PyResult<Option<String>> {
+            self.0.idempotent_result(key).map_err(err)
+        }
     }
 
     #[cfg(feature = "store")]

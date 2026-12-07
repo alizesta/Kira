@@ -13,7 +13,7 @@ def test_runtime_has_one_construction_site():
     sites = [name for name, text in _sources(ROOT).items() if re.search(r"(?<!class )\bHarnessRuntime\(", text)]
     # adapters_chat.py creates runtime for chat turns
     # harness_runtime_module.py creates the global runtime instance (HNS-037)
-    assert set(sites) == {"harness/adapters_chat.py", "harness/harness_runtime_module.py"}
+    assert set(sites) == {"harness/adapters_chat.py", "harness/harness_runtime_module.py", "tools/agent.py"}   # agent.py: restore after restart only
 
 
 def test_harness_does_not_start_other_agent_loops():

@@ -197,3 +197,16 @@ class SourceWiringTests(unittest.TestCase):
         urls = [s.url for s in cap.sources.visible_to("kira")]
         self.assertEqual(urls, ["https://example.com/a", "http://x.org/b"])
         self.assertEqual(cap.sources.visible_to("ren"), [])
+
+
+class RunStoreStepTests(unittest.TestCase):                       # HNS-092
+    def test_store_has_steps_leases_idempotency(self):
+        import kira_harness_core as k
+        s = k.RunStore()
+        s.create("r", "c", 1)
+        s.set_step("r", "0001", "running", 2)
+        self.assertEqual(s.steps("r"), [("0001", "running")])
+        self.assertTrue(s.claim_idempotent("x", "r"))
+        self.assertFalse(s.claim_idempotent("x", "r"))
+        self.assertTrue(s.acquire_lease("f", "r", 1, 5))
+        self.assertFalse(s.acquire_lease("f", "q", 2, 5))

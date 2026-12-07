@@ -358,6 +358,11 @@ class HarnessRuntime:
 
     def _execute(self, state, call, confirmed=False):
         name, args = call["tool"], call.get("args") or {}
+        step = self._begin_step(state, name, args, confirmed)
+        if step is False:
+            state.error = f"{name} already ran for this approval; it is not run again"
+            self._to(state, S.RECOVERY_REQUIRED)
+            return
         try:
             result = state.dispatcher.execute(name, args, confirmed=confirmed)
         except Exception as exc:                            # noqa: BLE001 - the effect may or may not have happened (HNS-034)
@@ -365,6 +370,7 @@ class HarnessRuntime:
             self._to(state, S.RECOVERY_REQUIRED)            # never retried automatically
             return
         state.last_result = result
+        self._end_step(state, step, result)
         if result.status == NEEDS_CONFIRM:
             frozen = deepcopy(dict(result.args))
             expires = int(time.time()) + APPROVAL_TTL
@@ -380,6 +386,30 @@ class HarnessRuntime:
             self._to(state, S.ACTION_RUNNING)
         self._to(state, S.ACTION_RESULT)
         self._feed(state, result.tool, result.status, result.text)
+
+    def _begin_step(self, state, name, args, confirmed):
+        """Record the step in the RunStore; an approved effect is claimed once so a restart never repeats it (HNS-092)."""
+        if self.store is None or not hasattr(self.store, "claim_idempotent"):
+            return None
+        run_id = state.run.run_id.value
+        state.step_no = getattr(state, "step_no", 0) + 1
+        step_id = f"{state.step_no:04d}"
+        key = None
+        if confirmed:
+            key = hashlib.sha256(json.dumps([run_id, name, args], sort_keys=True, default=str).encode()).hexdigest()
+            if not self.store.claim_idempotent(key, run_id):
+                return False
+        self.store.set_step(run_id, step_id, "running", int(time.time()))
+        return (step_id, key)
+
+    def _end_step(self, state, step, result):
+        if not step:
+            return
+        step_id, key = step
+        run_id = state.run.run_id.value
+        self.store.set_step(run_id, step_id, str(result.status), int(time.time()))
+        if key:
+            self.store.record_idempotent(key, str(result.status))
 
     def _checkpoint(self, state) -> dict:
         """What restore() needs to continue this exact Run after a restart (HNS-036)."""
