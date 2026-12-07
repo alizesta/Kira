@@ -51,3 +51,9 @@ def test_vision_consume_result_drops_stale_frame():
     ok = lambda age: svc.consume_result(enabled=True, profile=None, ok=True, result=f"note{age}", source="desktop",
                                         age_seconds=age, foreground_ok=True)
     assert ok(60.0) is None
+
+
+def test_utility_prompts_use_the_one_context_composer():
+    from kira.chat.context_builder import ContextBuilder
+    out = ContextBuilder.compose_system("base", ("ui_design", "design"), ("ui_design", "design"), ("x", ""))
+    assert out == "base\n\ndesign"

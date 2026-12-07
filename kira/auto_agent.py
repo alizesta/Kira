@@ -17,6 +17,8 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+from .chat.context_builder import ContextBuilder
+
 from .code_agent import (
     MAX_FILE_BYTES, SKIP_DIRS, _is_sensitive, project_tree, redact_secrets, safe_project_file,
 )
@@ -66,7 +68,7 @@ class KodeAutonomousEngine:
         self.project = Path(project).resolve(strict=True)
         self.goal = str(goal or "").strip()[:4000]
         self.ui_design_guidance = guidance_for_task(self.goal, enabled=ui_design_guidance_enabled)
-        self.system_prompt = SYSTEM_PROMPT + ("\n\n" + self.ui_design_guidance if self.ui_design_guidance else "")
+        self.system_prompt = ContextBuilder.compose_system(SYSTEM_PROMPT, ("ui_design", self.ui_design_guidance))
         self.emit = on_event or (lambda text: None)
         self.should_stop = should_stop or (lambda: False)
         self.max_steps = max_steps
@@ -636,8 +638,7 @@ class KodeAutonomousEngine:
             "You are an independent code reviewer. Output CLEAN only for a genuinely clean diff chunk; "
             "otherwise output FINDINGS and concrete findings."
         )
-        if self.ui_design_guidance:
-            review_system_prompt += "\n\n" + self.ui_design_guidance
+        review_system_prompt = ContextBuilder.compose_system(review_system_prompt, ("ui_design", self.ui_design_guidance))
         for index, (rel, diff) in enumerate(chunks, 1):
             prompt = (
                 "Review this COMPLETE diff chunk as an independent senior software reviewer. "
@@ -816,8 +817,7 @@ class KodeAutonomousEngine:
                   "Do not claim tests ran. If evidence is insufficient, state exactly which source must be read next.\n\n"
                   f"GOAL:\n{self.goal}\n\nPROPOSED PLAN:\n{proposed}\n\nSOURCE EVIDENCE:\n{evidence[:24000]}")
         plan_system_prompt = "You are a careful senior software architect. Be evidence-based."
-        if self.ui_design_guidance:
-            plan_system_prompt += "\n\n" + self.ui_design_guidance
+        plan_system_prompt = ContextBuilder.compose_system(plan_system_prompt, ("ui_design", self.ui_design_guidance))
         scope = getattr(self.router, "role_scope", None)
         if callable(scope):
             with scope(role="deep", route_id=self.plan_route_id):

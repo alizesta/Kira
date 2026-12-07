@@ -154,6 +154,11 @@ class ContextBuilder:
     _DROP_ORDER = ("history_summary", "ui_design", "capabilities", "body", "character")
 
     @classmethod
+    def compose_system(cls, base: str, *layers: tuple[str, str], max_chars: int = 0) -> str:
+        """The one composer for non-chat prompts (Kode, review, plan): same dedupe, order and budget rules as chat (HNS-040)."""
+        return cls._compose(str(base or "").strip(), layers, max_chars)[0]
+
+    @classmethod
     def _compose(
         cls, base: str, layers: Sequence[tuple[str, str]], max_chars: int
     ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
