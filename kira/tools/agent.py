@@ -156,8 +156,8 @@ class ToolAgent(AutonomyMixin):
         self._pending_by_session: dict[str, Pending] = {}
         self._pending_new_sessions: set[str] = set()
         self._harness_paused: dict = {}
-        self._init_autonomy(data_dir)            # task plans, task state, user control of a running task
         self._restore_harness_pending(data_dir)
+        self._init_autonomy(data_dir, runs=getattr(self._harness_store, "runs", None))   # task state lives in the RunStore
 
     def set_desktop_context_provider(self, provider):
         """Inject the UI-owned, privacy-filtered local desktop summary into screen_look."""

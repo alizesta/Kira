@@ -44,7 +44,7 @@ pub struct RunStore {
 }
 
 /// Bump with a migration whenever the tables change (HNS-093).
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS runs (
@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS idempotency (
     key TEXT PRIMARY KEY, run_id TEXT NOT NULL, result TEXT);
 CREATE INDEX IF NOT EXISTS idx_steps_run ON steps(run_id);";
 
+/// v3 (HNS-094/095): named documents (task state) kept in the same database, replaced atomically.
+const SCHEMA_V3: &str = "CREATE TABLE IF NOT EXISTS docs (name TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at INTEGER NOT NULL);";
+
 impl RunStore {
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         Self::init(Connection::open(path)?)
@@ -81,6 +84,7 @@ impl RunStore {
         }
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(SCHEMA_V2)?;
+        conn.execute_batch(SCHEMA_V3)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         let store = Self { conn: Mutex::new(conn) };
         store.recover_interrupted()?;
@@ -191,6 +195,17 @@ impl RunStore {
         }
         tx.commit()?;
         Ok(ids.len())
+    }
+
+    pub fn put_doc(&self, name: &str, body: &str, now: i64) -> Result<(), StoreError> {
+        self.lock()?.execute(
+            "INSERT INTO docs (name, body, updated_at) VALUES (?1,?2,?3)
+             ON CONFLICT(name) DO UPDATE SET body=?2, updated_at=?3", params![name, body, now])?;
+        Ok(())
+    }
+
+    pub fn get_doc(&self, name: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.lock()?.query_row("SELECT body FROM docs WHERE name=?1", params![name], |r| r.get::<_, String>(0)).optional()?)
     }
 
     pub fn set_step(&self, run_id: &str, step_id: &str, status: &str, now: i64) -> Result<(), StoreError> {
@@ -304,6 +319,10 @@ mod tests {
         assert!(s.acquire_lease("file:x", "r2", 15, 5).unwrap());
         s.release_lease("file:x", "r2").unwrap();
         assert!(s.acquire_lease("file:x", "r3", 16, 5).unwrap());
+        s.put_doc("t", "a", 1).unwrap();
+        s.put_doc("t", "b", 2).unwrap();
+        assert_eq!(s.get_doc("t").unwrap().as_deref(), Some("b"));
+        assert!(s.get_doc("x").unwrap().is_none());
         assert!(s.claim_idempotent("k", "r1").unwrap());
         assert!(!s.claim_idempotent("k", "r1").unwrap());
         s.record_idempotent("k", "ok").unwrap();

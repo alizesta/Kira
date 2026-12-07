@@ -108,9 +108,10 @@ class LazyToolAgent:
                 if self._data_dir is None:
                     return None
                 if self._task_store is None:
-                    from .tools.tasks import TaskStore
+                    from pathlib import Path
+                    from .tools.tasks import ReadOnlyDocs, TaskStore
 
-                    self._task_store = TaskStore(self._data_dir)
+                    self._task_store = TaskStore(self._data_dir, runs=ReadOnlyDocs(Path(self._data_dir) / "kira_harness_runs.db"))
                 store = self._task_store
             else:
                 store = None

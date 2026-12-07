@@ -35,8 +35,8 @@ def _clamp(value, lo, hi, default):
 
 class AutonomyMixin(PlanLoop):
     # ------------------------------------------------------------------ setup / settings
-    def _init_autonomy(self, data_dir):
-        self.tasks = TaskStore(data_dir)
+    def _init_autonomy(self, data_dir, runs=None):
+        self.tasks = TaskStore(data_dir, runs=runs)
         self._running_plan_sessions: set[str] = set()
         self._turn_plan_ids: dict[str, str] = {}
         self._resume_sessions: set[str] = set()

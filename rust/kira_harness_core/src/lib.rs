@@ -257,6 +257,12 @@ mod python {
         fn pending_all(&self) -> PyResult<Vec<(String, String)>> {
             self.0.pending_all().map_err(err)
         }
+        fn put_doc(&self, name: &str, body: &str, now: i64) -> PyResult<()> {
+            self.0.put_doc(name, body, now).map_err(err)
+        }
+        fn get_doc(&self, name: &str) -> PyResult<Option<String>> {
+            self.0.get_doc(name).map_err(err)
+        }
         fn set_step(&self, run_id: &str, step_id: &str, status: &str, now: i64) -> PyResult<()> {
             self.0.set_step(run_id, step_id, status, now).map_err(err)
         }

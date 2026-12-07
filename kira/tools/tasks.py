@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import closing
 import logging
 import os
 import re
@@ -427,21 +428,58 @@ class TaskPlan:
         return p
 
 
+class ReadOnlyDocs:
+    """Reads task state straight from the RunStore file without opening the store (no recovery side effects)."""
+
+    def __init__(self, db_path):
+        self.db_path = str(db_path)
+
+    def get_doc(self, name):
+        import sqlite3
+        if not Path(self.db_path).is_file():
+            return None
+        try:
+            with closing(sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)) as conn:
+                row = conn.execute("SELECT body FROM docs WHERE name=?", (name,)).fetchone()
+        except sqlite3.Error:
+            return None
+        return row[0] if row else None
+
+    def put_doc(self, *_a):
+        raise OSError("read-only task view")
+
+
 class TaskStore:
     """The active plan plus a few finished ones, in ``kira_tasks.json`` (memory only when no folder is given)."""
 
-    def __init__(self, data_dir=None):
+    DOC = "tasks"
+
+    def __init__(self, data_dir=None, runs=None):
         self.path = (Path(data_dir) / FILE_NAME) if data_dir is not None else None
+        self.runs = runs                                     # Rust RunStore: the single state backend (HNS-094/095)
         self.plans: list[TaskPlan] = []
         self.lock = threading.RLock()
         self._load_failed = False
         self.load()
 
+    def _read_text(self):
+        """RunStore first; the legacy JSON file is imported once and never modified, so rollback keeps it."""
+        if self.runs is not None:
+            body = self.runs.get_doc(self.DOC)
+            if body is not None:
+                return body
+        if self.path is not None and self.path.exists():
+            return self.path.read_text(encoding="utf-8")
+        return None
+
     def load(self):
-        if self.path is None or not self.path.exists():
+        if self.path is None and self.runs is None:
             return
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            text = self._read_text()
+            if text is None:
+                return
+            raw = json.loads(text)
             if not isinstance(raw, dict) or not isinstance(raw.get("plans", []), list):
                 raise ValueError("task file must contain an object with a plans list")
         except Exception:                                    # noqa: BLE001 - a damaged task file must never stop Kira
@@ -511,7 +549,23 @@ class TaskStore:
         # Preserve original cross-character chronology when writing the shared file.
         return [plan for plan in plans if id(plan) in retained_ids]
 
+    def _save_runs(self):
+        with self.lock:
+            if self._load_failed:
+                _LOGGER.error("Refusing to overwrite unreadable task state; current task changes remain memory-only")
+                return False
+            self.plans = self._trim_history(self.plans)
+            try:
+                body = json.dumps({"version": 1, "plans": [p.to_dict() for p in self.plans]}, ensure_ascii=False)
+                self.runs.put_doc(self.DOC, body, int(time.time()))
+                return True
+            except Exception:                                # noqa: BLE001 - persistence must not stop a task, but must be observable
+                _LOGGER.exception("Could not save task state to the run store")
+                return False
+
     def save(self):
+        if self.runs is not None:
+            return self._save_runs()
         if self.path is None:
             return True
         with self.lock:
