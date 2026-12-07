@@ -30,8 +30,10 @@ from .autonomy import AutonomyMixin
 from .access import PathPolicy
 from .builtin import build_registry
 from ..harness import adapters_chat as harness_bridge
+from ..harness.contracts.run import RunStatus
 from ..harness.dispatcher import Dispatcher
 from ..harness.plan_profile import run_planned_turn, verified_executor
+from ..harness.runtime import HarnessRuntime
 from ..harness.verifiers import file_verifiers
 from ..harness.store import make_pending_store
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
@@ -43,6 +45,7 @@ _LOGGER = logging.getLogger(__name__)
 CONFIRM_TTL = 300                 # seconds a pending confirmation stays valid
 MEMO_TTL = 1800                   # seconds a "recent tool result" note stays in the prompt (session only, never saved)
 MEMO_MAX_CHARS = 900
+RESTORE_FAILED = "This approval cannot safely resume after restart. Please submit the request again; nothing was executed."
 TOOL_LABELS = {
     "get_datetime": "خواندن ساعت سیستم", "get_system_info": "خواندن مشخصات سیستم", "get_resource_usage": "خواندن مصرف منابع",
     "get_disks": "خواندن فضای درایوها", "get_network_info": "بررسی شبکه و اینترنت", "list_running_apps": "فهرست برنامه‌های باز",
@@ -131,7 +134,8 @@ class Pending:
     step_id: int | None = None        # the step of a task this confirmation belongs to (autonomy.py)
     plan_id: str = ""
     session_id: str = ""
-    restored: bool = False           # approval survived disk reload, but its in-memory Run did not
+    restored: bool = False           # approval survived a restart: it continues only through its persisted Run checkpoint (HNS-036)
+    run_id: str = ""                 # the durable Run this restored approval belongs to
 
 
 class ToolAgent(AutonomyMixin):
@@ -569,16 +573,46 @@ class ToolAgent(AutonomyMixin):
         with self._use_session(owner):
             return self._resolve_confirmation_reply(text, owner)
 
+    def _answer_restored(self, pending: Pending, approved: bool) -> str:
+        """Answer an approval that survived a restart inside its own persisted Run (HNS-036).
+
+        The Run is rebuilt only if its checkpoint, ticket and policy version are intact; the one approved action then runs
+        (or is refused) and the Run ends. Anything else fails closed: nothing is executed."""
+        store = getattr(self, "_harness_store", None)
+        runs = getattr(store, "runs", None)
+        try:
+            state = None
+            if runs is not None and pending.run_id:
+                runtime = HarnessRuntime(None, harness_bridge._Capabilities(self), max_turns=1,
+                                         verifiers=file_verifiers(getattr(self, "policy", None)), store=runs)
+                state = runtime.restore(pending.run_id)
+            if state is None:
+                return RESTORE_FAILED
+            runtime.resume(state, approved, finish=True)
+            if state.run.status == RunStatus.COMPLETED:
+                return state.output or RESTORE_FAILED
+            if state.run.status == RunStatus.PAUSED:
+                return "This action asks for approval again, so nothing further was run. Please submit the request again."
+            return f"❌ {state.error or 'the action did not complete'}"
+        except Exception:                                          # noqa: BLE001 - a restored approval never runs half-way
+            _LOGGER.exception("Restored approval could not be answered")
+            return RESTORE_FAILED
+        finally:
+            if store:
+                store.forget(pending.session_id)                  # the approval is consumed or dropped, never kept
+
     def _resolve_confirmation_reply(self, text: str, owner: str):
         pending = self._pending_by_session.get(owner)
         if pending is None:
             return None
         store = getattr(self, "_harness_store", None)
-        if store:
+        if store and not pending.restored:
             store.forget(owner)                                    # every branch below consumes or drops it
         if time.time() - pending.created > CONFIRM_TTL:
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
+            if pending.restored:
+                self._answer_restored(pending, False)              # an expired restored approval ends its Run unexecuted
             return None
         normalized = re.sub(
             r"\s+", " ", str(text or "").lower().translate(_NORM)
@@ -587,6 +621,8 @@ class ToolAgent(AutonomyMixin):
         if normalized and words <= 8 and CANCEL_RX.search(normalized):
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
+            if pending.restored:
+                self._answer_restored(pending, False)
             paused = getattr(self, "_harness_paused", {}).pop(owner, None)
             if paused and paused[0] is pending:                     # the waiting Run ends as cancelled, not left paused
                 paused[1].runtime.cancel(paused[2])
@@ -595,9 +631,7 @@ class ToolAgent(AutonomyMixin):
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
             if pending.restored:
-                # The approval ticket was persisted, but the Run/Dispatcher checkpoint was not.
-                # Never execute a restored ticket through the legacy confirmation path.
-                return "This approval cannot safely resume after restart. Please submit the request again; nothing was executed."
+                return self._answer_restored(pending, True)         # never through the legacy confirmation path
             paused = getattr(self, "_harness_paused", {}).pop(owner, None)
             if paused and paused[0] is pending:                     # resume the same in-memory Run
                 _, turn, state = paused
@@ -613,6 +647,8 @@ class ToolAgent(AutonomyMixin):
             return (("✅ " + result.text) if result.ok else f"❌ انجام نشد: {result.text}") + self._after_confirm(pending, result, True)
         self._pending_by_session.pop(owner, None)
         self._pending_new_sessions.discard(owner)
+        if pending.restored:
+            self._answer_restored(pending, False)                  # a new request replaces it: the old approval is dropped unexecuted
         return None
 
     # ------------------------------------------------------------ cancel (Stop button)
@@ -946,10 +982,11 @@ class ToolAgent(AutonomyMixin):
         self._harness_store = make_pending_store(data_dir)
         for owner, item in self._harness_store.load().items():
             try:
-                pending = Pending(str(item["tool"]), dict(item["args"]), str(item["summary"]), float(item["created"]), session_id=owner, restored=True)
+                pending = Pending(str(item["tool"]), dict(item["args"]), str(item["summary"]), float(item["created"]), session_id=owner, restored=True,
+                                  run_id=str(self._harness_store.run_id_of(owner) or ""))
             except (KeyError, TypeError, ValueError):
                 continue
-            if time.time() - pending.created <= CONFIRM_TTL:       # retained only to reject a non-resumable approval
+            if time.time() - pending.created <= CONFIRM_TTL:       # a restored approval continues only through its persisted Run checkpoint
                 self._pending_by_session[owner] = pending
 
     def _run_harness(self, router, messages, system_prompt, temp, plan, emit, on_event, on_tool=None):
