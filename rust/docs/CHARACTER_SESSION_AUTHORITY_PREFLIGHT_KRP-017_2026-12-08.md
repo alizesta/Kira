@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-08
 **Branch:** new-main
-**Status:** PREPARATORY / READ-ONLY. KRP-017 implementation is not started. KRP-005 and KRP-011–013 shared contracts/runtime prerequisites remain open.
-**Execution:** Source inspection only; no code, data, schema or dependency changes; no tests, Cargo commands, Python imports or GitHub Actions.
+**Status:** IMPLEMENTATION IN PROGRESS (2026-12-08). The original preflight remains the source-ownership baseline; the implemented Rust slice and remaining cutover gates are appended in §8.
+**Preflight execution:** The initial inspection was read-only. Subsequent implementation is recorded in §8; no owner profile file or user data was read or modified.
 
 ## 1. Current identity model
 
@@ -78,3 +78,23 @@ Required semantics:
 This is a source-derived preflight only. No Rust Character/Session service exists as a production owner yet, and no cross-character integration test was run. The report does not authorize changing stored IDs, migrating settings or deleting Python SessionManager. KRP-005 remains blocked and implementation is ordered after KRP-011–013.
 
 **No source code or user data was modified.**
+
+## 8. KRP-017 implementation progress — 2026-12-08
+
+Implemented:
+
+- `rust/kira_app/src/session.rs` remains the in-memory session/conversation authority. It uses validated `CharacterId`, `SessionId` and `ConversationId`; binds a character once for a session; refuses foreign/stale scopes with indistinguishable `identity.not_found`; keeps focus presentation-only; and closes only that session's tracked requests.
+- Added `rust/kira_app/src/character_profiles.rs` and exported it from `kira_app`. It provides a typed profile model, validated 1–80 safe-ASCII IDs compatible with `CharacterId`, profile list/get/create/update/activate/delete, built-in Kira protection, v1 registry read/write at the existing `characters/profiles.json` path, optimistic revision checks, verified backup, atomic replacement (including Windows replacement semantics), corrupt-file preservation and a profile-data cleanup port that only targets `characters/<profile_id>`.
+- Profile normalization preserves custom traits, bounds names/descriptions/notes/prompts, rejects invalid IDs, clamps finite trait values and drops non-finite values. Built-in Kira refresh updates only known legacy stock/friendship trait values and preserves deliberate user tuning and notes.
+- Added `CharacterProfileRuntimeService` and lifecycle-bound `CharacterProfileHandle`; the Runtime owns the one registry instance, the handle is unavailable before recovery/after shutdown, and profile storage is a separate domain file rather than a second writer to `settings.json`.
+- Added eight focused profile regression tests for Runtime lifecycle, create/update/activate, built-in deletion guard, private-data cleanup, ID validation, profile bounds/traits, built-in migration and atomic repository replacement. They are authored but not executed in this environment.
+
+### Remaining KRP-017 acceptance
+
+1. Run `cargo test -p kira-app` and Clippy on the supported Windows toolchain; profile tests are not reported as passing.
+2. Integrate the profile and session handles in the actual application composition root and ensure profile creation/deletion updates the registered-character set without allowing a live session to outlive its profile.
+3. Make Chat and Run admission consume a validated `SessionContext`; add explicit character/session/conversation scope to every Tauri command and event.
+4. Verify actual stored custom profile IDs on the owner's data directory before any migration; no owner profile file was opened in this session.
+5. Migrate each production caller and remove Python `CharacterProfileService`, `SessionManager` and active-character authorization fallbacks only after all corresponding callers use the Rust owners and cross-character isolation tests pass.
+
+No Python profile/session implementation was deleted, no owner data was touched, and no GitHub Actions were run. The profile registry is implemented as a separate Runtime service but is not yet wired to every Chat/Run/Tauri caller; KRP-017 remains in progress.
