@@ -200,17 +200,73 @@ impl LocalVoiceRuntime{
   })
  }
  #[allow(clippy::too_many_arguments)]
- pub fn speak(&mut self,text:String,character_id:String,voice_id:Option<String>,model_id:Option<String>,rate_milli:u16,volume_milli:u16,pitch_milli:i16,length_scale_milli:u16,noise_scale_milli:u16,noise_w_milli:u16,comma_pause_ms:u16,sentence_pause_ms:u16)->AudioResult<u64>{
-  if text.trim().is_empty()||text.len()>32_000{return Err(AudioError::InvalidConfiguration("TTS text is empty or too long"));}
-  if character_id.trim().is_empty()||character_id.len()>80||character_id.contains('\0'){return Err(AudioError::InvalidConfiguration("TTS character_id is invalid"));}
-  let request_id=self.next_request_id;self.next_request_id=self.next_request_id.checked_add(1).ok_or(AudioError::InvalidState("TTS request identifier exhausted"))?;
-  let profile=TtsProfileSnapshot{character_id:character_id.clone(),engine:TtsEngineKind::Piper,voice_id:voice_id.clone(),model_id:model_id.clone(),rate_milli,volume_milli,prosody:TtsProsodySnapshot{pitch_milli:pitch_milli.clamp(-550,550),length_scale_milli:length_scale_milli.clamp(500,1500),noise_scale_milli:noise_scale_milli.clamp(500,900),noise_w_milli:noise_w_milli.clamp(600,950),comma_pause_ms:comma_pause_ms.min(1500),sentence_pause_ms:sentence_pause_ms.min(2500)}};
+ pub fn speak(
+  &mut self,
+  text: String,
+  character_id: String,
+  voice_id: Option<String>,
+  model_id: Option<String>,
+  rate_milli: u16,
+  volume_milli: u16,
+  pitch_milli: i16,
+  length_scale_milli: u16,
+  noise_scale_milli: u16,
+  noise_w_milli: u16,
+  comma_pause_ms: u16,
+  sentence_pause_ms: u16,
+ ) -> AudioResult<u64> {
+  let profile = TtsProfileSnapshot {
+   character_id,
+   engine: TtsEngineKind::Piper,
+   voice_id,
+   model_id,
+   rate_milli,
+   volume_milli,
+   prosody: TtsProsodySnapshot {
+    pitch_milli: pitch_milli.clamp(-550, 550),
+    length_scale_milli: length_scale_milli.clamp(500, 1500),
+    noise_scale_milli: noise_scale_milli.clamp(500, 900),
+    noise_w_milli: noise_w_milli.clamp(600, 950),
+    comma_pause_ms: comma_pause_ms.min(1500),
+    sentence_pause_ms: sentence_pause_ms.min(2500),
+   },
+  };
+  self.speak_with_profile(text, profile)
+ }
+
+ pub fn speak_with_profile(&mut self, text: String, profile: TtsProfileSnapshot) -> AudioResult<u64> {
+  if text.trim().is_empty() || text.len() > 32_000 {
+   return Err(AudioError::InvalidConfiguration("TTS text is empty or too long"));
+  }
   profile.validate()?;
-  let request=TtsRequest{request_id,turn_epoch:self.current_turn_epoch,character_id,text,voice_id,model_id,rate_milli:i32::from(rate_milli),volume_milli};
-  self.scheduler.as_ref().ok_or(AudioError::InvalidState("Local TTS runtime is closed"))?.submit(request,profile,0)?;
-  self.requests.insert(request_id,RequestState{turn_epoch:self.current_turn_epoch,expected_frames:0,submitted_frames:0,reclaimed_frames:0,started:false,cancelled:false,started_at:Instant::now()});
+  let request_id = self.next_request_id;
+  self.next_request_id = self.next_request_id.checked_add(1)
+   .ok_or(AudioError::InvalidState("TTS request identifier exhausted"))?;
+  let request = TtsRequest {
+   request_id,
+   turn_epoch: self.current_turn_epoch,
+   character_id: profile.character_id.clone(),
+   text,
+   voice_id: profile.voice_id.clone(),
+   model_id: profile.model_id.clone(),
+   rate_milli: i32::from(profile.rate_milli),
+   volume_milli: profile.volume_milli,
+  };
+  self.scheduler.as_ref()
+   .ok_or(AudioError::InvalidState("Local TTS runtime is closed"))?
+   .submit(request, profile, 0)?;
+  self.requests.insert(request_id, RequestState {
+   turn_epoch: self.current_turn_epoch,
+   expected_frames: 0,
+   submitted_frames: 0,
+   reclaimed_frames: 0,
+   started: false,
+   cancelled: false,
+   started_at: Instant::now(),
+  });
   Ok(request_id)
  }
+
  pub fn set_muted(&mut self,muted:bool){self.muted=muted;}
  pub fn interrupt(&mut self)->AudioResult<u64>{self.advance_epoch()}
  pub fn poll(&mut self)->AudioResult<Vec<LocalVoiceEvent>>{self.poll_native()}
