@@ -6,7 +6,7 @@
 use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -101,7 +101,13 @@ impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
         let document: Value =
             serde_json::from_slice(&bytes).map_err(|_| ProfileError::CorruptRegistry)?;
         let object = document.as_object().ok_or(ProfileError::CorruptRegistry)?;
-        let schema = object.get("schema").and_then(Value::as_u64).unwrap_or(1);
+        let schema = match object.get("schema") {
+            Some(value) => value.as_u64().ok_or(ProfileError::CorruptRegistry)?,
+            None => 1,
+        };
+        if schema == 0 {
+            return Err(ProfileError::CorruptRegistry);
+        }
         if schema > u64::from(PROFILE_SCHEMA_VERSION) {
             return Err(ProfileError::FutureSchema);
         }
@@ -283,7 +289,10 @@ where
                         Ok(profile) => {
                             profiles.insert(profile.id.clone(), profile);
                         }
-                        Err(_) => warnings.push("An invalid character profile was skipped.".into()),
+                        Err(_) => {
+                            warnings.push("An invalid character profile was skipped.".into());
+                            changed = true;
+                        }
                     }
                 }
                 (profiles, snapshot.active_id, snapshot.revision, false)
