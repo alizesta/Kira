@@ -432,7 +432,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
             sequence
         ));
         write_new_synced(&temp, &serialized)?;
-        if fs::rename(&temp, &self.path).is_err() {
+        if replace_file_atomically(&temp, &self.path).is_err() {
             let _ = fs::remove_file(&temp);
             return Err(SettingsError::AtomicReplace);
         }
@@ -456,6 +456,39 @@ impl SettingsRepository for JsonFileSettingsRepository {
         fs::remove_file(&self.path).map_err(|_| SettingsError::Persistence)?;
         Ok(())
     }
+}
+
+
+#[cfg(windows)]
+fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::prelude::OsStrExt as _;
+    #[link(name = "Kernel32")]
+    extern "system" {
+        fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
+    }
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    let result = unsafe {
+        MoveFileExW(
+            source_wide.as_ptr(),
+            destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if result == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
+    fs::rename(source, destination)
 }
 
 fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
@@ -1703,6 +1736,29 @@ mod tests {
     ) -> SettingsService<MemoryRepository, TestSecrets, AllowAll> {
         SettingsService::open(repository, TestSecrets, AllowAll, schema(), events)
             .expect("test service should open")
+    }
+
+    #[test]
+    fn json_repository_atomically_replaces_an_existing_document_and_keeps_backup() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-replace-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let first = serde_json::json!({"settings_version": 11, "value": 1});
+        let first_revision = repository.commit(0, &first).expect("initial commit");
+        let second = serde_json::json!({"settings_version": 11, "value": 2});
+        repository.commit(first_revision, &second).expect("replacement commit");
+        let loaded = repository.load().expect("load").expect("document");
+        assert_eq!(loaded.settings, second);
+        assert_eq!(loaded.revision, revision_of(&serde_json::to_vec_pretty(&second).expect("serialize")));
+        let backup = path.with_file_name(format!(
+            "settings.json.backup-{first_revision:016x}"
+        ));
+        assert_eq!(fs::read(&backup).expect("backup"), serde_json::to_vec_pretty(&first).expect("serialize"));
+        fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
