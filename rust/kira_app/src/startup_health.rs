@@ -3,6 +3,7 @@
 //! first event-loop health point and mark_clean_shutdown after Runtime teardown.
 
 use crate::Service;
+use kira_core::boundary::IntoEnvelope;
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
 #[cfg(unix)]
@@ -254,6 +255,29 @@ impl std::fmt::Display for StartupHealthError {
 }
 
 impl std::error::Error for StartupHealthError {}
+
+impl IntoEnvelope for StartupHealthError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidEnvironment => "startup.invalid_environment",
+            Self::UnsafePath => "startup.unsafe_path",
+            Self::Persistence => "startup.persistence",
+            Self::Serialization => "startup.serialization",
+            Self::InvalidState => "startup.invalid_state",
+            Self::LockPoisoned => "startup.state_unavailable",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::InvalidEnvironment => "The startup guard context is invalid.",
+            Self::UnsafePath => "The startup health target is not a trusted path.",
+            Self::Persistence | Self::Serialization => "The startup health acknowledgement could not be written.",
+            Self::InvalidState => "The startup health handshake is not valid in this lifecycle phase.",
+            Self::LockPoisoned => "The startup health handshake is temporarily unavailable.",
+        }
+    }
+}
 
 fn is_hex(value: &str, expected_len: usize) -> bool {
     value.len() == expected_len && value.bytes().all(|byte| byte.is_ascii_hexdigit())
