@@ -415,20 +415,53 @@ fn a_second_copy_cannot_reuse_a_consumed_approval() {
         )
         .unwrap();
     rig.store.take_pending("r1").unwrap();
-    assert_eq!(
-        eng.resume(
-            &mut st,
-            true,
-            true,
-            &mut Ports {
-                model: &mut m,
-                actions: &mut a,
-                cancel: &c
-            }
-        ),
-        Err(EngineError::ApprovalConsumed)
-    );
+    eng.resume(
+        &mut st,
+        true,
+        true,
+        &mut Ports {
+            model: &mut m,
+            actions: &mut a,
+            cancel: &c,
+        },
+    ).unwrap();
+    assert_eq!(st.status, Status::RecoveryRequired);
+    assert!(st.pending.is_none());
+    assert!(st.error.contains("approval"));
     assert!(a.ran.is_empty());
+}
+
+#[test]
+fn changed_durable_approval_payload_is_rejected_before_action_execution() {
+    let rig = Rig::new();
+    let (mut model, mut actions, cancel) = (
+        script(vec![call("delete", "{\"path\":\"x.txt\"}")]),
+        Acts { mode: Mode::Confirm, ran: vec![] },
+        AtomicBool::new(false),
+    );
+    let mut engine = rig.engine();
+    let mut state = engine.submit(
+        &req("remove the file"),
+        LIM,
+        &mut Ports { model: &mut model, actions: &mut actions, cancel: &cancel },
+    ).unwrap();
+    assert_eq!(state.status, Status::Paused);
+
+    let (_, payload) = rig.store.pending_all().unwrap().remove(0);
+    let mut value: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    value["ticket"] = serde_json::Value::String("forged-ticket".into());
+    rig.store.save_pending("r1", &value.to_string()).unwrap();
+
+    engine.resume(
+        &mut state,
+        true,
+        true,
+        &mut Ports { model: &mut model, actions: &mut actions, cancel: &cancel },
+    ).unwrap();
+
+    assert_eq!(state.status, Status::RecoveryRequired);
+    assert!(state.pending.is_none());
+    assert!(actions.ran.is_empty());
 }
 
 #[test]
