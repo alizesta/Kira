@@ -315,6 +315,9 @@ class RustHarnessRuntimeAdapter:
                 raise RuntimeError("HarnessEngine already owns a non-terminal Run")
             self._reset_engine()
         cancel_event = cancel if cancel is not None else threading.Event()
+        if cancel_event.is_set():
+            # Preserve a cancellation that arrived before admission; the Rust Engine consumes this flag.
+            self.engine.cancel()
         snapshot = self._watch_cancel(cancel_event, lambda: self.engine.submit(
             self.model,
             self.actions,
@@ -346,6 +349,11 @@ class RustHarnessRuntimeAdapter:
         return self._state
 
     def resume(self, state, approved, finish=False):
+        if state.cancel.is_set():
+            self.engine.cancel()
+            state.update(self.engine.snapshot_current())
+            self._state = state
+            return state
         snapshot = self._watch_cancel(state.cancel, lambda: self.engine.resume(
             self.model, self.actions, bool(approved), bool(finish),
         ))
