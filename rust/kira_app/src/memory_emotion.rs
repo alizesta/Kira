@@ -552,14 +552,6 @@ impl Drop for MemoryStoreLease {
 }
 
 impl MemoryHandle {
-    fn lock_ready(&self) -> Result<MutexGuard<'_, MemoryState>, MemoryEmotionError> {
-        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
-        if state.phase != DomainPhase::Ready {
-            return Err(MemoryEmotionError::NotReady);
-        }
-        Ok(state)
-    }
-
     /// Clone the one character-owned store handle, then release the registry lock before I/O.
     /// MemoryStore owns its own SQLite writer/read pools, so unrelated characters do not serialize
     /// behind a global application mutex.
@@ -867,8 +859,8 @@ impl Service for MemoryService {
                     match self.handle.drained.wait(state) {
                         Ok(next) => state = next,
                         Err(poisoned) => {
-                            let mut state = poisoned.into_inner();
-                            state.last_error = Some(
+                            let mut poisoned_state = poisoned.into_inner();
+                            poisoned_state.last_error = Some(
                                 "Memory shutdown could not drain in-flight calls because its state lock was poisoned".to_owned()
                             );
                             return;
