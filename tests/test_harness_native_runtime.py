@@ -197,6 +197,28 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(gateway.seen_text, expected)
         self.assertEqual(reply["text"], "background response")
 
+    def test_session_stop_declines_restored_approval_without_execution(self):
+        from kira.tools.agent import ToolAgent
+        from types import SimpleNamespace
+
+        events = []
+        pending = SimpleNamespace(restored=True)
+        store = SimpleNamespace(forget=lambda owner: events.append(("forget", owner)))
+        fake = SimpleNamespace(
+            _harness_paused={},
+            _pending_by_session={"session-restored": pending},
+            _pending_new_sessions={"session-restored"},
+            _harness_store=store,
+            _answer_restored=lambda value, approved: events.append(("resume", value, approved)),
+        )
+
+        ToolAgent._cancel_paused_runs(fake, "session-restored")
+
+        self.assertEqual(events[0], ("resume", pending, False))
+        self.assertFalse(any(item[0] == "forget" for item in events))
+        self.assertEqual(fake._pending_by_session, {})
+        self.assertEqual(fake._pending_new_sessions, set())
+
     def test_expired_in_memory_approval_cancels_the_paused_runtime(self):
         from kira.tools.agent import ToolAgent
         from types import SimpleNamespace
