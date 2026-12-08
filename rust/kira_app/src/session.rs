@@ -231,6 +231,95 @@ impl SessionManager {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CharacterSessionError {
+    Profile(ProfileError),
+    Identity(IdentityError),
+}
+
+impl std::fmt::Display for CharacterSessionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Profile(error) => error.fmt(formatter),
+            Self::Identity(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for CharacterSessionError {}
+
+impl IntoEnvelope for CharacterSessionError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Profile(error) => error.code(),
+            Self::Identity(error) => error.code(),
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::Profile(error) => error.safe_message(),
+            Self::Identity(error) => error.safe_message(),
+        }
+    }
+}
+
+/// Keeps profile CRUD and the Runtime's registered-character set in sync for application use cases.
+pub struct CharacterSessionCoordinator<R, C> {
+    profiles: CharacterProfileHandle<R, C>,
+    sessions: SessionHandle,
+}
+
+impl<R, C> CharacterSessionCoordinator<R, C>
+where
+    R: CharacterProfileRepository,
+    C: ProfileDataCleaner,
+{
+    pub fn new(profiles: CharacterProfileHandle<R, C>, sessions: SessionHandle) -> Self {
+        Self { profiles, sessions }
+    }
+
+    pub fn create_profile(
+        &self,
+        name: &str,
+        description: &str,
+    ) -> Result<crate::character_profiles::CharacterProfile, CharacterSessionError> {
+        let profile = self.profiles
+            .with(|store| store.create(name, description))
+            .map_err(CharacterSessionError::Profile)?;
+        let character = profile.character_id().map_err(CharacterSessionError::Profile)?;
+        if let Err(error) = self.sessions.register_character(character) {
+            let _ = self.profiles.with(|store| store.delete(&profile.id).map(|_| ()));
+            return Err(CharacterSessionError::Identity(error));
+        }
+        Ok(profile)
+    }
+
+    pub fn delete_profile(
+        &self,
+        profile_id: &str,
+    ) -> Result<crate::character_profiles::ProfileDeleteResult, CharacterSessionError> {
+        let existing = self.profiles
+            .with(|store| Ok(store.get(profile_id)))
+            .map_err(CharacterSessionError::Profile)?;
+        let Some(profile) = existing else {
+            return self.profiles
+                .with(|store| store.delete(profile_id))
+                .map_err(CharacterSessionError::Profile);
+        };
+        let character = profile.character_id().map_err(CharacterSessionError::Profile)?;
+        self.sessions.unregister_character(&character)
+            .map_err(CharacterSessionError::Identity)?;
+        match self.profiles.with(|store| store.delete(profile_id)) {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                let _ = self.sessions.register_character(character);
+                Err(CharacterSessionError::Profile(error))
+            }
+        }
+    }
+}
+
 /// Runtime-owned session authority initialized from the recovered profile registry.
 pub struct SessionRuntimeService<R, C> {
     profiles: CharacterProfileHandle<R, C>,
