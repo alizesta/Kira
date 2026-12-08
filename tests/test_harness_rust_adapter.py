@@ -113,6 +113,38 @@ class RustPortAdapterTests(unittest.TestCase):
             "api_key=sk-abcdefghijklmnopqrstuvwxyz123456"
         ))
 
+    def test_empty_native_reply_fails_instead_of_completing_with_empty_text(self):
+        gateway = _Gateway(native={"text": "  ", "tool_calls": []})
+        with self.assertRaises(RuntimeError):
+            _RustModelPort(gateway).turn([{"role": "user", "content": "run"}])
+
+    def test_independent_action_verifier_is_forwarded_to_rust(self):
+        agent = _Agent()
+        agent.result = ToolResult("get_datetime", OK, "result", {"zone": "Europe/Berlin"})
+        adapter = _RustActionPort(_Capabilities(agent), verifiers={
+            "get_datetime": lambda args, result: args.get("zone") == "Europe/Berlin" and result.ok,
+        })
+        adapter.execute("get_datetime", '{"zone":"Europe/Berlin"}')
+        self.assertIs(adapter.verify("get_datetime", '{"zone":"Europe/Berlin"}', "result"), True)
+        adapter.verifiers["get_datetime"] = lambda args, result: False
+        self.assertIs(adapter.verify("get_datetime", '{"zone":"Europe/Berlin"}', "result"), False)
+
+    def test_sensitive_action_is_not_executed_twice_inside_one_adapter(self):
+        agent = _Agent()
+        calls = []
+        agent.registry.get = lambda name: SimpleNamespace(
+            categories=("files",), description="Delete a file", level=3, params=(),
+        )
+        agent._execute_guarded = lambda name, args: (calls.append((name, args)) or ToolResult(
+            name, OK, "deleted", args, level=3,
+        ))
+        adapter = _RustActionPort(_Capabilities(agent))
+        first = adapter.execute("delete_file", '{"path":"x"}')
+        second = adapter.execute("delete_file", '{"path":"x"}')
+        self.assertTrue(first["ok"])
+        self.assertEqual(second["status"], "denied")
+        self.assertEqual(len(calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
