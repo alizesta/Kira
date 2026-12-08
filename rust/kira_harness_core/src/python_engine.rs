@@ -2,7 +2,7 @@
 //!
 //! Python supplies provider and capability adapters; lifecycle, budgets, approval validation,
 //! transitions, checkpoints and persistence remain in the Rust engine.
-use super::PyRunStore;
+use crate::python::PyRunStore;
 use crate::engine::{
     ActionOutcome, ActionPort, Call, Engine, Limits, Message, ModelPort, ModelReply, Pending, Ports,
     RunRequest, RunState,
