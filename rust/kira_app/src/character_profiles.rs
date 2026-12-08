@@ -31,8 +31,7 @@ const FRIENDSHIP_KIRA_TRAITS: &[(&str, f64)] = &[
 ];
 static PROFILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CharacterProfile {
     pub id: String,
     pub name: String,
@@ -648,25 +647,42 @@ where
 }
 
 fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -> Result<CharacterProfile, ProfileError> {
-    let mut value = value;
-    let object = value.as_object_mut().ok_or(ProfileError::InvalidProfile)?;
-    if let Some(id) = fallback_id {
-        object.entry("id".into()).or_insert_with(|| Value::String(id.to_owned()));
-    }
-    let raw_traits = object.remove("traits").unwrap_or(Value::Null);
-    let mut profile: CharacterProfile =
-        serde_json::from_value(value).map_err(|_| ProfileError::InvalidProfile)?;
-    if let Value::Object(raw_traits) = raw_traits {
-        profile.traits = raw_traits.into_iter()
+    let object = value.as_object().ok_or(ProfileError::InvalidProfile)?;
+    let field = |key: &str| object.get(key).map(scalar_string).unwrap_or_default();
+    let id = {
+        let value = field("id");
+        if value.is_empty() { fallback_id.unwrap_or_default().to_owned() } else { value }
+    };
+    let raw_traits = object.get("traits");
+    let traits = match raw_traits {
+        Some(Value::Object(values)) => values.iter()
             .filter_map(|(key, value)| {
                 let number = value.as_f64().or_else(|| {
                     value.as_str().and_then(|text| text.trim().parse::<f64>().ok())
                 })?;
-                number.is_finite().then_some((key, number))
+                number.is_finite().then_some((key.clone(), number))
             })
-            .collect();
+            .collect(),
+        _ => BTreeMap::new(),
+    };
+    normalize_profile(CharacterProfile {
+        id,
+        name: field("name"),
+        description: field("description"),
+        notes: field("notes"),
+        system_prompt: field("system_prompt"),
+        traits,
+        built_in: object.get("built_in").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn scalar_string(value: &Value) -> String {
+    match value {
+        Value::String(value) => value.clone(),
+        Value::Number(value) => value.to_string(),
+        Value::Bool(value) => value.to_string(),
+        Value::Null | Value::Array(_) | Value::Object(_) => String::new(),
     }
-    normalize_profile(profile)
 }
 
 fn normalize_profile(mut profile: CharacterProfile) -> Result<CharacterProfile, ProfileError> {
