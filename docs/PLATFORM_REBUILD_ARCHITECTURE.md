@@ -3,6 +3,7 @@
 **Owner direction:** 2026-12-08  
 **Status:** Approved target architecture; implementation and acceptance are tracked separately.  
 **Active tracker:** [Kira Platform Rebuild Tracker](../rust/PROJECT_TRACKER.md)  
+**Architecture decision record:** [KRP-003 — Platform Architecture Decision Record](PLATFORM_ARCHITECTURE_DECISION_RECORD_2026-12-08.md)  
 **Harness history:** [Archived Harness implementation tracker](HARNESS_IMPLEMENTATION_TRACKER_ARCHIVE_2026-12-08.md)
 
 ## 1. Product outcome
@@ -76,15 +77,17 @@ Keep the shared kernel small: IDs, clock/deadline abstractions, typed errors, va
 
 ## 5. Rust workspace direction
 
-The exact crate split is finalized during PLT-010 from the real dependency graph, but the ownership map is:
+The bounded-context ownership, inward dependency direction, single composition root/runtime, ports/adapters, IPC security and Qt/Python retirement decisions are frozen in the [KRP-003 Architecture Decision Record](PLATFORM_ARCHITECTURE_DECISION_RECORD_2026-12-08.md).
 
-- Shared primitives and contracts: extend rust/kira-core.
-- Single Run/runtime implementation: extend rust/kira_harness_core rather than creating a second Harness runtime.
-- Existing domain owners: reuse emotional_engine, memory_engine, kira_voice_runtime and the existing Voice bridges.
-- Trusted recovery: retain kse-supervisor as the independent recovery/activation authority.
-- New application services: add only bounded crates/modules justified by stable domain boundaries.
-- Tauri composition root: one desktop application crate, which wires application services and registers command/event adapters.
-- Platform implementations: isolate Windows/audio/capture/filesystem details behind traits; avoid leaking platform types into domain contracts.
+The exact Cargo crate graph and module-to-crate placement are finalized during **KRP-010** from the inspected dependency graph and public APIs. The approved starting ownership map is:
+
+- Shared primitives and contracts: extend rust/kira-core; keep it domain-neutral.
+- Single Run/runtime implementation: evolve rust/kira_harness_core into the sole Runtime authority; do not create a second Harness runtime, scheduler or RunStore.
+- Existing domain owners: reuse emotional_engine, memory_engine and kira_voice_runtime/kira_voice_text with their existing bridges as transitional adapters.
+- Trusted recovery: retain kse-supervisor as the independent authenticated recovery/activation boundary.
+- New application services: begin as cohesive Rust modules and introduce crates only for stable, evidence-backed domain/lifecycle boundaries.
+- Tauri composition root: one desktop application crate inside the canonical ui/ workspace; it constructs and owns the Runtime once and registers thin command/event adapters.
+- Platform implementations: isolate Windows/audio/capture/filesystem/network/secret-store details behind typed ports; do not leak platform types into domain contracts.
 
 The workspace must build with one documented toolchain, locked dependencies and an acyclic crate graph. Each public crate has a focused responsibility, README/contract and tests. Do not split into many tiny crates solely for appearance.
 
