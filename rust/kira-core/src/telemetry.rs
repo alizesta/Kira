@@ -35,6 +35,19 @@ fn sensitive_key(key: &str) -> bool {
         || key.contains("workspace")
 }
 
+fn is_private_path_token(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || value.contains('\\')
+        || value.starts_with("\\\\")
+        || ["/home/", "/Users/", "/mnt/", "/var/", "/tmp/", "/opt/", "/root/"]
+            .iter()
+            .any(|prefix| value.starts_with(prefix))
+}
+
 fn safe_text(value: &str, limit: usize) -> String {
     // Bound the input before tokenization so sanitizing hostile fields cannot
     // allocate an unbounded temporary buffer.
@@ -85,6 +98,8 @@ fn safe_text(value: &str, limit: usize) -> String {
         ];
         if token_prefix.iter().any(|prefix| lower.starts_with(prefix)) && word.len() >= 16 {
             output.push_str("[REDACTED]");
+        } else if is_private_path_token(word) {
+            output.push_str("[PATH_REDACTED]");
         } else {
             output.push_str(word);
         }
@@ -97,6 +112,9 @@ fn sanitize_event(mut event: RuntimeEvent) -> RuntimeEvent {
     event.operation = safe_text(&event.operation, 128);
     event.status = safe_text(&event.status, 32);
     event.trace_id = event.trace_id.map(|value| safe_text(&value, 256));
+    if event.duration_ms.is_some_and(|value| !value.is_finite() || value < 0.0) {
+        event.duration_ms = None;
+    }
     event.details.truncate(32);
     for (key, value) in &mut event.details {
         *key = safe_text(key, 128);
@@ -140,6 +158,9 @@ pub fn record(event: RuntimeEvent) {
     let dropped_before = DROPPED_EVENTS.swap(0, Ordering::Relaxed);
     let mut event = event;
     if dropped_before > 0 {
+        if event.details.len() >= 32 {
+            event.details.truncate(31);
+        }
         event.details.push((
             "dropped_diagnostic_events_before_this_record".to_owned(),
             dropped_before.to_string(),
@@ -271,6 +292,18 @@ mod tests {
         assert!(event.trace_id.as_ref().unwrap().len() <= 256);
         assert_eq!(event.details.len(), 32);
         assert!(event.details.iter().all(|(key, value)| key.len() <= 128 && value.len() <= 1024));
+        let path_safe = safe_text(r#"A:\Project KIRA\private\token.json /home/kira/.config/secret"#, 1024);
+        assert!(!path_safe.contains("private"));
+        assert!(!path_safe.contains("secret"));
+        let invalid_duration = sanitize_event(RuntimeEvent {
+            component: "test".to_owned(),
+            operation: "test".to_owned(),
+            status: "ok".to_owned(),
+            duration_ms: Some(f64::NAN),
+            trace_id: None,
+            details: Vec::new(),
+        });
+        assert!(invalid_duration.duration_ms.is_none());
     }
 
 }

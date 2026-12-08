@@ -24,10 +24,10 @@ const REPEAT_EVENT_INTERVAL: Duration = Duration::from_secs(60);
 static NEXT_DIAGNOSTIC_ID: AtomicU64 = AtomicU64::new(1);
 
 fn unix_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(value) => value.as_millis().min(u128::from(u64::MAX)) as u64,
+        Err(_) => 0,
+    }
 }
 
 fn next_id(prefix: &str) -> String {
@@ -529,10 +529,19 @@ impl DiagnosticsHandle {
                         reason_code: result.reason_code,
                         critical: worker.probe.critical,
                         confidence_milli: result.confidence_milli,
-                        severity: result.severity.unwrap_or_else(|| default_severity(result.status, worker.probe.critical)),
+                        severity: match result.severity {
+                            Some(severity) => severity,
+                            None => default_severity(result.status, worker.probe.critical),
+                        },
                         duration_ms: completion.duration_ms,
                     },
-                    None => unknown_observation(&worker.probe, completion.error_code.unwrap_or("PROBE_NO_RESULT")),
+                    None => {
+                        let reason = match completion.error_code {
+                            Some(code) => code,
+                            None => "PROBE_NO_RESULT",
+                        };
+                        unknown_observation(&worker.probe, reason)
+                    },
                 },
                 Err(reason) => unknown_observation(&worker.probe, reason),
             };
@@ -559,6 +568,9 @@ impl DiagnosticsHandle {
         let metrics = self.collect_metrics();
         let events = {
             let mut state = self.lock_state()?;
+            if state.phase != DiagnosticsPhase::Ready {
+                return Err(DiagnosticsError::NotReady);
+            }
             let mut emitted = Vec::new();
             for observation in &observations {
                 emitted.extend(update_faults(&mut state, observation, &correlation_id, captured_at));
@@ -713,7 +725,10 @@ fn unknown_observation(probe: &HealthProbe, reason: &str) -> ProbeObservation {
     ProbeObservation {
         component_id: probe.component_id.clone(),
         status: HealthStatus::Unknown,
-        reason_code: if valid_reason(reason) { reason.to_owned() } else { "PROBE_UNAVAILABLE".to_owned() },
+        reason_code: match valid_reason(reason) {
+            true => reason.to_owned(),
+            false => "PROBE_UNAVAILABLE".to_owned(),
+        },
         critical: probe.critical,
         confidence_milli: 0,
         severity: if probe.critical { Severity::High } else { Severity::Medium },
