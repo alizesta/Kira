@@ -92,3 +92,22 @@ Current authored Python test inventory: 22 adapter/Agent methods, 10 pending-sto
 5. Prove parity, character/session isolation and zero production callers before deleting the legacy runtime.
 
 No Cargo/rustc toolchain or local repository checkout is available in this execution environment. None of the newly authored tests, extension builds/imports, Windows checks or GitHub Actions were run. KRP-014 remains in progress; no acceptance claim is made.
+
+
+## Addendum — approval ticket integrity and recovery semantics
+
+A further review found that the previous Rust `resume()` took the in-memory pending value before checking the durable row. If the row had already been consumed or removed, the method returned `ApprovalConsumed` while leaving the Run in a paused state with no pending ticket. That could permanently occupy the single-Run `HarnessEngine`.
+
+The implementation now clones the live pending value first, calls `RunStore::take_pending`, and only then clears the in-memory pending value. If the storage operation itself fails, the in-memory ticket remains intact so the caller can retry. If the row is missing, malformed, or its signed fields do not match the live pending value, Rust clears the pending field, records a safe error/output, and transitions the Run to terminal `recovery_required`; the capability is never called.
+
+For the deliberately non-restorable `checkpoint_unavailable` path, the durable row is accepted only when it is exactly the one-field boolean marker. This permits the current process to consume the already-held in-memory approval without writing the secret-bearing arguments/ticket/nonce to disk. The marker contains no material from which an approval can be reconstructed after restart.
+
+Additional caller/lifecycle hardening:
+- The Chat Run compatibility view now exposes the durable Run sequence in `state.run.sequence`.
+- Direct-result formatting imports and calls the standard outcome classifier; a dedicated test covers that Chat hook.
+- Approval normalization uses the correct whitespace regex.
+- When a transient bridge error leaves a Run paused, the Agent restores the same approval/session mappings instead of orphaning the still-persisted ticket.
+- Session/global Stop handles restored approvals without a live paused tuple. If scoped cancellation cannot commit, the pending mapping remains available for retry; global Stop uses `RunStore.stop_all` before clearing remaining UI/store mappings.
+- A restored or copied approval whose durable row has already been consumed now ends in `recovery_required`, rather than retaining a dead paused Engine.
+
+Current Python test source counts after these additions: 27 adapter/Agent tests, 11 pending-store tests and 7 extension integration tests. Rust test source counts: 22 `engine_loop` cases and 7 native/verification cases. No execution result is implied by these counts.
