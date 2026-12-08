@@ -963,6 +963,127 @@ mod tests {
     }
 
     #[test]
+    fn legacy_python_runtime_files_are_imported_once_and_retained() {
+        let root = test_root("legacy-runtime-import");
+        let emotion_dir = root.join("emotion");
+        let memory_dir = root.join("memory");
+        let old_dir = root.join("old-python-state");
+        let sidecar_dir = root.join("old-sidecars");
+        fs::create_dir_all(&old_dir).unwrap();
+        let runtime_state = old_dir.join("kira-runtime.json");
+        let legacy_mood = old_dir.join("kira-mood.json");
+        fs::write(&runtime_state, "{}").unwrap();
+        fs::write(&legacy_mood, "{}").unwrap();
+
+        let mut sources = HashMap::new();
+        sources.insert(
+            CharacterId::new("kira").unwrap(),
+            LegacyEmotionFiles::new(&runtime_state, &legacy_mood, &sidecar_dir),
+        );
+        let clock = Arc::new(ManualClock::new(1_800_000_100));
+        let domains = MemoryEmotionServices::new_with_legacy_files(
+            emotion_dir.clone(),
+            memory_dir,
+            profiles(),
+            sources,
+            clock.clone(),
+        )
+        .unwrap();
+        let (builder, emotion, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        assert_eq!(emotion.view(&kira).unwrap().character_id, kira);
+        assert!(emotion_store::has_database(&emotion_dir, &kira));
+        assert!(runtime_state.is_file());
+        assert!(legacy_mood.is_file());
+
+        runtime.shutdown();
+        assert!(emotion.last_error().unwrap().is_none());
+        assert!(memory.last_error().unwrap().is_none());
+
+        // The second open must use the new SQLite checkpoint, not re-import the retained source.
+        let domains = MemoryEmotionServices::new(
+            emotion_dir,
+            root.join("memory"),
+            profiles(),
+            clock,
+        )
+        .unwrap();
+        let (builder, emotion, _) = domains.register_into(RuntimeBuilder::new());
+        let mut reopened = builder.build().unwrap();
+        reopened.start().unwrap();
+        assert_eq!(emotion.view(&kira).unwrap().character_id, kira);
+        reopened.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn verified_legacy_emotion_sidecar_is_migrated_to_sqlite_before_ready() {
+        let root = test_root("legacy-sidecar-import");
+        let emotion_dir = root.join("emotion");
+        let memory_dir = root.join("memory");
+        let sidecar_dir = root.join("old-sidecars");
+        fs::create_dir_all(&sidecar_dir).unwrap();
+
+        let kira_profile = CharacterProfile {
+            id: CharacterId::new("kira").unwrap(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let mut old_runtime = SelfAwarenessRuntime::new();
+        old_runtime.register(kira_profile.clone(), 100.0).unwrap();
+        assert!(old_runtime
+            .observe_memory_event(
+                &kira_profile.id,
+                "interaction",
+                "Legacy memory survives the one-time migration",
+                12.0,
+                101.0,
+                Some("down"),
+                "legacy-memory-event",
+            )
+            .unwrap());
+        let aggregate = old_runtime
+            .aggregate_snapshot_json(&kira_profile.id, 101.0)
+            .unwrap();
+        let sidecar_path = sidecar_dir.join("kira.emotion.json");
+        fs::write(&sidecar_path, aggregate).unwrap();
+
+        let mut sources = HashMap::new();
+        sources.insert(
+            kira_profile.id.clone(),
+            LegacyEmotionFiles::new(
+                root.join("missing-runtime.json"),
+                root.join("missing-mood.json"),
+                &sidecar_dir,
+            ),
+        );
+        let domains = MemoryEmotionServices::new_with_legacy_files(
+            emotion_dir.clone(),
+            memory_dir,
+            profiles(),
+            sources,
+            Arc::new(ManualClock::new(200)),
+        )
+        .unwrap();
+        let (builder, emotion, _) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let view = emotion.view(&kira_profile.id).unwrap();
+        assert_eq!(view.character_id, kira_profile.id);
+        assert_eq!(view.memory_count, 1);
+        assert!(emotion_store::has_database(&emotion_dir, &kira_profile.id));
+        assert!(sidecar_path.is_file());
+
+        runtime.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn configuration_rejects_duplicate_and_unmanaged_custom_characters() {
         let mut values = profiles();
         values.push(values[0].clone());
