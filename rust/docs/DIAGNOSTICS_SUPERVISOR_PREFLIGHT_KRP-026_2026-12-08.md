@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-08
 **Branch:** new-main
-**Status:** PREPARATORY / READ-ONLY. KRP-026 implementation is not started. KRP-005 and KRP-011–013 Runtime foundations remain prerequisites.
-**Execution:** Source inspection only; no logs, diagnostics, update bundles, trust anchors, service state, code, dependencies or lockfiles were modified; no Windows service, health probe, repair, update, test or Action was executed.
+**Status:** IMPLEMENTATION IN PROGRESS (2026-12-08). The original preflight remains the trust-boundary baseline; implemented diagnostics and startup-handshake slices are appended in §9.
+**Initial preflight:** Source inspection only. Subsequent source changes are recorded in §9; no logs, update bundles, trust anchors or installed service state were opened or modified. No Windows service, repair, update or GitHub Action was executed.
 
 ## 1. Keep three responsibilities distinct
 
@@ -108,3 +108,26 @@ Reviewed: crash_diagnostics, runtime_logging, startup_health, SelfHealthService,
 No Windows service was queried or started; no trust anchor, audit journal, deployment store, log file or update bundle was opened. No repair, activation, rollback, health probe, Windows ACL test or test suite was executed. This report does not certify the owner's installed Supervisor/service ACLs or recovery image. KRP-026 implementation remains ordered after KRP-011–013 and gated by KRP-005.
 
 **No privileged operation or update was performed.**
+
+## 9. KRP-026 implementation progress — 2026-12-08
+
+Implemented:
+
+- Added `kira_app::startup_health::StartupHealthRuntimeService` and `StartupHealthHandle`. The service reads the launch context (`KIRA_STARTUP_GUARD_DIR`, `KIRA_STARTUP_HEALTH_FILE`, `KIRA_STARTUP_NONCE`, `KIRA_STARTUP_REVISION`) during recovery and fails closed on partial/invalid context. No guard environment means an explicit disabled mode.
+- The host must call `mark_healthy` only after its first event-loop health point and `mark_clean_shutdown` only after `Runtime::shutdown` has completed. This preserves the launcher's one-use nonce and 40-hex source revision contract; the service deliberately does not mark the app healthy merely because Runtime services started.
+- `HEALTHY.json` contains exactly the launcher's expected status/nonce/revision/PID/parent-PID/timestamp fields. The parent PID is queried from the OS; the timestamp is UTC RFC3339. The file is written to a create-new temporary file, flushed, atomically replaced and parent-synced where supported. `CLOSED.txt` contains only the nonce and is written after shutdown.
+- Startup guard paths are constrained to the canonical guard directory and exact `HEALTHY.json` target; symlink/reparse targets are rejected. Nonce/revision lengths and hexadecimal syntax are validated before any write.
+- Fixed a health-probe unregister race: unregister now serializes with the health-check gate, so a probe captured in the current snapshot cannot be removed/replaced just before its worker begins. Added a blocking-probe concurrency regression test.
+
+Four new regression tests are authored (three startup handshake tests and one probe/unregister race test); they have not been executed because Cargo/rustc and the local checkout are unavailable. GitHub Actions were not run.
+
+### Remaining KRP-026 acceptance
+
+1. Integrate `StartupHealthHandle` with the actual Tauri first-event-loop and final shutdown paths; until that host integration exists, the new handshake is an available service/port, not an active launcher signal.
+2. Add the bounded persistent redacted log sink, crash/panic/native worker hooks and startup/clean-shutdown evidence retention with disk-full behavior.
+3. Implement the authenticated typed KSE Supervisor IPC client using the existing protocol; never move activation, trust-anchor or protected deployment authority into the app process.
+4. Port maintenance/repair state transitions with audit-before-transition semantics, evidence digests, approval and KRP-019 authorization; no executor means no action.
+5. Add Tauri health/telemetry commands and migrate Python diagnostics/health/maintenance callers only after parity.
+6. Run health/probe fault tests, telemetry privacy tests, startup nonce/revision/PID mismatch and clean-shutdown tests, Windows path/reparse/atomic-write tests, Supervisor authentication/replay/ACL tests and full Rust gates. None has run in this session.
+
+No Windows service, Supervisor trust anchor, audit journal, deployment store, log file or update bundle was accessed. The independent `kse-supervisor` remains the only privileged activation/recovery authority. KRP-026 remains in progress.
