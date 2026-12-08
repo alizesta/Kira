@@ -17,6 +17,73 @@ fn valid_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-'))
 }
 
+fn valid_rfc3339(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() < 20 || bytes.len() > 64
+        || bytes.get(4) != Some(&b'-')
+        || bytes.get(7) != Some(&b'-')
+        || !matches!(bytes.get(10), Some(b'T' | b't'))
+        || bytes.get(13) != Some(&b':')
+        || bytes.get(16) != Some(&b':')
+    {
+        return false;
+    }
+    let digits = |range: std::ops::Range<usize>| {
+        bytes.get(range).is_some_and(|part| part.iter().all(u8::is_ascii_digit))
+    };
+    if !digits(0..4) || !digits(5..7) || !digits(8..10)
+        || !digits(11..13) || !digits(14..16) || !digits(17..19)
+    {
+        return false;
+    }
+    let number = |start: usize, end: usize| {
+        std::str::from_utf8(&bytes[start..end]).ok().and_then(|part| part.parse::<u32>().ok())
+    };
+    let year = number(0, 4).unwrap_or(0);
+    let month = number(5, 7).unwrap_or(0);
+    let day = number(8, 10).unwrap_or(0);
+    let hour = number(11, 13).unwrap_or(99);
+    let minute = number(14, 16).unwrap_or(99);
+    let second = number(17, 19).unwrap_or(99);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    if day == 0 || day > month_days || hour > 23 || minute > 59 || second > 60 {
+        return false;
+    }
+    let mut index = 19;
+    if bytes.get(index) == Some(&b'.') {
+        index += 1;
+        let start = index;
+        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+            index += 1;
+        }
+        if index == start {
+            return false;
+        }
+    }
+    match bytes.get(index) {
+        Some(b'Z' | b'z') => index + 1 == bytes.len(),
+        Some(b'+' | b'-') => {
+            if bytes.len() != index + 6 || bytes.get(index + 3) != Some(&b':')
+                || !bytes.get(index + 1..index + 3).is_some_and(|part| part.iter().all(u8::is_ascii_digit))
+                || !bytes.get(index + 4..index + 6).is_some_and(|part| part.iter().all(u8::is_ascii_digit))
+            {
+                return false;
+            }
+            let offset_hour = number(index + 1, index + 3).unwrap_or(99);
+            let offset_minute = number(index + 4, index + 6).unwrap_or(99);
+            offset_hour <= 23 && offset_minute <= 59
+        }
+        _ => false,
+    }
+}
+
 fn valid_dotted_name(value: &str) -> bool {
     if value.len() < 3 || value.len() > 128 {
         return false;
@@ -127,7 +194,16 @@ pub enum IpcErrorCode {
     Internal,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum IpcDetailValue {
+    Text(String),
+    Number(f64),
+    Boolean(bool),
+    Null(()),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IpcError {
     pub code: IpcErrorCode,
@@ -137,7 +213,7 @@ pub struct IpcError {
     pub correlation_id: Option<String>,
     /// Safe scalar metadata only. Never put secrets, user content or raw tool output here.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub details: Option<BTreeMap<String, String>>,
+    pub details: Option<BTreeMap<String, IpcDetailValue>>,
 }
 
 impl IpcError {
@@ -147,6 +223,11 @@ impl IpcError {
         }
         if self.correlation_id.as_deref().is_some_and(|id| !valid_id(id)) {
             return Err("invalid error correlation_id");
+        }
+        if self.details.as_ref().is_some_and(|details| {
+            details.values().any(|value| matches!(value, IpcDetailValue::Number(number) if !number.is_finite()))
+        }) {
+            return Err("error details cannot contain non-finite numbers");
         }
         Ok(())
     }
@@ -211,8 +292,8 @@ impl<P> EventEnvelope<P> {
         if !valid_id(&self.event_id) || !valid_dotted_name(&self.event_name) {
             return Err("invalid event identifier or name");
         }
-        if self.occurred_at.is_empty() || self.occurred_at.len() > 64 {
-            return Err("invalid event timestamp");
+        if !valid_rfc3339(&self.occurred_at) {
+            return Err("occurred_at must be a valid RFC 3339 timestamp");
         }
         self.scope.validate()?;
         if self.request_id.as_deref().is_some_and(|id| !valid_id(id))
@@ -371,5 +452,13 @@ mod tests {
             details: None,
         };
         assert!(error.validate().is_err());
+    }
+
+    #[test]
+    fn event_timestamp_requires_rfc3339_date_time() {
+        assert!(valid_rfc3339("2026-12-08T10:15:30Z"));
+        assert!(valid_rfc3339("2024-02-29T10:15:30.123+03:30"));
+        assert!(!valid_rfc3339("2025-02-29T10:15:30Z"));
+        assert!(!valid_rfc3339("not-a-date"));
     }
 }
