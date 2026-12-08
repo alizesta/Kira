@@ -10,6 +10,7 @@ license = "LicenseRef-Proprietary"
 kira-core = { path = "../kira-core" }
 kira-emotional-engine = { path = "../emotional_engine" }
 kira-memory-engine = { path = "../memory_engine" }
+kira-voice-runtime = { path = "../kira_voice_runtime" }
 base64 = "0.22.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
