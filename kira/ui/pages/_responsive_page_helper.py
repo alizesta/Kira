@@ -21,8 +21,6 @@ def normalize_page_widget(page_widget: QWidget):
             QSizePolicy.Policy.Expanding,
         )
         content = page_widget.widget()
-        if content is not None:
-            configure_fluid_layout_on_widget(content)
     else:
         configure_fluid_layout_on_widget(page_widget)
         content = page_widget
