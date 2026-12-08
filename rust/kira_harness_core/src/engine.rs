@@ -537,6 +537,7 @@ impl<'a> Engine<'a> {
                 return self.to(st, Status::SafeStop);
             }
             self.to(st, Status::ModelTurn)?;
+            let first_turn = !st.messages.iter().any(|message| message.role == "assistant");
             let reply = match ports.model.turn(&st.messages) {
                 Ok(r) => r,
                 Err(e) => {
@@ -606,7 +607,8 @@ impl<'a> Engine<'a> {
             if st.status != Status::ActionResult {
                 return Ok(());
             }
-            if st.step_no == 1
+            if first_turn
+                && st.step_no == 1
                 && reply.calls.len() == 1
                 && st.last.as_ref().is_some_and(|(ok, _, _)| *ok)
                 && st.last_tool.as_deref().is_some_and(is_direct_result_tool)
