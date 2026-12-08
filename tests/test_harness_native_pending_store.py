@@ -101,6 +101,16 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
         self.assertEqual(store.runs.taken, ["run-1"])
         self.assertNotIn("session-1", store._ids)
 
+    def test_load_removes_non_restorable_marker_after_restart(self):
+        value = RunStorePending.__new__(RunStorePending)
+        value.runs = _FakeRuns([("run-1", json.dumps({"checkpoint_unavailable": True}))])
+        value._ids = {}
+        value.lock = threading.Lock()
+
+        self.assertEqual(value.load(), {})
+        self.assertNotIn("run-1", value.runs.pending)
+        self.assertEqual(value.runs.taken, ["run-1"])
+
     def test_save_does_not_replace_non_restorable_checkpoint_marker(self):
         value = RunStorePending.__new__(RunStorePending)
         value.runs = _FakeRuns([("run-1", json.dumps({"checkpoint_unavailable": True}))])
