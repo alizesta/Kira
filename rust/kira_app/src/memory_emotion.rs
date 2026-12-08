@@ -1006,7 +1006,7 @@ pub struct MemoryHandle {
     drained: Arc<Condvar>,
     queue: Arc<MemoryWorkerQueue>,
     clock: Arc<dyn Clock>,
-    embedding: Option<Arc<MemoryEmbeddingBinding>>,
+    embeddings: HashMap<CharacterId, Arc<MemoryEmbeddingBinding>>,
 }
 
 struct MemoryStoreLease {
@@ -1191,7 +1191,7 @@ impl MemoryHandle {
         let now = self.timestamp()?;
         let limit = limit.clamp(1, 100);
 
-        let Some(binding) = self.embedding.as_ref() else {
+        let Some(binding) = self.embeddings.get(character_id) else {
             return store
                 .retrieve_hybrid(
                     character_id,
@@ -1251,7 +1251,7 @@ impl MemoryHandle {
         &self,
         character_id: &CharacterId,
     ) -> Result<(), MemoryEmotionError> {
-        if self.embedding.is_some() {
+        if self.embeddings.contains_key(character_id) {
             match self.queue.request_vector_index(character_id.clone()) {
                 Ok(()) => {}
                 Err(MemoryEmotionError::NotReady) if self.queue.is_stopping() => {}
@@ -1279,7 +1279,7 @@ impl MemoryHandle {
         deadline: &Deadline,
     ) -> Result<usize, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
-        let Some(binding) = self.embedding.as_ref() else {
+        let Some(binding) = self.embeddings.get(character_id) else {
             return Ok(0);
         };
         if deadline.expired(binding.monotonic_clock.as_ref()) {
@@ -1666,7 +1666,7 @@ impl MemoryService {
         data_directory: PathBuf,
         profiles: Vec<CharacterProfile>,
         clock: Arc<dyn Clock>,
-        embedding: Option<MemoryEmbeddingBinding>,
+        embeddings: HashMap<CharacterId, MemoryEmbeddingBinding>,
     ) -> Self {
         Self {
             handle: MemoryHandle {
@@ -1679,7 +1679,10 @@ impl MemoryService {
                 drained: Arc::new(Condvar::new()),
                 queue: Arc::new(MemoryWorkerQueue::default()),
                 clock,
-                embedding: embedding.map(Arc::new),
+                embeddings: embeddings
+                    .into_iter()
+                    .map(|(character, binding)| (character, Arc::new(binding)))
+                    .collect(),
             },
             data_directory,
             profiles,
@@ -1732,6 +1735,9 @@ impl Service for MemoryService {
         }
 
         for profile in &self.profiles {
+            if !self.handle.embeddings.contains_key(&profile.id) {
+                continue;
+            }
             self.handle
                 .queue
                 .request_vector_index(profile.id.clone())
@@ -1942,6 +1948,33 @@ impl MemoryEmotionServices {
         embedding: Option<MemoryEmbeddingBinding>,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, MemoryEmotionError> {
+        let bindings = match embedding {
+            Some(binding) => profiles
+                .iter()
+                .map(|profile| (profile.id.clone(), binding.clone()))
+                .collect(),
+            None => HashMap::new(),
+        };
+        Self::new_with_legacy_files_and_embeddings(
+            emotion_directory,
+            memory_data_directory,
+            profiles,
+            legacy_files,
+            bindings,
+            clock,
+        )
+    }
+
+    /// Build Memory with independent embedding settings/providers per registered character.
+    /// The Settings owner is responsible for producing the validated bindings.
+    pub fn new_with_legacy_files_and_embeddings(
+        emotion_directory: impl Into<PathBuf>,
+        memory_data_directory: impl Into<PathBuf>,
+        profiles: Vec<CharacterProfile>,
+        legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
+        embeddings: HashMap<CharacterId, MemoryEmbeddingBinding>,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, MemoryEmotionError> {
         if profiles.is_empty() {
             return Err(MemoryEmotionError::InvalidConfiguration);
         }
@@ -1966,7 +1999,9 @@ impl MemoryEmotionServices {
         {
             return Err(MemoryEmotionError::InvalidConfiguration);
         }
-        if legacy_files.keys().any(|id| !seen.contains(id)) {
+        if legacy_files.keys().any(|id| !seen.contains(id))
+            || embeddings.keys().any(|id| !seen.contains(id))
+        {
             return Err(MemoryEmotionError::InvalidConfiguration);
         }
         for files in legacy_files.values() {
@@ -1988,7 +2023,7 @@ impl MemoryEmotionServices {
             memory_data_directory.into(),
             profiles,
             clock,
-            embedding,
+            embeddings,
         );
         let emotion = emotion_service.handle();
         let memory = memory_service.handle();
@@ -2494,7 +2529,7 @@ mod tests {
             root.join("memory"),
             profiles(),
             Arc::new(ManualClock::new(1_800_000_000)),
-            None,
+            HashMap::new(),
         );
         service.recover().unwrap();
         service.start().unwrap();
