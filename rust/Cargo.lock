@@ -1062,6 +1062,8 @@ name = "kira-app"
 version = "0.1.0"
 dependencies = [
  "kira-core",
+ "kira-emotional-engine",
+ "kira-memory-engine",
 ]
 
 [[package]]
