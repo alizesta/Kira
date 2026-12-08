@@ -73,7 +73,7 @@ The detailed proposed package structure and integration seams live in [Kira Harn
 ### Phase 0 — Baseline and preservation (HNS-000–HNS-009)
 
 - [x] **HNS-000 — Capture the remote Harness baseline.** `new-main` HEAD/tree and key tracker/architecture blob hashes recorded at `062f192...` / `d1d2ec...`; local working-tree state remains unknown.
-- [~] **HNS-001 — IN PROGRESS (@Claude; see docs/HARNESS_AUDIT.md) — Single source audit (merges 001–006).** Capability inventory, execution-loop traces, duplicate-ownership matrix, data stores, dependencies and threat/policy surface.
+- [x] **HNS-001 — (@Claude; docs/HARNESS_AUDIT.md complete, all six sections) — Single source audit (merges 001–006).** Capability inventory, execution-loop traces, duplicate-ownership matrix, data stores, dependencies and threat/policy surface.
 - [x] **HNS-007 — Preserve historical task evidence.** Full former KSE tracker archived in `docs/KSE_TRACKER_ARCHIVE_2026-12-04.md`; old IDs remain historical.
 - [x] **HNS-008 — Record the single-owner architecture decision.** English/Persian target architecture exists; this tracker and package-layout section refine its execution plan. Architecture-boundary tests and owner acceptance remain pending.
 - [~] **HNS-009 — Migration and rollback sequence (@Claude, order approved by owner 2026-12-05).** Order: tool turns → fast turns → index/complex → Kode → KSE. Harness is the only chat path (2026-12-06); rollback is git revert. A turn runs in exactly one loop; the old loop is removed only after HNS-172 shows no regression. No data migration yet (run state is in memory). Native core is built by install.bat. Temporary chat bridge: `kira/harness/adapters_chat.py`.
