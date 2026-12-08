@@ -1057,11 +1057,6 @@ impl MemoryWorkerQueue {
         self.state.lock().map_or(true, |state| state.stopping)
     }
 
-    fn has_pending_items(&self) -> bool {
-        self.state
-            .lock()
-            .map_or(true, |state| !state.pending.is_empty())
-    }
 }
 
 pub struct MemoryHandle {
