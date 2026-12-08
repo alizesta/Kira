@@ -447,7 +447,8 @@ fn changed_durable_approval_payload_is_rejected_before_action_execution() {
     ).unwrap();
     assert_eq!(state.status, Status::Paused);
 
-    let (_, payload) = rig.store.pending_all().unwrap().remove(0);
+    let pending = rig.store.pending_all().unwrap();
+    let (_, payload) = pending.into_iter().next().unwrap();
     let mut value: serde_json::Value = serde_json::from_str(&payload).unwrap();
     value["ticket"] = serde_json::Value::String("forged-ticket".into());
     rig.store.save_pending("r1", &value.to_string()).unwrap();
