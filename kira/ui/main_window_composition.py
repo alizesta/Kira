@@ -621,7 +621,7 @@ def initialize_main_window(
     # Settings is a real workspace: category navigation stays beside the
     # existing lazy-loaded QTabWidget, and Save is anchored at the bottom of
     # the category rail rather than floating in the global chat toolbar.
-    from PySide6.QtWidgets import QLabel
+    from PySide6.QtWidgets import QButtonGroup, QLabel, QMessageBox
     settings_workspace = QWidget(central)
     settings_workspace.setObjectName("settingsWorkspace")
     settings_workspace.setLayoutDirection(Qt.LeftToRight)
@@ -693,7 +693,7 @@ def initialize_main_window(
         ("tab_appearance", "palette", "ظاهر و پنجره", "Appearance & Window"),
     )
     settings_nav_buttons = {}
-    settings_nav_group = __import__("PySide6.QtWidgets", fromlist=["QButtonGroup"]).QButtonGroup(settings_nav)
+    settings_nav_group = QButtonGroup(settings_nav)
     settings_nav_group.setExclusive(True)
     for tab_key, icon_name, fa_label, en_label in categories:
         index = self.views.tab_keys.index(tab_key)
@@ -741,7 +741,7 @@ def initialize_main_window(
     help_button.setIconSize(QSize(19, 19))
     help_button.setCursor(Qt.PointingHandCursor)
     help_button.clicked.connect(
-        lambda checked=False: QApplication.aboutQt() if False else __import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox.about(
+        lambda checked=False: QMessageBox.about(
             self.host,
             "دربارهٔ Kira" if fa_settings else "About Kira",
             "همراه هوشمند دسکتاپ با شخصیت‌های مستقل، گفتگوی چندمدلی و ابزارهای محلی."
