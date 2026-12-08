@@ -186,6 +186,29 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(gateway.seen_text, expected)
         self.assertEqual(reply["text"], "background response")
 
+    def test_agent_stop_cancels_and_forgets_the_paused_runtime(self):
+        from kira.tools.agent import ToolAgent
+
+        cancelled = []
+        forgotten = []
+        pending = object()
+        run_state = object()
+        runtime = SimpleNamespace(cancel=lambda state: cancelled.append(state))
+        fake = SimpleNamespace(
+            _harness_paused={"session-1": (pending, SimpleNamespace(runtime=runtime), run_state)},
+            _pending_by_session={"session-1": pending},
+            _pending_new_sessions={"session-1"},
+            _harness_store=SimpleNamespace(forget=lambda owner: forgotten.append(owner)),
+        )
+
+        ToolAgent._cancel_paused_runs(fake, "session-1")
+
+        self.assertEqual(cancelled, [run_state])
+        self.assertEqual(forgotten, ["session-1"])
+        self.assertEqual(fake._harness_paused, {})
+        self.assertEqual(fake._pending_by_session, {})
+        self.assertEqual(fake._pending_new_sessions, set())
+
     def test_chat_adapter_cancel_syncs_a_paused_state_snapshot(self):
         from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
 
