@@ -358,7 +358,7 @@ impl SessionHandle {
     }
 
     pub fn authorize(&self, scope: &SessionContext) -> Result<SessionContext, IdentityError> {
-        self.with(|manager| manager.authorize(scope).cloned())
+        self.with(|manager| manager.authorize(scope).map(|context| context.clone()))
     }
 
     pub fn owns_conversation(
