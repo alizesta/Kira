@@ -60,6 +60,14 @@ opaque_id!(/// One live interaction session; matches IPC v1 `session_id` (≤128
     SessionId, 128);
 opaque_id!(/// One durable Harness execution.
     RunId, 128);
+opaque_id!(/// One durable conversation; never interchangeable with a session.
+    ConversationId, 128);
+opaque_id!(/// A Harness profile (chat, background, plan, kode...).
+    ProfileId, 80);
+opaque_id!(/// One model/action turn inside a Run.
+    TurnId, 128);
+opaque_id!(/// One capability invocation.
+    InvocationId, 128);
 opaque_id!(/// Joins diagnostics and events across a wider operation.
     CorrelationId, 256);
 opaque_id!(/// One emitted event; supports deduplication.
@@ -311,6 +319,12 @@ mod tests {
         assert!(SessionId::new("a".repeat(129)).is_err());
         assert!(RunId::new("bad id").is_err());
         assert!(EventId::new("").is_err());
+        assert!(ConversationId::new("c".repeat(129)).is_err());
+        assert!(
+            ProfileId::new("chat").is_ok()
+                && TurnId::new("t-1").is_ok()
+                && InvocationId::new("i:1").is_ok()
+        );
         assert!(serde_json::from_str::<SessionId>("\"ok_1\"").is_ok());
         assert!(serde_json::from_str::<SessionId>("\"bad/id\"").is_err());
         assert_eq!(

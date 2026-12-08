@@ -4,6 +4,7 @@
 
 pub mod cancel;
 pub mod events;
+pub mod session;
 
 use kira_core::boundary::IntoEnvelope;
 use std::collections::{HashMap, HashSet};

@@ -1,0 +1,353 @@
+//! Character → Session → Conversation authority (KRP-017). The Runtime is the only place a session is
+//! bound to a character and a conversation. Identity always comes from the explicit scope of a request;
+//! the focused/active session is presentation only and is never an input to authorization.
+
+use kira_core::boundary::IntoEnvelope;
+use kira_core::kernel::{ConversationId, RequestId, SessionId};
+use kira_core::CharacterId;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SessionContext {
+    pub character: CharacterId,
+    pub session: SessionId,
+    pub conversation: Option<ConversationId>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum IdentityError {
+    /// Unknown OR belonging to someone else: deliberately indistinguishable so nothing leaks.
+    NotFound,
+    UnknownCharacter,
+    SessionExists,
+    CharacterBusy,
+    ConversationTaken,
+}
+
+impl std::fmt::Display for IdentityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotFound => "not found",
+            Self::UnknownCharacter => "unknown character",
+            Self::SessionExists => "session already exists",
+            Self::CharacterBusy => "character already has a live session",
+            Self::ConversationTaken => "conversation is already bound",
+        })
+    }
+}
+
+impl std::error::Error for IdentityError {}
+
+impl IntoEnvelope for IdentityError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound => "identity.not_found",
+            Self::UnknownCharacter => "identity.unknown_character",
+            _ => "identity.conflict",
+        }
+    }
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::NotFound => "The requested item was not found.",
+            Self::UnknownCharacter => "The character is not available.",
+            _ => "The request conflicts with the current state.",
+        }
+    }
+}
+
+struct Live {
+    ctx: SessionContext,
+    requests: HashSet<RequestId>,
+}
+
+#[derive(Default)]
+pub struct SessionManager {
+    characters: HashSet<CharacterId>,
+    sessions: HashMap<SessionId, Live>,
+    by_character: HashMap<CharacterId, SessionId>,
+    conversations: HashMap<ConversationId, CharacterId>,
+    focused: Option<SessionId>,
+}
+
+impl SessionManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register_character(&mut self, id: CharacterId) {
+        self.characters.insert(id);
+    }
+
+    /// One live session per character; the binding is fixed for the session's life.
+    pub fn open(
+        &mut self,
+        character: &CharacterId,
+        session: SessionId,
+    ) -> Result<SessionContext, IdentityError> {
+        if !self.characters.contains(character) {
+            return Err(IdentityError::UnknownCharacter);
+        }
+        if self.sessions.contains_key(&session) {
+            return Err(IdentityError::SessionExists);
+        }
+        if self.by_character.contains_key(character) {
+            return Err(IdentityError::CharacterBusy);
+        }
+        let ctx = SessionContext {
+            character: character.clone(),
+            session: session.clone(),
+            conversation: None,
+        };
+        self.by_character.insert(character.clone(), session.clone());
+        self.sessions.insert(
+            session,
+            Live {
+                ctx: ctx.clone(),
+                requests: HashSet::new(),
+            },
+        );
+        Ok(ctx)
+    }
+
+    /// Binds a durable conversation to the session. A conversation belongs to exactly one character.
+    pub fn bind_conversation(
+        &mut self,
+        scope: &SessionContext,
+        conversation: ConversationId,
+    ) -> Result<SessionContext, IdentityError> {
+        self.authorize(scope)?;
+        match self.conversations.get(&conversation) {
+            Some(owner) if *owner != scope.character => return Err(IdentityError::NotFound),
+            Some(_)
+                if self
+                    .holder_of(&conversation)
+                    .is_some_and(|s| *s != scope.session) =>
+            {
+                return Err(IdentityError::ConversationTaken)
+            }
+            _ => {}
+        }
+        self.conversations
+            .insert(conversation.clone(), scope.character.clone());
+        let live = self
+            .sessions
+            .get_mut(&scope.session)
+            .ok_or(IdentityError::NotFound)?;
+        live.ctx.conversation = Some(conversation);
+        Ok(live.ctx.clone())
+    }
+
+    fn holder_of(&self, conversation: &ConversationId) -> Option<&SessionId> {
+        self.sessions
+            .iter()
+            .find(|(_, l)| l.ctx.conversation.as_ref() == Some(conversation))
+            .map(|(id, _)| id)
+    }
+
+    /// Every field of the caller's scope must match the Runtime's record exactly.
+    pub fn authorize(&self, scope: &SessionContext) -> Result<&SessionContext, IdentityError> {
+        let live = self
+            .sessions
+            .get(&scope.session)
+            .ok_or(IdentityError::NotFound)?;
+        if live.ctx.character != scope.character {
+            return Err(IdentityError::NotFound);
+        }
+        if scope.conversation.is_some() && scope.conversation != live.ctx.conversation {
+            return Err(IdentityError::NotFound);
+        }
+        Ok(&live.ctx)
+    }
+
+    /// Whether a conversation may be read or mutated on behalf of this scope.
+    pub fn owns_conversation(
+        &self,
+        scope: &SessionContext,
+        conversation: &ConversationId,
+    ) -> Result<(), IdentityError> {
+        self.authorize(scope)?;
+        match self.conversations.get(conversation) {
+            Some(owner) if *owner == scope.character => Ok(()),
+            _ => Err(IdentityError::NotFound),
+        }
+    }
+
+    pub fn track_request(
+        &mut self,
+        scope: &SessionContext,
+        request: RequestId,
+    ) -> Result<(), IdentityError> {
+        self.authorize(scope)?;
+        self.sessions
+            .get_mut(&scope.session)
+            .ok_or(IdentityError::NotFound)?
+            .requests
+            .insert(request);
+        Ok(())
+    }
+
+    /// Presentation focus only. It changes nothing about any in-flight request and grants nothing.
+    pub fn focus(&mut self, session: &SessionId) -> Result<(), IdentityError> {
+        if !self.sessions.contains_key(session) {
+            return Err(IdentityError::NotFound);
+        }
+        self.focused = Some(session.clone());
+        Ok(())
+    }
+
+    pub fn focused(&self) -> Option<&SessionId> {
+        self.focused.as_ref()
+    }
+
+    /// Closes one session and returns only ITS requests so the caller cancels exactly those.
+    pub fn close(&mut self, scope: &SessionContext) -> Result<Vec<RequestId>, IdentityError> {
+        self.authorize(scope)?;
+        let live = self
+            .sessions
+            .remove(&scope.session)
+            .ok_or(IdentityError::NotFound)?;
+        self.by_character.remove(&live.ctx.character);
+        if self.focused.as_ref() == Some(&scope.session) {
+            self.focused = None;
+        }
+        Ok(live.requests.into_iter().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ch(s: &str) -> CharacterId {
+        CharacterId::new(s).unwrap()
+    }
+    fn sid(s: &str) -> SessionId {
+        SessionId::new(s).unwrap()
+    }
+    fn cid(s: &str) -> ConversationId {
+        ConversationId::new(s).unwrap()
+    }
+
+    fn mgr() -> SessionManager {
+        let mut m = SessionManager::new();
+        for c in ["kira", "ren", "mika"] {
+            m.register_character(ch(c));
+        }
+        m
+    }
+
+    #[test]
+    fn a_session_binds_one_character_for_life_and_each_character_has_one_session() {
+        let mut m = mgr();
+        let k = m.open(&ch("kira"), sid("s-kira")).unwrap();
+        assert_eq!(
+            m.open(&ch("kira"), sid("s-kira-2")),
+            Err(IdentityError::CharacterBusy)
+        );
+        assert_eq!(
+            m.open(&ch("ren"), sid("s-kira")),
+            Err(IdentityError::SessionExists)
+        );
+        assert_eq!(
+            m.open(&ch("ghost"), sid("s-x")),
+            Err(IdentityError::UnknownCharacter)
+        );
+        let forged = SessionContext {
+            character: ch("ren"),
+            ..k.clone()
+        };
+        assert_eq!(m.authorize(&forged), Err(IdentityError::NotFound));
+        assert!(m.authorize(&k).is_ok());
+    }
+
+    #[test]
+    fn a_conversation_of_another_character_is_invisible_and_cannot_be_attached() {
+        let mut m = mgr();
+        let k = m.open(&ch("kira"), sid("s-k")).unwrap();
+        let r = m.open(&ch("ren"), sid("s-r")).unwrap();
+        m.bind_conversation(&k, cid("conv-1")).unwrap();
+        assert_eq!(
+            m.bind_conversation(&r, cid("conv-1")),
+            Err(IdentityError::NotFound)
+        );
+        assert_eq!(
+            m.owns_conversation(&r, &cid("conv-1")),
+            Err(IdentityError::NotFound)
+        );
+        assert_eq!(
+            m.owns_conversation(&r, &cid("never-existed")),
+            Err(IdentityError::NotFound)
+        );
+        assert_eq!(m.owns_conversation(&k, &cid("conv-1")), Ok(()));
+        assert_eq!(
+            IdentityError::NotFound.to_envelope(None).code,
+            "identity.not_found"
+        );
+    }
+
+    #[test]
+    fn a_stale_conversation_in_the_scope_is_refused() {
+        let mut m = mgr();
+        let k = m.open(&ch("kira"), sid("s-k")).unwrap();
+        let bound = m.bind_conversation(&k, cid("conv-1")).unwrap();
+        let wrong = SessionContext {
+            conversation: Some(cid("conv-2")),
+            ..bound.clone()
+        };
+        assert_eq!(m.authorize(&wrong), Err(IdentityError::NotFound));
+        assert!(m.authorize(&bound).is_ok());
+    }
+
+    #[test]
+    fn focus_is_presentation_only_and_never_redirects_identity() {
+        let mut m = mgr();
+        let k = m.open(&ch("kira"), sid("s-k")).unwrap();
+        let r = m.open(&ch("ren"), sid("s-r")).unwrap();
+        m.track_request(&k, RequestId::new("req-k").unwrap())
+            .unwrap();
+        m.focus(&r.session).unwrap();
+        assert_eq!(m.focused(), Some(&r.session));
+        assert!(
+            m.authorize(&k).is_ok(),
+            "kira's scope still resolves while ren is focused"
+        );
+        assert_eq!(
+            m.track_request(&r, RequestId::new("req-r").unwrap()),
+            Ok(())
+        );
+        assert_eq!(m.focus(&sid("nope")), Err(IdentityError::NotFound));
+    }
+
+    #[test]
+    fn closing_a_session_returns_only_its_own_requests() {
+        let mut m = mgr();
+        let k = m.open(&ch("kira"), sid("s-k")).unwrap();
+        let r = m.open(&ch("ren"), sid("s-r")).unwrap();
+        m.track_request(&k, RequestId::new("req-k").unwrap())
+            .unwrap();
+        m.track_request(&r, RequestId::new("req-r").unwrap())
+            .unwrap();
+        m.focus(&k.session).unwrap();
+        assert_eq!(m.close(&k).unwrap(), [RequestId::new("req-k").unwrap()]);
+        assert_eq!(m.focused(), None);
+        assert!(m.authorize(&r).is_ok());
+        assert_eq!(m.close(&k), Err(IdentityError::NotFound));
+        assert!(
+            m.open(&ch("kira"), sid("s-k2")).is_ok(),
+            "the character can open a fresh session"
+        );
+    }
+
+    #[test]
+    fn a_conversation_can_be_reopened_after_its_session_closes() {
+        let mut m = mgr();
+        let k = m.open(&ch("kira"), sid("s-k")).unwrap();
+        m.bind_conversation(&k, cid("conv-1")).unwrap();
+        m.close(&k).unwrap();
+        let k2 = m.open(&ch("kira"), sid("s-k2")).unwrap();
+        assert!(
+            m.bind_conversation(&k2, cid("conv-1")).is_ok(),
+            "reopening a conversation after close is allowed"
+        );
+    }
+}
