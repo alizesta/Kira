@@ -97,7 +97,7 @@ pub(super) fn parse_supported_model_signals(names: &[String]) -> Vec<UserSignal>
         .collect()
 }
 
-pub(super) fn restore_stored_envelope(
+pub fn restore_stored_envelope(
     runtime: &mut SelfAwarenessRuntime,
     id: &CharacterId,
     candidate: &crate::persistence::StoredEnvelope,
