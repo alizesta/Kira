@@ -737,10 +737,15 @@ def _build_layout(context, controller, parts, lang) -> None:
             panel.removeEventFilter(guard)
             guard.deleteLater()
         panel.setParent(center)
-        panel.set_character(_active_cid(context))
+        open_feed = getattr(panel, "open_for_character", None)
+        set_character = getattr(panel, "set_character", None)
+        if callable(open_feed):
+            open_feed(_active_cid(context))
+        elif callable(set_character):
+            set_character(_active_cid(context))
         compact = getattr(panel, "set_dashboard_compact", None)
         if callable(compact):
-            compact(True)
+            compact(True, language=lang)
         panel.setMinimumWidth(0)
         panel.setMaximumWidth(16777215)
         panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
