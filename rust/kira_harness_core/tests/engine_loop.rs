@@ -151,6 +151,26 @@ fn plain_answer_completes_with_ordered_durable_transitions() {
         ]
     );
     assert_eq!(rig.store.get("r1").unwrap().status, "completed");
+    assert_eq!(st.metrics.count("completed"), 1);
+    assert_eq!(st.metrics.failure_rate(), 0.0);
+}
+
+#[test]
+fn terminal_failure_metrics_are_counted_once() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![Err("provider unavailable".into())]),
+        Acts { mode: Mode::Ok, ran: vec![] },
+        AtomicBool::new(false),
+    );
+    let st = rig.engine().submit(
+        &req("hello"),
+        LIM,
+        &mut Ports { model: &mut m, actions: &mut a, cancel: &c },
+    ).unwrap();
+    assert_eq!(st.status, Status::Failed);
+    assert_eq!(st.metrics.count("failed"), 1);
+    assert_eq!(st.metrics.failure_rate(), 1.0);
 }
 
 #[test]
