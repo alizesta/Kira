@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QFrame, QLabel
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel
 
 from kira.ui.pages.news_feed_panel import (
     MAX_CACHED_COVER_BYTES,
@@ -120,6 +120,27 @@ class NewsFeedPanelTests(unittest.TestCase):
         cover = cards[0].findChild(QLabel, "newsCardCover")
         self.assertIsNotNone(cover)
         self.assertGreaterEqual(cover.height(), 70)
+
+    def test_dashboard_compact_mode_builds_horizontal_news_cards(self):
+        self.panel.resize(850, 190)
+        self.panel.show()
+        self.panel.set_dashboard_compact(True, language="en")
+        self.panel.set_character("kira")
+        _APP.processEvents()
+
+        self.assertIn("Latest News", self.panel.title_label.text())
+        self.assertTrue(self.panel.status_label.isHidden())
+        self.assertTrue(self.panel.region_row.isHidden())
+        self.assertTrue(self.panel.toggle_button.isHidden())
+        self.assertEqual(self.panel.refresh_button.text(), "↻")
+
+        cards = self.panel.cards_container.findChildren(QFrame, "newsStoryCard")
+        self.assertEqual(len(cards), 1)
+        self.assertIsInstance(cards[0].layout(), QHBoxLayout)
+        cover = cards[0].findChild(QLabel, "newsCardCover")
+        self.assertIsNotNone(cover)
+        self.assertGreaterEqual(cover.width(), 54)
+        self.assertLessEqual(cover.width(), 72)
 
     def test_switching_character_changes_authored_cards_and_keeps_them_isolated(self):
         self.panel.set_character("ren")
