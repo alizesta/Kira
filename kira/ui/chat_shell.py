@@ -1470,7 +1470,11 @@ def _refresh_mood(context, parts) -> None:
     if title is None or sub is None:
         return
     cid = str(getattr(getattr(context.state, "cur", None), "cid", "") or "")
-    state = context.services.mood_service.current(character_id=cid)
+    try:
+        state = context.services.mood_service.current(character_id=cid)
+    except Exception:  # noqa: BLE001 - optional mood decoration must never break the launcher
+        _LOG.exception("Could not read the active character mood snapshot")
+        state = {}
 
     def percent(field):
         try:
@@ -1484,7 +1488,9 @@ def _refresh_mood(context, parts) -> None:
     intensity_value = percent("intensity")
     energy_value = percent("energy")
 
-    title.setText("حال" if _is_fa(context) else "Mood")
+    title.setText(
+        ("حال · " if _is_fa(context) else "Mood · ") + emotion
+    )
     sub.setText(behavior)
     energy_title = parts.get("energy_title")
     if energy_title is not None:
