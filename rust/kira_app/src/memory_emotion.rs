@@ -1105,6 +1105,56 @@ mod tests {
     }
 
     #[test]
+    fn memory_owner_preserves_scoped_crud_forget_and_history_watermark_operations() {
+        let root = test_root("memory-use-cases");
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, _, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        let note = memory
+            .add_note(&kira, "My preferred instrument is an acoustic guitar", None)
+            .unwrap();
+        let kira_items = memory.list_items(&kira, false, 32).unwrap();
+        assert!(kira_items.iter().any(|item| item.id == note.id.to_string()));
+        assert!(memory.list_items(&ren, false, 32).unwrap().is_empty());
+
+        assert!(memory
+            .update_item(&kira, &note.id.to_string(), "My preferred instrument is a classical guitar")
+            .unwrap());
+        assert!(memory
+            .list_items(&kira, false, 32)
+            .unwrap()
+            .iter()
+            .any(|item| item.id == note.id.to_string()
+                && item.text.contains("classical guitar")));
+        assert!(memory
+            .delete_item(&kira, &note.id.to_string())
+            .unwrap());
+        assert!(!memory
+            .delete_item(&kira, &note.id.to_string())
+            .unwrap());
+
+        memory.forget_conversation(&kira).unwrap();
+        memory.forget_all(&kira, "500").unwrap();
+        assert_eq!(memory.stats(&kira).unwrap().history_watermark, "500");
+        assert_eq!(memory.stats(&kira).unwrap().active_facts, 0);
+        assert_eq!(memory.stats(&ren).unwrap().history_watermark, "");
+
+        runtime.shutdown();
+        assert!(memory.last_error().unwrap().is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn runtime_never_reports_ready_when_emotion_recovery_finds_unimported_legacy_data() {
         let root = test_root("legacy");
         fs::create_dir_all(root.join("emotion")).unwrap();
