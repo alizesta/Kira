@@ -18,7 +18,7 @@ pub struct SessionContext {
     pub conversation: Option<ConversationId>,
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IdentityError {
     /// Unknown OR belonging to someone else: deliberately indistinguishable so nothing leaks.
     NotFound,
