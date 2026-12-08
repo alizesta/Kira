@@ -6,8 +6,9 @@ use crate::settings::{SettingsAuthorizer, SettingsError, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_voice_live_bridge::GeminiLiveTransport;
 use kira_voice_runtime::{
-    resolve_voice_route, AudioError, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
-    LocalVoiceRuntime, RouteCapabilities, RouteDecision, VoiceRoute,
+    resolve_voice_route, AudioError, AudioSpec, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
+    LocalVoiceRuntime, RouteCapabilities, RouteDecision, TtsEngine, TtsEngineKind,
+    TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
 };
 use serde_json::Value;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -97,13 +98,18 @@ impl ResolvedVoiceProfile {
             .and_then(|values| values.get("engine").or_else(|| values.get("backend")))
             .and_then(Value::as_str)
             .unwrap_or("");
-        let engine = first_non_empty(&[
+        let configured_engine = first_non_empty(&[
             profile_engine,
             default_engine.as_str().unwrap_or(""),
             legacy_engine.as_str().unwrap_or(""),
             "piper",
         ])
         .to_ascii_lowercase();
+        let engine = match configured_engine.as_str() {
+            "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "cloud_wav" => "cloud_wav".to_owned(),
+            "piper" | "kitten" => configured_engine,
+            _ => configured_engine,
+        };
 
         let voice_id = profile
             .and_then(|values| values.get("voice_id"))
@@ -326,9 +332,13 @@ struct SharedVoiceState {
 }
 
 #[derive(Clone)]
+type VoiceTtsEngineFactory =
+    dyn Fn(AudioSpec) -> Result<Box<dyn TtsEngine>, AudioError> + Send + Sync;
+
 pub struct VoiceHandle {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
+    tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
 }
 
 pub fn plan_voice_route(
@@ -425,7 +435,11 @@ impl VoiceHandle {
 
     pub fn open_local(&self, config: LocalVoiceConfig) -> Result<(), VoiceError> {
         self.begin_open()?;
-        let opened = catch_unwind(AssertUnwindSafe(|| LocalVoiceRuntime::open(config)));
+        let factory = self.tts_engine_factory.as_ref().map(Arc::clone);
+        let opened = catch_unwind(AssertUnwindSafe(|| match factory {
+            Some(factory) => LocalVoiceRuntime::open_with_tts_engine(config, move |spec| factory(spec)),
+            None => LocalVoiceRuntime::open(config),
+        }));
         let opened = match opened {
             Ok(result) => result
                 .map(ActiveVoiceSession::Local)
@@ -550,28 +564,35 @@ impl VoiceHandle {
         }
 
         let profile = self.resolved_profile(&request.character_id)?;
-        if profile.engine != "piper" {
+        let engine = match profile.engine.as_str() {
+            "piper" => TtsEngineKind::Piper,
+            "kitten" => TtsEngineKind::Kitten,
+            "cloud_wav" => TtsEngineKind::CloudWav,
+            other => return Err(VoiceError::UnsupportedTtsEngine(other.to_owned())),
+        };
+        if engine != TtsEngineKind::Piper && self.tts_engine_factory.is_none() {
             return Err(VoiceError::UnsupportedTtsEngine(profile.engine));
         }
-        let rate_milli = request.rate_milli.unwrap_or(profile.rate_milli);
-        let volume_milli = request.volume_milli.unwrap_or(profile.volume_milli);
+        let snapshot = TtsProfileSnapshot {
+            character_id: profile.character_id,
+            engine,
+            voice_id: profile.voice_id,
+            model_id: profile.model_id,
+            rate_milli: request.rate_milli.unwrap_or(profile.rate_milli),
+            volume_milli: request.volume_milli.unwrap_or(profile.volume_milli),
+            prosody: TtsProsodySnapshot {
+                pitch_milli: request.pitch_milli.clamp(-550, 550),
+                length_scale_milli: request.length_scale_milli.clamp(500, 1500),
+                noise_scale_milli: request.noise_scale_milli.clamp(500, 900),
+                noise_w_milli: request.noise_w_milli.clamp(600, 950),
+                comma_pause_ms: request.comma_pause_ms.min(1500),
+                sentence_pause_ms: request.sentence_pause_ms.min(2500),
+            },
+        };
 
         let mut state = self.lock()?;
         Self::local_mut(&mut state)?
-            .speak(
-                request.text,
-                profile.character_id,
-                profile.voice_id,
-                profile.model_id,
-                rate_milli,
-                volume_milli,
-                request.pitch_milli,
-                request.length_scale_milli,
-                request.noise_scale_milli,
-                request.noise_w_milli,
-                request.comma_pause_ms,
-                request.sentence_pause_ms,
-            )
+            .speak_with_profile(request.text, snapshot)
             .map_err(VoiceError::Backend)
     }
 
@@ -634,6 +655,7 @@ impl VoiceHandle {
 pub struct VoiceRuntimeService {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
+    tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
 }
 
 impl VoiceRuntimeService {
@@ -648,6 +670,7 @@ impl VoiceRuntimeService {
                 changed: Condvar::new(),
             }),
             profile_provider: None,
+            tts_engine_factory: None,
         }
     }
 
@@ -656,6 +679,16 @@ impl VoiceRuntimeService {
         provider: Arc<dyn VoiceProfileProvider>,
     ) -> Self {
         self.profile_provider = Some(provider);
+        self
+    }
+
+    /// Installs the engine router used by Local Voice. One router owns Piper, Kitten
+    /// and Cloud WAV adapters behind the existing single TTS scheduler.
+    pub fn with_tts_engine_factory(
+        mut self,
+        factory: Arc<VoiceTtsEngineFactory>,
+    ) -> Self {
+        self.tts_engine_factory = Some(factory);
         self
     }
 
@@ -670,6 +703,7 @@ impl VoiceRuntimeService {
         VoiceHandle {
             shared: Arc::clone(&self.shared),
             profile_provider: self.profile_provider.as_ref().map(Arc::clone),
+            tts_engine_factory: self.tts_engine_factory.as_ref().map(Arc::clone),
         }
     }
 }
@@ -683,6 +717,14 @@ impl Default for VoiceRuntimeService {
 impl crate::Service for VoiceRuntimeService {
     fn name(&self) -> &'static str {
         "voice"
+    }
+
+    fn depends_on(&self) -> &'static [&'static str] {
+        if self.profile_provider.is_some() {
+            &["settings"]
+        } else {
+            &[]
+        }
     }
 
     fn recover(&mut self) -> Result<(), String> {
