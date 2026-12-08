@@ -901,6 +901,8 @@ pub struct MemoryEmotionServices {
 impl MemoryEmotionServices {
     /// Build the two domain services that share one injected clock and explicit profile set.
     /// Register these service instances into exactly one application Runtime.
+    /// Fresh-install constructor. Existing installations must supply explicit legacy file
+    /// paths through `new_with_legacy_files`; this constructor is not a migration shortcut.
     pub fn new(
         emotion_directory: impl Into<PathBuf>,
         memory_data_directory: impl Into<PathBuf>,
@@ -939,6 +941,15 @@ impl MemoryEmotionServices {
             if !seen.insert(profile.id.clone()) {
                 return Err(MemoryEmotionError::DuplicateCharacter);
             }
+        }
+        // An explicitly configured migration is all-or-nothing: every managed character
+        // must have its previous runtime state, mood file and sidecar directory accounted for.
+        // An empty map is reserved for verified fresh installs via `new`.
+        if !legacy_files.is_empty()
+            && (legacy_files.len() != seen.len()
+                || seen.iter().any(|id| !legacy_files.contains_key(id)))
+        {
+            return Err(MemoryEmotionError::InvalidConfiguration);
         }
         if legacy_files.keys().any(|id| !seen.contains(id)) {
             return Err(MemoryEmotionError::InvalidConfiguration);
@@ -1237,6 +1248,16 @@ mod tests {
             CharacterId::new("kira").unwrap(),
             LegacyEmotionFiles::new(&runtime_state, &legacy_mood, &sidecar_dir),
         );
+        for name in ["ren", "mika"] {
+            sources.insert(
+                CharacterId::new(name).unwrap(),
+                LegacyEmotionFiles::new(
+                    old_dir.join(format!("{name}-runtime.json")),
+                    old_dir.join(format!("{name}-mood.json")),
+                    sidecar_dir.clone(),
+                ),
+            );
+        }
         let clock = Arc::new(ManualClock::new(1_800_000_100));
         let domains = MemoryEmotionServices::new_with_legacy_files(
             emotion_dir.clone(),
@@ -1318,6 +1339,16 @@ mod tests {
                 &sidecar_dir,
             ),
         );
+        for name in ["ren", "mika"] {
+            sources.insert(
+                CharacterId::new(name).unwrap(),
+                LegacyEmotionFiles::new(
+                    root.join(format!("{name}-runtime.json")),
+                    root.join(format!("{name}-mood.json")),
+                    sidecar_dir.clone(),
+                ),
+            );
+        }
         let domains = MemoryEmotionServices::new_with_legacy_files(
             emotion_dir.clone(),
             memory_dir,
