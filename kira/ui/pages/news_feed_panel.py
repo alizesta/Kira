@@ -319,8 +319,8 @@ class _NewsCard(QFrame):
         self._compact_dashboard = bool(getattr(panel, "_dashboard_compact", False))
         if self._compact_dashboard:
             layout = QHBoxLayout(self)
-            layout.setContentsMargins(8, 8, 8, 8)
-            layout.setSpacing(8)
+            layout.setContentsMargins(6, 6, 6, 6)
+            layout.setSpacing(6)
         else:
             layout = QVBoxLayout(self)
             layout.setContentsMargins(13, 13, 13, 13)
@@ -369,7 +369,7 @@ class _NewsCard(QFrame):
         title.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         if self._compact_dashboard:
-            title.setMaximumHeight(34)
+            title.setMaximumHeight(30)
         text_layout.addWidget(title)
 
         editorial_text = str(item.get("summary") or "برای این خبر توضیح بیشتری در دسترس نیست.")
@@ -384,7 +384,7 @@ class _NewsCard(QFrame):
         body.setWordWrap(True)
         body.setAlignment(Qt.AlignRight | Qt.AlignTop)
         body.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        body.setMaximumHeight(24 if self._compact_dashboard else 84)
+        body.setMaximumHeight(20 if self._compact_dashboard else 84)
         text_layout.addWidget(body)
         if confidence:
             confidence_label = QLabel(confidence, self)
@@ -805,7 +805,7 @@ class NewsFeedPanel(QFrame):
             return
         if self._dashboard_compact:
             width = max(150, available_w // 3)
-            height = max(88, available_h // 2)
+            height = max(84, available_h // 2)
             cover = max(52, min(60, height - 16))
             for card in self.cards_container.findChildren(_NewsCard):
                 card.setFixedSize(width, height)
