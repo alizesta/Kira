@@ -131,7 +131,8 @@ class NewsFeedPanelTests(unittest.TestCase):
         self.assertIn("Latest News", self.panel.title_label.text())
         self.assertTrue(self.panel.status_label.isHidden())
         self.assertTrue(self.panel.region_row.isHidden())
-        self.assertTrue(self.panel.toggle_button.isHidden())
+        self.assertFalse(self.panel.toggle_button.isHidden())
+        self.assertEqual(self.panel.toggle_button.text(), "›")
         self.assertEqual(self.panel.refresh_button.text(), "↻")
 
         cards = self.panel.cards_container.findChildren(QFrame, "newsStoryCard")
@@ -142,7 +143,7 @@ class NewsFeedPanelTests(unittest.TestCase):
         self.assertGreaterEqual(cover.width(), 54)
         self.assertLessEqual(cover.width(), 72)
 
-    def test_compact_dashboard_keeps_all_six_news_cards_in_two_visible_rows(self):
+    def test_compact_dashboard_previews_three_cards_and_toggle_opens_the_full_feed(self):
         class SixPostsStore(_Store):
             def list_posts(self, character_id, limit=12):
                 if character_id != "kira":
@@ -159,7 +160,7 @@ class NewsFeedPanelTests(unittest.TestCase):
                 } for index in range(6)]
 
         self.panel._service.store = SixPostsStore()
-        self.panel.resize(640, 270)
+        self.panel.resize(640, 170)
         self.panel.show()
         self.panel.set_dashboard_compact(True, language="fa")
         self.panel.set_character("kira")
@@ -167,14 +168,27 @@ class NewsFeedPanelTests(unittest.TestCase):
         self.panel._refresh_card_widths()
         _APP.processEvents()
 
-        cards = self.panel.cards_container.findChildren(QFrame, "newsStoryCard")
-        self.assertEqual(len(cards), 6)
-        row_tops = {card.geometry().top() for card in cards}
-        self.assertEqual(len(row_tops), 2)
+        preview_cards = self.panel.cards_container.findChildren(QFrame, "newsStoryCard")
+        self.assertEqual(len(preview_cards), 3)
         self.assertEqual(
             self.panel.cards_scroll.verticalScrollBar().maximum(),
             0,
-            "both dashboard rows should fit without hiding the second row",
+            "the three dashboard preview cards should fit in one row",
+        )
+
+        self.panel.toggle_button.click()
+        self.panel.resize(640, 270)
+        _APP.processEvents()
+        self.panel._refresh_card_widths()
+        _APP.processEvents()
+
+        full_cards = self.panel.cards_container.findChildren(QFrame, "newsStoryCard")
+        self.assertFalse(self.panel._dashboard_compact)
+        self.assertEqual(len(full_cards), 6)
+        self.assertGreater(
+            self.panel.cards_scroll.verticalScrollBar().maximum(),
+            0,
+            "the full six-card feed should remain vertically scrollable",
         )
 
     def test_switching_character_changes_authored_cards_and_keeps_them_isolated(self):
