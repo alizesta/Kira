@@ -1,5 +1,6 @@
 //! Shared, domain-neutral contracts used by Kira's Rust engines.
 
+pub mod boundary;
 pub mod contracts;
 mod identity;
 pub mod kernel;
