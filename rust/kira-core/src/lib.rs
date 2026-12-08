@@ -2,6 +2,7 @@
 
 pub mod contracts;
 mod identity;
+pub mod kernel;
 mod policy;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
