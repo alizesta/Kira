@@ -289,11 +289,31 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
                 self.context.views.status.setText("🧭 " + label)
                 self.context.views.kode_activity.add_done(label)
 
+    def _reconcile_final_stream(self, raw):
+        """Use the authoritative provider result if a live GUI chunk was missed."""
+        final_text = str(raw or "")
+        if not final_text:
+            return False
+        current = str(getattr(self.context.session, "_stream_text", "") or "")
+        if current == final_text:
+            return False
+        _log.warning(
+            "Final chat response differed from live stream buffer; reconciling "
+            "(session=%s streamed_chars=%d final_chars=%d)",
+            getattr(self.context.session, "session_id", "unknown"),
+            len(current),
+            len(final_text),
+        )
+        self.context.session._stream_text = final_text
+        self.context.session._stream_dirty = True
+        return True
+
     def on_stream_done(self, res):
         if self.context.state._closing:
             return
         self.context.session.timer.stop()
-        raw = res.get("text", "")
+        raw = str(res.get("text") or "")
+        self._reconcile_final_stream(raw)
         meta = self.context.adapters.director.parse_reply(raw)
         self.run_body(meta.body)
         text = meta.text
