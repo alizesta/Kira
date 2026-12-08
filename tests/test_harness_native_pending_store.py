@@ -114,9 +114,9 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
             "ticket": "sensitive-ticket",
         }, "run-1")
 
-        self.assertNotIn("run-1", value.runs.pending)
-        self.assertEqual(value.runs.taken, ["run-1"])
-        self.assertNotIn("session-1", value._ids)
+        self.assertEqual(json.loads(value.runs.pending["run-1"]), {"checkpoint_unavailable": True})
+        self.assertEqual(value.runs.taken, [])
+        self.assertEqual(value._ids, {"session-1": "run-1"})
 
     def test_save_drops_ui_ticket_when_original_rust_pending_record_is_missing(self):
         value = RunStorePending.__new__(RunStorePending)
