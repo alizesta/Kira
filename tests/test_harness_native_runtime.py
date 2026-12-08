@@ -276,6 +276,38 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(fake._pending_by_session, {})
         self.assertEqual(fake._harness_paused, {})
 
+    def test_failed_resume_restores_mapping_when_run_remains_paused(self):
+        from kira.tools.agent import ToolAgent
+        from types import SimpleNamespace
+        import time
+
+        events = []
+        pending = SimpleNamespace(restored=False, created=time.time(), tool="delete_file", args={"path": "x.txt"})
+        state = SimpleNamespace(
+            cancel=threading.Event(),
+            pending={"tool": "delete_file", "args": {"path": "x.txt"}},
+            run=SimpleNamespace(status=__import__("kira.harness.contracts.run", fromlist=["RunStatus"]).RunStatus.PAUSED),
+        )
+        class Turn:
+            def resume(self, _state):
+                raise RuntimeError("temporary bridge failure")
+        store = SimpleNamespace(forget=lambda owner: events.append(("forget", owner)))
+        fake = SimpleNamespace(
+            _pending_by_session={"session-1": pending},
+            _pending_new_sessions={"session-1"},
+            _harness_paused={"session-1": (pending, Turn(), state)},
+            _harness_store=store,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "temporary bridge failure"):
+            ToolAgent._resolve_confirmation_reply(fake, "yes", "session-1")
+
+        self.assertIs(fake._pending_by_session["session-1"], pending)
+        self.assertIs(fake._harness_paused["session-1"][0], pending)
+        self.assertIs(fake._harness_paused["session-1"][2], state)
+        self.assertEqual(fake._pending_new_sessions, {"session-1"})
+        self.assertEqual(events, [])
+
     def test_in_memory_approval_does_not_forget_ticket_before_rust_resume(self):
         from kira.tools.agent import ToolAgent
         from types import SimpleNamespace
