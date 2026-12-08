@@ -15,7 +15,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 11;
@@ -734,7 +734,30 @@ pub struct SettingsChanged {
 pub struct SettingsRuntimeService<A> {
     path: PathBuf,
     authorizer: Option<A>,
-    service: Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>>,
+    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>>>>,
+}
+
+#[derive(Clone)]
+pub struct SettingsHandle<A> {
+    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>>>>,
+}
+
+impl<A> SettingsHandle<A>
+where
+    A: SettingsAuthorizer,
+{
+    /// Runs one operation against the sole Settings owner. The handle is unavailable until
+    /// Runtime recovery completes and becomes unavailable again after Runtime shutdown.
+    pub fn with<T>(
+        &self,
+        operation: impl FnOnce(
+            &mut SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>,
+        ) -> Result<T, SettingsError>,
+    ) -> Result<T, SettingsError> {
+        let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
+        operation(service)
+    }
 }
 
 impl<A> SettingsRuntimeService<A>
@@ -742,15 +765,15 @@ where
     A: SettingsAuthorizer,
 {
     pub fn new(path: impl Into<PathBuf>, authorizer: A) -> Self {
-        Self { path: path.into(), authorizer: Some(authorizer), service: None }
+        Self {
+            path: path.into(),
+            authorizer: Some(authorizer),
+            shared: Arc::new(Mutex::new(None)),
+        }
     }
 
-    pub fn service(&self) -> Option<&SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>> {
-        self.service.as_ref()
-    }
-
-    pub fn service_mut(&mut self) -> Option<&mut SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>> {
-        self.service.as_mut()
+    pub fn handle(&self) -> SettingsHandle<A> {
+        SettingsHandle { shared: Arc::clone(&self.shared) }
     }
 }
 
@@ -761,7 +784,9 @@ where
     fn name(&self) -> &'static str { "settings" }
 
     fn recover(&mut self) -> Result<(), String> {
-        if self.service.is_some() { return Ok(()); }
+        if self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?.is_some() {
+            return Ok(());
+        }
         let authorizer = self.authorizer.take()
             .ok_or_else(|| "settings authorizer is unavailable".to_owned())?;
         let schema = SettingsSchema::from_json(include_str!(concat!(
@@ -769,18 +794,26 @@ where
         )))
         .map_err(|error| error.to_string())?;
         let repository = JsonFileSettingsRepository::new(self.path.clone());
-        self.service = Some(SettingsService::open(
+        let service = SettingsService::open(
             repository, DpapiSecretStore, authorizer, schema, None,
-        ).map_err(|error| error.to_string())?);
+        ).map_err(|error| error.to_string())?;
+        let mut guard = self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?;
+        *guard = Some(service);
         Ok(())
     }
 
     fn start(&mut self) -> Result<(), String> {
-        self.service.as_ref().map(|_| ())
+        self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?
+            .as_ref()
+            .map(|_| ())
             .ok_or_else(|| "settings recovery did not initialize its owner".to_owned())
     }
 
-    fn stop(&mut self) { self.service = None; }
+    fn stop(&mut self) {
+        if let Ok(mut guard) = self.shared.lock() {
+            guard.take();
+        }
+    }
 }
 
 pub struct SettingsService<R, S, A> {
@@ -1206,6 +1239,8 @@ pub struct SettingsImportResult {
 pub enum SettingsError {
     InvalidSchema,
     InvalidImport,
+    NotReady,
+    LockPoisoned,
     CorruptDocument,
     FutureSchema(u32),
     UnknownKey(String),
@@ -1237,6 +1272,8 @@ impl std::fmt::Display for SettingsError {
         formatter.write_str(match self {
             Self::InvalidSchema => "invalid settings schema",
             Self::InvalidImport => "settings import document is invalid",
+            Self::NotReady => "settings service is not ready",
+            Self::LockPoisoned => "settings service lock is unavailable",
             Self::CorruptDocument => "settings document is corrupt",
             Self::FutureSchema(_) => "settings schema is newer than this application",
             Self::UnknownKey(_) => "unknown setting",
@@ -1280,6 +1317,8 @@ impl IntoEnvelope for SettingsError {
             Self::ConcurrentUpdate => "settings.conflict",
             Self::InvalidSchema | Self::CorruptDocument => "settings.schema",
             Self::InvalidImport => "settings.invalid",
+            Self::NotReady => "app.not_ready",
+            Self::LockPoisoned => "internal_error",
             _ => "settings.persistence",
         }
     }
@@ -1296,6 +1335,8 @@ impl IntoEnvelope for SettingsError {
             Self::ConcurrentUpdate => "Settings changed in another operation; reload before retrying.",
             Self::InvalidSchema | Self::CorruptDocument => "Settings could not be loaded safely.",
             Self::InvalidImport => "The settings import file is invalid.",
+            Self::NotReady => "Settings are not ready yet.",
+            Self::LockPoisoned => "Settings are temporarily unavailable.",
             _ => "Settings could not be saved safely.",
         }
     }
@@ -2034,15 +2075,25 @@ mod tests {
         ));
         let path = directory.join("settings.json");
         let settings = SettingsRuntimeService::new(&path, AllowAll);
+        let handle = settings.handle();
         let mut runtime = crate::RuntimeBuilder::new()
             .register(settings)
             .build()
             .expect("runtime composition");
         assert_eq!(runtime.phase(), crate::Phase::Built);
+        assert_eq!(
+            handle.with(|service| Ok(service.schema_version())),
+            Err(SettingsError::NotReady)
+        );
         runtime.start().expect("settings recovery and startup");
         assert_eq!(runtime.phase(), crate::Phase::Ready);
+        assert_eq!(handle.with(|service| Ok(service.schema_version())), Ok(11));
         runtime.shutdown();
         assert_eq!(runtime.phase(), crate::Phase::Stopped);
+        assert_eq!(
+            handle.with(|service| Ok(service.schema_version())),
+            Err(SettingsError::NotReady)
+        );
         assert!(path.exists());
         fs::remove_dir_all(directory).expect("cleanup");
     }
