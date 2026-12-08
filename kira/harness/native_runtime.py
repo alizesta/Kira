@@ -62,9 +62,10 @@ class _ModelPort:
 class _ActionPort:
     """Adapts the existing Dispatcher; it never invokes a tool outside the policy gate."""
 
-    def __init__(self, dispatcher, cancel_event):
+    def __init__(self, dispatcher, cancel_event, engine):
         self.dispatcher = dispatcher
         self.cancel_event = cancel_event
+        self.engine = engine
         self._last = None
 
     @property
@@ -77,16 +78,15 @@ class _ActionPort:
 
     def execute(self, name, args_json, confirmed=False):
         if self.cancel_event.is_set():
-            # The Rust loop checks the atomic flag before dispatch. Returning a neutral failure here
-            # prevents a late adapter invocation from starting a new capability.
-            self.dispatcher.registry.access
+            # The Rust loop observes this atomic flag before any subsequent model/action turn.
+            self.engine.cancel()
             return {"status": "cancelled", "text": "cancelled before dispatch", "summary": "", "ok": False}
         args = json.loads(args_json)
         result = self.dispatcher.execute(name, args, confirmed=confirmed)
         self._last = (name, args_json, result)
         if self.cancel_event.is_set():
-            # The operation may have taken effect; do not make a second attempt.
-            return {"status": "uncertain", "text": str(result.text or ""), "summary": "", "ok": False}
+            # The result is retained; the Rust loop will record cancellation immediately after this call.
+            self.engine.cancel()
         return {
             "status": str(result.status),
             "text": str(result.text or ""),
@@ -214,7 +214,7 @@ class RustHarnessRuntime:
             raise ValueError("run input is empty")
         self._cancel_event = cancel if cancel is not None else threading.Event()
         model_port = _ModelPort(self.model, self.engine, self._cancel_event)
-        action_port = _ActionPort(self.dispatcher, self._cancel_event)
+        action_port = _ActionPort(self.dispatcher, self._cancel_event, self.engine)
         payload = self.engine.submit(
             model_port, action_port,
             RunId.new().value,
