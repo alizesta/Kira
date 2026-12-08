@@ -927,7 +927,7 @@ mod tests {
         legacy.traits.insert("warmth".into(), 0.76);
         legacy.traits.insert("playfulness".into(), 0.65);
         legacy.traits.insert("curiosity".into(), 0.42);
-        let mut repository = MemoryRepository {
+        let repository = MemoryRepository {
             snapshot: Some(ProfileRegistrySnapshot {
                 profiles: vec![serde_json::to_value(legacy).expect("profile")],
                 active_id: "kira".into(),
