@@ -707,7 +707,13 @@ fn dpapi_unprotect(encrypted: &[u8]) -> Result<Vec<u8>, SettingsError> {
         return Err(SettingsError::SecretUnavailable);
     }
     let bytes = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
-    unsafe { LocalFree(output.pb_data.cast()) };
+    unsafe {
+        let plaintext = std::slice::from_raw_parts_mut(output.pb_data, output.cb_data as usize);
+        for byte in plaintext {
+            std::ptr::write_volatile(byte, 0);
+        }
+        LocalFree(output.pb_data.cast());
+    }
     Ok(bytes)
 }
 
