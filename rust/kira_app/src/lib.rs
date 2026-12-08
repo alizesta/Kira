@@ -3,6 +3,7 @@
 //! stopped in reverse order. Nothing here is global; the UI/Tauri host only holds a `Runtime`.
 
 pub mod cancel;
+pub mod character_profiles;
 pub mod events;
 pub mod memory_embedding;
 pub mod memory_emotion;
