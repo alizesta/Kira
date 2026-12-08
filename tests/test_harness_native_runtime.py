@@ -208,7 +208,8 @@ class NativeRuntimePortTests(unittest.TestCase):
         runtime = RustHarnessRuntime.__new__(RustHarnessRuntime)
         runtime.engine = SnapshotEngine()
         runtime._state = NativeRunState(runtime.engine, run_input, paused, cancel_event, object())
-        runtime.metrics = __import__("kira.harness.ledger", fromlist=["RunMetrics"]).RunMetrics()
+        from kira.harness.ledger import RunMetrics
+        runtime.metrics = RunMetrics()
 
         runtime.cancel(runtime._state)
 
