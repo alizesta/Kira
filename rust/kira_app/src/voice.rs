@@ -814,6 +814,7 @@ mod tests {
                 &serde_json::json!(0),
                 &serde_json::json!(0.9),
                 &Value::Null,
+                &serde_json::json!("gemini-2.5-flash-preview-tts"),
             ).expect("cloud profile");
             assert_eq!(profile.engine, "cloud_wav");
         }
@@ -829,7 +830,7 @@ mod tests {
 
         let kira = ResolvedVoiceProfile::from_settings(
             "KIRA", &serde_json::json!({"engine":"piper","voice_id":"mana"}),
-            &default_engine, &legacy_engine, &rate, &volume, &default_model,
+            &default_engine, &legacy_engine, &rate, &volume, &default_model, &Value::Null,
         ).unwrap();
         let ren = ResolvedVoiceProfile::from_settings(
             "ren", &serde_json::json!({"engine":"piper","voice_id":"A:/voices/ren.onnx"}),
@@ -837,7 +838,7 @@ mod tests {
         ).unwrap();
         let mika = ResolvedVoiceProfile::from_settings(
             "mika", &serde_json::json!({}),
-            &default_engine, &legacy_engine, &rate, &volume, &serde_json::json!("A:/voices/default.onnx"),
+            &default_engine, &legacy_engine, &rate, &volume, &serde_json::json!("A:/voices/default.onnx"), &Value::Null,
         ).unwrap();
 
         assert_eq!(kira.character_id, "kira");
@@ -861,6 +862,7 @@ mod tests {
             &serde_json::json!(500),
             &serde_json::json!(3.0),
             &serde_json::json!(""),
+            &Value::Null,
         ).unwrap();
 
         assert_eq!(profile.engine, "kitten");
@@ -873,7 +875,7 @@ mod tests {
         let result = ResolvedVoiceProfile::from_settings(
             "../kira", &serde_json::json!({}), &serde_json::json!("piper"),
             &serde_json::json!("piper"), &serde_json::json!(0),
-            &serde_json::json!(0.9), &serde_json::json!(""),
+            &serde_json::json!(0.9), &serde_json::json!(""), &Value::Null,
         );
         assert_eq!(result, Err(VoiceError::InvalidConfiguration));
     }
