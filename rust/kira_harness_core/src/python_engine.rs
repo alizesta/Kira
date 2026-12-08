@@ -365,17 +365,24 @@ impl ActionPort for PythonActionPort {
     }
 
     fn capability(&self, tool: &str) -> String {
+        static FAILURE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
         Python::attach(|py| {
             self.adapter
                 .bind(py)
                 .call_method1("capability", (tool,))?
                 .extract::<String>()
         })
-        .unwrap_or_else(|_| "capability-unavailable".to_owned())
+        .unwrap_or_else(|_| {
+            // Different failure digests on approval and resume make the ticket unverifiable.
+            format!(
+                "capability-unavailable-{}",
+                FAILURE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+            )
+        })
     }
 
     fn verify(&mut self, call: &Call, text: &str) -> Option<bool> {
-        Python::attach(|py| -> PyResult<Option<bool>> {
+        match Python::attach(|py| -> PyResult<Option<bool>> {
             let result = self.adapter.bind(py).call_method1(
                 "verify",
                 (call.tool.as_str(), call.args.as_str(), text),
@@ -385,9 +392,10 @@ impl ActionPort for PythonActionPort {
             } else {
                 result.extract::<bool>().map(Some)
             }
-        })
-        .ok()
-        .flatten()
+        }) {
+            Ok(verdict) => verdict,
+            Err(_) => Some(false), // verifier faults must never turn an action into a reported success
+        }
     }
 
     fn redact(&self, text: &str) -> String {
