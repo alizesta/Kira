@@ -186,6 +186,48 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(gateway.seen_text, expected)
         self.assertEqual(reply["text"], "background response")
 
+    def test_in_memory_approval_does_not_forget_ticket_before_rust_resume(self):
+        from kira.tools.agent import ToolAgent
+        from types import SimpleNamespace
+        from contextlib import nullcontext
+        import time
+
+        events = []
+        pending = SimpleNamespace(restored=False, created=time.time(), tool="delete_file", args={"path": "x.txt"})
+        state = SimpleNamespace(
+            cancel=threading.Event(),
+            pending=None,
+            run=SimpleNamespace(status=__import__("kira.harness.contracts.run", fromlist=["RunStatus"]).RunStatus.COMPLETED),
+        )
+
+        class Runtime:
+            def cancel(self, _state):
+                events.append("cancel")
+
+        class Turn:
+            runtime = Runtime()
+            def resume(self, _state):
+                events.append("resume")
+
+        class Store:
+            def forget(self, _owner):
+                events.append("forget")
+
+        fake = SimpleNamespace(
+            _pending_by_session={"session-1": pending},
+            _pending_new_sessions={"session-1"},
+            _harness_paused={"session-1": (pending, Turn(), state)},
+            _harness_store=Store(),
+            _use_session=lambda _owner: nullcontext(),
+            _harness_outcome=lambda _turn, _state, _result: {"text": "✅ deleted"},
+        )
+
+        answer = ToolAgent._resolve_confirmation_reply(fake, "yes", "session-1")
+
+        self.assertEqual(answer, "✅ deleted")
+        self.assertLess(events.index("resume"), events.index("forget"))
+        self.assertEqual(events, ["resume", "forget"])
+
     def test_agent_stop_cancels_and_forgets_the_paused_runtime(self):
         from kira.tools.agent import ToolAgent
 
