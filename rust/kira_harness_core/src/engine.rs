@@ -363,8 +363,17 @@ impl<'a> Engine<'a> {
     }
 
     pub fn cancel(&mut self, st: &mut RunState, ports: &Ports) -> Result<(), EngineError> {
-        ports.cancel.store(true, Ordering::SeqCst);
-        self.stop_if_cancelled(st, ports)?;
+        self.cancel_state(st, ports.cancel)
+    }
+
+    /// Cancel a Run even when it is paused and no model/action loop is currently polling.
+    pub fn cancel_state(
+        &mut self,
+        st: &mut RunState,
+        cancel: &AtomicBool,
+    ) -> Result<(), EngineError> {
+        cancel.store(true, Ordering::SeqCst);
+        self.stop_if_cancelled(st, cancel)?;
         Ok(())
     }
 
@@ -522,7 +531,7 @@ impl<'a> Engine<'a> {
     where
         F: FnOnce(&mut Self, &mut RunState, &mut Ports) -> Result<(), EngineError>,
     {
-        if self.stop_if_cancelled(st, ports)? {
+        if self.stop_if_cancelled(st, ports.cancel)? {
             return Ok(());
         }
         if let Err(err) = step(self, st, ports) {
@@ -532,13 +541,13 @@ impl<'a> Engine<'a> {
             }
         }
         if st.status == Status::Paused {
-            self.stop_if_cancelled(st, ports)?;
+            self.stop_if_cancelled(st, ports.cancel)?;
         }
         Ok(())
     }
 
-    fn stop_if_cancelled(&mut self, st: &mut RunState, ports: &Ports) -> Result<bool, EngineError> {
-        if ports.cancel.load(Ordering::SeqCst) && !st.status.is_terminal() {
+    fn stop_if_cancelled(&mut self, st: &mut RunState, cancel: &AtomicBool) -> Result<bool, EngineError> {
+        if cancel.load(Ordering::SeqCst) && !st.status.is_terminal() {
             st.pending = None;
             self.to(st, Status::Cancelled)?;
         } else if !st.status.is_terminal()
@@ -549,11 +558,11 @@ impl<'a> Engine<'a> {
             st.error = "time budget exhausted".into();
             self.to(st, Status::SafeStop)?;
         }
-        Ok(ports.cancel.load(Ordering::SeqCst) || st.status.is_terminal())
+        Ok(cancel.load(Ordering::SeqCst) || st.status.is_terminal())
     }
 
     fn run_loop(&mut self, st: &mut RunState, ports: &mut Ports) -> Result<(), EngineError> {
-        while !self.stop_if_cancelled(st, ports)? {
+        while !self.stop_if_cancelled(st, ports.cancel)? {
             let first_turn = !st.messages.iter().any(|m| m.role == "assistant");
             let exhausted = st.budget.take_turn((self.mono)());
             if !exhausted.is_empty() {
@@ -565,14 +574,14 @@ impl<'a> Engine<'a> {
                 Ok(r) => r,
                 Err(e) => {
                     if ports.cancel.load(Ordering::SeqCst) {
-                        self.stop_if_cancelled(st, ports)?;
+                        self.stop_if_cancelled(st, ports.cancel)?;
                         return Ok(());
                     }
                     st.error = e;
                     return self.to(st, Status::Failed);
                 }
             };
-            if self.stop_if_cancelled(st, ports)? {
+            if self.stop_if_cancelled(st, ports.cancel)? {
                 return Ok(());
             }
             let mut reply = reply;
@@ -627,7 +636,7 @@ impl<'a> Engine<'a> {
                 return self.to(st, Status::SafeStop);
             }
             self.execute(st, &call, false, ports)?;
-            if self.stop_if_cancelled(st, ports)? {
+            if self.stop_if_cancelled(st, ports.cancel)? {
                 return Ok(());
             }
             if st.status != Status::ActionResult {
