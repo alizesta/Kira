@@ -17,6 +17,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROFILE_SCHEMA_VERSION: u32 = 1;
 const DEFAULT_CHARACTER_ID: &str = "kira";
+const LEGACY_KIRA_DESCRIPTION: &str =
+    "A lively, expressive anime desktop companion with a confident, playful and caring personality.";
+const LEGACY_KIRA_TRAITS: &[(&str, f64)] = &[
+    ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72), ("confidence", 0.78),
+    ("assertiveness", 0.62), ("teasing", 0.68), ("empathy", 0.84), ("independence", 0.58),
+    ("patience", 0.70), ("carefulness", 0.76),
+];
+const FRIENDSHIP_KIRA_TRAITS: &[(&str, f64)] = &[
+    ("playfulness", 0.65), ("warmth", 0.98), ("curiosity", 0.78), ("confidence", 0.82),
+    ("assertiveness", 0.48), ("teasing", 0.10), ("empathy", 0.98), ("independence", 0.55),
+    ("patience", 0.96), ("carefulness", 0.82),
+];
 static PROFILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,6 +41,12 @@ pub struct CharacterProfile {
     pub system_prompt: String,
     pub traits: BTreeMap<String, f64>,
     pub built_in: bool,
+}
+
+impl CharacterProfile {
+    pub fn character_id(&self) -> Result<CharacterId, ProfileError> {
+        CharacterId::new(self.id.clone()).map_err(|_| ProfileError::InvalidProfile)
+    }
 }
 
 impl Default for CharacterProfile {
@@ -312,12 +330,17 @@ where
                     profile.built_in = true;
                     changed = true;
                 }
-                if profile.description.is_empty() {
+                if profile.description.is_empty() || profile.description == LEGACY_KIRA_DESCRIPTION {
                     profile.description = default_kira.description.clone();
                     changed = true;
                 }
                 for (key, value) in &default_kira.traits {
-                    if !profile.traits.contains_key(key) {
+                    let current = profile.traits.get(key).copied();
+                    let legacy_stock = LEGACY_KIRA_TRAITS.iter()
+                        .chain(FRIENDSHIP_KIRA_TRAITS.iter())
+                        .find(|(trait_key, _)| *trait_key == key)
+                        .is_some_and(|(_, stock)| current.is_some_and(|value| (value - stock).abs() < 1e-9));
+                    if current.is_none() || legacy_stock {
                         profile.traits.insert(key.clone(), *value);
                         changed = true;
                     }
@@ -640,10 +663,14 @@ fn normalize_profile(mut profile: CharacterProfile) -> Result<CharacterProfile, 
     profile.description = truncate_chars(profile.description.trim(), 4000);
     profile.notes = truncate_chars(profile.notes.trim(), 12000);
     profile.system_prompt = truncate_chars(profile.system_prompt.trim(), 30000);
-    profile.traits.retain(|key, value| !key.is_empty() && key.len() <= 64 && value.is_finite());
-    for value in profile.traits.values_mut() {
-        *value = value.clamp(0.0, 1.0);
+    let mut traits = BTreeMap::new();
+    for (key, value) in std::mem::take(&mut profile.traits) {
+        let key = truncate_chars(key.trim(), 64);
+        if !key.is_empty() && value.is_finite() {
+            traits.insert(key, value.clamp(0.0, 1.0));
+        }
     }
+    profile.traits = traits;
     Ok(profile)
 }
 
