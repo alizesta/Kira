@@ -156,3 +156,24 @@ These findings are source-reviewed only. No Cargo command, focused test, Python 
 ### Serialization-test dependency note
 
 The current workspace `Cargo.lock` already resolves `serde_json 1.0.154` transitively, but `rust/kira-core/Cargo.toml` does not declare it as a direct or dev dependency. The post-baseline serialization regression tests will need an explicit test dependency if they use JSON fixtures. Confirm the lockfile remains compatible before adding it; do not rely on a transitive dependency as a crate-level test API. No manifest or lockfile change was made during this source-only review.
+
+
+
+## Follow-up wire-identity compatibility audit — 2026-12-08
+
+The current canonical IPC v1 JSON Schema was re-read alongside the existing Kernel and Harness types. This narrows the identity implementation requirements:
+
+- The shared envelope-level `$defs.id` permits 1–256 characters. The command payload schemas impose narrower bounds for several identifiers: `session_id` is commonly 1–128, while `conversation_id` and `turn_id` commonly allow 1–256. The Kernel should model these as distinct types with contract-specific constructors; a single generic ID validator using the broadest bound would accept values rejected by the owning IPC command.
+- IPC `character_id` fields commonly allow 1–128 characters, but the existing Rust `CharacterId::new` contract allows only 1–80 safe ASCII characters. Preserve the Rust domain invariant. Do not widen CharacterId merely to match the transport's syntactic maximum; the adapter must reject values that do not satisfy the domain contract before dispatch.
+- Existing cross-domain DTOs in `kira-core/src/contracts.rs` use `contract_version: u32` and plain string identifiers such as `message_id` and `candidate_id`. Their validation currently requires `CROSS_DOMAIN_CONTRACT_VERSION == 1`. These fields are already serialized contracts: KRP-011 should not silently replace their wire types or collapse their domain contract version into `PolicyVersion` or the IPC `protocol_version`.
+- The generic Kernel event envelope may carry typed event/request/session/correlation identifiers internally, but its IPC adapter must preserve the exact v1 envelope fields and bounds. Domain payloads and existing cross-domain DTOs remain owned by their current domains.
+
+### Implementation guardrails added by this audit
+
+1. Keep the existing `CharacterId` representation and 1–80 validation unchanged.
+2. Give each new opaque ID a specific maximum consistent with its owning contract; do not assume all IDs share the envelope-level 256-character bound.
+3. Keep `CROSS_DOMAIN_CONTRACT_VERSION`, `PolicyVersion`, and IPC `protocol_version` semantically independent.
+4. Avoid changing existing DTO fields in this task. Introduce typed IDs at new application boundaries first, then migrate legacy string fields only under a separately reviewed compatibility plan.
+5. Add boundary tests for both accepted and rejected maximum lengths, plus tests proving distinct ID types cannot be interchanged at compile time.
+
+This is source review only. No schema generator, Rust compiler, Cargo command, or test suite was executed. KRP-005 remains the mandatory implementation gate.
