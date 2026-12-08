@@ -1866,6 +1866,13 @@ fn restore_existing_secrets(
                     || schema.resolve(&path).is_some_and(|spec| spec.sensitive);
                 if sensitive {
                     imported.insert(key.clone(), current_value.clone());
+                } else if current_value.is_object() {
+                    let imported_value = imported.entry(key.clone())
+                        .or_insert_with(|| Value::Object(Map::new()));
+                    if !imported_value.is_object() {
+                        *imported_value = Value::Object(Map::new());
+                    }
+                    restore_existing_secrets(current_value, imported_value, &path, schema);
                 } else if let Some(imported_value) = imported.get_mut(key) {
                     restore_existing_secrets(current_value, imported_value, &path, schema);
                 }
