@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from types import SimpleNamespace
 
 from ..tools import protocol
@@ -10,7 +11,7 @@ from .contracts.result import outcome_of
 from .provenance import SourceLog
 from .ui_contract import LABELS, to_ui
 from .contracts.risk import risk_label
-from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+from .contracts.identity import CharacterId, ConversationId, ProfileId, RunId, SessionId
 from .contracts.run import RunInput, RunStatus as S
 from .gateway import ModelGateway
 from .native_runtime import RustHarnessRuntime as HarnessRuntime
@@ -209,6 +210,169 @@ def _scope_names(agent, plan):
     return names
 
 
+
+class _RustRunState:
+    """Python view of a Rust-owned Run snapshot; no Python transition state is stored here."""
+
+    def __init__(self, snapshot, cancel_event):
+        self.cancel = cancel_event
+        self.update(snapshot)
+
+    def update(self, snapshot):
+        from .contracts.run import RunStatus
+
+        self.run = SimpleNamespace(
+            run_id=RunId(str(snapshot["run_id"])),
+            status=RunStatus(str(snapshot["status"])),
+        )
+        self.output = str(snapshot.get("output") or "")
+        self.error = str(snapshot.get("error") or "")
+        self.escalate = bool(snapshot.get("escalate", False))
+        self.restored = bool(snapshot.get("restored", False))
+        self.messages = list(snapshot.get("messages") or [])
+        self.events = list(snapshot.get("events") or [])
+        metrics = dict(snapshot.get("metrics") or {})
+        self.metrics = SimpleNamespace(
+            counts={key.upper(): value for key, value in metrics.items() if key != "failure_rate"},
+            failure_rate=metrics.get("failure_rate", 0.0),
+        )
+        pending = snapshot.get("pending")
+        if pending:
+            args = json.loads(str(pending.get("args_json") or "{}"))
+            if not isinstance(args, dict):
+                raise ValueError("restored tool arguments are not a JSON object")
+            self.pending = {
+                "tool": str(pending["tool"]),
+                "args": args,
+                "summary": str(pending.get("summary") or ""),
+                "expires": int(pending.get("expires") or 0),
+                "nonce": str(pending.get("nonce") or ""),
+                "ticket": str(pending.get("ticket") or ""),
+            }
+        else:
+            self.pending = None
+
+
+class RustHarnessRuntimeAdapter:
+    """Compatibility facade over PyO3 HarnessEngine; Rust owns the Run loop and durable transitions."""
+
+    def __init__(
+        self, model, registry, max_turns=6, verifiers=None, max_active_seconds=600,
+        store=None, triage=False, escalate_on=(), allowed=None,
+    ):
+        from .native import core as native_core
+        from .contracts.risk import POLICY_VERSION
+
+        self.core = native_core()
+        if not hasattr(self.core, "HarnessEngine"):
+            raise RuntimeError("installed kira_harness_core does not expose HarnessEngine")
+        self.store = store if store is not None else self.core.RunStore()
+        self.policy_version = POLICY_VERSION
+        self.model = _RustModelPort(model, triage=triage)
+        self.actions = _RustActionPort(registry, verifiers)
+        self.max_turns = max(1, int(max_turns))
+        self.max_active_seconds = max(1, int(max_active_seconds))
+        self.triage = bool(triage)
+        self.escalate_on = list(escalate_on or ())
+        self.allowed = None if allowed is None else list(allowed)
+        self._subscribers = []
+        self._state = None
+        self.engine = self.core.HarnessEngine(self.store, self.policy_version)
+
+    def _reset_engine(self):
+        self.engine = self.core.HarnessEngine(self.store, self.policy_version)
+        for callback in self._subscribers:
+            self.engine.subscribe(callback)
+        self._state = None
+
+    def _watch_cancel(self, event, operation):
+        stop = threading.Event()
+
+        def watch():
+            while not stop.wait(0.01):
+                if event.is_set():
+                    self.engine.cancel()
+                    return
+
+        watcher = threading.Thread(target=watch, name="KiraHarnessCancelBridge", daemon=True)
+        watcher.start()
+        try:
+            return operation()
+        finally:
+            stop.set()
+            watcher.join(timeout=0.2)
+
+    def subscribe(self, callback):
+        self._subscribers.append(callback)
+        self.engine.subscribe(callback)
+
+    def submit(self, run_input, cancel=None):
+        if run_input.policy_version not in ("", self.policy_version):
+            raise ValueError("run was built for another policy version")
+        if self._state is not None:
+            if self._state.run.status not in {
+                S.COMPLETED, S.FAILED, S.CANCELLED, S.EXPIRED, S.SAFE_STOP, S.RECOVERY_REQUIRED,
+            }:
+                raise RuntimeError("HarnessEngine already owns a non-terminal Run")
+            self._reset_engine()
+        cancel_event = cancel if cancel is not None else threading.Event()
+        snapshot = self._watch_cancel(cancel_event, lambda: self.engine.submit(
+            self.model,
+            self.actions,
+            RunId.new().value,
+            run_input.character_id.value,
+            run_input.text,
+            run_input.session_id.value,
+            run_input.conversation_id.value,
+            run_input.profile_id.value,
+            allowed=self.allowed,
+            triage=self.triage,
+            escalate_on=self.escalate_on,
+            max_turns=self.max_turns,
+            max_active_seconds=self.max_active_seconds,
+        ))
+        self._state = _RustRunState(snapshot, cancel_event)
+        return self._state
+
+    def restore(self, run_id):
+        cancel_event = threading.Event()
+        snapshot = self.engine.restore(
+            str(run_id),
+            max_turns=self.max_turns,
+            max_active_seconds=self.max_active_seconds,
+        )
+        if snapshot is None:
+            return None
+        self._state = _RustRunState(snapshot, cancel_event)
+        return self._state
+
+    def resume(self, state, approved, finish=False):
+        snapshot = self._watch_cancel(state.cancel, lambda: self.engine.resume(
+            self.model, self.actions, bool(approved), bool(finish),
+        ))
+        state.update(snapshot)
+        self._state = state
+        return state
+
+    def cancel(self, state=None):
+        if state is not None:
+            state.cancel.set()
+        self.engine.cancel()
+
+
+def create_runtime(model, registry, **kwargs):
+    """Use Rust whenever the installed extension exports the engine; otherwise retain the staged Python path."""
+    from .native import core as native_core, HarnessUnavailable
+
+    try:
+        core = native_core()
+    except HarnessUnavailable:
+        return HarnessRuntime(model, registry, **kwargs)
+    if hasattr(core, "HarnessEngine"):
+        return RustHarnessRuntimeAdapter(model, registry, **kwargs)
+    return HarnessRuntime(model, registry, **kwargs)
+
+
 def background_runtime(agent, router, system_prompt: str, *, max_turns: int = 4):
     """Runtime for background/scheduled Runs: same Dispatcher and stores as chat, but only tools in the owner's
     free tier are in scope (anything needing approval is simply not reachable from the background)."""
@@ -217,7 +381,7 @@ def background_runtime(agent, router, system_prompt: str, *, max_turns: int = 4)
     free = [t.name for t in agent.registry.for_selected_categories(set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}) if tier_of(t) == FREE]
     model = ModelGateway(router, prompt, 0.3, [], None, None)
     model.character_id = _character_of(agent)
-    return HarnessRuntime(model, _Capabilities(agent, None), max_turns=max_turns, verifiers=file_verifiers(agent.policy),
+    return create_runtime(model, _Capabilities(agent, None), max_turns=max_turns, verifiers=file_verifiers(agent.policy),
                           store=getattr(getattr(agent, "_harness_store", None), "runs", None), allowed=free)
 
 
@@ -239,7 +403,7 @@ class ChatHarnessTurn:
         full = full_catalog.issubset(agent._schema_categories(plan))
         escalate_on = () if full else (protocol.USE_TOOLS,)
         scope = None if full or triage else _scope_names(agent, plan)
-        self.runtime = HarnessRuntime(model, self.capabilities, max_turns=agent.max_rounds() + 1, verifiers=file_verifiers(agent.policy),
+        self.runtime = create_runtime(model, self.capabilities, max_turns=agent.max_rounds() + 1, verifiers=file_verifiers(agent.policy),
                                       store=getattr(getattr(agent, "_harness_store", None), "runs", None),
                                       triage=triage, escalate_on=escalate_on, allowed=scope)
         if on_tool:                                            # one status contract for the UI (HNS-126/140)
