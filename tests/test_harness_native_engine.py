@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import unittest
+
+try:
+    import kira_harness_core
+except ImportError:
+    kira_harness_core = None
+
+
+@unittest.skipIf(kira_harness_core is None, "build kira-harness-core with --features python-extension")
+class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
+    class PlainModel:
+        def turn(self, _messages):
+            return {"text": "hello from Rust Run", "calls": [], "errors": [], "native": False}
+
+    class ConfirmationModel:
+        def turn(self, _messages):
+            return {
+                "text": "",
+                "calls": [{"tool": "delete_file", "args_json": '{"path":"x.txt"}'}],
+                "errors": [],
+                "native": False,
+            }
+
+    class Actions:
+        def __init__(self):
+            self.executed = []
+
+        def execute(self, tool, args_json, confirmed=False):
+            self.executed.append((tool, args_json, confirmed))
+            if not confirmed:
+                return {
+                    "status": "needs_confirmation",
+                    "ok": False,
+                    "text": "Delete x.txt?",
+                    "summary": "Delete x.txt?",
+                }
+            return {"status": "ok", "ok": True, "text": "deleted", "summary": ""}
+
+        def capability(self, tool):
+            return "contract:" + tool
+
+        def redact(self, text):
+            return text
+
+        def direct_result_output(self, _tool, _args_json, _status, _text):
+            return None
+
+    def _engine(self, policy="policy-v1"):
+        store = kira_harness_core.RunStore(None)
+        return kira_harness_core.HarnessEngine(store, policy)
+
+    def test_submit_runs_the_single_rust_loop_and_exposes_a_snapshot(self):
+        engine = self._engine()
+        state = engine.submit(
+            self.PlainModel(),
+            self.Actions(),
+            "run-pyo3-plain",
+            "kira",
+            "hello",
+            "session-1",
+            "conversation-1",
+            "chat",
+            max_turns=3,
+            max_active_seconds=30,
+        )
+
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(state["output"], "hello from Rust Run")
+        self.assertEqual(state["sequence"], 5)
+        self.assertEqual([status for _, status in state["events"]], [
+            "admitted", "context_ready", "model_turn", "finalizing", "completed"
+        ])
+
+    def test_approval_resume_executes_once_and_completes(self):
+        engine = self._engine()
+        model = self.ConfirmationModel()
+        actions = self.Actions()
+        paused = engine.submit(
+            model,
+            actions,
+            "run-pyo3-approval",
+            "kira",
+            "delete x.txt",
+            "session-2",
+            "conversation-2",
+            "chat",
+            max_turns=3,
+            max_active_seconds=30,
+        )
+        self.assertEqual(paused["status"], "paused")
+        self.assertIsNotNone(paused["pending"])
+        self.assertEqual(actions.executed, [("delete_file", '{"path":"x.txt"}', False)])
+
+        completed = engine.resume(model, actions, True, True)
+
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["output"], "ok: deleted")
+        self.assertEqual(actions.executed, [
+            ("delete_file", '{"path":"x.txt"}', False),
+            ("delete_file", '{"path":"x.txt"}', True),
+        ])
+        self.assertIsNone(completed["pending"])
+
+    def test_cancel_clears_a_paused_approval_without_resume(self):
+        engine = self._engine()
+        model = self.ConfirmationModel()
+        actions = self.Actions()
+        paused = engine.submit(
+            model,
+            actions,
+            "run-pyo3-cancel",
+            "kira",
+            "delete x.txt",
+            "session-3",
+            "conversation-3",
+            "chat",
+            max_turns=3,
+            max_active_seconds=30,
+        )
+        self.assertEqual(paused["status"], "paused")
+
+        engine.cancel()
+        cancelled = engine.snapshot_current()
+
+        self.assertEqual(cancelled["status"], "cancelled")
+        self.assertIsNone(cancelled["pending"])
+        self.assertEqual(len(actions.executed), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
