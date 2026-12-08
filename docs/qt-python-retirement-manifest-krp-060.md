@@ -179,6 +179,21 @@ The loopback WebSocket transport is present in source but bootstrap does not sta
 
 Qt timer/resource owners explicitly identified in the KRP-002 lifecycle map include the placeholder QTimer, animation/music watcher timers, wake/game poll/game capture timers, startup acknowledgement timer, Qt event loop/splash, Qt worker threads, WebEngine page, tray/window lifetime and Qt-created Vision worker. Audio device ownership is already partly in Rust CPAL; do not create a second device owner during host replacement.
 
+### 3.4 Qt imports in feature modules outside kira/ui
+
+A focused source scan of the non-UI Python feature paths found these additional Qt dependencies. These must be migrated with their owning feature, not removed as generic UI cleanup:
+
+| Path | Confirmed Qt surface | Owning migration |
+|---|---|---|
+| `kira/voice.py` | QObject/Speaker, Qt signals/slots/timers, QElapsedTimer/QBuffer and Qt Multimedia playback/device APIs | KRP-022; one Rust audio/device/playback owner |
+| `kira/voice_backend/legacy.py` | Qt Multimedia QMediaDevices enumeration in legacy device discovery | KRP-022; Tauri/device adapter and Rust route authority |
+| `kira/game_audio.py` | QThread-based GameAudioListener and Qt signals | KRP-023; Rust bounded audio/capture worker lifecycle |
+| `kira/desktop_capture.py` | QApplication screens, QImage and QPixmap conversion/capture | KRP-023; Tauri capture adapter + Rust consent/frame policy |
+| `kira/app/native_local_voice.py` | Optional QObject/Signal/Slot relay for local voice worker callbacks | KRP-022; typed runtime event/stream adapter |
+| `kira/ui_bridge/vision_adapter.py` | Optional PySide6 Qt enum use in a bridge helper | KRP-031 / KRP-023 |
+
+The source scan also inspected adjacent candidate paths such as `kira/audio_devices.py`, Voice ports/composition, desktop context, Vision orchestration/pipeline/provider/runtime services and voice backend Rust adapters; no direct PySide6/Qt symbol hit was found in those inspected files. This is not a claim about every dynamic import in the full repository.
+
 ## 4. Python application/runtime retirement inventory
 
 Qt deletion alone does not remove Python as a required runtime. The production Python composition root and services must migrate to Rust or remain narrowly approved external adapters before KRP-068.
@@ -284,6 +299,23 @@ tests/test_voice_tts.py
 tests/test_web_search_worker.py
 tests/window_factory.py
 ```
+
+Direct PySide6/Qt imports or concrete Qt widget setup were confirmed in these test files:
+
+- `tests/test_appearance_runtime_glow.py`
+- `tests/test_chat_code_gui.py`
+- `tests/test_console_log_capture.py`
+- `tests/test_custom_window_frame.py`
+- `tests/test_eye_vision_page.py`
+- `tests/test_gui_offscreen.py`
+- `tests/test_gui_routes.py`
+- `tests/test_main_window_feature_dependencies.py`
+- `tests/test_voice_page_model_selection.py`
+- `tests/test_voice_stop.py`
+- `tests/test_voice_tts.py`
+- `tests/window_factory.py`
+
+Additional source-contract tests that assert Qt host structure or guard Qt independence, but are not necessarily Qt runtime tests, include `tests/test_application_qt_independence.py`, `tests/test_voice_application_wiring.py`, `tests/test_companion_tray_shutdown_contracts.py` and `tests/test_main_window_syntax.py`. Several bridge/Voice/Vision tests use fake signal objects and must be retained as domain/contract tests even after Qt is removed.
 
 Other test surfaces include Rust unit/integration tests under each crate, Python bridge/codegen tests, Harness lifecycle/security tests and KSE Supervisor tests. The baseline command matrix and actual test status are maintained in `REGRESSION_BASELINE_2026-12-08.md`; no tests were executed for this source inventory.
 
