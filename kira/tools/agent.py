@@ -707,7 +707,8 @@ class ToolAgent(AutonomyMixin):
 
         # A restored approval has no live paused tuple. Resolve it as declined so Rust
         # consumes the durable ticket and closes the Run without executing its action.
-        if owner is not None:
+        targeted_owners = {session for session, _paused in targets}
+        if owner is not None and owner not in targeted_owners:
             pending = self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
             if pending is not None:
