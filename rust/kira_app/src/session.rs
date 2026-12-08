@@ -232,9 +232,10 @@ impl SessionManager {
 
     /// Drains all outstanding requests during Runtime shutdown.
     pub fn drain_all_requests(&mut self) -> Vec<RequestId> {
-        let requests = self.sessions.values_mut()
-            .flat_map(|live| live.requests.drain())
-            .collect();
+        let mut requests = Vec::new();
+        for live in self.sessions.values_mut() {
+            requests.extend(live.requests.drain());
+        }
         self.sessions.clear();
         self.by_character.clear();
         self.conversations.clear();
@@ -479,13 +480,16 @@ where
     }
 
     fn stop(&mut self) {
-        if let Ok(mut guard) = self.shared.lock() {
-            if let Some(manager) = guard.as_mut() {
-                let requests = manager.drain_all_requests();
-                self.canceller.cancel_requests(&requests);
-            }
+        let requests = if let Ok(mut guard) = self.shared.lock() {
+            let requests = guard.as_mut()
+                .map(SessionManager::drain_all_requests)
+                .unwrap_or_default();
             let _ = guard.take();
-        }
+            requests
+        } else {
+            Vec::new()
+        };
+        self.canceller.cancel_requests(&requests);
     }
 }
 
