@@ -6,7 +6,9 @@
 //! calls these synchronous, idempotent use cases through KRP-018.
 
 use crate::{
-    memory_embedding::{EmbeddingPurpose, MemoryEmbeddingBinding},
+    memory_embedding::{
+        EmbeddingPurpose, MemoryEmbeddingBinding, MemoryEmbeddingContract, MemoryEmbeddingPort,
+    },
     RuntimeBuilder, Service,
 };
 use kira_core::{
@@ -1658,6 +1660,23 @@ mod tests {
         }
     }
 
+    struct ConstantEmbedding;
+
+    impl MemoryEmbeddingPort for ConstantEmbedding {
+        fn embed(
+            &self,
+            texts: &[String],
+            _purpose: EmbeddingPurpose,
+            deadline: &kira_core::kernel::Deadline,
+            clock: &dyn kira_core::kernel::MonotonicClock,
+        ) -> Result<Option<Vec<Vec<f32>>>, String> {
+            if deadline.expired(clock) {
+                return Ok(None);
+            }
+            Ok(Some(texts.iter().map(|_| vec![0.1, 0.3, 0.7]).collect()))
+        }
+    }
+
     #[test]
     fn emotion_operations_keep_signals_feedback_memories_and_snapshot_character_scoped() {
         let root = test_root("emotion-operations");
@@ -1826,6 +1845,52 @@ mod tests {
         assert_eq!(kira_view.character_id, kira);
         assert_eq!(ren_view.character_id, ren);
         recovered.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn memory_embedding_provider_indexes_and_query_failure_falls_back_to_lexical() {
+        let root = test_root("memory-embedding");
+        let monotonic = Arc::new(ManualClock::new(1_800_000_000));
+        let binding = MemoryEmbeddingBinding::new(
+            MemoryEmbeddingContract::new("test/fixed-embedding", 1, 16, 1024).unwrap(),
+            Arc::new(ConstantEmbedding),
+            monotonic.clone(),
+        );
+        let wall = Arc::new(ManualClock::new(1_800_000_000));
+        let domains = MemoryEmotionServices::new_with_legacy_files_and_embedding(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            HashMap::new(),
+            Some(binding),
+            wall,
+        )
+        .unwrap();
+        let (builder, _, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        memory
+            .add_note(&kira, "My preferred instrument is a classical guitar", None)
+            .unwrap();
+        let deadline = Deadline::after(monotonic.as_ref(), std::time::Duration::from_secs(2));
+        assert_eq!(memory.process_vector_batch(&kira, &deadline).unwrap(), 1);
+        let hybrid = memory
+            .retrieve_with_embedding(&kira, "preferred instrument guitar", 8, &deadline)
+            .unwrap();
+        assert!(!hybrid.is_empty());
+
+        monotonic.advance(std::time::Duration::from_secs(3));
+        let expired = Deadline::after(monotonic.as_ref(), std::time::Duration::ZERO);
+        let lexical = memory
+            .retrieve_with_embedding(&kira, "preferred instrument guitar", 8, &expired)
+            .unwrap();
+        assert!(!lexical.is_empty());
+
+        runtime.shutdown();
+        assert!(memory.last_error().unwrap().is_none());
         let _ = fs::remove_dir_all(root);
     }
 
