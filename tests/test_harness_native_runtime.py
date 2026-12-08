@@ -135,6 +135,34 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(port.execute("delete_file", "{}", True)["status"], "ok")
         self.assertEqual(dispatcher.calls, [("delete_file", {}, True)])
 
+    def test_background_model_port_does_not_drop_the_initial_run_message(self):
+        from kira.harness.adapters_chat import _RustModelPort
+
+        class Gateway:
+            def __init__(self):
+                self.history = []
+                self.seen_native = None
+                self.seen_text = None
+
+            def native_turn(self, messages):
+                self.seen_native = list(messages)
+                return None
+
+            def __call__(self, messages):
+                self.seen_text = list(messages)
+                return "background response"
+
+        gateway = Gateway()
+        port = _RustModelPort(gateway)
+        initial = [{"role": "user", "content": "summarize the queued task"}]
+
+        reply = port.turn(initial)
+
+        expected = [{"role": "system", "content": ""}, *initial]
+        self.assertEqual(gateway.seen_native, expected)
+        self.assertEqual(gateway.seen_text, expected)
+        self.assertEqual(reply["text"], "background response")
+
     def test_chat_adapter_cancel_syncs_a_paused_state_snapshot(self):
         from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
 
