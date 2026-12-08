@@ -661,6 +661,14 @@ class ToolAgent(AutonomyMixin):
                 state.cancel.clear()
                 try:
                     turn.resume(state)
+                except Exception:
+                    # A bridge/provider failure may leave the original paused state and ticket intact.
+                    # Restore the owner mapping so the approval remains resumable in this process.
+                    if state.run.status == RunStatus.PAUSED and state.pending:
+                        self._pending_by_session[owner] = _pending
+                        self._pending_new_sessions.add(owner)
+                        self._harness_paused[owner] = (_pending, turn, state)
+                    raise
                 finally:
                     # Rust consumes the old ticket during resume. Retain the mapping only when
                     # the same Run paused again and wrote a fresh approval record.
