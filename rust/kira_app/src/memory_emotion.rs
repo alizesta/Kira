@@ -1,0 +1,821 @@
+//! Single-Runtime application adapters for the existing Rust-owned Memory and Emotion domains.
+//!
+//! The domain engines and their on-disk schemas remain separate. This module owns only
+//! composition, lifecycle, explicit character scope and the handoff of committed observations.
+//! It deliberately starts no worker or scheduler: Chat owns the committed-turn boundary and
+//! calls these synchronous, idempotent use cases through KRP-018.
+
+use crate::{RuntimeBuilder, Service};
+use kira_core::{CharacterId, Clock, IntoEnvelope};
+use kira_emotional_engine::{
+    journaled_store as emotion_store, persistence as emotion_legacy_store, CharacterProfile,
+    SelfAwarenessRuntime, SelfAwarenessView, UserSignal,
+};
+use kira_memory_engine::{
+    ingest::{self, ObservationFlags, ObservationReport},
+    lifecycle::{self, MemoryStats, SweepReport},
+    prompt::{self, OlderMessage},
+    retrieve::DEFAULT_TERM_DF_CAP,
+    MemoryError, MemoryStore,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
+};
+
+#[derive(Debug)]
+pub enum MemoryEmotionError {
+    InvalidConfiguration,
+    DuplicateCharacter,
+    UnsupportedCharacter,
+    UnknownCharacter,
+    NotReady,
+    AlreadyReady,
+    LockPoisoned,
+    Emotion(String),
+    Memory(String),
+    Persistence(String),
+}
+
+impl fmt::Display for MemoryEmotionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidConfiguration => f.write_str("character domain configuration is invalid"),
+            Self::DuplicateCharacter => f.write_str("character domain was registered more than once"),
+            Self::UnsupportedCharacter => f.write_str("the character is not supported by the current Memory store"),
+            Self::UnknownCharacter => f.write_str("the character is not registered"),
+            Self::NotReady => f.write_str("character domains are not ready"),
+            Self::AlreadyReady => f.write_str("character domains have already been started"),
+            Self::LockPoisoned => f.write_str("a character domain lock is unavailable"),
+            Self::Emotion(_) => f.write_str("the Emotion domain operation failed"),
+            Self::Memory(_) => f.write_str("the Memory domain operation failed"),
+            Self::Persistence(_) => f.write_str("character domain recovery or persistence failed"),
+        }
+    }
+}
+
+impl std::error::Error for MemoryEmotionError {}
+
+impl IntoEnvelope for MemoryEmotionError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidConfiguration | Self::DuplicateCharacter | Self::UnsupportedCharacter => {
+                "character.configuration"
+            }
+            Self::UnknownCharacter => "character.not_found",
+            Self::NotReady | Self::AlreadyReady => "character.not_ready",
+            Self::LockPoisoned => "character.lock",
+            Self::Emotion(_) => "emotion.operation",
+            Self::Memory(_) => "memory.operation",
+            Self::Persistence(_) => "character.persistence",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::InvalidConfiguration | Self::DuplicateCharacter | Self::UnsupportedCharacter => {
+                "Character domain configuration is invalid."
+            }
+            Self::UnknownCharacter => "The requested character is unavailable.",
+            Self::NotReady | Self::AlreadyReady => "Character domains are not ready.",
+            Self::LockPoisoned => "A character domain is temporarily unavailable.",
+            Self::Emotion(_) => "The Emotion operation could not be completed.",
+            Self::Memory(_) => "The Memory operation could not be completed.",
+            Self::Persistence(_) => "Character data could not be safely recovered or saved.",
+        }
+    }
+}
+
+impl From<MemoryError> for MemoryEmotionError {
+    fn from(value: MemoryError) -> Self {
+        Self::Memory(value.to_string())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DomainPhase {
+    Built,
+    Recovered,
+    Ready,
+    Stopped,
+}
+
+struct EmotionState {
+    runtime: SelfAwarenessRuntime,
+    phase: DomainPhase,
+    last_error: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct EmotionHandle {
+    state: Arc<Mutex<EmotionState>>,
+    directory: Arc<PathBuf>,
+    clock: Arc<dyn Clock>,
+}
+
+impl EmotionHandle {
+    fn lock_ready(&self) -> Result<MutexGuard<'_, EmotionState>, MemoryEmotionError> {
+        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        if state.phase != DomainPhase::Ready {
+            return Err(MemoryEmotionError::NotReady);
+        }
+        Ok(state)
+    }
+
+    fn timestamp(&self) -> Result<f64, MemoryEmotionError> {
+        let now = self.clock.unix_seconds();
+        if now < 0 {
+            return Err(MemoryEmotionError::Persistence(
+                "the injected clock returned a negative Unix timestamp".to_owned(),
+            ));
+        }
+        Ok(now as f64)
+    }
+
+    /// Classify and apply one committed user message, persist its full aggregate, then publish
+    /// the in-memory generation. A failed checkpoint leaves the previous in-memory generation
+    /// intact, so a failed durable write cannot be reported as a successful state change.
+    pub fn observe_user_message(
+        &self,
+        character_id: &CharacterId,
+        text: &str,
+        event_id: &str,
+    ) -> Result<Vec<UserSignal>, MemoryEmotionError> {
+        let mut state = self.lock_ready()?;
+        let now = self.timestamp()?;
+        let mut candidate = state.runtime.clone();
+        let signals = candidate
+            .process_user_message(character_id, text, now, event_id)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        state.runtime = candidate;
+        Ok(signals)
+    }
+
+    /// Apply a committed assistant reply using the same Rust-owned transition and memory policy.
+    pub fn observe_reply(
+        &self,
+        character_id: &CharacterId,
+        emotions: &[String],
+        intensity: f64,
+        text: &str,
+        event_id: &str,
+    ) -> Result<(Vec<String>, f64), MemoryEmotionError> {
+        let mut state = self.lock_ready()?;
+        let now = self.timestamp()?;
+        let mut candidate = state.runtime.clone();
+        let result = candidate
+            .process_reply(character_id, emotions, intensity, text, now, event_id)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        state.runtime = candidate;
+        Ok(result)
+    }
+
+    /// Read and advance the character projection using the shared injected wall clock.
+    /// Projection changes are checkpointed before they become visible to callers.
+    pub fn view(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<SelfAwarenessView, MemoryEmotionError> {
+        let mut state = self.lock_ready()?;
+        let now = self.timestamp()?;
+        let mut candidate = state.runtime.clone();
+        let view = candidate
+            .view(character_id, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        state.runtime = candidate;
+        Ok(view)
+    }
+
+    pub fn is_ready(&self) -> Result<bool, MemoryEmotionError> {
+        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        Ok(state.phase == DomainPhase::Ready)
+    }
+
+    /// Shutdown persistence failures are retained for the diagnostics owner to report.
+    pub fn last_error(&self) -> Result<Option<String>, MemoryEmotionError> {
+        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        Ok(state.last_error.clone())
+    }
+}
+
+fn persist_emotion(
+    runtime: &mut SelfAwarenessRuntime,
+    directory: &Path,
+    character_id: &CharacterId,
+    now: f64,
+) -> Result<(), MemoryEmotionError> {
+    let aggregate = runtime
+        .aggregate_snapshot_json(character_id, now)
+        .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+    emotion_store::save_checkpoint(directory, character_id, now, &aggregate)
+        .map_err(MemoryEmotionError::Persistence)?;
+    Ok(())
+}
+
+pub struct EmotionService {
+    handle: EmotionHandle,
+    profiles: Vec<CharacterProfile>,
+}
+
+impl EmotionService {
+    fn new(
+        directory: PathBuf,
+        profiles: Vec<CharacterProfile>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            handle: EmotionHandle {
+                state: Arc::new(Mutex::new(EmotionState {
+                    runtime: SelfAwarenessRuntime::new(),
+                    phase: DomainPhase::Built,
+                    last_error: None,
+                })),
+                directory: Arc::new(directory),
+                clock,
+            },
+            profiles,
+        }
+    }
+
+    pub fn handle(&self) -> EmotionHandle {
+        self.handle.clone()
+    }
+}
+
+impl Service for EmotionService {
+    fn name(&self) -> &'static str {
+        "emotion"
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        let now = self.handle.clock.unix_seconds();
+        if now < 0 {
+            return Err("Emotion recovery received a negative clock value".to_owned());
+        }
+        let directory = self.handle.directory.as_path();
+        let mut candidate = SelfAwarenessRuntime::new();
+
+        for profile in &self.profiles {
+            let id = profile.id.clone();
+            candidate
+                .register(profile.clone(), now as f64)
+                .map_err(|error| format!("Emotion registration failed: {error}"))?;
+
+            if emotion_store::has_database(directory, &id) {
+                let (captured_at, payload) = emotion_store::load_checkpoint(directory, &id)?
+                    .ok_or_else(|| {
+                        format!(
+                            "Emotion database for '{}' exists without a recoverable checkpoint; data was preserved",
+                            id.as_str()
+                        )
+                    })?;
+                if captured_at > now as f64 {
+                    return Err(format!(
+                        "Emotion checkpoint for '{}' is newer than the injected clock",
+                        id.as_str()
+                    ));
+                }
+                candidate
+                    .restore_aggregate_json(&id, &payload, now as f64)
+                    .map_err(|error| format!("Emotion restore failed: {error}"))?;
+            } else if emotion_legacy_store::has_sidecar_files(directory, &id) {
+                // A legacy sidecar is never ignored or overwritten by creating a fresh
+                // SQLite store. It must pass through the existing verified one-time import
+                // path before the Rust application runtime is allowed to claim readiness.
+                let _ = emotion_legacy_store::load_sidecar_candidates(
+                    directory,
+                    &id,
+                    0.0,
+                    now as f64,
+                )?;
+                return Err(format!(
+                    "verified legacy Emotion sidecar for '{}' requires the existing one-time import adapter before native startup",
+                    id.as_str()
+                ));
+            }
+        }
+
+        let mut state = self
+            .handle
+            .state
+            .lock()
+            .map_err(|_| "Emotion runtime lock is poisoned".to_owned())?;
+        if state.phase == DomainPhase::Ready {
+            return Err("Emotion runtime is already ready".to_owned());
+        }
+        state.runtime = candidate;
+        state.phase = DomainPhase::Recovered;
+        state.last_error = None;
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        let mut state = self
+            .handle
+            .state
+            .lock()
+            .map_err(|_| "Emotion runtime lock is poisoned".to_owned())?;
+        if state.phase != DomainPhase::Recovered {
+            return Err("Emotion runtime has not completed recovery".to_owned());
+        }
+        state.phase = DomainPhase::Ready;
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        let mut failure = None;
+        let now = self.handle.clock.unix_seconds();
+        if now >= 0 {
+            if let Ok(mut state) = self.handle.state.lock() {
+                if state.phase == DomainPhase::Ready || state.phase == DomainPhase::Recovered {
+                    for profile in &self.profiles {
+                        let id = &profile.id;
+                        let timestamp = (now as f64).max(
+                            state
+                                .runtime
+                                .effective_timestamp(id, now as f64)
+                                .unwrap_or(now as f64),
+                        );
+                        if let Err(error) =
+                            persist_emotion(&mut state.runtime, &self.handle.directory, id, timestamp)
+                        {
+                            if failure.is_none() {
+                                failure = Some(error.to_string());
+                            }
+                        }
+                    }
+                }
+                state.phase = DomainPhase::Stopped;
+                state.last_error = failure;
+            }
+        } else if let Ok(mut state) = self.handle.state.lock() {
+            state.phase = DomainPhase::Stopped;
+            state.last_error = Some("Emotion shutdown clock was invalid".to_owned());
+        }
+    }
+}
+
+struct MemoryState {
+    stores: HashMap<CharacterId, MemoryStore>,
+    phase: DomainPhase,
+    last_error: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct MemoryHandle {
+    state: Arc<Mutex<MemoryState>>,
+    clock: Arc<dyn Clock>,
+}
+
+impl MemoryHandle {
+    fn lock_ready(&self) -> Result<MutexGuard<'_, MemoryState>, MemoryEmotionError> {
+        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        if state.phase != DomainPhase::Ready {
+            return Err(MemoryEmotionError::NotReady);
+        }
+        Ok(state)
+    }
+
+    fn timestamp(&self) -> Result<i64, MemoryEmotionError> {
+        let now = self.clock.unix_seconds();
+        if now < 0 {
+            return Err(MemoryEmotionError::Persistence(
+                "the injected clock returned a negative Unix timestamp".to_owned(),
+            ));
+        }
+        Ok(now)
+    }
+
+    /// Observe only a committed message with an explicit character and stable source ID.
+    /// The Memory engine's processed-message transaction makes retries idempotent.
+    pub fn observe_committed_message(
+        &self,
+        character_id: &CharacterId,
+        message_id: &str,
+        role: &str,
+        content: &str,
+        flags: &ObservationFlags,
+    ) -> Result<Option<ObservationReport>, MemoryEmotionError> {
+        let state = self.lock_ready()?;
+        let now = self.timestamp()?;
+        let store = state
+            .stores
+            .get(character_id)
+            .ok_or(MemoryEmotionError::UnknownCharacter)?;
+        ingest::observe_message(store, character_id, message_id, role, content, now, flags)
+            .map_err(Into::into)
+    }
+
+    /// Build a bounded memory context from this character's own persistent store. Older chat
+    /// history is supplied by the Chat owner; it is never imported or copied here implicitly.
+    pub fn build_context(
+        &self,
+        character_id: &CharacterId,
+        older: &[OlderMessage],
+        include_voice_samples: bool,
+        query: Option<&str>,
+        budget: usize,
+    ) -> Result<String, MemoryEmotionError> {
+        let state = self.lock_ready()?;
+        let now = self.timestamp()?;
+        let store = state
+            .stores
+            .get(character_id)
+            .ok_or(MemoryEmotionError::UnknownCharacter)?;
+        prompt::build_block(
+            store,
+            character_id,
+            older,
+            include_voice_samples,
+            now,
+            query,
+            budget.min(prompt::DEFAULT_BLOCK_BUDGET),
+        )
+        .map_err(Into::into)
+    }
+
+    /// Candidate-only lexical retrieval. Embedding providers remain an explicit external port;
+    /// absent vector input never blocks or changes the lexical result.
+    pub fn retrieve(
+        &self,
+        character_id: &CharacterId,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<kira_memory_engine::retrieve::RetrievedFact>, MemoryEmotionError> {
+        let state = self.lock_ready()?;
+        let now = self.timestamp()?;
+        let store = state
+            .stores
+            .get(character_id)
+            .ok_or(MemoryEmotionError::UnknownCharacter)?;
+        store
+            .retrieve(character_id, query, limit.clamp(1, 32), now, DEFAULT_TERM_DF_CAP)
+            .map_err(Into::into)
+    }
+
+    pub fn stats(&self, character_id: &CharacterId) -> Result<MemoryStats, MemoryEmotionError> {
+        let state = self.lock_ready()?;
+        let store = state
+            .stores
+            .get(character_id)
+            .ok_or(MemoryEmotionError::UnknownCharacter)?;
+        lifecycle::stats(store, character_id).map_err(Into::into)
+    }
+
+    pub fn archive_expired(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<SweepReport, MemoryEmotionError> {
+        let state = self.lock_ready()?;
+        let now = self.timestamp()?;
+        let store = state
+            .stores
+            .get(character_id)
+            .ok_or(MemoryEmotionError::UnknownCharacter)?;
+        lifecycle::archive_expired(store, character_id, now).map_err(Into::into)
+    }
+
+    pub fn is_ready(&self) -> Result<bool, MemoryEmotionError> {
+        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        Ok(state.phase == DomainPhase::Ready)
+    }
+
+    pub fn last_error(&self) -> Result<Option<String>, MemoryEmotionError> {
+        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        Ok(state.last_error.clone())
+    }
+}
+
+pub struct MemoryService {
+    handle: MemoryHandle,
+    data_directory: PathBuf,
+    profiles: Vec<CharacterProfile>,
+}
+
+impl MemoryService {
+    fn new(
+        data_directory: PathBuf,
+        profiles: Vec<CharacterProfile>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            handle: MemoryHandle {
+                state: Arc::new(Mutex::new(MemoryState {
+                    stores: HashMap::new(),
+                    phase: DomainPhase::Built,
+                    last_error: None,
+                })),
+                clock,
+            },
+            data_directory,
+            profiles,
+        }
+    }
+
+    pub fn handle(&self) -> MemoryHandle {
+        self.handle.clone()
+    }
+}
+
+impl Service for MemoryService {
+    fn name(&self) -> &'static str {
+        "memory"
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        let mut stores = HashMap::new();
+        for profile in &self.profiles {
+            let store = MemoryStore::open(&self.data_directory, &profile.id)
+                .map_err(|error| format!("Memory recovery failed for '{}': {error}", profile.id.as_str()))?;
+            stores.insert(profile.id.clone(), store);
+        }
+        let mut state = self
+            .handle
+            .state
+            .lock()
+            .map_err(|_| "Memory runtime lock is poisoned".to_owned())?;
+        if state.phase == DomainPhase::Ready {
+            return Err("Memory runtime is already ready".to_owned());
+        }
+        state.stores = stores;
+        state.phase = DomainPhase::Recovered;
+        state.last_error = None;
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        let mut state = self
+            .handle
+            .state
+            .lock()
+            .map_err(|_| "Memory runtime lock is poisoned".to_owned())?;
+        if state.phase != DomainPhase::Recovered {
+            return Err("Memory runtime has not completed recovery".to_owned());
+        }
+        state.phase = DomainPhase::Ready;
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        let mut failure = None;
+        if let Ok(mut state) = self.handle.state.lock() {
+            if state.phase == DomainPhase::Ready || state.phase == DomainPhase::Recovered {
+                for (id, store) in &state.stores {
+                    if let Err(error) = store.checkpoint_and_backup(id) {
+                        if failure.is_none() {
+                            failure = Some(error.to_string());
+                        }
+                    }
+                }
+            }
+            state.phase = DomainPhase::Stopped;
+            state.last_error = failure;
+        }
+    }
+}
+
+pub struct MemoryEmotionServices {
+    pub emotion_service: EmotionService,
+    pub memory_service: MemoryService,
+    pub emotion: EmotionHandle,
+    pub memory: MemoryHandle,
+}
+
+impl MemoryEmotionServices {
+    /// Build the two domain services that share one injected clock and explicit profile set.
+    /// Register these service instances into exactly one application Runtime.
+    pub fn new(
+        emotion_directory: impl Into<PathBuf>,
+        memory_data_directory: impl Into<PathBuf>,
+        profiles: Vec<CharacterProfile>,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, MemoryEmotionError> {
+        if profiles.is_empty() {
+            return Err(MemoryEmotionError::InvalidConfiguration);
+        }
+        let mut seen = HashSet::new();
+        for profile in &profiles {
+            profile
+                .validate()
+                .map_err(|_| MemoryEmotionError::InvalidConfiguration)?;
+            if !matches!(profile.id.as_str(), "kira" | "ren" | "mika") {
+                return Err(MemoryEmotionError::UnsupportedCharacter);
+            }
+            if !seen.insert(profile.id.clone()) {
+                return Err(MemoryEmotionError::DuplicateCharacter);
+            }
+        }
+
+        let emotion_service = EmotionService::new(
+            emotion_directory.into(),
+            profiles.clone(),
+            clock.clone(),
+        );
+        let memory_service =
+            MemoryService::new(memory_data_directory.into(), profiles, clock);
+        let emotion = emotion_service.handle();
+        let memory = memory_service.handle();
+        Ok(Self {
+            emotion_service,
+            memory_service,
+            emotion,
+            memory,
+        })
+    }
+
+    /// Add both owners to the single application composition root. The returned handles are
+    /// clones of the exact state registered in Runtime, not second engine instances.
+    pub fn register_into(
+        self,
+        builder: RuntimeBuilder,
+    ) -> (RuntimeBuilder, EmotionHandle, MemoryHandle) {
+        let emotion = self.emotion;
+        let memory = self.memory;
+        let builder = builder
+            .register(self.emotion_service)
+            .register(self.memory_service);
+        (builder, emotion, memory)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kira_core::ManualClock;
+    use std::{
+        collections::BTreeMap,
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn test_root(name: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        std::env::temp_dir().join(format!(
+            "kira-app-domain-{name}-{}-{stamp}",
+            std::process::id()
+        ))
+    }
+
+    fn profiles() -> Vec<CharacterProfile> {
+        ["kira", "ren", "mika"]
+            .into_iter()
+            .map(|name| CharacterProfile {
+                id: CharacterId::new(name).unwrap(),
+                display_name: name.to_owned(),
+                identity_version: 1,
+                baseline_traits: BTreeMap::new(),
+            })
+            .collect()
+    }
+
+    fn flags() -> ObservationFlags {
+        ObservationFlags {
+            local_date: "2026-12-08".to_owned(),
+            local_hour: 12,
+            assistant_style_ok: true,
+        }
+    }
+
+    #[test]
+    fn one_runtime_recovers_and_stops_both_character_domain_owners() {
+        let root = test_root("lifecycle");
+        let emotion_dir = root.join("emotion");
+        let memory_dir = root.join("memory");
+        let clock = Arc::new(ManualClock::new(1_800_000_000));
+        let domains = MemoryEmotionServices::new(
+            &emotion_dir,
+            &memory_dir,
+            profiles(),
+            clock.clone(),
+        )
+        .unwrap();
+        let (builder, emotion, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        assert_eq!(runtime.start_order(), ["emotion", "memory"]);
+        runtime.start().unwrap();
+        assert!(emotion.is_ready().unwrap());
+        assert!(memory.is_ready().unwrap());
+
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        emotion
+            .observe_user_message(&kira, "I really appreciate your help", "turn-1:user")
+            .unwrap();
+        emotion
+            .observe_user_message(&ren, "I am excited about this", "turn-2:user")
+            .unwrap();
+
+        let first = memory
+            .observe_committed_message(
+                &kira,
+                "1001",
+                "user",
+                "I usually work at 8 AM and enjoy playing guitar",
+                &flags(),
+            )
+            .unwrap();
+        let duplicate = memory
+            .observe_committed_message(
+                &kira,
+                "1001",
+                "user",
+                "I usually work at 8 AM and enjoy playing guitar",
+                &flags(),
+            )
+            .unwrap();
+        assert!(first.is_some());
+        assert!(duplicate.is_none());
+        assert_eq!(memory.stats(&kira).unwrap().habits_messages, 1);
+        assert_eq!(memory.stats(&ren).unwrap().habits_messages, 0);
+
+        runtime.shutdown();
+        assert!(!emotion.is_ready().unwrap());
+        assert!(!memory.is_ready().unwrap());
+        assert!(emotion.last_error().unwrap().is_none());
+        assert!(memory.last_error().unwrap().is_none());
+
+        // Reopening reconstructs the same character-scoped owners from the existing stores.
+        let domains = MemoryEmotionServices::new(
+            &emotion_dir,
+            &memory_dir,
+            profiles(),
+            clock,
+        )
+        .unwrap();
+        let (builder, emotion, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut recovered = builder.build().unwrap();
+        recovered.start().unwrap();
+        assert_eq!(memory.stats(&kira).unwrap().habits_messages, 1);
+        assert_eq!(memory.stats(&ren).unwrap().habits_messages, 0);
+        let kira_view = emotion.view(&kira).unwrap();
+        let ren_view = emotion.view(&ren).unwrap();
+        assert_eq!(kira_view.character_id, kira);
+        assert_eq!(ren_view.character_id, ren);
+        recovered.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn runtime_never_reports_ready_when_emotion_recovery_finds_unimported_legacy_data() {
+        let root = test_root("legacy");
+        fs::create_dir_all(root.join("emotion")).unwrap();
+        fs::write(
+            root.join("emotion").join("kira.emotion.json"),
+            r#"{"schema_version":5,"character_id":"kira","captured_at":100}"#,
+        )
+        .unwrap();
+
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(200)),
+        )
+        .unwrap();
+        let (builder, emotion, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        assert!(runtime.start().is_err());
+        assert!(!emotion.is_ready().unwrap());
+        assert!(!memory.is_ready().unwrap());
+        runtime.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn configuration_rejects_duplicate_and_unmanaged_custom_characters() {
+        let mut values = profiles();
+        values.push(values[0].clone());
+        assert!(matches!(
+            MemoryEmotionServices::new(
+                test_root("duplicates"),
+                test_root("duplicates-memory"),
+                values,
+                Arc::new(ManualClock::new(100)),
+            ),
+            Err(MemoryEmotionError::DuplicateCharacter)
+        ));
+
+        let custom = vec![CharacterProfile {
+            id: CharacterId::new("custom_profile_123").unwrap(),
+            display_name: "Custom".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        }];
+        assert!(matches!(
+            MemoryEmotionServices::new(
+                test_root("custom"),
+                test_root("custom-memory"),
+                custom,
+                Arc::new(ManualClock::new(100)),
+            ),
+            Err(MemoryEmotionError::UnsupportedCharacter)
+        ));
+    }
+}
