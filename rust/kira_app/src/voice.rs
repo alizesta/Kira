@@ -69,6 +69,7 @@ pub struct ResolvedVoiceProfile {
     pub engine: String,
     pub voice_id: Option<String>,
     pub model_id: Option<String>,
+    pub fallback_model_id: Option<String>,
     pub rate_milli: u16,
     pub volume_milli: u16,
 }
@@ -82,6 +83,7 @@ impl ResolvedVoiceProfile {
         global_rate: &Value,
         global_volume: &Value,
         default_model: &Value,
+        cloud_model: &Value,
     ) -> Result<Self, VoiceError> {
         let character_id = character_id.trim().to_ascii_lowercase();
         if character_id.is_empty()
@@ -117,14 +119,31 @@ impl ResolvedVoiceProfile {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
-        let model_id = match voice_id.as_deref() {
-            Some("mana") => None,
-            Some(value) => Some(value.to_owned()),
-            None => default_model
-                .as_str()
+        let local_model = default_model
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let cloud_model = cloud_model
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let model_id = match engine.as_str() {
+            "kitten" => profile
+                .and_then(|values| values.get("model"))
+                .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                .map(str::to_owned),
+                .map(str::to_owned)
+                .or_else(|| voice_id.clone())
+                .or_else(|| Some("mini".to_owned())),
+            "cloud_wav" => cloud_model.clone(),
+            _ => match voice_id.as_deref() {
+                Some("mana") => None,
+                Some(value) => Some(value.to_owned()),
+                None => local_model.clone(),
+            },
         };
 
         let rate = global_rate.as_i64().unwrap_or(0).clamp(-50, 50);
@@ -137,6 +156,7 @@ impl ResolvedVoiceProfile {
             engine,
             voice_id,
             model_id,
+            fallback_model_id: local_model,
             rate_milli,
             volume_milli,
         })
@@ -167,7 +187,7 @@ where
 {
     fn resolve_profile(&self, character_id: &str) -> Result<ResolvedVoiceProfile, VoiceError> {
         let character_id = character_id.trim().to_ascii_lowercase();
-        let (profile, default_engine, legacy_engine, rate, volume, default_model) =
+        let (profile, default_engine, legacy_engine, rate, volume, default_model, cloud_model) =
             self.settings
                 .with(|settings| {
                     Ok((
@@ -177,6 +197,7 @@ where
                         settings.get("voice_rate", None)?,
                         settings.get("voice_volume", None)?,
                         settings.get("local_voice_tts_model", None)?,
+                        settings.get("gemini_tts_model", None)?,
                     ))
                 })
                 .map_err(VoiceError::Settings)?;
@@ -189,6 +210,7 @@ where
             &rate,
             &volume,
             &default_model,
+            &cloud_model,
         )
     }
 }
