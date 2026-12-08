@@ -20,7 +20,7 @@ mod character_state;
 pub use character_state::PyCharacterState;
 
 mod functions;
-use functions::restore_stored_envelope;
+pub use functions::restore_stored_envelope;
 pub use functions::{
     build_emotional_prompt_json, load_emotion_library_json, parse_reply_tags_json,
     resolve_emotion_name_json, resolve_emotion_reaction_json,
