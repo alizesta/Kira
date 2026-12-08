@@ -105,7 +105,6 @@ impl PyHarnessEngine {
             if inner.state.is_some() {
                 return Err("Harness Engine already owns a Run".to_owned());
             }
-            cancel.store(false, Ordering::SeqCst);
             let store = Arc::clone(&inner.store);
             let policy_version = inner.policy_version.clone();
             let req = RunRequest {
@@ -166,7 +165,6 @@ impl PyHarnessEngine {
                 .state
                 .take()
                 .ok_or_else(|| "Harness Engine has no active Run".to_owned())?;
-            cancel.store(false, Ordering::SeqCst);
             let store = Arc::clone(&inner.store);
             let policy_version = inner.policy_version.clone();
             let mut engine = make_engine(&store, policy_version);
