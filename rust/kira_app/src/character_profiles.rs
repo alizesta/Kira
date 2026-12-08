@@ -138,7 +138,7 @@ impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
             Some(Value::Object(values)) => values.iter().map(|(id, value)| {
                 let mut profile = value.clone();
                 if let Some(profile) = profile.as_object_mut() {
-                    profile.entry("id".into()).or_insert_with(|| Value::String(id.clone()));
+                    profile.entry("id".to_owned()).or_insert_with(|| Value::String(id.clone()));
                 }
                 profile
             }).collect(),
