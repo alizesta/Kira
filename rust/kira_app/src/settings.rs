@@ -371,7 +371,11 @@ impl JsonFileSettingsRepository {
             .map(|duration| duration.as_millis())
             .unwrap_or(0);
         let name = self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json");
-        self.path.with_file_name(format!("{name}.corrupt-{stamp}-{}", std::process::id()))
+        let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        self.path.with_file_name(format!(
+            "{name}.corrupt-{stamp}-{}-{sequence}",
+            std::process::id()
+        ))
     }
 }
 
