@@ -314,6 +314,31 @@ fn approval_pauses_then_runs_exactly_once_after_approval() {
 }
 
 #[test]
+fn cancelling_a_paused_run_clears_the_durable_approval_immediately() {
+    let rig = Rig::new();
+    let (mut m, mut a) = (
+        script(vec![call("delete", "{}")]),
+        Acts { mode: Mode::Confirm, ran: vec![] },
+    );
+    let cancel = AtomicBool::new(false);
+    let mut engine = rig.engine();
+    let mut state = engine.submit(
+        &req("remove the file"),
+        LIM,
+        &mut Ports { model: &mut m, actions: &mut a, cancel: &cancel },
+    ).unwrap();
+
+    assert_eq!(state.status, Status::Paused);
+    assert_eq!(rig.store.pending_all().unwrap().len(), 1);
+    engine.cancel_state(&mut state, &cancel).unwrap();
+
+    assert!(cancel.load(Ordering::SeqCst));
+    assert_eq!(state.status, Status::Cancelled);
+    assert!(state.pending.is_none());
+    assert!(rig.store.pending_all().unwrap().is_empty());
+}
+
+#[test]
 fn declined_tampered_and_expired_approvals_never_execute() {
     for case in ["decline", "tamper", "expire"] {
         let rig = Rig::new();
