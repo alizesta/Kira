@@ -194,10 +194,8 @@ echo [OK] Incremental update completed successfully.
 echo [DONE] Project files are synchronized with origin/%BRANCH%.
 echo Only changed files were applied; unchanged dependencies and models were left untouched.
 echo.
-echo [CLEANUP] Remove only disposable Python caches and bytecode?
+echo [CLEANUP] Removing disposable Python caches and bytecode automatically...
 echo This never targets .venv, models, databases, settings, attachments, or unknown files.
-choice /C YN /N /M "Run safe cleanup now? [Y/N]: "
-if errorlevel 2 goto :cleanup_skipped
 if not exist "scripts\safe_cleanup.ps1" (
   echo [CLEANUP] Cleanup script is not present in this revision; skipping.
   goto :cleanup_skipped
