@@ -74,8 +74,11 @@ class MemoryServiceAdapter:
 
         failures = []
         for character_id, engine in engines:
+            stop = getattr(engine, "stop_observation_worker", None)
+            if stop is None:
+                _log.warning("Native memory binary is older than this build (no stop_observation_worker); rebuild kira_memory_engine. Skipping observation drain for %s", character_id)
             try:
-                worker_errors = json.loads(engine.stop_observation_worker())
+                worker_errors = json.loads(stop()) if stop is not None else []
                 if worker_errors:
                     _log.warning(
                         "Native observation worker reported %d errors for %s; durable history backfill will retry",

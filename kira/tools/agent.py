@@ -511,6 +511,11 @@ class ToolAgent(AutonomyMixin):
         self._cancel_plan_requests.discard(owner)
         self._running_plan_sessions.discard(owner)
         self._turn_plan_ids.pop(owner, None)
+        cache = getattr(self, "_ctx_cache", None)
+        if cache is not None:
+            for key in {(k[0], k[1]) for k in list(cache._d)}:
+                if key[1] == owner:
+                    cache.clear_session(*key)
         with self._session_states_lock:
             self._session_states.pop(owner, None)
         self.registry.access.release_session(owner)

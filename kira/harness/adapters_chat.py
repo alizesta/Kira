@@ -60,11 +60,30 @@ class _Capabilities:
 
 
 def _scope_names(agent, plan):
-    """The capabilities this turn's profile exposes; the Dispatcher enforces the same list at execution (HNS-073)."""
+    """The capabilities this turn's profile exposes; the Dispatcher enforces the same list at execution (HNS-073).
+    Cached per character/session (HNS-051); failures are never cached and still fail closed."""
+    if not plan.categories:
+        return None
+    cats = tuple(sorted(plan.categories))
+    cache = getattr(agent, "_ctx_cache", None)
+    if cache is None:
+        from .context_cache import ScopedCache
+        cache = agent._ctx_cache = ScopedCache(ttl=60.0)
     try:
-        return [t.name for t in agent.registry.for_selected_categories(set(plan.categories or ()))] if plan.categories else None
+        char = _character_of(agent)
+    except Exception:                                      # noqa: BLE001 - no identity, no cache; compute fresh
+        char = ""
+    sess = str(getattr(agent, "_turn_session_id", None) or "default")
+    hit = cache.get(char, sess, "", "scope:" + ",".join(cats)) if char else None
+    if hit is not None:
+        return list(hit)
+    try:
+        names = [t.name for t in agent.registry.for_selected_categories(set(cats))]
     except Exception:                                      # noqa: BLE001 - fail closed: an unknown scope exposes no tool at all
         return []
+    if char:
+        cache.put(char, sess, "", "scope:" + ",".join(cats), tuple(names))
+    return names
 
 
 def background_runtime(agent, router, system_prompt: str, *, max_turns: int = 4):

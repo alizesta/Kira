@@ -30,4 +30,5 @@ class ReflectionApplicationService(ReflectionService):
             from ..emotion.rust_self_model_observer import observe_finished_turn
             observe_finished_turn(character_id, tools, hint)
         except Exception:  # noqa: BLE001 - shadow only; never affects the reply lifecycle
-            pass
+            import logging
+            logging.getLogger(__name__).warning("Rust self-model mirror failed; Python result unchanged", exc_info=True)
