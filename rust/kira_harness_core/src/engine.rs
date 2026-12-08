@@ -627,6 +627,9 @@ impl<'a> Engine<'a> {
                 return self.to(st, Status::SafeStop);
             }
             self.execute(st, &call, false, ports)?;
+            if self.stop_if_cancelled(st, ports)? {
+                return Ok(());
+            }
             if st.status != Status::ActionResult {
                 return Ok(());
             }
