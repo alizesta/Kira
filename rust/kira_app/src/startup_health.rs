@@ -37,8 +37,10 @@ impl StartupGuard {
         let health_file: PathBuf = health_file.into();
         let guard_dir = PathBuf::from(guard_dir.to_string_lossy().trim());
         let health_file = PathBuf::from(health_file.to_string_lossy().trim());
-        let nonce = nonce.into().trim().to_owned();
-        let revision = revision.into().trim().to_ascii_lowercase();
+        let nonce: String = nonce.into();
+        let nonce = nonce.trim().to_owned();
+        let revision: String = revision.into();
+        let revision = revision.trim().to_ascii_lowercase();
         if !is_hex(&nonce, 32) || !is_hex(&revision, 40) {
             return Err(StartupHealthError::InvalidEnvironment);
         }
