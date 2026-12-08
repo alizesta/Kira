@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import json
+import threading
+import unittest
+from types import SimpleNamespace
+
+from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+from kira.harness.contracts.run import RunInput, RunStatus
+from kira.harness.native_runtime import NativeRunState, _ActionPort, _ModelPort
+
+
+class _FakeEngine:
+    def __init__(self):
+        self.cancel_calls = 0
+
+    def cancel(self):
+        self.cancel_calls += 1
+
+
+class _TextModel:
+    def __init__(self, response):
+        self.response = response
+
+    def native_turn(self, _messages):
+        return None
+
+    def __call__(self, _messages):
+        return self.response
+
+
+class _NativeModel:
+    def native_turn(self, _messages):
+        return {
+            "text": "reading",
+            "tool_calls": [
+                {"function": {"name": "read_file", "arguments": "{\"path\":\"a.txt\"}"}}
+            ],
+        }
+
+    def __call__(self, _messages):
+        raise AssertionError("text route must not be used after a native response")
+
+
+class _ToolResult:
+    def __init__(self, tool, status, text, args=None, level=1, summary=""):
+        self.tool = tool
+        self.status = status
+        self.text = text
+        self.args = args or {}
+        self.level = level
+        self.summary = summary
+        self.ok = status == "ok"
+
+
+class _Registry:
+    def get(self, name):
+        return SimpleNamespace(
+            description=f"Read capability {name}",
+            level=1,
+            params=(),
+        )
+
+
+class _Dispatcher:
+    def __init__(self, result):
+        self.registry = _Registry()
+        self.result = result
+        self.calls = []
+
+    def execute(self, name, args, confirmed=False):
+        self.calls.append((name, args, confirmed))
+        return self.result
+
+
+class NativeRuntimePortTests(unittest.TestCase):
+    def test_text_protocol_is_decoded_into_json_arguments(self):
+        engine = _FakeEngine()
+        model = _TextModel('<kira_tool>{"tool":"read_file","args":{"path":"a.txt"}}</kira_tool>')
+        port = _ModelPort(model, engine, threading.Event())
+
+        reply = port.turn([{"role": "user", "content": "read"}])
+
+        self.assertFalse(reply["native"])
+        self.assertEqual(reply["calls"], [{
+            "tool": "read_file",
+            "args_json": '{"path":"a.txt"}',
+        }])
+        self.assertEqual(reply["errors"], [])
+
+    def test_native_function_call_is_normalized_without_text_fallback(self):
+        engine = _FakeEngine()
+        port = _ModelPort(_NativeModel(), engine, threading.Event())
+
+        reply = port.turn([{"role": "user", "content": "read"}])
+
+        self.assertTrue(reply["native"])
+        self.assertEqual(reply["calls"], [{
+            "tool": "read_file",
+            "args_json": '{"path":"a.txt"}',
+        }])
+
+    def test_preexisting_cancellation_prevents_model_invocation(self):
+        engine = _FakeEngine()
+        event = threading.Event()
+        event.set()
+        port = _ModelPort(_NativeModel(), engine, event)
+
+        reply = port.turn([])
+
+        self.assertEqual(engine.cancel_calls, 1)
+        self.assertEqual(reply["calls"], [])
+        self.assertEqual(reply["text"], "")
+
+    def test_action_port_preserves_dispatcher_execution_and_contract_digest(self):
+        result = _ToolResult("get_datetime", "ok", "12:00", {}, level=1)
+        dispatcher = _Dispatcher(result)
+        port = _ActionPort(dispatcher, threading.Event(), _FakeEngine())
+
+        returned = port.execute("get_datetime", "{}", False)
+
+        self.assertEqual(dispatcher.calls, [("get_datetime", {}, False)])
+        self.assertTrue(returned["ok"])
+        self.assertEqual(port.capability("get_datetime"), port.capability("get_datetime"))
+        self.assertEqual(port.direct_result_output("get_datetime", "{}", "ok", "12:00"), "✅ 12:00")
+        self.assertIsNone(port.direct_result_output("read_file", "{}", "ok", "12:00"))
+
+    def test_cancellation_before_action_does_not_dispatch(self):
+        engine = _FakeEngine()
+        event = threading.Event()
+        event.set()
+        dispatcher = _Dispatcher(_ToolResult("delete_file", "ok", "done", {}, level=3))
+        port = _ActionPort(dispatcher, event, engine)
+
+        returned = port.execute("delete_file", "{}", False)
+
+        self.assertEqual(engine.cancel_calls, 1)
+        self.assertEqual(dispatcher.calls, [])
+        self.assertEqual(returned["status"], "cancelled")
+
+    def test_native_state_snapshot_preserves_status_scope_and_pending_args(self):
+        run_input = RunInput(
+            CharacterId("kira"), SessionId("s1"), ConversationId("c1"), ProfileId("chat"), "hello"
+        )
+        payload = {
+            "run_id": "run-1",
+            "status": "paused",
+            "sequence": 7,
+            "output": "",
+            "error": "",
+            "character": "kira",
+            "text": "hello",
+            "session": "s1",
+            "conversation": "c1",
+            "profile": "chat",
+            "messages": [{"role": "user", "content": "hello"}],
+            "events": [(6, "approval_required"), (7, "paused")],
+            "metrics": {"completed": 0, "failed": 0, "failure_rate": 0.0},
+            "pending": {
+                "tool": "delete_file",
+                "args_json": '{"path":"a.txt"}',
+                "summary": "Delete a.txt",
+                "expires": 100,
+                "nonce": "nonce",
+                "ticket": "ticket",
+            },
+        }
+
+        state = NativeRunState(_FakeEngine(), run_input, payload, threading.Event(), object())
+
+        self.assertEqual(state.run.status, RunStatus.PAUSED)
+        self.assertEqual(state.run.run_id.value, "run-1")
+        self.assertEqual(state.run.sequence, 7)
+        self.assertEqual(state.pending["args"], {"path": "a.txt"})
+        self.assertEqual(list(state.events), [(6, "approval_required"), (7, "paused")])
+
+
+if __name__ == "__main__":
+    unittest.main()
