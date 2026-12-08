@@ -169,6 +169,51 @@ class NativeRuntimePortTests(unittest.TestCase):
 
         self.assertEqual(output, "✅ deleted")
 
+    def test_rust_model_port_exposes_active_cancel_scope_to_gateway(self):
+        from kira.harness.adapters_chat import _RustModelPort
+        from kira.tools.cancellation import current_cancel_event
+
+        event = threading.Event()
+
+        class Gateway:
+            history = []
+            def native_turn(self, _messages):
+                self.seen_native_cancel = current_cancel_event()
+                return None
+            def __call__(self, _messages):
+                self.seen_text_cancel = current_cancel_event()
+                return "ok"
+
+        gateway = Gateway()
+        port = _RustModelPort(gateway)
+        port.cancel_event = event
+        port.turn([{"role": "user", "content": "hello"}])
+
+        self.assertIs(gateway.seen_native_cancel, event)
+        self.assertIs(gateway.seen_text_cancel, event)
+        self.assertIsNone(current_cancel_event())
+
+    def test_rust_action_port_exposes_active_cancel_scope_to_tool_handlers(self):
+        from kira.harness.adapters_chat import _RustActionPort
+        from kira.tools.cancellation import current_cancel_event
+
+        event = threading.Event()
+
+        class ScopedCapabilities(_Dispatcher):
+            def execute(self, name, args, confirmed=False):
+                self.seen_cancel = current_cancel_event()
+                return super().execute(name, args, confirmed)
+
+        result = _ToolResult("get_datetime", "ok", "12:00", {}, level=1)
+        capabilities = ScopedCapabilities(result)
+        port = _RustActionPort(capabilities)
+        port.cancel_event = event
+
+        port.execute("get_datetime", "{}", False)
+
+        self.assertIs(capabilities.seen_cancel, event)
+        self.assertIsNone(current_cancel_event())
+
     def test_background_model_port_does_not_drop_the_initial_run_message(self):
         from kira.harness.adapters_chat import _RustModelPort
 
