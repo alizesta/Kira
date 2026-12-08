@@ -1,7 +1,6 @@
 //! Shared, domain-neutral contracts used by Kira's Rust engines.
 
 pub mod contracts;
-pub mod ipc;
 mod identity;
 mod policy;
 #[cfg(feature = "sqlite")]
