@@ -892,8 +892,8 @@ struct MemoryState {
 
 #[derive(Clone)]
 const MEMORY_WORK_QUEUE_CAPACITY: usize = 5_000;
-const MEMORY_WORK_QUEUE_BYTE_BUDGET: usize = 32 * 1024 * 1024;
-const MEMORY_MAX_OBSERVATION_BYTES: usize = 64 * 1024;
+const MEMORY_WORK_QUEUE_BYTE_BUDGET: usize = 24 * 1024 * 1024;
+const MEMORY_MAX_OBSERVATION_BYTES: usize = 32 * 1024;
 const MEMORY_MAX_MESSAGE_ID_BYTES: usize = 128;
 const MEMORY_WORK_DIAGNOSTICS_CAPACITY: usize = 64;
 const MEMORY_BACKFILL_BATCH_LIMIT: usize = 500;
@@ -2274,11 +2274,11 @@ mod tests {
 
         let kira = CharacterId::new("kira").unwrap();
         let ren = CharacterId::new("ren").unwrap();
-        let signal = "curious".to_owned();
+        let signal = "praise".to_owned();
         let accepted = emotion
             .process_model_signals(&kira, std::slice::from_ref(&signal), "model-event-1")
             .unwrap();
-        assert_eq!(accepted, vec![UserSignal::parse("curious").unwrap()]);
+        assert_eq!(accepted, vec![UserSignal::Praise]);
         assert!(emotion
             .process_model_signals(&kira, std::slice::from_ref(&signal), "model-event-2")
             .unwrap()
