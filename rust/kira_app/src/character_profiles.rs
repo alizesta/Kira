@@ -284,6 +284,7 @@ where
         let (mut profiles, mut active_id, mut revision, mut changed) = match loaded {
             Some(snapshot) => {
                 let mut profiles = BTreeMap::new();
+                let mut repaired = false;
                 for raw in snapshot.profiles {
                     match normalize_profile_value(raw, None) {
                         Ok(profile) => {
@@ -291,11 +292,11 @@ where
                         }
                         Err(_) => {
                             warnings.push("An invalid character profile was skipped.".into());
-                            changed = true;
+                            repaired = true;
                         }
                     }
                 }
-                (profiles, snapshot.active_id, snapshot.revision, false)
+                (profiles, snapshot.active_id, snapshot.revision, repaired)
             }
             None => (BTreeMap::new(), requested_active.unwrap_or(DEFAULT_CHARACTER_ID).to_owned(), 0, true),
         };
