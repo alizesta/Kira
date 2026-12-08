@@ -63,8 +63,8 @@ def _scope_names(agent, plan):
     """The capabilities this turn's profile exposes; the Dispatcher enforces the same list at execution (HNS-073)."""
     try:
         return [t.name for t in agent.registry.for_selected_categories(set(plan.categories or ()))] if plan.categories else None
-    except Exception:                                      # noqa: BLE001 - unknown scope never widens access, but never blocks chat either
-        return None
+    except Exception:                                      # noqa: BLE001 - fail closed: an unknown scope exposes no tool at all
+        return []
 
 
 def background_runtime(agent, router, system_prompt: str, *, max_turns: int = 4):

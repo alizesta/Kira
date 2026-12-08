@@ -436,6 +436,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         try:
             harness_module = container.resolve("harness_runtime_module")
             if harness_module is not None:
+                harness_module.bind(tool_agent)
                 harness_module.shutdown()
         except Exception:
             pass  # diagnostics must never block shutdown

@@ -33,7 +33,7 @@ _JWT = re.compile(
 )
 _SECRET_ASSIGNMENT = re.compile(
     r"(?i)\b((?:api[_-]?key|access[_-]?key(?:[_-]?id)?|"
-    r"access[_-]?token|refresh[_-]?token|id[_-]?token|"
+    r"access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|"
     r"client[_-]?secret|aws[_-]?secret[_-]?access[_-]?key|"
     r"password|passwd|secret|private[_-]?key|session[_-]?id|"
     r"cookie|authorization|signature|sig)\b\s*[:=]\s*)"

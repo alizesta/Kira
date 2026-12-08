@@ -18,7 +18,8 @@ class Dispatcher:
         self.allowed = None if allowed is None else frozenset(allowed)      # run scope (HNS-073); None = unscoped
         self.registry, self.access = registry, registry.access
         self.verifiers = dict(verifiers or {})                 # tool name -> check(args, result) -> bool
-        import kira_harness_core                               # imported here: only Harness turns need the native core
+        from .native import core as _native_core
+        kira_harness_core = _native_core()                               # imported here: only Harness turns need the native core
         self._guard = kira_harness_core.RepeatGuard()
         self._done = set()                                     # sensitive actions that already succeeded in this run (HNS-059)
 

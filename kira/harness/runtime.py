@@ -1,4 +1,4 @@
-"""Thin vertical slice of the single Harness loop (HNS-027/028). Not wired into the app yet; state is in memory. Limits come from the Rust core."""
+"""The single Harness loop (HNS-027/028): one Run per turn, built by harness/adapters_chat.py for chat and background turns. Limits come from the Rust core; durable state is the RunStore."""
 from __future__ import annotations
 
 import hashlib
@@ -83,7 +83,8 @@ class HarnessRuntime:
             raise ValueError("run input is empty")
         if run_input.policy_version not in ("", POLICY_VERSION):          # admission (HNS-029)
             raise ValueError("run was built for another policy version")
-        import kira_harness_core
+        from .native import core as _native_core
+        kira_harness_core = _native_core()
         state = RunState(Run(RunId.new(), run_input), [{"role": "user", "content": run_input.text}],
                          cancel if cancel is not None else threading.Event())
         if self.store is not None:
@@ -105,7 +106,8 @@ class HarnessRuntime:
         """
         if self.store is None:
             return None
-        import kira_harness_core
+        from .native import core as _native_core
+        kira_harness_core = _native_core()
         try:
             payload = next((text for rid, text in self.store.pending_all() if rid == run_id), None)
             if payload is None:
@@ -158,7 +160,8 @@ class HarnessRuntime:
             
             # Update budget if provided
             if new_budget is not None:
-                import kira_harness_core
+                from .native import core as _native_core
+                kira_harness_core = _native_core()
                 state.budget = kira_harness_core.Budget(new_budget[0], new_budget[1])
             
             # Clear pending since profile change invalidates the pending approval

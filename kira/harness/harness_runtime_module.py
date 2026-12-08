@@ -1,62 +1,38 @@
-"""Harness runtime feature module (HNS-037)."""
+"""Harness lifecycle module (HNS-037): it owns shutdown draining only. Runtimes are built per turn by
+`adapters_chat`; there is no second, global HarnessRuntime."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
 import threading
-
-from ..harness.contracts.identity import RunId
-from ..harness.runtime import HarnessRuntime
+import time
 
 
-@dataclass
 class HarnessRuntimeModule:
-    """Module that owns exactly one HarnessRuntime instance."""
-    runtime: HarnessRuntime | None = None
-    lock: threading.Lock = threading.Lock()
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._agent = None
 
     def start(self) -> None:
-        """Lifecycle hook: the runtime is created by attach() when a caller needs it."""
+        """Lifecycle hook; nothing to build up front."""
 
-    def attach(self, model_factory, registry, max_turns: int = 6, max_active_seconds: int = 600, store=None) -> None:
-        """Create the single HarnessRuntime instance."""
-        with self.lock:
-            if self.runtime is not None:
-                return
-            # model_factory is a callable that creates the model
-            model = model_factory()
-            self.runtime = HarnessRuntime(
-                model=model,
-                registry=registry,
-                max_turns=max_turns,
-                max_active_seconds=max_active_seconds,
-                store=store,
-            )
-
-    def get(self) -> HarnessRuntime | None:
-        """Get the runtime instance."""
-        with self.lock:
-            return self.runtime
+    def bind(self, agent) -> None:
+        """Remember the tool agent whose RunStore must be drained at shutdown (never creates it)."""
+        with self._lock:
+            self._agent = agent
 
     def shutdown(self) -> None:
-        """Drain runs before teardown (HNS-037)."""
-        with self.lock:
-            if self.runtime is None:
-                return
-            # The runtime itself doesn't have a global drain method,
-            # but we can cancel any in-progress runs through the store
-            if hasattr(self.runtime, 'store') and self.runtime.store is not None:
-                import time
-                self.runtime.store.stop_all(int(time.time()))
-            self.runtime = None
+        """Stop active runs through the real store, only if the agent was ever created."""
+        with self._lock:
+            agent, self._agent = self._agent, None
+        instance = getattr(agent, "_instance", agent)             # LazyToolAgent: do not force its creation at quit
+        store = getattr(instance, "_harness_store", None)
+        if store is not None:
+            store.stop_all(int(time.time()))
 
 
-# Global module instance
 _harness_runtime_module: HarnessRuntimeModule | None = None
 
 
 def create_harness_runtime_module() -> HarnessRuntimeModule:
-    """Factory for the harness runtime module."""
     global _harness_runtime_module
     if _harness_runtime_module is None:
         _harness_runtime_module = HarnessRuntimeModule()
@@ -64,5 +40,4 @@ def create_harness_runtime_module() -> HarnessRuntimeModule:
 
 
 def get_harness_runtime_module() -> HarnessRuntimeModule | None:
-    """Get the module instance if started."""
     return _harness_runtime_module

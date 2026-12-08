@@ -648,16 +648,10 @@ class KodeAutonomousEngine:
                 "Do not use the word CLEAN when any finding exists.\n\n"
                 f"CHUNK {index}/{len(chunks)}; FILE: {rel}\n{diff}"
             )
+            from .harness.gateway import complete
             scope = getattr(self.router, "role_scope", None)
-            if callable(scope):
-                with scope(role="reflection", route_id=self.review_route_id):
-                    result = self.router.chat_stream([{"role": "user", "content": prompt}],
-                        review_system_prompt,
-                        temperature=0.1, on_chunk=None)
-            else:
-                result = self.router.chat_stream([{"role": "user", "content": prompt}],
-                    review_system_prompt,
-                    temperature=0.1, on_chunk=None)
+            result = complete(self.router, [{"role": "user", "content": prompt}], review_system_prompt, 0.1,
+                              scope(role="reflection", route_id=self.review_route_id) if callable(scope) else None)
             review = str((result or {}).get("text") or "").strip()
             if not review:
                 raise RuntimeError(f"بازبین برای {rel} پاسخ نداد؛ بازبینی تأیید نشد.")
@@ -818,14 +812,10 @@ class KodeAutonomousEngine:
                   f"GOAL:\n{self.goal}\n\nPROPOSED PLAN:\n{proposed}\n\nSOURCE EVIDENCE:\n{evidence[:24000]}")
         plan_system_prompt = "You are a careful senior software architect. Be evidence-based."
         plan_system_prompt = ContextBuilder.compose_system(plan_system_prompt, ("ui_design", self.ui_design_guidance))
+        from .harness.gateway import complete
         scope = getattr(self.router, "role_scope", None)
-        if callable(scope):
-            with scope(role="deep", route_id=self.plan_route_id):
-                result = self.router.chat_stream([{"role": "user", "content": prompt}],
-                                                 plan_system_prompt, temperature=0.15, on_chunk=None)
-        else:
-            result = self.router.chat_stream([{"role": "user", "content": prompt}],
-                                             plan_system_prompt, temperature=0.15, on_chunk=None)
+        result = complete(self.router, [{"role": "user", "content": prompt}], plan_system_prompt, 0.15,
+                          scope(role="deep", route_id=self.plan_route_id) if callable(scope) else None)
         reviewed_plan = str((result or {}).get("text") or "").strip()
         if not reviewed_plan:
             raise RuntimeError("برنامه‌ریز مستقل برنامه‌ی قابل استفاده‌ای ارائه نکرد.")

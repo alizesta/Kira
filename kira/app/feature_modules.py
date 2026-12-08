@@ -204,7 +204,7 @@ def register_application_modules(
     def create_harness_runtime() -> Any:
         from ..harness.harness_runtime_module import create_harness_runtime_module
         module = create_harness_runtime_module()
-        # Lazy initialization: actual runtime created when first used
+        # lifecycle only: runs are drained at shutdown; runtimes are built per turn
         return module
 
     factories: dict[str, Callable[[], Any]] = {

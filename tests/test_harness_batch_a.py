@@ -75,17 +75,17 @@ if __name__ == "__main__":
 
 
 class Shutdown(unittest.TestCase):
-    def test_module_start_once_and_shutdown(self):
+    def test_module_drains_the_agent_store_and_builds_no_runtime(self):
+        from types import SimpleNamespace
         from kira.harness.harness_runtime_module import HarnessRuntimeModule
-        class M:  # minimal model stub
-            pass
+        stopped = []
+        store = SimpleNamespace(stop_all=lambda now: stopped.append(now))
         m = HarnessRuntimeModule()
-        m.attach(lambda: M(), None)
-        first = m.get()
-        m.attach(lambda: M(), None)
-        self.assertIs(m.get(), first)
+        m.bind(SimpleNamespace(_instance=SimpleNamespace(_harness_store=store)))
         m.shutdown()
-        self.assertIsNone(m.get())
+        m.shutdown()
+        self.assertEqual(len(stopped), 1)
+        self.assertFalse(hasattr(m, "runtime"))
 
 
 class Sources(unittest.TestCase):

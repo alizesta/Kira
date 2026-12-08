@@ -56,7 +56,9 @@ class MaintenanceService:
         self.run: KseRun | None = None
         self.verifier: OwnerApproval | None = None
 
-    def start(self, intent):
+    def start(self, intent, changes=None):
+        if changes is not None:
+            self.changes = changes                            # the proposed file changes arrive with the owner's request
         from ..kse.maintenance_orchestrator import SelfMaintenanceOrchestrator
         from ..kse.workflow_lifecycle import AuditJournal
         revision = self.introspection.source_revision
@@ -104,13 +106,14 @@ class MaintenanceService:
 
 
 def default_service(program_root, data_dir, store, *, health=None, supervisor_executable=None, bundle_id=None,
-                    character_id="kira") -> MaintenanceService:
+                    character_id="kira", staging_worktree=None, changes=None, validation_registry=None) -> MaintenanceService:
     """The default KSE path (HNS-119/120): the existing planner, patch service, health service and Rust supervisor
     adapter, all driven by one Harness Run. The supervisor stays the only activator; without it deliver fails safely."""
     from pathlib import Path
     from ..kse.change_planner import SelfChangePlanner
     from ..kse.introspection import SelfIntrospectionService
     from ..kse.staged_patch import StagedPatchService
+    from ..kse.validation import ValidationRegistry
     from .kse_check import _services
     health = health or _services.get("health")
     if health is None:
@@ -123,5 +126,7 @@ def default_service(program_root, data_dir, store, *, health=None, supervisor_ex
         deployment = SupervisorProcessDeploymentAdapter(Path(supervisor_executable))
     return MaintenanceService(store, introspection, health, planner, Path(data_dir) / "kse_journal",
                               character_id=character_id, patch_service=StagedPatchService(planner),
+                              changes=changes, staging_worktree=staging_worktree or Path(data_dir) / "kse_stage",
+                              validation_registry=validation_registry or ValidationRegistry(),
                               deployment=deployment, bundle_id=bundle_id,
                               health_check=lambda active: health.check_health().snapshot.get("overall") in ("healthy", "ok"))

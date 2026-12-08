@@ -63,3 +63,26 @@ def test_planner_module_makes_no_execution_decisions():
     src = pathlib.Path("kira/tools/planner.py").read_text(encoding="utf-8")
     for banned in ("registry.execute(", "subprocess", "os.system", ".run_tool("):
         assert banned not in src
+
+
+def test_kode_model_calls_never_bypass_the_gateway():
+    import pathlib
+    src = pathlib.Path("kira/auto_agent.py").read_text(encoding="utf-8")
+    assert "chat_stream(" not in src and "chat_with_tools(" not in src      # every Kode call is harness.gateway.complete
+    assert "complete(" in src
+
+
+def test_scope_failure_fails_closed():
+    from types import SimpleNamespace
+    from kira.harness.adapters_chat import _scope_names
+    agent = SimpleNamespace(registry=SimpleNamespace(for_selected_categories=lambda c: 1 / 0))
+    assert _scope_names(agent, SimpleNamespace(categories=("files",))) == []
+
+
+def test_missing_native_core_is_one_clear_error(monkeypatch):
+    import sys
+    import pytest
+    from kira.harness import native
+    monkeypatch.setitem(sys.modules, "kira_harness_core", None)
+    with pytest.raises(native.HarnessUnavailable):
+        native.core()

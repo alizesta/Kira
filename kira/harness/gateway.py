@@ -47,8 +47,7 @@ class ModelGateway:
             gate.feed(piece)
 
         self.request(run_messages)
-        self.response = self.router.chat_stream(self.history + list(run_messages[1:]), self.system_prompt,
-                                                self.temperature, on_chunk=feed, on_event=self.on_event)
+        self.response = self._chat(self.history + list(run_messages[1:]), feed)
         gate.finish()
         self._closed = True
         if received > MAX_REPLY_CHARS:                          # the router may have swallowed the error
@@ -60,6 +59,10 @@ class ModelGateway:
             raise RuntimeError("ارتباط با مدل قطع شد")
         self.outcome = "completed"
         return gate.raw if gate.is_call else gate.visible
+
+    def _chat(self, messages, on_chunk):
+        """The only place a streamed model call leaves the Harness (HNS-056)."""
+        return self.router.chat_stream(messages, self.system_prompt, self.temperature, on_chunk=on_chunk, on_event=self.on_event)
 
     def native_turn(self, run_messages):
         """Native function calling (HNS-065): {"text", "tool_calls"}, or None when no route supports it (text protocol follows)."""
@@ -85,8 +88,8 @@ class ModelGateway:
 
 
 def complete(router, messages, system_prompt, temperature=0.2, scope=None) -> dict:
-    """One bounded non-streaming model call for profiles that parse the reply themselves (Kode, HNS-114): same router,
-    same size cap and trace as chat turns; `scope` is the router's role_scope context manager, if any."""
+    """One bounded model call for profiles that parse the reply themselves (Kode, HNS-114): same gateway call site,
+    size cap and trace as chat turns; `scope` is the router's role_scope context manager, if any."""
     import contextlib
     started, received = time.monotonic(), 0
 
@@ -96,6 +99,6 @@ def complete(router, messages, system_prompt, temperature=0.2, scope=None) -> di
         if received > MAX_REPLY_CHARS:
             raise RuntimeError("پاسخ مدل از سقف مجاز بزرگ‌تر شد")
     with (scope or contextlib.nullcontext()):
-        result = router.chat_stream(messages, system_prompt, temperature=temperature, on_chunk=count)
+        result = ModelGateway(router, system_prompt, temperature)._chat(list(messages), count)
     trace("model_turn", ms=int((time.monotonic() - started) * 1000), profile="coding")
     return result

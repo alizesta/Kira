@@ -1,5 +1,7 @@
 # Harness source audit (HNS-001, complete) — 2026-12-05
 
+> Status note 2026-12-08: this audit is the 2026-12-05 baseline. Rows that call the Harness "partial" or the legacy loops "active" are historical; the current state is in docs/HARNESS_ACCEPTANCE.md.
+
 Targeted grep/read, not a full-line review. Every item below is traceable to a file path.
 
 ---
@@ -40,7 +42,7 @@ Targeted grep/read, not a full-line review. Every item below is traceable to a f
 | **Chat (legacy)** | `ChatApplicationService.submit_message()` → `ChatCoordinator.submit()` → `ToolAgent.run()` | `HybridRouter.chat_stream()` | `ToolAgent._run_calls()` → `ToolRegistry.execute()` | `AccessManager` (confirm/grant/intent/taint) + `execution_guard` | `ChatPersistence` (SQLite) via `ChatApplicationService._persist_response()` | `ToolAgent.request_cancel()` + global `drop_all_pending()` | **Active** — to be retired after Harness cutover |
 | **Kode / coding** | `chat_code_ui.py` → `KodeAutonomousEngine.run()` | `router.chat_stream()` (internal) | Own tools: `tool_read`, `tool_write`, `tool_replace`, `tool_run`, `tool_shell`, `tool_review`, `tool_plan`, `tool_lint`, `tool_diff`, `tool_git`, `tool_delete`, `tool_memory` | `execution_guard` checked per tool (`_guard_denied`) | Checkpoint JSON in `.ai1code_sessions/`; final ZIP delivery | `should_stop` callback + `request_cancel()` | **Active** — HNS-114 will convert to Harness profile |
 | **KSE maintenance** | `SelfMaintenanceOrchestrator` / `WorkflowLifecycle` | None (deterministic) | `StagedPatchService`, `StagedPatchArtifact` | `MaintenanceApprovalVerifier` + `AuditJournal` hash chain | `AuditJournal` (JSONL) + staged patches | `cancel()` / `emergency_stop()` + `acknowledge_safe_stop()` | **Active** — HNS-118–123 will convert to Harness capabilities |
-| **Harness (target)** | `HarnessRuntime.submit(RunInput)` | `ModelGateway` → `HybridRouter` | `Dispatcher.execute()` → `ToolRegistry.execute()` | `AccessManager` + Rust `kira_harness_core` (transition, repeat guard, grants, budget, path policy) | `RunStore` (SQLite, Rust-backed) | `HarnessRuntime.cancel()` + global `stop_all()` | **Partial** — `runtime.py`, `dispatcher.py`, `gateway.py`, `store.py`, `verifiers.py`, `lifecycle/state_machine.rs` implemented; not wired into bootstrap |
+| **Harness (target)** | `HarnessRuntime.submit(RunInput)` | `ModelGateway` → `HybridRouter` | `Dispatcher.execute()` → `ToolRegistry.execute()` | `AccessManager` + Rust `kira_harness_core` (transition, repeat guard, grants, budget, path policy) | `RunStore` (SQLite, Rust-backed) | `HarnessRuntime.cancel()` + global `stop_all()` | **Active (2026-12-08)** — the only chat, Kode-model, KSE and background path; legacy loops retired |
 
 **Legacy loop convergence**: All three legacy loops already funnel through `ToolRegistry.execute()`. The Harness adds a single state machine, budget, durable RunStore, and verifier hooks around that same choke point.
 
