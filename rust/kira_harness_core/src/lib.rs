@@ -2,22 +2,51 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    Created, Admitted, ContextReady, ModelTurn, ActionPending, PolicyCheck, ApprovalRequired, Paused,
-    ActionRunning, ActionResult, Finalizing, Completed, Failed, Cancelled, Expired, SafeStop, RecoveryRequired,
+    Created,
+    Admitted,
+    ContextReady,
+    ModelTurn,
+    ActionPending,
+    PolicyCheck,
+    ApprovalRequired,
+    Paused,
+    ActionRunning,
+    ActionResult,
+    Finalizing,
+    Completed,
+    Failed,
+    Cancelled,
+    Expired,
+    SafeStop,
+    RecoveryRequired,
 }
 
+#[cfg(feature = "store")]
+pub mod engine;
 pub mod path_policy;
 #[cfg(feature = "store")]
 pub mod store;
 
 use Status::*;
 
-const NAMES: [(Status, &str); 17] = [
-    (Created, "created"), (Admitted, "admitted"), (ContextReady, "context_ready"), (ModelTurn, "model_turn"),
-    (ActionPending, "action_pending"), (PolicyCheck, "policy_check"), (ApprovalRequired, "approval_required"),
-    (Paused, "paused"), (ActionRunning, "action_running"), (ActionResult, "action_result"),
-    (Finalizing, "finalizing"), (Completed, "completed"), (Failed, "failed"), (Cancelled, "cancelled"),
-    (Expired, "expired"), (SafeStop, "safe_stop"), (RecoveryRequired, "recovery_required"),
+pub(crate) const NAMES: [(Status, &str); 17] = [
+    (Created, "created"),
+    (Admitted, "admitted"),
+    (ContextReady, "context_ready"),
+    (ModelTurn, "model_turn"),
+    (ActionPending, "action_pending"),
+    (PolicyCheck, "policy_check"),
+    (ApprovalRequired, "approval_required"),
+    (Paused, "paused"),
+    (ActionRunning, "action_running"),
+    (ActionResult, "action_result"),
+    (Finalizing, "finalizing"),
+    (Completed, "completed"),
+    (Failed, "failed"),
+    (Cancelled, "cancelled"),
+    (Expired, "expired"),
+    (SafeStop, "safe_stop"),
+    (RecoveryRequired, "recovery_required"),
 ];
 
 impl Status {
@@ -25,7 +54,10 @@ impl Status {
         NAMES.iter().find(|(_, n)| *n == name).map(|(s, _)| *s)
     }
     pub fn is_terminal(self) -> bool {
-        matches!(self, Completed | Failed | Cancelled | Expired | SafeStop | RecoveryRequired)
+        matches!(
+            self,
+            Completed | Failed | Cancelled | Expired | SafeStop | RecoveryRequired
+        )
     }
     fn allows(self, to: Status) -> bool {
         if self.is_terminal() {
@@ -37,11 +69,16 @@ impl Status {
         }
         matches!(
             (self, to),
-            (Created, Admitted) | (Admitted, ContextReady) | (ContextReady, ModelTurn)
-                | (ModelTurn, ActionPending | Finalizing) | (ActionPending, PolicyCheck)
+            (Created, Admitted)
+                | (Admitted, ContextReady)
+                | (ContextReady, ModelTurn)
+                | (ModelTurn, ActionPending | Finalizing)
+                | (ActionPending, PolicyCheck)
                 | (PolicyCheck, ActionRunning | ApprovalRequired | ActionResult)
-                | (ApprovalRequired, Paused) | (Paused, PolicyCheck | ActionResult)
-                | (ActionRunning, ActionResult) | (ActionResult, ModelTurn | Finalizing)
+                | (ApprovalRequired, Paused)
+                | (Paused, PolicyCheck | ActionResult)
+                | (ActionRunning, ActionResult)
+                | (ActionResult, ModelTurn | Finalizing)
                 | (Finalizing, Completed)
         )
     }
@@ -87,7 +124,11 @@ impl RepeatGuard {
     /// A failed action that can change something may have partly happened, so it gets no second try (HNS-035).
     pub fn record_failure(&mut self, key: &str, side_effect: bool) {
         let count = self.0.entry(key.to_owned()).or_insert(0);
-        *count = if side_effect { MAX_SAME_FAILURE } else { count.saturating_add(1) };
+        *count = if side_effect {
+            MAX_SAME_FAILURE
+        } else {
+            count.saturating_add(1)
+        };
     }
 }
 
@@ -119,18 +160,26 @@ pub struct Budget {
 
 impl Budget {
     pub fn new(max_turns: u32, max_active: std::time::Duration, now: std::time::Instant) -> Self {
-        Self { turns_left: max_turns, time_left: max_active, running_since: Some(now) }
+        Self {
+            turns_left: max_turns,
+            time_left: max_active,
+            running_since: Some(now),
+        }
     }
     pub fn pause(&mut self, now: std::time::Instant) {
         if let Some(since) = self.running_since.take() {
-            self.time_left = self.time_left.saturating_sub(now.saturating_duration_since(since));
+            self.time_left = self
+                .time_left
+                .saturating_sub(now.saturating_duration_since(since));
         }
     }
     pub fn resume(&mut self, now: std::time::Instant) {
         self.running_since.get_or_insert(now);
     }
     pub fn expired(&self, now: std::time::Instant) -> bool {
-        let running = self.running_since.map_or_else(Default::default, |s| now.saturating_duration_since(s));
+        let running = self
+            .running_since
+            .map_or_else(Default::default, |s| now.saturating_duration_since(s));
         running >= self.time_left
     }
     /// "" when another model turn is allowed (and consumed), else the exhausted limit.
@@ -202,7 +251,11 @@ mod python {
     impl PyBudget {
         #[new]
         fn new(max_turns: u32, max_active_seconds: u64) -> Self {
-            Self(super::Budget::new(max_turns, std::time::Duration::from_secs(max_active_seconds), std::time::Instant::now()))
+            Self(super::Budget::new(
+                max_turns,
+                std::time::Duration::from_secs(max_active_seconds),
+                std::time::Instant::now(),
+            ))
         }
         fn take_turn(&mut self) -> &'static str {
             self.0.take_turn(std::time::Instant::now())
@@ -236,14 +289,23 @@ mod python {
             store.map(Self).map_err(err)
         }
         fn create(&self, run_id: &str, character: &str, now: i64) -> PyResult<(String, u64)> {
-            self.0.create(run_id, character, now).map(|r| (r.status, r.sequence)).map_err(err)
+            self.0
+                .create(run_id, character, now)
+                .map(|r| (r.status, r.sequence))
+                .map_err(err)
         }
         fn get(&self, run_id: &str) -> PyResult<(String, u64)> {
-            self.0.get(run_id).map(|r| (r.status, r.sequence)).map_err(err)
+            self.0
+                .get(run_id)
+                .map(|r| (r.status, r.sequence))
+                .map_err(err)
         }
         /// Returns the new sequence; raises ValueError on an illegal or stale transition.
         fn apply(&self, run_id: &str, to: &str, expected: u64, now: i64) -> PyResult<u64> {
-            self.0.apply(run_id, to, expected, now).map(|r| r.sequence).map_err(err)
+            self.0
+                .apply(run_id, to, expected, now)
+                .map(|r| r.sequence)
+                .map_err(err)
         }
         fn stop_all(&self, now: i64) -> PyResult<usize> {
             self.0.stop_all(now).map_err(err)
@@ -269,8 +331,16 @@ mod python {
         fn steps(&self, run_id: &str) -> PyResult<Vec<(String, String)>> {
             self.0.steps(run_id).map_err(err)
         }
-        fn acquire_lease(&self, resource: &str, run_id: &str, now: i64, ttl: i64) -> PyResult<bool> {
-            self.0.acquire_lease(resource, run_id, now, ttl).map_err(err)
+        fn acquire_lease(
+            &self,
+            resource: &str,
+            run_id: &str,
+            now: i64,
+            ttl: i64,
+        ) -> PyResult<bool> {
+            self.0
+                .acquire_lease(resource, run_id, now, ttl)
+                .map_err(err)
         }
         fn release_lease(&self, resource: &str, run_id: &str) -> PyResult<()> {
             self.0.release_lease(resource, run_id).map_err(err)
@@ -309,7 +379,11 @@ mod python {
     /// None when allowed, else ("system", "") / ("dir", part) / ("name", "").
     #[pyfunction]
     #[pyo3(signature = (real, root, blocked_roots))]
-    fn path_blocked(real: &str, root: Option<&str>, blocked_roots: Vec<String>) -> Option<(&'static str, String)> {
+    fn path_blocked(
+        real: &str,
+        root: Option<&str>,
+        blocked_roots: Vec<String>,
+    ) -> Option<(&'static str, String)> {
         use crate::path_policy::Blocked;
         crate::path_policy::blocked(real, root, &blocked_roots).map(|b| match b {
             Blocked::SystemRoot => ("system", String::new()),

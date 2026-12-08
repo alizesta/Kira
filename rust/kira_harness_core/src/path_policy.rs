@@ -3,14 +3,49 @@
 //! Every rule mirrors `kira/tools/access.py` (SENSITIVE_NAME_RX, SENSITIVE_DIR_NAMES), including its `$` quirk.
 
 const SENSITIVE_DIRS: [&str; 10] = [
-    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config", "appdata", "$recycle.bin", "system volume information",
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".kube",
+    ".docker",
+    ".config",
+    "appdata",
+    "$recycle.bin",
+    "system volume information",
 ];
 
-const SECRET_SUFFIXES: [&str; 11] = [".pem", ".key", ".pfx", ".p12", ".ppk", ".kdb", ".kdbx", ".keystore", ".jks", ".gpg", ".asc"];
+const SECRET_SUFFIXES: [&str; 11] = [
+    ".pem",
+    ".key",
+    ".pfx",
+    ".p12",
+    ".ppk",
+    ".kdb",
+    ".kdbx",
+    ".keystore",
+    ".jks",
+    ".gpg",
+    ".asc",
+];
 
-const SECRET_NAMES: [&str; 6] = [".npmrc", ".netrc", ".git-credentials", "login data", "web data", "local state"];
+const SECRET_NAMES: [&str; 6] = [
+    ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    "login data",
+    "web data",
+    "local state",
+];
 
-const SECRET_WORDS: [&str; 6] = ["password", "passwd", "credential", "secret", "wallet.dat", "\u{067e}\u{0633}\u{0648}\u{0631}\u{062f}"];
+const SECRET_WORDS: [&str; 6] = [
+    "password",
+    "passwd",
+    "credential",
+    "secret",
+    "wallet.dat",
+    "\u{067e}\u{0633}\u{0648}\u{0631}\u{062f}",
+];
 
 /// Case-insensitive like Python's `re.I`: lowercase plus the equivalences `re` adds (dotless i, long s).
 fn fold(text: &str) -> String {
@@ -33,13 +68,20 @@ fn is_space(c: char) -> bool {
 fn split_word(hay: &str, first: &str, second: &str) -> bool {
     hay.match_indices(first).any(|(at, _)| {
         let rest = &hay[at + first.len()..];
-        rest.starts_with(second) || rest.strip_prefix(['-', '_', ' ']).is_some_and(|r| r.starts_with(second))
+        rest.starts_with(second)
+            || rest
+                .strip_prefix(['-', '_', ' '])
+                .is_some_and(|r| r.starts_with(second))
     })
 }
 
 /// Two words separated by any amount of whitespace (`رمز\s*عبور`).
 fn spaced_words(hay: &str, first: &str, second: &str) -> bool {
-    hay.match_indices(first).any(|(at, _)| hay[at + first.len()..].trim_start_matches(is_space).starts_with(second))
+    hay.match_indices(first).any(|(at, _)| {
+        hay[at + first.len()..]
+            .trim_start_matches(is_space)
+            .starts_with(second)
+    })
 }
 
 /// True when a single file or folder name looks like a secret.
@@ -53,10 +95,17 @@ pub fn sensitive_name(name: &str) -> bool {
     if ["cookie", "cookies", "cookie.sqlite", "cookies.sqlite"].contains(&end) {
         return true;
     }
-    if end == ".env" || end.strip_prefix(".env.").is_some_and(|rest| !rest.contains('\n')) {
+    if end == ".env"
+        || end
+            .strip_prefix(".env.")
+            .is_some_and(|rest| !rest.contains('\n'))
+    {
         return true;
     }
-    if ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].iter().any(|p| folded.starts_with(p)) {
+    if ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"]
+        .iter()
+        .any(|p| folded.starts_with(p))
+    {
         return true;
     }
     SECRET_WORDS.iter().any(|w| folded.contains(w))
@@ -64,8 +113,16 @@ pub fn sensitive_name(name: &str) -> bool {
         || split_word(&folded, "private", "key")
         || split_word(&folded, "seed", "phrase")
         || split_word(&folded, "recovery", "code")
-        || spaced_words(&folded, "\u{0631}\u{0645}\u{0632}", "\u{0639}\u{0628}\u{0648}\u{0631}")
-        || spaced_words(&folded, "\u{0631}\u{0645}\u{0632}", "\u{0648}\u{0631}\u{0648}\u{062f}")
+        || spaced_words(
+            &folded,
+            "\u{0631}\u{0645}\u{0632}",
+            "\u{0639}\u{0628}\u{0648}\u{0631}",
+        )
+        || spaced_words(
+            &folded,
+            "\u{0631}\u{0645}\u{0632}",
+            "\u{0648}\u{0631}\u{0648}\u{062f}",
+        )
 }
 
 /// Path parts with the anchor first (`/`, `c:`), like `Path.parts` for already normalised paths.
@@ -86,7 +143,11 @@ pub fn inside(path: &str, root: &str) -> bool {
 
 /// The longest allowed root that contains `real`.
 pub fn root_of<'a>(real: &str, roots: &'a [String]) -> Option<&'a str> {
-    roots.iter().filter(|r| inside(real, r)).max_by_key(|r| r.len()).map(String::as_str)
+    roots
+        .iter()
+        .filter(|r| inside(real, r))
+        .max_by_key(|r| r.len())
+        .map(String::as_str)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -105,11 +166,17 @@ pub fn blocked(real: &str, root: Option<&str>, blocked_roots: &[String]) -> Opti
         return Some(Blocked::SystemRoot);
     }
     let all = parts(real);
-    if let Some(part) = all.iter().find(|p| SENSITIVE_DIRS.contains(&fold(p).as_str())) {
+    if let Some(part) = all
+        .iter()
+        .find(|p| SENSITIVE_DIRS.contains(&fold(p).as_str()))
+    {
         return Some(Blocked::SensitiveDir((*part).to_owned()));
     }
     let skip = root.map_or(0, |r| parts(r).len());
-    all.iter().skip(skip).any(|p| sensitive_name(p)).then_some(Blocked::SensitiveName)
+    all.iter()
+        .skip(skip)
+        .any(|p| sensitive_name(p))
+        .then_some(Blocked::SensitiveName)
 }
 
 #[cfg(test)]
@@ -119,13 +186,42 @@ mod tests {
     #[test]
     fn secret_names() {
         for name in [
-            "id_rsa", "ID_ED25519.pub", ".ENV", ".env.local", "my.PEM", "x.kdbx", "Cookies", "login data", "My Passwords.txt",
-            "API_KEY.txt", "api key", "apikey", "private-key.json", "seed phrase.txt", "recovery_code", "wallet.dat",
-            "رمز عبور.txt", "رمزعبور", "رمز\u{1f}ورود", "پسورد جدید", "a.pem\n", ".env\n", "paſſword.txt",
+            "id_rsa",
+            "ID_ED25519.pub",
+            ".ENV",
+            ".env.local",
+            "my.PEM",
+            "x.kdbx",
+            "Cookies",
+            "login data",
+            "My Passwords.txt",
+            "API_KEY.txt",
+            "api key",
+            "apikey",
+            "private-key.json",
+            "seed phrase.txt",
+            "recovery_code",
+            "wallet.dat",
+            "رمز عبور.txt",
+            "رمزعبور",
+            "رمز\u{1f}ورود",
+            "پسورد جدید",
+            "a.pem\n",
+            ".env\n",
+            "paſſword.txt",
         ] {
             assert!(sensitive_name(name), "{name:?} must be sensitive");
         }
-        for name in ["notes.txt", "photo.jpg", "environment.md", ".envelope", "cookie.jar", "keyboard.txt", "id_rsa_fan", "رمان.txt"] {
+        for name in [
+            "notes.txt",
+            "photo.jpg",
+            "environment.md",
+            ".envelope",
+            "cookie.jar",
+            "keyboard.txt",
+            "id_rsa_fan",
+            "رمان.txt",
+        ] {
             // id_rsa_fan starts with id_rsa on purpose: the original pattern has no end anchor there.
             assert_eq!(sensitive_name(name), name == "id_rsa_fan", "{name:?}");
         }
@@ -138,13 +234,31 @@ mod tests {
         assert_eq!(root_of("/home/u/docs/a.txt", &roots), Some("/home/u/docs"));
         assert_eq!(root_of("/home/u2/a.txt", &roots), None);
         assert!(!inside("/home/user/a", "/home/u"));
-        assert!(inside("c:\\users\\me\\docs\\a", "c:\\users\\me") && !inside("d:\\users\\me", "c:\\users\\me"));
+        assert!(
+            inside("c:\\users\\me\\docs\\a", "c:\\users\\me")
+                && !inside("d:\\users\\me", "c:\\users\\me")
+        );
         let sys = vec!["/home/u/.kira".to_string()];
-        assert_eq!(blocked("/home/u/.kira/db", Some("/home/u"), &sys), Some(Blocked::SystemRoot));
-        assert_eq!(blocked("/home/u/.ssh/x", Some("/home/u"), &sys), Some(Blocked::SensitiveDir(".ssh".into())));
-        assert_eq!(blocked("/home/u/docs/secrets/a.txt", Some("/home/u/docs"), &sys), Some(Blocked::SensitiveName));
+        assert_eq!(
+            blocked("/home/u/.kira/db", Some("/home/u"), &sys),
+            Some(Blocked::SystemRoot)
+        );
+        assert_eq!(
+            blocked("/home/u/.ssh/x", Some("/home/u"), &sys),
+            Some(Blocked::SensitiveDir(".ssh".into()))
+        );
+        assert_eq!(
+            blocked("/home/u/docs/secrets/a.txt", Some("/home/u/docs"), &sys),
+            Some(Blocked::SensitiveName)
+        );
         // a secret-looking folder ABOVE the allowed root is not judged
-        assert_eq!(blocked("/home/secret/docs/a.txt", Some("/home/secret/docs"), &sys), None);
-        assert_eq!(blocked("/home/u/docs/a.txt", Some("/home/u/docs"), &sys), None);
+        assert_eq!(
+            blocked("/home/secret/docs/a.txt", Some("/home/secret/docs"), &sys),
+            None
+        );
+        assert_eq!(
+            blocked("/home/u/docs/a.txt", Some("/home/u/docs"), &sys),
+            None
+        );
     }
 }

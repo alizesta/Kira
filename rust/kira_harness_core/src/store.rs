@@ -80,19 +80,25 @@ impl RunStore {
         let found: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if found > SCHEMA_VERSION {
             // written by a newer Kira (e.g. after a rollback): do not guess at it
-            return Err(StoreError::Db(format!("run store schema {found} is newer than {SCHEMA_VERSION}")));
+            return Err(StoreError::Db(format!(
+                "run store schema {found} is newer than {SCHEMA_VERSION}"
+            )));
         }
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(SCHEMA_V2)?;
         conn.execute_batch(SCHEMA_V3)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        let store = Self { conn: Mutex::new(conn) };
+        let store = Self {
+            conn: Mutex::new(conn),
+        };
         store.recover_interrupted()?;
         Ok(store)
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Connection>, StoreError> {
-        self.conn.lock().map_err(|_| StoreError::Db("store lock poisoned".into()))
+        self.conn
+            .lock()
+            .map_err(|_| StoreError::Db("store lock poisoned".into()))
     }
 
     /// A run that was live when the process died has an unknown outcome: it is never resumed or retried.
@@ -100,7 +106,13 @@ impl RunStore {
         let conn = self.lock()?;
         let mut stmt = conn.prepare("SELECT run_id, status, sequence FROM runs")?;
         let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         drop(stmt);
         for (id, status, seq) in rows {
@@ -108,7 +120,9 @@ impl RunStore {
             // A run paused for approval keeps its pending ticket; the owner decides after restart.
             // A paused run whose ticket is gone was already answered or dropped: it cannot continue.
             let has_ticket = conn
-                .query_row("SELECT 1 FROM pending WHERE run_id=?1", params![id], |_| Ok(()))
+                .query_row("SELECT 1 FROM pending WHERE run_id=?1", params![id], |_| {
+                    Ok(())
+                })
                 .optional()?
                 .is_some();
             if live && !(status == "paused" && has_ticket) {
@@ -131,7 +145,12 @@ impl RunStore {
         if n == 0 {
             return Err(StoreError::Exists(run_id.into()));
         }
-        Ok(RunRecord { run_id: run_id.into(), character: character.into(), status: "created".into(), sequence: 0 })
+        Ok(RunRecord {
+            run_id: run_id.into(),
+            character: character.into(),
+            status: "created".into(),
+            sequence: 0,
+        })
     }
 
     pub fn get(&self, run_id: &str) -> Result<RunRecord, StoreError> {
@@ -143,7 +162,13 @@ impl RunStore {
         conn.query_row(
             "SELECT character, status, sequence FROM runs WHERE run_id=?1",
             params![run_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
         )
         .optional()?
         .map(|(character, status, seq)| RunRecord {
@@ -156,11 +181,18 @@ impl RunStore {
     }
 
     /// Validate and persist one transition. `expected` is the sequence the caller last saw.
-    pub fn apply(&self, run_id: &str, to: &str, expected: u64, now: i64) -> Result<RunRecord, StoreError> {
+    pub fn apply(
+        &self,
+        run_id: &str,
+        to: &str,
+        expected: u64,
+        now: i64,
+    ) -> Result<RunRecord, StoreError> {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
         let cur = Self::fetch(&tx, run_id)?;
-        let next = transition(&cur.status, to, cur.sequence, expected).map_err(StoreError::Illegal)?;
+        let next =
+            transition(&cur.status, to, cur.sequence, expected).map_err(StoreError::Illegal)?;
         tx.execute(
             "UPDATE runs SET status=?1, sequence=?2, updated_at=?3 WHERE run_id=?4",
             params![to, next as i64, now, run_id],
@@ -169,7 +201,12 @@ impl RunStore {
             tx.execute("DELETE FROM pending WHERE run_id=?1", params![run_id])?;
         }
         tx.commit()?;
-        Ok(RunRecord { run_id: run_id.into(), character: cur.character, status: to.into(), sequence: next })
+        Ok(RunRecord {
+            run_id: run_id.into(),
+            character: cur.character,
+            status: to.into(),
+            sequence: next,
+        })
     }
 
     /// Global stop: every live run becomes `cancelled`. Returns how many were stopped.
@@ -200,15 +237,28 @@ impl RunStore {
     pub fn put_doc(&self, name: &str, body: &str, now: i64) -> Result<(), StoreError> {
         self.lock()?.execute(
             "INSERT INTO docs (name, body, updated_at) VALUES (?1,?2,?3)
-             ON CONFLICT(name) DO UPDATE SET body=?2, updated_at=?3", params![name, body, now])?;
+             ON CONFLICT(name) DO UPDATE SET body=?2, updated_at=?3",
+            params![name, body, now],
+        )?;
         Ok(())
     }
 
     pub fn get_doc(&self, name: &str) -> Result<Option<String>, StoreError> {
-        Ok(self.lock()?.query_row("SELECT body FROM docs WHERE name=?1", params![name], |r| r.get::<_, String>(0)).optional()?)
+        Ok(self
+            .lock()?
+            .query_row("SELECT body FROM docs WHERE name=?1", params![name], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?)
     }
 
-    pub fn set_step(&self, run_id: &str, step_id: &str, status: &str, now: i64) -> Result<(), StoreError> {
+    pub fn set_step(
+        &self,
+        run_id: &str,
+        step_id: &str,
+        status: &str,
+        now: i64,
+    ) -> Result<(), StoreError> {
         let conn = self.lock()?;
         Self::fetch(&conn, run_id)?;
         conn.execute(
@@ -221,21 +271,36 @@ impl RunStore {
 
     pub fn steps(&self, run_id: &str) -> Result<Vec<(String, String)>, StoreError> {
         let conn = self.lock()?;
-        let mut stmt = conn.prepare("SELECT step_id, status FROM steps WHERE run_id=?1 ORDER BY step_id")?;
-        let rows = stmt.query_map(params![run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        let mut stmt =
+            conn.prepare("SELECT step_id, status FROM steps WHERE run_id=?1 ORDER BY step_id")?;
+        let rows = stmt
+            .query_map(params![run_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
     /// One owner per resource until it expires or is released. Returns false when another run holds it.
-    pub fn acquire_lease(&self, resource: &str, run_id: &str, now: i64, ttl: i64) -> Result<bool, StoreError> {
+    pub fn acquire_lease(
+        &self,
+        resource: &str,
+        run_id: &str,
+        now: i64,
+        ttl: i64,
+    ) -> Result<bool, StoreError> {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
         let held: Option<(String, i64)> = tx
-            .query_row("SELECT run_id, expires_at FROM leases WHERE resource=?1", params![resource],
-                       |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT run_id, expires_at FROM leases WHERE resource=?1",
+                params![resource],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()?;
-        let free = held.as_ref().is_none_or(|(owner, exp)| owner == run_id || *exp <= now);
+        let free = held
+            .as_ref()
+            .is_none_or(|(owner, exp)| owner == run_id || *exp <= now);
         if free {
             tx.execute(
                 "INSERT INTO leases (resource, run_id, expires_at) VALUES (?1,?2,?3)
@@ -248,26 +313,40 @@ impl RunStore {
     }
 
     pub fn release_lease(&self, resource: &str, run_id: &str) -> Result<(), StoreError> {
-        self.lock()?.execute("DELETE FROM leases WHERE resource=?1 AND run_id=?2", params![resource, run_id])?;
+        self.lock()?.execute(
+            "DELETE FROM leases WHERE resource=?1 AND run_id=?2",
+            params![resource, run_id],
+        )?;
         Ok(())
     }
 
     /// First caller wins: true means the effect may run, false means it already ran (or is running).
     pub fn claim_idempotent(&self, key: &str, run_id: &str) -> Result<bool, StoreError> {
         let n = self.lock()?.execute(
-            "INSERT OR IGNORE INTO idempotency (key, run_id) VALUES (?1,?2)", params![key, run_id])?;
+            "INSERT OR IGNORE INTO idempotency (key, run_id) VALUES (?1,?2)",
+            params![key, run_id],
+        )?;
         Ok(n == 1)
     }
 
     pub fn record_idempotent(&self, key: &str, result: &str) -> Result<(), StoreError> {
-        self.lock()?.execute("UPDATE idempotency SET result=?2 WHERE key=?1", params![key, result])?;
+        self.lock()?.execute(
+            "UPDATE idempotency SET result=?2 WHERE key=?1",
+            params![key, result],
+        )?;
         Ok(())
     }
 
     pub fn idempotent_result(&self, key: &str) -> Result<Option<String>, StoreError> {
-        Ok(self.lock()?
-            .query_row("SELECT result FROM idempotency WHERE key=?1", params![key], |r| r.get::<_, Option<String>>(0))
-            .optional()?.flatten())
+        Ok(self
+            .lock()?
+            .query_row(
+                "SELECT result FROM idempotency WHERE key=?1",
+                params![key],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// Store the paused invocation. The caller must have redacted secrets already.
@@ -296,7 +375,11 @@ impl RunStore {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
         let payload = tx
-            .query_row("SELECT payload FROM pending WHERE run_id=?1", params![run_id], |r| r.get::<_, String>(0))
+            .query_row(
+                "SELECT payload FROM pending WHERE run_id=?1",
+                params![run_id],
+                |r| r.get::<_, String>(0),
+            )
             .optional()?;
         tx.execute("DELETE FROM pending WHERE run_id=?1", params![run_id])?;
         tx.commit()?;
@@ -312,7 +395,10 @@ mod tests {
         s.create("r1", "c", 1).unwrap();
         s.set_step("r1", "a", "running", 2).unwrap();
         s.set_step("r1", "a", "done", 3).unwrap();
-        assert_eq!(s.steps("r1").unwrap(), vec![("a".to_string(), "done".to_string())]);
+        assert_eq!(
+            s.steps("r1").unwrap(),
+            vec![("a".to_string(), "done".to_string())]
+        );
         assert!(s.set_step("nope", "a", "x", 1).is_err());
         assert!(s.acquire_lease("file:x", "r1", 10, 5).unwrap());
         assert!(!s.acquire_lease("file:x", "r2", 12, 5).unwrap());
@@ -340,7 +426,15 @@ mod tests {
 
     fn run_to_paused(s: &RunStore, id: &str) -> RunRecord {
         let mut r = s.create(id, "kira", 1).unwrap();
-        for to in ["admitted", "context_ready", "model_turn", "action_pending", "policy_check", "approval_required", "paused"] {
+        for to in [
+            "admitted",
+            "context_ready",
+            "model_turn",
+            "action_pending",
+            "policy_check",
+            "approval_required",
+            "paused",
+        ] {
             r = s.apply(id, to, r.sequence, 2).unwrap();
         }
         r
@@ -350,10 +444,19 @@ mod tests {
     fn rejects_illegal_and_stale() {
         let s = RunStore::in_memory().unwrap();
         s.create("r1", "kira", 1).unwrap();
-        assert!(matches!(s.apply("r1", "completed", 0, 2), Err(StoreError::Illegal(_))));
-        assert!(matches!(s.apply("r1", "admitted", 5, 2), Err(StoreError::Illegal(_))));
+        assert!(matches!(
+            s.apply("r1", "completed", 0, 2),
+            Err(StoreError::Illegal(_))
+        ));
+        assert!(matches!(
+            s.apply("r1", "admitted", 5, 2),
+            Err(StoreError::Illegal(_))
+        ));
         assert_eq!(s.apply("r1", "admitted", 0, 2).unwrap().sequence, 1);
-        assert!(matches!(s.create("r1", "kira", 3), Err(StoreError::Exists(_))));
+        assert!(matches!(
+            s.create("r1", "kira", 3),
+            Err(StoreError::Exists(_))
+        ));
         assert!(matches!(s.get("nope"), Err(StoreError::NotFound(_))));
     }
 
@@ -362,7 +465,10 @@ mod tests {
         let s = RunStore::in_memory().unwrap();
         run_to_paused(&s, "r1");
         s.save_pending("r1", "{\"tool\":\"x\"}").unwrap();
-        assert_eq!(s.take_pending("r1").unwrap().as_deref(), Some("{\"tool\":\"x\"}"));
+        assert_eq!(
+            s.take_pending("r1").unwrap().as_deref(),
+            Some("{\"tool\":\"x\"}")
+        );
         assert_eq!(s.take_pending("r1").unwrap(), None);
     }
 
@@ -398,7 +504,10 @@ mod tests {
         assert_eq!(s.get("mid").unwrap().status, "recovery_required");
         assert_eq!(s.get("waiting").unwrap().status, "paused");
         assert_eq!(s.get("orphan").unwrap().status, "recovery_required");
-        assert_eq!(s.pending_all().unwrap(), vec![("waiting".to_string(), "{\"tool\":\"x\"}".to_string())]);
+        assert_eq!(
+            s.pending_all().unwrap(),
+            vec![("waiting".to_string(), "{\"tool\":\"x\"}".to_string())]
+        );
         assert!(s.take_pending("waiting").unwrap().is_some());
         let _ = std::fs::remove_file(&dir);
     }

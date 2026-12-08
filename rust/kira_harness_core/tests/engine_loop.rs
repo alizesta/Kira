@@ -1,0 +1,536 @@
+use kira_harness_core::engine::*;
+use kira_harness_core::store::RunStore;
+use kira_harness_core::Status;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+struct Script(VecDeque<Result<ModelReply, String>>, RefCell<Vec<usize>>);
+impl ModelPort for Script {
+    fn turn(&mut self, m: &[Message]) -> Result<ModelReply, String> {
+        self.1.borrow_mut().push(m.len());
+        self.0
+            .pop_front()
+            .unwrap_or_else(|| Err("script exhausted".into()))
+    }
+}
+fn say(t: &str) -> Result<ModelReply, String> {
+    Ok(ModelReply {
+        text: t.into(),
+        ..Default::default()
+    })
+}
+fn call(tool: &str, args: &str) -> Result<ModelReply, String> {
+    Ok(ModelReply {
+        calls: vec![Call {
+            tool: tool.into(),
+            args: args.into(),
+        }],
+        ..Default::default()
+    })
+}
+
+enum Mode {
+    Ok,
+    Confirm,
+    Unknown,
+}
+struct Acts {
+    mode: Mode,
+    ran: Vec<(String, bool)>,
+}
+impl ActionPort for Acts {
+    fn execute(&mut self, c: &Call, confirmed: bool) -> ActionOutcome {
+        match self.mode {
+            Mode::Confirm if !confirmed => ActionOutcome::NeedsConfirm {
+                summary: "delete x".into(),
+            },
+            Mode::Unknown => ActionOutcome::Unknown("crashed".into()),
+            _ => {
+                self.ran.push((c.tool.clone(), confirmed));
+                ActionOutcome::Done {
+                    ok: true,
+                    status: "ok".into(),
+                    text: "done".into(),
+                }
+            }
+        }
+    }
+    fn capability(&self, t: &str) -> String {
+        format!("cap:{t}")
+    }
+}
+
+struct Rig {
+    store: RunStore,
+    unix: Cell<i64>,
+    base: Instant,
+    mono_ms: Cell<u64>,
+    n: Cell<u32>,
+}
+impl Rig {
+    fn new() -> Self {
+        Self {
+            store: RunStore::in_memory().unwrap(),
+            unix: Cell::new(1_000),
+            base: Instant::now(),
+            mono_ms: Cell::new(0),
+            n: Cell::new(0),
+        }
+    }
+    fn engine(&self) -> Engine<'_> {
+        Engine {
+            store: &self.store,
+            policy_version: "p1".into(),
+            now_unix: Box::new(|| self.unix.get()),
+            mono: Box::new(|| self.base + Duration::from_millis(self.mono_ms.get())),
+            nonce: Box::new(|| {
+                self.n.set(self.n.get() + 1);
+                format!("n{}", self.n.get())
+            }),
+        }
+    }
+}
+fn req(text: &str) -> RunRequest {
+    RunRequest {
+        run_id: "r1".into(),
+        character: "kira".into(),
+        text: text.into(),
+        policy_version: "p1".into(),
+    }
+}
+const LIM: Limits = Limits {
+    max_turns: 4,
+    max_active: Duration::from_secs(60),
+};
+fn script(v: Vec<Result<ModelReply, String>>) -> Script {
+    Script(v.into(), RefCell::new(vec![]))
+}
+
+#[test]
+fn plain_answer_completes_with_ordered_durable_transitions() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![say("hi")]),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let st = rig
+        .engine()
+        .submit(
+            &req("hello"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(st.status, Status::Completed);
+    assert_eq!(st.output, "hi");
+    let seq: Vec<_> = st.events.iter().map(|e| e.1).collect();
+    assert_eq!(
+        seq,
+        [
+            Status::Admitted,
+            Status::ContextReady,
+            Status::ModelTurn,
+            Status::Finalizing,
+            Status::Completed
+        ]
+    );
+    assert_eq!(rig.store.get("r1").unwrap().status, "completed");
+}
+
+#[test]
+fn action_then_answer_feeds_the_result_back() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("read", "{}"), say("all done")]),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let st = rig
+        .engine()
+        .submit(
+            &req("go"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        (st.status, st.output.as_str()),
+        (Status::Completed, "all done")
+    );
+    assert_eq!(a.ran, [("read".to_string(), false)]);
+    assert!(st
+        .messages
+        .iter()
+        .any(|x| x.content.starts_with("[result read ok]")));
+    assert_eq!(rig.store.steps("r1").unwrap().len(), 1);
+}
+
+#[test]
+fn approval_pauses_then_runs_exactly_once_after_approval() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("delete", "{\"p\":1}"), say("deleted")]),
+        Acts {
+            mode: Mode::Confirm,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let mut eng = rig.engine();
+    let mut st = eng
+        .submit(
+            &req("rm"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(st.status, Status::Paused);
+    assert!(a.ran.is_empty());
+    assert_eq!(rig.store.pending_all().unwrap().len(), 1);
+    eng.resume(
+        &mut st,
+        true,
+        false,
+        &mut Ports {
+            model: &mut m,
+            actions: &mut a,
+            cancel: &c,
+        },
+    )
+    .unwrap();
+    assert_eq!(st.status, Status::Completed);
+    assert_eq!(a.ran, [("delete".to_string(), true)]);
+    assert!(rig.store.pending_all().unwrap().is_empty());
+    assert_eq!(
+        eng.resume(
+            &mut st,
+            true,
+            false,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c
+            }
+        ),
+        Err(EngineError::NotWaitingForApproval)
+    );
+}
+
+#[test]
+fn declined_tampered_and_expired_approvals_never_execute() {
+    for case in ["decline", "tamper", "expire"] {
+        let rig = Rig::new();
+        let (mut m, mut a, c) = (
+            script(vec![call("delete", "{\"p\":1}"), say("ok then")]),
+            Acts {
+                mode: Mode::Confirm,
+                ran: vec![],
+            },
+            AtomicBool::new(false),
+        );
+        let mut eng = rig.engine();
+        let mut st = eng
+            .submit(
+                &req("rm"),
+                LIM,
+                &mut Ports {
+                    model: &mut m,
+                    actions: &mut a,
+                    cancel: &c,
+                },
+            )
+            .unwrap();
+        match case {
+            "tamper" => {
+                if let Some(p) = st.pending.as_mut() {
+                    p.call.args = "{\"p\":2}".into();
+                }
+            }
+            "expire" => rig.unix.set(1_000 + APPROVAL_TTL_SECS + 1),
+            _ => {}
+        }
+        eng.resume(
+            &mut st,
+            case != "decline",
+            false,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+        assert!(a.ran.is_empty(), "{case} must not execute");
+        assert_eq!(st.status, Status::Completed, "{case}");
+        assert!(
+            st.messages.iter().any(|x| x.content.contains("denied")),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_second_copy_cannot_reuse_a_consumed_approval() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("delete", "{}")]),
+        Acts {
+            mode: Mode::Confirm,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let mut eng = rig.engine();
+    let mut st = eng
+        .submit(
+            &req("rm"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    rig.store.take_pending("r1").unwrap();
+    assert_eq!(
+        eng.resume(
+            &mut st,
+            true,
+            true,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c
+            }
+        ),
+        Err(EngineError::ApprovalConsumed)
+    );
+    assert!(a.ran.is_empty());
+}
+
+#[test]
+fn cancel_during_model_turn_is_a_stop_not_a_failure() {
+    let rig = Rig::new();
+    struct Aborting<'c>(&'c AtomicBool);
+    impl ModelPort for Aborting<'_> {
+        fn turn(&mut self, _: &[Message]) -> Result<ModelReply, String> {
+            self.0.store(true, Ordering::SeqCst);
+            Err("aborted".into())
+        }
+    }
+    let c = AtomicBool::new(false);
+    let (mut m, mut a) = (
+        Aborting(&c),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+    );
+    let st = rig
+        .engine()
+        .submit(
+            &req("x"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(st.status, Status::Cancelled);
+    assert!(st.error.is_empty());
+}
+
+#[test]
+fn turn_budget_ends_in_safe_stop() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script((0..9).map(|_| call("read", "{}")).collect()),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let st = rig
+        .engine()
+        .submit(
+            &req("loop"),
+            Limits {
+                max_turns: 2,
+                ..LIM
+            },
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        (st.status, st.error.as_str()),
+        (Status::SafeStop, "turn budget exhausted")
+    );
+}
+
+#[test]
+fn time_budget_counts_active_time_only() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("delete", "{}"), say("fin")]),
+        Acts {
+            mode: Mode::Confirm,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let mut eng = rig.engine();
+    let mut st = eng
+        .submit(
+            &req("rm"),
+            Limits {
+                max_turns: 4,
+                max_active: Duration::from_secs(10),
+            },
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    rig.mono_ms.set(3_600_000); // the owner takes an hour to decide
+    eng.resume(
+        &mut st,
+        true,
+        false,
+        &mut Ports {
+            model: &mut m,
+            actions: &mut a,
+            cancel: &c,
+        },
+    )
+    .unwrap();
+    assert_eq!(st.status, Status::Completed);
+}
+
+#[test]
+fn unknown_outcome_requires_recovery_and_is_never_retried() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("write", "{}"), say("never")]),
+        Acts {
+            mode: Mode::Unknown,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let st = rig
+        .engine()
+        .submit(
+            &req("w"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(st.status, Status::RecoveryRequired);
+    assert!(st.error.contains("unknown"));
+    assert_eq!(m.1.borrow().len(), 1);
+}
+
+#[test]
+fn admission_refuses_empty_input_wrong_policy_and_zero_budget() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![]),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let mut p = Ports {
+        model: &mut m,
+        actions: &mut a,
+        cancel: &c,
+    };
+    let mut eng = rig.engine();
+    assert!(matches!(
+        eng.submit(&req("   "), LIM, &mut p),
+        Err(EngineError::Admission(_))
+    ));
+    let mut r = req("x");
+    r.policy_version = "old".into();
+    assert!(matches!(
+        eng.submit(&r, LIM, &mut p),
+        Err(EngineError::Admission(_))
+    ));
+    assert!(matches!(
+        eng.submit(
+            &req("x"),
+            Limits {
+                max_turns: 0,
+                ..LIM
+            },
+            &mut p
+        ),
+        Err(EngineError::Admission(_))
+    ));
+    assert!(rig.store.get("r1").is_err());
+}
+
+#[test]
+fn model_failure_ends_failed_with_the_reason() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![Err("provider down".into())]),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let st = rig
+        .engine()
+        .submit(
+            &req("x"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        (st.status, st.error.as_str()),
+        (Status::Failed, "provider down")
+    );
+}
