@@ -39,7 +39,12 @@ class _RustModelPort:
     def turn(self, messages):
         from .tool_calls import decode_calls
 
-        native = None if self.triage else self.gateway.native_turn(messages)
+        model_messages = messages
+        # ModelGateway drops the first Run message because Chat already owns that message in history.
+        # Background has no history, so shift the initial Run message behind a reserved leading slot.
+        if not self.gateway.history and messages:
+            model_messages = [{"role": "system", "content": ""}, *messages]
+        native = None if self.triage else self.gateway.native_turn(model_messages)
         if native is not None:
             text = str(native.get("text") or "")
             native_calls = native.get("tool_calls") or []
@@ -48,7 +53,7 @@ class _RustModelPort:
             calls, errors = decode_calls(None, native_calls)
             is_native = True
         else:
-            text = str(self.gateway(messages) or "")
+            text = str(self.gateway(model_messages) or "")
             calls, errors = decode_calls(text, None)
             is_native = False
 
