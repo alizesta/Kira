@@ -96,6 +96,38 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
         self.assertEqual(store.runs.taken, ["run-1"])
         self.assertNotIn("session-1", store._ids)
 
+    def test_load_drops_malformed_ticket_instead_of_leaving_an_orphan(self):
+        store = _wrapper({
+            "tool": "delete_file",
+            "args": "not-json",
+            "owner": "session-1",
+            "ticket": "invalid",
+        })
+
+        loaded = store.load()
+
+        self.assertEqual(loaded, {})
+        self.assertNotIn("run-1", store.runs.pending)
+        self.assertEqual(store.runs.taken, ["run-1"])
+
+    def test_save_rejects_a_forged_json_string_argument(self):
+        store = _wrapper({
+            "tool": "delete_file",
+            "args": '{"path":"x.txt"}',
+            "ticket": "bound-ticket",
+            "owner": "session-1",
+            "checkpoint": {"v": 1},
+        })
+
+        store.save("session-1", {
+            "tool": "delete_file",
+            "args": '{"path":"different.txt"}',
+            "summary": "Delete another file",
+        }, "run-1")
+
+        self.assertNotIn("run-1", store.runs.pending)
+        self.assertEqual(store.runs.taken, ["run-1"])
+
     def test_save_drops_ticket_when_tool_name_changes(self):
         store = _wrapper({
             "tool": "delete_file",
