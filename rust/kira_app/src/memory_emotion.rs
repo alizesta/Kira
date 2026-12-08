@@ -34,7 +34,11 @@ use std::{
     fmt,
     path::{Path, PathBuf},
     ops::Deref,
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        mpsc::{self, SyncSender},
+        Arc, Condvar, Mutex,
+    },
+    collections::VecDeque,
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -43,6 +47,7 @@ use std::{
 pub enum MemoryEmotionError {
     InvalidConfiguration,
     InvalidInput,
+    WorkerQueueFull,
     DuplicateCharacter,
     UnsupportedCharacter,
     UnknownCharacter,
@@ -59,6 +64,7 @@ impl fmt::Display for MemoryEmotionError {
         match self {
             Self::InvalidConfiguration => f.write_str("character domain configuration is invalid"),
             Self::InvalidInput => f.write_str("character domain operation arguments are invalid"),
+            Self::WorkerQueueFull => f.write_str("the bounded Memory work queue is full"),
             Self::DuplicateCharacter => f.write_str("character domain was registered more than once"),
             Self::UnsupportedCharacter => f.write_str("the character is not supported by the current Memory store"),
             Self::UnknownCharacter => f.write_str("the character is not registered"),
@@ -81,6 +87,7 @@ impl IntoEnvelope for MemoryEmotionError {
                 "character.configuration"
             }
             Self::InvalidInput => "request.invalid",
+            Self::WorkerQueueFull => "memory.queue_full",
             Self::UnknownCharacter => "character.not_found",
             Self::NotReady | Self::AlreadyReady => "character.not_ready",
             Self::LockPoisoned => "character.lock",
@@ -96,6 +103,7 @@ impl IntoEnvelope for MemoryEmotionError {
                 "Character domain configuration is invalid."
             }
             Self::InvalidInput => "The character operation arguments are invalid.",
+            Self::WorkerQueueFull => "Memory is busy; the operation was not queued.",
             Self::UnknownCharacter => "The requested character is unavailable.",
             Self::NotReady | Self::AlreadyReady => "Character domains are not ready.",
             Self::LockPoisoned => "A character domain is temporarily unavailable.",
@@ -862,14 +870,46 @@ struct MemoryState {
 }
 
 #[derive(Clone)]
+const MEMORY_WORK_QUEUE_CAPACITY: usize = 5_000;
+const MEMORY_WORK_DIAGNOSTICS_CAPACITY: usize = 64;
+const MEMORY_BACKFILL_BATCH_LIMIT: usize = 500;
+
+#[derive(Clone, Debug)]
+struct MemoryObservation {
+    character_id: CharacterId,
+    message_id: String,
+    role: String,
+    content: String,
+    timestamp: i64,
+    flags: ObservationFlags,
+}
+
+enum MemoryWorkItem {
+    Observe(MemoryObservation),
+    Backfill {
+        character_id: CharacterId,
+        rows: Vec<BackfillMessage>,
+        reply: SyncSender<Result<BackfillReport, String>>,
+    },
+    Flush(SyncSender<Vec<String>>),
+}
+
+enum MemoryWorkerJob {
+    Item(MemoryWorkItem),
+    Vector(CharacterId),
+}
+
 #[derive(Default)]
 struct MemoryWorkState {
+    pending: VecDeque<MemoryWorkItem>,
     pending_vector_characters: HashSet<CharacterId>,
+    diagnostics: VecDeque<String>,
     stopping: bool,
 }
 
-/// One coalescing, Runtime-owned vector work queue. Chat and Memory writes only enqueue
-/// explicit character IDs; the single MemoryService worker drains batches from the native store.
+/// One coalescing, Runtime-owned worker queue. Chat submits committed observations and history
+/// pages; the worker serializes those durable ingest transactions and vector-index batches.
+/// There is no second Memory scheduler or thread per request.
 #[derive(Default)]
 struct MemoryWorkerQueue {
     state: Mutex<MemoryWorkState>,
@@ -877,6 +917,19 @@ struct MemoryWorkerQueue {
 }
 
 impl MemoryWorkerQueue {
+    fn push(&self, item: MemoryWorkItem) -> Result<(), MemoryEmotionError> {
+        let mut state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        if state.stopping {
+            return Err(MemoryEmotionError::NotReady);
+        }
+        if state.pending.len() >= MEMORY_WORK_QUEUE_CAPACITY {
+            return Err(MemoryEmotionError::WorkerQueueFull);
+        }
+        state.pending.push_back(item);
+        self.wake.notify_one();
+        Ok(())
+    }
+
     fn request_vector_index(&self, character_id: CharacterId) -> Result<(), MemoryEmotionError> {
         let mut state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         if state.stopping {
@@ -887,23 +940,57 @@ impl MemoryWorkerQueue {
         Ok(())
     }
 
-    fn next_vector_character(&self) -> Option<CharacterId> {
+    fn next_job(&self) -> Option<MemoryWorkerJob> {
         let mut state = self.state.lock().ok()?;
         loop {
+            if let Some(item) = state.pending.pop_front() {
+                return Some(MemoryWorkerJob::Item(item));
+            }
+            if !state.stopping {
+                if let Some(character_id) =
+                    state.pending_vector_characters.iter().next().cloned()
+                {
+                    state.pending_vector_characters.remove(&character_id);
+                    return Some(MemoryWorkerJob::Vector(character_id));
+                }
+            }
             if state.stopping {
                 return None;
-            }
-            if let Some(character_id) = state.pending_vector_characters.iter().next().cloned() {
-                state.pending_vector_characters.remove(&character_id);
-                return Some(character_id);
             }
             state = self.wake.wait(state).ok()?;
         }
     }
 
+    fn record_diagnostic(&self, error: String) {
+        if let Ok(mut state) = self.state.lock() {
+            if state.diagnostics.len() >= MEMORY_WORK_DIAGNOSTICS_CAPACITY {
+                state.diagnostics.pop_front();
+            }
+            state.diagnostics.push_back(error);
+        }
+    }
+
+    fn take_diagnostics(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .map(|mut state| state.diagnostics.drain(..).collect())
+            .unwrap_or_else(|_| vec!["Memory worker diagnostic lock was poisoned".to_owned()])
+    }
+
+    fn flush(&self) -> Result<Vec<String>, MemoryEmotionError> {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.push(MemoryWorkItem::Flush(reply))?;
+        receiver
+            .recv()
+            .map_err(|_| MemoryEmotionError::NotReady)
+    }
+
     fn stop(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.stopping = true;
+            // Vector rows remain durable in SQLite for a later run; do not extend shutdown
+            // indefinitely trying to embed a possibly large pending index.
+            state.pending_vector_characters.clear();
             self.wake.notify_all();
         }
     }
