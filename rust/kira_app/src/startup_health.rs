@@ -4,7 +4,9 @@
 
 use crate::Service;
 use serde::Serialize;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
+#[cfg(unix)]
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -313,7 +315,7 @@ fn write_and_replace(temporary: &Path, target: &Path, bytes: &[u8]) -> Result<()
         .create_new(true)
         .open(temporary)
         .map_err(|_| StartupHealthError::Persistence)?;
-    if let Err(_) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+    if file.write_all(bytes).and_then(|_| file.sync_all()).is_err() {
         let _ = fs::remove_file(temporary);
         return Err(StartupHealthError::Persistence);
     }
@@ -378,7 +380,7 @@ fn rfc3339_now() -> String {
 
 fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
     let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
     let day_of_era = z - era * 146_097;
     let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let mut year = year_of_era + era * 400;
@@ -386,7 +388,7 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
     let month_prime = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
     let month = month_prime + if month_prime < 10 { 3 } else { -9 };
-    year += i64::from(month <= 2);
+    if month <= 2 { year += 1; }
     (year, month, day)
 }
 
@@ -493,12 +495,12 @@ mod tests {
         ));
         fs::create_dir_all(&directory).expect("guard directory");
         assert_eq!(
-            StartupGuard::new(&directory, directory.join("HEALTHY.json"), "bad", "0123456789abcdef0123456789abcdef01234567"),
-            Err(StartupHealthError::InvalidEnvironment)
+            StartupGuard::new(&directory, directory.join("HEALTHY.json"), "bad", "0123456789abcdef0123456789abcdef01234567").err(),
+            Some(StartupHealthError::InvalidEnvironment)
         );
         assert_eq!(
-            StartupGuard::new(&directory, directory.join("other.json"), "0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef01234567"),
-            Err(StartupHealthError::UnsafePath)
+            StartupGuard::new(&directory, directory.join("other.json"), "0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef01234567").err(),
+            Some(StartupHealthError::UnsafePath)
         );
         fs::remove_dir_all(directory).expect("cleanup");
     }
