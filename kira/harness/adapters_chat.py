@@ -324,7 +324,7 @@ class RustHarnessRuntimeAdapter:
             self.engine.subscribe(callback)
         self._state = None
 
-    def _watch_cancel(self, event, operation):
+    def _watch_cancel(self, event, operation, run_id=None):
         stop = threading.Event()
 
         def watch():
@@ -336,10 +336,16 @@ class RustHarnessRuntimeAdapter:
         watcher = threading.Thread(target=watch, name="KiraHarnessCancelBridge", daemon=True)
         watcher.start()
         from ..tools.cancellation import cancellation_scope
+        from ..request_trace import current_request_id, reset_request_id, set_request_id
+        request_token = None
+        if run_id and not current_request_id():
+            request_token = set_request_id(run_id)
         try:
             with cancellation_scope(event):
                 return operation()
         finally:
+            if request_token is not None:
+                reset_request_id(request_token)
             stop.set()
             watcher.join(timeout=0.2)
 
@@ -362,10 +368,11 @@ class RustHarnessRuntimeAdapter:
         if cancel_event.is_set():
             # Preserve a cancellation that arrived before admission; the Rust Engine consumes this flag.
             self.engine.cancel()
+        run_id = RunId.new().value
         snapshot = self._watch_cancel(cancel_event, lambda: self.engine.submit(
             self.model,
             self.actions,
-            RunId.new().value,
+            run_id,
             run_input.character_id.value,
             run_input.text,
             run_input.session_id.value,
@@ -376,7 +383,7 @@ class RustHarnessRuntimeAdapter:
             escalate_on=self.escalate_on,
             max_turns=self.max_turns,
             max_active_seconds=self.max_active_seconds,
-        ))
+        ), run_id=run_id)
         self._state = _RustRunState(snapshot, cancel_event)
         return self._state
 
@@ -404,7 +411,7 @@ class RustHarnessRuntimeAdapter:
             return state
         snapshot = self._watch_cancel(state.cancel, lambda: self.engine.resume(
             self.model, self.actions, bool(approved), bool(finish),
-        ))
+        ), run_id=state.run.run_id.value)
         state.update(snapshot)
         self._state = state
         return state
