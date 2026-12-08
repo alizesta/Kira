@@ -108,6 +108,23 @@ class _ActionPort:
             "ok": bool(result.ok) and outcome == Outcome.SUCCESS,
         }
 
+    def verify(self, name, args_json, text):
+        """Re-run only the declared independent postcondition for the exact last invocation."""
+        if self._last is None:
+            return False
+        last_name, last_args, result = self._last
+        if last_name != name or last_args != args_json:
+            return False
+        if str(result.status) != "ok" or str(result.text or "") != text:
+            return False
+        check = getattr(self.dispatcher, "verifiers", {}).get(name)
+        if check is None:
+            return None
+        try:
+            return bool(check(result.args, result))
+        except Exception:  # noqa: BLE001 - unverifiable success must fail closed
+            return False
+
     def capability(self, name):
         # Reuse the established ToolRegistry contract digest; a changed capability must invalidate an old approval.
         from .runtime import _capability
