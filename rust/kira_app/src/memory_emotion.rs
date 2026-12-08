@@ -13,7 +13,7 @@ use kira_emotional_engine::{
     SelfAwarenessView, UserSignal,
 };
 use kira_memory_engine::{
-    ingest::{self, ObservationFlags, ObservationReport},
+    ingest::{self, ModelIngestReport, ModelSource, ObservationFlags, ObservationReport},
     lifecycle::{self, HistoryMessage, MemoryItem, MemoryStats, SweepReport},
     prompt::{self, OlderMessage},
     retrieve::DEFAULT_TERM_DF_CAP,
@@ -753,6 +753,48 @@ impl MemoryHandle {
         lifecycle::initiative_candidates(&store, character_id, now).map_err(Into::into)
     }
 
+    /// Import model-proposed facts through the Memory engine's validated, idempotent transaction.
+    pub fn ingest_model_facts(
+        &self,
+        character_id: &CharacterId,
+        batch_id: &str,
+        raw_json: &str,
+        sources: &[ModelSource],
+    ) -> Result<Option<ModelIngestReport>, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        ingest::ingest_model_facts(&store, character_id, batch_id, raw_json, sources, now)
+            .map_err(Into::into)
+    }
+
+    /// The Chat writer cursor belongs to the Memory store and is always character-scoped.
+    pub fn writer_cursor(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<u64, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let value = store
+            .get_meta(character_id, "writer_cursor")
+            .map_err(MemoryEmotionError::from)?
+            .unwrap_or_else(|| "0".to_owned());
+        value
+            .parse::<u64>()
+            .map_err(|_| MemoryEmotionError::Persistence(
+                "the stored Memory writer cursor is invalid".to_owned(),
+            ))
+    }
+
+    pub fn set_writer_cursor(
+        &self,
+        character_id: &CharacterId,
+        message_id: u64,
+    ) -> Result<(), MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        store
+            .set_meta(character_id, "writer_cursor", &message_id.to_string())
+            .map_err(Into::into)
+    }
+
     pub fn current_value(
         &self,
         character_id: &CharacterId,
@@ -1112,6 +1154,42 @@ mod tests {
         assert_eq!(kira_view.character_id, kira);
         assert_eq!(ren_view.character_id, ren);
         recovered.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn memory_writer_cursor_and_model_fact_batches_are_character_scoped_and_idempotent() {
+        let root = test_root("memory-writer");
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, _, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        assert_eq!(memory.writer_cursor(&kira).unwrap(), 0);
+        memory.set_writer_cursor(&kira, 42).unwrap();
+        assert_eq!(memory.writer_cursor(&kira).unwrap(), 42);
+        assert_eq!(memory.writer_cursor(&ren).unwrap(), 0);
+
+        let rejected = memory
+            .ingest_model_facts(&kira, "batch-1", "{invalid json", &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(rejected.rejected.len(), 1);
+        assert!(memory
+            .ingest_model_facts(&kira, "batch-1", "{invalid json", &[])
+            .unwrap()
+            .is_none());
+
+        runtime.shutdown();
+        assert!(memory.last_error().unwrap().is_none());
         let _ = fs::remove_dir_all(root);
     }
 
