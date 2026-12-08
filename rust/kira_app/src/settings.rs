@@ -253,7 +253,10 @@ impl SettingsSchema {
                 || spec.minimum.is_some_and(|v| !v.is_finite())
                 || spec.maximum.is_some_and(|v| !v.is_finite())
                 || spec.minimum.zip(spec.maximum).is_some_and(|(lo, hi)| lo > hi)
-                || !matches_type(&spec.default, spec.value_type)
+                || ((spec.minimum.is_some() || spec.maximum.is_some())
+                    && spec.default.as_f64().is_none())
+                || spec.choices.iter().any(|choice| !matches_type(choice, spec.value_type))
+                || spec.validate(&spec.default).is_err()
             {
                 return Err(SettingsError::InvalidSchema);
             }
