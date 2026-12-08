@@ -511,6 +511,7 @@ pub enum SettingsOperation {
     Write,
     Reset,
     WriteSecret,
+    Import,
 }
 
 /// Delegates sensitive/protected mutation decisions to the one KRP-019 capability authority.
@@ -1054,6 +1055,58 @@ where
         Value::Object(object)
     }
 
+    /// Imports a versioned settings export in one repository transaction. Existing secrets
+    /// are retained; credentials in imported documents are always discarded.
+    pub fn import(&mut self, document: &Value) -> Result<SettingsImportResult, SettingsError> {
+        if document.get("format").and_then(Value::as_str) != Some("kira-settings") {
+            return Err(SettingsError::InvalidImport);
+        }
+        let envelope_version = document
+            .get("schema_version")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or(SettingsError::InvalidImport)?;
+        let mut imported = document
+            .get("settings")
+            .cloned()
+            .filter(Value::is_object)
+            .ok_or(SettingsError::InvalidImport)?;
+        let source_version = read_schema_version(&imported)?;
+        if source_version != envelope_version {
+            return Err(SettingsError::InvalidImport);
+        }
+        if source_version > self.schema.version {
+            return Err(SettingsError::FutureSchema(source_version));
+        }
+
+        let mut warnings = Vec::new();
+        migrate_settings(&mut imported, source_version, &self.schema, &mut warnings)?;
+        merge_defaults(&mut imported, &self.schema.defaults);
+        strip_imported_secrets(&mut imported, "", &self.schema);
+        restore_existing_secrets(&self.settings, &mut imported, "", &self.schema);
+        let _ = validate_known_settings(&mut imported, &self.schema, &mut warnings);
+        set_schema_version(&mut imported, self.schema.version);
+
+        let changed: Vec<&SettingSpec> = self.schema.specs.iter()
+            .filter(|spec| read_path(&self.settings, &spec.key) != read_path(&imported, &spec.key))
+            .collect();
+        for spec in &changed {
+            self.authorizer.authorize(&spec.key, SettingsOperation::Import)?;
+        }
+
+        if imported != self.settings {
+            self.persist(imported)?;
+            for spec in &changed {
+                self.publish_change(&spec.key, None, spec.apply_mode);
+            }
+        }
+        Ok(SettingsImportResult {
+            imported_keys: changed.into_iter().map(|spec| spec.key.clone()).collect(),
+            revision: self.revision,
+            warnings,
+        })
+    }
+
     fn resolve_secret_target(
         &self,
         key: &str,
@@ -1134,9 +1187,17 @@ pub struct SettingsResetResult {
     pub revision: u64,
 }
 
+#[derive(Clone, Debug)]
+pub struct SettingsImportResult {
+    pub imported_keys: Vec<String>,
+    pub revision: u64,
+    pub warnings: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsError {
     InvalidSchema,
+    InvalidImport,
     CorruptDocument,
     FutureSchema(u32),
     UnknownKey(String),
@@ -1167,6 +1228,7 @@ impl std::fmt::Display for SettingsError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::InvalidSchema => "invalid settings schema",
+            Self::InvalidImport => "settings import document is invalid",
             Self::CorruptDocument => "settings document is corrupt",
             Self::FutureSchema(_) => "settings schema is newer than this application",
             Self::UnknownKey(_) => "unknown setting",
@@ -1209,6 +1271,7 @@ impl IntoEnvelope for SettingsError {
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "settings.secret_unavailable",
             Self::ConcurrentUpdate => "settings.conflict",
             Self::InvalidSchema | Self::CorruptDocument => "settings.schema",
+            Self::InvalidImport => "settings.invalid",
             _ => "settings.persistence",
         }
     }
@@ -1224,6 +1287,7 @@ impl IntoEnvelope for SettingsError {
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "Secure credential storage is unavailable.",
             Self::ConcurrentUpdate => "Settings changed in another operation; reload before retrying.",
             Self::InvalidSchema | Self::CorruptDocument => "Settings could not be loaded safely.",
+            Self::InvalidImport => "The settings import file is invalid.",
             _ => "Settings could not be saved safely.",
         }
     }
@@ -1694,6 +1758,55 @@ fn remove_keys(target: &mut Value, keys: &[&str]) {
     }
 }
 
+fn strip_imported_secrets(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
+    if let Value::Object(object) = settings {
+        let keys: Vec<String> = object.keys().cloned().collect();
+        for key in keys {
+            let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+            let runtime_only = RUNTIME_ONLY_KEYS.iter().any(|runtime| *runtime == key);
+            let sensitive = is_sensitive_setting_name(&key)
+                || schema.resolve(&path).is_some_and(|spec| spec.sensitive);
+            if runtime_only || sensitive {
+                object.remove(&key);
+            } else if let Some(value) = object.get_mut(&key) {
+                strip_imported_secrets(value, &path, schema);
+            }
+        }
+    } else if let Value::Array(items) = settings {
+        for item in items {
+            strip_imported_secrets(item, prefix, schema);
+        }
+    }
+}
+
+fn restore_existing_secrets(
+    current: &Value,
+    imported: &mut Value,
+    prefix: &str,
+    schema: &SettingsSchema,
+) {
+    match (current, imported) {
+        (Value::Object(current), Value::Object(imported)) => {
+            for (key, current_value) in current {
+                let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+                let sensitive = is_sensitive_setting_name(key)
+                    || schema.resolve(&path).is_some_and(|spec| spec.sensitive);
+                if sensitive {
+                    imported.insert(key.clone(), current_value.clone());
+                } else if let Some(imported_value) = imported.get_mut(key) {
+                    restore_existing_secrets(current_value, imported_value, &path, schema);
+                }
+            }
+        }
+        (Value::Array(current), Value::Array(imported)) => {
+            for (current_value, imported_value) in current.iter().zip(imported.iter_mut()) {
+                restore_existing_secrets(current_value, imported_value, prefix, schema);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
     match settings {
         Value::Object(object) => {
@@ -2075,6 +2188,24 @@ mod tests {
             repo.commit(0, &serde_json::json!({"settings_version": 11})).err(),
             Some(SettingsError::ConcurrentUpdate)
         );
+    }
+
+    #[test]
+    fn import_restores_existing_secrets_and_discards_credentials_from_file() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        service.set_secret("tavily_api_key", b"keep-this-secret", None).expect("secret");
+        let mut document = service.export();
+        document["settings"]["enabled"] = Value::Bool(false);
+        document["settings"]["tavily_api_key"] = Value::String("attacker-secret".into());
+        let result = service.import(&document).expect("safe import");
+        assert!(result.imported_keys.contains(&"enabled".to_owned()));
+        assert_eq!(service.get("enabled", None).expect("setting"), Value::Bool(false));
+        assert_eq!(
+            service.with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
+                .expect("original secret"),
+            b"keep-this-secret"
+        );
+        assert!(!service.export().to_string().contains("attacker-secret"));
     }
 
     #[test]
