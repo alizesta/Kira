@@ -118,6 +118,10 @@ jobs:
         continue-on-error: true
         working-directory: rust
         run: |
+          # ort-sys(copy-dylibs) writes the downloaded runtime DLLs into Cargo's
+          # debug, examples and deps output directories; ensure all exist on a
+          # clean Windows runner before its build script tries to copy them.
+          New-Item -ItemType Directory -Force target\debug\examples, target\debug\deps, target\debug\build\examples, target\debug\build\deps | Out-Null
           & cargo test --workspace --locked *> ..\baseline-logs\rust-workspace-tests.log
           $code = $LASTEXITCODE
           Get-Content ..\baseline-logs\rust-workspace-tests.log -Tail 60
