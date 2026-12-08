@@ -1,20 +1,31 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QGroupBox, QLineEdit, QPlainTextEdit, QScrollArea, QSpinBox, QTextEdit, QWidget
+from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QGroupBox, QLineEdit, QPlainTextEdit, QScrollArea, QSizePolicy, QSpinBox, QTextEdit, QWidget
 
 from kira.ui.responsive_layout import configure_fluid_layout_on_widget
 
 
 def normalize_page_widget(page_widget: QWidget):
-    """Apply fluid sizing in place without wrapping an existing page in another scroll area."""
+    """Normalize page sizing while preserving the scroll viewport's expanding role."""
     if page_widget is None:
         return None
     if isinstance(page_widget, QScrollArea):
         page_widget.setWidgetResizable(True)
         page_widget.setAlignment(Qt.AlignHCenter)
-    configure_fluid_layout_on_widget(page_widget)
-    content = page_widget.widget() if isinstance(page_widget, QScrollArea) else page_widget
+        # The scroll area fills the tab/page viewport; only its child content
+        # uses a minimum vertical size so overflow is handled by the scrollbars.
+        page_widget.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        page_widget.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
+        content = page_widget.widget()
+        if content is not None:
+            configure_fluid_layout_on_widget(content)
+    else:
+        configure_fluid_layout_on_widget(page_widget)
+        content = page_widget
     if content is not None:
         configure_fluid_layout_on_widget(content)
         if isinstance(page_widget, QScrollArea):
