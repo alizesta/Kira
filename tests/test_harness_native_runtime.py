@@ -197,6 +197,33 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(gateway.seen_text, expected)
         self.assertEqual(reply["text"], "background response")
 
+    def test_scoped_stop_keeps_paused_ticket_when_runtime_cancel_fails(self):
+        from kira.tools.agent import ToolAgent
+        from types import SimpleNamespace
+        import time
+
+        pending = SimpleNamespace(restored=False, created=time.time(), tool="delete_file", args={"path": "x.txt"})
+        state = SimpleNamespace(cancel=threading.Event())
+        class BrokenRuntime:
+            def cancel(self, _state):
+                raise RuntimeError("store is unavailable")
+        turn = SimpleNamespace(runtime=BrokenRuntime())
+        events = []
+        store = SimpleNamespace(forget=lambda owner: events.append(owner))
+        fake = SimpleNamespace(
+            _harness_paused={"session-1": (pending, turn, state)},
+            _pending_by_session={"session-1": pending},
+            _pending_new_sessions={"session-1"},
+            _harness_store=store,
+        )
+
+        ToolAgent._cancel_paused_runs(fake, "session-1")
+
+        self.assertIn("session-1", fake._harness_paused)
+        self.assertIs(fake._pending_by_session["session-1"], pending)
+        self.assertEqual(fake._pending_new_sessions, {"session-1"})
+        self.assertEqual(events, [])
+
     def test_session_stop_declines_restored_approval_without_execution(self):
         from kira.tools.agent import ToolAgent
         from types import SimpleNamespace
