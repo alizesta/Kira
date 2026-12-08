@@ -313,7 +313,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn to_fx(
+    fn apply_fx(
         &mut self,
         st: &mut RunState,
         target: Status,
@@ -519,7 +519,7 @@ impl<'a> Engine<'a> {
                 let payload = self.pending_payload(st, &pending, ports.actions);
                 let scope = self.scope_of(st);
                 // the pause, its approval ticket, the step and the remaining budget commit together or not at all
-                self.to_fx(
+                self.apply_fx(
                     st,
                     Status::Paused,
                     &Effects {
