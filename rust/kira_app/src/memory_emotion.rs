@@ -35,6 +35,8 @@ use std::{
     path::{Path, PathBuf},
     ops::Deref,
     sync::{Arc, Condvar, Mutex},
+    thread::{self, JoinHandle},
+    time::Duration,
 };
 
 #[derive(Debug)]
@@ -860,9 +862,61 @@ struct MemoryState {
 }
 
 #[derive(Clone)]
+#[derive(Default)]
+struct MemoryWorkState {
+    pending_vector_characters: HashSet<CharacterId>,
+    stopping: bool,
+}
+
+/// One coalescing, Runtime-owned vector work queue. Chat and Memory writes only enqueue
+/// explicit character IDs; the single MemoryService worker drains batches from the native store.
+#[derive(Default)]
+struct MemoryWorkerQueue {
+    state: Mutex<MemoryWorkState>,
+    wake: Condvar,
+}
+
+impl MemoryWorkerQueue {
+    fn request_vector_index(&self, character_id: CharacterId) -> Result<(), MemoryEmotionError> {
+        let mut state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        if state.stopping {
+            return Err(MemoryEmotionError::NotReady);
+        }
+        state.pending_vector_characters.insert(character_id);
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    fn next_vector_character(&self) -> Option<CharacterId> {
+        let mut state = self.state.lock().ok()?;
+        loop {
+            if state.stopping {
+                return None;
+            }
+            if let Some(character_id) = state.pending_vector_characters.iter().next().cloned() {
+                state.pending_vector_characters.remove(&character_id);
+                return Some(character_id);
+            }
+            state = self.wake.wait(state).ok()?;
+        }
+    }
+
+    fn stop(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.stopping = true;
+            self.wake.notify_all();
+        }
+    }
+
+    fn is_stopping(&self) -> bool {
+        self.state.lock().map_or(true, |state| state.stopping)
+    }
+}
+
 pub struct MemoryHandle {
     state: Arc<Mutex<MemoryState>>,
     drained: Arc<Condvar>,
+    queue: Arc<MemoryWorkerQueue>,
     clock: Arc<dyn Clock>,
     embedding: Option<Arc<MemoryEmbeddingBinding>>,
 }
@@ -1059,6 +1113,18 @@ impl MemoryHandle {
 
     /// Index a bounded batch of pending facts via the explicit provider port. Provider failures,
     /// malformed vectors and expired deadlines leave the queue untouched for a later retry.
+    /// Schedule one coalesced character-scoped vector-index drain in the Runtime-owned worker.
+    /// No provider is called on the Chat thread. New requests during a drain produce one follow-up
+    /// turn rather than one worker per request.
+    pub fn request_vector_index(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<(), MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        drop(store);
+        self.queue.request_vector_index(character_id.clone())
+    }
+
     pub fn process_vector_batch(
         &self,
         character_id: &CharacterId,
@@ -1362,6 +1428,7 @@ pub struct MemoryService {
     handle: MemoryHandle,
     data_directory: PathBuf,
     profiles: Vec<CharacterProfile>,
+    vector_worker: Option<JoinHandle<()>>,
 }
 
 impl MemoryService {
@@ -1380,11 +1447,13 @@ impl MemoryService {
                     last_error: None,
                 })),
                 drained: Arc::new(Condvar::new()),
+                queue: Arc::new(MemoryWorkerQueue::default()),
                 clock,
                 embedding: embedding.map(Arc::new),
             },
             data_directory,
             profiles,
+            vector_worker: None,
         }
     }
 
@@ -1420,24 +1489,67 @@ impl Service for MemoryService {
     }
 
     fn start(&mut self) -> Result<(), String> {
-        let mut state = self
-            .handle
-            .state
-            .lock()
-            .map_err(|_| "Memory runtime lock is poisoned".to_owned())?;
-        if state.phase != DomainPhase::Recovered {
-            return Err("Memory runtime has not completed recovery".to_owned());
+        {
+            let mut state = self
+                .handle
+                .state
+                .lock()
+                .map_err(|_| "Memory runtime lock is poisoned".to_owned())?;
+            if state.phase != DomainPhase::Recovered {
+                return Err("Memory runtime has not completed recovery".to_owned());
+            }
+            state.phase = DomainPhase::Ready;
         }
-        state.phase = DomainPhase::Ready;
+
+        let handle = self.handle.clone();
+        let queue = Arc::clone(&self.handle.queue);
+        let worker = thread::Builder::new()
+            .name("kira-memory-vector-index".to_owned())
+            .spawn(move || {
+                while let Some(character_id) = queue.next_vector_character() {
+                    while !queue.is_stopping() {
+                        let Some(binding) = handle.embedding.as_ref() else {
+                            break;
+                        };
+                        let deadline = Deadline::after(
+                            binding.monotonic_clock.as_ref(),
+                            Duration::from_secs(3),
+                        );
+                        match handle.process_vector_batch(&character_id, &deadline) {
+                            Ok(saved) if saved > 0 => continue,
+                            Ok(_) | Err(_) => break,
+                        }
+                    }
+                }
+            })
+            .map_err(|error| {
+                if let Ok(mut state) = self.handle.state.lock() {
+                    state.phase = DomainPhase::Recovered;
+                }
+                format!("Memory vector worker could not start: {error}")
+            })?;
+        self.vector_worker = Some(worker);
         Ok(())
     }
 
     fn stop(&mut self) {
-        // Close admission before taking the backup snapshot. Calls that already cloned a store
-        // finish through its SQLite locks; no new application call can acquire a store handle.
+        // Close admission, stop the one owned worker and wait for an in-flight provider batch.
+        // Undrained vector rows remain durable in SQLite and are safe to retry after restart.
+        if let Ok(mut state) = self.handle.state.lock() {
+            state.phase = DomainPhase::Stopped;
+        } else {
+            return;
+        }
+        self.handle.queue.stop();
+        let mut failures = Vec::new();
+        if let Some(worker) = self.vector_worker.take() {
+            if worker.join().is_err() {
+                failures.push("Memory vector worker panicked during shutdown".to_owned());
+            }
+        }
+
         let stores = match self.handle.state.lock() {
             Ok(mut state) => {
-                state.phase = DomainPhase::Stopped;
                 while state.active_calls > 0 {
                     match self.handle.drained.wait(state) {
                         Ok(next) => state = next,
@@ -1458,7 +1570,6 @@ impl Service for MemoryService {
             }
             Err(_) => return,
         };
-        let mut failures = Vec::new();
         for (id, store) in stores {
             if let Err(error) = store.checkpoint_and_backup(&id) {
                 failures.push(format!("{}: {error}", id.as_str()));
@@ -1473,7 +1584,6 @@ impl Service for MemoryService {
         }
     }
 }
-
 pub struct MemoryEmotionServices {
     pub emotion_service: EmotionService,
     pub memory_service: MemoryService,
@@ -1983,6 +2093,42 @@ mod tests {
 
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn memory_vector_queue_coalesces_character_requests_and_stops_cleanly() {
+        let root = test_root("memory-vector-queue");
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, _, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        memory.request_vector_index(&kira).unwrap();
+        memory.request_vector_index(&kira).unwrap();
+        memory.request_vector_index(&ren).unwrap();
+        assert_eq!(
+            memory
+                .queue
+                .state
+                .lock()
+                .unwrap()
+                .pending_vector_characters
+                .len(),
+            2
+        );
+
+        runtime.shutdown();
+        assert!(memory.last_error().unwrap().is_none());
+        assert!(memory.request_vector_index(&kira).is_err());
         let _ = fs::remove_dir_all(root);
     }
 
