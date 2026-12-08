@@ -1194,6 +1194,20 @@ impl MemoryHandle {
         Ok(saved)
     }
 
+    /// Diagnostic count of persisted vectors for this character's active embedding contract.
+    pub fn vector_count(&self, character_id: &CharacterId) -> Result<usize, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let value = store
+            .get_meta(character_id, "vector_count")
+            .map_err(MemoryEmotionError::from)?
+            .unwrap_or_else(|| "0".to_owned());
+        value
+            .parse::<usize>()
+            .map_err(|_| MemoryEmotionError::Persistence(
+                "the stored Memory vector count is invalid".to_owned(),
+            ))
+    }
+
     pub fn stats(&self, character_id: &CharacterId) -> Result<MemoryStats, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         lifecycle::stats(&store, character_id).map_err(Into::into)
@@ -2031,11 +2045,19 @@ mod tests {
             .add_note(&kira, "My preferred instrument is a classical guitar", None)
             .unwrap();
         let deadline = Deadline::after(monotonic.as_ref(), std::time::Duration::from_secs(2));
-        assert_eq!(memory.process_vector_batch(&kira, &deadline).unwrap(), 1);
+        let index_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while memory.vector_count(&kira).unwrap() == 0 {
+            assert!(
+                std::time::Instant::now() < index_deadline,
+                "MemoryService vector worker did not persist the pending embedding"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let hybrid = memory
             .retrieve_with_embedding(&kira, "preferred instrument guitar", 8, &deadline)
             .unwrap();
         assert!(!hybrid.is_empty());
+        assert_eq!(memory.vector_count(&kira).unwrap(), 1);
 
         monotonic.advance(std::time::Duration::from_secs(3));
         let expired = Deadline::after(monotonic.as_ref(), std::time::Duration::ZERO);
