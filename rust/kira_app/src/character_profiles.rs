@@ -5,7 +5,7 @@
 
 use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
