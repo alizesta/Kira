@@ -878,7 +878,7 @@ mod tests {
         ).unwrap();
         let ren = ResolvedVoiceProfile::from_settings(
             "ren", &serde_json::json!({"engine":"piper","voice_id":"A:/voices/ren.onnx"}),
-            &default_engine, &legacy_engine, &rate, &volume, &default_model,
+            &default_engine, &legacy_engine, &rate, &volume, &default_model, &Value::Null,
         ).unwrap();
         let mika = ResolvedVoiceProfile::from_settings(
             "mika", &serde_json::json!({}),
