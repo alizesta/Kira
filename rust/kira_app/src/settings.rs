@@ -1570,6 +1570,10 @@ fn protect_legacy_secrets<S: SecretStore>(
                         || schema.resolve(&path).is_some_and(|spec| spec.sensitive);
                     if sensitive {
                         if let Some(Value::String(current)) = object.get(&key) {
+                            if current.starts_with("dpapi:") && !secret_store.is_configured(current) {
+                                // Never reinterpret a malformed legacy ciphertext as plaintext.
+                                return Err(SettingsError::SecretUnavailable);
+                            }
                             if !current.is_empty() && !secret_store.is_configured(current) {
                                 let protected = secret_store.protect(current.as_bytes())?;
                                 if !secret_store.is_configured(&protected) {
@@ -2177,6 +2181,31 @@ mod tests {
             service.get("character_notes", Some("ren")).expect("isolated read"),
             Value::String(String::new())
         );
+    }
+
+    #[test]
+    fn malformed_dpapi_ciphertext_is_preserved_and_never_reencrypted_as_plaintext() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-bad-secret-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("settings.json");
+        fs::create_dir_all(&directory).expect("directory");
+        let original = br#"{"settings_version":11,"tavily_api_key":"dpapi:%%%bad"}"#;
+        fs::write(&path, original).expect("fixture");
+        assert_eq!(
+            SettingsService::open(
+                JsonFileSettingsRepository::new(&path),
+                DpapiSecretStore,
+                AllowAll,
+                schema(),
+                None,
+            ).err(),
+            Some(SettingsError::SecretUnavailable)
+        );
+        assert_eq!(fs::read(&path).expect("preserved settings"), original);
+        fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
