@@ -135,6 +135,19 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(port.execute("delete_file", "{}", True)["status"], "ok")
         self.assertEqual(dispatcher.calls, [("delete_file", {}, True)])
 
+    def test_chat_action_adapter_formats_restored_approval_result(self):
+        from kira.harness.adapters_chat import _RustActionPort
+
+        result = _ToolResult("delete_file", "ok", "deleted", {"path": "x.txt"}, level=3)
+        capabilities = SimpleNamespace(results=[result])
+        adapter = _RustActionPort(capabilities)
+
+        output = adapter.final_result_output(
+            "delete_file", '{"path":"x.txt"}', "ok", "deleted"
+        )
+
+        self.assertEqual(output, "✅ deleted")
+
     def test_background_model_port_does_not_drop_the_initial_run_message(self):
         from kira.harness.adapters_chat import _RustModelPort
 
