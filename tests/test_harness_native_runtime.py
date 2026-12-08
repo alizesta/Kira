@@ -135,6 +135,16 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(port.execute("delete_file", "{}", True)["status"], "ok")
         self.assertEqual(dispatcher.calls, [("delete_file", {}, True)])
 
+    def test_chat_action_result_hooks_require_exact_argument_correlation(self):
+        from kira.harness.adapters_chat import _RustActionPort
+
+        result = _ToolResult("get_datetime", "ok", "12:00", {"zone": "UTC"}, level=1)
+        capabilities = SimpleNamespace(results=[result])
+        adapter = _RustActionPort(capabilities)
+        self.assertIsNone(adapter.direct_result_output("get_datetime", '{"zone":"local"}', "ok", "12:00"))
+        self.assertIsNone(adapter.final_result_output("get_datetime", '{"zone":"local"}', "ok", "12:00"))
+        self.assertIsNone(adapter.verify("get_datetime", '{"zone":"local"}', "12:00"))
+
     def test_chat_action_adapter_formats_restored_approval_result(self):
         from kira.harness.adapters_chat import _RustActionPort
 
