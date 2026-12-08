@@ -66,20 +66,62 @@ class _RustModelPort:
 class _RustActionPort:
     """Translate the Rust ActionPort wire protocol to the existing guarded ToolRegistry."""
 
-    def __init__(self, capabilities: _Capabilities):
+    def __init__(self, capabilities: _Capabilities, verifiers=None):
         self.capabilities = capabilities
+        self.verifiers = dict(verifiers or {})
+        self._done = set()
 
     def execute(self, name: str, args_json: str, confirmed: bool = False):
+        from .access_tiers import EXCLUDED, tier_of
+        from .contracts.result import Outcome, outcome_of
+        from ..tools.registry import DENIED, NEEDS_CONFIRM, OK, ToolResult
+
         args = json.loads(args_json)
         if not isinstance(args, dict):
             raise ValueError("tool arguments must be a JSON object")
-        result = self.capabilities.execute(name, args, confirmed=confirmed)
+        key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
+        tool = self.capabilities.get(name)
+        if tool is not None and tier_of(tool) == EXCLUDED:
+            result = ToolResult(name, DENIED, "این کار (رمز عبور/بانکی) هرگز خودکار انجام نمی‌شود.", args)
+        elif tool is not None and tool.level >= 3 and key in self._done:
+            result = ToolResult(name, DENIED, "این عملیات حساس در همین اجرا قبلاً انجام شده و دوباره اجرا نشد.", args)
+        else:
+            result = self.capabilities.execute(name, args, confirmed=confirmed)
+        outcome = outcome_of(result)
+        if outcome == Outcome.UNCERTAIN or result.status in ("unknown_outcome", "uncertain"):
+            return {
+                "status": "unknown_outcome",
+                "text": str(result.text or "نتیجهٔ عملیات نامشخص است."),
+                "summary": str(result.summary or ""),
+                "ok": False,
+            }
+        if result.status == NEEDS_CONFIRM:
+            return {
+                "status": NEEDS_CONFIRM,
+                "text": str(result.text or ""),
+                "summary": str(result.summary or ""),
+                "ok": False,
+            }
+        if result.status == OK and tool is not None and tool.level >= 3:
+            self._done.add(key)
         return {
             "status": str(result.status),
             "text": str(result.text or ""),
             "summary": str(result.summary or ""),
             "ok": bool(result.ok),
         }
+
+    def verify(self, name: str, args_json: str, text: str):
+        result = self.capabilities.results[-1] if self.capabilities.results else None
+        if result is None or result.tool != name or result.status != "ok":
+            return None
+        check = self.verifiers.get(name)
+        if check is None:
+            return None
+        try:
+            return bool(check(result.args, result))
+        except Exception:  # noqa: BLE001 - unverifiable is not a success
+            return False
 
     def capability(self, name: str) -> str:
         # Keep the exact existing contract digest so pre-migration approval tickets remain verifiable.
@@ -111,6 +153,9 @@ class _Capabilities:
         self.agent, self.access, self.results = agent, agent.registry.access, []
         self.sources = SourceLog("", str(getattr(agent, "_turn_session_id", "") or "kira"))      # research evidence of this turn, per character (HNS-130)
         self.tainted = False                                   # outlives the turn: a resumed Run still carries what it read
+
+    def get(self, name):
+        return self.agent.registry.get(name)
 
     def execute(self, name, args, confirmed=False):
         if self.tainted:
