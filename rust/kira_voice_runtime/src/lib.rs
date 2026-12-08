@@ -1,4 +1,5 @@
 //! Foundational contracts and bounded audio-buffer primitives for Kira.
+#![allow(unused_imports, unused_mut)]
 mod audio;
 mod asr;
 mod buffer;
