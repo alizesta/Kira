@@ -12,6 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROFILE_SCHEMA_VERSION: u32 = 1;
@@ -522,6 +523,104 @@ where
     }
 }
 
+pub struct CharacterProfileRuntimeService<R, C> {
+    repository: Option<R>,
+    cleaner: Option<C>,
+    default_kira: CharacterProfile,
+    requested_active: Option<String>,
+    shared: Arc<Mutex<Option<CharacterProfileStore<R, C>>>>,
+}
+
+#[derive(Clone)]
+pub struct CharacterProfileHandle<R, C> {
+    shared: Arc<Mutex<Option<CharacterProfileStore<R, C>>>>,
+}
+
+impl<R, C> CharacterProfileHandle<R, C>
+where
+    R: CharacterProfileRepository,
+    C: ProfileDataCleaner,
+{
+    pub fn with<T>(
+        &self,
+        operation: impl FnOnce(&mut CharacterProfileStore<R, C>) -> Result<T, ProfileError>,
+    ) -> Result<T, ProfileError> {
+        let mut guard = self.shared.lock().map_err(|_| ProfileError::LockPoisoned)?;
+        let store = guard.as_mut().ok_or(ProfileError::NotReady)?;
+        operation(store)
+    }
+}
+
+impl<R, C> CharacterProfileRuntimeService<R, C>
+where
+    R: CharacterProfileRepository,
+    C: ProfileDataCleaner,
+{
+    pub fn new(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        requested_active: Option<String>,
+    ) -> Self {
+        Self {
+            repository: Some(repository),
+            cleaner: Some(cleaner),
+            default_kira,
+            requested_active,
+            shared: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn handle(&self) -> CharacterProfileHandle<R, C> {
+        CharacterProfileHandle { shared: Arc::clone(&self.shared) }
+    }
+}
+
+impl<R, C> crate::Service for CharacterProfileRuntimeService<R, C>
+where
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    fn name(&self) -> &'static str {
+        "character_profiles"
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        if self.shared.lock().map_err(|_| "character profile lock is poisoned".to_owned())?.is_some() {
+            return Ok(());
+        }
+        let repository = self.repository.take()
+            .ok_or_else(|| "character profile repository is unavailable".to_owned())?;
+        let cleaner = self.cleaner.take()
+            .ok_or_else(|| "character profile cleaner is unavailable".to_owned())?;
+        let store = CharacterProfileStore::open(
+            repository,
+            cleaner,
+            self.default_kira.clone(),
+            self.requested_active.as_deref(),
+        )
+        .map_err(|error| error.to_string())?;
+        let mut guard = self.shared.lock()
+            .map_err(|_| "character profile lock is poisoned".to_owned())?;
+        *guard = Some(store);
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        self.shared.lock()
+            .map_err(|_| "character profile lock is poisoned".to_owned())?
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(|| "character profile recovery did not initialize its owner".to_owned())
+    }
+
+    fn stop(&mut self) {
+        if let Ok(mut guard) = self.shared.lock() {
+            let _ = guard.take();
+        }
+    }
+}
+
 fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -> Result<CharacterProfile, ProfileError> {
     let mut value = value;
     if let (Some(id), Some(object)) = (fallback_id, value.as_object_mut()) {
@@ -616,6 +715,8 @@ fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProfileError {
     InvalidDefaultProfile,
+    NotReady,
+    LockPoisoned,
     InvalidProfile,
     UnknownProfile,
     CannotDeleteBuiltIn,
@@ -633,6 +734,8 @@ impl std::fmt::Display for ProfileError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::InvalidDefaultProfile => "default character profile is invalid",
+            Self::NotReady => "character profile service is not ready",
+            Self::LockPoisoned => "character profile service lock is unavailable",
             Self::InvalidProfile => "character profile is invalid",
             Self::UnknownProfile => "character profile is not available",
             Self::CannotDeleteBuiltIn => "built-in character profile cannot be deleted",
@@ -654,6 +757,8 @@ impl IntoEnvelope for ProfileError {
     fn code(&self) -> &'static str {
         match self {
             Self::InvalidProfile | Self::InvalidDefaultProfile => "character.invalid",
+            Self::NotReady => "app.not_ready",
+            Self::LockPoisoned => "internal_error",
             Self::UnknownProfile => "character.not_found",
             Self::CannotDeleteBuiltIn => "character.protected",
             Self::CorruptRegistry | Self::FutureSchema => "character.registry",
@@ -666,6 +771,8 @@ impl IntoEnvelope for ProfileError {
     fn safe_message(&self) -> &'static str {
         match self {
             Self::InvalidProfile | Self::InvalidDefaultProfile => "The character profile is invalid.",
+            Self::NotReady => "Character profiles are not ready yet.",
+            Self::LockPoisoned => "Character profiles are temporarily unavailable.",
             Self::UnknownProfile => "The requested character profile is not available.",
             Self::CannotDeleteBuiltIn => "The built-in character cannot be deleted.",
             Self::CorruptRegistry => "Character profiles could not be loaded safely.",
@@ -750,6 +857,35 @@ mod tests {
             default_kira(),
             None,
         ).expect("profile store")
+    }
+
+    #[test]
+    fn runtime_profile_handle_is_scoped_to_recovery_and_shutdown() {
+        let service = CharacterProfileRuntimeService::new(
+            MemoryRepository::default(),
+            MemoryCleaner::default(),
+            default_kira(),
+            None,
+        );
+        let handle = service.handle();
+        let mut runtime = crate::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime composition");
+        assert_eq!(
+            handle.with(|store| Ok(store.active_id().to_owned())),
+            Err(ProfileError::NotReady)
+        );
+        runtime.start().expect("profile recovery");
+        assert_eq!(
+            handle.with(|store| Ok(store.active_id().to_owned())),
+            Ok("kira".to_owned())
+        );
+        runtime.shutdown();
+        assert_eq!(
+            handle.with(|store| Ok(store.active_id().to_owned())),
+            Err(ProfileError::NotReady)
+        );
     }
 
     #[test]
