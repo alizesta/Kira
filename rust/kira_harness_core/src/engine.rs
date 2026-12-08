@@ -177,6 +177,7 @@ pub struct RunState {
     /// Most recent transitions only; old entries are evicted at the fixed bound.
     pub events: VecDeque<(u64, Status)>,
     pub metrics: RunMetrics,
+    subscribers: Vec<Box<dyn FnMut(&str, u64, Status)>>,
     budget: Budget,
     repeat: RepeatGuard,
     step_no: u32,
@@ -258,12 +259,56 @@ pub struct Ports<'p> {
     pub cancel: &'p AtomicBool,
 }
 
+impl RunState {
+    /// Subscribe to subsequent durable transitions. A panicking observer is isolated from the Run.
+    pub fn subscribe<F>(&mut self, callback: F)
+    where
+        F: FnMut(&str, u64, Status) + 'static,
+    {
+        self.subscribers.push(Box::new(callback));
+    }
+
+    fn record_transition(&mut self, sequence: u64, status: Status) {
+        push_event(&mut self.events, (sequence, status));
+        self.metrics.record_terminal(status);
+        for subscriber in &mut self.subscribers {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                subscriber(&self.run_id, sequence, status);
+            }));
+        }
+    }
+}
+
 impl<'a> Engine<'a> {
     pub fn submit(
         &mut self,
         req: &RunRequest,
         limits: Limits,
         ports: &mut Ports,
+    ) -> Result<RunState, EngineError> {
+        self.submit_inner(req, limits, ports, None)
+    }
+
+    /// Submit with an observer installed before the first state transition.
+    pub fn submit_with_subscriber<F>(
+        &mut self,
+        req: &RunRequest,
+        limits: Limits,
+        ports: &mut Ports,
+        subscriber: F,
+    ) -> Result<RunState, EngineError>
+    where
+        F: FnMut(&str, u64, Status) + 'static,
+    {
+        self.submit_inner(req, limits, ports, Some(Box::new(subscriber)))
+    }
+
+    fn submit_inner(
+        &mut self,
+        req: &RunRequest,
+        limits: Limits,
+        ports: &mut Ports,
+        subscriber: Option<Box<dyn FnMut(&str, u64, Status)>>,
     ) -> Result<RunState, EngineError> {
         if req.text.trim().is_empty() {
             return Err(EngineError::Admission("run input is empty"));
@@ -292,6 +337,7 @@ impl<'a> Engine<'a> {
             error: String::new(),
             events: VecDeque::new(),
             metrics: RunMetrics::default(),
+            subscribers: subscriber.into_iter().collect(),
             budget: Budget::new(limits.max_turns, limits.max_active, (self.mono)()),
             repeat: RepeatGuard::default(),
             step_no: 0,
@@ -452,8 +498,7 @@ impl<'a> Engine<'a> {
             .transact(&st.run_id, name, st.sequence, (self.now_unix)(), fx)?;
         st.status = target;
         st.sequence = rec.sequence;
-        push_event(&mut st.events, (rec.sequence, target));
-        st.metrics.record_terminal(target);
+        st.record_transition(rec.sequence, target);
         Ok(())
     }
 
@@ -468,8 +513,7 @@ impl<'a> Engine<'a> {
             .apply(&st.run_id, name, st.sequence, (self.now_unix)())?;
         st.status = target;
         st.sequence = rec.sequence;
-        push_event(&mut st.events, (rec.sequence, target));
-        st.metrics.record_terminal(target);
+        st.record_transition(rec.sequence, target);
         Ok(())
     }
 
@@ -816,6 +860,7 @@ impl<'a> Engine<'a> {
             error: String::new(),
             events: VecDeque::new(),
             metrics: RunMetrics::default(),
+            subscribers: Vec::new(),
             budget,
             repeat: RepeatGuard::default(),
             step_no: cp["step_no"].as_u64().unwrap_or(0) as u32,
