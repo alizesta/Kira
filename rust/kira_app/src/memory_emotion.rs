@@ -1001,8 +1001,20 @@ impl MemoryHandle {
     ) -> Result<Option<ObservationReport>, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        ingest::observe_message(&store, character_id, message_id, role, content, now, flags)
-            .map_err(Into::into)
+        let report = ingest::observe_message(
+            &store,
+            character_id,
+            message_id,
+            role,
+            content,
+            now,
+            flags,
+        )
+        .map_err(MemoryEmotionError::from)?;
+        if report.is_some() {
+            self.schedule_vector_index_after_write(character_id)?;
+        }
+        Ok(report)
     }
 
     /// Build a bounded memory context from this character's own persistent store. Older chat
@@ -1113,6 +1125,16 @@ impl MemoryHandle {
 
     /// Index a bounded batch of pending facts via the explicit provider port. Provider failures,
     /// malformed vectors and expired deadlines leave the queue untouched for a later retry.
+    fn schedule_vector_index_after_write(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<(), MemoryEmotionError> {
+        if self.embedding.is_some() {
+            self.queue.request_vector_index(character_id.clone())?;
+        }
+        Ok(())
+    }
+
     /// Schedule one coalesced character-scoped vector-index drain in the Runtime-owned worker.
     /// No provider is called on the Chat thread. New requests during a drain produce one follow-up
     /// turn rather than one worker per request.
@@ -1207,7 +1229,10 @@ impl MemoryHandle {
     ) -> Result<FactRecord, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        lifecycle::add_note(&store, character_id, text, quote, now).map_err(Into::into)
+        let note = lifecycle::add_note(&store, character_id, text, quote, now)
+            .map_err(MemoryEmotionError::from)?;
+        self.schedule_vector_index_after_write(character_id)?;
+        Ok(note)
     }
 
     pub fn update_item(
@@ -1218,7 +1243,12 @@ impl MemoryHandle {
     ) -> Result<bool, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        lifecycle::update_item(&store, character_id, item_id, text, now).map_err(Into::into)
+        let updated = lifecycle::update_item(&store, character_id, item_id, text, now)
+            .map_err(MemoryEmotionError::from)?;
+        if updated {
+            self.schedule_vector_index_after_write(character_id)?;
+        }
+        Ok(updated)
     }
 
     pub fn delete_item(
@@ -1269,7 +1299,12 @@ impl MemoryHandle {
     ) -> Result<bool, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        lifecycle::maintain(&store, character_id, rows, chat_window, now).map_err(Into::into)
+        let changed = lifecycle::maintain(&store, character_id, rows, chat_window, now)
+            .map_err(MemoryEmotionError::from)?;
+        if changed {
+            self.schedule_vector_index_after_write(character_id)?;
+        }
+        Ok(changed)
     }
 
     pub fn initiative_candidates(
@@ -1291,8 +1326,19 @@ impl MemoryHandle {
     ) -> Result<Option<ModelIngestReport>, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        ingest::ingest_model_facts(&store, character_id, batch_id, raw_json, sources, now)
-            .map_err(Into::into)
+        let result = ingest::ingest_model_facts(
+            &store,
+            character_id,
+            batch_id,
+            raw_json,
+            sources,
+            now,
+        )
+        .map_err(MemoryEmotionError::from)?;
+        if result.is_some() {
+            self.schedule_vector_index_after_write(character_id)?;
+        }
+        Ok(result)
     }
 
     /// Backfill a bounded page of durable Chat rows. The caller supplies host-local date/hour
@@ -1368,6 +1414,9 @@ impl MemoryHandle {
                 .map_err(MemoryEmotionError::from)?;
             report.processed += 1;
             report.last_message_id = Some(message_id.to_owned());
+        }
+        if report.newly_observed > 0 {
+            self.schedule_vector_index_after_write(character_id)?;
         }
         Ok(report)
     }
@@ -1499,6 +1548,18 @@ impl Service for MemoryService {
                 return Err("Memory runtime has not completed recovery".to_owned());
             }
             state.phase = DomainPhase::Ready;
+        }
+
+        for profile in &self.profiles {
+            self.handle
+                .queue
+                .request_vector_index(profile.id.clone())
+                .map_err(|error| {
+                    if let Ok(mut state) = self.handle.state.lock() {
+                        state.phase = DomainPhase::Recovered;
+                    }
+                    format!("Memory vector queue initialization failed: {error}")
+                })?;
         }
 
         let handle = self.handle.clone();
