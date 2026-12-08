@@ -159,6 +159,34 @@ fn plain_answer_completes_with_ordered_durable_transitions() {
 }
 
 #[test]
+fn transition_subscriber_observes_ordered_initial_transitions() {
+    let rig = Rig::new();
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let sink = seen.clone();
+    let (mut m, mut a, c) = (
+        script(vec![say("hello")]),
+        Acts { mode: Mode::Ok, ran: vec![] },
+        AtomicBool::new(false),
+    );
+    let st = rig.engine().submit_with_subscriber(
+        &req("hello"),
+        LIM,
+        &mut Ports { model: &mut m, actions: &mut a, cancel: &c },
+        move |run_id, sequence, status| {
+            sink.borrow_mut().push((run_id.to_owned(), sequence, status));
+        },
+    ).unwrap();
+    let observed = seen.borrow();
+    assert_eq!(observed.len(), st.events.len());
+    assert!(observed.iter().all(|(run_id, _, _)| run_id == "r1"));
+    assert_eq!(
+        observed.iter().map(|(_, _, status)| *status).collect::<Vec<_>>(),
+        vec![Status::Admitted, Status::ContextReady, Status::ModelTurn, Status::Finalizing, Status::Completed]
+    );
+    assert!(observed.windows(2).all(|pair| pair[0].1 < pair[1].1));
+}
+
+#[test]
 fn first_turn_direct_result_tool_completes_without_a_second_model_call() {
     let rig = Rig::new();
     let (mut m, mut a, c) = (
