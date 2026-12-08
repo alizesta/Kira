@@ -30,18 +30,75 @@ impl PyLocalVoiceRuntime{
   let events=match r{Ok(Ok(v))=>{self.poll_error_streak=0;v},Ok(Err(e))=>{self.poll_error_streak=self.poll_error_streak.saturating_add(1);if self.poll_error_streak==1||self.poll_error_streak%100==0{vec![LocalVoiceEvent{kind:"error",turn_epoch:epoch,request_id:None,text:None,code:Some("runtime_poll_failed".into()),message:Some(format!("runtime_poll: {e}"))}]}else{Vec::new()}},Err(_)=>{self.poll_error_streak=self.poll_error_streak.saturating_add(1);if self.poll_error_streak==1||self.poll_error_streak%100==0{vec![LocalVoiceEvent{kind:"error",turn_epoch:epoch,request_id:None,text:None,code:Some("runtime_poll_panicked".into()),message:Some("runtime_poll: native Local Voice polling panicked".into())}]}else{Vec::new()}}};
   let mut out=Vec::with_capacity(events.len());for e in events{let d=PyDict::new(py);d.set_item("type",e.kind)?;d.set_item("turn_epoch",e.turn_epoch)?;if let Some(v)=e.request_id{d.set_item("request_id",v)?;}if let Some(v)=e.text{d.set_item("text",v)?;}if let Some(v)=e.code{d.set_item("code",v)?;}if let Some(v)=e.message{d.set_item("message",v)?;}out.push(d.unbind());}Ok(out)
  }
- fn poll_levels(&self,py:Python<'_>)->PyResult<Py<PyDict>>{let m=self.runtime.as_ref().ok_or_else(||PyRuntimeError::new_err("Local Voice runtime is closed"))?.metrics().map_err(map_audio_error)?;let d=metrics_to_dict(py,&m.device)?;d.bind(py).set_item("input_level",m.input_level)?;d.bind(py).set_item("output_level",m.output_level)?;Ok(d)}
- fn metrics(&self,py:Python<'_>)->PyResult<Py<PyDict>>{
-  let m=self.runtime.as_ref().ok_or_else(||PyRuntimeError::new_err("Local Voice runtime is closed"))?.metrics().map_err(map_audio_error)?;
-  let d=PyDict::new(py);d.set_item("turn_epoch",m.turn_epoch)?;d.set_item("is_speaking",m.is_speaking)?;d.set_item("pending_frame_bytes",m.pending_frame_bytes)?;
-  d.set_item("asr_inference",quantiles_to_dict(py,m.asr_inference)?)?;d.set_item("asr_samples_ns",m.asr_samples_ns)?;
-  d.set_item("tts_submitted",m.tts.submitted)?;d.set_item("tts_synthesized",m.tts.synthesized)?;d.set_item("tts_failed",m.tts.failed)?;d.set_item("tts_cancelled",m.tts.cancelled)?;d.set_item("tts_queue_overflows",m.tts.queue_overflows)?;d.set_item("tts_synthesis_duration",quantiles_to_dict(py,m.tts.synthesis_duration)?)?;
-  d.set_item("device_metrics",metrics_to_dict(py,&m.device)?)?;
-  let s=PyDict::new(py);s.set_item("capture_callback_ns",m.diagnostic_samples.capture_callback_ns)?;s.set_item("playback_callback_ns",m.diagnostic_samples.playback_callback_ns)?;s.set_item("capture_queue_age_ns",m.diagnostic_samples.capture_queue_age_ns)?;s.set_item("playback_queue_age_ns",m.diagnostic_samples.playback_queue_age_ns)?;s.set_item("dsp_processing_ns",m.diagnostic_samples.dsp_processing_ns)?;s.set_item("first_audio_latency_ns",m.diagnostic_samples.first_audio_latency_ns)?;s.set_item("barge_in_latency_ns",m.diagnostic_samples.barge_in_latency_ns)?;s.set_item("level_tap_ns",m.diagnostic_samples.level_tap_ns)?;d.set_item("diagnostic_samples",s)?;d.set_item("input_device",m.input_device)?;d.set_item("output_device",m.output_device)?;Ok(d.unbind())
+ fn poll_levels(&self,py:Python<'_>)->PyResult<Py<PyDict>>{
+  let result=catch_unwind(AssertUnwindSafe(||->PyResult<Py<PyDict>>{
+   let metrics=self.runtime.as_ref()
+    .ok_or_else(||PyRuntimeError::new_err("Local Voice runtime is closed"))?
+    .metrics().map_err(map_audio_error)?;
+   let dict=metrics_to_dict(py,&metrics.device)?;
+   dict.bind(py).set_item("input_level",metrics.input_level)?;
+   dict.bind(py).set_item("output_level",metrics.output_level)?;
+   Ok(dict)
+  }));
+  match result{
+   Ok(value)=>value,
+   Err(_)=>Err(PyRuntimeError::new_err("native Local Voice level polling panicked")),
+  }
  }
- fn is_speaking(&self)->bool{self.runtime.as_ref().map(LocalVoiceRuntime::is_speaking).unwrap_or(false)}
- fn is_closed(&self)->bool{self.runtime.as_ref().map(LocalVoiceRuntime::is_closed).unwrap_or(true)}
- fn close(&mut self,py:Python<'_>)->PyResult<()>{let runtime=self.runtime.take();py.detach(move||drop(runtime));Ok(())}
+ fn metrics(&self,py:Python<'_>)->PyResult<Py<PyDict>>{
+  let result=catch_unwind(AssertUnwindSafe(||->PyResult<Py<PyDict>>{
+   let metrics=self.runtime.as_ref()
+    .ok_or_else(||PyRuntimeError::new_err("Local Voice runtime is closed"))?
+    .metrics().map_err(map_audio_error)?;
+   let dict=PyDict::new(py);
+   dict.set_item("turn_epoch",metrics.turn_epoch)?;
+   dict.set_item("is_speaking",metrics.is_speaking)?;
+   dict.set_item("pending_frame_bytes",metrics.pending_frame_bytes)?;
+   dict.set_item("asr_inference",quantiles_to_dict(py,metrics.asr_inference)?)?;
+   dict.set_item("asr_samples_ns",metrics.asr_samples_ns)?;
+   dict.set_item("tts_submitted",metrics.tts.submitted)?;
+   dict.set_item("tts_synthesized",metrics.tts.synthesized)?;
+   dict.set_item("tts_failed",metrics.tts.failed)?;
+   dict.set_item("tts_cancelled",metrics.tts.cancelled)?;
+   dict.set_item("tts_queue_overflows",metrics.tts.queue_overflows)?;
+   dict.set_item("tts_synthesis_duration",quantiles_to_dict(py,metrics.tts.synthesis_duration)?)?;
+   dict.set_item("device_metrics",metrics_to_dict(py,&metrics.device)?)?;
+   let samples=PyDict::new(py);
+   samples.set_item("capture_callback_ns",metrics.diagnostic_samples.capture_callback_ns)?;
+   samples.set_item("playback_callback_ns",metrics.diagnostic_samples.playback_callback_ns)?;
+   samples.set_item("capture_queue_age_ns",metrics.diagnostic_samples.capture_queue_age_ns)?;
+   samples.set_item("playback_queue_age_ns",metrics.diagnostic_samples.playback_queue_age_ns)?;
+   samples.set_item("dsp_processing_ns",metrics.diagnostic_samples.dsp_processing_ns)?;
+   samples.set_item("first_audio_latency_ns",metrics.diagnostic_samples.first_audio_latency_ns)?;
+   samples.set_item("barge_in_latency_ns",metrics.diagnostic_samples.barge_in_latency_ns)?;
+   samples.set_item("level_tap_ns",metrics.diagnostic_samples.level_tap_ns)?;
+   dict.set_item("diagnostic_samples",samples)?;
+   dict.set_item("input_device",metrics.input_device)?;
+   dict.set_item("output_device",metrics.output_device)?;
+   Ok(dict.unbind())
+  }));
+  match result{
+   Ok(value)=>value,
+   Err(_)=>Err(PyRuntimeError::new_err("native Local Voice metrics collection panicked")),
+  }
+ }
+ fn is_speaking(&self)->bool{
+  match catch_unwind(AssertUnwindSafe(||self.runtime.as_ref().map(LocalVoiceRuntime::is_speaking).unwrap_or(false))){
+   Ok(value)=>value,Err(_)=>false,
+  }
+ }
+ fn is_closed(&self)->bool{
+  match catch_unwind(AssertUnwindSafe(||self.runtime.as_ref().map(LocalVoiceRuntime::is_closed).unwrap_or(true))){
+   Ok(value)=>value,Err(_)=>true,
+  }
+ }
+ fn close(&mut self,py:Python<'_>)->PyResult<()>{
+  let runtime=self.runtime.take();
+  match py.detach(move||catch_unwind(AssertUnwindSafe(||drop(runtime)))){
+   Ok(())=>Ok(()),
+   Err(_)=>Err(PyRuntimeError::new_err("native Local Voice shutdown panicked")),
+  }
+ }
 }
 fn metrics_to_dict(py:Python<'_>,m:&DeviceMetrics)->PyResult<Py<PyDict>>{
  let d=PyDict::new(py);d.set_item("captured_samples",m.captured_samples)?;d.set_item("played_samples",m.played_samples)?;d.set_item("capture_drops",m.capture_drops)?;d.set_item("playback_underruns",m.playback_underruns)?;d.set_item("callback_errors",m.callback_errors)?;d.set_item("capture_queue_depth",m.capture_queue_depth)?;d.set_item("playback_queue_depth",m.playback_queue_depth)?;d.set_item("capture_queue_high_water",m.capture_queue_high_water)?;d.set_item("playback_queue_high_water",m.playback_queue_high_water)?;d.set_item("output_latency_frames",m.output_latency_frames)?;
