@@ -1,19 +1,17 @@
 """Neon companion dashboard skin for the main chat page.
 
-Layout: left column = brand, character cards, New Chat, conversations and working Settings/Tools/Memory/About/Exit
-actions; centre = compact Latest News cards above the live chat; right = the active character portrait and mood panel.
+Layout: left = brand, character cards, New Chat, conversations and working Settings/Tools/Memory/About/Exit actions;
+centre = greeting, compact Latest News cards and the live chat; right = the active character portrait, quick actions and live mood.
 
-Everything is built from the widgets VoiceSettingsController.build_chat_tab() already created (moved, never recreated, so every
-signal and view reference keeps working) plus new widgets. Elements that have no feature behind them yet (Our Bond, Today's
-Vibe, playlist, quote, Home/Voice Call/Memories/Gallery/Journal, Call/Voice/Surprise, the header icons) are display-only: a click
-shows "coming soon" in the status line. Kira's Mood is real: it follows the mood service.
+The shell reuses the widgets created by VoiceSettingsController.build_chat_tab() so the existing chat, character-session,
+conversation and composer signals stay connected. The settings workspace is composed separately around the existing lazy-loaded
+settings pages; it does not duplicate their state or persistence.
 
-Every icon is a neon SVG from assets/icons rendered by ui_icons.make_icon (same bloom everywhere); no emoji or text glyph is used
-as an icon any more, except the character badges of Quick People.
+News cards are compact only on the home dashboard. The full editorial feed remains available through its existing panel and
+character-specific source. Each launcher action routes to its existing application controller or page.
 
-Each step is independent; a missing widget skips that step and an error is logged and leaves that part of the old layout alone.
-Two controller methods overwrite what the skin sets, so they are wrapped on the controller INSTANCE (the class is untouched):
-apply_chat_theme (replaces the page stylesheet), refresh_conversation_list / refresh_tab_buttons (rebuild rows and button text).
+Each skin step is independently guarded: a missing optional widget skips that step and a presentation error is logged without
+interrupting the chat runtime. Controller methods that are wrapped are replaced only on the controller instance, never on the class.
 """
 from __future__ import annotations
 
