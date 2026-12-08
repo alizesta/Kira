@@ -47,6 +47,9 @@ class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
         def direct_result_output(self, _tool, _args_json, _status, _text):
             return None
 
+        def final_result_output(self, _tool, _args_json, _status, _text):
+            return "✅ deleted"
+
     def _engine(self, policy="policy-v1"):
         store = kira_harness_core.RunStore(None)
         return kira_harness_core.HarnessEngine(store, policy)
@@ -96,7 +99,7 @@ class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
         completed = engine.resume(model, actions, True, True)
 
         self.assertEqual(completed["status"], "completed")
-        self.assertEqual(completed["output"], "ok: deleted")
+        self.assertEqual(completed["output"], "✅ deleted")
         self.assertEqual(actions.executed, [
             ("delete_file", '{"path":"x.txt"}', False),
             ("delete_file", '{"path":"x.txt"}', True),
