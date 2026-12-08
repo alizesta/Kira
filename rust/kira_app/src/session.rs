@@ -229,6 +229,18 @@ impl SessionManager {
         }
         Ok(live.requests.into_iter().collect())
     }
+
+    /// Drains all outstanding requests during Runtime shutdown.
+    pub fn drain_all_requests(&mut self) -> Vec<RequestId> {
+        let requests = self.sessions.values_mut()
+            .flat_map(|live| live.requests.drain())
+            .collect();
+        self.sessions.clear();
+        self.by_character.clear();
+        self.conversations.clear();
+        self.focused = None;
+        requests
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -321,8 +333,14 @@ where
 }
 
 /// Runtime-owned session authority initialized from the recovered profile registry.
+pub trait SessionRequestCanceller: Send + Sync {
+    /// Cancels exactly the supplied requests; implementations must not broaden the scope.
+    fn cancel_requests(&self, requests: &[RequestId]);
+}
+
 pub struct SessionRuntimeService<R, C> {
     profiles: CharacterProfileHandle<R, C>,
+    canceller: Arc<dyn SessionRequestCanceller>,
     shared: Arc<Mutex<Option<SessionManager>>>,
 }
 
@@ -406,9 +424,13 @@ where
     R: CharacterProfileRepository,
     C: ProfileDataCleaner,
 {
-    pub fn new(profiles: CharacterProfileHandle<R, C>) -> Self {
+    pub fn new(
+        profiles: CharacterProfileHandle<R, C>,
+        canceller: Arc<dyn SessionRequestCanceller>,
+    ) -> Self {
         Self {
             profiles,
+            canceller,
             shared: Arc::new(Mutex::new(None)),
         }
     }
@@ -458,6 +480,10 @@ where
 
     fn stop(&mut self) {
         if let Ok(mut guard) = self.shared.lock() {
+            if let Some(manager) = guard.as_mut() {
+                let requests = manager.drain_all_requests();
+                self.canceller.cancel_requests(&requests);
+            }
             let _ = guard.take();
         }
     }
