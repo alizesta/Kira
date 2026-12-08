@@ -35,13 +35,17 @@ def build(lang="en"):
     body.addWidget(area, 1)
     sidebar = QFrame(area)
     sidebar.setFixedWidth(154)
+    sidebar_layout = QVBoxLayout(sidebar)
+    new_chat_btn = QPushButton("＋ New Chat", sidebar)
+    new_chat_btn.setObjectName("newChatButton")
+    sidebar_layout.addWidget(new_chat_btn)
     conversation_list = QListWidget(sidebar)
-    QVBoxLayout(sidebar).addWidget(conversation_list, 1)
+    sidebar_layout.addWidget(conversation_list, 1)
     chat_card = QFrame(area)
     area_layout.addWidget(sidebar)
     area_layout.addWidget(chat_card, 1)
 
-    calls = SimpleNamespace(tabs=[], mood={"emotion": "calm", "behavior": "relaxed"})
+    calls = SimpleNamespace(tabs=[], memory=[], quit=[], about=[], mood={"emotion": "calm", "behavior": "relaxed"})
 
     def refresh_conversation_list():
         """Like SessionController.refresh_conversation_list: rebuilds one active row with an options button."""
@@ -62,6 +66,7 @@ def build(lang="en"):
         refresh_conversation_list=refresh_conversation_list,
         refresh_tab_buttons=lambda: None,
         update_mood_indicator=lambda: None,
+        open_memory_dialog=lambda: calls.memory.append(True),
     )
 
     def missing_avatar(profile, root):
@@ -73,7 +78,8 @@ def build(lang="en"):
     status = QLabel()
     views = SimpleNamespace(
         chat_page=page, avatar_card=avatar_card, char_tabs_row=tabs_row, conversation_list=conversation_list,
-        char_tab_buttons={"kira": QPushButton("Kira")}, status=status, tab_keys=["tab_chat", "tab_general"],
+        char_tab_buttons={"kira": QPushButton("Kira")}, new_chat_btn=new_chat_btn,
+        status=status, tab_keys=["tab_chat", "tab_general", "tab_voice", "tab_char", "tab_appearance", "tab_ai", "tab_eye"],
     )
     context = SimpleNamespace(
         views=views,
@@ -82,11 +88,12 @@ def build(lang="en"):
             settings={"ui_lang": lang}, character_service=character_service,
             mood_service=SimpleNamespace(current=lambda character_id="": dict(calls.mood)),
         ),
-        controllers=SimpleNamespace(require=lambda name: session),
+        controllers=SimpleNamespace(require=lambda name: session if name == "session" else SimpleNamespace(quit_app=lambda: calls.quit.append(True))),
     )
     return context, SimpleNamespace(
         page=page, tabs=tabs, tabs_row=tabs_row, body=body, avatar_card=avatar_card, area=area, area_layout=area_layout,
-        sidebar=sidebar, chat_card=chat_card, session=session, list=conversation_list, status=status, calls=calls,
+        sidebar=sidebar, chat_card=chat_card, session=session, list=conversation_list,
+        new_chat_btn=new_chat_btn, status=status, calls=calls,
     )
 
 
@@ -132,29 +139,55 @@ class ChatShellTests(unittest.TestCase):
         self.assertIs(p.body.itemAt(p.body.count() - 1).widget(), p.avatar_card)
         self.assertEqual(p.area_layout.direction(), QBoxLayout.Direction.LeftToRight)
 
-    def test_navigation_opens_real_tabs_and_marks_the_rest_as_coming_soon(self):
+    def test_launcher_sidebar_matches_reference_actions_and_uses_real_handlers(self):
         context, p = build()
         chat_shell.apply_chat_shell(context)
         buttons = {b.text().strip(): b for b in p.page.findChildren(QPushButton, "navItem")}
-        self.assertTrue(buttons["Chat"].isChecked())
-        buttons["Settings"].click()
-        self.assertEqual(p.calls.tabs, [1])
-        self.assertTrue(buttons["Chat"].isChecked())           # the chat page stays the current page
-        buttons["Memories"].click()
-        self.assertEqual(p.status.text(), "Coming soon")
+        self.assertEqual(set(buttons), {"⚙   Settings", "⌘   Tools", "Memory", "About", "⏻   Exit"})
+        buttons["⚙   Settings"].click()
+        self.assertEqual(p.calls.tabs, [4])
+        buttons["Memory"].click()
+        self.assertEqual(p.calls.memory, [True])
+        with patch.object(chat_shell.QMessageBox, "about") as about:
+            buttons["About"].click()
+        about.assert_called_once()
+        buttons["⏻   Exit"].click()
+        self.assertEqual(p.calls.quit, [True])
 
-    def test_aiwu_opens_the_feed_for_the_active_character(self):
+    def test_tools_menu_contains_real_settings_destinations(self):
+        context, p = build()
+        chat_shell.apply_chat_shell(context)
+        buttons = {b.text().strip(): b for b in p.page.findChildren(QPushButton, "navItem")}
+        with patch.object(chat_shell.QMenu, "exec") as popup:
+            buttons["⌘   Tools"].click()
+        popup.assert_called_once()
+        menu = popup.call_args[0][0] if popup.call_args else None
+        self.assertIsNotNone(menu)
+        labels = [action.text() for action in menu.actions()]
+        self.assertIn("Skills & Tools", labels)
+        self.assertIn("Voice & Conversation", labels)
+        self.assertIn("Eye Vision", labels)
+
+    def test_latest_news_is_visible_on_the_home_dashboard(self):
         context, p = build()
         panel = _FeedPanel(p.avatar_card)
         p.avatar_card.layout().addWidget(panel)
         context.views.news_feed_panel = panel
         chat_shell.apply_chat_shell(context)
-        buttons = {b.text().strip(): b for b in p.page.findChildren(QPushButton, "navItem")}
-        buttons["AIWU"].click()
         self.assertEqual(panel.opened_for, ["kira"])
         self.assertFalse(panel.isHidden())
-        self.assertTrue(p.chat_card.isHidden())
-        self.assertTrue(buttons["AIWU"].isChecked())
+        center = p.area.findChild(QWidget, "dashCenter")
+        self.assertIs(panel.parentWidget(), center)
+        self.assertFalse(p.chat_card.isHidden())
+
+    def test_new_chat_button_and_character_cards_are_visible_in_left_launcher(self):
+        context, p = build()
+        chat_shell.apply_chat_shell(context)
+        left = p.page.findChild(QScrollArea, "dashLeftScroll")
+        self.assertTrue(left.isAncestorOf(p.tabs))
+        self.assertTrue(left.isAncestorOf(p.new_chat_btn))
+        self.assertFalse(p.new_chat_btn.isHidden())
+        self.assertEqual(p.tabs_row.direction(), QBoxLayout.Direction.TopToBottom)
 
     def test_display_only_widgets_say_coming_soon(self):
         context, p = build()
