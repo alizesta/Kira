@@ -135,6 +135,17 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(port.execute("delete_file", "{}", True)["status"], "ok")
         self.assertEqual(dispatcher.calls, [("delete_file", {}, True)])
 
+    def test_chat_runtime_factory_uses_legacy_loop_only_when_extension_is_unavailable(self):
+        from unittest.mock import patch
+        from kira.harness import adapters_chat
+
+        legacy = object()
+        with patch("kira.harness.native.core", return_value=SimpleNamespace()), patch(
+            "kira.harness.runtime.HarnessRuntime", return_value=legacy
+        ):
+            selected = adapters_chat.create_runtime(object(), object(), max_turns=1)
+        self.assertIs(selected, legacy)
+
     def test_legacy_and_native_adapters_share_the_same_capability_digest(self):
         from kira.harness.capability_digest import capability_digest
         from kira.harness.runtime import _capability
