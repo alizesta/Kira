@@ -316,12 +316,26 @@ class _NewsCard(QFrame):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setLayoutDirection(Qt.RightToLeft)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(13, 13, 13, 13)
-        layout.setSpacing(9)
+        self._compact_dashboard = bool(getattr(panel, "_dashboard_compact", False))
+        if self._compact_dashboard:
+            layout = QHBoxLayout(self)
+            layout.setContentsMargins(8, 8, 8, 8)
+            layout.setSpacing(8)
+        else:
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(13, 13, 13, 13)
+            layout.setSpacing(9)
 
         self.cover = _CoverImageLabel(self)
-        layout.addWidget(self.cover)
+        if self._compact_dashboard:
+            self.cover.setFixedSize(68, 68)
+            layout.addWidget(self.cover, 0, Qt.AlignVCenter)
+            text_layout = QVBoxLayout()
+            text_layout.setContentsMargins(0, 0, 0, 0)
+            text_layout.setSpacing(3)
+        else:
+            layout.addWidget(self.cover)
+            text_layout = layout
 
         mark = SENTIMENT_MARKS.get(self.sentiment or "")
         if mark is not None:
@@ -347,14 +361,14 @@ class _NewsCard(QFrame):
         meta.setObjectName("newsCardCategory")
         meta.setWordWrap(True)
         meta.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(meta)
+        text_layout.addWidget(meta)
 
         title = QLabel(str(item.get("title") or "خبر"), self)
         title.setObjectName("newsCardTitle")
         title.setWordWrap(True)
         title.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         title.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layout.addWidget(title)
+        text_layout.addWidget(title)
 
         editorial_text = str(item.get("summary") or "برای این خبر توضیح بیشتری در دسترس نیست.")
         editorial_text = editorial_text.partition("\nمنابع تکمیلی:")[0].strip()
@@ -368,8 +382,8 @@ class _NewsCard(QFrame):
         body.setWordWrap(True)
         body.setAlignment(Qt.AlignRight | Qt.AlignTop)
         body.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        body.setMaximumHeight(84)
-        layout.addWidget(body)
+        body.setMaximumHeight(36 if self._compact_dashboard else 84)
+        text_layout.addWidget(body)
         if confidence:
             confidence_label = QLabel(confidence, self)
             confidence_label.setObjectName("newsCardConfidence")
@@ -378,15 +392,25 @@ class _NewsCard(QFrame):
                 f"color:{theme['chip']};font-size:11px;background:rgba({theme['chip_bg']},65);"
                 f"border:1px solid rgba({theme['chip_edge']},90);border-radius:7px;padding:4px 8px;"
             )
-            layout.addWidget(confidence_label)
+            if not self._compact_dashboard:
+                text_layout.addWidget(confidence_label)
 
-        layout.addStretch(1)
-        open_button = QPushButton("مشاهدهٔ گزارش اصلی  ↗", self)
+        if self._compact_dashboard:
+            text_layout.addStretch(1)
+            layout.addLayout(text_layout, 1)
+        else:
+            layout.addStretch(1)
+        open_button = QPushButton("↗" if self._compact_dashboard else "مشاهدهٔ گزارش اصلی  ↗", self)
         open_button.setObjectName("newsCardOpen")
         open_button.setCursor(Qt.PointingHandCursor)
         article_url = str(item.get("url") or "").strip()
         open_button.clicked.connect(lambda _checked=False, url=article_url: _open_source(url))
-        layout.addWidget(open_button)
+        if self._compact_dashboard:
+            open_button.setFixedSize(28, 28)
+            open_button.setToolTip("مشاهدهٔ گزارش اصلی")
+            layout.addWidget(open_button, 0, Qt.AlignVCenter)
+        else:
+            layout.addWidget(open_button)
 
         panel._register_image(article_url, str(item.get("image_url") or ""), self.cover)
 
@@ -453,6 +477,7 @@ class NewsFeedPanel(QFrame):
         self._settings = settings if isinstance(settings, dict) else {}
         self._character_id = "kira"
         self._expanded = True
+        self._dashboard_compact = False
         self._render_signature = None
         self._image_cache: OrderedDict[str, bytes] = OrderedDict()
         self._image_cache_bytes = 0
@@ -575,14 +600,49 @@ class NewsFeedPanel(QFrame):
         else:
             self.region_status.setText("موقعیت میکا هنوز تأیید نشده؛ پیشنهاد GPS/IP را بررسی و تأیید کن.")
 
+    def set_dashboard_compact(self, enabled: bool = True):
+        """Switch between the full editorial feed and the compact home-dashboard strip."""
+        enabled = bool(enabled)
+        if self._dashboard_compact == enabled:
+            return
+        self._dashboard_compact = enabled
+        if enabled:
+            self.region_row.hide()
+            self.status_label.hide()
+            self.toggle_button.hide()
+            self.refresh_button.setText("↻")
+            self.refresh_button.setFixedWidth(34)
+            self.refresh_button.setToolTip("به‌روزرسانی خبرهای شخصیت فعال")
+            self.title_label.setText("✦ آخرین خبرها")
+            self.setMinimumHeight(166)
+            self.setMaximumHeight(190)
+            self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        else:
+            self.status_label.show()
+            self.toggle_button.show()
+            self.refresh_button.setText("↻  به‌روزرسانی")
+            self.refresh_button.setMinimumWidth(0)
+            self.refresh_button.setMaximumWidth(16777215)
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(16777215)
+            self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            self.title_label.setText(
+                _CHARACTER_LABELS.get(self._character_id, f"{self._character_id or 'شخصیت'} · فید خبری اختصاصی تعریف نشده")
+            )
+            self.region_row.setVisible(self._character_id == "mika")
+        self._render_signature = None
+        self.refresh_view()
+        self._refresh_card_widths()
+
     def set_character(self, character_id: str):
         cid = str(character_id or "").strip().lower()
         self._character_id = cid
         self.setStyleSheet(_card_style(cid))                          # scrollbar and empty-state colours follow the character
         self.title_label.setText(
-            _CHARACTER_LABELS.get(cid, f"{cid or 'شخصیت'} · فید خبری اختصاصی تعریف نشده")
+            "✦ آخرین خبرها" if self._dashboard_compact
+            else _CHARACTER_LABELS.get(cid, f"{cid or 'شخصیت'} · فید خبری اختصاصی تعریف نشده")
         )
-        self.region_row.setVisible(cid == "mika")
+        self.region_row.setVisible(not self._dashboard_compact and cid == "mika")
         self.refresh_button.setEnabled(cid in CHARACTER_IDS)
         self._render_signature = None
         self.refresh_view()
@@ -740,13 +800,21 @@ class NewsFeedPanel(QFrame):
         available_h = viewport.height() - margins.top() - margins.bottom() - spacing
         if available_w <= 0:
             return
-        width = max(190, available_w // 3)
-        height = max(250, available_h // 2)
-        cover = max(70, min(190, int(height * 0.34)))
-        for card in self.cards_container.findChildren(_NewsCard):
-            card.setFixedSize(width, height)
-            card.cover.setMinimumHeight(0)
-            card.cover.setFixedHeight(cover)
+        if self._dashboard_compact:
+            width = max(150, available_w // 3)
+            height = max(112, available_h)
+            cover = max(54, min(72, height - 16))
+            for card in self.cards_container.findChildren(_NewsCard):
+                card.setFixedSize(width, height)
+                card.cover.setFixedSize(cover, cover)
+        else:
+            width = max(190, available_w // 3)
+            height = max(250, available_h // 2)
+            cover = max(70, min(190, int(height * 0.34)))
+            for card in self.cards_container.findChildren(_NewsCard):
+                card.setFixedSize(width, height)
+                card.cover.setMinimumHeight(0)
+                card.cover.setFixedHeight(cover)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
