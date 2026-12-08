@@ -772,8 +772,11 @@ def initialize_main_window(
         current = self.views.tabs.currentIndex()
         in_settings = current != 0
         settings_nav.setVisible(in_settings)
-        toolbar_frame.setVisible(not in_settings)
-        self.views.menu_btn.setVisible(not in_settings)
+        # The launcher sidebar and settings category rail have replaced the old
+        # hamburger toolbar. Keep it hidden so the two navigation systems never
+        # compete for the same screen space.
+        toolbar_frame.hide()
+        self.views.menu_btn.hide()
         self.views.save_btn.setVisible(in_settings)
         for tab_key, button in settings_nav_buttons.items():
             button.setChecked(current == self.views.tab_keys.index(tab_key))
