@@ -10,6 +10,7 @@ pub mod memory_embedding;
 pub mod memory_emotion;
 pub mod session;
 pub mod settings;
+pub mod startup_health;
 pub mod voice;
 
 use kira_core::boundary::IntoEnvelope;
