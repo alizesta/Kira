@@ -409,9 +409,10 @@ where
         let profile = self.profiles.get(profile_id).cloned().ok_or(ProfileError::UnknownProfile)?;
         if self.active_id != profile_id {
             let next_active = profile_id.to_owned();
+            let profiles = self.profile_values();
             let revision = self.repository.commit(
                 self.revision,
-                &self.profile_values(),
+                &profiles,
                 &next_active,
             )?;
             self.active_id = next_active;
@@ -514,7 +515,8 @@ where
     }
 
     fn persist(&mut self) -> Result<u64, ProfileError> {
-        self.repository.commit(self.revision, &self.profile_values(), &self.active_id)
+        let profiles = self.profile_values();
+        self.repository.commit(self.revision, &profiles, &self.active_id)
     }
 
     fn new_profile_id(&self, name: &str) -> String {
