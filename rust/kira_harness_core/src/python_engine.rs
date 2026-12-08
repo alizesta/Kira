@@ -11,8 +11,8 @@ use crate::store::RunStore;
 use crate::{Status, NAMES};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyModule};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use pyo3::types::{PyDict, PyList};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -436,17 +436,12 @@ fn now_unix() -> i64 {
 }
 
 fn secure_nonce() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let secure = Python::attach(|py| -> PyResult<String> {
-        PyModule::import(py, "secrets")?
-            .getattr("token_urlsafe")?
-            .call1((24,))?
-            .extract::<String>()
-    });
-    secure.unwrap_or_else(|_| {
-        let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-        format!("{:x}-{:x}-{:x}", now_unix(), std::process::id(), counter)
-    })
+    // Approval tickets must never fall back to predictable time/PID/counter material.
+    let mut bytes = [0_u8; 32];
+    if getrandom::fill(&mut bytes).is_err() {
+        return String::new();
+    }
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn notify_all(callbacks: &[Py<PyAny>], run_id: &str, sequence: u64, status: Status) {
