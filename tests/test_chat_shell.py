@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
-    QToolButton, QVBoxLayout, QWidget,
+    QProgressBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from kira.ui import chat_shell
@@ -223,10 +223,22 @@ class ChatShellTests(unittest.TestCase):
     def test_mood_card_follows_the_real_mood(self):
         context, p = build()
         chat_shell.apply_chat_shell(context)
-        p.calls.mood = {"emotion": "happy", "behavior": "energetic"}
+        p.calls.mood = {
+            "emotion": "happy",
+            "intensity": 70,
+            "behavior": "energetic",
+            "energy": 85,
+            "energy_label": "active",
+        }
         p.session.update_mood_indicator()
         self.assertIn("Happy", texts(p.avatar_card))
         self.assertIn("Energetic", texts(p.avatar_card))
+        mood_bar = p.avatar_card.findChild(QProgressBar, "moodIntensityBar")
+        energy_bar = p.avatar_card.findChild(QProgressBar, "moodEnergyBar")
+        self.assertIsNotNone(mood_bar)
+        self.assertIsNotNone(energy_bar)
+        self.assertEqual(mood_bar.value(), 70)
+        self.assertEqual(energy_bar.value(), 85)
 
     def test_character_mood_face_uses_the_current_session_character(self):
         context, _ = build()
