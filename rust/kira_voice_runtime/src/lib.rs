@@ -8,6 +8,7 @@ mod contracts;
 mod error;
 mod events;
 mod lifecycle;
+mod local;
 pub mod routing;
 mod tts;
 mod tts_wav;
@@ -25,6 +26,7 @@ pub use contracts::{AsrEngine, CaptureDevice, PlaybackDevice, ProviderTransport,
 pub use error::{AudioError, AudioResult};
 pub use events::{RuntimeCommand, RuntimeEvent, RuntimeRoute, TtsRequest};
 pub use lifecycle::RuntimeState;
+pub use local::{LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics, LocalVoiceRuntime};
 pub use routing::{resolve_voice_route, RouteCapabilities, RouteDecision, VoiceRoute, VoiceSettingsSnapshot, VOICE_SETTINGS_SCHEMA_VERSION};
 
 pub use devices::{enumerate_devices, AudioDeviceRuntime, AudioPlaybackRuntime, CaptureReceiver, DeviceDescriptor, DeviceDiagnosticsHandle, DeviceMetrics, DeviceMonitor, EndpointDirection, EndpointId, PlaybackLevelSnapshot, PlaybackSender};
