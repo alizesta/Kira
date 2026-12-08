@@ -178,7 +178,11 @@ fn pending_payload_matches(payload: &str, expected: &Pending) -> bool {
         return false;
     };
     if value.as_object().is_some_and(|object| {
-        object.len() == 1 && object.get("checkpoint_unavailable") == Some(&serde_json::Value::Bool(true))
+        object.len() == 1
+            && object
+                .get("checkpoint_unavailable")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
     }) {
         return true;
     }
