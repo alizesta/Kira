@@ -1,0 +1,245 @@
+//! Cooperative cancellation tree and the request lifecycle registry (KRP-016).
+//! Cancelling a parent cancels every child; a request has exactly one terminal outcome and a
+//! completion that wins the race stays completed (cancellation never fabricates a stop).
+
+use kira_core::kernel::{Deadline, MonotonicClock, RequestId};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+#[derive(Clone, Debug, Default)]
+pub struct CancelToken {
+    flag: Arc<AtomicBool>,
+    children: Arc<Mutex<Vec<CancelToken>>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl CancelToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn child(&self) -> Self {
+        let c = Self::new();
+        if self.is_cancelled() {
+            c.cancel();
+        }
+        lock(&self.children).push(c.clone());
+        c
+    }
+
+    pub fn cancel(&self) {
+        if !self.flag.swap(true, Ordering::SeqCst) {
+            let kids: Vec<CancelToken> = lock(&self.children).clone();
+            for k in kids {
+                k.cancel();
+            }
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+
+    /// The flag a blocking adapter (model stream, worker) can poll without knowing the tree.
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        self.flag.clone()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum RegistryError {
+    Duplicate,
+    Unknown,
+    Full,
+}
+
+struct Entry {
+    token: CancelToken,
+    deadline: Option<Deadline>,
+    outcome: Option<Outcome>,
+}
+
+/// One registry maps request IDs to their cancellation handle and terminal state.
+pub struct RequestRegistry {
+    max_live: usize,
+    entries: Mutex<HashMap<RequestId, Entry>>,
+}
+
+impl RequestRegistry {
+    pub fn new(max_live: usize) -> Self {
+        Self {
+            max_live,
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn begin(
+        &self,
+        id: RequestId,
+        deadline: Option<Deadline>,
+    ) -> Result<CancelToken, RegistryError> {
+        let mut e = lock(&self.entries);
+        if e.contains_key(&id) {
+            return Err(RegistryError::Duplicate);
+        }
+        if e.values().filter(|x| x.outcome.is_none()).count() >= self.max_live {
+            return Err(RegistryError::Full);
+        }
+        let token = CancelToken::new();
+        e.insert(
+            id,
+            Entry {
+                token: token.clone(),
+                deadline,
+                outcome: None,
+            },
+        );
+        Ok(token)
+    }
+
+    /// Cooperative: returns whether the request was still live. A finished request is left untouched.
+    pub fn cancel(&self, id: &RequestId) -> Result<bool, RegistryError> {
+        let e = lock(&self.entries);
+        let entry = e.get(id).ok_or(RegistryError::Unknown)?;
+        if entry.outcome.is_some() {
+            return Ok(false);
+        }
+        entry.token.cancel();
+        Ok(true)
+    }
+
+    /// Records the single terminal outcome; the first one wins, later calls return the stored one.
+    pub fn finish(&self, id: &RequestId, outcome: Outcome) -> Result<Outcome, RegistryError> {
+        let mut e = lock(&self.entries);
+        let entry = e.get_mut(id).ok_or(RegistryError::Unknown)?;
+        Ok(*entry.outcome.get_or_insert(outcome))
+    }
+
+    pub fn outcome(&self, id: &RequestId) -> Option<Outcome> {
+        lock(&self.entries).get(id).and_then(|e| e.outcome)
+    }
+
+    /// Cancels every live request whose deadline has passed.
+    pub fn expire(&self, clock: &dyn MonotonicClock) -> usize {
+        let e = lock(&self.entries);
+        let mut n = 0;
+        for entry in e.values() {
+            if entry.outcome.is_none()
+                && !entry.token.is_cancelled()
+                && entry.deadline.is_some_and(|d| d.expired(clock))
+            {
+                entry.token.cancel();
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Drops finished entries so the registry stays bounded.
+    pub fn reap(&self) -> usize {
+        let mut e = lock(&self.entries);
+        let before = e.len();
+        e.retain(|_, v| v.outcome.is_none());
+        before - e.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kira_core::kernel::ManualClock;
+    use std::time::Duration;
+
+    fn id(s: &str) -> RequestId {
+        RequestId::new(s).unwrap()
+    }
+
+    #[test]
+    fn parent_cancel_reaches_every_child_and_late_children() {
+        let root = CancelToken::new();
+        let (a, b) = (root.child(), root.child());
+        let grand = a.child();
+        root.cancel();
+        assert!(a.is_cancelled() && b.is_cancelled() && grand.is_cancelled());
+        assert!(root.child().is_cancelled());
+    }
+
+    #[test]
+    fn child_cancel_does_not_cancel_the_parent() {
+        let root = CancelToken::new();
+        let c = root.child();
+        c.cancel();
+        assert!(!root.is_cancelled());
+    }
+
+    #[test]
+    fn completion_that_wins_the_race_stays_completed() {
+        let r = RequestRegistry::new(4);
+        let t = r.begin(id("r1"), None).unwrap();
+        assert_eq!(
+            r.finish(&id("r1"), Outcome::Completed),
+            Ok(Outcome::Completed)
+        );
+        assert_eq!(r.cancel(&id("r1")), Ok(false));
+        assert!(!t.is_cancelled());
+        assert_eq!(
+            r.finish(&id("r1"), Outcome::Cancelled),
+            Ok(Outcome::Completed)
+        );
+    }
+
+    #[test]
+    fn cancel_then_terminal_is_recorded_once_and_unknown_is_an_error() {
+        let r = RequestRegistry::new(4);
+        let t = r.begin(id("r1"), None).unwrap();
+        assert_eq!(r.cancel(&id("r1")), Ok(true));
+        assert!(t.is_cancelled());
+        assert_eq!(
+            r.finish(&id("r1"), Outcome::Cancelled),
+            Ok(Outcome::Cancelled)
+        );
+        assert_eq!(r.cancel(&id("zz")), Err(RegistryError::Unknown));
+        assert_eq!(
+            r.begin(id("r1"), None).err(),
+            Some(RegistryError::Duplicate)
+        );
+    }
+
+    #[test]
+    fn registry_is_bounded_and_reaps_finished_requests() {
+        let r = RequestRegistry::new(2);
+        r.begin(id("a"), None).unwrap();
+        r.begin(id("b"), None).unwrap();
+        assert_eq!(r.begin(id("c"), None).err(), Some(RegistryError::Full));
+        r.finish(&id("a"), Outcome::Completed).unwrap();
+        assert!(r.begin(id("c"), None).is_ok());
+        assert_eq!(r.reap(), 1);
+    }
+
+    #[test]
+    fn deadlines_cancel_without_sleeping() {
+        let clock = ManualClock::new(0);
+        let r = RequestRegistry::new(4);
+        let t = r
+            .begin(
+                id("slow"),
+                Some(Deadline::after(&clock, Duration::from_secs(5))),
+            )
+            .unwrap();
+        assert_eq!(r.expire(&clock), 0);
+        clock.advance(Duration::from_secs(6));
+        assert_eq!(r.expire(&clock), 1);
+        assert!(t.is_cancelled());
+    }
+}
