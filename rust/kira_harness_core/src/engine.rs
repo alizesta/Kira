@@ -93,6 +93,11 @@ pub trait ActionPort {
     fn redact(&self, text: &str) -> String {
         text.to_owned()
     }
+    /// Return a complete user-facing answer for a successful, self-explanatory first-turn tool.
+    /// The adapter owns the allowlist and formatting; the engine only owns the one-turn policy.
+    fn direct_result_output(&self, _call: &Call, _status: &str, _text: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -465,6 +470,7 @@ impl<'a> Engine<'a> {
 
     fn run_loop(&mut self, st: &mut RunState, ports: &mut Ports) -> Result<(), EngineError> {
         while !self.stop_if_cancelled(st, ports)? {
+            let first_turn = !st.messages.iter().any(|m| m.role == "assistant");
             let exhausted = st.budget.take_turn((self.mono)());
             if !exhausted.is_empty() {
                 st.error = exhausted.into();
@@ -539,6 +545,16 @@ impl<'a> Engine<'a> {
             self.execute(st, &call, false, ports)?;
             if st.status != Status::ActionResult {
                 return Ok(());
+            }
+            if first_turn && reply.calls.len() == 1 {
+                if let Some((true, status, text)) = st.last.as_ref() {
+                    if let Some(output) = ports.actions.direct_result_output(&call, status, text) {
+                        st.output = output;
+                        self.to(st, Status::Finalizing)?;
+                        self.to(st, Status::Completed)?;
+                        return Ok(());
+                    }
+                }
             }
         }
         Ok(())
