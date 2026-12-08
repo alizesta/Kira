@@ -56,3 +56,39 @@
 - GitHub Actions were not run.
 - Therefore no Rust compile, Rust test, PyO3 import, Python project test, Windows test or runtime acceptance is claimed.
 - Rollback: revert the new PyO3 module/registration and Python adapter/caller imports as a coordinated change; keep the existing legacy Runtime until the new path has passed the owner acceptance gates.
+
+
+## Addendum — 2026-12-09: cancellation, approval integrity and bridge hardening
+
+The source bridge and caller wiring have continued beyond the initial handoff:
+
+- The PyO3 verifier adapter now distinguishes a missing verifier (`None`) from a verifier that raises or returns an invalid type (`Some(false)`). A verifier failure can no longer be silently treated as a successful unverified action.
+- PyO3 `cancel()` sets the atomic signal before attempting a nonblocking lock. It returns immediately when an active Engine owns the lock, allowing a Python callback to cancel its own Run without deadlocking. A paused Run is transitioned to Cancelled immediately and its durable pending row is consumed.
+- Cancellation is not reset on `submit` or `resume`; the per-Run Engine is one-shot. A cancel signal set before admission is honoured and prevents the model provider from running.
+- Restoring into an Engine that already owns a Run is rejected. This prevents a second checkpoint from replacing a live or paused in-memory Run.
+- The Chat/Background adapter feeds the original Background request to ModelGateway even when history is empty. Stop, global stop, expiry, user decline and replacement by a new request cancel paused in-memory Runs rather than leaving an approval executable.
+- The Agent no longer deletes an in-memory RunStore pending row before Rust `resume()`. Rust consumes the old approval ticket; the UI mapping is cleared after completion, or retained only if the same Run paused again for a new approval.
+- `RunStorePending` protects the entire signed approval metadata set (tool, args, summary, ticket, nonce, expiry and checkpoint). Missing/malformed records and modified fields fail closed. For a secret-bearing or oversized checkpoint, the durable payload contains only `checkpoint_unavailable`; no raw args/ticket/nonce are written. The marker remains available for an in-memory approval in the current process, but cannot be restored after restart and the UI save path cannot replace it with raw fields.
+- Capability-ticket hashing is factored into `kira/harness/capability_digest.py`, shared by old and new adapters without importing the legacy execution loop.
+- The explicit legacy fallback remains in `adapters_chat.create_runtime()` only when the installed extension does not expose `HarnessEngine`. The legacy `kira/harness/runtime.py` has not been deleted.
+
+### Current source/test inventory
+
+Changed source paths in this increment include:
+- `rust/kira_harness_core/src/python_engine.rs`, `src/engine.rs`, `src/lib.rs`, `Cargo.toml`, `Cargo.lock`
+- `kira/harness/adapters_chat.py`, `native_runtime.py`, `capability_digest.py`, `store.py`
+- `kira/tools/agent.py`
+- `tests/test_harness_native_runtime.py`, `test_harness_native_pending_store.py`, `test_harness_native_engine.py`
+- `rust/kira_harness_core/tests/engine_loop.rs`
+
+Current authored Python test inventory: 22 adapter/Agent methods, 10 pending-store methods and 7 extension integration methods. The Rust `engine_loop.rs` contains 21 total test cases. These counts describe source test cases, not passing test results.
+
+### Remaining acceptance gates
+
+1. Build/import the extension using the repository's supported maturin packaging workflow and fix every compiler/import issue.
+2. Execute the focused Rust and Python tests, including the PyO3 integration tests; then run the wider supported suites and record exact counts/failures.
+3. Exercise real Chat streaming, Background requests, Stop during model/tool calls, paused approval, restored approval, secret-bearing approvals and restart recovery.
+4. Migrate Plan and Kode's custom loops without wrapping their existing Python loops as opaque tools or bypassing the single Rust transition/policy owner.
+5. Prove parity, character/session isolation and zero production callers before deleting the legacy runtime.
+
+No Cargo/rustc toolchain or local repository checkout is available in this execution environment. None of the newly authored tests, extension builds/imports, Windows checks or GitHub Actions were run. KRP-014 remains in progress; no acceptance claim is made.
