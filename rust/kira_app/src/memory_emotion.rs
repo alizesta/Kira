@@ -105,25 +105,66 @@ enum DomainPhase {
 }
 
 struct EmotionState {
-    runtime: SelfAwarenessRuntime,
+    runtimes: HashMap<CharacterId, Arc<Mutex<SelfAwarenessRuntime>>>,
     phase: DomainPhase,
+    active_calls: usize,
     last_error: Option<String>,
 }
 
 #[derive(Clone)]
 pub struct EmotionHandle {
     state: Arc<Mutex<EmotionState>>,
+    drained: Arc<Condvar>,
     directory: Arc<PathBuf>,
     clock: Arc<dyn Clock>,
 }
 
+struct EmotionRuntimeLease {
+    state: Arc<Mutex<EmotionState>>,
+    drained: Arc<Condvar>,
+    runtime: Arc<Mutex<SelfAwarenessRuntime>>,
+}
+
+impl Drop for EmotionRuntimeLease {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.lock() {
+            if state.active_calls > 0 {
+                state.active_calls -= 1;
+            }
+            if state.active_calls == 0 {
+                self.drained.notify_all();
+            }
+        } else {
+            self.drained.notify_all();
+        }
+    }
+}
+
 impl EmotionHandle {
-    fn lock_ready(&self) -> Result<MutexGuard<'_, EmotionState>, MemoryEmotionError> {
-        let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+    /// Acquire exactly one character's runtime lock. State transitions for other characters can
+    /// proceed concurrently; the shared registry lock is released before any Emotion work.
+    fn runtime_for(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<EmotionRuntimeLease, MemoryEmotionError> {
+        let mut state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         if state.phase != DomainPhase::Ready {
             return Err(MemoryEmotionError::NotReady);
         }
-        Ok(state)
+        let runtime = state
+            .runtimes
+            .get(character_id)
+            .cloned()
+            .ok_or(MemoryEmotionError::UnknownCharacter)?;
+        state.active_calls = state
+            .active_calls
+            .checked_add(1)
+            .ok_or(MemoryEmotionError::LockPoisoned)?;
+        Ok(EmotionRuntimeLease {
+            state: Arc::clone(&self.state),
+            drained: Arc::clone(&self.drained),
+            runtime,
+        })
     }
 
     fn timestamp(&self) -> Result<f64, MemoryEmotionError> {
@@ -136,23 +177,26 @@ impl EmotionHandle {
         Ok(now as f64)
     }
 
-    /// Classify and apply one committed user message, persist its full aggregate, then publish
-    /// the in-memory generation. A failed checkpoint leaves the previous in-memory generation
-    /// intact, so a failed durable write cannot be reported as a successful state change.
+    /// Apply a committed user message to a staged generation and publish it only after
+    /// the character's durable checkpoint succeeds.
     pub fn observe_user_message(
         &self,
         character_id: &CharacterId,
         text: &str,
         event_id: &str,
     ) -> Result<Vec<UserSignal>, MemoryEmotionError> {
-        let mut state = self.lock_ready()?;
-        let now = self.timestamp()?;
-        let mut candidate = state.runtime.clone();
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         let signals = candidate
             .process_user_message(character_id, text, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        state.runtime = candidate;
+        *current = candidate;
         Ok(signals)
     }
 
@@ -165,31 +209,38 @@ impl EmotionHandle {
         text: &str,
         event_id: &str,
     ) -> Result<(Vec<String>, f64), MemoryEmotionError> {
-        let mut state = self.lock_ready()?;
-        let now = self.timestamp()?;
-        let mut candidate = state.runtime.clone();
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         let result = candidate
             .process_reply(character_id, emotions, intensity, text, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        state.runtime = candidate;
+        *current = candidate;
         Ok(result)
     }
 
-    /// Read and advance the character projection using the shared injected wall clock.
-    /// Projection changes are checkpointed before they become visible to callers.
+    /// Read and advance the character projection; checkpoint before publishing the new generation.
     pub fn view(
         &self,
         character_id: &CharacterId,
     ) -> Result<SelfAwarenessView, MemoryEmotionError> {
-        let mut state = self.lock_ready()?;
-        let now = self.timestamp()?;
-        let mut candidate = state.runtime.clone();
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         let view = candidate
             .view(character_id, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        state.runtime = candidate;
+        *current = candidate;
         Ok(view)
     }
 
@@ -261,10 +312,12 @@ impl EmotionService {
         Self {
             handle: EmotionHandle {
                 state: Arc::new(Mutex::new(EmotionState {
-                    runtime: SelfAwarenessRuntime::new(),
+                    runtimes: HashMap::new(),
                     phase: DomainPhase::Built,
+                    active_calls: 0,
                     last_error: None,
                 })),
+                drained: Arc::new(Condvar::new()),
                 directory: Arc::new(directory),
                 clock,
             },
