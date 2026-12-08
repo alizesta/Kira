@@ -28,6 +28,8 @@ set "NEEDS_RUST=0"
 rem Prevent interactive Git pagers from blocking unattended updater commands.
 set "GIT_PAGER=cat"
 set "GIT_TERMINAL_PROMPT=0"
+rem Silence the harmless "new pip release available" notice.
+set "PIP_DISABLE_PIP_VERSION_CHECK=1"
 set "KIRA_INSTALL_PATH_FILE=%LOCALAPPDATA%\ProjectKira\install_path.txt"
 if exist "%KIRA_INSTALL_PATH_FILE%" set /p "KIRA_DATA_DIR="<"%KIRA_INSTALL_PATH_FILE%"
 if not defined KIRA_DATA_DIR if exist "A:\Project KIRA\Kira Attachments" set "KIRA_DATA_DIR=A:\Project KIRA\Kira Attachments"
@@ -154,6 +156,15 @@ echo [VERIFY] Checking that every fetched project change was applied...
 git diff --quiet HEAD "origin/%BRANCH%"
 if errorlevel 1 goto :sync_fail
 echo [FILES] All changed project files are now applied and verified.
+
+rem Remove files that are not part of the repository (leftovers from old versions).
+rem Git-ignored paths (.venv, data, logs, backup_prev, dependency-locks, ...) are never touched
+rem because git clean runs without -x; the extra -e rules protect build output and staging.
+echo.
+echo [CLEAN] Removing extra files that are not part of Kira...
+git clean -fd -e target -e .venv -e .uvboot -e backup_prev -e dependency-locks -e kira_fixes -e data -e logs
+if errorlevel 1 echo [WARNING] Extra-file cleanup reported an error; the update itself remains complete.
+
 echo.
 echo [LATEST] Installed revision:
 git log -1 --format="  %%h  %%cs  %%s"
