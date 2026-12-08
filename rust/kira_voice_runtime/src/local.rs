@@ -1,5 +1,5 @@
 //! Native full-duplex local Voice owner, independent of Python/Qt bindings.
-use crate::{enumerate_devices,mix_to_mono,resampled_frame_count,AudioBuffer,AudioDeviceRuntime,AudioError,AudioFrame,AudioResult,AudioSpec,AsrEngine,DeviceDiagnosticRing,DeviceMetrics,EndpointId,FrameMetadata,LinearResampler,MetricQuantiles,PiperProcessBackend,PiperWavAdapter,RuntimeEvent,SampleFormat,SherpaAsrConfig,SherpaAsrEngine,TtsEngineKind,TtsEvent,TtsMetrics,TtsProfileSnapshot,TtsProsodySnapshot,TtsRequest,TtsScheduler,TtsSchedulerConfig,VadConfig,VadEngine,VadResult,VadSegmenter};
+use crate::{enumerate_devices,mix_to_mono,resampled_frame_count,AudioBuffer,AudioDeviceRuntime,AudioError,AudioFrame,AudioResult,AudioSpec,AsrEngine,DeviceDiagnosticRing,DeviceMetrics,EndpointId,FrameMetadata,LinearResampler,MetricQuantiles,PiperProcessBackend,PiperWavAdapter,RuntimeEvent,SampleFormat,SherpaAsrConfig,SherpaAsrEngine,TtsEngine,TtsEngineKind,TtsEvent,TtsMetrics,TtsProfileSnapshot,TtsProsodySnapshot,TtsRequest,TtsScheduler,TtsSchedulerConfig,VadConfig,VadEngine,VadResult,VadSegmenter};
 use std::collections::{HashMap,VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration,Instant};
@@ -15,17 +15,56 @@ pub struct LocalVoiceConfig{
  pub mic_gain:f32,pub asr_threads:u8,pub asr_timeout_seconds:u64,pub tts_timeout_seconds:u64,
  pub initial_turn_epoch:u64,
 }
-impl LocalVoiceConfig{
- pub fn validate(&self)->AudioResult<()>{
-  if self.initial_turn_epoch==0{return Err(AudioError::InvalidConfiguration("initial voice turn epoch must be positive"));}
-  if !(1..=8).contains(&self.asr_threads){return Err(AudioError::InvalidConfiguration("ASR threads must be between 1 and 8"));}
-  if !(50..=200).contains(&self.sensitivity){return Err(AudioError::InvalidConfiguration("microphone sensitivity must be between 50 and 200"));}
-  if !(5..=120).contains(&self.asr_timeout_seconds)||!(5..=120).contains(&self.tts_timeout_seconds){return Err(AudioError::InvalidConfiguration("ASR/TTS timeout must be between 5 and 120 seconds"));}
-  for (name,path) in [("ASR host",self.asr_host_path.as_path()),("ASR model",self.asr_model_path.as_path()),("ASR tokens",self.asr_tokens_path.as_path()),("Python runtime",self.python_path.as_path()),("project root",self.project_root.as_path()),("temporary directory",self.temp_dir.as_path())]{
-   if path.as_os_str().is_empty(){return Err(AudioError::InvalidConfiguration(match name{"ASR host"=>"ASR host path is empty","ASR model"=>"ASR model path is empty","ASR tokens"=>"ASR tokens path is empty","Python runtime"=>"Python runtime path is empty","project root"=>"project root path is empty",_=>"temporary directory path is empty"}));}
-  }
-  Ok(())
- }
+impl LocalVoiceConfig {
+    fn validate_common(&self) -> AudioResult<()> {
+        if self.initial_turn_epoch == 0 {
+            return Err(AudioError::InvalidConfiguration("initial voice turn epoch must be positive"));
+        }
+        if !(1..=8).contains(&self.asr_threads) {
+            return Err(AudioError::InvalidConfiguration("ASR threads must be between 1 and 8"));
+        }
+        if !(50..=200).contains(&self.sensitivity) {
+            return Err(AudioError::InvalidConfiguration("microphone sensitivity must be between 50 and 200"));
+        }
+        if !(5..=120).contains(&self.asr_timeout_seconds)
+            || !(5..=120).contains(&self.tts_timeout_seconds)
+        {
+            return Err(AudioError::InvalidConfiguration("ASR/TTS timeout must be between 5 and 120 seconds"));
+        }
+        for (name, path) in [
+            ("ASR host", self.asr_host_path.as_path()),
+            ("ASR model", self.asr_model_path.as_path()),
+            ("ASR tokens", self.asr_tokens_path.as_path()),
+        ] {
+            if path.as_os_str().is_empty() {
+                return Err(AudioError::InvalidConfiguration(match name {
+                    "ASR host" => "ASR host path is empty",
+                    "ASR model" => "ASR model path is empty",
+                    _ => "ASR tokens path is empty",
+                }));
+            }
+        }
+        Ok(())
+    }
+
+    /// Piper-specific validation for the compatibility open constructor.
+    pub fn validate(&self) -> AudioResult<()> {
+        self.validate_common()?;
+        for (name, path) in [
+            ("Python runtime", self.python_path.as_path()),
+            ("project root", self.project_root.as_path()),
+            ("temporary directory", self.temp_dir.as_path()),
+        ] {
+            if path.as_os_str().is_empty() {
+                return Err(AudioError::InvalidConfiguration(match name {
+                    "Python runtime" => "Python runtime path is empty",
+                    "project root" => "project root path is empty",
+                    _ => "temporary directory path is empty",
+                }));
+            }
+        }
+        Ok(())
+    }
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub struct LocalVoiceEvent{pub kind:&'static str,pub turn_epoch:u64,pub request_id:Option<u64>,pub text:Option<String>,pub code:Option<String>,pub message:Option<String>}
