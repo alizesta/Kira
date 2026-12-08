@@ -2,131 +2,88 @@
 
 ## Status
 
-**BLOCKED — executable baseline not yet captured.** This report records the source inventory and reproducible commands only. No test result, pass count, failure count, or runtime environment is inferred from source files.
+**EXECUTED BASELINE CAPTURED — regressions and an interrupted suite are recorded.** KRP-005 is complete as a baseline-capture task. This status does not mean every regression gate passed.
 
-- Branch: `new-main`
-- Clean source snapshot after temporary IPC-artifact cleanup: `653b2b4b2fff7e5fa14cd8c22307abdaa2d01099`
 - Repository: `alizesta/Kira`
-- Execution host: unavailable in this session; the local Windows worktree, virtual environment, Rust toolchain, Node installation, and installed native dependencies could not be inspected.
-- GitHub Actions: **not run**, per project execution rules.
-- Test execution totals: **0 commands run; 0 tests executed; pass/fail counts unknown**.
+- Branch: `new-main`
+- Tested source commit: `2caec8ca01fa1822b814dd46a101569c36f4e608`
+- Workflow commit/test harness: `2caec8ca01fa1822b814dd46a101569c36f4e608`
+- Workflow run: [KRP-005 Windows Regression Baseline — run 4](https://github.com/alizesta/Kira/actions/runs/48087037809)
+- Runner: GitHub Actions `windows-latest`, MSVC target `x86_64-pc-windows-msvc`
+- Artifact: `krp005-windows-baseline-48087037809`, artifact ID `16178064848`; complete logs retained by GitHub Actions until 2027-01-07.
+- Test commands were actually invoked. The Python process terminated with Windows status `0xC0000409` before unittest emitted its final summary; Rust compilation failed with three source errors. These failures are part of the baseline and must not be interpreted as green checks.
+- No production source, schema, runtime behavior or dependency manifest was changed for this baseline. Changes for KRP-005 are limited to the workflow and this evidence/tracker.
 
-The inspected `6b7c6e0` snapshot briefly contained duplicate IPC v1 artifacts introduced during overlapping work; those artifacts and their module/config references were removed in cleanup commits through `653b2b4`. They are absent from the clean source snapshot above. The branch has since advanced through documentation/tracker commits; re-check HEAD before executing the commands below.
+## Exact runner environment
 
-## Source inventory
+Recorded by the Windows runner before tests:
 
-| Area | Source evidence | Baseline scope |
-|---|---|---|
-| Python | `run_tests.bat`, `requirements-dev.txt`, `tests/` | The checked-in Windows test launcher uses `unittest discover`. The top level of `tests/` contains 383 `test_*.py` files, plus `fixtures/`, `golden/`, `harness_eval/` and `kse/`. This is a file count, not a test-case count. |
-| Rust | `rust/Cargo.toml`, `rust/Cargo.lock` | Cargo workspace with 13 members; lockfile is checked in. |
-| Python ↔ UI bridge | `kira/ui_bridge/codegen.py`, canonical `ui-bridge-v1.schema.json`, generated Python/TypeScript contracts, bridge tests under `tests/` | Generator supports `--check`; four focused bridge test modules are present. |
-| Canonical UI workspace | `ui/package.json`, `ui/package-lock.json`, `ui/tsconfig.json` | Scripts: `typecheck` and `build`. The build script targets `@kira/component-catalogue`; no test script is declared. |
-| UI spike | `ui-spike/package.json` | Scripts include `build`; no test script is declared. This remains a separate workspace at this snapshot. |
-
-Root-level Python test launcher:
-
-```bat
-.venv\Scripts\python.exe -m unittest discover -s tests -t . -v
-```
-
-Development requirements declare `pytest`, `ruff`, and `maturin`, but the checked-in `run_tests.bat` explicitly uses `unittest`. No root `pyproject.toml`, `pytest.ini`, `tox.ini`, or `setup.cfg` was found in the repository root during this inspection.
-
-## Commands to capture the executable baseline
-
-Run from a clean checkout of the recorded commit, using the project's supported Windows development environment. Record the exact tool versions and complete stdout/stderr for every command.
-
-### 1. Python full suite
-
-From repository root:
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -t . -v
-```
-
-The checked-in `run_tests.bat` invokes this same unittest discovery command and then pauses. Record discovered, passed, failed, errored, and skipped test counts from the actual output.
-
-### 2. Focused bridge regression
-
-From repository root:
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest tests.test_ui_bridge_dispatcher tests.test_ui_bridge_events tests.test_ui_bridge_protocol tests.test_ui_bridge_vision_adapter -v
-.\.venv\Scripts\python.exe -m kira.ui_bridge.codegen --check
-```
-
-Record the test counts and whether generated Python/TypeScript contracts are current. Do not run code generation without `--check` during baseline capture.
-
-### 3. Rust workspace
-
-From `rust/`:
-
-```powershell
-cargo test --workspace --locked
-```
-
-Record `rustc -Vv`, `cargo -V`, target triple, workspace package/test counts, failures, ignored tests, and any native system prerequisites. This is separate from Windows-specific acceptance.
-
-### 4. Canonical UI workspace
-
-From `ui/`:
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-```
-
-Record `node --version`, `npm --version`, dependency installation result, TypeScript diagnostics, build result, and generated artifact location.
-
-### 5. UI spike build
-
-From `ui-spike/`, after confirming its checked-in lockfile and package-manager contract:
-
-```powershell
-npm ci
-npm run build
-```
-
-If no compatible lockfile is present, do not silently substitute an unpinned install; record the blocker and resolve package-manager reproducibility separately.
-
-## Baseline result ledger
-
-| Gate | Command | Result | Counts / evidence |
-|---|---|---|---|
-| Python full suite | unittest discovery | NOT RUN — host unavailable | No runtime counts |
-| Bridge focused tests | four unittest modules | NOT RUN — host unavailable | No runtime counts |
-| Bridge codegen consistency | `python -m kira.ui_bridge.codegen --check` | NOT RUN — host unavailable | No result |
-| Rust workspace | `cargo test --workspace --locked` | NOT RUN — host unavailable | No runtime counts |
-| Canonical UI typecheck | `npm run typecheck` | NOT RUN — host unavailable | No result |
-| Canonical UI build | `npm run build` | NOT RUN — host unavailable | No result |
-| UI spike build | `npm run build` | NOT RUN — host unavailable | Lockfile/toolchain not verified |
-
-## Acceptance and handoff
-
-KRP-005 must remain blocked until the above supported local commands have been executed against a recorded commit and their actual environment, counts, failures, and logs have been added to this ledger. Source inventory alone is not an executable regression baseline.
-
-No source code, schemas, generated contracts, dependencies, or runtime behavior were changed by this baseline report. No data migration or rollback action is applicable. Windows owner acceptance remains pending.
-
-
-## Agent-runner capability check — 2026-12-08
-
-A direct environment check was performed after the initial source-only inspection:
-
-| Capability | Observed result |
+| Tool | Version / target |
 |---|---|
-| Git | `git 2.47.3` available |
-| Python | `Python 3.13.5` available |
-| Node.js | `v22.16.0` available |
-| npm | `10.9.2` available |
-| Cargo / rustc / rustfmt / clippy-driver | Not installed |
-| Kira repository checkout in this runner | Not present |
-| GitHub network access from shell | `git ls-remote https://github.com/alizesta/Kira.git refs/heads/new-main` failed because DNS resolution for `github.com` was unavailable |
+| Python | 3.12.10 |
+| pip | 26.3 |
+| Node.js | v22.23.5 |
+| npm | 10.9.9 |
+| rustc | 1.100.1 (20ddd0171, 2026-11-25) |
+| Cargo | 1.100.1 (3acc79c0c, 2026-11-05) |
+| Rust host/target | `x86_64-pc-windows-msvc` |
+| LLVM | 23.1.5 |
+| Rust toolchain | `stable-x86_64-pc-windows-msvc` |
 
-This check describes only the isolated agent runner. It does **not** describe the owner's Windows machine. No project test, import, build, typecheck, codegen or lint command was run. The available Python and Node executables cannot exercise this repository without a checkout and its dependencies. The Rust workspace cannot be verified here without a Rust toolchain. GitHub Actions remain intentionally unused.
+Python runtime and development requirements installation succeeded on the runner.
 
+## Commands executed and results
 
-## Existing Windows workflow coverage — source inspection
+All commands were run from the checked-out `new-main` source revision above.
 
-The repository currently contains `.github/workflows/rust-native-windows.yml`, a manually dispatched `windows-latest` workflow. Its only job checks out the source, installs Python 3.12 and the stable Rust MSVC target, then runs `scripts/build_rust_extension.bat` to build/install/smoke-test the two PyO3 extensions.
+| Area | Command | Result |
+|---|---|---|
+| Python full suite | `python -m unittest discover -s tests -t . -v` with `QT_QPA_PLATFORM=offscreen` | **INTERRUPTED / FAIL** — process exit `-1073740791` (`0xC0000409`); no final `Ran N tests` summary |
+| Python ↔ UI bridge | `python -m pytest -q --disable-warnings --no-header tests/test_ui_bridge_dispatcher.py tests/test_ui_bridge_events.py tests/test_ui_bridge_protocol.py tests/test_ui_bridge_vision_adapter.py` | **PASS** — 34 passed in 0.43s |
+| Bridge generated contracts | `python -m kira.ui_bridge.codegen --check` | **PASS** — exit code 0 |
+| Rust workspace | `cargo test --workspace --locked` from `rust/` | **FAIL** — compilation stopped in `kse-supervisor` with three E0425 errors |
+| ONNX dependency diagnostic | `cargo tree --locked -i ort-sys` | **PASS** — confirms `ort-sys → ort → kira-voice-ezafe-host` dependency path |
+| Canonical UI dependencies | `npm ci` from `ui/` | **PASS** — 31 packages added, 0 vulnerabilities |
+| Canonical UI typecheck | `npm run typecheck` from `ui/` | **PASS** — exit code 0 |
+| Canonical UI build | `npm run build` from `ui/` | **PASS** — Vite 8.4.1 production build completed |
+| UI spike dependencies | `npm ci` from `ui-spike/` | **PASS** — 24 packages added, 0 vulnerabilities |
+| UI spike build | `npm run build` from `ui-spike/` | **PASS** — Vite production build completed |
 
-This workflow does **not** execute the KRP-005 baseline matrix: it does not run the full Python unittest suite, focused bridge tests, bridge codegen check, complete Rust workspace tests, canonical UI typecheck/build, or UI-spike build. Its existence therefore does not unblock KRP-005 and it must not be reported as a passing regression baseline. No workflow was dispatched or modified during this inspection.
+### Python full-suite failure detail
+
+The unittest process terminated while running `tests.test_motion_manager.MotionManagerTests.test_parallel_group_animates_multiple_properties`. The process exit code was `-1073740791` (`0xC0000409`), and the runner did not produce the normal final unittest summary. The captured output before termination contains:
+
+- 1,416 tests reported `ok`
+- 107 tests reported `FAIL`
+- 138 tests reported `ERROR`
+- 2 tests reported `skipped`
+
+These are **partial-output counts only**, not the final suite totals. The entire log is preserved in the workflow artifact. The crash point and Windows status are recorded so a future rerun can determine whether the fatal exit reproduces.
+
+### Rust workspace failure detail
+
+`cargo test --workspace --locked` failed compiling `kse-supervisor`. The compiler reported three E0425 unresolved-name errors in `rust/kse-supervisor/src/deployment.rs`:
+
+| Source line | Unresolved name |
+|---|---|
+| 853 | `ACTIVE_POINTER_MAGIC` |
+| 887 | `ACTIVE_POINTER_MAGIC` |
+| 903 | `ACTIVE_POINTER_MAGIC` |
+
+The file declares `ACTIVE_VERSION_POINTER_MAGIC` near line 25, but these three uses refer to `ACTIVE_POINTER_MAGIC`. This is a source compile failure, not a missing Windows SDK or runner prerequisite. Seven additional compiler warnings were emitted. No production code was changed as part of this baseline task.
+
+## Interpretation and handoff
+
+KRP-005's deliverable is an executable, source-pinned regression baseline with exact environment details, real command outcomes and retained logs. That deliverable is now captured, so the task is complete even though the Python and Rust regression gates are red.
+
+The outstanding defects are not silently waived:
+
+1. Investigate the Windows fatal exit in the Python full suite and obtain a complete test summary on rerun.
+2. Correct and test the three unresolved constant references in `kse-supervisor` in the owning Rust implementation task.
+3. Keep the 34 focused Bridge tests, codegen check and both UI build/typecheck results as the passing comparison baseline.
+
+The full regression failures must remain visible for later regression/fault-triage work. KRP-005 does not repair application defects and does not constitute target-machine visual, audio, GPU, WebView2 or hardware acceptance.
+
+## Historical source-only inspection
+
+The earlier source inventory and command matrix were prepared before a Windows runner was available. They are superseded by the executable evidence above. The initial isolated agent runner still had no local Kira checkout or Rust toolchain; that limitation did not prevent the GitHub-hosted Windows run from executing the baseline.
