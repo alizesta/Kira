@@ -177,7 +177,7 @@ pub struct RunState {
     /// Most recent transitions only; old entries are evicted at the fixed bound.
     pub events: VecDeque<(u64, Status)>,
     pub metrics: RunMetrics,
-    subscribers: Vec<Box<dyn FnMut(&str, u64, Status)>>,
+    subscribers: Vec<Box<dyn FnMut(&str, u64, Status) + Send>>,
     budget: Budget,
     repeat: RepeatGuard,
     step_no: u32,
@@ -263,7 +263,7 @@ impl RunState {
     /// Subscribe to subsequent durable transitions. A panicking observer is isolated from the Run.
     pub fn subscribe<F>(&mut self, callback: F)
     where
-        F: FnMut(&str, u64, Status) + 'static,
+        F: FnMut(&str, u64, Status) + Send + 'static,
     {
         self.subscribers.push(Box::new(callback));
     }
@@ -298,7 +298,7 @@ impl<'a> Engine<'a> {
         subscriber: F,
     ) -> Result<RunState, EngineError>
     where
-        F: FnMut(&str, u64, Status) + 'static,
+        F: FnMut(&str, u64, Status) + Send + 'static,
     {
         self.submit_inner(req, limits, ports, Some(Box::new(subscriber)))
     }
@@ -308,7 +308,7 @@ impl<'a> Engine<'a> {
         req: &RunRequest,
         limits: Limits,
         ports: &mut Ports,
-        subscriber: Option<Box<dyn FnMut(&str, u64, Status)>>,
+        subscriber: Option<Box<dyn FnMut(&str, u64, Status) + Send>>,
     ) -> Result<RunState, EngineError> {
         if req.text.trim().is_empty() {
             return Err(EngineError::Admission("run input is empty"));
