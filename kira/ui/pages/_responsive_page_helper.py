@@ -22,7 +22,6 @@ def normalize_page_widget(page_widget: QWidget):
         )
         content = page_widget.widget()
     else:
-        configure_fluid_layout_on_widget(page_widget)
         content = page_widget
     if content is not None:
         configure_fluid_layout_on_widget(content)
