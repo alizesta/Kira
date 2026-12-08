@@ -725,6 +725,7 @@ def _build_layout(context, controller, parts, lang) -> None:
     center_layout = QVBoxLayout(center)
     center_layout.setContentsMargins(0, 0, 0, 0)
     center_layout.setSpacing(10)
+    center_layout.addWidget(_build_greeting(context, lang), 0)
     parts["mood_card"] = _build_mood_card(context, parts, lang)
     parts["chat_card"] = chat_card
 
@@ -812,13 +813,13 @@ def _build_left(context, controller, parts, sidebar, tabs_frame, tabs_row, lang)
     if sidebar is not None:
         sidebar.setMinimumWidth(0)
         sidebar.setMaximumWidth(16777215)
-        sidebar.setMinimumHeight(112)
-        sidebar.setMaximumHeight(190)
-        sidebar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        sidebar.setMinimumHeight(170)
+        sidebar.setMaximumHeight(16777215)
+        sidebar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         emotion_face = getattr(context.views, "mood_emotion_icon", None)
         if emotion_face is not None:
             emotion_face.hide()
-        layout.addWidget(sidebar, 0)
+        layout.addWidget(sidebar, 1)
 
     layout.addStretch(1)
     layout.addLayout(_build_nav(context, controller, parts, lang))
