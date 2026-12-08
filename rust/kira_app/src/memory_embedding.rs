@@ -86,7 +86,9 @@ impl MemoryEmbeddingBinding {
         let dimensions = vectors[0].len();
         dimensions > 0
             && vectors.iter().all(|vector| {
-                vector.len() == dimensions && vector.iter().all(|value| value.is_finite())
+                vector.len() == dimensions
+                    && vector.iter().all(|value| value.is_finite())
+                    && vector.iter().any(|value| value.abs() > f32::EPSILON)
             })
     }
 }
