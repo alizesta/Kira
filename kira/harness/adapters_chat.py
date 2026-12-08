@@ -1,6 +1,7 @@
 """Bridge from the ToolAgent turn into HarnessRuntime: the only chat execution path."""
 from __future__ import annotations
 
+import json
 import re
 from types import SimpleNamespace
 
@@ -26,6 +27,80 @@ def _character_of(agent) -> str:
         return owner
     from ..services.character_service import CharacterProfileService
     return str(CharacterProfileService().active_id(agent.settings) or "kira")
+
+
+
+class _RustModelPort:
+    """Shape the existing ModelGateway into the PyO3 ModelPort protocol."""
+
+    def __init__(self, gateway, *, triage: bool = False):
+        self.gateway, self.triage = gateway, bool(triage)
+
+    def turn(self, messages):
+        from .tool_calls import decode_calls
+
+        native = None if self.triage else self.gateway.native_turn(messages)
+        if native is not None:
+            text = str(native.get("text") or "")
+            calls, errors = decode_calls(None, native.get("tool_calls") or [])
+            is_native = True
+        else:
+            text = str(self.gateway(messages) or "")
+            calls, errors = decode_calls(text, None)
+            is_native = False
+
+        return {
+            "text": text,
+            "calls": [
+                {
+                    "tool": call.tool,
+                    "args_json": json.dumps(call.args, ensure_ascii=False, separators=(",", ":")),
+                }
+                for call in calls
+            ],
+            "errors": list(errors),
+            "native": is_native,
+        }
+
+
+class _RustActionPort:
+    """Translate the Rust ActionPort wire protocol to the existing guarded ToolRegistry."""
+
+    def __init__(self, capabilities: _Capabilities):
+        self.capabilities = capabilities
+
+    def execute(self, name: str, args_json: str, confirmed: bool = False):
+        args = json.loads(args_json)
+        if not isinstance(args, dict):
+            raise ValueError("tool arguments must be a JSON object")
+        result = self.capabilities.execute(name, args, confirmed=confirmed)
+        return {
+            "status": str(result.status),
+            "text": str(result.text or ""),
+            "summary": str(result.summary or ""),
+            "ok": bool(result.ok),
+        }
+
+    def capability(self, name: str) -> str:
+        # Keep the exact existing contract digest so pre-migration approval tickets remain verifiable.
+        from .runtime import _capability
+        return _capability(self.capabilities.agent.registry, name)
+
+    @staticmethod
+    def redact(text: str) -> str:
+        from ..tools.registry import redact_secrets
+        return redact_secrets(text)
+
+    def direct_result_output(self, name: str, args_json: str, status: str, text: str):
+        from ..tools.fast_commands import is_direct_result_tool
+        from .contracts.result import Outcome, describe
+
+        if not is_direct_result_tool(name) or not self.capabilities.results:
+            return None
+        result = self.capabilities.results[-1]
+        if result.tool != name or result.status != status or outcome_of(result) != Outcome.SUCCESS:
+            return None
+        return describe(result)
 
 
 class _Capabilities:
