@@ -146,6 +146,7 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertTrue(returned["ok"])
         self.assertEqual(port.capability("get_datetime"), port.capability("get_datetime"))
         self.assertEqual(port.direct_result_output("get_datetime", "{}", "ok", "12:00"), "✅ 12:00")
+        self.assertEqual(port.final_result_output("read_file", "{}", "ok", "12:00"), "✅ 12:00")
         self.assertIsNone(port.direct_result_output("read_file", "{}", "ok", "12:00"))
 
     def test_cancellation_before_action_does_not_dispatch(self):
