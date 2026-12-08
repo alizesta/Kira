@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-08
 **Branch:** new-main
-**Status:** PREPARATORY / READ-ONLY. KRP-020 implementation is not started. KRP-005 and KRP-011–013 Runtime/domain foundations remain prerequisites.
-**Execution:** Source inspection only; no settings file, user value, credential, secret store, code, dependency or lockfile was changed; no tests, provider calls, Cargo commands or Actions.
+**Status:** IMPLEMENTATION IN PROGRESS (2026-12-08). The original preflight remains the source-ownership baseline; implementation and remaining acceptance gates are appended in §10.
+**Preflight execution:** The initial inspection was read-only. Subsequent implementation is recorded in §10; no owner settings file, user value or credential was read or modified.
 
 ## 1. Current canonical settings source
 
@@ -97,3 +97,33 @@ Reviewed: settings_schema.py, settings_catalog.py, settings_store.py, config.py 
 No owner settings file or secret was read. No migration, DPAPI call, vault access, provider call or test was executed. This report does not certify the owner's existing credentials are decryptable or that settings migration passes on Windows. KRP-020 implementation is ordered after KRP-011–013 and gated by KRP-005.
 
 **No user settings or credentials were modified.**
+
+## 10. KRP-020 implementation progress — 2026-12-08
+
+The first Rust implementation now lives in `rust/kira_app/src/settings.rs` and is exported by the existing `kira_app` crate. It does not create a second runtime or a parallel frontend.
+
+Implemented in source:
+
+- Loads the generated v11 schema projection produced by `kira/settings_schema_codegen.py` from the crate build output. The Python generator is build/developer tooling; the installed runtime path uses the generated JSON and does not import Python.
+- Implements typed schema metadata, validation, global and explicit-character scope, get/get-many, write, reset, search and metadata-only change events.
+- Provides one Runtime lifecycle adapter (`SettingsRuntimeService`) and a cloneable `SettingsHandle`; the handle is unavailable before recovery and after shutdown. The service can publish changes through the shared `kira_app::events::EventHub`.
+- Keeps the existing `settings.json` root shape and schema v11. Sequential v0–v11 migrations, default merge/repair, future-schema refusal and unknown-key preservation are implemented.
+- Uses optimistic revision checks, a verified pre-write backup, temporary-file writes and atomic replacement. Windows replacement uses `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`; relying on `std::fs::rename` on Windows would fail when the destination already exists.
+- Implements DPAPI protection compatible with the legacy `dpapi:<base64>` representation. Existing plaintext credentials are protected during load; credential reads are crate-visible provider callbacks only; ordinary reads/metadata/events/exports return no secret material. Empty secret writes clear the credential. DPAPI plaintext buffers are cleared before releasing the OS allocation.
+- Implements redacted export and versioned import. Imported credentials and runtime-only observations are discarded, existing stored secrets are restored, all changed paths are authorized, one repository commit occurs, and only metadata change events are published.
+- The Settings authorizer remains an injected port. KRP-019 must provide the one production capability authority; no permissive production default was added.
+
+Regression tests have been authored for typed/global/character scope, secret handling, legacy plaintext migration and clearing, provider-secret preservation against hostile imports, schema migration, unknown-key retention, reset behavior, optimistic revision conflict, repository backup/replacement, Runtime recovery/handle lifecycle and EventHub publication. These tests are not reported as passing: no Rust compiler/Cargo toolchain or local repository checkout is available in this execution environment, and GitHub Actions were not run.
+
+### Remaining KRP-020 acceptance
+
+1. Run `cargo test -p kira-app`, `cargo clippy -p kira-app --all-targets`, and the Windows-target build/test on the owner's supported environment; fix every failure.
+2. Verify the generated schema clean build and compare all generated SettingSpec entries/defaults against canonical Python schema/catalog v11.
+3. Exercise real DPAPI protect/unprotect and legacy ciphertext migration under the owner's Windows account; prove corrupt/wrong-account ciphertext is preserved and never silently replaced.
+4. Integrate the injected Settings authorizer with KRP-019 and the SettingsHandle with the actual application composition root/typed Tauri adapters.
+5. Verify per-character settings for Kira, Ren, Mika and custom profiles against real data. The separate `kira/characters/registry.py` profile CRUD and `characters/profiles.json` persistence are not yet migrated; KRP-017 remains open for that work.
+6. Replace every production Python settings read/write only after the Rust owner is reachable from all production callers and the Windows migration/rollback has passed. Do not delete `kira/config.py`, `settings_store.py`, `secret_store.py` or `characters/registry.py` in this task while their callers remain.
+
+### Current rollback and data-safety boundary
+
+Revert the KRP-020 implementation commits to remove the Rust Settings slice; do not delete or rewrite the existing Python settings/profile files as rollback. No live owner settings file was touched. The repository-level backup and import protections are source-implemented but await execution on Windows. The current work does not certify production cutover or owner-data migration.
