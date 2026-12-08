@@ -1,0 +1,99 @@
+# Settings, Configuration and Secret Ownership Preflight — KRP-020
+
+**Date:** 2026-12-08
+**Branch:** new-main
+**Status:** PREPARATORY / READ-ONLY. KRP-020 implementation is not started. KRP-005 and KRP-011–013 Runtime/domain foundations remain prerequisites.
+**Execution:** Source inspection only; no settings file, user value, credential, secret store, code, dependency or lockfile was changed; no tests, provider calls, Cargo commands or Actions.
+
+## 1. Current canonical settings source
+
+kira/settings_schema.py is the canonical dependency-free schema/defaults/choices/ranges source. Its current SETTINGS_SCHEMA_VERSION is 11. kira/settings_catalog.py derives typed UI-safe SettingSpec metadata from that schema; it does not own defaults or persistence. It classifies settings as global or character scoped and assigns apply modes live, next_use or restart.
+
+kira/settings_store.py provides validated reads/writes through one in-memory settings map. Character-scoped keys require an explicit character_id. Unknown setting paths and invalid types/choices/ranges are rejected. Protected settings require an approved capability call; credentials can only be written through the dedicated secret operation. Change listeners receive key, character_id and apply mode.
+
+kira/app/settings_application.py exposes the SettingsStore to application services. Existing Core services may still mutate the shared canonical mapping; persist_external_mutation is the compatibility bridge for those callers. KRP-020 must eliminate competing settings writers, not create another mutable map.
+
+## 2. Current persistence and migrations
+
+kira/config.py loads settings.json under the per-user Kira data directory, merges defaults, validates known values and preserves unknown user keys. It applies sequential migrations from schema versions 0 through 11, normalizes provider/routes and allowlists, strips process-local provider observations and saves repaired/migrated settings.
+
+On corrupt settings, the current loader preserves a .corrupt backup and starts with defaults; it does not destroy the user's original file. Saves validate again, remove process-local keys, sync legacy route fields, write a temporary JSON file and replace settings.json.
+
+Migration must preserve user choices and custom/unknown settings, not just copy current defaults. The exact owner data file is not accessible in this session and was not read.
+
+## 3. Secret handling
+
+kira/secret_store.py currently uses Windows DPAPI CryptProtectData/CryptUnprotectData and prefixes protected values with dpapi:. On non-Windows platforms protect returns the original string unchanged and unprotect cannot decrypt DPAPI data. config.py decrypts provider API keys and Tavily key during load and protects them on save.
+
+SettingsStore.set_secret supports Tavily and built-in/custom provider API keys, limits secret input length, persists through the same settings callback and returns only configured/presence metadata. SettingsCatalog marks sensitive keys and exportable_settings recursively omits credentials and process-local observations.
+
+Target requirements:
+- use a dedicated OS-backed secret-store adapter on Windows (Credential Manager/DPAPI-backed vault or an approved equivalent) and a secure platform adapter for any future supported OS;
+- normal settings DTOs expose only configured/presence state or opaque references; secret material is never returned to React, ordinary IPC events, logs, exports or error text;
+- secret reads are restricted to the provider/feature adapter that needs them; writes are explicit capability operations with audit and approval where policy requires;
+- migration reads old DPAPI values on the original Windows user context, writes them into the new vault, verifies retrieval, then atomically updates the settings reference; never print or log plaintext;
+- if a DPAPI value cannot be decrypted under the owner account, preserve the original encrypted value and require re-entry; do not silently overwrite it with an empty secret.
+
+## 4. Scope and apply semantics
+
+Current SettingSpec metadata distinguishes global and character scope, typed value constraints, choices/ranges, group, sensitivity and apply mode. Character-scoped defaults include character_notes, character_initiative, character_voice, character_resources and character_tts_profiles. Other character data remains owned by the relevant domain.
+
+RuntimeSettingsApplicationService currently configures native Memory adapters for the built-in Kira/Ren/Mika characters and updates shared capabilities when settings change. ProviderApplicationService owns route/provider reconfiguration. Voice has a declarative settings map that intentionally excludes character_tts_profiles because VoiceApplicationService owns that nested character data.
+
+Preserve the following rules:
+- every character-scoped read/write/reset includes validated CharacterId; no active-tab inference;
+- shared/global settings remain global; do not accidentally copy them into each character profile;
+- per-character voice, TTS, notes, resources and preferences stay isolated;
+- live/next_use/restart apply modes remain explicit and are enforced by the owning Runtime service;
+- settings reset affects only the selected key/group and selected character; sensitive values are never reset through ordinary bulk settings;
+- settings export strips secrets and process-local observations.
+
+## 5. Protected settings and capability policy
+
+kira/harness/settings_policy.py classifies provider/MCP/security/update settings as protected and routes them through capability approval. SettingsStore also blocks direct ordinary writes to protected settings and all secret keys. This policy must converge with KRP-019's single capability catalogue; do not retain a second Python settings permission engine after cutover.
+
+## 6. Target Rust ownership
+
+Rust Runtime owns the one typed Settings service and schema/version migration authority. A typed settings repository persists validated settings and references to secrets; domain services subscribe to typed change events and apply only their declared settings. Tauri exposes allowlisted read/write/reset/export operations. React consumes SettingSpec metadata and safe values only.
+
+Proposed boundaries:
+- Settings domain: schema, typed validation, migration, scope, apply-mode and change-event semantics.
+- SecretStore port: OS-specific vault adapter, never part of ordinary settings DTO.
+- Provider/Voice/Memory/Emotion/Character domain services: read only the settings they own through typed ports; no direct mutable mapping.
+- Tauri adapter: strict command allowlist and explicit CharacterId scope; no arbitrary dotted-key writes outside registered catalogue.
+- React: renders catalogue metadata and configured flags; no credential state beyond the input buffer for a single explicit write.
+
+Do not store secrets in RunStore, Chat history, Memory, Emotion, project workspaces, diagnostics or ordinary JSON exports.
+
+## 7. Migration sequence
+
+1. KRP-011/012 establish typed errors, IDs, event metadata and domain ports; KRP-013 constructs one Settings owner.
+2. Freeze the existing v11 schema and exact migration behavior; add golden fixtures for every supported old version and unknown-key preservation.
+3. Implement the Rust Settings catalogue from the canonical schema or generate typed projections from one schema source; prevent drift between Rust, TypeScript and migration definitions.
+4. Implement transactional settings persistence with atomic file/database update and recovery backup; preserve the existing user data location and migration rollback path.
+5. Implement SecretStore and DPAPI-to-vault migration with owner-context verification; never expose plaintext through Tauri.
+6. Replace Python settings writes with typed use cases; route protected/secret mutations through KRP-019.
+7. Move provider/Voice/Memory/Emotion/Character change listeners to typed Runtime events and enforce live/next_use/restart semantics.
+8. Remove Python config/settings/secret writer only after every production caller uses the Rust owner and owner Windows migration is verified.
+
+## 8. Required tests
+
+- schema v0–v11 migration fixtures; unknown keys preserved; future schema refused safely;
+- malformed values repaired or rejected according to declared policy; no type coercion surprises;
+- corrupt settings backup, atomic save failure, interrupted migration and rollback;
+- one writer under concurrent updates; no lost update across Tauri commands/services;
+- global vs character scope, invalid/missing CharacterId, Kira/Ren/Mika/custom profile isolation;
+- secret keys excluded from metadata/default/export/log/error/event payloads;
+- DPAPI decrypt/protect on the original Windows user context; wrong account/decryption failure preserves ciphertext and requests re-entry;
+- vault migration crash at every stage; no plaintext temp file or duplicate secret writer;
+- protected setting writes require approved capability and explicit user intent;
+- apply modes live/next_use/restart trigger exactly the owning service update and do not rebuild unrelated providers/devices;
+- settings reset/export/import preserve per-character and provider configuration semantics.
+
+## 9. Verification boundary
+
+Reviewed: settings_schema.py, settings_catalog.py, settings_store.py, config.py migration/load/save, secret_store.py, SettingsApplicationService, RuntimeSettingsApplicationService, Harness settings_policy, MCP config and Voice settings map.
+
+No owner settings file or secret was read. No migration, DPAPI call, vault access, provider call or test was executed. This report does not certify the owner's existing credentials are decryptable or that settings migration passes on Windows. KRP-020 implementation is ordered after KRP-011–013 and gated by KRP-005.
+
+**No user settings or credentials were modified.**
