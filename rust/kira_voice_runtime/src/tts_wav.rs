@@ -650,6 +650,50 @@ mod tests {
     }
 
     #[test]
+    fn routed_engine_dispatches_each_immutable_profile_through_one_tts_engine() {
+        let wav = pcm16_wav(1, 24_000, &[0; 480]);
+        let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
+        let piper_calls = Arc::new(AtomicUsize::new(0));
+        let kitten_calls = Arc::new(AtomicUsize::new(0));
+        let cloud_calls = Arc::new(AtomicUsize::new(0));
+        let engine = RoutedWavTtsEngine::new(
+            output_spec,
+            Some(Box::new(FixtureBackend {
+                calls: Arc::clone(&piper_calls),
+                payload: wav.clone(),
+            })),
+            Some(Box::new(FixtureBackend {
+                calls: Arc::clone(&kitten_calls),
+                payload: wav.clone(),
+            })),
+            Some(Box::new(FixtureBackend {
+                calls: Arc::clone(&cloud_calls),
+                payload: wav,
+            })),
+        ).expect("routed engine");
+        assert!(engine.supports(TtsEngineKind::Piper));
+        assert!(engine.supports(TtsEngineKind::Kitten));
+        assert!(engine.supports(TtsEngineKind::CloudWav));
+        let mut engine = engine;
+        let token = TtsCancellationToken::new();
+        for kind in [TtsEngineKind::Piper, TtsEngineKind::Kitten, TtsEngineKind::CloudWav] {
+            let frames = engine.synthesize(&request(), 0, &profile(kind), &token)
+                .expect("selected engine synthesis");
+            assert_eq!(frames[0].spec, output_spec);
+        }
+        assert_eq!(piper_calls.load(Ordering::Acquire), 1);
+        assert_eq!(kitten_calls.load(Ordering::Acquire), 1);
+        assert_eq!(cloud_calls.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn routed_engine_fails_closed_when_a_character_engine_is_not_configured() {
+        let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
+        let engine = RoutedWavTtsEngine::new(output_spec, None, None, None);
+        assert!(engine.is_err());
+    }
+
+    #[test]
     fn piper_kitten_and_cloud_wav_adapters_share_the_checked_output_conversion() {
         let wav = pcm16_wav(1, 24_000, &[0; 480]);
         let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
