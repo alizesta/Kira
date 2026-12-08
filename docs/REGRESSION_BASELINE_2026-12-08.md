@@ -123,3 +123,10 @@ A direct environment check was performed after the initial source-only inspectio
 | GitHub network access from shell | `git ls-remote https://github.com/alizesta/Kira.git refs/heads/new-main` failed because DNS resolution for `github.com` was unavailable |
 
 This check describes only the isolated agent runner. It does **not** describe the owner's Windows machine. No project test, import, build, typecheck, codegen or lint command was run. The available Python and Node executables cannot exercise this repository without a checkout and its dependencies. The Rust workspace cannot be verified here without a Rust toolchain. GitHub Actions remain intentionally unused.
+
+
+## Existing Windows workflow coverage — source inspection
+
+The repository currently contains `.github/workflows/rust-native-windows.yml`, a manually dispatched `windows-latest` workflow. Its only job checks out the source, installs Python 3.12 and the stable Rust MSVC target, then runs `scripts/build_rust_extension.bat` to build/install/smoke-test the two PyO3 extensions.
+
+This workflow does **not** execute the KRP-005 baseline matrix: it does not run the full Python unittest suite, focused bridge tests, bridge codegen check, complete Rust workspace tests, canonical UI typecheck/build, or UI-spike build. Its existence therefore does not unblock KRP-005 and it must not be reported as a passing regression baseline. No workflow was dispatched or modified during this inspection.
