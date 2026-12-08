@@ -36,7 +36,7 @@ from ..harness import adapters_chat as harness_bridge
 from ..harness.contracts.run import RunStatus
 from ..harness.dispatcher import Dispatcher
 from ..harness.plan_profile import run_planned_turn, verified_executor
-from ..harness.runtime import HarnessRuntime
+from ..harness.native_runtime import RustHarnessRuntime as HarnessRuntime
 from ..harness.verifiers import file_verifiers
 from ..harness.store import make_pending_store
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
