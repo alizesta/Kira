@@ -25,6 +25,61 @@ static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 static DROPPED_EVENTS: AtomicU64 = AtomicU64::new(0);
 static PENDING_EVENTS: AtomicU64 = AtomicU64::new(0);
 
+fn sensitive_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase().replace(['-', ' '], "_");
+    ["api_key", "token", "secret", "password", "passwd", "authorization", "credential", "private_key"]
+        .iter()
+        .any(|needle| key.contains(needle))
+        || key.contains("path")
+        || key.contains("directory")
+        || key.contains("workspace")
+}
+
+fn safe_text(value: &str, limit: usize) -> String {
+    let mut output = String::new();
+    let mut words = value.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        if !output.is_empty() { output.push(' '); }
+        let lower = word.to_ascii_lowercase();
+        if lower == "bearer" {
+            output.push_str("Bearer [REDACTED]");
+            let _ = words.next();
+            continue;
+        }
+        let split_at = word.find('=').or_else(|| word.find(':'));
+        if let Some(index) = split_at {
+            let key = word[..index].trim_matches(['"', '\'']);
+            if sensitive_key(key) {
+                output.push_str(key);
+                output.push_str("=[REDACTED]");
+                continue;
+            }
+        }
+        let token_prefix = ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-"];
+        if token_prefix.iter().any(|prefix| lower.starts_with(prefix)) && word.len() >= 16 {
+            output.push_str("[REDACTED]");
+        } else {
+            output.push_str(word);
+        }
+        if output.len() >= limit { break; }
+    }
+    output.chars().take(limit).collect()
+}
+
+fn sanitize_event(mut event: RuntimeEvent) -> RuntimeEvent {
+    event.component = safe_text(&event.component, 128);
+    event.operation = safe_text(&event.operation, 128);
+    event.status = safe_text(&event.status, 32);
+    event.trace_id = event.trace_id.map(|value| safe_text(&value, 256));
+    event.details.truncate(32);
+    for (key, value) in &mut event.details {
+        *key = safe_text(key, 128);
+        *value = if sensitive_key(key) { "[REDACTED]".to_owned() } else { safe_text(value, 1024) };
+    }
+    event
+}
+
+
 /// Install one asynchronous event sink for this native extension instance.
 pub fn install_sink<F>(sink: F) -> bool
 where
@@ -58,7 +113,7 @@ pub fn record(event: RuntimeEvent) {
     };
     PENDING_EVENTS.fetch_add(1, Ordering::Relaxed);
     let dropped_before = DROPPED_EVENTS.swap(0, Ordering::Relaxed);
-    let mut event = event;
+    let mut event = sanitize_event(event);
     if dropped_before > 0 {
         event.details.push((
             "dropped_diagnostic_events_before_this_record".to_owned(),
@@ -139,4 +194,54 @@ mod tests {
             details: Vec::new(),
         });
     }
+    #[test]
+    fn redacts_sensitive_detail_keys_and_bearer_tokens() {
+        let event = sanitize_event(RuntimeEvent {
+            component: "voice".to_owned(),
+            operation: "provider_request".to_owned(),
+            status: "error".to_owned(),
+            duration_ms: None,
+            trace_id: None,
+            details: vec![
+                ("api_key".to_owned(), "sk-abcdefghijklmnopqrstuvwxyz".to_owned()),
+                ("authorization".to_owned(), "Bearer abcdefghijklmnopqrstuvwxyz".to_owned()),
+                ("message".to_owned(), "Authorization: Bearer token-value".to_owned()),
+            ],
+        });
+        assert_eq!(event.details[0].1, "[REDACTED]");
+        assert_eq!(event.details[1].1, "[REDACTED]");
+        assert!(!event.details[2].1.contains("token-value"));
+    }
+
+    #[test]
+    fn redacts_inline_provider_tokens_and_key_value_secrets() {
+        let safe = safe_text(
+            "api_key=abc123 access_token:xyz Bearer supersecret sk-abcdefghijklmnopqrstuvwxyz ghp_abcdefghijklmnopqrstuvwxyz",
+            1024,
+        );
+        assert!(!safe.contains("abc123"));
+        assert!(!safe.contains("xyz"));
+        assert!(!safe.contains("supersecret"));
+        assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
+        assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
+    }
+
+    #[test]
+    fn telemetry_payload_is_bounded_before_entering_the_queue() {
+        let event = sanitize_event(RuntimeEvent {
+            component: "c".repeat(1024),
+            operation: "op".repeat(1024),
+            status: "status".repeat(128),
+            duration_ms: None,
+            trace_id: Some("trace".repeat(128)),
+            details: (0..100).map(|index| (format!("field_{index}"), "v".repeat(5000))).collect(),
+        });
+        assert!(event.component.len() <= 128);
+        assert!(event.operation.len() <= 128);
+        assert!(event.status.len() <= 32);
+        assert!(event.trace_id.as_ref().unwrap().len() <= 256);
+        assert_eq!(event.details.len(), 32);
+        assert!(event.details.iter().all(|(key, value)| key.len() <= 128 && value.len() <= 1024));
+    }
+
 }

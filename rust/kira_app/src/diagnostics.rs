@@ -1,0 +1,1043 @@
+//! Bounded application health and fault diagnostics (KRP-026).
+//!
+//! Probes are explicit read-only callbacks. Each component gets exactly one worker and
+//! a one-item request queue; a timed-out probe remains occupied until it really exits.
+//! Missing, late, invalid and panicking evidence is UNKNOWN, never HEALTHY.
+
+use crate::Service;
+use kira_core::boundary::IntoEnvelope;
+use kira_core::kernel::{CorrelationId, EventId};
+use kira_core::telemetry::{self, RuntimeEvent};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, TryLockError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const MAX_PROBES: usize = 64;
+const MAX_HISTORY: usize = 256;
+const MAX_METRICS: usize = 64;
+const REPEAT_EVENT_INTERVAL: Duration = Duration::from_secs(60);
+static NEXT_DIAGNOSTIC_ID: AtomicU64 = AtomicU64::new(1);
+
+fn unix_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
+fn next_id(prefix: &str) -> String {
+    let sequence = NEXT_DIAGNOSTIC_ID.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}-{}-{sequence}", unix_millis())
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.bytes().enumerate().all(|(index, byte)| {
+            byte.is_ascii_alphanumeric()
+                || (index > 0 && matches!(byte, b'_' | b'-' | b'.' | b':'))
+        })
+}
+
+fn valid_reason(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.as_bytes()[0].is_ascii_uppercase()
+        && value.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HealthStatus {
+    Healthy,
+    Degraded,
+    Unhealthy,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Severity {
+    Critical,
+    High,
+    Medium,
+    Low,
+    Info,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum DiagnosticsPhase {
+    Built,
+    Recovered,
+    Ready,
+    Stopping,
+    Stopped,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ProbeResult {
+    pub status: HealthStatus,
+    pub reason_code: String,
+    /// Confidence in thousandths (0..=1000), avoiding non-finite floats in contracts.
+    pub confidence_milli: u16,
+    pub severity: Option<Severity>,
+}
+
+impl ProbeResult {
+    pub fn new(
+        status: HealthStatus,
+        reason_code: impl Into<String>,
+        confidence_milli: u16,
+        severity: Option<Severity>,
+    ) -> Result<Self, DiagnosticsError> {
+        let reason_code = reason_code.into();
+        if !valid_reason(&reason_code) || confidence_milli > 1000 {
+            return Err(DiagnosticsError::InvalidProbeResult);
+        }
+        Ok(Self {
+            status,
+            reason_code,
+            confidence_milli,
+            severity,
+        })
+    }
+
+    pub fn healthy() -> Self {
+        Self {
+            status: HealthStatus::Healthy,
+            reason_code: "OK".to_owned(),
+            confidence_milli: 1000,
+            severity: Some(Severity::Info),
+        }
+    }
+}
+
+type ProbeCallback = Arc<dyn Fn() -> ProbeResult + Send + Sync + 'static>;
+
+#[derive(Clone)]
+pub struct HealthProbe {
+    pub component_id: String,
+    pub timeout: Duration,
+    pub critical: bool,
+    callback: ProbeCallback,
+}
+
+impl HealthProbe {
+    pub fn new<F>(
+        component_id: impl Into<String>,
+        timeout: Duration,
+        critical: bool,
+        callback: F,
+    ) -> Result<Self, DiagnosticsError>
+    where
+        F: Fn() -> ProbeResult + Send + Sync + 'static,
+    {
+        let component_id = component_id.into();
+        if !valid_identifier(&component_id)
+            || timeout < Duration::from_millis(50)
+            || timeout > Duration::from_secs(60)
+        {
+            return Err(DiagnosticsError::InvalidProbe);
+        }
+        Ok(Self {
+            component_id,
+            timeout,
+            critical,
+            callback: Arc::new(callback),
+        })
+    }
+}
+
+struct ProbeTask {
+    reply: SyncSender<ProbeCompletion>,
+}
+
+struct ProbeCompletion {
+    result: Option<ProbeResult>,
+    error_code: Option<&'static str>,
+    duration_ms: u64,
+}
+
+struct ProbeWorker {
+    probe: HealthProbe,
+    sender: SyncSender<ProbeTask>,
+    busy: Arc<AtomicBool>,
+}
+
+impl ProbeWorker {
+    fn new(probe: HealthProbe) -> Result<Self, DiagnosticsError> {
+        let (sender, receiver) = sync_channel::<ProbeTask>(1);
+        let busy = Arc::new(AtomicBool::new(false));
+        let worker_busy = Arc::clone(&busy);
+        let callback = Arc::clone(&probe.callback);
+        let thread_name = format!("KiraHealth-{}", probe.component_id);
+        thread::Builder::new()
+            .name(thread_name)
+            .spawn(move || Self::worker_loop(receiver, worker_busy, callback))
+            .map_err(|_| DiagnosticsError::WorkerUnavailable)?;
+        Ok(Self { probe, sender, busy })
+    }
+
+    fn worker_loop(
+        receiver: Receiver<ProbeTask>,
+        busy: Arc<AtomicBool>,
+        callback: ProbeCallback,
+    ) {
+        while let Ok(task) = receiver.recv() {
+            let started = Instant::now();
+            let result = catch_unwind(AssertUnwindSafe(|| callback()));
+            let completion = match result {
+                Ok(result) if valid_reason(&result.reason_code) && result.confidence_milli <= 1000 => {
+                    ProbeCompletion {
+                        result: Some(result),
+                        error_code: None,
+                        duration_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+                    }
+                }
+                Ok(_) => ProbeCompletion {
+                    result: None,
+                    error_code: Some("INVALID_PROBE_RESULT"),
+                    duration_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+                },
+                Err(_) => ProbeCompletion {
+                    result: None,
+                    error_code: Some("PROBE_PANICKED"),
+                    duration_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+                },
+            };
+            busy.store(false, Ordering::Release);
+            let _ = task.reply.send(completion);
+        }
+    }
+
+    fn run(&self) -> Result<ProbeCompletion, &'static str> {
+        if self.busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            return Err("PROBE_STILL_RUNNING");
+        }
+
+        let (reply, response) = sync_channel(1);
+        match self.sender.try_send(ProbeTask { reply }) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                self.busy.store(false, Ordering::Release);
+                return Err("PROBE_QUEUE_FULL");
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.busy.store(false, Ordering::Release);
+                return Err("PROBE_WORKER_EXITED");
+            }
+        }
+
+        match response.recv_timeout(self.probe.timeout) {
+            Ok(completion) => Ok(completion),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("PROBE_TIMEOUT"),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("PROBE_WORKER_EXITED"),
+        }
+    }
+
+    fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ProbeObservation {
+    pub component_id: String,
+    pub status: HealthStatus,
+    pub reason_code: String,
+    pub critical: bool,
+    pub confidence_milli: u16,
+    pub severity: Severity,
+    pub duration_ms: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct HealthMetric {
+    pub name: String,
+    pub value: Option<i64>,
+    pub unit: String,
+    pub reason_code: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct HealthSnapshot {
+    pub schema_version: u32,
+    pub snapshot_id: EventId,
+    pub captured_at_unix_ms: u64,
+    pub overall: HealthStatus,
+    pub correlation_id: CorrelationId,
+    pub components: Vec<ProbeObservation>,
+    pub complete: bool,
+    pub stale: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FaultEventType {
+    FaultDetected,
+    FaultRepeated,
+    FaultReopened,
+    FaultRecovered,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct HealthEvent {
+    pub event_id: EventId,
+    pub event_type: FaultEventType,
+    pub fault_id: String,
+    pub component_id: String,
+    pub reason_code: String,
+    pub severity: Severity,
+    pub confidence_milli: u16,
+    pub occurred_at_unix_ms: u64,
+    pub occurrence_count: u64,
+    pub suppressed_count: u64,
+    pub correlation_id: CorrelationId,
+}
+
+#[derive(Clone, Debug)]
+pub struct DiagnosticRecord {
+    pub fault_id: String,
+    pub component_id: String,
+    pub reason_code: String,
+    pub status: HealthStatus,
+    pub severity: Severity,
+    pub confidence_milli: u16,
+    pub first_seen_unix_ms: u64,
+    pub last_seen_unix_ms: u64,
+    pub occurrence_count: u64,
+    pub suppressed_count: u64,
+    pub active: bool,
+    last_emitted: Instant,
+}
+
+#[derive(Clone, Debug)]
+pub struct HealthRun {
+    pub snapshot: HealthSnapshot,
+    pub observations: Vec<ProbeObservation>,
+    pub metrics: Vec<HealthMetric>,
+    pub events: Vec<HealthEvent>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DiagnosticsStatus {
+    pub phase: DiagnosticsPhase,
+    pub registered_probes: usize,
+    pub running_probes: usize,
+    pub last_snapshot_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DiagnosticsError {
+    NotReady,
+    Closed,
+    InvalidProbe,
+    InvalidProbeResult,
+    InvalidIdentifier,
+    InvalidCorrelation,
+    DuplicateProbe,
+    ProbeLimitReached,
+    WorkerUnavailable,
+    ProbeStillRunning,
+    LockPoisoned,
+}
+
+impl std::fmt::Display for DiagnosticsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotReady => f.write_str("Diagnostics service is not ready"),
+            Self::Closed => f.write_str("Diagnostics service is closed"),
+            Self::InvalidProbe => f.write_str("Health probe configuration is invalid"),
+            Self::InvalidProbeResult => f.write_str("Health probe result is invalid"),
+            Self::InvalidIdentifier => f.write_str("Diagnostic identifier is invalid"),
+            Self::InvalidCorrelation => f.write_str("Diagnostic correlation identifier is invalid"),
+            Self::DuplicateProbe => f.write_str("Health probe is already registered"),
+            Self::ProbeLimitReached => f.write_str("Health probe registry is full"),
+            Self::WorkerUnavailable => f.write_str("Health probe worker could not be started"),
+            Self::ProbeStillRunning => f.write_str("A health probe is still running"),
+            Self::LockPoisoned => f.write_str("Diagnostics state is unavailable"),
+        }
+    }
+}
+
+impl std::error::Error for DiagnosticsError {}
+
+impl IntoEnvelope for DiagnosticsError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotReady => "diagnostics.not_ready",
+            Self::Closed => "diagnostics.closed",
+            Self::InvalidProbe | Self::InvalidProbeResult => "diagnostics.invalid_probe",
+            Self::InvalidIdentifier => "diagnostics.invalid_identifier",
+            Self::InvalidCorrelation => "diagnostics.invalid_correlation",
+            Self::DuplicateProbe => "diagnostics.duplicate_probe",
+            Self::ProbeLimitReached => "diagnostics.probe_limit",
+            Self::WorkerUnavailable => "diagnostics.worker_unavailable",
+            Self::ProbeStillRunning => "diagnostics.probe_running",
+            Self::LockPoisoned => "diagnostics.state_unavailable",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::NotReady => "Diagnostics is not ready.",
+            Self::Closed => "Diagnostics is closed.",
+            Self::InvalidProbe | Self::InvalidProbeResult => "The health probe is invalid.",
+            Self::InvalidIdentifier => "The diagnostic identifier is invalid.",
+            Self::InvalidCorrelation => "The diagnostic correlation identifier is invalid.",
+            Self::DuplicateProbe => "The health probe is already registered.",
+            Self::ProbeLimitReached => "The health probe limit has been reached.",
+            Self::WorkerUnavailable => "The health probe worker is unavailable.",
+            Self::ProbeStillRunning => "A previous health probe is still running.",
+            Self::LockPoisoned => "Diagnostics is temporarily unavailable.",
+        }
+    }
+}
+
+struct DiagnosticsState {
+    phase: DiagnosticsPhase,
+    last_run: Option<HealthRun>,
+    records: VecDeque<DiagnosticRecord>,
+    events: VecDeque<HealthEvent>,
+    metrics: BTreeMap<String, HealthMetric>,
+}
+
+struct SharedDiagnostics {
+    state: Mutex<DiagnosticsState>,
+    probes: Mutex<BTreeMap<String, Arc<ProbeWorker>>>,
+    check_gate: Mutex<()>,
+}
+
+#[derive(Clone)]
+pub struct DiagnosticsHandle {
+    shared: Arc<SharedDiagnostics>,
+}
+
+impl DiagnosticsHandle {
+    fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, DiagnosticsState>, DiagnosticsError> {
+        self.shared.state.lock().map_err(|_| DiagnosticsError::LockPoisoned)
+    }
+
+    pub fn status(&self) -> Result<DiagnosticsStatus, DiagnosticsError> {
+        let state = self.lock_state()?;
+        let probes = self.shared.probes.lock().map_err(|_| DiagnosticsError::LockPoisoned)?;
+        let running = probes.values().filter(|probe| probe.is_busy()).count();
+        Ok(DiagnosticsStatus {
+            phase: state.phase,
+            registered_probes: probes.len(),
+            running_probes: running,
+            last_snapshot_id: state.last_run.as_ref().map(|run| run.snapshot.snapshot_id.to_string()),
+        })
+    }
+
+    /// Register a read-only probe. Registration never executes user code.
+    pub fn register_probe<F>(
+        &self,
+        component_id: impl Into<String>,
+        timeout: Duration,
+        critical: bool,
+        callback: F,
+    ) -> Result<(), DiagnosticsError>
+    where
+        F: Fn() -> ProbeResult + Send + Sync + 'static,
+    {
+        let mut state = self.lock_state()?;
+        if !matches!(state.phase, DiagnosticsPhase::Built | DiagnosticsPhase::Ready) {
+            return Err(DiagnosticsError::Closed);
+        }
+        let probe = HealthProbe::new(component_id, timeout, critical, callback)?;
+        let mut probes = self.shared.probes.lock().map_err(|_| DiagnosticsError::LockPoisoned)?;
+        if probes.contains_key(&probe.component_id) {
+            return Err(DiagnosticsError::DuplicateProbe);
+        }
+        if probes.len() >= MAX_PROBES {
+            return Err(DiagnosticsError::ProbeLimitReached);
+        }
+        let worker = Arc::new(ProbeWorker::new(probe.clone())?);
+        probes.insert(probe.component_id, worker);
+        // Keep the lock order stable: service state before probe map.
+        drop(probes);
+        state.last_run = state.last_run.take();
+        Ok(())
+    }
+
+    /// A stuck probe cannot be replaced by another worker; this prevents thread leaks.
+    pub fn unregister_probe(&self, component_id: &str) -> Result<bool, DiagnosticsError> {
+        if !valid_identifier(component_id) {
+            return Err(DiagnosticsError::InvalidIdentifier);
+        }
+        let state = self.lock_state()?;
+        if !matches!(state.phase, DiagnosticsPhase::Built | DiagnosticsPhase::Ready) {
+            return Err(DiagnosticsError::Closed);
+        }
+        let mut probes = self.shared.probes.lock().map_err(|_| DiagnosticsError::LockPoisoned)?;
+        let Some(probe) = probes.get(component_id) else {
+            return Ok(false);
+        };
+        if probe.is_busy() {
+            return Err(DiagnosticsError::ProbeStillRunning);
+        }
+        probes.remove(component_id);
+        drop(probes);
+        drop(state);
+        Ok(true)
+    }
+
+    pub fn check_health(&self, correlation: Option<&str>) -> Result<HealthRun, DiagnosticsError> {
+        let correlation_id = match correlation {
+            Some(value) => CorrelationId::new(value.to_owned()).map_err(|_| DiagnosticsError::InvalidCorrelation)?,
+            None => CorrelationId::new(next_id("health")).map_err(|_| DiagnosticsError::InvalidCorrelation)?,
+        };
+
+        let _check = match self.shared.check_gate.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::WouldBlock) => {
+                let state = self.lock_state()?;
+                if let Some(previous) = &state.last_run {
+                    let mut stale = previous.clone();
+                    stale.snapshot.stale = true;
+                    return Ok(stale);
+                }
+                return Ok(unknown_run(correlation_id, "CHECK_ALREADY_RUNNING"));
+            }
+            Err(TryLockError::Poisoned(_)) => return Err(DiagnosticsError::LockPoisoned),
+        };
+
+        {
+            let state = self.lock_state()?;
+            if state.phase != DiagnosticsPhase::Ready {
+                return Err(DiagnosticsError::NotReady);
+            }
+        }
+
+        let probes = {
+            let probes = self.shared.probes.lock().map_err(|_| DiagnosticsError::LockPoisoned)?;
+            probes.iter().map(|(id, probe)| (id.clone(), Arc::clone(probe))).collect::<Vec<_>>()
+        };
+
+        let mut observations = Vec::with_capacity(probes.len().max(1));
+        for (component_id, worker) in probes {
+            let observation = match worker.run() {
+                Ok(completion) => match completion.result {
+                    Some(result) => ProbeObservation {
+                        component_id: component_id.clone(),
+                        status: result.status,
+                        reason_code: result.reason_code,
+                        critical: worker.probe.critical,
+                        confidence_milli: result.confidence_milli,
+                        severity: result.severity.unwrap_or_else(|| default_severity(result.status, worker.probe.critical)),
+                        duration_ms: completion.duration_ms,
+                    },
+                    None => unknown_observation(&worker.probe, completion.error_code.unwrap_or("PROBE_NO_RESULT")),
+                },
+                Err(reason) => unknown_observation(&worker.probe, reason),
+            };
+            observations.push(observation);
+        }
+
+        observations.sort_by(|left, right| left.component_id.cmp(&right.component_id));
+        if observations.is_empty() {
+            observations.push(ProbeObservation {
+                component_id: "self_health".to_owned(),
+                status: HealthStatus::Unknown,
+                reason_code: "NO_PROBES_REGISTERED".to_owned(),
+                critical: false,
+                confidence_milli: 0,
+                severity: Severity::Medium,
+                duration_ms: 0,
+            });
+        }
+
+        let overall = overall_status(&observations);
+        let captured_at = unix_millis();
+        let snapshot_id = EventId::new(next_id("health")).map_err(|_| DiagnosticsError::InvalidIdentifier)?;
+        let components_complete = observations.iter().all(|item| item.status != HealthStatus::Unknown);
+        let metrics = self.collect_metrics();
+        let events = {
+            let mut state = self.lock_state()?;
+            let mut emitted = Vec::new();
+            for observation in &observations {
+                emitted.extend(update_faults(&mut state, observation, &correlation_id, captured_at));
+            }
+            let run = HealthRun {
+                snapshot: HealthSnapshot {
+                    schema_version: 1,
+                    snapshot_id,
+                    captured_at_unix_ms: captured_at,
+                    overall,
+                    correlation_id: correlation_id.clone(),
+                    components: observations.clone(),
+                    complete: components_complete,
+                    stale: false,
+                },
+                observations: observations.clone(),
+                metrics: metrics.clone(),
+                events: emitted.clone(),
+            };
+            state.last_run = Some(run);
+            emitted
+        };
+
+        for event in &events {
+            telemetry::record(RuntimeEvent {
+                component: "health".to_owned(),
+                operation: format!("{:?}", event.event_type).to_ascii_lowercase(),
+                status: format!("{:?}", event.severity).to_ascii_lowercase(),
+                duration_ms: None,
+                trace_id: Some(event.correlation_id.to_string()),
+                details: vec![
+                    ("component_id".to_owned(), event.component_id.clone()),
+                    ("reason_code".to_owned(), event.reason_code.clone()),
+                    ("fault_id".to_owned(), event.fault_id.clone()),
+                    ("occurrence_count".to_owned(), event.occurrence_count.to_string()),
+                    ("suppressed_count".to_owned(), event.suppressed_count.to_string()),
+                ],
+            });
+        }
+
+        let state = self.lock_state()?;
+        state.last_run.clone().ok_or(DiagnosticsError::LockPoisoned)
+    }
+
+    pub fn diagnostic_history(&self) -> Result<Vec<DiagnosticRecord>, DiagnosticsError> {
+        Ok(self.lock_state()?.records.iter().cloned().collect())
+    }
+
+    pub fn event_history(&self) -> Result<Vec<HealthEvent>, DiagnosticsError> {
+        Ok(self.lock_state()?.events.iter().cloned().collect())
+    }
+
+    pub fn set_queue_depth(&self, queue_name: &str, depth: u64) -> Result<(), DiagnosticsError> {
+        if !valid_identifier(queue_name) || depth > 1_000_000 {
+            return Err(DiagnosticsError::InvalidIdentifier);
+        }
+        self.set_metric(HealthMetric {
+            name: format!("queue_depth.{queue_name}"),
+            value: Some(depth as i64),
+            unit: "items".to_owned(),
+            reason_code: None,
+        })
+    }
+
+    pub fn set_external_metric(
+        &self,
+        name: &str,
+        value: i64,
+        unit: &str,
+    ) -> Result<(), DiagnosticsError> {
+        if !valid_identifier(name)
+            || unit.is_empty()
+            || unit.len() > 32
+            || !unit.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"%/_-".contains(&byte))
+        {
+            return Err(DiagnosticsError::InvalidIdentifier);
+        }
+        self.set_metric(HealthMetric {
+            name: name.to_owned(),
+            value: Some(value),
+            unit: unit.to_owned(),
+            reason_code: None,
+        })
+    }
+
+    fn set_metric(&self, metric: HealthMetric) -> Result<(), DiagnosticsError> {
+        let mut state = self.lock_state()?;
+        if !matches!(state.phase, DiagnosticsPhase::Built | DiagnosticsPhase::Ready) {
+            return Err(DiagnosticsError::Closed);
+        }
+        if !state.metrics.contains_key(&metric.name) && state.metrics.len() >= MAX_METRICS {
+            return Err(DiagnosticsError::ProbeLimitReached);
+        }
+        state.metrics.insert(metric.name.clone(), metric);
+        Ok(())
+    }
+
+    fn collect_metrics(&self) -> Vec<HealthMetric> {
+        let state = match self.shared.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let probes = match self.shared.probes.lock() {
+            Ok(probes) => probes,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let busy = probes.values().filter(|probe| probe.is_busy()).count() as i64;
+        let mut metrics = state.metrics.values().cloned().collect::<Vec<_>>();
+        metrics.push(HealthMetric {
+            name: "health_probe_count".to_owned(),
+            value: Some(probes.len() as i64),
+            unit: "probes".to_owned(),
+            reason_code: None,
+        });
+        metrics.push(HealthMetric {
+            name: "health_probe_running".to_owned(),
+            value: Some(busy),
+            unit: "probes".to_owned(),
+            reason_code: None,
+        });
+        metrics
+    }
+}
+
+fn default_severity(status: HealthStatus, critical: bool) -> Severity {
+    match status {
+        HealthStatus::Healthy => Severity::Info,
+        HealthStatus::Unhealthy if critical => Severity::Critical,
+        HealthStatus::Unhealthy => Severity::High,
+        HealthStatus::Degraded | HealthStatus::Unknown if critical => Severity::High,
+        HealthStatus::Degraded | HealthStatus::Unknown => Severity::Medium,
+    }
+}
+
+fn overall_status(observations: &[ProbeObservation]) -> HealthStatus {
+    if observations.is_empty() {
+        return HealthStatus::Unknown;
+    }
+    if observations.iter().any(|item| item.critical && item.status == HealthStatus::Unhealthy) {
+        return HealthStatus::Unhealthy;
+    }
+    if observations.iter().any(|item| matches!(item.status, HealthStatus::Unhealthy | HealthStatus::Degraded)) {
+        return HealthStatus::Degraded;
+    }
+    if observations.iter().any(|item| item.status == HealthStatus::Unknown) {
+        return HealthStatus::Unknown;
+    }
+    HealthStatus::Healthy
+}
+
+fn unknown_observation(probe: &HealthProbe, reason: &str) -> ProbeObservation {
+    ProbeObservation {
+        component_id: probe.component_id.clone(),
+        status: HealthStatus::Unknown,
+        reason_code: if valid_reason(reason) { reason.to_owned() } else { "PROBE_UNAVAILABLE".to_owned() },
+        critical: probe.critical,
+        confidence_milli: 0,
+        severity: if probe.critical { Severity::High } else { Severity::Medium },
+        duration_ms: 0,
+    }
+}
+
+fn unknown_run(correlation_id: CorrelationId, reason: &str) -> HealthRun {
+    let observation = ProbeObservation {
+        component_id: "self_health".to_owned(),
+        status: HealthStatus::Unknown,
+        reason_code: reason.to_owned(),
+        critical: false,
+        confidence_milli: 0,
+        severity: Severity::Medium,
+        duration_ms: 0,
+    };
+    HealthRun {
+        snapshot: HealthSnapshot {
+            schema_version: 1,
+            snapshot_id: EventId::new(next_id("health")).expect("generated health event id is valid"),
+            captured_at_unix_ms: unix_millis(),
+            overall: HealthStatus::Unknown,
+            correlation_id,
+            components: vec![observation.clone()],
+            complete: false,
+            stale: false,
+        },
+        observations: vec![observation],
+        metrics: Vec::new(),
+        events: Vec::new(),
+    }
+}
+
+fn update_faults(
+    state: &mut DiagnosticsState,
+    observation: &ProbeObservation,
+    correlation: &CorrelationId,
+    now: u64,
+) -> Vec<HealthEvent> {
+    let mut emitted = Vec::new();
+    if observation.status == HealthStatus::Healthy {
+        for record in state.records.iter_mut().filter(|record| record.component_id == observation.component_id && record.active) {
+            record.active = false;
+            record.last_seen_unix_ms = now;
+            emitted.push(HealthEvent {
+                event_id: EventId::new(next_id("fault")).expect("generated fault event id is valid"),
+                event_type: FaultEventType::FaultRecovered,
+                fault_id: record.fault_id.clone(),
+                component_id: record.component_id.clone(),
+                reason_code: record.reason_code.clone(),
+                severity: Severity::Info,
+                confidence_milli: observation.confidence_milli,
+                occurred_at_unix_ms: now,
+                occurrence_count: record.occurrence_count,
+                suppressed_count: record.suppressed_count,
+                correlation_id: correlation.clone(),
+            });
+        }
+        for event in &emitted {
+            state.events.push_back(event.clone());
+            while state.events.len() > MAX_HISTORY { state.events.pop_front(); }
+        }
+        return emitted;
+    }
+
+    let fault_id = format!("{}:{}", observation.component_id, observation.reason_code);
+    let position = state.records.iter().position(|record| record.fault_id == fault_id);
+    let event_type = match position {
+        None => FaultEventType::FaultDetected,
+        Some(index) if !state.records[index].active => FaultEventType::FaultReopened,
+        Some(_) => FaultEventType::FaultRepeated,
+    };
+
+    let should_emit = match position {
+        None => true,
+        Some(index) if !state.records[index].active => true,
+        Some(index) => state.records[index].last_emitted.elapsed() >= REPEAT_EVENT_INTERVAL,
+    };
+
+    let record = if let Some(index) = position {
+        let record = &mut state.records[index];
+        record.status = observation.status;
+        record.severity = observation.severity;
+        record.confidence_milli = observation.confidence_milli;
+        record.last_seen_unix_ms = now;
+        record.occurrence_count = record.occurrence_count.saturating_add(1);
+        if !should_emit { record.suppressed_count = record.suppressed_count.saturating_add(1); }
+        record.active = true;
+        if should_emit { record.last_emitted = Instant::now(); }
+        record.clone()
+    } else {
+        let record = DiagnosticRecord {
+            fault_id: fault_id.clone(),
+            component_id: observation.component_id.clone(),
+            reason_code: observation.reason_code.clone(),
+            status: observation.status,
+            severity: observation.severity,
+            confidence_milli: observation.confidence_milli,
+            first_seen_unix_ms: now,
+            last_seen_unix_ms: now,
+            occurrence_count: 1,
+            suppressed_count: 0,
+            active: true,
+            last_emitted: Instant::now(),
+        };
+        state.records.push_back(record.clone());
+        while state.records.len() > MAX_HISTORY { state.records.pop_front(); }
+        record
+    };
+
+    if should_emit {
+        let event = HealthEvent {
+            event_id: EventId::new(next_id("fault")).expect("generated fault event id is valid"),
+            event_type,
+            fault_id: record.fault_id.clone(),
+            component_id: record.component_id.clone(),
+            reason_code: record.reason_code.clone(),
+            severity: record.severity,
+            confidence_milli: record.confidence_milli,
+            occurred_at_unix_ms: now,
+            occurrence_count: record.occurrence_count,
+            suppressed_count: record.suppressed_count,
+            correlation_id: correlation.clone(),
+        };
+        state.events.push_back(event.clone());
+        while state.events.len() > MAX_HISTORY { state.events.pop_front(); }
+        emitted.push(event);
+    }
+    emitted
+}
+
+pub struct DiagnosticsRuntimeService {
+    shared: Arc<SharedDiagnostics>,
+}
+
+impl DiagnosticsRuntimeService {
+    pub fn new() -> Self {
+        Self {
+            shared: Arc::new(SharedDiagnostics {
+                state: Mutex::new(DiagnosticsState {
+                    phase: DiagnosticsPhase::Built,
+                    last_run: None,
+                    records: VecDeque::with_capacity(MAX_HISTORY),
+                    events: VecDeque::with_capacity(MAX_HISTORY),
+                    metrics: BTreeMap::new(),
+                }),
+                probes: Mutex::new(BTreeMap::new()),
+                check_gate: Mutex::new(()),
+            }),
+        }
+    }
+
+    pub fn handle(&self) -> DiagnosticsHandle {
+        DiagnosticsHandle { shared: Arc::clone(&self.shared) }
+    }
+}
+
+impl Default for DiagnosticsRuntimeService {
+    fn default() -> Self { Self::new() }
+}
+
+impl Service for DiagnosticsRuntimeService {
+    fn name(&self) -> &'static str { "diagnostics" }
+
+    fn recover(&mut self) -> Result<(), String> {
+        let mut state = self.shared.state.lock().map_err(|_| "Diagnostics state lock is poisoned".to_owned())?;
+        match state.phase {
+            DiagnosticsPhase::Built => { state.phase = DiagnosticsPhase::Recovered; Ok(()) }
+            DiagnosticsPhase::Recovered => Ok(()),
+            _ => Err("Diagnostics cannot recover from its current lifecycle phase".to_owned()),
+        }
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        let mut state = self.shared.state.lock().map_err(|_| "Diagnostics state lock is poisoned".to_owned())?;
+        match state.phase {
+            DiagnosticsPhase::Recovered => { state.phase = DiagnosticsPhase::Ready; Ok(()) }
+            DiagnosticsPhase::Ready => Ok(()),
+            _ => Err("Diagnostics service must recover before start".to_owned()),
+        }
+    }
+
+    fn stop(&mut self) {
+        {
+            let mut state = match self.shared.state.lock() {
+                Ok(state) => state,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            state.phase = DiagnosticsPhase::Stopping;
+        }
+        let probes = match self.shared.probes.lock() {
+            Ok(mut probes) => std::mem::take(&mut *probes),
+            Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
+        };
+        drop(probes);
+        let mut state = match self.shared.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        state.phase = DiagnosticsPhase::Stopped;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Phase, RuntimeBuilder};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn ready_service() -> (DiagnosticsHandle, crate::Runtime) {
+        let service = DiagnosticsRuntimeService::new();
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+        (handle, runtime)
+    }
+
+    #[test]
+    fn registered_probe_is_not_executed_until_health_check() {
+        let (handle, mut runtime) = ready_service();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
+        handle.register_probe("storage", Duration::from_secs(1), true, move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+            ProbeResult::healthy()
+        }).unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let run = handle.check_health(None).unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(run.snapshot.overall, HealthStatus::Healthy);
+        assert!(run.snapshot.complete);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn timed_out_probe_is_unknown_and_cannot_spawn_replacement_workers() {
+        let (handle, mut runtime) = ready_service();
+        handle.register_probe("slow", Duration::from_millis(50), true, || {
+            thread::sleep(Duration::from_millis(150));
+            ProbeResult::healthy()
+        }).unwrap();
+        let run = handle.check_health(None).unwrap();
+        assert_eq!(run.snapshot.overall, HealthStatus::Unknown);
+        assert_eq!(run.observations[0].reason_code, "PROBE_TIMEOUT");
+        assert_eq!(handle.unregister_probe("slow"), Err(DiagnosticsError::ProbeStillRunning));
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn a_critical_unhealthy_probe_makes_the_whole_runtime_unhealthy() {
+        let (handle, mut runtime) = ready_service();
+        handle.register_probe("core", Duration::from_secs(1), true, || {
+            ProbeResult::new(HealthStatus::Unhealthy, "CORE_FAILED", 1000, None).unwrap()
+        }).unwrap();
+        assert_eq!(handle.check_health(None).unwrap().snapshot.overall, HealthStatus::Unhealthy);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn missing_evidence_never_becomes_healthy() {
+        let (handle, mut runtime) = ready_service();
+        let run = handle.check_health(None).unwrap();
+        assert_eq!(run.snapshot.overall, HealthStatus::Unknown);
+        assert!(!run.snapshot.complete);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn panic_isolated_probe_becomes_unknown_and_other_probes_still_run() {
+        let (handle, mut runtime) = ready_service();
+        handle.register_probe("a_panics", Duration::from_secs(1), true, || panic!("private data")).unwrap();
+        handle.register_probe("b_healthy", Duration::from_secs(1), false, ProbeResult::healthy).unwrap();
+        let run = handle.check_health(None).unwrap();
+        assert_eq!(run.snapshot.overall, HealthStatus::Unknown);
+        assert_eq!(run.observations[0].reason_code, "PROBE_PANICKED");
+        assert_eq!(run.observations[1].status, HealthStatus::Healthy);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn repeated_faults_are_deduplicated_and_recovery_is_a_separate_event() {
+        let (handle, mut runtime) = ready_service();
+        let status = Arc::new(AtomicBool::new(false));
+        let shared = Arc::clone(&status);
+        handle.register_probe("provider", Duration::from_secs(1), false, move || {
+            if shared.load(Ordering::SeqCst) {
+                ProbeResult::healthy()
+            } else {
+                ProbeResult::new(HealthStatus::Degraded, "PROVIDER_BUSY", 700, None).unwrap()
+            }
+        }).unwrap();
+        handle.check_health(None).unwrap();
+        handle.check_health(None).unwrap();
+        let before = handle.event_history().unwrap();
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].event_type, FaultEventType::FaultDetected);
+        status.store(true, Ordering::SeqCst);
+        handle.check_health(None).unwrap();
+        let after = handle.event_history().unwrap();
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[1].event_type, FaultEventType::FaultRecovered);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn duplicate_probe_registration_is_rejected() {
+        let (handle, mut runtime) = ready_service();
+        handle.register_probe("storage", Duration::from_secs(1), true, ProbeResult::healthy).unwrap();
+        assert_eq!(
+            handle.register_probe("storage", Duration::from_secs(1), true, ProbeResult::healthy),
+            Err(DiagnosticsError::DuplicateProbe)
+        );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn runtime_lifecycle_is_single_and_diagnostics_close_on_shutdown() {
+        let (handle, mut runtime) = ready_service();
+        assert_eq!(runtime.phase(), Phase::Ready);
+        assert_eq!(handle.status().unwrap().phase, DiagnosticsPhase::Ready);
+        runtime.shutdown();
+        assert_eq!(handle.status().unwrap().phase, DiagnosticsPhase::Stopped);
+        assert_eq!(handle.check_health(None), Err(DiagnosticsError::NotReady));
+    }
+}
