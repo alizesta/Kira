@@ -193,6 +193,29 @@ fn native_calls_are_recorded_in_canonical_form_and_text_calls_are_not_duplicated
 }
 
 #[test]
+fn malformed_tool_arguments_are_returned_to_the_model_without_execution() {
+    let store = RunStore::in_memory().unwrap();
+    let mut m = Script(vec![
+        reply("", vec![call("write_file", "not-json")], true),
+        reply("I cannot safely execute that request", vec![], false),
+    ].into());
+    let mut a = Acts {
+        verdict: None,
+        confirm: false,
+        ran: vec![],
+    };
+    let c = AtomicBool::new(false);
+    let st = engine(&store).submit(
+        &req(),
+        LIM,
+        &mut Ports { model: &mut m, actions: &mut a, cancel: &c },
+    ).unwrap();
+    assert!(a.ran.is_empty());
+    assert_eq!(st.status, Status::Completed);
+    assert!(fed(&st).contains("[result write_file bad_args]"));
+}
+
+#[test]
 fn only_the_first_call_of_a_round_runs_and_extra_calls_are_capped() {
     let many: Vec<Call> = (0..7).map(|i| call(&format!("t{i}"), "{}")).collect();
     let (st, a) = run(None, vec![reply("", many, true), reply("end", vec![], false)]);
