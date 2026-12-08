@@ -5,13 +5,13 @@
 **BLOCKED — executable baseline not yet captured.** This report records the source inventory and reproducible commands only. No test result, pass count, failure count, or runtime environment is inferred from source files.
 
 - Branch: `new-main`
-- Source snapshot inspected: `6b7c6e0663d295024d7d11aeaaa33d69a43d7893`
+- Clean source snapshot after temporary IPC-artifact cleanup: `653b2b4b2fff7e5fa14cd8c22307abdaa2d01099`
 - Repository: `alizesta/Kira`
 - Execution host: unavailable in this session; the local Windows worktree, virtual environment, Rust toolchain, Node installation, and installed native dependencies could not be inspected.
 - GitHub Actions: **not run**, per project execution rules.
 - Test execution totals: **0 commands run; 0 tests executed; pass/fail counts unknown**.
 
-The branch advanced during inspection: commit `6b7c6e0` changed `rust/kira-core/src/ipc.rs` after the initial HEAD read. The baseline snapshot above is the latest observed branch head when this report was prepared. Re-check HEAD before executing the commands below.
+The inspected `6b7c6e0` snapshot briefly contained duplicate IPC v1 artifacts introduced during overlapping work; those artifacts and their module/config references were removed in cleanup commits through `653b2b4`. They are absent from the clean source snapshot above. The branch has since advanced through documentation/tracker commits; re-check HEAD before executing the commands below.
 
 ## Source inventory
 
