@@ -63,32 +63,54 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          python -m pip install -r requirements.txt -r requirements-dev.txt 2>&1 | Tee-Object baseline-logs/python-install.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & python -m pip install -r requirements.txt -r requirements-dev.txt *> baseline-logs/python-install.log
+          $code = $LASTEXITCODE
+          Get-Content baseline-logs/python-install.log -Tail 30
+          "exit_code=$code" | Add-Content baseline-logs/python-install.log
+          if ($code -ne 0) { exit $code }
 
       - name: Python full unittest discovery
         id: python_full_suite
         shell: pwsh
         continue-on-error: true
         run: |
-          python -m unittest discover -s tests -t . -v 2>&1 | Tee-Object baseline-logs/python-full-suite.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & python -m unittest discover -s tests -t . -v *> baseline-logs/python-full-suite.log
+          $code = $LASTEXITCODE
+          $summary = Select-String -Path baseline-logs/python-full-suite.log -Pattern '^Ran \d+ tests?'
+          Get-Content baseline-logs/python-full-suite.log -Tail 40
+          "exit_code=$code" | Add-Content baseline-logs/python-full-suite.log
+          if (-not $summary) {
+            Write-Error "Unittest did not emit its final Ran N tests summary; suite may have crashed or been interrupted."
+            exit 1
+          }
+          if ($code -ne 0) { exit $code }
 
-      - name: Focused UI bridge regression tests
+      - name: Focused UI bridge regression tests (pytest)
         id: python_bridge_tests
         shell: pwsh
         continue-on-error: true
         run: |
-          python -m unittest tests.test_ui_bridge_dispatcher tests.test_ui_bridge_events tests.test_ui_bridge_protocol tests.test_ui_bridge_vision_adapter -v 2>&1 | Tee-Object baseline-logs/python-bridge-tests.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & python -m pytest -q --disable-warnings --no-header tests/test_ui_bridge_dispatcher.py tests/test_ui_bridge_events.py tests/test_ui_bridge_protocol.py tests/test_ui_bridge_vision_adapter.py *> baseline-logs/python-bridge-tests.log
+          $code = $LASTEXITCODE
+          $summary = Select-String -Path baseline-logs/python-bridge-tests.log -Pattern '\d+ passed|\d+ failed|no tests ran'
+          Get-Content baseline-logs/python-bridge-tests.log -Tail 40
+          "exit_code=$code" | Add-Content baseline-logs/python-bridge-tests.log
+          if (-not $summary -or $summary.Line -match 'no tests ran') {
+            Write-Error "Bridge pytest did not collect and report test cases."
+            exit 1
+          }
+          if ($code -ne 0) { exit $code }
 
       - name: Verify generated bridge contracts
         id: bridge_codegen
         shell: pwsh
         continue-on-error: true
         run: |
-          python -m kira.ui_bridge.codegen --check 2>&1 | Tee-Object baseline-logs/bridge-codegen.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & python -m kira.ui_bridge.codegen --check *> baseline-logs/bridge-codegen.log
+          $code = $LASTEXITCODE
+          Get-Content baseline-logs/bridge-codegen.log -Tail 40
+          "exit_code=$code" | Add-Content baseline-logs/bridge-codegen.log
+          if ($code -ne 0) { exit $code }
 
       - name: Rust workspace tests (locked, Windows MSVC)
         id: rust_tests
@@ -96,8 +118,24 @@ jobs:
         continue-on-error: true
         working-directory: rust
         run: |
-          cargo test --workspace --locked 2>&1 | Tee-Object ..\baseline-logs\rust-workspace-tests.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cargo test --workspace --locked *> ..\baseline-logs\rust-workspace-tests.log
+          $code = $LASTEXITCODE
+          Get-Content ..\baseline-logs\rust-workspace-tests.log -Tail 60
+          "exit_code=$code" | Add-Content ..\baseline-logs\rust-workspace-tests.log
+          if ($code -ne 0) { exit $code }
+
+      - name: Diagnose ONNX Runtime workspace dependency
+        id: rust_ort_diagnostic
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        working-directory: rust
+        run: |
+          & cargo tree --locked -i ort-sys *> ..\baseline-logs\rust-ort-dependency-tree.log
+          $code = $LASTEXITCODE
+          Get-Content ..\baseline-logs\rust-ort-dependency-tree.log -Tail 60
+          "exit_code=$code" | Add-Content ..\baseline-logs\rust-ort-dependency-tree.log
+          if ($code -ne 0) { exit $code }
 
       - name: Canonical UI dependency install
         id: ui_npm
@@ -105,8 +143,11 @@ jobs:
         continue-on-error: true
         working-directory: ui
         run: |
-          npm ci 2>&1 | Tee-Object ..\baseline-logs\ui-npm-ci.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & npm ci *> ..\baseline-logs\ui-npm-ci.log
+          $code = $LASTEXITCODE
+          Get-Content ..\baseline-logs\ui-npm-ci.log -Tail 30
+          "exit_code=$code" | Add-Content ..\baseline-logs\ui-npm-ci.log
+          if ($code -ne 0) { exit $code }
 
       - name: Canonical UI typecheck
         id: ui_typecheck
@@ -114,8 +155,11 @@ jobs:
         continue-on-error: true
         working-directory: ui
         run: |
-          npm run typecheck 2>&1 | Tee-Object ..\baseline-logs\ui-typecheck.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & npm run typecheck *> ..\baseline-logs\ui-typecheck.log
+          $code = $LASTEXITCODE
+          Get-Content ..\baseline-logs\ui-typecheck.log -Tail 40
+          "exit_code=$code" | Add-Content ..\baseline-logs\ui-typecheck.log
+          if ($code -ne 0) { exit $code }
 
       - name: Canonical UI production build
         id: ui_build
@@ -123,8 +167,11 @@ jobs:
         continue-on-error: true
         working-directory: ui
         run: |
-          npm run build 2>&1 | Tee-Object ..\baseline-logs\ui-build.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & npm run build *> ..\baseline-logs\ui-build.log
+          $code = $LASTEXITCODE
+          Get-Content ..\baseline-logs\ui-build.log -Tail 40
+          "exit_code=$code" | Add-Content ..\baseline-logs\ui-build.log
+          if ($code -ne 0) { exit $code }
 
       - name: UI spike dependency install
         id: spike_npm
@@ -132,8 +179,11 @@ jobs:
         continue-on-error: true
         working-directory: ui-spike
         run: |
-          npm ci 2>&1 | Tee-Object ..\baseline-logs\ui-spike-npm-ci.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & npm ci *> ..\baseline-logs\ui-spike-npm-ci.log
+          $code = $LASTEXITCODE
+          Get-Content ..\baseline-logs\ui-spike-npm-ci.log -Tail 30
+          "exit_code=$code" | Add-Content ..\baseline-logs\ui-spike-npm-ci.log
+          if ($code -ne 0) { exit $code }
 
       - name: UI spike production build
         id: spike_build
@@ -141,8 +191,11 @@ jobs:
         continue-on-error: true
         working-directory: ui-spike
         run: |
-          npm run build 2>&1 | Tee-Object ..\baseline-logs\ui-spike-build.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & npm run build *> ..\baseline-logs\ui-spike-build.log
+          $code = $LASTEXITCODE
+          Get-Content ..\baseline-logs\ui-spike-build.log -Tail 50
+          "exit_code=$code" | Add-Content ..\baseline-logs\ui-spike-build.log
+          if ($code -ne 0) { exit $code }
 
       - name: Upload complete baseline logs
         if: always()
@@ -160,7 +213,7 @@ jobs:
           $failed = @()
           if ("${{ steps.python_install.outcome }}" -ne "success") { $failed += "Python dependency installation" }
           if ("${{ steps.python_full_suite.outcome }}" -ne "success") { $failed += "Python full unittest discovery" }
-          if ("${{ steps.python_bridge_tests.outcome }}" -ne "success") { $failed += "Focused UI bridge regression tests" }
+          if ("${{ steps.python_bridge_tests.outcome }}" -ne "success") { $failed += "Focused UI bridge pytest" }
           if ("${{ steps.bridge_codegen.outcome }}" -ne "success") { $failed += "Bridge codegen consistency" }
           if ("${{ steps.rust_tests.outcome }}" -ne "success") { $failed += "Rust workspace tests" }
           if ("${{ steps.ui_npm.outcome }}" -ne "success") { $failed += "Canonical UI npm ci" }
