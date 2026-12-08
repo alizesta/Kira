@@ -33,6 +33,20 @@ pub struct ModelReply {
     pub text: String,
     pub calls: Vec<Call>,
     pub errors: Vec<String>,
+    /// The route used native function calling: the calls were not written in `text`, so the transcript
+    /// records them in canonical form (the model must see what it asked for on the next turn).
+    pub native: bool,
+}
+
+/// At most this many calls are read from one model reply; only the first runs (one action at a time).
+pub const MAX_CALLS_PER_ROUND: usize = 3;
+
+/// Same canonical wire form the text protocol uses (`<kira_tool>{...}</kira_tool>`).
+pub fn canonical_call(call: &Call) -> String {
+    let args = serde_json::from_str::<serde_json::Value>(&call.args)
+        .unwrap_or_else(|_| serde_json::json!({}));
+    let body = serde_json::json!({ "tool": call.tool, "args": args });
+    format!("<kira_tool>{body}</kira_tool>")
 }
 
 pub trait ModelPort {
@@ -56,6 +70,11 @@ pub trait ActionPort {
     fn execute(&mut self, call: &Call, confirmed: bool) -> ActionOutcome;
     /// Capability contract digest bound into approval tickets.
     fn capability(&self, tool: &str) -> String;
+    /// Independent postcondition after a successful action (look at the world, not at the tool's text).
+    /// `None` = this tool has no unambiguous check; `Some(false)` turns the success into a failure.
+    fn verify(&mut self, _call: &Call, _text: &str) -> Option<bool> {
+        None
+    }
     /// Secrets must never reach disk; a checkpoint that changes under redaction is not written.
     fn redact(&self, text: &str) -> String {
         text.to_owned()
@@ -246,6 +265,53 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// Switch to another profile inside the same Run: run id, sequence, approvals and cancellation are kept,
+    /// the budget is kept unless new limits are given. Refused from a terminal state or while an approval
+    /// is pending (the pending approval belongs to the old profile). The new scope is persisted.
+    pub fn handoff(
+        &mut self,
+        st: &mut RunState,
+        profile: &str,
+        limits: Option<Limits>,
+    ) -> Result<(), EngineError> {
+        if st.status.is_terminal() {
+            return Err(EngineError::Admission("cannot hand off a finished run"));
+        }
+        if st.status == Status::Paused || st.pending.is_some() {
+            return Err(EngineError::Admission(
+                "cannot hand off while waiting for approval",
+            ));
+        }
+        let profile = profile.trim();
+        if profile.is_empty() || profile.len() > 128 {
+            return Err(EngineError::Admission("profile id is invalid"));
+        }
+        if let Some(l) = limits {
+            if l.max_turns < 1 || l.max_active.is_zero() {
+                return Err(EngineError::Admission("run budgets must be positive"));
+            }
+        }
+        let old_profile = std::mem::replace(&mut st.profile, profile.to_owned());
+        let old_budget = limits.map(|l| {
+            std::mem::replace(
+                &mut st.budget,
+                Budget::new(l.max_turns, l.max_active, (self.mono)()),
+            )
+        });
+        let scope = self.scope_of(st);
+        if let Err(e) = self
+            .store
+            .handoff_scope(&st.run_id, &scope, (self.now_unix)())
+        {
+            st.profile = old_profile; // memory must not run ahead of the durable scope
+            if let Some(b) = old_budget {
+                st.budget = b;
+            }
+            return Err(e.into());
+        }
+        Ok(())
+    }
+
     /// Answer the approval. Consumed exactly once; the ticket is revalidated against the exact invocation.
     pub fn resume(
         &mut self,
@@ -405,12 +471,21 @@ impl<'a> Engine<'a> {
             if self.stop_if_cancelled(st, ports)? {
                 return Ok(());
             }
+            let mut reply = reply;
+            reply.calls.truncate(MAX_CALLS_PER_ROUND);
             let wanted = !reply.calls.is_empty() || !reply.errors.is_empty();
-            let shown = if reply.text.is_empty() && wanted {
-                "(tool request)".to_owned()
-            } else {
-                reply.text.clone()
-            };
+            let mut shown = reply.text.clone();
+            if reply.native {
+                for c in &reply.calls {
+                    if !shown.is_empty() {
+                        shown.push('\n');
+                    }
+                    shown.push_str(&canonical_call(c));
+                }
+            }
+            if shown.is_empty() && wanted {
+                shown = "(tool request)".to_owned();
+            }
             st.messages.push(Message {
                 role: "assistant".into(),
                 content: shown,
@@ -533,6 +608,16 @@ impl<'a> Engine<'a> {
                 Ok(())
             }
             ActionOutcome::Done { ok, status, text } => {
+                // never report an unverified action as done
+                let (ok, status, text) = if ok && ports.actions.verify(call, &text) == Some(false) {
+                    (
+                        false,
+                        "error".to_owned(),
+                        format!("the action ran but its result could not be verified.\n{text}"),
+                    )
+                } else {
+                    (ok, status, text)
+                };
                 self.store
                     .set_step(&st.run_id, &step_id, &status, (self.now_unix)())?;
                 if let Some(k) = &idem {
@@ -684,5 +769,128 @@ impl<'a> Engine<'a> {
             role: "user".into(),
             content: format!("[result {tool} {status}]\n{text}"),
         });
+    }
+}
+
+impl RunStore {
+    /// The one deliberate change of a Run's identity scope: a profile handoff. Session, conversation and
+    /// policy version stay immutable; the profile and the remaining budget move together or not at all.
+    pub(crate) fn handoff_scope(&self, run_id: &str, s: &Scope, now: i64) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        let changed = conn.execute(
+            "UPDATE run_scope SET profile=?2, turns_left=?3, remaining_ms=?4, updated_at=?5 WHERE run_id=?1",
+            rusqlite::params![run_id, s.profile, s.turns_left, s.remaining_ms as i64, now],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound(run_id.to_owned()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod handoff_tests {
+    use super::*;
+    use std::time::Duration;
+
+    struct Fixed;
+    impl ModelPort for Fixed {
+        fn turn(&mut self, _: &[Message]) -> Result<ModelReply, String> {
+            Ok(ModelReply {
+                text: "ok".into(),
+                ..Default::default()
+            })
+        }
+    }
+    struct NoActs;
+    impl ActionPort for NoActs {
+        fn execute(&mut self, _: &Call, _: bool) -> ActionOutcome {
+            ActionOutcome::Unknown("unused".into())
+        }
+        fn capability(&self, _: &str) -> String {
+            String::new()
+        }
+    }
+
+    fn req() -> RunRequest {
+        RunRequest {
+            run_id: "r1".into(),
+            character: "kira".into(),
+            text: "hi".into(),
+            policy_version: "p1".into(),
+            session: "s1".into(),
+            conversation: "c1".into(),
+            profile: "chat".into(),
+            allowed: None,
+            triage: false,
+            escalate_on: vec![],
+        }
+    }
+
+    #[test]
+    fn handoff_keeps_the_run_and_persists_the_new_profile_and_budget() {
+        let store = RunStore::in_memory().unwrap();
+        let mut e = Engine {
+            store: &store,
+            policy_version: "p1".into(),
+            now_unix: Box::new(|| 1_000),
+            mono: Box::new(Instant::now),
+            nonce: Box::new(|| "n".into()),
+        };
+        let cancel = AtomicBool::new(false);
+        let (mut m, mut a) = (Fixed, NoActs);
+        let lim = Limits {
+            max_turns: 4,
+            max_active: Duration::from_secs(60),
+        };
+        let mut st = e
+            .submit(
+                &req(),
+                lim,
+                &mut Ports {
+                    model: &mut m,
+                    actions: &mut a,
+                    cancel: &cancel,
+                },
+            )
+            .unwrap();
+        // a finished run cannot be handed off
+        assert!(e.handoff(&mut st, "kode", None).is_err());
+        assert_eq!(st.profile, "chat");
+
+        st.status = Status::ModelTurn; // a live Run between model turns
+        let seq = st.sequence;
+        assert!(e.handoff(&mut st, "  ", None).is_err());
+        assert!(e
+            .handoff(
+                &mut st,
+                "kode",
+                Some(Limits {
+                    max_turns: 0,
+                    max_active: Duration::from_secs(1)
+                })
+            )
+            .is_err());
+        assert_eq!(st.profile, "chat");
+
+        e.handoff(
+            &mut st,
+            "kode",
+            Some(Limits {
+                max_turns: 9,
+                max_active: Duration::from_secs(120),
+            }),
+        )
+        .unwrap();
+        assert_eq!((st.run_id.as_str(), st.sequence), ("r1", seq));
+        let scope = store.scope("r1").unwrap().unwrap();
+        assert_eq!(scope.profile, "kode");
+        assert_eq!(scope.turns_left, 9);
+        assert_eq!(scope.session, "s1");
+
+        // without new limits the budget is kept
+        e.handoff(&mut st, "plan", None).unwrap();
+        let scope = store.scope("r1").unwrap().unwrap();
+        assert_eq!((scope.profile.as_str(), scope.turns_left), ("plan", 9));
     }
 }
