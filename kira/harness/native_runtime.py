@@ -98,11 +98,14 @@ class _ActionPort:
                 # Even a failing/cancelled capability must notify the Rust loop; an unknown outcome is not retried.
                 self.engine.cancel()
         self._last = (name, args_json, result)
+        from .contracts.result import Outcome, outcome_of
+        outcome = outcome_of(result)
         return {
-            "status": str(result.status),
+            # An ambiguous mutating outcome is never fed back as an ordinary retryable tool error.
+            "status": "uncertain" if outcome == Outcome.UNCERTAIN else str(result.status),
             "text": str(result.text or ""),
             "summary": str(getattr(result, "summary", "") or ""),
-            "ok": bool(result.ok),
+            "ok": bool(result.ok) and outcome == Outcome.SUCCESS,
         }
 
     def capability(self, name):
