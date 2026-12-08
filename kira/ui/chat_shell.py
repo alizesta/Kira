@@ -1252,7 +1252,7 @@ def _compact_for_size(context, page, avatar_card) -> None:
         button.style().polish(button)
     mood = page.findChild(QFrame, "statCard")
     if mood is not None:
-        mood.setFixedHeight(84 if short else 104)
+        mood.setFixedHeight(118 if short else 150)
 
 
 def resize_chat_shell(context, available_width=None) -> None:

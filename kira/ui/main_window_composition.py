@@ -323,6 +323,7 @@ def initialize_main_window(
     self.adapters.game_mode.game_detected.connect(
         lambda *args: self.controllers.require("attachments_vision").on_game_detected(*args)
     )
+    self.host.setMinimumSize(820, 600)                       # below this the three-column dashboard clips (greeting, news, composer)
     self.host.resize(900, 720)
     self.host.setAcceptDrops(True)                          # drop images / files anywhere on the window to attach them
     self.state._effect = winfx.active_effect(self.services.settings.get("window_effect"))
