@@ -75,10 +75,12 @@ class RunStorePending:
                     if isinstance(args, str):
                         args = json.loads(args)
                     if not isinstance(args, dict):
+                        self.runs.take_pending(run_id)
                         continue
                     record = {**record, "args": args}
                 except (ValueError, KeyError, TypeError):
-                    continue                                   # a ticket the agent never claimed is not restored
+                    self.runs.take_pending(run_id)              # malformed tickets are not left orphaned in the durable store
+                    continue
                 self._ids[owner], out[owner] = run_id, record
         return out
 
@@ -96,14 +98,22 @@ class RunStorePending:
             merged = {**existing, **record, "owner": owner}
             # Rust checkpoints bind the exact canonical JSON argument string into their approval ticket.
             # The UI supplies a decoded dict; verify it, but never replace the signed payload value.
-            if isinstance(existing.get("args"), str) and isinstance(record.get("args"), dict):
+            if isinstance(existing.get("args"), str):
                 try:
                     bound_args = json.loads(existing["args"])
+                    incoming_args = record.get("args")
+                    if isinstance(incoming_args, str):
+                        incoming_args = json.loads(incoming_args)
                 except ValueError:
                     self._ids.pop(owner, None)
                     self.runs.take_pending(run_id)
                     return
-                if bound_args != record["args"] or existing.get("tool") != record.get("tool"):
+                if (
+                    not isinstance(bound_args, dict)
+                    or not isinstance(incoming_args, dict)
+                    or bound_args != incoming_args
+                    or existing.get("tool") != record.get("tool")
+                ):
                     self._ids.pop(owner, None)
                     self.runs.take_pending(run_id)
                     return
