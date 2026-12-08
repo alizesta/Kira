@@ -138,3 +138,16 @@ Required post-baseline correction:
 4. Audit deserialization consumers before changing the implementation; do not alter existing serialized values.
 
 This is source-confirmed, not runtime-confirmed: no Rust compiler or Cargo executable is available in this session, so no test was run. It does not change the KRP-005 gate or authorize implementation before that baseline is captured.
+
+
+## Follow-up compatibility review — 2026-12-08
+
+The current `new-main` sources and frozen IPC v1 contract were re-read to validate the proposed implementation boundary:
+
+- `CharacterId` already has a custom Serde `Deserialize` implementation that routes incoming strings through `CharacterId::new`. Preserve that validating pattern for any new scoped-ID types; do not replace it with a derived transparent deserializer.
+- `PolicyVersion` remains the exception: `policy.rs` still derives `Deserialize` directly for its transparent `u32` field, so the zero-value bypass described above is still present in the current branch.
+- The frozen IPC v1 schema's bridge error uses `code`, safe `message`, `recoverable` and optional `details`. The stable codes are documented in `docs/PLATFORM_IPC_CONTRACT_V1.md`: `invalid_request`, `feature_unavailable`, `invalid_argument`, `internal_error` and `bridge_closed`. Do not add a competing `retryable` field or expose internal correlation metadata on the v1 wire.
+- The existing `kira_harness_core::Budget` uses monotonic `Instant` values supplied by its caller. `pause` subtracts only elapsed active time; `resume` starts a new active interval; while paused, `expired` measures no additional time. A shared clock/deadline abstraction must preserve this active-time pause/resume behavior and must not introduce a second budget implementation. Migration of this consumer remains a separate, post-baseline compatibility step.
+- `kira-core` currently requires only Serde; SQLite is optional. The shared Kernel contract does not justify adding a time, UUID or error-handling dependency before proving a concrete requirement. Prefer caller-supplied IDs/clock sources and dependency-neutral value types at this layer.
+
+These findings are source-reviewed only. No Cargo command, focused test, Python bridge test, schema generator or UI build was executed. KRP-005 remains the mandatory implementation gate.
