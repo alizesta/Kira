@@ -23,7 +23,8 @@ use std::{
     collections::{HashMap, HashSet},
     fmt,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    ops::Deref,
+    sync::{Arc, Condvar, Mutex, MutexGuard},
 };
 
 #[derive(Debug)]
@@ -509,13 +510,45 @@ impl Service for EmotionService {
 struct MemoryState {
     stores: HashMap<CharacterId, Arc<MemoryStore>>,
     phase: DomainPhase,
+    active_calls: usize,
     last_error: Option<String>,
 }
 
 #[derive(Clone)]
 pub struct MemoryHandle {
     state: Arc<Mutex<MemoryState>>,
+    drained: Arc<Condvar>,
     clock: Arc<dyn Clock>,
+}
+
+struct MemoryStoreLease {
+    state: Arc<Mutex<MemoryState>>,
+    drained: Arc<Condvar>,
+    store: Arc<MemoryStore>,
+}
+
+impl Deref for MemoryStoreLease {
+    type Target = MemoryStore;
+
+    fn deref(&self) -> &Self::Target {
+        &self.store
+    }
+}
+
+impl Drop for MemoryStoreLease {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.lock() {
+            if state.active_calls > 0 {
+                state.active_calls -= 1;
+            }
+            if state.active_calls == 0 {
+                self.drained.notify_all();
+            }
+        } else {
+            // Poisoning already makes shutdown/reporting fail closed; still wake any waiter.
+            self.drained.notify_all();
+        }
+    }
 }
 
 impl MemoryHandle {
@@ -533,12 +566,25 @@ impl MemoryHandle {
     fn store_for(
         &self,
         character_id: &CharacterId,
-    ) -> Result<Arc<MemoryStore>, MemoryEmotionError> {
-        self.lock_ready()?
+    ) -> Result<MemoryStoreLease, MemoryEmotionError> {
+        let mut state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        if state.phase != DomainPhase::Ready {
+            return Err(MemoryEmotionError::NotReady);
+        }
+        let store = state
             .stores
             .get(character_id)
             .cloned()
-            .ok_or(MemoryEmotionError::UnknownCharacter)
+            .ok_or(MemoryEmotionError::UnknownCharacter)?;
+        state.active_calls = state
+            .active_calls
+            .checked_add(1)
+            .ok_or(MemoryEmotionError::LockPoisoned)?;
+        Ok(MemoryStoreLease {
+            state: Arc::clone(&self.state),
+            drained: Arc::clone(&self.drained),
+            store,
+        })
     }
 
     fn timestamp(&self) -> Result<i64, MemoryEmotionError> {
@@ -756,8 +802,10 @@ impl MemoryService {
                 state: Arc::new(Mutex::new(MemoryState {
                     stores: HashMap::new(),
                     phase: DomainPhase::Built,
+                    active_calls: 0,
                     last_error: None,
                 })),
+                drained: Arc::new(Condvar::new()),
                 clock,
             },
             data_directory,
@@ -814,13 +862,25 @@ impl Service for MemoryService {
         // finish through its SQLite locks; no new application call can acquire a store handle.
         let stores = match self.handle.state.lock() {
             Ok(mut state) => {
-                let stores = state
+                state.phase = DomainPhase::Stopped;
+                while state.active_calls > 0 {
+                    match self.handle.drained.wait(state) {
+                        Ok(next) => state = next,
+                        Err(_) => {
+                            if let Ok(mut poisoned) = self.handle.state.lock() {
+                                poisoned.last_error = Some(
+                                    "Memory shutdown could not drain in-flight calls because its state lock was poisoned".to_owned()
+                                );
+                            }
+                            return;
+                        }
+                    }
+                }
+                state
                     .stores
                     .iter()
                     .map(|(id, store)| (id.clone(), Arc::clone(store)))
-                    .collect::<Vec<_>>();
-                state.phase = DomainPhase::Stopped;
-                stores
+                    .collect::<Vec<_>>()
             }
             Err(_) => return,
         };
