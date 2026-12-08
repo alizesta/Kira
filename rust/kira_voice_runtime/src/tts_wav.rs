@@ -153,6 +153,11 @@ fn render_backend<B: WavSynthesisBackend + ?Sized>(
     if cancellation.is_cancelled() {
         return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
     }
+    if expected_engine == TtsEngineKind::Kitten
+        && request.text.chars().any(|character| character.is_alphabetic() && !character.is_ascii())
+    {
+        return Err(AudioError::InvalidConfiguration("Kitten TTS supports English text only"));
+    }
     let clauses = if expected_engine == TtsEngineKind::CloudWav {
         vec![request.text.trim().to_owned()]
     } else {
@@ -650,6 +655,17 @@ mod tests {
     }
 
     #[test]
+    fn kitten_rejects_non_english_alphabetic_text() {
+        let wav = pcm16_wav(1, 24_000, &[0; 480]);
+        let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav };
+        let mut kitten = KittenWavAdapter::new(backend, output_spec).expect("Kitten adapter");
+        assert!(kitten.synthesize(&request(), 0, &profile(TtsEngineKind::Kitten), &TtsCancellationToken::new()).is_err());
+        assert_eq!(calls.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
     fn routed_engine_dispatches_each_immutable_profile_through_one_tts_engine() {
         let wav = pcm16_wav(1, 24_000, &[0; 480]);
         let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
@@ -707,7 +723,9 @@ mod tests {
 
         let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
         let mut kitten = KittenWavAdapter::new(backend, output_spec).expect("Kitten adapter");
-        let kitten_frames = kitten.synthesize(&request(), 0, &profile(TtsEngineKind::Kitten), &token)
+        let mut english_request = request();
+        english_request.text = "Hello there".into();
+        let kitten_frames = kitten.synthesize(&english_request, 0, &profile(TtsEngineKind::Kitten), &token)
             .expect("Kitten adapter synthesis");
         assert_eq!(kitten_frames[0].spec, output_spec);
 
