@@ -20,7 +20,7 @@ python -m kira.ui_bridge.codegen --check
 
 The check command must exit 0 and print no stale-file error. TypeScript and Python payload definitions are generated from the same command registry and payload schemas. Rust/Tauri DTOs must be implemented against this schema; Rust must not become a second independently-authored schema. Rust serde structs and validation are assigned to the Rust contract/kernel implementation tasks and must be mechanically checked against v1 fixtures before Tauri cutover.
 
-Current v1 inventory on 2026-12-08: **85 allowlisted commands** and **33 named event types**. The command registry and payload property constraints live under `x-kira-commands`; event names live under `x-kira-events`.
+Current v1 inventory on 2026-12-08: **85 allowlisted commands** and **34 named event types**. The command registry and payload property constraints live under `x-kira-commands`; event names live under `x-kira-events`.
 
 ## 2. Wire envelopes
 
