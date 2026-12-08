@@ -603,26 +603,37 @@ class NewsFeedPanel(QFrame):
             self.region_status.setText("موقعیت میکا هنوز تأیید نشده؛ پیشنهاد GPS/IP را بررسی و تأیید کن.")
 
     def set_dashboard_compact(self, enabled: bool = True, language: str = "fa"):
-        """Switch between the full editorial feed and the compact home-dashboard strip."""
+        """Show the latest three cards on the home screen or the complete vertical feed."""
         enabled = bool(enabled)
-        if self._dashboard_compact == enabled:
+        selected_language = "en" if str(language).lower() == "en" else "fa"
+        if self._dashboard_compact == enabled and self._dashboard_language == selected_language:
             return
         self._dashboard_compact = enabled
-        self._dashboard_language = "en" if str(language).lower() == "en" else "fa"
+        self._dashboard_language = selected_language
+        self._expanded = True
+        self.feed_stack.show()
         if enabled:
             self.region_row.hide()
             self.status_label.hide()
-            self.toggle_button.hide()
+            self.toggle_button.show()
+            self.toggle_button.setText("›")
+            self.toggle_button.setToolTip(
+                "مشاهدهٔ همهٔ خبرها" if selected_language == "fa" else "Open the full news feed"
+            )
             self.refresh_button.setText("↻")
             self.refresh_button.setFixedWidth(34)
             self.refresh_button.setToolTip("به‌روزرسانی خبرهای شخصیت فعال")
-            self.title_label.setText("✦ Latest News" if self._dashboard_language == "en" else "✦ آخرین خبرها")
-            self.setMinimumHeight(270)
-            self.setMaximumHeight(270)
+            self.title_label.setText("✦ Latest News" if selected_language == "en" else "✦ آخرین خبرها")
+            self.setMinimumHeight(170)
+            self.setMaximumHeight(170)
             self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         else:
             self.status_label.show()
             self.toggle_button.show()
+            self.toggle_button.setText("جمع‌کردن" if selected_language == "fa" else "Collapse")
+            self.toggle_button.setToolTip(
+                "بازگشت به داشبورد" if selected_language == "fa" else "Return to dashboard"
+            )
             self.refresh_button.setText("↻  به‌روزرسانی")
             self.refresh_button.setMinimumWidth(0)
             self.refresh_button.setMaximumWidth(16777215)
@@ -630,7 +641,10 @@ class NewsFeedPanel(QFrame):
             self.setMaximumHeight(16777215)
             self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             self.title_label.setText(
-                _CHARACTER_LABELS.get(self._character_id, f"{self._character_id or 'شخصیت'} · فید خبری اختصاصی تعریف نشده")
+                _CHARACTER_LABELS.get(
+                    self._character_id,
+                    f"{self._character_id or 'شخصیت'} · فید خبری اختصاصی تعریف نشده",
+                )
             )
             self.region_row.setVisible(self._character_id == "mika")
         self._render_signature = None
@@ -704,10 +718,11 @@ class NewsFeedPanel(QFrame):
         self.region_status.setText(f"موقعیت تأییدشده: {city}, {country}")
 
     def _toggle(self):
-        self._expanded = not self._expanded
-        self.feed_stack.setVisible(self._expanded)
-        self.region_row.setVisible(self._expanded and self._character_id == "mika")
-        self.toggle_button.setText("جمع‌کردن" if self._expanded else "بازکردن")
+        """Switch between the three-card home strip and the complete vertical feed."""
+        self.set_dashboard_compact(
+            not self._dashboard_compact,
+            language=getattr(self, "_dashboard_language", "fa"),
+        )
 
     def _model_error(self, state: dict) -> str:
         error = str(state.get("last_error") or "").strip()
@@ -805,7 +820,7 @@ class NewsFeedPanel(QFrame):
             return
         if self._dashboard_compact:
             width = max(150, available_w // 3)
-            height = max(84, available_h // 2)
+            height = max(84, available_h)
             cover = max(52, min(60, height - 16))
             for card in self.cards_container.findChildren(_NewsCard):
                 card.setFixedSize(width, height)
@@ -834,7 +849,8 @@ class NewsFeedPanel(QFrame):
         if not items:
             self.feed_stack.setCurrentWidget(self.empty_state)
             return
-        for index, item in enumerate(items):
+        visible_items = items[:CARDS_PER_ROW] if self._dashboard_compact else items
+        for index, item in enumerate(visible_items):
             card = _NewsCard(item, self, self.cards_container)
             self.cards_layout.addWidget(card, index // CARDS_PER_ROW, index % CARDS_PER_ROW)
         self.cards_scroll.install_drag_targets(self.cards_container)
