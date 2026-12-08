@@ -143,8 +143,8 @@ class ChatShellTests(unittest.TestCase):
         context, p = build()
         chat_shell.apply_chat_shell(context)
         buttons = {b.text().strip(): b for b in p.page.findChildren(QPushButton, "navItem")}
-        self.assertEqual(set(buttons), {"⚙   Settings", "⌘   Tools", "Memory", "About", "⏻   Exit"})
-        buttons["⚙   Settings"].click()
+        self.assertEqual(set(buttons), {"Settings", "Tools", "Memory", "About", "⏻   Exit"})
+        buttons["Settings"].click()
         self.assertEqual(p.calls.tabs, [4])
         buttons["Memory"].click()
         self.assertEqual(p.calls.memory, [True])
@@ -158,12 +158,13 @@ class ChatShellTests(unittest.TestCase):
         context, p = build()
         chat_shell.apply_chat_shell(context)
         buttons = {b.text().strip(): b for b in p.page.findChildren(QPushButton, "navItem")}
-        with patch.object(chat_shell.QMenu, "exec") as popup:
-            buttons["⌘   Tools"].click()
-        popup.assert_called_once()
-        menu = popup.call_args[0][0] if popup.call_args else None
-        self.assertIsNotNone(menu)
-        labels = [action.text() for action in menu.actions()]
+        with patch("kira.ui.chat_shell.QMenu") as menu_type:
+            fake_menu = menu_type.return_value
+            fake_action = SimpleNamespace(triggered=SimpleNamespace(connect=lambda _callback: None))
+            fake_menu.addAction.return_value = fake_action
+            buttons["Tools"].click()
+        menu_type.assert_called_once()
+        labels = [call.args[0] for call in menu_type.return_value.addAction.call_args_list]
         self.assertIn("Skills & Tools", labels)
         self.assertIn("Voice & Conversation", labels)
         self.assertIn("Eye Vision", labels)
