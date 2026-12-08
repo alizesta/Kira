@@ -729,6 +729,22 @@ pub trait SettingsChangeSink: Send + Sync {
     fn publish(&self, change: SettingsChanged);
 }
 
+pub struct SettingsEventSink {
+    hub: Arc<crate::events::EventHub<SettingsChanged>>,
+}
+
+impl SettingsEventSink {
+    pub fn new(hub: Arc<crate::events::EventHub<SettingsChanged>>) -> Self {
+        Self { hub }
+    }
+}
+
+impl SettingsChangeSink for SettingsEventSink {
+    fn publish(&self, change: SettingsChanged) {
+        self.hub.publish(change);
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SettingsChanged {
     pub key: String,
@@ -742,6 +758,7 @@ pub struct SettingsChanged {
 pub struct SettingsRuntimeService<A> {
     path: PathBuf,
     authorizer: Option<A>,
+    events: Option<Arc<dyn SettingsChangeSink>>,
     shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>>>>,
 }
 
@@ -776,12 +793,18 @@ where
         Self {
             path: path.into(),
             authorizer: Some(authorizer),
+            events: None,
             shared: Arc::new(Mutex::new(None)),
         }
     }
 
     pub fn handle(&self) -> SettingsHandle<A> {
         SettingsHandle { shared: Arc::clone(&self.shared) }
+    }
+
+    pub fn with_events(mut self, events: Arc<dyn SettingsChangeSink>) -> Self {
+        self.events = Some(events);
+        self
     }
 }
 
@@ -803,7 +826,7 @@ where
         .map_err(|error| error.to_string())?;
         let repository = JsonFileSettingsRepository::new(self.path.clone());
         let service = SettingsService::open(
-            repository, DpapiSecretStore, authorizer, schema, None,
+            repository, DpapiSecretStore, authorizer, schema, self.events.clone(),
         ).map_err(|error| error.to_string())?;
         let mut guard = self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?;
         *guard = Some(service);
@@ -2259,6 +2282,27 @@ mod tests {
         assert_eq!(service.get("enabled", None).expect("default"), Value::Bool(true));
         assert_eq!(service.export()["settings"]["custom_key"], "preserve");
         assert!(!service.warnings().is_empty());
+    }
+
+    #[test]
+    fn settings_event_sink_publishes_through_the_shared_runtime_event_hub() {
+        let hub = Arc::new(crate::events::EventHub::new(4));
+        let subscription = hub.subscribe();
+        let sink: Arc<dyn SettingsChangeSink> = Arc::new(SettingsEventSink::new(Arc::clone(&hub)));
+        let mut service = open_service(MemoryRepository::default(), Some(sink));
+        service.set("enabled", Value::Bool(false), None).expect("commit");
+        assert_eq!(
+            subscription.drain(),
+            [crate::events::Delivery::Event {
+                seq: 1,
+                event: SettingsChanged {
+                    key: "enabled".into(),
+                    character_id: None,
+                    apply_mode: ApplyMode::Live,
+                    revision: service.revision(),
+                },
+            }]
+        );
     }
 
     #[test]
