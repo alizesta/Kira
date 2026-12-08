@@ -29,6 +29,7 @@ class _ModelPort:
     def turn(self, messages):
         if self.cancel_event.is_set():
             self.engine.cancel()
+            return {"text": "", "calls": [], "errors": [], "native": False}
         native_turn = getattr(self.model, "native_turn", None)
         native = native_turn(messages) if callable(native_turn) else None
         if native is None:
