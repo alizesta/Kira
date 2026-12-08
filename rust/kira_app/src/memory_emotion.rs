@@ -2690,6 +2690,46 @@ mod tests {
     }
 
     #[test]
+    fn memory_queue_enforces_aggregate_byte_budget_for_history_pages() {
+        let queue = MemoryWorkerQueue::default();
+        let row_content = "x".repeat(MEMORY_MAX_OBSERVATION_BYTES);
+        let rows = (1..=MEMORY_BACKFILL_BATCH_LIMIT)
+            .map(|index| BackfillMessage {
+                message_id: index.to_string(),
+                role: "user".to_owned(),
+                content: row_content.clone(),
+                timestamp: 100,
+                flags: flags(),
+            })
+            .collect::<Vec<_>>();
+        let (reply_one, _receiver_one) = mpsc::sync_channel(1);
+        let first = MemoryWorkItem::Backfill {
+            character_id: CharacterId::new("kira").unwrap(),
+            rows: rows.clone(),
+            limit: MEMORY_BACKFILL_BATCH_LIMIT,
+            reply: reply_one,
+        };
+        let first_bytes = first.estimated_bytes();
+        assert!(first_bytes < MEMORY_WORK_QUEUE_BYTE_BUDGET);
+        queue.push(first).unwrap();
+
+        let (reply_two, _receiver_two) = mpsc::sync_channel(1);
+        let second = MemoryWorkItem::Backfill {
+            character_id: CharacterId::new("kira").unwrap(),
+            rows,
+            limit: MEMORY_BACKFILL_BATCH_LIMIT,
+            reply: reply_two,
+        };
+        assert!(matches!(
+            queue.push(second),
+            Err(MemoryEmotionError::WorkerQueueFull)
+        ));
+        let (jobs, bytes) = queue.abandon_pending();
+        assert_eq!(jobs, 1);
+        assert_eq!(bytes, first_bytes);
+    }
+
+    #[test]
     fn memory_vector_queue_coalesces_character_requests_and_stops_cleanly() {
         let queue = MemoryWorkerQueue::default();
         let kira = CharacterId::new("kira").unwrap();
