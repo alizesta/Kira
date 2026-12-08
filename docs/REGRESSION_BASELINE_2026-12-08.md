@@ -106,3 +106,20 @@ If no compatible lockfile is present, do not silently substitute an unpinned ins
 KRP-005 must remain blocked until the above supported local commands have been executed against a recorded commit and their actual environment, counts, failures, and logs have been added to this ledger. Source inventory alone is not an executable regression baseline.
 
 No source code, schemas, generated contracts, dependencies, or runtime behavior were changed by this baseline report. No data migration or rollback action is applicable. Windows owner acceptance remains pending.
+
+
+## Agent-runner capability check — 2026-12-08
+
+A direct environment check was performed after the initial source-only inspection:
+
+| Capability | Observed result |
+|---|---|
+| Git | `git 2.47.3` available |
+| Python | `Python 3.13.5` available |
+| Node.js | `v22.16.0` available |
+| npm | `10.9.2` available |
+| Cargo / rustc / rustfmt / clippy-driver | Not installed |
+| Kira repository checkout in this runner | Not present |
+| GitHub network access from shell | `git ls-remote https://github.com/alizesta/Kira.git refs/heads/new-main` failed because DNS resolution for `github.com` was unavailable |
+
+This check describes only the isolated agent runner. It does **not** describe the owner's Windows machine. No project test, import, build, typecheck, codegen or lint command was run. The available Python and Node executables cannot exercise this repository without a checkout and its dependencies. The Rust workspace cannot be verified here without a Rust toolchain. GitHub Actions remain intentionally unused.
