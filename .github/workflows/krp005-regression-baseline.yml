@@ -69,10 +69,23 @@ jobs:
           "exit_code=$code" | Add-Content baseline-logs/python-install.log
           if ($code -ne 0) { exit $code }
 
+      - name: Build and smoke-test all native Rust extensions
+        id: native_build
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          & cmd /c scripts\build_rust_extension.bat *> baseline-logs/rust-extension-build.log
+          $code = $LASTEXITCODE
+          Get-Content baseline-logs/rust-extension-build.log -Tail 60
+          "exit_code=$code" | Add-Content baseline-logs/rust-extension-build.log
+          if ($code -ne 0) { exit $code }
+
       - name: Python full unittest discovery
         id: python_full_suite
         shell: pwsh
         continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
           & python -m unittest discover -s tests -t . -v *> baseline-logs/python-full-suite.log
           $code = $LASTEXITCODE
@@ -89,6 +102,8 @@ jobs:
         id: python_bridge_tests
         shell: pwsh
         continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
           & python -m pytest -q --disable-warnings --no-header tests/test_ui_bridge_dispatcher.py tests/test_ui_bridge_events.py tests/test_ui_bridge_protocol.py tests/test_ui_bridge_vision_adapter.py *> baseline-logs/python-bridge-tests.log
           $code = $LASTEXITCODE
@@ -216,6 +231,7 @@ jobs:
         run: |
           $failed = @()
           if ("${{ steps.python_install.outcome }}" -ne "success") { $failed += "Python dependency installation" }
+          if ("${{ steps.native_build.outcome }}" -ne "success") { $failed += "Native Rust extensions build/smoke tests" }
           if ("${{ steps.python_full_suite.outcome }}" -ne "success") { $failed += "Python full unittest discovery" }
           if ("${{ steps.python_bridge_tests.outcome }}" -ne "success") { $failed += "Focused UI bridge pytest" }
           if ("${{ steps.bridge_codegen.outcome }}" -ne "success") { $failed += "Bridge codegen consistency" }
