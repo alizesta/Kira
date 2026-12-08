@@ -256,6 +256,7 @@ class _RustRunState:
         self.run = SimpleNamespace(
             run_id=RunId(str(snapshot["run_id"])),
             status=RunStatus(str(snapshot["status"])),
+            sequence=int(snapshot.get("sequence", 0)),
         )
         self.output = str(snapshot.get("output") or "")
         self.error = str(snapshot.get("error") or "")
