@@ -2,7 +2,8 @@
 
 **Status:** Approved target design for implementation planning; this document does not claim that the target architecture is already implemented.  
 **Repository:** `alizesta/Kira` · **Baseline:** `new-main` at 2026-12-04  
-**Active task plan:** [Unified Harness Tracker](../rust/PROJECT_TRACKER.md)  
+**Historical implementation record:** [Archived Harness tracker](HARNESS_IMPLEMENTATION_TRACKER_ARCHIVE_2026-12-08.md)  
+**Current product target:** [Rust Core + single Web UI + Tauri architecture](PLATFORM_REBUILD_ARCHITECTURE.md)  
 **Previous KSE tracker:** [Archived snapshot](KSE_TRACKER_ARCHIVE_2026-12-04.md)
 
 ## 1. Decision
