@@ -1065,6 +1065,7 @@ dependencies = [
  "kira-core",
  "kira-emotional-engine",
  "kira-memory-engine",
+ "kira-voice-live-bridge",
  "kira-voice-runtime",
  "serde",
  "serde_json",
