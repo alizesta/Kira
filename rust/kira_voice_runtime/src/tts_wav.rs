@@ -51,6 +51,66 @@ pub struct CloudWavAdapter<B> {
     output_spec: AudioSpec,
 }
 
+/// One scheduler can route immutable per-character snapshots to all configured
+/// WAV engines without creating a second playback queue or device owner.
+pub struct RoutedWavTtsEngine {
+    piper: Option<Box<dyn WavSynthesisBackend>>,
+    kitten: Option<Box<dyn WavSynthesisBackend>>,
+    cloud: Option<Box<dyn WavSynthesisBackend>>,
+    output_spec: AudioSpec,
+}
+
+impl RoutedWavTtsEngine {
+    pub fn new(
+        output_spec: AudioSpec,
+        piper: Option<Box<dyn WavSynthesisBackend>>,
+        kitten: Option<Box<dyn WavSynthesisBackend>>,
+        cloud: Option<Box<dyn WavSynthesisBackend>>,
+    ) -> AudioResult<Self> {
+        validate_output_spec(output_spec)?;
+        if piper.is_none() && kitten.is_none() && cloud.is_none() {
+            return Err(AudioError::InvalidConfiguration("no TTS synthesis backend is configured"));
+        }
+        Ok(Self { piper, kitten, cloud, output_spec })
+    }
+
+    pub fn supports(&self, engine: TtsEngineKind) -> bool {
+        match engine {
+            TtsEngineKind::Piper => self.piper.is_some(),
+            TtsEngineKind::Kitten => self.kitten.is_some(),
+            TtsEngineKind::CloudWav => self.cloud.is_some(),
+        }
+    }
+}
+
+impl TtsEngine for RoutedWavTtsEngine {
+    fn synthesize(
+        &mut self,
+        request: &TtsRequest,
+        sentence_index: u32,
+        profile: &TtsProfileSnapshot,
+        cancellation: &TtsCancellationToken,
+    ) -> AudioResult<Vec<AudioFrame>> {
+        let (backend, kind) = match profile.engine {
+            TtsEngineKind::Piper => (self.piper.as_deref_mut(), TtsEngineKind::Piper),
+            TtsEngineKind::Kitten => (self.kitten.as_deref_mut(), TtsEngineKind::Kitten),
+            TtsEngineKind::CloudWav => (self.cloud.as_deref_mut(), TtsEngineKind::CloudWav),
+        };
+        let backend = backend.ok_or(AudioError::InvalidConfiguration(
+            "the selected character TTS engine is not configured",
+        ))?;
+        render_backend(
+            backend,
+            kind,
+            self.output_spec,
+            request,
+            sentence_index,
+            profile,
+            cancellation,
+        )
+    }
+}
+
 impl<B> PiperWavAdapter<B> {
     pub fn new(backend: B, output_spec: AudioSpec) -> AudioResult<Self> {
         validate_output_spec(output_spec)?;
@@ -77,7 +137,7 @@ fn validate_output_spec(spec: AudioSpec) -> AudioResult<()> {
     Ok(())
 }
 
-fn render_backend<B: WavSynthesisBackend>(
+fn render_backend<B: WavSynthesisBackend + ?Sized>(
     backend: &mut B,
     expected_engine: TtsEngineKind,
     output_spec: AudioSpec,
