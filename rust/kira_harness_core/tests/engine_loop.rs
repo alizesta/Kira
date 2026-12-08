@@ -778,6 +778,44 @@ fn paused_run_restores_without_executing_and_keeps_its_budget() {
 }
 
 #[test]
+fn secret_bearing_approval_arguments_are_never_written_to_pending_storage() {
+    struct Redacting(Acts);
+    impl ActionPort for Redacting {
+        fn execute(&mut self, call: &Call, confirmed: bool) -> ActionOutcome {
+            self.0.execute(call, confirmed)
+        }
+        fn capability(&self, tool: &str) -> String {
+            self.0.capability(tool)
+        }
+        fn redact(&self, value: &str) -> String {
+            value.replace("sk-secret", "***")
+        }
+    }
+
+    let rig = Rig::new();
+    let (mut model, mut actions) = (
+        script(vec![call("delete", "{\"token\":\"sk-secret\"}")]),
+        Redacting(Acts { mode: Mode::Confirm, ran: vec![] }),
+    );
+    let cancel = AtomicBool::new(false);
+    let mut engine = rig.engine();
+    let state = engine.submit(
+        &req("delete the resource"),
+        LIM,
+        &mut Ports { model: &mut model, actions: &mut actions, cancel: &cancel },
+    ).unwrap();
+
+    assert_eq!(state.status, Status::Paused);
+    let pending = rig.store.pending_all().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert!(!pending[0].1.contains("sk-secret"));
+    assert!(!pending[0].1.contains("token"));
+    assert!(!pending[0].1.contains("ticket"));
+    assert!(pending[0].1.contains("checkpoint_unavailable"));
+    assert!(engine.restore("r1", LIM).unwrap().is_none());
+}
+
+#[test]
 fn secret_bearing_or_oversized_checkpoints_are_not_restorable() {
     struct Redacting(Acts);
     impl ActionPort for Redacting {
