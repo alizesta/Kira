@@ -66,6 +66,15 @@ class SessionContextRestoreContract(unittest.TestCase):
         self.assertIn("self.context.state.cur is self.context.state.front", ast.unparse(method_node("on_stream_done", RUNTIME_SOURCE)))
         self.assertIn("if front_session", error)
 
+    def test_final_response_renders_even_when_provider_did_not_emit_chunks(self):
+        done = ast.unparse(method_node("on_stream_done", RUNTIME_SOURCE))
+        self.assertIn("self.context.session._stream_text = raw", done)
+        self.assertIn("self.context.session._stream_dirty = True", done)
+        self.assertLess(
+            done.index("self.context.session._stream_text = raw"),
+            done.index("self._stream_flush(final=True)"),
+        )
+
     def test_background_tool_events_do_not_mutate_front_progress_status(self):
         events = ast.unparse(method_node("on_tool_event", RUNTIME_SOURCE))
         self.assertIn("self.context.state.cur is self.context.state.front", events)
