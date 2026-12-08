@@ -135,21 +135,69 @@ fn selected_endpoint(selection: &str, input: bool) -> AudioResult<Option<Endpoin
 }
 
 impl LocalVoiceRuntime{
- pub fn open(config:LocalVoiceConfig)->AudioResult<Self>{
+ pub fn open(config: LocalVoiceConfig) -> AudioResult<Self> {
   config.validate()?;
-  let asr_config=SherpaAsrConfig::new(config.asr_host_path,config.asr_model_path,config.asr_tokens_path,config.asr_threads,Duration::from_secs(config.asr_timeout_seconds))?;
-  let mut asr=SherpaAsrEngine::new(asr_config)?;asr.warmup()?;
-  let piper=PiperProcessBackend::new(config.python_path,config.project_root,config.temp_dir,Duration::from_secs(120),Duration::from_secs(config.tts_timeout_seconds))?;
-  let input=selected_endpoint(&config.input_device,true)?;let output=selected_endpoint(&config.output_device,false)?;
-  let device=AudioDeviceRuntime::open(input,output,config.initial_turn_epoch)?;
-  let mono_input_spec=AudioSpec::new(device.input_spec.sample_rate_hz(),1,SampleFormat::F32)?;
-  let vad_spec=AudioSpec::new(VAD_RATE,1,SampleFormat::F32)?;
-  let input_resampler=LinearResampler::new(mono_input_spec,vad_spec);
-  let mut vad_config=VadConfig::default();vad_config.sensitivity=config.sensitivity.clamp(50,200);
-  let vad=VadSegmenter::new(vad_config)?;
-  let engine=PiperWavAdapter::new(piper,device.output_spec)?;
-  let scheduler=TtsScheduler::new(engine,TtsSchedulerConfig::default(),config.initial_turn_epoch)?;
-  Ok(Self{device:Some(device),asr:Some(asr),scheduler:Some(scheduler),vad,input_resampler,mono_input_spec,vad_spec,capture_tail:VecDeque::with_capacity(VAD_BLOCK*4),tail_epoch:None,tail_next_sample_index:0,next_vad_sequence:1,current_turn_epoch:config.initial_turn_epoch,active_asr_epoch:None,barge_in_enabled:config.barge_in_enabled,mic_gain:if config.mic_gain.is_finite(){config.mic_gain.clamp(0.5,3.0)}else{1.0},input_level:0.0,muted:false,next_request_id:1,pending_frames:VecDeque::new(),submitted_frames:VecDeque::new(),requests:HashMap::new()})
+  let piper = PiperProcessBackend::new(
+   config.python_path.clone(),
+   config.project_root.clone(),
+   config.temp_dir.clone(),
+   Duration::from_secs(120),
+   Duration::from_secs(config.tts_timeout_seconds),
+  )?;
+  Self::open_with_tts_engine(config, move |output_spec| PiperWavAdapter::new(piper, output_spec))
+ }
+
+ /// Opens the one local capture/playback runtime with an injected TTS engine router.
+ /// The supplied engine still runs behind the same bounded TTS scheduler and device owner.
+ pub fn open_with_tts_engine<E, F>(config: LocalVoiceConfig, engine_factory: F) -> AudioResult<Self>
+ where
+  E: TtsEngine,
+  F: FnOnce(AudioSpec) -> AudioResult<E>,
+ {
+  config.validate_common()?;
+  let asr_config = SherpaAsrConfig::new(
+   config.asr_host_path,
+   config.asr_model_path,
+   config.asr_tokens_path,
+   config.asr_threads,
+   Duration::from_secs(config.asr_timeout_seconds),
+  )?;
+  let mut asr = SherpaAsrEngine::new(asr_config)?;
+  asr.warmup()?;
+  let input = selected_endpoint(&config.input_device, true)?;
+  let output = selected_endpoint(&config.output_device, false)?;
+  let device = AudioDeviceRuntime::open(input, output, config.initial_turn_epoch)?;
+  let mono_input_spec = AudioSpec::new(device.input_spec.sample_rate_hz(), 1, SampleFormat::F32)?;
+  let vad_spec = AudioSpec::new(VAD_RATE, 1, SampleFormat::F32)?;
+  let input_resampler = LinearResampler::new(mono_input_spec, vad_spec);
+  let mut vad_config = VadConfig::default();
+  vad_config.sensitivity = config.sensitivity.clamp(50, 200);
+  let vad = VadSegmenter::new(vad_config)?;
+  let engine = engine_factory(device.output_spec)?;
+  let scheduler = TtsScheduler::new(engine, TtsSchedulerConfig::default(), config.initial_turn_epoch)?;
+  Ok(Self {
+   device: Some(device),
+   asr: Some(asr),
+   scheduler: Some(scheduler),
+   vad,
+   input_resampler,
+   mono_input_spec,
+   vad_spec,
+   capture_tail: VecDeque::with_capacity(VAD_BLOCK * 4),
+   tail_epoch: None,
+   tail_next_sample_index: 0,
+   next_vad_sequence: 1,
+   current_turn_epoch: config.initial_turn_epoch,
+   active_asr_epoch: None,
+   barge_in_enabled: config.barge_in_enabled,
+   mic_gain: if config.mic_gain.is_finite() { config.mic_gain.clamp(0.5, 3.0) } else { 1.0 },
+   input_level: 0.0,
+   muted: false,
+   next_request_id: 1,
+   pending_frames: VecDeque::new(),
+   submitted_frames: VecDeque::new(),
+   requests: HashMap::new(),
+  })
  }
  #[allow(clippy::too_many_arguments)]
  pub fn speak(&mut self,text:String,character_id:String,voice_id:Option<String>,model_id:Option<String>,rate_milli:u16,volume_milli:u16,pitch_milli:i16,length_scale_milli:u16,noise_scale_milli:u16,noise_w_milli:u16,comma_pause_ms:u16,sentence_pause_ms:u16)->AudioResult<u64>{
