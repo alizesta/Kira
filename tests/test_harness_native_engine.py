@@ -95,6 +95,8 @@ class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
         self.assertEqual(paused["status"], "paused")
         self.assertIsNotNone(paused["pending"])
         self.assertEqual(actions.executed, [("delete_file", '{"path":"x.txt"}', False)])
+        with self.assertRaisesRegex(RuntimeError, "already owns a Run"):
+            engine.restore("run-pyo3-approval", 3, 30)
 
         completed = engine.resume(model, actions, True, True)
 
