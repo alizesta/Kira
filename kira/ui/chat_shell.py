@@ -891,6 +891,11 @@ def _hide_bar_on_chat(context) -> None:
     bar = menu_button.parentWidget() if menu_button is not None else None
     if bar is None or tabs is None:
         return
+    # The restored launcher and settings workspace now own navigation. Do not
+    # resurrect the legacy hamburger toolbar above either surface.
+    if getattr(views, "settings_navigation", None) is not None:
+        bar.hide()
+        return
     chat_index = list(views.tab_keys).index("tab_chat")
 
     def sync(index=None) -> None:
