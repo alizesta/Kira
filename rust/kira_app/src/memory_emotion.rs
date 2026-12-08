@@ -889,7 +889,8 @@ enum MemoryWorkItem {
     Backfill {
         character_id: CharacterId,
         rows: Vec<BackfillMessage>,
-        reply: SyncSender<Result<BackfillReport, String>>,
+        limit: usize,
+        reply: SyncSender<Result<BackfillReport, MemoryEmotionError>>,
     },
     Flush(SyncSender<Vec<String>>),
 }
@@ -1076,8 +1077,42 @@ impl MemoryHandle {
         Ok(now)
     }
 
-    /// Observe only a committed message with an explicit character and stable source ID.
-    /// The Memory engine's processed-message transaction makes retries idempotent.
+    /// Enqueue one committed Chat message for the bounded Memory observation worker.
+    /// Queue overflow is explicit; the Chat owner can then request durable history backfill.
+    pub fn enqueue_observation(
+        &self,
+        character_id: &CharacterId,
+        message_id: &str,
+        role: &str,
+        content: &str,
+        timestamp: i64,
+        flags: &ObservationFlags,
+    ) -> Result<(), MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        drop(store);
+        if message_id.trim().is_empty()
+            || !matches!(role, "user" | "assistant" | "system" | "tool")
+            || timestamp < 0
+        {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
+        self.queue.push(MemoryWorkItem::Observe(MemoryObservation {
+            character_id: character_id.clone(),
+            message_id: message_id.to_owned(),
+            role: role.to_owned(),
+            content: content.to_owned(),
+            timestamp,
+            flags: flags.clone(),
+        }))
+    }
+
+    /// Wait for all previously enqueued Memory observations/backfill jobs and collect diagnostics.
+    pub fn flush_observations(&self) -> Result<Vec<String>, MemoryEmotionError> {
+        self.queue.flush()
+    }
+
+    /// Observe only a committed message synchronously. The Memory engine's processed-message
+    /// transaction makes retries idempotent; use enqueue_observation for latency-sensitive Chat.
     pub fn observe_committed_message(
         &self,
         character_id: &CharacterId,
@@ -1217,7 +1252,11 @@ impl MemoryHandle {
         character_id: &CharacterId,
     ) -> Result<(), MemoryEmotionError> {
         if self.embedding.is_some() {
-            self.queue.request_vector_index(character_id.clone())?;
+            match self.queue.request_vector_index(character_id.clone()) {
+                Ok(()) => {}
+                Err(MemoryEmotionError::NotReady) if self.queue.is_stopping() => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(())
     }
@@ -1453,6 +1492,26 @@ impl MemoryHandle {
         limit: usize,
     ) -> Result<BackfillReport, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
+        drop(store);
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.queue.push(MemoryWorkItem::Backfill {
+            character_id: character_id.clone(),
+            rows: rows.to_vec(),
+            limit: limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT),
+            reply,
+        })?;
+        receiver
+            .recv()
+            .map_err(|_| MemoryEmotionError::NotReady)?
+    }
+
+    fn backfill_history_batch_now(
+        &self,
+        character_id: &CharacterId,
+        rows: &[BackfillMessage],
+        limit: usize,
+    ) -> Result<BackfillReport, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
         let current_watermark = store
             .get_meta(character_id, "history_watermark")
             .map_err(MemoryEmotionError::from)?
@@ -1668,18 +1727,66 @@ impl Service for MemoryService {
         let worker = thread::Builder::new()
             .name("kira-memory-vector-index".to_owned())
             .spawn(move || {
-                while let Some(character_id) = queue.next_vector_character() {
-                    while !queue.is_stopping() {
-                        let Some(binding) = handle.embedding.as_ref() else {
-                            break;
-                        };
-                        let deadline = Deadline::after(
-                            binding.monotonic_clock.as_ref(),
-                            Duration::from_secs(3),
-                        );
-                        match handle.process_vector_batch(&character_id, &deadline) {
-                            Ok(saved) if saved > 0 => continue,
-                            Ok(_) | Err(_) => break,
+                while let Some(job) = queue.next_job() {
+                    match job {
+                        MemoryWorkerJob::Item(MemoryWorkItem::Observe(row)) => {
+                            if let Err(error) = handle.observe_committed_message(
+                                &row.character_id,
+                                &row.message_id,
+                                &row.role,
+                                &row.content,
+                                &row.flags,
+                            ) {
+                                queue.record_diagnostic(format!(
+                                    "observation {} for {}: {error}",
+                                    row.message_id,
+                                    row.character_id.as_str(),
+                                ));
+                            }
+                        }
+                        MemoryWorkerJob::Item(MemoryWorkItem::Backfill {
+                            character_id,
+                            rows,
+                            limit,
+                            reply,
+                        }) => {
+                            let result = handle.backfill_history_batch_now(
+                                &character_id,
+                                &rows,
+                                limit,
+                            );
+                            if let Err(error) = &result {
+                                queue.record_diagnostic(format!(
+                                    "history backfill for {}: {error}",
+                                    character_id.as_str(),
+                                ));
+                            }
+                            let _ = reply.send(result);
+                        }
+                        MemoryWorkerJob::Item(MemoryWorkItem::Flush(reply)) => {
+                            let _ = reply.send(queue.take_diagnostics());
+                        }
+                        MemoryWorkerJob::Vector(character_id) => {
+                            while !queue.is_stopping() {
+                                let Some(binding) = handle.embedding.as_ref() else {
+                                    break;
+                                };
+                                let deadline = Deadline::after(
+                                    binding.monotonic_clock.as_ref(),
+                                    Duration::from_secs(3),
+                                );
+                                match handle.process_vector_batch(&character_id, &deadline) {
+                                    Ok(saved) if saved > 0 => continue,
+                                    Ok(_) => break,
+                                    Err(error) => {
+                                        queue.record_diagnostic(format!(
+                                            "vector indexing for {}: {error}",
+                                            character_id.as_str(),
+                                        ));
+                                        break;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1732,6 +1839,13 @@ impl Service for MemoryService {
             }
             Err(_) => return,
         };
+        failures.extend(
+            self.handle
+                .queue
+                .take_diagnostics()
+                .into_iter()
+                .map(|diagnostic| format!("worker: {diagnostic}")),
+        );
         for (id, store) in stores {
             if let Err(error) = store.checkpoint_and_backup(&id) {
                 failures.push(format!("{}: {error}", id.as_str()));
