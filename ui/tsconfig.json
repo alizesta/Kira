@@ -23,7 +23,6 @@
   "include": [
     "packages/**/*.ts",
     "packages/**/*.tsx",
-    "catalogue/src",
-    "contracts/**/*.ts"
+    "catalogue/src"
   ]
 }
