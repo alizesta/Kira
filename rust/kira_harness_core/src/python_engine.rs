@@ -30,10 +30,17 @@ pub(crate) struct PyHarnessEngine {
 }
 
 impl PyHarnessEngine {
+    /// Never block while holding the GIL: an active Run may need to reacquire it for a provider/tool callback.
     fn lock_inner(&self) -> PyResult<std::sync::MutexGuard<'_, EngineInner>> {
-        self.inner
-            .lock()
-            .map_err(|_| PyRuntimeError::new_err("Harness Engine lock is poisoned"))
+        match self.inner.try_lock() {
+            Ok(inner) => Ok(inner),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                Err(PyRuntimeError::new_err("Harness Engine is busy; retry after the active operation"))
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                Err(PyRuntimeError::new_err("Harness Engine lock is poisoned"))
+            }
+        }
     }
 
     fn snapshot(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
@@ -85,7 +92,6 @@ impl PyHarnessEngine {
         max_turns: u32,
         max_active_seconds: u64,
     ) -> PyResult<Py<PyDict>> {
-        self.cancel.store(false, Ordering::SeqCst);
         let subscribers = {
             let inner = self.lock_inner()?;
             inner.subscribers.iter().map(|callback| callback.clone_ref(py)).collect::<Vec<_>>()
@@ -99,6 +105,7 @@ impl PyHarnessEngine {
             if inner.state.is_some() {
                 return Err("Harness Engine already owns a Run".to_owned());
             }
+            cancel.store(false, Ordering::SeqCst);
             let store = Arc::clone(&inner.store);
             let policy_version = inner.policy_version.clone();
             let req = RunRequest {
@@ -149,7 +156,6 @@ impl PyHarnessEngine {
         approved: bool,
         finish: bool,
     ) -> PyResult<Py<PyDict>> {
-        self.cancel.store(false, Ordering::SeqCst);
         let inner = Arc::clone(&self.inner);
         let cancel = Arc::clone(&self.cancel);
         py.detach(move || -> Result<(), String> {
@@ -160,6 +166,7 @@ impl PyHarnessEngine {
                 .state
                 .take()
                 .ok_or_else(|| "Harness Engine has no active Run".to_owned())?;
+            cancel.store(false, Ordering::SeqCst);
             let store = Arc::clone(&inner.store);
             let policy_version = inner.policy_version.clone();
             let mut engine = make_engine(&store, policy_version);
@@ -281,27 +288,27 @@ impl PyHarnessEngine {
         self.snapshot(py)
     }
 
-    /// Signal cancellation, then drain a paused Run immediately. The mutex wait releases the GIL so
-    /// an in-flight model/action adapter can reacquire it, observe the flag and finish cleanly.
-    fn cancel(&self, py: Python<'_>) -> PyResult<()> {
+    /// Signal cancellation immediately. If no operation owns the lock, also drain a paused Run now.
+    /// When a Run is active (including when this is called from its own Python callback), the atomic flag
+    /// is enough: the active Engine observes it at the next model/action boundary.
+    fn cancel(&self) -> PyResult<()> {
         self.cancel.store(true, Ordering::SeqCst);
-        let inner = Arc::clone(&self.inner);
-        let cancel = Arc::clone(&self.cancel);
-        py.detach(move || -> Result<(), String> {
-            let mut inner = inner
-                .lock()
-                .map_err(|_| "Harness Engine lock is poisoned".to_owned())?;
-            if let Some(state) = inner.state.as_mut() {
-                let store = Arc::clone(&inner.store);
-                let policy_version = inner.policy_version.clone();
-                let mut engine = make_engine(&store, policy_version);
-                engine
-                    .cancel_state(state, &cancel)
-                    .map_err(|error| error.to_string())?;
+        let mut inner = match self.inner.try_lock() {
+            Ok(inner) => inner,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(PyRuntimeError::new_err("Harness Engine lock is poisoned"))
             }
-            Ok(())
-        })
-        .map_err(PyRuntimeError::new_err)
+        };
+        if let Some(state) = inner.state.as_mut() {
+            let store = Arc::clone(&inner.store);
+            let policy_version = inner.policy_version.clone();
+            let mut engine = make_engine(&store, policy_version);
+            engine
+                .cancel_state(state, &self.cancel)
+                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        }
+        Ok(())
     }
 
     /// Register a callback before submit or while a Run is paused. Callback failures are isolated.
