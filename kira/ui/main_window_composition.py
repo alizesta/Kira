@@ -58,6 +58,7 @@ def initialize_main_window(
         QHBoxLayout,
         QMenu,
         QPushButton,
+        QScrollArea,
         QSize,
         QTabWidget,
         QTimer,
@@ -652,8 +653,20 @@ def initialize_main_window(
         "border: 1px solid rgba(139, 92, 246, 100); border-radius: 10px; padding: 8px 10px; min-height: 36px; }"
         "QPushButton#settingsBackButton:hover { background: rgba(110, 75, 190, 85); }"
     )
-    nav_layout = QVBoxLayout(settings_nav)
-    nav_layout.setContentsMargins(12, 14, 12, 12)
+    nav_outer = QVBoxLayout(settings_nav)
+    nav_outer.setContentsMargins(8, 6, 8, 12)
+    nav_outer.setSpacing(6)
+    nav_scroll = QScrollArea(settings_nav)                  # the category list scrolls on short windows; Save stays pinned
+    nav_scroll.setWidgetResizable(True)
+    nav_scroll.setFrameShape(QFrame.NoFrame)
+    nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    nav_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; } QWidget#settingsNavBody { background: transparent; }")
+    nav_body = QWidget()
+    nav_body.setObjectName("settingsNavBody")
+    nav_scroll.setWidget(nav_body)
+    nav_outer.addWidget(nav_scroll, 1)
+    nav_layout = QVBoxLayout(nav_body)
+    nav_layout.setContentsMargins(12, 14, 12, 4)
     nav_layout.setSpacing(6)
 
     settings_title = QLabel(
@@ -762,7 +775,8 @@ def initialize_main_window(
         "border: 1px solid #9a7bea; border-radius: 11px; padding: 8px 12px; }"
         "QPushButton:hover { background: #7049d3; }"
     )
-    nav_layout.addWidget(self.views.save_btn)
+    nav_outer.addWidget(self.views.save_btn)
+    nav_outer.setStretchFactor(self.views.save_btn, 0)
 
     self.views.settings_navigation = settings_nav
     self.views.settings_navigation_buttons = settings_nav_buttons

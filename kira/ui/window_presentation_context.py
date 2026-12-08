@@ -128,6 +128,9 @@ ADAPTER_FIELDS = frozenset({
 })
 
 VIEW_FIELDS = frozenset({
+    "settings_navigation",
+    "settings_navigation_buttons",
+    "settings_back_button",
     "about_labels",
     "api_add_status",
     "appearance_page",
