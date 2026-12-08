@@ -453,6 +453,11 @@ fn snapshot_dict(py: Python<'_>, state: &RunState) -> PyResult<Py<PyDict>> {
     result.set_item("error", &state.error)?;
     result.set_item("escalate", state.escalate)?;
     result.set_item("restored", state.restored)?;
+    result.set_item("character", &state.character)?;
+    result.set_item("text", &state.text)?;
+    result.set_item("session", &state.session)?;
+    result.set_item("conversation", &state.conversation)?;
+    result.set_item("profile", &state.profile)?;
 
     let messages = PyList::empty(py);
     for message in &state.messages {
