@@ -27,7 +27,7 @@ from PySide6.QtGui import QBrush, QColor, QIcon, QLinearGradient, QPainter, QPai
 from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect, QSizePolicy,
     QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton,
-    QScrollArea, QToolButton, QVBoxLayout, QWidget,
+    QProgressBar, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..config import ROOT
@@ -1064,32 +1064,65 @@ def _stat_card(title_icon, title, with_arrow) -> tuple[QFrame, QVBoxLayout, QHBo
 
 
 def _build_mood_card(context, parts, lang) -> QFrame:
+    """Render the Rust-owned mood intensity and conversational energy in the character panel."""
     fa = lang == "fa"
     try:
         name = str(context.services.character_service.display_name(context.services.settings))
     except Exception:                                      # noqa: BLE001
         name = "Kira"
-    mood, texts, body = _stat_card("", f"حال {name}" if fa else f"{name}'s Mood", False)
+    mood, texts, body = _stat_card(
+        "",
+        f"حال و انرژی {name}" if fa else f"{name} · Mood & Energy",
+        False,
+    )
     mood.setMinimumHeight(0)
-    mood.setFixedHeight(104)
-    mood.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)     # follows the picture column's width (200-300 px)
+    mood.setFixedHeight(150)
+    mood.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
     face = getattr(context.views, "mood_emotion_icon", None)
-    if face is not None:                                    # the cat face stands before the title (the old static emoji is gone)
+    if face is not None:
         face.setParent(None)
         face.setStyleSheet("border: none; background: transparent; padding: 0px;")
         mood.layout().itemAt(0).layout().insertWidget(0, face)
     bolt = getattr(context.views, "mood_indicator", None)
     if bolt is not None:
-        bolt.setParent(None)                               # the lightning bolt is not shown any more
+        bolt.setParent(None)
         bolt.hide()
-    parts["mood_title"] = _label("آرام" if fa else "Calm", "statValue")
-    parts["mood_sub"] = _label("آسوده" if fa else "Relaxed", "statSub")
-    texts.addWidget(parts["mood_title"])
+
+    from PySide6.QtWidgets import QProgressBar
+
+    def add_meter(title: str, object_name: str, colour: str):
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(5)
+        label = _label(title, "statTitle")
+        value = _label("0%", "statSub")
+        header.addWidget(label, 1)
+        header.addWidget(value, 0, Qt.AlignRight)
+        meter = QProgressBar(mood)
+        meter.setObjectName(object_name)
+        meter.setRange(0, 100)
+        meter.setValue(0)
+        meter.setTextVisible(False)
+        meter.setFixedHeight(8)
+        meter.setStyleSheet(
+            "QProgressBar { border: 0; background: rgba(255,255,255,0.12); "
+            "border-radius: 4px; min-height: 8px; max-height: 8px; }"
+            f"QProgressBar::chunk {{ background: {colour}; border-radius: 4px; }}"
+        )
+        texts.addLayout(header)
+        texts.addWidget(meter)
+        return label, value, meter
+
+    parts["mood_title"], parts["mood_percent"], parts["mood_bar"] = add_meter(
+        "حال" if fa else "Mood", "moodIntensityBar", "#ec70bf"
+    )
+    parts["energy_title"], parts["energy_percent"], parts["energy_bar"] = add_meter(
+        "انرژی" if fa else "Energy", "moodEnergyBar", "#62d9f4"
+    )
+    parts["mood_sub"] = _label("", "statSub")
     texts.addWidget(parts["mood_sub"])
-    parts["sparkline"] = _Sparkline()
-    parts["sparkline"].setMinimumWidth(120)
-    body.setStretch(0, 0)                                   # the texts take only what they need; the neon wave gets the rest of the card
-    body.addWidget(parts["sparkline"], 1)
+    body.setStretch(0, 1)
+    _refresh_mood(context, parts)
     return mood
 
 
@@ -1432,16 +1465,44 @@ def _wrap_rows(controller, widget) -> None:
 
 
 def _refresh_mood(context, parts) -> None:
-    title, sub = parts.get("mood_title"), parts.get("mood_sub")
+    title = parts.get("mood_title")
+    sub = parts.get("mood_sub")
     if title is None or sub is None:
         return
     cid = str(getattr(getattr(context.state, "cur", None), "cid", "") or "")
     state = context.services.mood_service.current(character_id=cid)
-    title.setText(str(state.get("emotion", "neutral") or "neutral").capitalize())
-    sub.setText(str(state.get("behavior", "balanced") or "balanced").capitalize())
-    wave = parts.get("sparkline")
-    if wave is not None:
-        wave.set_mood(str(state.get("emotion", "neutral")), int(state.get("intensity", 40) or 0))
+
+    def percent(field):
+        try:
+            return max(0, min(100, int(round(float(state.get(field, 0) or 0)))))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    emotion = str(state.get("emotion", "neutral") or "neutral").replace("_", " ").title()
+    behavior = str(state.get("behavior", "balanced") or "balanced").replace("_", " ").title()
+    energy_label = str(state.get("energy_label", "normal") or "normal").replace("_", " ").title()
+    intensity_value = percent("intensity")
+    energy_value = percent("energy")
+
+    title.setText("حال" if _is_fa(context) else "Mood")
+    sub.setText(behavior)
+    energy_title = parts.get("energy_title")
+    if energy_title is not None:
+        energy_title.setText("انرژی" if _is_fa(context) else "Energy")
+    mood_percent = parts.get("mood_percent")
+    if mood_percent is not None:
+        mood_percent.setText(f"{intensity_value}%")
+        mood_percent.setToolTip(emotion)
+    energy_percent = parts.get("energy_percent")
+    if energy_percent is not None:
+        energy_percent.setText(f"{energy_value}%")
+        energy_percent.setToolTip(energy_label)
+    mood_bar = parts.get("mood_bar")
+    if mood_bar is not None:
+        mood_bar.setValue(intensity_value)
+    energy_bar = parts.get("energy_bar")
+    if energy_bar is not None:
+        energy_bar.setValue(energy_value)
 
 
 def _wrap_mood(context, controller, parts) -> None:
