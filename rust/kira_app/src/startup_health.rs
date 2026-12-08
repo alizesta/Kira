@@ -33,16 +33,16 @@ impl StartupGuard {
         nonce: impl Into<String>,
         revision: impl Into<String>,
     ) -> Result<Self, StartupHealthError> {
-        let guard_dir = guard_dir.into();
-        let health_file = health_file.into();
-        let nonce = nonce.into();
-        let revision = revision.into();
+        let guard_dir = PathBuf::from(guard_dir.into().to_string_lossy().trim());
+        let health_file = PathBuf::from(health_file.into().to_string_lossy().trim());
+        let nonce = nonce.into().trim().to_owned();
+        let revision = revision.into().trim().to_ascii_lowercase();
         if !is_hex(&nonce, 32) || !is_hex(&revision, 40) {
             return Err(StartupHealthError::InvalidEnvironment);
         }
         let guard_dir = canonical_guard_dir(&guard_dir)?;
         validate_health_target(&guard_dir, &health_file)?;
-        Ok(Self { guard_dir, health_file, nonce, revision: revision.to_ascii_lowercase() })
+        Ok(Self { guard_dir, health_file, nonce, revision })
     }
 
     fn from_environment() -> Result<Option<Self>, StartupHealthError> {
