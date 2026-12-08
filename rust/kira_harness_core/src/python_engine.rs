@@ -368,19 +368,17 @@ struct PythonActionPort {
 
 impl ActionPort for PythonActionPort {
     fn verify(&mut self, call: &Call, text: &str) -> Option<bool> {
-        Python::attach(|py| -> PyResult<Option<bool>> {
-            let result = self.adapter.bind(py).call_method1(
+        Python::attach(|py| -> Option<bool> {
+            match self.adapter.bind(py).call_method1(
                 "verify",
                 (call.tool.as_str(), call.args.as_str(), text),
-            )?;
-            if result.is_none() {
-                Ok(None)
-            } else {
-                result.extract::<bool>().map(Some)
+            ) {
+                Ok(result) if result.is_none() => None,
+                Ok(result) => Some(result.extract::<bool>().unwrap_or(false)),
+                Err(error) if error.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) => None,
+                Err(_) => Some(false), // a declared verifier that crashes must never be treated as absent
             }
         })
-        .ok()
-        .flatten()
     }
 
     fn execute(&mut self, call: &Call, confirmed: bool) -> ActionOutcome {
