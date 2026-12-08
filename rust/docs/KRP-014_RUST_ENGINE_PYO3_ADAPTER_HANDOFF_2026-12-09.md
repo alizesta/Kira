@@ -81,7 +81,7 @@ Changed source paths in this increment include:
 - `tests/test_harness_native_runtime.py`, `test_harness_native_pending_store.py`, `test_harness_native_engine.py`
 - `rust/kira_harness_core/tests/engine_loop.rs`
 
-Current authored Python test inventory: 22 adapter/Agent methods, 10 pending-store methods and 7 extension integration methods. The Rust `engine_loop.rs` contains 21 total test cases. These counts describe source test cases, not passing test results.
+Current authored Python test inventory: 30 adapter/Agent methods, 11 pending-store methods and 7 extension integration methods. Rust test source inventory: 22 `engine_loop.rs` cases and 7 `verify_native_handoff.rs` cases. These counts describe source test cases, not passing test results.
 
 ### Remaining acceptance gates
 
@@ -110,4 +110,18 @@ Additional caller/lifecycle hardening:
 - Session/global Stop handles restored approvals without a live paused tuple. If scoped cancellation cannot commit, the pending mapping remains available for retry; global Stop uses `RunStore.stop_all` before clearing remaining UI/store mappings.
 - A restored or copied approval whose durable row has already been consumed now ends in `recovery_required`, rather than retaining a dead paused Engine.
 
-Current Python test source counts after these additions: 27 adapter/Agent tests, 11 pending-store tests and 7 extension integration tests. Rust test source counts: 22 `engine_loop` cases and 7 native/verification cases. No execution result is implied by these counts.
+Current Python test source counts after these additions: 30 adapter/Agent tests, 11 pending-store tests and 7 extension integration tests. Rust test source counts: 22 `engine_loop` cases and 7 `verify_native_handoff` cases. No execution result is implied by these counts.
+
+
+## Addendum — Plan/Kode caller audit and adapter context
+
+Source audit: [KRP-014 Custom Loop Migration Audit](KRP-014_CUSTOM_LOOP_MIGRATION_AUDIT_2026-12-09.md).
+
+The Chat/Background adapter also propagates the active cancellation event through the existing cancellation_scope for ModelGateway and capability handlers. During submit/resume it installs the Run ID in request_trace only when no outer request ID exists, then resets the context on exit.
+
+Plan and Kode are not migrated to HarnessEngine:
+- plan_profile.run_planned_turn still records coarse states around a Python PlanLoop callable. The Python PlanLoop owns plan validation, step dependencies, retry/replan, per-step verification and final review.
+- kode_profile.run_mission still instruments the Python AutoAgent/kode_loop with a Python RunRecorder. The Python loop owns action parsing, cycle/error guards, finish gates and mission checkpoints.
+- These profile wrappers do not move the model/action loop to Rust. Wrapping either whole loop inside a single ActionPort would retain the second loop and fail the single-runtime objective.
+
+Current source test inventory after the latest fetch: tests/test_harness_native_runtime.py — 30 methods; tests/test_harness_native_pending_store.py — 11; tests/test_harness_native_engine.py — 7; rust/kira_harness_core/tests/engine_loop.rs — 22 cases; rust/kira_harness_core/tests/verify_native_handoff.rs — 7 cases. All counts are source inventory, not pass results.
