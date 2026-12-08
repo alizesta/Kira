@@ -135,12 +135,37 @@ def _load_predictor():
             raise
 
 
+def _load_fast_tokenizer(tokenizer_path: Path):
+    """Load tokenizer.json with the `tokenizers` library directly.
+
+    This avoids transformers' AutoTokenizer, which needs PyTorch/TensorFlow-era
+    machinery and fails here (vocab_file is None) when only tokenizer.json ships.
+    The returned callable mimics the subset of the HF tokenizer API used below.
+    """
+    import numpy as np
+    from tokenizers import Tokenizer
+
+    core = Tokenizer.from_file(str(tokenizer_path))
+    core.no_padding()
+    core.enable_truncation(max_length=_MAX_TOKENS)
+
+    def encode(text, **_ignored):
+        enc = core.encode(text)
+        return {
+            "input_ids": np.asarray([enc.ids], dtype=np.int64),
+            "attention_mask": np.asarray([enc.attention_mask], dtype=np.int64),
+            "token_type_ids": np.asarray([enc.type_ids], dtype=np.int64),
+            "offset_mapping": np.asarray([enc.offsets], dtype=np.int64),
+        }
+
+    return encode
+
+
 def _initialize_predictor():
     """Build the tokenizer and CPU ONNX session in Kira's shared HF cache."""
     import numpy as np
     import onnxruntime as ort
     from huggingface_hub import snapshot_download
-    from transformers import AutoTokenizer
 
     cache_dir = str(_cache_directory())
     kwargs = {
@@ -156,14 +181,13 @@ def _initialize_predictor():
 
     model_dir = Path(snapshot) / "quantized"
     model_path = model_dir / _MODEL_FILE.name
+    tokenizer_path = model_dir / "tokenizer.json"
     if not model_path.is_file():
         raise FileNotFoundError(f"ALBERT ONNX weights not found: {model_path}")
+    if not tokenizer_path.is_file():
+        raise FileNotFoundError(f"Fast tokenizer JSON not found: {tokenizer_path}")
 
-    tokenizer = AutoTokenizer.from_pretrained(
-        str(model_dir), use_fast=True, local_files_only=True
-    )
-    if not getattr(tokenizer, "is_fast", False):
-        raise RuntimeError("ALBERT tokenizer must support offset mappings")
+    tokenizer = _load_fast_tokenizer(tokenizer_path)
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = max(1, min(4, os.cpu_count() or 1))
