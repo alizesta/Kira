@@ -51,6 +51,8 @@ set "HF_HUB_CACHE=%KIRA_DATA_DIR%\huggingface\hub"
 set "TORCH_HOME=%KIRA_DATA_DIR%\cache\torch"
 set "XDG_CACHE_HOME=%KIRA_DATA_DIR%\cache"
 set "PIP_CACHE_DIR=%KIRA_DATA_DIR%\cache\pip"
+rem Silence the harmless "new pip release available" notice in every pip call below.
+set "PIP_DISABLE_PIP_VERSION_CHECK=1"
 if not exist "%HF_HOME%" mkdir "%HF_HOME%"
 if not exist "%KIRA_DATA_DIR%\cache" mkdir "%KIRA_DATA_DIR%\cache"
 echo.
