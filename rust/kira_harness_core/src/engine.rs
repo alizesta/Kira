@@ -15,6 +15,24 @@ pub const APPROVAL_TTL_SECS: i64 = 300;
 /// A larger checkpoint is not stored: that Run then cannot be restored (fails closed).
 pub const CHECKPOINT_LIMIT: usize = 256_000;
 pub const MAX_RUN_EVENTS: usize = 256;
+const DIRECT_RESULT_TOOLS: &[&str] = &[
+    "get_datetime", "open_app", "bluetooth_status", "bluetooth_on", "bluetooth_off",
+    "audio_set_volume", "audio_change_volume", "audio_mute", "audio_unmute",
+    "get_system_info", "get_resource_usage", "get_disks", "get_network_info",
+    "list_running_apps", "get_active_window", "kira_read_logs",
+];
+
+fn is_direct_result_tool(tool: &str) -> bool {
+    DIRECT_RESULT_TOOLS.contains(&tool)
+}
+
+fn bounded_result_text(text: &str) -> String {
+    let mut result: String = text.chars().take(4_000).collect();
+    if text.chars().count() > 4_000 {
+        result.push_str(" …");
+    }
+    result
+}
 const CHECKPOINT_VERSION: u64 = 1;
 
 /// Bounded terminal outcome counters, matching the legacy RunMetrics contract.
@@ -181,6 +199,7 @@ pub struct RunState {
     repeat: RepeatGuard,
     step_no: u32,
     last: Option<(bool, String, String)>,
+    last_tool: Option<String>,
     allowed: Option<Vec<String>>,
     triage: bool,
     escalate_on: Vec<String>,
@@ -296,6 +315,7 @@ impl<'a> Engine<'a> {
             repeat: RepeatGuard::default(),
             step_no: 0,
             last: None,
+            last_tool: None,
             allowed: req.allowed.clone(),
             triage: req.triage,
             escalate_on: req.escalate_on.clone(),
@@ -586,6 +606,17 @@ impl<'a> Engine<'a> {
             if st.status != Status::ActionResult {
                 return Ok(());
             }
+            if st.step_no == 1
+                && reply.calls.len() == 1
+                && st.last.as_ref().is_some_and(|(ok, _, _)| *ok)
+                && st.last_tool.as_deref().is_some_and(is_direct_result_tool)
+            {
+                if let Some((_, _, text)) = &st.last {
+                    st.output = format!("✅ {}", bounded_result_text(text));
+                }
+                self.to(st, Status::Finalizing)?;
+                return self.to(st, Status::Completed);
+            }
             if first_turn && reply.calls.len() == 1 {
                 if let Some((true, status, text)) = st.last.as_ref() {
                     if let Some(output) = ports.actions.direct_result_output(&call, status, text) {
@@ -707,6 +738,7 @@ impl<'a> Engine<'a> {
                 self.to(st, Status::ActionRunning)?;
                 self.to(st, Status::ActionResult)?;
                 st.last = Some((ok, status.clone(), text.clone()));
+                st.last_tool = Some(call.tool.clone());
                 self.feed(st, &call.tool, &status, &text);
                 Ok(())
             }
@@ -820,6 +852,7 @@ impl<'a> Engine<'a> {
             repeat: RepeatGuard::default(),
             step_no: cp["step_no"].as_u64().unwrap_or(0) as u32,
             last: None,
+            last_tool: None,
             allowed: cp["allowed"].as_array().map(|_| strings("allowed")),
             triage: cp["triage"].as_bool().unwrap_or(false),
             escalate_on: strings("escalate_on"),
