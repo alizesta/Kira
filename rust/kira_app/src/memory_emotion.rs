@@ -1118,7 +1118,7 @@ fn validate_backfill_rows(rows: &[BackfillMessage]) -> Result<(), MemoryEmotionE
     for row in rows {
         if row.message_id.trim().is_empty()
             || row.message_id.len() > MEMORY_MAX_MESSAGE_ID_BYTES
-            || !matches!(row.role.as_str(), "user" | "assistant")
+            || !matches!(row.role.as_str(), "user" | "assistant" | "system" | "tool")
             || row.content.len() > MEMORY_MAX_OBSERVATION_BYTES
             || row.flags.local_date.len() > 16
             || row.flags.local_hour > 23
@@ -1191,7 +1191,7 @@ impl MemoryHandle {
         drop(store);
         if message_id.trim().is_empty()
             || message_id.len() > MEMORY_MAX_MESSAGE_ID_BYTES
-            || !matches!(role, "user" | "assistant")
+            || !matches!(role, "user" | "assistant" | "system" | "tool")
             || content.len() > MEMORY_MAX_OBSERVATION_BYTES
             || flags.local_date.len() > 16
             || flags.local_hour > 23
