@@ -145,7 +145,7 @@ class ChatShellTests(unittest.TestCase):
         buttons = {b.text().strip(): b for b in p.page.findChildren(QPushButton, "navItem")}
         self.assertEqual(set(buttons), {"Settings", "Tools", "Memory", "About", "⏻   Exit"})
         buttons["Settings"].click()
-        self.assertEqual(p.calls.tabs, [4])
+        self.assertEqual(p.calls.tabs, [1])
         buttons["Memory"].click()
         self.assertEqual(p.calls.memory, [True])
         with patch.object(chat_shell.QMessageBox, "about") as about:
