@@ -206,8 +206,11 @@ impl Budget {
     }
 }
 
+#[cfg(all(feature = "python-extension", feature = "store"))]
+mod python_engine;
+
 #[cfg(feature = "python-extension")]
-mod python {
+pub(crate) mod python {
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
 
@@ -368,10 +371,6 @@ mod python {
     }
 
     #[cfg(feature = "store")]
-    #[path = "python_engine.rs"]
-    mod python_engine;
-
-    #[cfg(feature = "store")]
     fn err(e: crate::store::StoreError) -> PyErr {
         PyValueError::new_err(e.to_string())
     }
@@ -420,7 +419,7 @@ mod python {
         #[cfg(feature = "store")]
         m.add_class::<PyRunStore>()?;
         #[cfg(feature = "store")]
-        m.add_class::<python_engine::PyHarnessEngine>()?;
+        m.add_class::<super::python_engine::PyHarnessEngine>()?;
         m.add_function(wrap_pyfunction!(sensitive_name, m)?)?;
         m.add_function(wrap_pyfunction!(path_inside, m)?)?;
         m.add_function(wrap_pyfunction!(path_root_of, m)?)?;
