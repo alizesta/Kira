@@ -101,6 +101,23 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
         self.assertEqual(store.runs.taken, ["run-1"])
         self.assertNotIn("session-1", store._ids)
 
+    def test_save_does_not_replace_non_restorable_checkpoint_marker(self):
+        value = RunStorePending.__new__(RunStorePending)
+        value.runs = _FakeRuns([("run-1", json.dumps({"checkpoint_unavailable": True}))])
+        value._ids = {"session-1": "run-1"}
+        value.lock = threading.Lock()
+
+        value.save("session-1", {
+            "tool": "delete_file",
+            "args": {"token": "sk-secret"},
+            "summary": "Delete",
+            "ticket": "sensitive-ticket",
+        }, "run-1")
+
+        self.assertNotIn("run-1", value.runs.pending)
+        self.assertEqual(value.runs.taken, ["run-1"])
+        self.assertNotIn("session-1", value._ids)
+
     def test_save_drops_ui_ticket_when_original_rust_pending_record_is_missing(self):
         value = RunStorePending.__new__(RunStorePending)
         value.runs = _FakeRuns()
