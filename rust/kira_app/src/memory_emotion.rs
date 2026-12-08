@@ -1524,6 +1524,27 @@ impl MemoryEmotionServices {
         legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, MemoryEmotionError> {
+        Self::new_with_legacy_files_and_embedding(
+            emotion_directory,
+            memory_data_directory,
+            profiles,
+            legacy_files,
+            None,
+            clock,
+        )
+    }
+
+    /// Construct both Rust owners with an optional, externally-configured embedding port.
+    /// The binding contains only a model/index contract and provider interface; Settings and
+    /// credentials stay in their own application owner.
+    pub fn new_with_legacy_files_and_embedding(
+        emotion_directory: impl Into<PathBuf>,
+        memory_data_directory: impl Into<PathBuf>,
+        profiles: Vec<CharacterProfile>,
+        legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
+        embedding: Option<MemoryEmbeddingBinding>,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, MemoryEmotionError> {
         if profiles.is_empty() {
             return Err(MemoryEmotionError::InvalidConfiguration);
         }
@@ -1566,8 +1587,12 @@ impl MemoryEmotionServices {
             legacy_files,
             clock.clone(),
         );
-        let memory_service =
-            MemoryService::new(memory_data_directory.into(), profiles, clock);
+        let memory_service = MemoryService::new(
+            memory_data_directory.into(),
+            profiles,
+            clock,
+            embedding,
+        );
         let emotion = emotion_service.handle();
         let memory = memory_service.handle();
         Ok(Self {
@@ -1919,6 +1944,7 @@ mod tests {
             root.join("memory"),
             profiles(),
             Arc::new(ManualClock::new(1_800_000_000)),
+            None,
         );
         service.recover().unwrap();
         service.start().unwrap();
