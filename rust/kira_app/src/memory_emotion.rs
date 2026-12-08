@@ -890,16 +890,21 @@ impl MemoryHandle {
             .get_meta(character_id, "history_watermark")
             .map_err(MemoryEmotionError::from)?
             .unwrap_or_else(|| "0".to_owned())
-            .parse::<u64>()
+            .parse::<i64>()
             .map_err(|_| MemoryEmotionError::Persistence(
                 "the stored Memory history watermark is invalid".to_owned(),
             ))?;
+        if current_watermark < 0 {
+            return Err(MemoryEmotionError::Persistence(
+                "the stored Memory history watermark is negative".to_owned(),
+            ));
+        }
 
         let mut report = BackfillReport::default();
         let mut previous_id = None;
         for row in rows.iter().take(limit.clamp(1, 500)) {
             let message_id = row.message_id.trim();
-            let numeric_id = message_id.parse::<u64>().map_err(|_| {
+            let numeric_id = message_id.parse::<i64>().map_err(|_| {
                 MemoryEmotionError::Persistence(
                     "a Chat history row has a non-numeric message ID".to_owned(),
                 )
