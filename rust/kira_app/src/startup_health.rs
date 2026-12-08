@@ -33,8 +33,10 @@ impl StartupGuard {
         nonce: impl Into<String>,
         revision: impl Into<String>,
     ) -> Result<Self, StartupHealthError> {
-        let guard_dir = PathBuf::from(guard_dir.into().to_string_lossy().trim());
-        let health_file = PathBuf::from(health_file.into().to_string_lossy().trim());
+        let guard_dir: PathBuf = guard_dir.into();
+        let health_file: PathBuf = health_file.into();
+        let guard_dir = PathBuf::from(guard_dir.to_string_lossy().trim());
+        let health_file = PathBuf::from(health_file.to_string_lossy().trim());
         let nonce = nonce.into().trim().to_owned();
         let revision = revision.into().trim().to_ascii_lowercase();
         if !is_hex(&nonce, 32) || !is_hex(&revision, 40) {
