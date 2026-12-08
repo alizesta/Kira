@@ -1211,6 +1211,12 @@ impl MemoryHandle {
 
     /// Wait for all previously enqueued Memory observations/backfill jobs and collect diagnostics.
     pub fn flush_observations(&self) -> Result<Vec<String>, MemoryEmotionError> {
+        {
+            let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+            if state.phase != DomainPhase::Ready {
+                return Err(MemoryEmotionError::NotReady);
+            }
+        }
         self.queue.flush()
     }
 
