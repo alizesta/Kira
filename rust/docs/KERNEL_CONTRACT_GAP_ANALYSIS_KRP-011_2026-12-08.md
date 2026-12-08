@@ -120,3 +120,21 @@ Do not modify `kira/ui_bridge/ui-bridge-v1.schema.json`, generated Python/TypeSc
 ### Current dependency/gate status
 
 The latest inspected `new-main` source confirms `kira-core` has only Serde as a required dependency (SQLite is optional), while `kira_harness_core` currently owns its own `Instant`-based `Budget` and no typed shared IDs. No additional dependency is justified by this contract. The KRP-005 baseline remains **BLOCKED**: this design addendum does not authorize implementation, and KRP-011 must not be marked complete until code, focused tests and the required Rust gates have actually run.
+
+
+## Additional source finding — non-zero policy version invariant
+
+A follow-up read of `rust/kira-core/src/policy.rs` found an invariant violation that must be included in the KRP-011 implementation:
+
+- `PolicyVersion::new(0)` returns `None`, so the public constructor rejects zero.
+- The type also derives `Deserialize` with `#[serde(transparent)]`. The derived deserializer constructs the tuple field directly and does not call `PolicyVersion::new`; consequently, serialized input containing `0` can create an invalid `PolicyVersion`.
+- This contradicts the documented non-zero version invariant and can bypass validation at any deserialization boundary.
+
+Required post-baseline correction:
+
+1. Preserve the existing transparent numeric wire representation.
+2. Replace the derived deserialization path with a validating implementation (or an equivalent representation that makes zero unrepresentable) and route deserialization through the same non-zero invariant as `new`.
+3. Add a regression test proving that `0` is rejected while `1` and higher values deserialize and round-trip unchanged.
+4. Audit deserialization consumers before changing the implementation; do not alter existing serialized values.
+
+This is source-confirmed, not runtime-confirmed: no Rust compiler or Cargo executable is available in this session, so no test was run. It does not change the KRP-005 gate or authorize implementation before that baseline is captured.
