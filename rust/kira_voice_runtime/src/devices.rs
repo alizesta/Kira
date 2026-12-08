@@ -833,7 +833,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
     let config: StreamConfig = supported.into();
     let channels = config.channels;
     let sample_rate = config.sample_rate.0;
-    let (mut queue_producer, mut queue_consumer) = SpscQueue::new::<QueuedPlaybackBuffer>(PLAYBACK_CAPACITY)?;
+    let (queue_producer, mut queue_consumer) = SpscQueue::new::<QueuedPlaybackBuffer>(PLAYBACK_CAPACITY)?;
     let (mut returned_producer, returned_consumer) = SpscQueue::new(PLAYBACK_CAPACITY)?;
     let outstanding = Arc::new(AtomicUsize::new(0));
     let callback_epoch = Arc::clone(&epoch);

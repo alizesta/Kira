@@ -4,7 +4,7 @@ use kira_voice_runtime::{
     enumerate_devices, mix_to_mono, AudioBuffer, AudioDeviceRuntime, AudioError,
     AudioFrame, AudioResult, AudioSpec, AsrEngine, DeviceMetrics, FrameMetadata,
     LinearResampler, MetricQuantiles, PiperProcessBackend, PiperWavAdapter,
-    RuntimeEvent, SampleFormat, SherpaAsrConfig, SherpaAsrEngine, SpeechEvent,
+    RuntimeEvent, SampleFormat, SherpaAsrConfig, SherpaAsrEngine,
     TtsEngineKind, TtsEvent, TtsProfileSnapshot, TtsProsodySnapshot, TtsRequest,
     TtsScheduler, TtsSchedulerConfig, VadConfig, VadEngine, VadResult, VadSegmenter,
 };
@@ -682,22 +682,6 @@ impl PyLocalVoiceRuntime {
             !(state.cancelled && state.reclaimed_frames >= state.submitted_frames)
         });
         Ok(next)
-    }
-
-    fn close_runtime(&mut self) {
-        self.pending_frames.clear();
-        self.submitted_frames.clear();
-        self.requests.clear();
-        if let Some(scheduler) = self.scheduler.as_mut() {
-            scheduler.shutdown();
-        }
-        self.scheduler.take();
-        self.asr.take();
-        if let Some(device) = self.device.take() {
-            device.stop();
-        }
-        self.active_asr_epoch = None;
-        self.capture_tail.clear();
     }
 
     fn is_speaking_native(&self) -> bool {

@@ -444,7 +444,7 @@ impl VadSegmenter {
             .checked_add(pre_capacity)
             .and_then(|v| v.checked_add(config.block_samples))
             .ok_or(AudioError::InvalidConfiguration("VAD segment buffer capacity overflow"))?;
-        let mut segment = Vec::with_capacity(reserve);
+        let segment = Vec::with_capacity(reserve);
         let processed = vec![0.0; reserve];
         let denoiser = SpectralNoiseReducer::new(reserve, config.calibration_blocks)?;
         let sensitivity = f32::from(config.sensitivity.clamp(50, 200));

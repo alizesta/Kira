@@ -1,7 +1,7 @@
 //! Bounded sentence-level TTS scheduling. Synthesis stays on a worker; device
 //! callbacks consume only already-prepared PCM buffers from the playback queue.
 use crate::{
-    AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, DiagnosticRing, MetricQuantiles, SampleFormat,
+    AudioBuffer, AudioError, AudioFrame, AudioResult, DiagnosticRing, MetricQuantiles,
     TtsEngine, TtsRequest,
 };
 use std::collections::{HashMap, VecDeque};
@@ -595,6 +595,7 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{AudioSpec, SampleFormat};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Instant, Duration};
 

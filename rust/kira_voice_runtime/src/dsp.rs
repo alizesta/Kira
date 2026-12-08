@@ -1,5 +1,5 @@
 //! Worker-side PCM conversion, channel mixing, linear resampling and framing.
-use crate::{AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, Resampler, SampleFormat};
+use crate::{AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, Resampler};
 
 /// Replace NaN and infinities with zero and clamp finite PCM to the normalized range.
 pub fn normalize_f32(input: &[f32], output: &mut [f32]) -> AudioResult<usize> {
@@ -446,6 +446,7 @@ impl Resampler for LinearResampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SampleFormat;
     use crate::{FrameMetadata, SampleFormat};
 
     #[test]

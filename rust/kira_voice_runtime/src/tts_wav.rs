@@ -3,7 +3,6 @@
 //! The adapters keep model/runtime hosting outside the device owner. Piper,
 //! Kitten and cloud integrations provide a WAV backend; this module validates
 //! and converts its output to the active CPAL F32 device specification.
-use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
 use crate::{
     AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, FrameMetadata,
@@ -476,6 +475,7 @@ fn read_u32(bytes: &[u8], offset: usize) -> AudioResult<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn pcm16_wav(channels: u16, rate: u32, samples: &[i16]) -> Vec<u8> {
