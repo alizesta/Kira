@@ -42,11 +42,25 @@ pub struct ModelReply {
 pub const MAX_CALLS_PER_ROUND: usize = 3;
 
 /// Same canonical wire form the text protocol uses (`<kira_tool>{...}</kira_tool>`).
-pub fn canonical_call(call: &Call) -> String {
+pub fn canonical_call(call: &Call) -> Result<String, &'static str> {
+    validate_call(call)?;
     let args = serde_json::from_str::<serde_json::Value>(&call.args)
-        .unwrap_or_else(|_| serde_json::json!({}));
+        .map_err(|_| "tool arguments must be a JSON object")?;
     let body = serde_json::json!({ "tool": call.tool, "args": args });
-    format!("<kira_tool>{body}</kira_tool>")
+    Ok(format!("<kira_tool>{body}</kira_tool>"))
+}
+
+/// Reject malformed native/text calls before they cross the action boundary.
+fn validate_call(call: &Call) -> Result<(), &'static str> {
+    if call.tool.trim().is_empty() || call.tool.len() > 128 {
+        return Err("tool name is invalid");
+    }
+    let args = serde_json::from_str::<serde_json::Value>(&call.args)
+        .map_err(|_| "tool arguments must be a JSON object")?;
+    if !args.is_object() {
+        return Err("tool arguments must be a JSON object");
+    }
+    Ok(())
 }
 
 pub trait ModelPort {
@@ -480,7 +494,10 @@ impl<'a> Engine<'a> {
                     if !shown.is_empty() {
                         shown.push('\n');
                     }
-                    shown.push_str(&canonical_call(c));
+                    match canonical_call(c) {
+                        Ok(encoded) => shown.push_str(&encoded),
+                        Err(_) => shown.push_str("(invalid tool request)"),
+                    }
                 }
             }
             if shown.is_empty() && wanted {
@@ -510,6 +527,11 @@ impl<'a> Engine<'a> {
                 self.feed(st, "?", "bad_args", &reply.errors.join("; "));
                 continue;
             };
+            if let Err(reason) = validate_call(&call) {
+                self.to(st, Status::ActionResult)?;
+                self.feed(st, &call.tool, "bad_args", reason);
+                continue;
+            }
             if st.budget.expired((self.mono)()) {
                 st.error = "time budget exhausted".into();
                 return self.to(st, Status::SafeStop);
