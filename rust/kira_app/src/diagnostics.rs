@@ -6,7 +6,7 @@
 
 use crate::Service;
 use kira_core::boundary::IntoEnvelope;
-use kira_core::kernel::{CorrelationId, EventId};
+use kira_core::kernel::CorrelationId;
 use kira_core::telemetry::{self, RuntimeEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -267,7 +267,7 @@ pub struct HealthMetric {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct HealthSnapshot {
     pub schema_version: u32,
-    pub snapshot_id: EventId,
+    pub snapshot_id: String,
     pub captured_at_unix_ms: u64,
     pub overall: HealthStatus,
     pub correlation_id: CorrelationId,
@@ -287,7 +287,7 @@ pub enum FaultEventType {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct HealthEvent {
-    pub event_id: EventId,
+    pub event_id: String,
     pub event_type: FaultEventType,
     pub fault_id: String,
     pub component_id: String,
@@ -462,7 +462,6 @@ impl DiagnosticsHandle {
         probes.insert(probe.component_id, worker);
         // Keep the lock order stable: service state before probe map.
         drop(probes);
-        state.last_run = state.last_run.take();
         Ok(())
     }
 
@@ -555,7 +554,7 @@ impl DiagnosticsHandle {
 
         let overall = overall_status(&observations);
         let captured_at = unix_millis();
-        let snapshot_id = EventId::new(next_id("health")).map_err(|_| DiagnosticsError::InvalidIdentifier)?;
+        let snapshot_id = next_id("health");
         let components_complete = observations.iter().all(|item| item.status != HealthStatus::Unknown);
         let metrics = self.collect_metrics();
         let events = {
@@ -735,7 +734,7 @@ fn unknown_run(correlation_id: CorrelationId, reason: &str) -> HealthRun {
     HealthRun {
         snapshot: HealthSnapshot {
             schema_version: 1,
-            snapshot_id: EventId::new(next_id("health")).expect("generated health event id is valid"),
+            snapshot_id: next_id("health"),
             captured_at_unix_ms: unix_millis(),
             overall: HealthStatus::Unknown,
             correlation_id,
@@ -761,7 +760,7 @@ fn update_faults(
             record.active = false;
             record.last_seen_unix_ms = now;
             emitted.push(HealthEvent {
-                event_id: EventId::new(next_id("fault")).expect("generated fault event id is valid"),
+                event_id: next_id("fault"),
                 event_type: FaultEventType::FaultRecovered,
                 fault_id: record.fault_id.clone(),
                 component_id: record.component_id.clone(),
@@ -828,7 +827,7 @@ fn update_faults(
 
     if should_emit {
         let event = HealthEvent {
-            event_id: EventId::new(next_id("fault")).expect("generated fault event id is valid"),
+            event_id: next_id("fault"),
             event_type,
             fault_id: record.fault_id.clone(),
             component_id: record.component_id.clone(),
@@ -1038,6 +1037,6 @@ mod tests {
         assert_eq!(handle.status().unwrap().phase, DiagnosticsPhase::Ready);
         runtime.shutdown();
         assert_eq!(handle.status().unwrap().phase, DiagnosticsPhase::Stopped);
-        assert_eq!(handle.check_health(None), Err(DiagnosticsError::NotReady));
+        assert!(matches!(handle.check_health(None), Err(DiagnosticsError::NotReady)));
     }
 }

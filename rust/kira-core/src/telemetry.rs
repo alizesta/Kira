@@ -26,7 +26,7 @@ static DROPPED_EVENTS: AtomicU64 = AtomicU64::new(0);
 static PENDING_EVENTS: AtomicU64 = AtomicU64::new(0);
 
 fn sensitive_key(key: &str) -> bool {
-    let key = key.to_ascii_lowercase().replace(['-', ' '], "_");
+    let key = key.to_ascii_lowercase().replace('-', "_").replace(' ', "_");
     ["api_key", "token", "secret", "password", "passwd", "authorization", "credential", "private_key"]
         .iter()
         .any(|needle| key.contains(needle))
@@ -36,9 +36,13 @@ fn sensitive_key(key: &str) -> bool {
 }
 
 fn safe_text(value: &str, limit: usize) -> String {
+    // Bound the input before tokenization so sanitizing hostile fields cannot
+    // allocate an unbounded temporary buffer.
+    let bounded: String = value.chars().take(limit.saturating_mul(2)).collect();
     let mut output = String::new();
-    let mut words = value.split_whitespace().peekable();
+    let mut words = bounded.split_whitespace().peekable();
     while let Some(word) = words.next() {
+        if output.len() >= limit { break; }
         if !output.is_empty() { output.push(' '); }
         let lower = word.to_ascii_lowercase();
         if lower == "bearer" {
@@ -48,20 +52,42 @@ fn safe_text(value: &str, limit: usize) -> String {
         }
         let split_at = word.find('=').or_else(|| word.find(':'));
         if let Some(index) = split_at {
-            let key = word[..index].trim_matches(['"', '\'']);
+            let key = word[..index].trim_matches(|ch| ch == '"' || ch == '\'');
             if sensitive_key(key) {
                 output.push_str(key);
                 output.push_str("=[REDACTED]");
+                if word[index + 1..].is_empty() {
+                    let next = words.next();
+                    if next.is_some_and(|item| item.eq_ignore_ascii_case("bearer")) {
+                        let _ = words.next();
+                    }
+                }
+                continue;
+            }
+        } else {
+            let key = word.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+            if sensitive_key(key)
+                && words.peek().is_some_and(|next| *next == "=" || *next == ":")
+            {
+                output.push_str(key);
+                output.push_str("=[REDACTED]");
+                let _ = words.next();
+                let next = words.next();
+                if next.is_some_and(|item| item.eq_ignore_ascii_case("bearer")) {
+                    let _ = words.next();
+                }
                 continue;
             }
         }
-        let token_prefix = ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-"];
+        let token_prefix = [
+            "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+            "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-",
+        ];
         if token_prefix.iter().any(|prefix| lower.starts_with(prefix)) && word.len() >= 16 {
             output.push_str("[REDACTED]");
         } else {
             output.push_str(word);
         }
-        if output.len() >= limit { break; }
     }
     output.chars().take(limit).collect()
 }
@@ -78,7 +104,6 @@ fn sanitize_event(mut event: RuntimeEvent) -> RuntimeEvent {
     }
     event
 }
-
 
 /// Install one asynchronous event sink for this native extension instance.
 pub fn install_sink<F>(sink: F) -> bool
@@ -113,13 +138,14 @@ pub fn record(event: RuntimeEvent) {
     };
     PENDING_EVENTS.fetch_add(1, Ordering::Relaxed);
     let dropped_before = DROPPED_EVENTS.swap(0, Ordering::Relaxed);
-    let mut event = sanitize_event(event);
+    let mut event = event;
     if dropped_before > 0 {
         event.details.push((
             "dropped_diagnostic_events_before_this_record".to_owned(),
             dropped_before.to_string(),
         ));
     }
+    let event = sanitize_event(event);
     if let Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) = sender.try_send(event)
     {
         PENDING_EVENTS.fetch_sub(1, Ordering::Relaxed);
@@ -216,11 +242,14 @@ mod tests {
     #[test]
     fn redacts_inline_provider_tokens_and_key_value_secrets() {
         let safe = safe_text(
-            "api_key=abc123 access_token:xyz Bearer supersecret sk-abcdefghijklmnopqrstuvwxyz ghp_abcdefghijklmnopqrstuvwxyz",
+            "api_key=abc123 api_key:split-secret access_token:xyz access_token = split-token Bearer supersecret Authorization: Bearer auth-secret sk-abcdefghijklmnopqrstuvwxyz ghp_abcdefghijklmnopqrstuvwxyz",
             1024,
         );
         assert!(!safe.contains("abc123"));
         assert!(!safe.contains("xyz"));
+        assert!(!safe.contains("split-secret"));
+        assert!(!safe.contains("split-token"));
+        assert!(!safe.contains("auth-secret"));
         assert!(!safe.contains("supersecret"));
         assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
         assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
