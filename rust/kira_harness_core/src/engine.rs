@@ -7,13 +7,48 @@ use crate::durable::{Effects, Scope};
 use crate::store::{RunStore, StoreError};
 use crate::{Budget, RepeatGuard, Status};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub const APPROVAL_TTL_SECS: i64 = 300;
 /// A larger checkpoint is not stored: that Run then cannot be restored (fails closed).
 pub const CHECKPOINT_LIMIT: usize = 256_000;
+pub const MAX_RUN_EVENTS: usize = 256;
 const CHECKPOINT_VERSION: u64 = 1;
+
+/// Bounded terminal outcome counters, matching the legacy RunMetrics contract.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunMetrics {
+    counts: HashMap<&'static str, u64>,
+}
+
+impl RunMetrics {
+    fn record_terminal(&mut self, status: Status) {
+        if status.is_terminal() {
+            let name = crate::NAMES.iter().find(|(candidate, _)| *candidate == status)
+                .map(|(_, name)| *name).unwrap_or("unknown");
+            *self.counts.entry(name).or_insert(0) += 1;
+        }
+    }
+
+    pub fn count(&self, status: &'static str) -> u64 {
+        self.counts.get(status).copied().unwrap_or(0)
+    }
+
+    pub fn failure_rate(&self) -> f64 {
+        let total: u64 = self.counts.values().sum();
+        let failures = self.count("failed") + self.count("safe_stop");
+        if total == 0 { 0.0 } else { failures as f64 / total as f64 }
+    }
+}
+
+fn push_event(events: &mut VecDeque<(u64, Status)>, event: (u64, Status)) {
+    if events.len() == MAX_RUN_EVENTS {
+        events.pop_front();
+    }
+    events.push_back(event);
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -139,7 +174,9 @@ pub struct RunState {
     pub pending: Option<Pending>,
     pub output: String,
     pub error: String,
-    pub events: Vec<(u64, Status)>,
+    /// Most recent transitions only; old entries are evicted at the fixed bound.
+    pub events: VecDeque<(u64, Status)>,
+    pub metrics: RunMetrics,
     budget: Budget,
     repeat: RepeatGuard,
     step_no: u32,
@@ -253,7 +290,8 @@ impl<'a> Engine<'a> {
             pending: None,
             output: String::new(),
             error: String::new(),
-            events: Vec::new(),
+            events: VecDeque::new(),
+            metrics: RunMetrics::default(),
             budget: Budget::new(limits.max_turns, limits.max_active, (self.mono)()),
             repeat: RepeatGuard::default(),
             step_no: 0,
@@ -414,7 +452,8 @@ impl<'a> Engine<'a> {
             .transact(&st.run_id, name, st.sequence, (self.now_unix)(), fx)?;
         st.status = target;
         st.sequence = rec.sequence;
-        st.events.push((rec.sequence, target));
+        push_event(&mut st.events, (rec.sequence, target));
+        st.metrics.record_terminal(target);
         Ok(())
     }
 
@@ -429,7 +468,8 @@ impl<'a> Engine<'a> {
             .apply(&st.run_id, name, st.sequence, (self.now_unix)())?;
         st.status = target;
         st.sequence = rec.sequence;
-        st.events.push((rec.sequence, target));
+        push_event(&mut st.events, (rec.sequence, target));
+        st.metrics.record_terminal(target);
         Ok(())
     }
 
@@ -774,7 +814,8 @@ impl<'a> Engine<'a> {
             pending: Some(pending),
             output: String::new(),
             error: String::new(),
-            events: Vec::new(),
+            events: VecDeque::new(),
+            metrics: RunMetrics::default(),
             budget,
             repeat: RepeatGuard::default(),
             step_no: cp["step_no"].as_u64().unwrap_or(0) as u32,
