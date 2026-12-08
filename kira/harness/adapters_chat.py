@@ -42,7 +42,10 @@ class _RustModelPort:
         native = None if self.triage else self.gateway.native_turn(messages)
         if native is not None:
             text = str(native.get("text") or "")
-            calls, errors = decode_calls(None, native.get("tool_calls") or [])
+            native_calls = native.get("tool_calls") or []
+            if not text.strip() and not native_calls:
+                raise RuntimeError("مدل در پاسخ Native Function Calling نه متن برگرداند و نه فراخوانی ابزار.")
+            calls, errors = decode_calls(None, native_calls)
             is_native = True
         else:
             text = str(self.gateway(messages) or "")
