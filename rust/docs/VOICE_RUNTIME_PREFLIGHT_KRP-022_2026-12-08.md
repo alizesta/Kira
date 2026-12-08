@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-08
 **Branch:** new-main
-**Status:** PREPARATORY / READ-ONLY. KRP-022 implementation is not started. KRP-005 and KRP-011–013 Runtime/domain foundations remain prerequisites.
-**Execution:** Source inspection only; no microphone, speaker, model, credential, device setting, code, dependency or lockfile was changed; no audio test, provider call, Cargo command or Action was run.
+**Status:** IMPLEMENTATION IN PROGRESS (2026-12-08). The original preflight remains the source-ownership baseline; the implemented routing slice and remaining acceptance gates are appended in §9.
+**Preflight execution:** The initial inspection was read-only. Subsequent implementation is recorded in §9; no microphone, speaker, model, credential or device setting was accessed or changed.
 
 ## 1. Existing Rust Voice foundation
 
@@ -98,3 +98,28 @@ Reviewed: Rust Voice runtime/text/ASR/TTS/Live host surfaces, VoiceApplicationSe
 No audio hardware, model files, native worker binaries or provider credentials were available or accessed. No playback/recording test, ASR/TTS inference, performance test or Windows device lifecycle test was run. This preflight does not certify native Voice runtime ABI or owner device behavior. KRP-022 implementation remains ordered after KRP-011–013 and gated by KRP-005.
 
 **No source code or device settings were modified.**
+
+## 9. KRP-022 implementation progress — 2026-12-08
+
+Implemented source changes:
+
+- Added `RoutedWavTtsEngine` to `kira_voice_runtime`. One `TtsScheduler` now dispatches an immutable `TtsProfileSnapshot` to the configured Piper, Kitten or Cloud WAV backend; absent backends fail closed rather than silently switching engines.
+- Added boxed `TtsEngine` delegation so the app can inject a runtime-selected backend router without creating another scheduler or playback device.
+- Added `LocalVoiceRuntime::open_with_tts_engine`. The compatibility `open` path still constructs Piper, while the injected path accepts Kitten/Cloud configurations without requiring a Python/Piper executable path.
+- Added `LocalVoiceRuntime::speak_with_profile`; the app can pass the actual per-character engine/voice/model/rate/volume/prosody snapshot instead of the legacy method's hard-coded Piper profile.
+- Updated `kira_app::VoiceRuntimeService` with an injectable TTS engine factory. `SettingsVoiceProfileProvider` now maps per-character Piper/Kitten/Gemini Cloud aliases to the Rust engine kinds; Local speech dispatches the resolved engine through the single scheduler. Piper remains the compatibility default when no factory is supplied; Kitten/Cloud requests fail closed unless a router is injected.
+- Enforced Kitten's English-only text constraint at the Rust WAV adapter boundary. Persian text continues through Piper/Cloud backends.
+- Added five focused regression tests across `tts_wav.rs`, `local.rs` and `voice.rs` for routed engine dispatch, missing backend failure, Kitten language rejection, non-Piper config validation and Gemini Cloud profile aliases. Existing adapter tests were adjusted to use English text for Kitten.
+
+These tests are authored, not passing: no Cargo/rustc toolchain or local checkout is available here, and GitHub Actions were not run.
+
+### Remaining KRP-022 acceptance
+
+1. Supply and wire real Kitten and Gemini Cloud synthesis backends through `VoiceTtsEngineFactory`, including secure credential retrieval, timeout/retry behavior and provider error mapping. The generic Cloud WAV adapter is not proof of a real Gemini Cloud provider.
+2. Connect `VoiceProfileProvider` to the final KRP-020 Settings owner and KRP-021 Emotion projection; deliver emotion/prosody per character without introducing a second settings or mood owner.
+3. Integrate the Shenava ASR lifecycle, device enumeration/selection, permissions, hot-plug recovery and Live transport through the final Tauri 2 host; verify exclusive microphone/speaker ownership.
+4. Add explicit SessionContext/CharacterId admission to every Voice request and event, including Gemini Live; current app requests still carry a character ID string and rely on the caller's session boundary.
+5. Port wake/sleep/stop orchestration and production caller cutover; remove Python `VoiceApplicationService`, `ASRManager`, `TTSBridge`, Qt Speaker and compatibility wrappers only after parity and device tests.
+6. Run `cargo test -p kira-voice-runtime`, `cargo test -p kira-app`, Clippy, Windows builds, and physical microphone/speaker/model tests for Piper, Kitten, Gemini Cloud and Gemini Live. None has run in this session.
+
+No Python/Qt voice code, provider credentials, model files or device settings were deleted or modified. KRP-022 remains in progress.
