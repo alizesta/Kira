@@ -5,8 +5,15 @@
 //! It deliberately starts no worker or scheduler: Chat owns the committed-turn boundary and
 //! calls these synchronous, idempotent use cases through KRP-018.
 
-use crate::{RuntimeBuilder, Service};
-use kira_core::{boundary::IntoEnvelope, kernel::Clock, CharacterId};
+use crate::{
+    memory_embedding::{EmbeddingPurpose, MemoryEmbeddingBinding},
+    RuntimeBuilder, Service,
+};
+use kira_core::{
+    boundary::IntoEnvelope,
+    kernel::{Clock, Deadline},
+    CharacterId,
+};
 use kira_emotional_engine::{
     journaled_store as emotion_store, legacy_import, persistence as emotion_legacy_store,
     restore_stored_envelope, CharacterProfile, EmotionalEngine, EmotionalMemory, EmotionEvent,
@@ -18,7 +25,7 @@ use kira_memory_engine::{
     lifecycle::{self, HistoryMessage, MemoryItem, MemoryStats, SweepReport},
     prompt::{self, OlderMessage},
     retrieve::DEFAULT_TERM_DF_CAP,
-    FactRecord, MemoryError, MemoryStore,
+    FactId, FactRecord, MemoryError, MemoryStore,
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -855,6 +862,7 @@ pub struct MemoryHandle {
     state: Arc<Mutex<MemoryState>>,
     drained: Arc<Condvar>,
     clock: Arc<dyn Clock>,
+    embedding: Option<Arc<MemoryEmbeddingBinding>>,
 }
 
 struct MemoryStoreLease {
@@ -1243,6 +1251,7 @@ impl MemoryService {
         data_directory: PathBuf,
         profiles: Vec<CharacterProfile>,
         clock: Arc<dyn Clock>,
+        embedding: Option<MemoryEmbeddingBinding>,
     ) -> Self {
         Self {
             handle: MemoryHandle {
@@ -1254,6 +1263,7 @@ impl MemoryService {
                 })),
                 drained: Arc::new(Condvar::new()),
                 clock,
+                embedding: embedding.map(Arc::new),
             },
             data_directory,
             profiles,
