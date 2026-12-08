@@ -145,6 +145,17 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertIsNone(adapter.final_result_output("get_datetime", '{"zone":"local"}', "ok", "12:00"))
         self.assertIsNone(adapter.verify("get_datetime", '{"zone":"local"}', "12:00"))
 
+    def test_chat_direct_result_hook_formats_only_verified_success(self):
+        from kira.harness.adapters_chat import _RustActionPort
+
+        result = _ToolResult("get_datetime", "ok", "12:00", {}, level=1)
+        capabilities = SimpleNamespace(results=[result])
+        adapter = _RustActionPort(capabilities)
+
+        output = adapter.direct_result_output("get_datetime", "{}", "ok", "12:00")
+
+        self.assertEqual(output, "✅ 12:00")
+
     def test_chat_action_adapter_formats_restored_approval_result(self):
         from kira.harness.adapters_chat import _RustActionPort
 
