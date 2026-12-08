@@ -608,6 +608,7 @@ def initialize_main_window(
     central_layout.setSpacing(0)
     from .custom_window_frame import create_custom_title_bar
     central_layout.addWidget(create_custom_title_bar(self.host, central))
+
     toolbar_frame = QFrame()
     toolbar_frame.setObjectName("neonToolbar")
     toolbar = QHBoxLayout(toolbar_frame)
@@ -615,12 +616,173 @@ def initialize_main_window(
     toolbar.setSpacing(5)
     toolbar.addWidget(self.views.menu_btn)
     toolbar.addStretch(1)
-    toolbar.addWidget(self.views.save_btn)
     central_layout.addWidget(toolbar_frame)
-    central_layout.addWidget(self.views.tabs, 1)
+
+    # Settings is a real workspace: category navigation stays beside the
+    # existing lazy-loaded QTabWidget, and Save is anchored at the bottom of
+    # the category rail rather than floating in the global chat toolbar.
+    from PySide6.QtWidgets import QLabel
+    settings_workspace = QWidget(central)
+    settings_workspace.setObjectName("settingsWorkspace")
+    settings_workspace.setLayoutDirection(Qt.LeftToRight)
+    workspace_layout = QHBoxLayout(settings_workspace)
+    workspace_layout.setContentsMargins(10, 10, 10, 10)
+    workspace_layout.setSpacing(10)
+
+    settings_nav = QFrame(settings_workspace)
+    settings_nav.setObjectName("settingsNavigation")
+    settings_nav.setFixedWidth(218)
+    settings_nav.setLayoutDirection(
+        Qt.RightToLeft if self.services.settings.get("ui_lang", "en") == "fa" else Qt.LeftToRight
+    )
+    settings_nav.setStyleSheet(
+        "QFrame#settingsNavigation { background: rgba(15, 9, 34, 235); "
+        "border: 1px solid rgba(139, 92, 246, 115); border-radius: 16px; }"
+        "QLabel#settingsNavTitle { color: #f0eaff; font-size: 17px; font-weight: 700; border: none; }"
+        "QLabel#settingsNavSub { color: #9987c3; font-size: 10px; border: none; }"
+        "QPushButton#settingsNavItem { color: #cbbcff; background: transparent; border: 1px solid transparent; "
+        "border-radius: 10px; text-align: left; padding: 8px 10px; min-height: 36px; }"
+        "QPushButton#settingsNavItem:hover { background: rgba(95, 65, 155, 80); border-color: rgba(139, 92, 246, 80); }"
+        "QPushButton#settingsNavItem:checked { color: #ffffff; background: rgba(109, 63, 224, 120); "
+        "border-color: rgba(167, 139, 250, 190); }"
+        "QPushButton#settingsBackButton { color: #d7caff; background: rgba(110, 75, 190, 35); "
+        "border: 1px solid rgba(139, 92, 246, 100); border-radius: 10px; padding: 8px 10px; min-height: 36px; }"
+        "QPushButton#settingsBackButton:hover { background: rgba(110, 75, 190, 85); }"
+    )
+    nav_layout = QVBoxLayout(settings_nav)
+    nav_layout.setContentsMargins(12, 14, 12, 12)
+    nav_layout.setSpacing(6)
+
+    settings_title = QLabel(
+        "تنظیمات Kira" if self.services.settings.get("ui_lang", "en") == "fa" else "KIRA SETTINGS",
+        settings_nav,
+    )
+    settings_title.setObjectName("settingsNavTitle")
+    nav_layout.addWidget(settings_title)
+    settings_subtitle = QLabel(
+        "کنترل کامل همراه هوشمند" if self.services.settings.get("ui_lang", "en") == "fa"
+        else "COMPANION CONTROL CENTER",
+        settings_nav,
+    )
+    settings_subtitle.setObjectName("settingsNavSub")
+    nav_layout.addWidget(settings_subtitle)
+
+    settings_back = QPushButton(
+        "← بازگشت به گفتگو" if self.services.settings.get("ui_lang", "en") == "fa"
+        else "← Back to Chat",
+        settings_nav,
+    )
+    settings_back.setObjectName("settingsBackButton")
+    settings_back.setCursor(Qt.PointingHandCursor)
+    settings_back.setFocusPolicy(Qt.NoFocus)
+    settings_back.clicked.connect(lambda checked=False: self.views.tabs.setCurrentIndex(0))
+    nav_layout.addWidget(settings_back)
+
+    category_divider = QFrame(settings_nav)
+    category_divider.setFrameShape(QFrame.HLine)
+    category_divider.setStyleSheet("color: rgba(139, 92, 246, 80);")
+    nav_layout.addWidget(category_divider)
+
+    fa_settings = self.services.settings.get("ui_lang", "en") == "fa"
+    categories = (
+        ("tab_general", "sliders", "عمومی", "General"),
+        ("tab_char", "user", "شخصیت‌ها", "Characters"),
+        ("tab_ai", "route", "هوش مصنوعی و ابزارها", "AI, Skills & Tools"),
+        ("tab_voice", "mic", "صدا و مکالمه", "Voice & Conversation"),
+        ("tab_eye", "eye", "بینایی و Eye Mode", "Vision & Eye Mode"),
+        ("tab_appearance", "palette", "ظاهر و پنجره", "Appearance & Window"),
+    )
+    settings_nav_buttons = {}
+    settings_nav_group = __import__("PySide6.QtWidgets", fromlist=["QButtonGroup"]).QButtonGroup(settings_nav)
+    settings_nav_group.setExclusive(True)
+    for tab_key, icon_name, fa_label, en_label in categories:
+        index = self.views.tab_keys.index(tab_key)
+        button = QPushButton(fa_label if fa_settings else en_label, settings_nav)
+        button.setObjectName("settingsNavItem")
+        button.setCheckable(True)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setFocusPolicy(Qt.NoFocus)
+        button.setLayoutDirection(Qt.LeftToRight)
+        button.setIcon(make_icon(icon_name, normal="#b9a2ff", hover="#ffffff", checked="#ffffff"))
+        button.setIconSize(QSize(19, 19))
+        button.clicked.connect(
+            lambda checked=False, target=index: self.views.tabs.setCurrentIndex(target)
+        )
+        settings_nav_group.addButton(button)
+        settings_nav_buttons[tab_key] = button
+        nav_layout.addWidget(button)
+
+    nav_layout.addStretch(1)
+
+    utility_divider = QFrame(settings_nav)
+    utility_divider.setFrameShape(QFrame.HLine)
+    utility_divider.setStyleSheet("color: rgba(139, 92, 246, 80);")
+    nav_layout.addWidget(utility_divider)
+
+    memory_button = QPushButton(
+        "حافظه و داده‌ها" if fa_settings else "Memory & Data",
+        settings_nav,
+    )
+    memory_button.setObjectName("settingsNavItem")
+    memory_button.setIcon(make_icon("brain", normal="#b9a2ff", hover="#ffffff"))
+    memory_button.setIconSize(QSize(19, 19))
+    memory_button.setCursor(Qt.PointingHandCursor)
+    memory_button.clicked.connect(
+        lambda checked=False: self.controllers.require("session").open_memory_dialog()
+    )
+    nav_layout.addWidget(memory_button)
+
+    help_button = QPushButton(
+        "راهنما و درباره" if fa_settings else "Help & About",
+        settings_nav,
+    )
+    help_button.setObjectName("settingsNavItem")
+    help_button.setIcon(make_icon("help", normal="#b9a2ff", hover="#ffffff"))
+    help_button.setIconSize(QSize(19, 19))
+    help_button.setCursor(Qt.PointingHandCursor)
+    help_button.clicked.connect(
+        lambda checked=False: QApplication.aboutQt() if False else __import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox.about(
+            self.host,
+            "دربارهٔ Kira" if fa_settings else "About Kira",
+            "همراه هوشمند دسکتاپ با شخصیت‌های مستقل، گفتگوی چندمدلی و ابزارهای محلی."
+            if fa_settings else
+            "A desktop AI companion with independent characters, multi-provider chat and local tools.",
+        )
+    )
+    nav_layout.addWidget(help_button)
+
+    self.views.save_btn.setParent(settings_nav)
+    self.views.save_btn.setMinimumHeight(42)
+    self.views.save_btn.setMaximumHeight(46)
+    self.views.save_btn.setStyleSheet(
+        "QPushButton { color: white; font-weight: 700; background: #5935bd; "
+        "border: 1px solid #9a7bea; border-radius: 11px; padding: 8px 12px; }"
+        "QPushButton:hover { background: #7049d3; }"
+    )
+    nav_layout.addWidget(self.views.save_btn)
+
+    self.views.settings_navigation = settings_nav
+    self.views.settings_navigation_buttons = settings_nav_buttons
+    self.views.settings_back_button = settings_back
+    workspace_layout.addWidget(settings_nav, 0)
+    workspace_layout.addWidget(self.views.tabs, 1)
+    central_layout.addWidget(settings_workspace, 1)
+
+    def sync_settings_workspace(index=None):
+        current = self.views.tabs.currentIndex()
+        in_settings = current != 0
+        settings_nav.setVisible(in_settings)
+        toolbar_frame.setVisible(not in_settings)
+        self.views.menu_btn.setVisible(not in_settings)
+        self.views.save_btn.setVisible(in_settings)
+        for tab_key, button in settings_nav_buttons.items():
+            button.setChecked(current == self.views.tab_keys.index(tab_key))
+
     self.host.setCentralWidget(central)
     self.views.tabs.currentChanged.connect(_ensure_settings_tab)
     self.views.tabs.currentChanged.connect(self.controllers.require("session")._sync_nav)
+    self.views.tabs.currentChanged.connect(sync_settings_workspace)
+    sync_settings_workspace(self.views.tabs.currentIndex())
 
     def _maybe_refresh_provider_catalog(index):
         if index != self.views.tab_keys.index("tab_ai") or self.state._provider_catalog_auto_refresh_started:
