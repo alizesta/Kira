@@ -1,8 +1,9 @@
-# UI Tracker — Retired
+# UI Tracker — Historical Pointer
 
-**Status:** Closed for task sequencing by the repository owner on 2026-12-03.  
-**Historical record:** [Complete UI tracker snapshot](../docs/UI_TRACKER_ARCHIVE_2026-12-03.md).  
-**Implementation inventory:** [UI Inventory](../docs/UI_INVENTORY.md) · [UI Visual Specification](../docs/UI_VISUAL_SPEC.md).  
-**Current active tracker:** [Unified Kira Harness tracker](PROJECT_TRACKER.md).
+**Status:** The former UI task queue is archived for traceability. The owner explicitly reopened the workstream on 2026-12-08 with a new end state: one complete React/TypeScript UI, Tauri/WebView2 as the only desktop host, a Rust-owned application core, and complete removal of Qt and legacy UI implementations.
 
-The archive preserves the original task scopes, implementation records, handoffs, verification results and open owner-acceptance gates. “Closed for task sequencing” is not a claim that every Windows, hardware, visual or full-suite acceptance gate passed. Do not resume UI tasks from this retired pointer unless the owner explicitly reopens the workstream.
+**Historical task breakdown:** [UI tracker archive](../docs/UI_TRACKER_ARCHIVE_2026-12-03.md).  
+**Current active tracker:** [Kira Platform Rebuild Tracker](PROJECT_TRACKER.md).  
+**Target architecture:** [Rust Core + one Web UI + Tauri](../docs/PLATFORM_REBUILD_ARCHITECTURE.md).
+
+Do not resume tasks from the historical archive as a separate workstream. Reconcile any still-relevant scope into the active platform rebuild tracker. The previous “closed for sequencing” notice is superseded by the owner's explicit reopening dated 2026-12-08.
