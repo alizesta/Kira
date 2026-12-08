@@ -58,6 +58,8 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
             "args": '{"path":"x.txt"}',
             "summary": "Delete x.txt",
             "ticket": "bound-ticket",
+            "nonce": "nonce-1",
+            "expires": 500,
             "owner": "session-1",
             "checkpoint": {"v": 1},
         }
@@ -73,6 +75,9 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
         persisted = json.loads(store.runs.pending["run-1"])
         self.assertEqual(persisted["args"], '{"path":"x.txt"}')
         self.assertEqual(persisted["ticket"], "bound-ticket")
+        self.assertEqual(persisted["nonce"], "nonce-1")
+        self.assertEqual(persisted["expires"], 500)
+        self.assertEqual(persisted["summary"], "Delete x.txt")
         self.assertEqual(persisted["checkpoint"], {"v": 1})
         self.assertEqual(persisted["owner"], "session-1")
         self.assertEqual(persisted["created"], 123.0)
@@ -95,6 +100,36 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
         self.assertNotIn("run-1", store.runs.pending)
         self.assertEqual(store.runs.taken, ["run-1"])
         self.assertNotIn("session-1", store._ids)
+
+    def test_save_drops_ticket_when_signed_approval_metadata_changes(self):
+        original = {
+            "tool": "delete_file",
+            "args": '{"path":"x.txt"}',
+            "summary": "Delete x.txt",
+            "ticket": "bound-ticket",
+            "nonce": "nonce-1",
+            "expires": 500,
+            "owner": "session-1",
+            "checkpoint": {"v": 1},
+        }
+        changed_values = {
+            "summary": "Delete a different file",
+            "ticket": "forged-ticket",
+            "nonce": "forged-nonce",
+            "expires": 501,
+            "checkpoint": {"v": 2},
+        }
+        for field, forged_value in changed_values.items():
+            with self.subTest(field=field):
+                store = _wrapper(original)
+                record = {
+                    "tool": "delete_file",
+                    "args": {"path": "x.txt"},
+                    field: forged_value,
+                }
+                store.save("session-1", record, "run-1")
+                self.assertNotIn("run-1", store.runs.pending)
+                self.assertEqual(store.runs.taken, ["run-1"])
 
     def test_load_drops_malformed_ticket_instead_of_leaving_an_orphan(self):
         store = _wrapper({
