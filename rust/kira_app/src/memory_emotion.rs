@@ -30,7 +30,7 @@ use kira_memory_engine::{
     FactId, FactRecord, MemoryError, MemoryStore,
 };
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     fmt,
     path::{Path, PathBuf},
     ops::Deref,
@@ -38,7 +38,6 @@ use std::{
         mpsc::{self, Receiver, SyncSender},
         Arc, Condvar, Mutex,
     },
-    collections::VecDeque,
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -893,6 +892,9 @@ struct MemoryState {
 
 #[derive(Clone)]
 const MEMORY_WORK_QUEUE_CAPACITY: usize = 5_000;
+const MEMORY_WORK_QUEUE_BYTE_BUDGET: usize = 32 * 1024 * 1024;
+const MEMORY_MAX_OBSERVATION_BYTES: usize = 64 * 1024;
+const MEMORY_MAX_MESSAGE_ID_BYTES: usize = 128;
 const MEMORY_WORK_DIAGNOSTICS_CAPACITY: usize = 64;
 const MEMORY_BACKFILL_BATCH_LIMIT: usize = 500;
 
@@ -917,6 +919,29 @@ enum MemoryWorkItem {
     Flush(SyncSender<Vec<String>>),
 }
 
+impl MemoryWorkItem {
+    fn estimated_bytes(&self) -> usize {
+        match self {
+            Self::Observe(row) => {
+                row.message_id.len()
+                    .saturating_add(row.role.len())
+                    .saturating_add(row.content.len())
+                    .saturating_add(row.flags.local_date.len())
+                    .saturating_add(128)
+            }
+            Self::Backfill { rows, .. } => rows.iter().fold(128usize, |total, row| {
+                total
+                    .saturating_add(row.message_id.len())
+                    .saturating_add(row.role.len())
+                    .saturating_add(row.content.len())
+                    .saturating_add(row.flags.local_date.len())
+                    .saturating_add(96)
+            }),
+            Self::Flush(_) => 0,
+        }
+    }
+}
+
 enum MemoryWorkerJob {
     Item(MemoryWorkItem),
     Vector(CharacterId),
@@ -925,6 +950,7 @@ enum MemoryWorkerJob {
 #[derive(Default)]
 struct MemoryWorkState {
     pending: VecDeque<MemoryWorkItem>,
+    pending_bytes: usize,
     pending_vector_characters: HashSet<CharacterId>,
     diagnostics: VecDeque<String>,
     stopping: bool,
@@ -941,13 +967,18 @@ struct MemoryWorkerQueue {
 
 impl MemoryWorkerQueue {
     fn push(&self, item: MemoryWorkItem) -> Result<(), MemoryEmotionError> {
+        let item_bytes = item.estimated_bytes();
         let mut state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         if state.stopping {
             return Err(MemoryEmotionError::NotReady);
         }
-        if state.pending.len() >= MEMORY_WORK_QUEUE_CAPACITY {
+        if item_bytes > MEMORY_WORK_QUEUE_BYTE_BUDGET
+            || state.pending.len() >= MEMORY_WORK_QUEUE_CAPACITY
+            || state.pending_bytes.saturating_add(item_bytes) > MEMORY_WORK_QUEUE_BYTE_BUDGET
+        {
             return Err(MemoryEmotionError::WorkerQueueFull);
         }
+        state.pending_bytes += item_bytes;
         state.pending.push_back(item);
         self.wake.notify_one();
         Ok(())
@@ -967,6 +998,7 @@ impl MemoryWorkerQueue {
         let mut state = self.state.lock().ok()?;
         loop {
             if let Some(item) = state.pending.pop_front() {
+                state.pending_bytes = state.pending_bytes.saturating_sub(item.estimated_bytes());
                 return Some(MemoryWorkerJob::Item(item));
             }
             if !state.stopping {
@@ -1070,6 +1102,31 @@ impl Drop for MemoryStoreLease {
     }
 }
 
+fn validate_backfill_rows(rows: &[BackfillMessage]) -> Result<(), MemoryEmotionError> {
+    let mut previous_id = None;
+    for row in rows {
+        if row.message_id.trim().is_empty()
+            || row.message_id.len() > MEMORY_MAX_MESSAGE_ID_BYTES
+            || !matches!(row.role.as_str(), "user" | "assistant")
+            || row.content.len() > MEMORY_MAX_OBSERVATION_BYTES
+            || row.flags.local_date.len() > 16
+            || row.flags.local_hour > 23
+            || row.timestamp < 0
+        {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
+        let numeric_id = row
+            .message_id
+            .parse::<i64>()
+            .map_err(|_| MemoryEmotionError::InvalidInput)?;
+        if numeric_id < 0 || previous_id.is_some_and(|previous| numeric_id <= previous) {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
+        previous_id = Some(numeric_id);
+    }
+    Ok(())
+}
+
 impl MemoryHandle {
     /// Clone the one character-owned store handle, then release the registry lock before I/O.
     /// MemoryStore owns its own SQLite writer/read pools, so unrelated characters do not serialize
@@ -1122,7 +1179,11 @@ impl MemoryHandle {
         let store = self.store_for(character_id)?;
         drop(store);
         if message_id.trim().is_empty()
+            || message_id.len() > MEMORY_MAX_MESSAGE_ID_BYTES
             || !matches!(role, "user" | "assistant")
+            || content.len() > MEMORY_MAX_OBSERVATION_BYTES
+            || flags.local_date.len() > 16
+            || flags.local_hour > 23
             || timestamp < 0
         {
             return Err(MemoryEmotionError::InvalidInput);
@@ -1526,10 +1587,16 @@ impl MemoryHandle {
     ) -> Result<(), MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         drop(store);
+        let selected = rows
+            .iter()
+            .take(limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT))
+            .cloned()
+            .collect::<Vec<_>>();
+        validate_backfill_rows(&selected)?;
         let (reply, receiver) = mpsc::sync_channel(1);
         self.queue.push(MemoryWorkItem::Backfill {
             character_id: character_id.clone(),
-            rows: rows.iter().take(limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT)).cloned().collect(),
+            rows: selected,
             limit: limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT),
             reply,
         })?;
@@ -1545,10 +1612,16 @@ impl MemoryHandle {
     ) -> Result<BackfillReport, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         drop(store);
+        let selected = rows
+            .iter()
+            .take(limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT))
+            .cloned()
+            .collect::<Vec<_>>();
+        validate_backfill_rows(&selected)?;
         let (reply, receiver) = mpsc::sync_channel(1);
         self.queue.push(MemoryWorkItem::Backfill {
             character_id: character_id.clone(),
-            rows: rows.to_vec(),
+            rows: selected,
             limit: limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT),
             reply,
         })?;
@@ -1840,11 +1913,10 @@ impl Service for MemoryService {
                                     Duration::from_secs(3),
                                 );
                                 match handle.process_vector_batch(&character_id, &deadline) {
-                                    Ok(saved) if saved > 0 && queue.has_pending_items() => {
+                                    Ok(saved) if saved > 0 => {
                                         let _ = queue.request_vector_index(character_id.clone());
                                         break;
                                     }
-                                    Ok(saved) if saved > 0 => continue,
                                     Ok(_) => break,
                                     Err(error) => {
                                         queue.record_diagnostic(format!(
