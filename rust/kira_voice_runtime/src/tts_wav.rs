@@ -666,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    fn kitten_rejects_non_english_alphabetic_text() {
+    fn kitten_rejects_persian_arabic_but_accepts_latin_diacritics() {
         let wav = pcm16_wav(1, 24_000, &[0; 480]);
         let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
         let calls = Arc::new(AtomicUsize::new(0));
@@ -674,6 +674,15 @@ mod tests {
         let mut kitten = KittenWavAdapter::new(backend, output_spec).expect("Kitten adapter");
         assert!(kitten.synthesize(&request(), 0, &profile(TtsEngineKind::Kitten), &TtsCancellationToken::new()).is_err());
         assert_eq!(calls.load(Ordering::Acquire), 0);
+        let mut accented_english = request();
+        accented_english.text = "Café au lait".into();
+        assert!(kitten.synthesize(
+            &accented_english,
+            0,
+            &profile(TtsEngineKind::Kitten),
+            &TtsCancellationToken::new(),
+        ).is_ok());
+        assert_eq!(calls.load(Ordering::Acquire), 1);
     }
 
     #[test]
