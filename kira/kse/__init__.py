@@ -31,20 +31,6 @@ from .staged_patch import (
     PatchFileRecord, PatchManifestRecord, StagedPatchArtifact,
     StagedPatchError, StagedPatchService,
 )
-from .maintenance_coordination import (
-    BudgetExceeded,
-    BudgetLimits,
-    BudgetSnapshot,
-    Checkpoint,
-    CoordinationError,
-    Lease,
-    LeaseConflict,
-    MaintenanceCoordinator,
-    MaintenanceReconciliationVerifier,
-    ReconciliationRequired,
-    StaleWorker,
-)
-
 from .maintenance_report import (
     BudgetRecord,
     ChangedFileRecord,
@@ -72,7 +58,6 @@ from .workflow_lifecycle import (
     AuditEvent,
     AuditJournal,
     ToolCallAudit,
-    WorkflowLifecycle,
     WorkflowLifecycleError,
 )
 
@@ -265,17 +250,6 @@ __all__ = [
     "MaintenanceRunReport",
     "RollbackRecord",
     "store_maintenance_report",
-    "BudgetExceeded",
-    "BudgetLimits",
-    "BudgetSnapshot",
-    "Checkpoint",
-    "CoordinationError",
-    "Lease",
-    "LeaseConflict",
-    "MaintenanceCoordinator",
-    "MaintenanceReconciliationVerifier",
-    "ReconciliationRequired",
-    "StaleWorker",
     "MaintenanceApprovalVerifier",
     "MaintenanceError",
     "MaintenanceSnapshot",
@@ -383,7 +357,6 @@ __all__ = [
     "AuditEvent",
     "AuditJournal",
     "ToolCallAudit",
-    "WorkflowLifecycle",
     "WorkflowLifecycleError",
     "CapabilityDecision",
     "CapabilityGapAnalyzer",

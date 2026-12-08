@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from .kse_profile import KseRun
+from .kse_cleanup import cleanup_staged, owner_handoff, sweep_orphans
 from .kse_steps import deliver_step, diagnose_step, inspect_step, plan_step, report_step, review_step, stage_step, validate_step, verify_step
 
 
@@ -50,6 +51,8 @@ class MaintenanceService:
         self.validation_registry, self.owner_results, self.staged = validation_registry, owner_results, {}
         self.store, self.introspection, self.health, self.planner = store, introspection, health, planner
         self.journal_dir, self.extra, self.character_id = Path(journal_dir), dict(extra_steps or {}), character_id
+        if staging_worktree:
+            sweep_orphans(staging_worktree)                    # a crashed Run leaves no memory of its staged patch
         self.run: KseRun | None = None
         self.verifier: OwnerApproval | None = None
 
@@ -71,6 +74,7 @@ class MaintenanceService:
         if self.patch_service and self.changes and self.staging_worktree:
             steps["stage"] = stage_step(self.patch_service, self.introspection, lambda: plan.plan, self.changes,
                                         self.introspection.root, self.staging_worktree, self.staged)
+            steps["cleanup"] = lambda: cleanup_staged(self.patch_service, self.staged, self.staging_worktree)
             if self.validation_registry:
                 steps["validate"] = validate_step(self.validation_registry, self.staging_worktree,
                                                   lambda: self.staged["artifact"].patch_sha256, owner_results=self.owner_results,
@@ -93,6 +97,10 @@ class MaintenanceService:
 
     def deny(self):
         return self.run.deny()
+
+    def handoff(self) -> dict:
+        """Give the owner the staged diff; it is then kept instead of cleaned."""
+        return owner_handoff(self.patch_service, self.staged)
 
 
 def default_service(program_root, data_dir, store, *, health=None, supervisor_executable=None, bundle_id=None,

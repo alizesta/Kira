@@ -124,6 +124,7 @@ class KseRun:
             raise ValueError("run is not waiting for approval")
         self.orch.deny(reason_code)
         self.rec.to(S.CANCELLED)
+        self._cleanup()
         self._release()
         return self.status
 
@@ -188,7 +189,18 @@ class KseRun:
             except Exception as exc:                            # noqa: BLE001 - keep the first failure visible
                 self.error += f"; audit: {exc}"
         self.rec.to(S.RECOVERY_REQUIRED if uncertain else S.FAILED)
+        if not uncertain:                                       # an uncertain deployment keeps its artifacts for recovery
+            self._cleanup()
         self._release()
+
+    def _cleanup(self):
+        hook = self.steps.get("cleanup")
+        if hook is None:
+            return
+        try:
+            hook()
+        except Exception as exc:                                # noqa: BLE001 - cleanup failure is reported, never hides the end state
+            self.error += f"; cleanup: {type(exc).__name__}: {exc}"
 
     def _release(self):
         try:

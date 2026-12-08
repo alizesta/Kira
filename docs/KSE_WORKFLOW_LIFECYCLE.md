@@ -1,3 +1,5 @@
+> 2026-12-08: the `WorkflowLifecycle` state machine below was retired (HNS-168). Pause/cancel/recovery are the orchestrator's; staged-patch cleanup, owner diff handoff and the orphan sweep are in `kira/harness/kse_cleanup.py`. `AuditJournal` is unchanged.
+
 # KSE-05.3 — Audit, Lifecycle & Safe Cancellation
 
 ## Scope and trust boundary
