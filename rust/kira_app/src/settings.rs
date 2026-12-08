@@ -2284,9 +2284,12 @@ mod tests {
     fn import_restores_existing_secrets_and_discards_credentials_from_file() {
         let mut service = open_service(MemoryRepository::default(), None);
         service.set_secret("tavily_api_key", b"keep-this-secret", None).expect("secret");
+        service.set_secret("provider_api_key", b"keep-provider-secret", Some("custom-demo"))
+            .expect("provider secret");
         let mut document = service.export();
         document["settings"]["enabled"] = Value::Bool(false);
         document["settings"]["tavily_api_key"] = Value::String("attacker-secret".into());
+        document["settings"]["providers"] = Value::String("malformed".into());
         let result = service.import(&document).expect("safe import");
         assert!(result.imported_keys.contains(&"enabled".to_owned()));
         assert_eq!(service.get("enabled", None).expect("setting"), Value::Bool(false));
@@ -2294,6 +2297,11 @@ mod tests {
             service.with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
                 .expect("original secret"),
             b"keep-this-secret"
+        );
+        assert_eq!(
+            service.with_secret_for_provider("providers.custom-demo.api_key", |bytes| bytes.to_vec())
+                .expect("original provider secret"),
+            b"keep-provider-secret"
         );
         assert!(!service.export().to_string().contains("attacker-secret"));
     }
