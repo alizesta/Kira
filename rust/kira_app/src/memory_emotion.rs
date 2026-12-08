@@ -1795,7 +1795,7 @@ impl Service for MemoryService {
                         }
                         MemoryWorkerJob::Vector(character_id) => {
                             while !queue.is_stopping() {
-                                let Some(binding) = handle.embedding.as_ref() else {
+                                let Some(binding) = handle.embeddings.get(&character_id) else {
                                     break;
                                 };
                                 let deadline = Deadline::after(
