@@ -10,9 +10,9 @@ use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -111,9 +111,9 @@ pub struct SettingSpec {
     pub value_type: SettingValueType,
     pub default: Value,
     pub scope: SettingScope,
-    #[serde(default)]
+    #[serde(default, rename = "min")]
     pub minimum: Option<f64>,
-    #[serde(default)]
+    #[serde(default, rename = "max")]
     pub maximum: Option<f64>,
     #[serde(default)]
     pub choices: Vec<Value>,
@@ -278,6 +278,9 @@ impl SettingsSchema {
     pub fn from_json(input: &str) -> Result<Self, SettingsError> {
         let file: SettingsSchemaFile =
             serde_json::from_str(input).map_err(|_| SettingsError::InvalidSchema)?;
+        if file.schema_version != CURRENT_SETTINGS_SCHEMA_VERSION {
+            return Err(SettingsError::InvalidSchema);
+        }
         Self::new(file.schema_version, file.defaults, file.specs)
     }
 
@@ -725,7 +728,18 @@ where
             Some(snapshot) => (snapshot.settings, snapshot.revision, false),
             None => (schema.defaults.clone(), 0, true),
         };
-        let source_version = read_schema_version(&settings)?;
+        let source_version = match read_schema_version(&settings) {
+            Ok(version) => version,
+            Err(SettingsError::CorruptDocument) => {
+                repository.preserve_corrupt()?;
+                warnings.push("Settings schema metadata was corrupt; the original file was preserved and defaults restored.".into());
+                settings = schema.defaults.clone();
+                revision = 0;
+                changed = true;
+                schema.version
+            }
+            Err(error) => return Err(error),
+        };
         if source_version > schema.version {
             return Err(SettingsError::FutureSchema(source_version));
         }
@@ -783,7 +797,7 @@ where
         let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
         if spec.sensitive {
             let stored = read_path(&self.settings, key).and_then(Value::as_str).unwrap_or("");
-            return Ok(Value::Bool(self.secret_store.is_configured(stored)));
+            return Ok(serde_json::json!({"configured": self.secret_store.is_configured(stored)}));
         }
         if spec.scope == SettingScope::Character {
             let character = validate_character_id(character_id)?;
@@ -820,9 +834,11 @@ where
         if spec.sensitive {
             return Err(SettingsError::SecretRequiresDedicatedOperation);
         }
+        let scope = spec.scope;
+        let apply_mode = spec.apply_mode;
         self.authorizer.authorize(key, SettingsOperation::Write)?;
         spec.validate(&value)?;
-        let character = if spec.scope == SettingScope::Character {
+        let character = if scope == SettingScope::Character {
             Some(validate_character_id(character_id)?.to_string())
         } else {
             None
@@ -834,12 +850,12 @@ where
             write_path(&mut next, key, value.clone())?;
         }
         self.persist(next)?;
-        self.publish_change(key, character, spec.apply_mode);
+        self.publish_change(key, character, apply_mode);
         Ok(SettingsWriteResult {
             key: key.into(),
             value,
-            scope: spec.scope,
-            apply_mode: spec.apply_mode,
+            scope,
+            apply_mode,
             revision: self.revision,
         })
     }
@@ -1133,7 +1149,7 @@ fn matches_type(value: &Value, value_type: SettingValueType) -> bool {
     match value_type {
         SettingValueType::Boolean => value.is_boolean(),
         SettingValueType::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
-        SettingValueType::Number => value.as_f64().is_some_and(f64::is_finite),
+        SettingValueType::Number => value.as_f64().is_some_and(|number| number.is_finite()),
         SettingValueType::String => value.is_string(),
         SettingValueType::Array => value.is_array(),
         SettingValueType::Object => value.is_object(),
@@ -1144,7 +1160,8 @@ fn matches_type(value: &Value, value_type: SettingValueType) -> bool {
 fn normalize_search(value: &str) -> String {
     value
         .to_ascii_lowercase()
-        .replace(['_', '.'], " ")
+        .replace('_', " ")
+        .replace('.', " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -1444,8 +1461,8 @@ fn migrate_v7_to_v8(
     let surface = allowlists.and_then(|map| map.get("surface"));
     let should_migrate = match surface {
         Some(Value::Array(values)) => values.len() == 1 && values[0].as_str() == Some("ollama"),
+        Some(Value::Null) | None => true,
         Some(_) => false,
-        None => true,
     };
     if !should_migrate {
         return;
@@ -1529,7 +1546,6 @@ fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
 
     #[derive(Default)]
     struct MemoryRepository {
