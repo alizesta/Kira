@@ -693,7 +693,11 @@ mod tests {
         let mut engine = engine;
         let token = TtsCancellationToken::new();
         for kind in [TtsEngineKind::Piper, TtsEngineKind::Kitten, TtsEngineKind::CloudWav] {
-            let frames = engine.synthesize(&request(), 0, &profile(kind), &token)
+            let mut selected_request = request();
+            if kind == TtsEngineKind::Kitten {
+                selected_request.text = "Hello there".into();
+            }
+            let frames = engine.synthesize(&selected_request, 0, &profile(kind), &token)
                 .expect("selected engine synthesis");
             assert_eq!(frames[0].spec, output_spec);
         }
