@@ -50,12 +50,27 @@ Documentation, code presence, a test authored, a successful frontend build or a 
 7. The final production application core is Rust. No Python service graph or Python bridge process may be required to launch or operate the product.
 8. Tauri commands are thin, typed transport adapters. React pages never contain domain policy, direct DB access, credential handling or device ownership.
 9. There is one canonical React app/design system/page registry. No second frontend, legacy widget UI or architectureless screen remains in production.
-10. Qt can be used only temporarily during migration. It is never a final fallback. Delete Qt source, tests/dependencies and launch/config switches only after the Tauri replacement is verified.
+10. **Per-slice Qt deletion is mandatory.** Whenever a Qt-owned responsibility is replaced by its Rust/Tauri/Web implementation and its behavior-level parity/failure tests pass, delete that exact Qt implementation, its Qt-only adapters/tests/dependencies and its old call sites in the same task/commit. Never keep the replaced Qt implementation as a fallback or parallel path. Qt host infrastructure shared by still-unmigrated slices may remain temporarily, but must be deleted as soon as its final real caller is gone.
 11. No mock actions, fabricated status, placeholders or preview routes in the shipped product.
 12. Rust production code must avoid unwrap()/expect(); use typed errors and safe failure behavior.
 13. All data migrations are versioned, idempotent, backed up and reversible. Never replace a store with a second uncontrolled writer.
 14. Focused local tests are mandatory at each task; phase gates include the wider supported test suites, formatting, lint and integration checks.
 15. Each handoff names the exact files, public contracts, data/compatibility impact, failure/rollback, tests authored/run, Windows acceptance and next task.
+
+## Incremental migration and immediate deletion rule
+
+Every migration task that touches a Qt-owned capability is a vertical-slice cutover, not a side-by-side rewrite:
+
+1. Map the exact Qt responsibility, callers, state and persisted data.
+2. Implement the replacement in the correct target owner: Rust for domain/application/device logic, Tauri for native OS/window capabilities, React for presentation.
+3. Add and run behavior-level parity, failure, cancellation, lifecycle and data-compatibility tests for that slice.
+4. Switch all production callers to the new owner.
+5. **In the same task/commit, delete the replaced Qt class/widget/controller/worker/signal-slot code, its old wiring, Qt-only tests and now-unused dependency/imports.** The replaced slice must not remain available as a fallback.
+6. Verify the removed implementation has zero remaining production references and that unrelated Qt-dependent slices still start correctly during the staged migration.
+
+Do not wait for KRP-067 or a final cleanup phase to delete a component whose migration is already complete. KRP-067 removes only residual shared Qt host/runtime infrastructure after its last unmigrated caller is gone. A shared Qt runtime dependency may remain only while a specific not-yet-migrated feature still requires it; record that exact caller and deletion trigger.
+
+A migration task is not complete if the new path works but the corresponding old Qt path remains in production.
 
 ## Ordered execution
 
@@ -126,16 +141,18 @@ Documentation, code presence, a test authored, a successful frontend build or a 
 - [ ] **KRP-052 — Meet frontend rendering and interaction budgets.** Virtualize long lists, batch streams, cap expensive glass areas, suspend hidden pages, bound caches and measure startup/idle/scroll/stream performance.
 - [ ] **KRP-053 — Make the Web UI deterministic, reproducible and offline.** Commit the canonical lockfile, pass clean install/typecheck/build, bundle required assets and enforce strict CSP/no remote scripts.
 
-## Phase 4 — Complete Qt/Python legacy retirement (KRP-060–KRP-069)
+## Phase 4 — Residual shared-host and runtime retirement (KRP-060–KRP-069)
+
+> Feature-level Qt code must already have been deleted in the same task that migrated that feature. This phase is only for residual shared host infrastructure, global launch/dependency remnants and proving zero references.
 
 - [ ] **KRP-060 — Produce the exhaustive Qt/Python removal manifest.** Find all PySide6/Qt6/QtWebEngine/QWebChannel/QML imports, widgets, signals, slots, workers, themes, controllers, requirements, build hooks, launchers, installers, tests and Python runtime entry points. Separate historical documentation from production.
-- [ ] **KRP-061 — Migrate every remaining legacy UI behavior.** Ensure all visible features, dialogs, settings, window actions and workflows exist in the one Web UI/Tauri architecture; no old screen is kept as an alternate.
+- [ ] **KRP-061 — Close any remaining unmigrated legacy UI slice.** For each remaining screen/dialog/workflow, implement its Web/Tauri/Rust replacement, run parity/failure tests, switch callers and delete its Qt widget/controller and Qt-only tests in the same task/commit. No migrated screen may remain as an alternate.
 - [ ] **KRP-062 — Migrate all remaining Python application services.** Replace production business logic, service graph, state owners and persistence orchestration with Rust modules or explicit, isolated external adapters. Eliminate Python as a required runtime.
 - [ ] **KRP-063 — Remove Qt and Python bridge transports.** Delete QWebChannel, old UIBridgeRuntime transports and compatibility glue after all production UI traffic uses versioned Tauri IPC.
-- [ ] **KRP-064 — Remove Qt-owned platform/device infrastructure.** Delete Qt workers, timers, signals/slots, audio/UI adapters, capture controllers, dialogs, tray/frame/window code and their obsolete tests after parity.
+- [ ] **KRP-064 — Remove residual shared Qt platform infrastructure.** Only after each dependent feature slice has migrated and deleted its own Qt implementation, remove the final shared Qt worker/timer/signal-slot/device/window host infrastructure, remaining adapters and obsolete tests. This is not a postponement of per-feature deletion.
 - [ ] **KRP-065 — Replace startup, settings switches, installer and update paths.** Tauri is the single product entry point; migrate settings and user data; remove ui_engine legacy/web switches, Python launchers and Qt fallback logic.
 - [ ] **KRP-066 — Execute the one-way production cutover.** Only after parity, data migration, recovery tests and explicit owner acceptance, make Tauri/Web the sole supported UI/runtime. Rollback is a prior Tauri release, not the old Qt UI.
-- [ ] **KRP-067 — Delete PySide6/Qt from production.** Remove packages, imports, source modules, assets, manifests, tests and release artifacts. Preserve only clearly historical docs if needed for traceability.
+- [ ] **KRP-067 — Remove residual Qt packages and prove production dependency removal.** Remove the final PySide6/Qt packages, manifests, build hooks and release artifacts once KRP-064 has removed their last host caller. All feature-specific Qt source must already have been deleted alongside its migration task; preserve only clearly historical docs.
 - [ ] **KRP-068 — Remove production Python application runtime.** Ensure installed app does not require Python, virtualenv, Python modules, bridge process or Python service graph. Keep only non-shipped developer/migration tooling where necessary.
 - [ ] **KRP-069 — Prove there is no legacy UI/runtime left.** Static import/manifest scan, dependency graph, clean package inspection, process/module scan and launch tests confirm no Qt, old widget UI, Python core or hidden legacy fallback.
 
@@ -150,7 +167,7 @@ Documentation, code presence, a test authored, a successful frontend build or a 
 
 ## Task handoff format
 
-For each task, report: exact files and commit; changed contracts and ownership; data/schema compatibility; commands and test counts actually run; known failures; performance/security implications; rollback; Windows/owner acceptance status; and the next task. Never claim a test or platform gate passed unless it was actually executed.
+For each task, report: exact files and commit; changed contracts and ownership; data/schema compatibility; commands and test counts actually run; known failures; performance/security implications; rollback; Windows/owner acceptance status; the Qt files removed in the same task (when applicable); proof of zero production references to that slice; and the next task. Never claim a test or platform gate passed unless it was actually executed.
 
 ## Definition of complete
 
