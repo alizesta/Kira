@@ -106,7 +106,7 @@ impl ResolvedVoiceProfile {
         ])
         .to_ascii_lowercase();
         let engine = match configured_engine.as_str() {
-            "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "cloud_wav" => "cloud_wav".to_owned(),
+            "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "gemini_tts" | "google_cloud" | "cloud_wav" => "cloud_wav".to_owned(),
             "piper" | "kitten" => configured_engine,
             _ => configured_engine,
         };
@@ -332,7 +332,7 @@ struct SharedVoiceState {
 }
 
 #[derive(Clone)]
-type VoiceTtsEngineFactory =
+pub type VoiceTtsEngineFactory =
     dyn Fn(AudioSpec) -> Result<Box<dyn TtsEngine>, AudioError> + Send + Sync;
 
 pub struct VoiceHandle {
@@ -780,6 +780,22 @@ mod tests {
     use super::*;
     use crate::{Phase, RuntimeBuilder};
 
+
+    #[test]
+    fn cloud_tts_aliases_resolve_to_the_shared_cloud_wav_engine() {
+        for alias in ["cloud", "gemini", "gemini_cloud", "gemini_tts", "cloud_wav"] {
+            let profile = ResolvedVoiceProfile::from_settings(
+                "kira",
+                &Value::Null,
+                &serde_json::json!(alias),
+                &Value::Null,
+                &serde_json::json!(0),
+                &serde_json::json!(0.9),
+                &Value::Null,
+            ).expect("cloud profile");
+            assert_eq!(profile.engine, "cloud_wav");
+        }
+    }
 
     #[test]
     fn character_voice_profiles_resolve_independently_for_kira_ren_and_mika() {
