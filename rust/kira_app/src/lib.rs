@@ -4,6 +4,7 @@
 
 pub mod cancel;
 pub mod events;
+pub mod memory_embedding;
 pub mod memory_emotion;
 pub mod session;
 pub mod settings;
