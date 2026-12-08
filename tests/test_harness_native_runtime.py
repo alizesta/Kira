@@ -169,6 +169,26 @@ class NativeRuntimePortTests(unittest.TestCase):
 
         self.assertEqual(output, "✅ deleted")
 
+    def test_rust_run_operation_sets_request_trace_id_only_when_missing(self):
+        from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
+        from kira.request_trace import current_request_id, set_request_id, reset_request_id
+
+        runtime = RustHarnessRuntimeAdapter.__new__(RustHarnessRuntimeAdapter)
+        runtime.engine = SimpleNamespace(cancel=lambda: None)
+        event = threading.Event()
+
+        observed = runtime._watch_cancel(event, current_request_id, run_id="run-trace-1")
+        self.assertEqual(observed, "run-trace-1")
+        self.assertEqual(current_request_id(), "")
+
+        token = set_request_id("outer-request")
+        try:
+            observed = runtime._watch_cancel(event, current_request_id, run_id="run-trace-2")
+            self.assertEqual(observed, "outer-request")
+            self.assertEqual(current_request_id(), "outer-request")
+        finally:
+            reset_request_id(token)
+
     def test_rust_model_port_exposes_active_cancel_scope_to_gateway(self):
         from kira.harness.adapters_chat import _RustModelPort
         from kira.tools.cancellation import current_cancel_event
