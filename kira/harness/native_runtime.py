@@ -286,8 +286,12 @@ class RustHarnessRuntime:
         return state
 
     def cancel(self, state: NativeRunState):
+        if state is not self._state:
+            raise ValueError("Run does not belong to this Rust HarnessRuntime instance")
         state.cancel.set()
         self.engine.cancel()
+        state.sync(self.engine.snapshot_current())
+        self._record_terminal(state)
 
     def _record_terminal(self, state):
         if state.run.status in (
