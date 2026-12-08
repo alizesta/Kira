@@ -106,6 +106,31 @@ class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
         ])
         self.assertIsNone(completed["pending"])
 
+    def test_cancel_from_an_active_model_callback_is_nonblocking(self):
+        engine = self._engine()
+
+        class SelfCancellingModel:
+            def turn(self, _messages):
+                # Called while the Rust Engine owns its internal Run mutex.
+                engine.cancel()
+                return {"text": "must not complete", "calls": [], "errors": [], "native": False}
+
+        state = engine.submit(
+            SelfCancellingModel(),
+            self.Actions(),
+            "run-pyo3-callback-cancel",
+            "kira",
+            "cancel this run",
+            "session-4",
+            "conversation-4",
+            "chat",
+            max_turns=3,
+            max_active_seconds=30,
+        )
+
+        self.assertEqual(state["status"], "cancelled")
+        self.assertEqual(state["output"], "")
+
     def test_cancel_clears_a_paused_approval_without_resume(self):
         engine = self._engine()
         model = self.ConfirmationModel()
