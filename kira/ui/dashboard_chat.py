@@ -211,23 +211,42 @@ def _install_underlay(view) -> None:
 
 
 def _install_bubbles(controller) -> None:
-    from . import main_window_session as session_module     # add_chat looks message_html up in this module at call time
+    """Install one dashboard renderer for both restored and live-streamed messages.
+
+    SessionController.add_chat and RuntimeController._stream_flush import
+    message_html in different modules. Patching only the Session binding leaves
+    live stream chunks on the legacy table renderer while history uses the
+    dashboard bubble renderer.
+    """
+    from . import (
+        main_window_runtime as runtime_module,
+        main_window_runtime_support as runtime_support_module,
+        main_window_session as session_module,
+    )
+
     original = session_module.message_html
     if getattr(original, "_kira_dashboard", False):
+        runtime_module.message_html = original
+        runtime_support_module.message_html = original
         return
 
     def wrapped(kind, name, text, ui_dir="rtl", extra_html="", footer_html="", accent=None):
         if kind not in ("user", "assistant"):
             return original(kind, name, text, ui_dir, extra_html, footer_html, accent)
-        restoring = bool(getattr(controller, "_suppress_conversation_refresh", False))   # set while history is painted
+        restoring = bool(getattr(controller, "_suppress_conversation_refresh", False))
         if restoring:
             stamp = clock_text(getattr(controller, "_history_message_created_at", "") or "")
         else:
             stamp = clock_text(datetime.now())
-        return bubble_html(kind, text, ui_dir, extra_html, footer_html, stamp, AVATAR_URL if kind == "assistant" else "")
+        return bubble_html(
+            kind, text, ui_dir, extra_html, footer_html, stamp,
+            AVATAR_URL if kind == "assistant" else "",
+        )
 
     wrapped._kira_dashboard = True
     session_module.message_html = wrapped
+    runtime_module.message_html = wrapped
+    runtime_support_module.message_html = wrapped
 
 
 def _avatar_for_view(context, session) -> None:
