@@ -1105,6 +1105,45 @@ mod tests {
     }
 
     #[test]
+    fn memory_shutdown_drains_existing_store_leases_before_checkpoint() {
+        let root = test_root("memory-drain");
+        let mut service = MemoryService::new(
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        );
+        service.recover().unwrap();
+        service.start().unwrap();
+
+        let handle = service.handle();
+        let kira = CharacterId::new("kira").unwrap();
+        let lease = handle.store_for(&kira).unwrap();
+        let shutdown = std::thread::spawn(move || service.stop());
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let state = handle.state.lock().unwrap();
+            if state.phase == DomainPhase::Stopped {
+                assert_eq!(state.active_calls, 1);
+                drop(state);
+                break;
+            }
+            drop(state);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Memory shutdown did not close admission"
+            );
+            std::thread::yield_now();
+        }
+
+        assert!(!shutdown.is_finished());
+        drop(lease);
+        shutdown.join().unwrap();
+        assert!(handle.last_error().unwrap().is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn memory_owner_preserves_scoped_crud_forget_and_history_watermark_operations() {
         let root = test_root("memory-use-cases");
         let domains = MemoryEmotionServices::new(
