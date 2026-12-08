@@ -596,6 +596,25 @@ impl Service for EmotionService {
         }
     }
 }
+/// A committed Chat row mapped to the host-local observation metadata used by Memory.
+/// Chat retains ownership of history and supplies these rows in monotonically increasing ID order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BackfillMessage {
+    pub message_id: String,
+    pub role: String,
+    pub content: String,
+    pub timestamp: i64,
+    pub flags: ObservationFlags,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BackfillReport {
+    pub processed: usize,
+    pub newly_observed: usize,
+    pub duplicates: usize,
+    pub last_message_id: Option<String>,
+}
+
 struct MemoryState {
     stores: HashMap<CharacterId, Arc<MemoryStore>>,
     phase: DomainPhase,
@@ -854,6 +873,78 @@ impl MemoryHandle {
         let now = self.timestamp()?;
         ingest::ingest_model_facts(&store, character_id, batch_id, raw_json, sources, now)
             .map_err(Into::into)
+    }
+
+    /// Backfill a bounded page of durable Chat rows. The caller supplies host-local date/hour
+    /// and timestamps, while Memory owns only observation results and its per-character watermark.
+    /// Each row commits idempotently before the watermark advances; a crash between those writes
+    /// simply replays a row that the processed-message transaction recognizes as already applied.
+    pub fn backfill_history_batch(
+        &self,
+        character_id: &CharacterId,
+        rows: &[BackfillMessage],
+        limit: usize,
+    ) -> Result<BackfillReport, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let current_watermark = store
+            .get_meta(character_id, "history_watermark")
+            .map_err(MemoryEmotionError::from)?
+            .unwrap_or_else(|| "0".to_owned())
+            .parse::<u64>()
+            .map_err(|_| MemoryEmotionError::Persistence(
+                "the stored Memory history watermark is invalid".to_owned(),
+            ))?;
+
+        let mut report = BackfillReport::default();
+        let mut previous_id = None;
+        for row in rows.iter().take(limit.clamp(1, 500)) {
+            let message_id = row.message_id.trim();
+            let numeric_id = message_id.parse::<u64>().map_err(|_| {
+                MemoryEmotionError::Persistence(
+                    "a Chat history row has a non-numeric message ID".to_owned(),
+                )
+            })?;
+            if previous_id.is_some_and(|previous| numeric_id <= previous) {
+                return Err(MemoryEmotionError::Persistence(
+                    "Chat backfill rows are not in strictly increasing message-ID order".to_owned(),
+                ));
+            }
+            previous_id = Some(numeric_id);
+            if row.timestamp < 0 {
+                return Err(MemoryEmotionError::Persistence(
+                    "a Chat backfill row has a negative timestamp".to_owned(),
+                ));
+            }
+
+            if numeric_id <= current_watermark {
+                report.duplicates += 1;
+                report.processed += 1;
+                report.last_message_id = Some(message_id.to_owned());
+                continue;
+            }
+
+            let result = ingest::observe_message(
+                &store,
+                character_id,
+                message_id,
+                &row.role,
+                &row.content,
+                row.timestamp,
+                &row.flags,
+            )
+            .map_err(MemoryEmotionError::from)?;
+            if result.is_some() {
+                report.newly_observed += 1;
+            } else {
+                report.duplicates += 1;
+            }
+            store
+                .set_meta(character_id, "history_watermark", message_id)
+                .map_err(MemoryEmotionError::from)?;
+            report.processed += 1;
+            report.last_message_id = Some(message_id.to_owned());
+        }
+        Ok(report)
     }
 
     /// The Chat writer cursor belongs to the Memory store and is always character-scoped.
@@ -1277,6 +1368,78 @@ mod tests {
         assert_eq!(kira_view.character_id, kira);
         assert_eq!(ren_view.character_id, ren);
         recovered.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn memory_backfill_uses_monotonic_watermark_and_idempotent_message_transactions() {
+        let root = test_root("memory-backfill");
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, _, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        let rows = vec![
+            BackfillMessage {
+                message_id: "1".to_owned(),
+                role: "user".to_owned(),
+                content: "I usually work at 8 AM and enjoy playing guitar".to_owned(),
+                timestamp: 1_799_999_900,
+                flags: flags(),
+            },
+            BackfillMessage {
+                message_id: "2".to_owned(),
+                role: "assistant".to_owned(),
+                content: "That sounds like a good routine.".to_owned(),
+                timestamp: 1_799_999_950,
+                flags: flags(),
+            },
+        ];
+        let first = memory.backfill_history_batch(&kira, &rows, 500).unwrap();
+        assert_eq!(first.processed, 2);
+        assert_eq!(first.newly_observed, 2);
+        assert_eq!(first.duplicates, 0);
+        assert_eq!(first.last_message_id.as_deref(), Some("2"));
+        assert_eq!(memory.stats(&kira).unwrap().habits_messages, 1);
+
+        let replay = memory.backfill_history_batch(&kira, &rows, 500).unwrap();
+        assert_eq!(replay.processed, 2);
+        assert_eq!(replay.newly_observed, 0);
+        assert_eq!(replay.duplicates, 2);
+        assert_eq!(memory.stats(&kira).unwrap().habits_messages, 1);
+
+        assert!(memory
+            .backfill_history_batch(
+                &kira,
+                &[
+                    BackfillMessage {
+                        message_id: "4".to_owned(),
+                        role: "user".to_owned(),
+                        content: "More history".to_owned(),
+                        timestamp: 1_799_999_960,
+                        flags: flags(),
+                    },
+                    BackfillMessage {
+                        message_id: "3".to_owned(),
+                        role: "user".to_owned(),
+                        content: "Out of order".to_owned(),
+                        timestamp: 1_799_999_970,
+                        flags: flags(),
+                    },
+                ],
+                500,
+            )
+            .is_err());
+
+        runtime.shutdown();
+        assert!(memory.last_error().unwrap().is_none());
         let _ = fs::remove_dir_all(root);
     }
 
