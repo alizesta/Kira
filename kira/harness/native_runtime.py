@@ -261,7 +261,7 @@ class RustHarnessRuntime:
         if state is not self._state:
             raise ValueError("Run does not belong to this Rust HarnessRuntime instance")
         model_port = _ModelPort(self.model, self.engine, self._cancel_event)
-        action_port = _ActionPort(self.dispatcher, self._cancel_event)
+        action_port = _ActionPort(self.dispatcher, self._cancel_event, self.engine)
         payload = self.engine.resume(model_port, action_port, approved, finish)
         state.sync(payload)
         self._record_terminal(state)
