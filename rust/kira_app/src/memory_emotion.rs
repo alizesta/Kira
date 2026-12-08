@@ -690,15 +690,15 @@ mod tests {
         let memory_dir = root.join("memory");
         let clock = Arc::new(ManualClock::new(1_800_000_000));
         let domains = MemoryEmotionServices::new(
-            &emotion_dir,
-            &memory_dir,
+            emotion_dir.clone(),
+            memory_dir.clone(),
             profiles(),
             clock.clone(),
         )
         .unwrap();
         let (builder, emotion, memory) = domains.register_into(RuntimeBuilder::new());
         let mut runtime = builder.build().unwrap();
-        assert_eq!(runtime.start_order(), ["emotion", "memory"]);
+        assert_eq!(runtime.start_order(), vec!["emotion", "memory"]);
         runtime.start().unwrap();
         assert!(emotion.is_ready().unwrap());
         assert!(memory.is_ready().unwrap());
