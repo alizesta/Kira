@@ -27,10 +27,19 @@ def schema_fields(schema: dict, definition: str) -> set[str]:
     return set()
 
 def interface_fields(source: str, name: str) -> set[str]:
-    match = re.search(rf"export interface {re.escape(name)}\\b[^{{]*\\{{(.*?)\\n\\}}", source, re.S)
-    if not match:
+    start = source.find(f"export interface {name}")
+    if start < 0:
         fail(f"TypeScript interface {name} is missing")
-    return set(re.findall(r"^\\s{2}([A-Za-z_]\\w*)\\??:", match.group(1), re.M))
+    opening = source.find("{", start)
+    closing = source.find("\n}", opening)
+    if opening < 0 or closing < 0:
+        fail(f"TypeScript interface {name} is malformed")
+    fields: set[str] = set()
+    for line in source[opening + 1:closing].splitlines():
+        field = line.strip().split(":", 1)[0].rstrip("?")
+        if field.isidentifier():
+            fields.add(field)
+    return fields
 
 def alias_fields(source: str, name: str, end_marker: str | None = None) -> set[str]:
     start = source.find(f"export type {name}")
@@ -38,8 +47,7 @@ def alias_fields(source: str, name: str, end_marker: str | None = None) -> set[s
         fail(f"TypeScript type {name} is missing")
     end = source.find(end_marker, start) if end_marker else source.find("\n\n", start)
     body = source[start:] if end < 0 else source[start:end]
-    return set(re.findall(r"\\b([a-z_][a-z0-9_]*)\\??:", body))
-
+    return set(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)(?:[?])?:", body))
 def compare(label: str, expected: set[str], actual: set[str]) -> None:
     if expected != actual:
         fail(f"{label}: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
