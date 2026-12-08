@@ -31,6 +31,7 @@ use std::{
 #[derive(Debug)]
 pub enum MemoryEmotionError {
     InvalidConfiguration,
+    InvalidInput,
     DuplicateCharacter,
     UnsupportedCharacter,
     UnknownCharacter,
@@ -46,6 +47,7 @@ impl fmt::Display for MemoryEmotionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidConfiguration => f.write_str("character domain configuration is invalid"),
+            Self::InvalidInput => f.write_str("character domain operation arguments are invalid"),
             Self::DuplicateCharacter => f.write_str("character domain was registered more than once"),
             Self::UnsupportedCharacter => f.write_str("the character is not supported by the current Memory store"),
             Self::UnknownCharacter => f.write_str("the character is not registered"),
@@ -67,6 +69,7 @@ impl IntoEnvelope for MemoryEmotionError {
             Self::InvalidConfiguration | Self::DuplicateCharacter | Self::UnsupportedCharacter => {
                 "character.configuration"
             }
+            Self::InvalidInput => "request.invalid",
             Self::UnknownCharacter => "character.not_found",
             Self::NotReady | Self::AlreadyReady => "character.not_ready",
             Self::LockPoisoned => "character.lock",
@@ -81,6 +84,7 @@ impl IntoEnvelope for MemoryEmotionError {
             Self::InvalidConfiguration | Self::DuplicateCharacter | Self::UnsupportedCharacter => {
                 "Character domain configuration is invalid."
             }
+            Self::InvalidInput => "The character operation arguments are invalid.",
             Self::UnknownCharacter => "The requested character is unavailable.",
             Self::NotReady | Self::AlreadyReady => "Character domains are not ready.",
             Self::LockPoisoned => "A character domain is temporarily unavailable.",
@@ -186,6 +190,9 @@ impl EmotionHandle {
         text: &str,
         event_id: &str,
     ) -> Result<Vec<UserSignal>, MemoryEmotionError> {
+        if event_id.trim().is_empty() {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
@@ -210,6 +217,9 @@ impl EmotionHandle {
         text: &str,
         event_id: &str,
     ) -> Result<(Vec<String>, f64), MemoryEmotionError> {
+        if event_id.trim().is_empty() {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
@@ -252,6 +262,9 @@ impl EmotionHandle {
         signals: &[String],
         event_id: &str,
     ) -> Result<Vec<UserSignal>, MemoryEmotionError> {
+        if event_id.trim().is_empty() {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
@@ -275,8 +288,11 @@ impl EmotionHandle {
         evidence_confidence: f64,
         event_id: &str,
     ) -> Result<bool, MemoryEmotionError> {
+        if event_id.trim().is_empty() {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
         if !evidence_confidence.is_finite() || !(0.0..=1.0).contains(&evidence_confidence) {
-            return Err(MemoryEmotionError::InvalidConfiguration);
+            return Err(MemoryEmotionError::InvalidInput);
         }
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
@@ -316,6 +332,9 @@ impl EmotionHandle {
         signal: Option<&str>,
         event_id: &str,
     ) -> Result<bool, MemoryEmotionError> {
+        if event_id.trim().is_empty() {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
