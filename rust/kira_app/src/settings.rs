@@ -1930,6 +1930,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_plaintext_secrets_are_vaulted_during_open_and_empty_value_clears_them() {
+        let repository = MemoryRepository {
+            settings: Some(serde_json::json!({
+                "settings_version": 11,
+                "tavily_api_key": "legacy-secret"
+            })),
+            revision: 1,
+        };
+        let mut service = SettingsService::open(
+            repository, TestSecrets, AllowAll, schema(), None,
+        ).expect("legacy settings should migrate");
+        assert_eq!(
+            service.with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
+                .expect("vaulted legacy secret"),
+            b"legacy-secret"
+        );
+        service.set_secret("tavily_api_key", b"", None).expect("clear secret");
+        assert_eq!(
+            service.get("tavily_api_key", None).expect("secret status"),
+            serde_json::json!({"configured": false})
+        );
+    }
+
+    #[test]
     fn secrets_are_written_only_through_the_vault_and_exports_are_redacted() {
         let mut service = open_service(MemoryRepository::default(), None);
         assert_eq!(
