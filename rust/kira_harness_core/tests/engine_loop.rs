@@ -60,6 +60,9 @@ impl ActionPort for Acts {
     fn capability(&self, t: &str) -> String {
         format!("cap:{t}")
     }
+    fn direct_result_output(&self, call: &kira_harness_core::engine::Call, _status: &str, text: &str) -> Option<String> {
+        (call.tool == "get_datetime").then(|| format!("direct: {text}"))
+    }
 }
 
 struct Rig {
@@ -169,7 +172,7 @@ fn first_turn_direct_result_tool_completes_without_a_second_model_call() {
         &mut Ports { model: &mut m, actions: &mut a, cancel: &c },
     ).unwrap();
     assert_eq!(st.status, Status::Completed);
-    assert_eq!(st.output, "✅ done");
+    assert_eq!(st.output, "direct: done");
     assert_eq!(m.1.borrow().len(), 1);
     assert_eq!(a.ran, [("get_datetime".to_owned(), false)]);
 }
