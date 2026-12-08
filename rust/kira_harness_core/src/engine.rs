@@ -3,6 +3,7 @@
 //! through `RunStore::apply`, which re-validates it with the same transition table; nothing runs on load.
 //! Models and capabilities are ports; chat, background, plan and Kode are profiles, not separate loops.
 
+use crate::durable::{Effects, Scope};
 use crate::store::{RunStore, StoreError};
 use crate::{Budget, RepeatGuard, Status};
 use sha2::{Digest, Sha256};
@@ -73,6 +74,9 @@ pub struct RunRequest {
     pub character: String,
     pub text: String,
     pub policy_version: String,
+    pub session: String,
+    pub conversation: String,
+    pub profile: String,
     /// Run scope: only these capabilities may run. `None` = unscoped; an empty set exposes nothing (fail closed).
     pub allowed: Option<Vec<String>>,
     /// Triage runs never execute tools: a tool request escalates (the caller retries on a stronger profile).
@@ -109,6 +113,9 @@ pub struct RunState {
     pub restored: bool,
     character: String,
     text: String,
+    session: String,
+    conversation: String,
+    profile: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -220,7 +227,13 @@ impl<'a> Engine<'a> {
             restored: false,
             character: req.character.clone(),
             text: req.text.clone(),
+            session: req.session.clone(),
+            conversation: req.conversation.clone(),
+            profile: req.profile.clone(),
         };
+        let scope = self.scope_of(&st);
+        self.store
+            .set_scope(&st.run_id, &scope, (self.now_unix)())?;
         self.to(&mut st, Status::Admitted)?;
         self.to(&mut st, Status::ContextReady)?;
         self.guard(&mut st, ports, |e, s, p| e.run_loop(s, p))?;
@@ -287,6 +300,37 @@ impl<'a> Engine<'a> {
             }
             Ok(())
         })
+    }
+
+    fn scope_of(&self, st: &RunState) -> Scope {
+        Scope {
+            session: st.session.clone(),
+            conversation: st.conversation.clone(),
+            profile: st.profile.clone(),
+            policy_version: self.policy_version.clone(),
+            turns_left: st.budget.turns_left(),
+            remaining_ms: st.budget.remaining((self.mono)()).as_millis() as u64,
+        }
+    }
+
+    fn to_fx(
+        &mut self,
+        st: &mut RunState,
+        target: Status,
+        fx: &Effects,
+    ) -> Result<(), EngineError> {
+        let name = crate::NAMES
+            .iter()
+            .find(|(s, _)| *s == target)
+            .map(|(_, n)| *n)
+            .unwrap_or("failed");
+        let rec = self
+            .store
+            .transact(&st.run_id, name, st.sequence, (self.now_unix)(), fx)?;
+        st.status = target;
+        st.sequence = rec.sequence;
+        st.events.push((rec.sequence, target));
+        Ok(())
     }
 
     fn to(&mut self, st: &mut RunState, target: Status) -> Result<(), EngineError> {
@@ -464,7 +508,6 @@ impl<'a> Engine<'a> {
                     &ports.actions.capability(&call.tool),
                 );
                 self.to(st, Status::ApprovalRequired)?;
-                self.to(st, Status::Paused)?;
                 st.budget.pause((self.mono)());
                 let pending = Pending {
                     call: call.clone(),
@@ -474,7 +517,18 @@ impl<'a> Engine<'a> {
                     ticket: t,
                 };
                 let payload = self.pending_payload(st, &pending, ports.actions);
-                self.store.save_pending(&st.run_id, &payload)?;
+                let scope = self.scope_of(st);
+                // the pause, its approval ticket, the step and the remaining budget commit together or not at all
+                self.to_fx(
+                    st,
+                    Status::Paused,
+                    &Effects {
+                        step: Some((&step_id, "needs_confirm")),
+                        pending: Some(&payload),
+                        scope: Some(&scope),
+                        ..Default::default()
+                    },
+                )?;
                 st.pending = Some(pending);
                 Ok(())
             }
@@ -519,12 +573,14 @@ impl<'a> Engine<'a> {
         &mut self,
         run_id: &str,
         limits: Limits,
-        policy_version_ok: bool,
     ) -> Result<Option<RunState>, EngineError> {
-        if !policy_version_ok {
+        let rec = self.store.get(run_id)?;
+        let Some(scope) = self.store.scope(run_id)? else {
+            return Ok(None);
+        };
+        if scope.policy_version != self.policy_version {
             return Ok(None);
         }
-        let rec = self.store.get(run_id)?;
         if rec.status != "paused" {
             return Ok(None);
         }
@@ -564,7 +620,7 @@ impl<'a> Engine<'a> {
             .unwrap_or_default();
         let remaining =
             Duration::from_millis(cp["remaining_ms"].as_u64().unwrap_or(0)).min(limits.max_active);
-        let turns = cp["turns_left"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
+        let turns = scope.turns_left;
         let pending = Pending {
             call: Call {
                 tool: tool.to_owned(),
@@ -607,6 +663,9 @@ impl<'a> Engine<'a> {
             restored: true,
             character: rec.character,
             text: cp["text"].as_str().unwrap_or("").to_owned(),
+            session: scope.session,
+            conversation: scope.conversation,
+            profile: scope.profile,
         }))
     }
 

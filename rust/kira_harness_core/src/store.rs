@@ -12,6 +12,7 @@ pub enum StoreError {
     NotFound(String),
     Exists(String),
     Db(String),
+    TooLarge(usize),
 }
 
 impl std::fmt::Display for StoreError {
@@ -21,6 +22,7 @@ impl std::fmt::Display for StoreError {
             Self::NotFound(id) => write!(f, "run not found: {id}"),
             Self::Exists(id) => write!(f, "run already exists: {id}"),
             Self::Db(m) => write!(f, "store error: {m}"),
+            Self::TooLarge(n) => write!(f, "record of {n} bytes exceeds the limit"),
         }
     }
 }
@@ -40,11 +42,11 @@ pub struct RunRecord {
 }
 
 pub struct RunStore {
-    conn: Mutex<Connection>,
+    pub(crate) conn: Mutex<Connection>,
 }
 
 /// Bump with a migration whenever the tables change (HNS-093).
-const SCHEMA_VERSION: i64 = 3;
+pub(crate) const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS runs (
@@ -87,6 +89,7 @@ impl RunStore {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(SCHEMA_V2)?;
         conn.execute_batch(SCHEMA_V3)?;
+        conn.execute_batch(crate::durable::SCHEMA_V4)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         let store = Self {
             conn: Mutex::new(conn),
@@ -95,7 +98,7 @@ impl RunStore {
         Ok(store)
     }
 
-    fn lock(&self) -> Result<MutexGuard<'_, Connection>, StoreError> {
+    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>, StoreError> {
         self.conn
             .lock()
             .map_err(|_| StoreError::Db("store lock poisoned".into()))
@@ -158,7 +161,7 @@ impl RunStore {
         Self::fetch(&conn, run_id)
     }
 
-    fn fetch(conn: &Connection, run_id: &str) -> Result<RunRecord, StoreError> {
+    pub(crate) fn fetch(conn: &Connection, run_id: &str) -> Result<RunRecord, StoreError> {
         conn.query_row(
             "SELECT character, status, sequence FROM runs WHERE run_id=?1",
             params![run_id],

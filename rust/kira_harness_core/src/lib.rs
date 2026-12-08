@@ -22,6 +22,8 @@ pub enum Status {
 }
 
 #[cfg(feature = "store")]
+pub mod durable;
+#[cfg(feature = "store")]
 pub mod engine;
 pub mod path_policy;
 #[cfg(feature = "store")]

@@ -98,6 +98,9 @@ fn req(text: &str) -> RunRequest {
         character: "kira".into(),
         text: text.into(),
         policy_version: "p1".into(),
+        session: "s1".into(),
+        conversation: "c1".into(),
+        profile: "chat".into(),
         allowed: None,
         triage: false,
         escalate_on: vec![],
@@ -652,7 +655,7 @@ fn paused_run_restores_without_executing_and_keeps_its_budget() {
         .unwrap();
     assert_eq!(st.status, Status::Paused);
     drop(st); // "restart": only the store survives
-    let mut st = eng.restore("r1", lim, true).unwrap().expect("restorable");
+    let mut st = eng.restore("r1", lim).unwrap().expect("restorable");
     assert!(st.restored && a.ran.is_empty());
     assert_eq!(st.messages[0].content, "rm");
     let (mut m2, mut a2) = (
@@ -675,8 +678,8 @@ fn paused_run_restores_without_executing_and_keeps_its_budget() {
     .unwrap();
     assert_eq!(a2.ran, [("delete".to_string(), true)]);
     assert_eq!(st.status, Status::Completed);
-    assert!(eng.restore("r1", lim, true).unwrap().is_none());
-    assert!(eng.restore("r1", lim, false).unwrap().is_none());
+    assert!(eng.restore("r1", lim).unwrap().is_none());
+    assert!(eng.restore("r1", lim).unwrap().is_none());
 }
 
 #[test]
@@ -715,7 +718,7 @@ fn secret_bearing_or_oversized_checkpoints_are_not_restorable() {
         )
         .unwrap();
     assert_eq!(st.status, Status::Paused);
-    assert!(eng.restore("r1", LIM, true).unwrap().is_none());
+    assert!(eng.restore("r1", LIM).unwrap().is_none());
     let stored = rig.store.pending_all().unwrap();
     assert!(!stored[0].1.contains("sk-secret"));
 }
