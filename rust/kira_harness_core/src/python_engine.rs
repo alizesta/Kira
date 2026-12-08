@@ -441,6 +441,22 @@ impl ActionPort for PythonActionPort {
         .ok()
         .flatten()
     }
+
+    fn final_result_output(&self, call: &Call, status: &str, text: &str) -> Option<String> {
+        Python::attach(|py| -> PyResult<Option<String>> {
+            let result = self.adapter.bind(py).call_method1(
+                "final_result_output",
+                (call.tool.as_str(), call.args.as_str(), status, text),
+            )?;
+            if result.is_none() {
+                Ok(None)
+            } else {
+                result.extract::<String>().map(Some)
+            }
+        })
+        .ok()
+        .flatten()
+    }
 }
 
 fn make_engine<'a>(store: &'a RunStore, policy_version: String) -> Engine<'a> {
