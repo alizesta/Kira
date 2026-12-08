@@ -24,20 +24,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Record source and toolchain versions
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force baseline-logs | Out-Null
-          "Commit: ${{ github.sha }}" | Tee-Object baseline-logs/environment.txt
-          "Branch: ${{ github.ref_name }}" | Tee-Object -Append baseline-logs/environment.txt
-          python --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
-          python -m pip --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
-          node --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
-          npm --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
-          rustc -Vv 2>&1 | Tee-Object -Append baseline-logs/environment.txt
-          cargo -V 2>&1 | Tee-Object -Append baseline-logs/environment.txt
-          rustup show active-toolchain 2>&1 | Tee-Object -Append baseline-logs/environment.txt
-
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -58,18 +44,22 @@ jobs:
             ui/package-lock.json
             ui-spike/package-lock.json
 
-      - name: Record configured toolchain versions
+      - name: Record source and configured toolchain versions
         shell: pwsh
         run: |
-          python --version 2>&1 | Tee-Object baseline-logs/environment-configured.txt
-          python -m pip --version 2>&1 | Tee-Object -Append baseline-logs/environment-configured.txt
-          node --version 2>&1 | Tee-Object -Append baseline-logs/environment-configured.txt
-          npm --version 2>&1 | Tee-Object -Append baseline-logs/environment-configured.txt
-          rustc -Vv 2>&1 | Tee-Object -Append baseline-logs/environment-configured.txt
-          cargo -V 2>&1 | Tee-Object -Append baseline-logs/environment-configured.txt
-          rustup show active-toolchain 2>&1 | Tee-Object -Append baseline-logs/environment-configured.txt
+          New-Item -ItemType Directory -Force baseline-logs | Out-Null
+          "Commit: ${{ github.sha }}" | Tee-Object baseline-logs/environment.txt
+          "Branch: ${{ github.ref_name }}" | Tee-Object -Append baseline-logs/environment.txt
+          python --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
+          python -m pip --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
+          node --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
+          npm --version 2>&1 | Tee-Object -Append baseline-logs/environment.txt
+          rustc -Vv 2>&1 | Tee-Object -Append baseline-logs/environment.txt
+          cargo -V 2>&1 | Tee-Object -Append baseline-logs/environment.txt
+          rustup show active-toolchain 2>&1 | Tee-Object -Append baseline-logs/environment.txt
 
       - name: Install Python runtime and development dependencies
+        id: python_install
         shell: pwsh
         continue-on-error: true
         run: |
@@ -77,6 +67,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Python full unittest discovery
+        id: python_full_suite
         shell: pwsh
         continue-on-error: true
         run: |
@@ -84,6 +75,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Focused UI bridge regression tests
+        id: python_bridge_tests
         shell: pwsh
         continue-on-error: true
         run: |
@@ -91,6 +83,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify generated bridge contracts
+        id: bridge_codegen
         shell: pwsh
         continue-on-error: true
         run: |
@@ -98,6 +91,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Rust workspace tests (locked, Windows MSVC)
+        id: rust_tests
         shell: pwsh
         continue-on-error: true
         working-directory: rust
@@ -106,6 +100,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Canonical UI dependency install
+        id: ui_npm
         shell: pwsh
         continue-on-error: true
         working-directory: ui
@@ -114,6 +109,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Canonical UI typecheck
+        id: ui_typecheck
         shell: pwsh
         continue-on-error: true
         working-directory: ui
@@ -122,6 +118,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Canonical UI production build
+        id: ui_build
         shell: pwsh
         continue-on-error: true
         working-directory: ui
@@ -130,6 +127,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: UI spike dependency install
+        id: spike_npm
         shell: pwsh
         continue-on-error: true
         working-directory: ui-spike
@@ -138,6 +136,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: UI spike production build
+        id: spike_build
         shell: pwsh
         continue-on-error: true
         working-directory: ui-spike
@@ -159,30 +158,16 @@ jobs:
         shell: pwsh
         run: |
           $failed = @()
-          $steps = @(
-            "Install Python runtime and development dependencies",
-            "Python full unittest discovery",
-            "Focused UI bridge regression tests",
-            "Verify generated bridge contracts",
-            "Rust workspace tests (locked, Windows MSVC)",
-            "Canonical UI dependency install",
-            "Canonical UI typecheck",
-            "Canonical UI production build",
-            "UI spike dependency install",
-            "UI spike production build"
-          )
-          foreach ($name in $steps) {
-            $step = "${{ join(steps.*.name, ',') }}"
-          }
-          if (" ${{ steps.python-full-suite.outcome }}" -ne " success") { $failed += "Python full unittest discovery" }
-          if (" ${{ steps.python-bridge-tests.outcome }}" -ne " success") { $failed += "Focused UI bridge regression tests" }
-          if (" ${{ steps.bridge-codegen.outcome }}" -ne " success") { $failed += "Verify generated bridge contracts" }
-          if (" ${{ steps.rust-tests.outcome }}" -ne " success") { $failed += "Rust workspace tests" }
-          if (" ${{ steps.ui-npm.outcome }}" -ne " success") { $failed += "Canonical UI npm ci" }
-          if (" ${{ steps.ui-typecheck.outcome }}" -ne " success") { $failed += "Canonical UI typecheck" }
-          if (" ${{ steps.ui-build.outcome }}" -ne " success") { $failed += "Canonical UI build" }
-          if (" ${{ steps.spike-npm.outcome }}" -ne " success") { $failed += "UI spike npm ci" }
-          if (" ${{ steps.spike-build.outcome }}" -ne " success") { $failed += "UI spike build" }
+          if ("${{ steps.python_install.outcome }}" -ne "success") { $failed += "Python dependency installation" }
+          if ("${{ steps.python_full_suite.outcome }}" -ne "success") { $failed += "Python full unittest discovery" }
+          if ("${{ steps.python_bridge_tests.outcome }}" -ne "success") { $failed += "Focused UI bridge regression tests" }
+          if ("${{ steps.bridge_codegen.outcome }}" -ne "success") { $failed += "Bridge codegen consistency" }
+          if ("${{ steps.rust_tests.outcome }}" -ne "success") { $failed += "Rust workspace tests" }
+          if ("${{ steps.ui_npm.outcome }}" -ne "success") { $failed += "Canonical UI npm ci" }
+          if ("${{ steps.ui_typecheck.outcome }}" -ne "success") { $failed += "Canonical UI typecheck" }
+          if ("${{ steps.ui_build.outcome }}" -ne "success") { $failed += "Canonical UI build" }
+          if ("${{ steps.spike_npm.outcome }}" -ne "success") { $failed += "UI spike npm ci" }
+          if ("${{ steps.spike_build.outcome }}" -ne "success") { $failed += "UI spike build" }
           if ($failed.Count -gt 0) {
             Write-Error ("Regression baseline has failed gates: " + ($failed -join ", "))
             exit 1
