@@ -866,12 +866,11 @@ impl Service for MemoryService {
                 while state.active_calls > 0 {
                     match self.handle.drained.wait(state) {
                         Ok(next) => state = next,
-                        Err(_) => {
-                            if let Ok(mut poisoned) = self.handle.state.lock() {
-                                poisoned.last_error = Some(
-                                    "Memory shutdown could not drain in-flight calls because its state lock was poisoned".to_owned()
-                                );
-                            }
+                        Err(poisoned) => {
+                            let mut state = poisoned.into_inner();
+                            state.last_error = Some(
+                                "Memory shutdown could not drain in-flight calls because its state lock was poisoned".to_owned()
+                            );
                             return;
                         }
                     }
