@@ -151,3 +151,8 @@ The current `new-main` sources and frozen IPC v1 contract were re-read to valida
 - `kira-core` currently requires only Serde; SQLite is optional. The shared Kernel contract does not justify adding a time, UUID or error-handling dependency before proving a concrete requirement. Prefer caller-supplied IDs/clock sources and dependency-neutral value types at this layer.
 
 These findings are source-reviewed only. No Cargo command, focused test, Python bridge test, schema generator or UI build was executed. KRP-005 remains the mandatory implementation gate.
+
+
+### Serialization-test dependency note
+
+The current workspace `Cargo.lock` already resolves `serde_json 1.0.154` transitively, but `rust/kira-core/Cargo.toml` does not declare it as a direct or dev dependency. The post-baseline serialization regression tests will need an explicit test dependency if they use JSON fixtures. Confirm the lockfile remains compatible before adding it; do not rely on a transitive dependency as a crate-level test API. No manifest or lockfile change was made during this source-only review.
