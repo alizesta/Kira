@@ -148,7 +148,19 @@ class _RustActionPort:
         if not is_direct_result_tool(name) or not self.capabilities.results:
             return None
         result = self.capabilities.results[-1]
-        if result.tool != name or result.status != status or outcome_of(result) != Outcome.SUCCESS:
+        if (result.tool != name or result.status != status
+                or str(result.text or "") != text or outcome_of(result) != Outcome.SUCCESS):
+            return None
+        return describe(result)
+
+    def final_result_output(self, name: str, args_json: str, status: str, text: str):
+        from .contracts.result import Outcome, describe, outcome_of
+
+        if not self.capabilities.results:
+            return None
+        result = self.capabilities.results[-1]
+        if (result.tool != name or result.status != status
+                or str(result.text or "") != text or outcome_of(result) != Outcome.SUCCESS):
             return None
         return describe(result)
 
