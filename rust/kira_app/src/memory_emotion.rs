@@ -2159,6 +2159,24 @@ mod tests {
 
     #[test]
     fn memory_vector_queue_coalesces_character_requests_and_stops_cleanly() {
+        let queue = MemoryWorkerQueue::default();
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        queue.request_vector_index(kira.clone()).unwrap();
+        queue.request_vector_index(kira.clone()).unwrap();
+        queue.request_vector_index(ren.clone()).unwrap();
+        assert_eq!(
+            queue
+                .state
+                .lock()
+                .unwrap()
+                .pending_vector_characters
+                .len(),
+            2
+        );
+        queue.stop();
+        assert!(queue.next_vector_character().is_none());
+
         let root = test_root("memory-vector-queue");
         let domains = MemoryEmotionServices::new(
             root.join("emotion"),
@@ -2170,23 +2188,8 @@ mod tests {
         let (builder, _, memory) = domains.register_into(RuntimeBuilder::new());
         let mut runtime = builder.build().unwrap();
         runtime.start().unwrap();
-
-        let kira = CharacterId::new("kira").unwrap();
-        let ren = CharacterId::new("ren").unwrap();
-        memory.request_vector_index(&kira).unwrap();
         memory.request_vector_index(&kira).unwrap();
         memory.request_vector_index(&ren).unwrap();
-        assert_eq!(
-            memory
-                .queue
-                .state
-                .lock()
-                .unwrap()
-                .pending_vector_characters
-                .len(),
-            2
-        );
-
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());
         assert!(memory.request_vector_index(&kira).is_err());
