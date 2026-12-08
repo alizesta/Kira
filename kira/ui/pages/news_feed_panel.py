@@ -353,9 +353,9 @@ class _NewsCard(QFrame):
         when = _published_label(item)
         source = str(item.get("source") or "").strip()
         meta_parts = [str(category)]
-        if when:
+        if not self._compact_dashboard and when:
             meta_parts.append(when)
-        if source:
+        if not self._compact_dashboard and source:
             meta_parts.append(source)
         meta = QLabel("  ·  ".join(meta_parts), self)
         meta.setObjectName("newsCardCategory")
@@ -368,6 +368,8 @@ class _NewsCard(QFrame):
         title.setWordWrap(True)
         title.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         title.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        if self._compact_dashboard:
+            title.setMaximumHeight(34)
         text_layout.addWidget(title)
 
         editorial_text = str(item.get("summary") or "برای این خبر توضیح بیشتری در دسترس نیست.")
@@ -382,7 +384,7 @@ class _NewsCard(QFrame):
         body.setWordWrap(True)
         body.setAlignment(Qt.AlignRight | Qt.AlignTop)
         body.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        body.setMaximumHeight(36 if self._compact_dashboard else 84)
+        body.setMaximumHeight(24 if self._compact_dashboard else 84)
         text_layout.addWidget(body)
         if confidence:
             confidence_label = QLabel(confidence, self)
@@ -615,8 +617,8 @@ class NewsFeedPanel(QFrame):
             self.refresh_button.setFixedWidth(34)
             self.refresh_button.setToolTip("به‌روزرسانی خبرهای شخصیت فعال")
             self.title_label.setText("✦ Latest News" if self._dashboard_language == "en" else "✦ آخرین خبرها")
-            self.setMinimumHeight(166)
-            self.setMaximumHeight(190)
+            self.setMinimumHeight(270)
+            self.setMaximumHeight(270)
             self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         else:
             self.status_label.show()
@@ -803,8 +805,8 @@ class NewsFeedPanel(QFrame):
             return
         if self._dashboard_compact:
             width = max(150, available_w // 3)
-            height = max(112, available_h)
-            cover = max(54, min(72, height - 16))
+            height = max(88, available_h // 2)
+            cover = max(52, min(60, height - 16))
             for card in self.cards_container.findChildren(_NewsCard):
                 card.setFixedSize(width, height)
                 card.cover.setFixedSize(cover, cover)
