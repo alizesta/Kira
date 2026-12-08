@@ -209,13 +209,18 @@ class NativeRuntimePortTests(unittest.TestCase):
             _pending_by_session={"session-restored": pending},
             _pending_new_sessions={"session-restored"},
             _harness_store=store,
-            _answer_restored=lambda value, approved: events.append(("resume", value, approved)),
+            _answer_restored=lambda value, approved: (
+                events.append(("resume", value, approved)),
+                events.append(("forget", "session-restored")),
+            ),
         )
 
         ToolAgent._cancel_paused_runs(fake, "session-restored")
 
-        self.assertEqual(events[0], ("resume", pending, False))
-        self.assertFalse(any(item[0] == "forget" for item in events))
+        self.assertEqual(events, [
+            ("resume", pending, False),
+            ("forget", "session-restored"),
+        ])
         self.assertEqual(fake._pending_by_session, {})
         self.assertEqual(fake._pending_new_sessions, set())
 
