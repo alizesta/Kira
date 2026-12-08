@@ -186,6 +186,58 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(gateway.seen_text, expected)
         self.assertEqual(reply["text"], "background response")
 
+    def test_expired_in_memory_approval_cancels_the_paused_runtime(self):
+        from kira.tools.agent import ToolAgent
+        from types import SimpleNamespace
+        from contextlib import nullcontext
+        import time
+
+        events = []
+        pending = SimpleNamespace(restored=False, created=time.time() - 10_000, tool="delete_file", args={"path": "x.txt"})
+        state = SimpleNamespace(cancel=threading.Event())
+        turn = SimpleNamespace(runtime=SimpleNamespace(cancel=lambda run_state: events.append(("cancel", run_state))))
+        store = SimpleNamespace(forget=lambda owner: events.append(("forget", owner)))
+        fake = SimpleNamespace(
+            _pending_by_session={"session-1": pending},
+            _pending_new_sessions={"session-1"},
+            _harness_paused={"session-1": (pending, turn, state)},
+            _harness_store=store,
+            _use_session=lambda _owner: nullcontext(),
+        )
+
+        result = ToolAgent._resolve_confirmation_reply(fake, "yes", "session-1")
+
+        self.assertIsNone(result)
+        self.assertEqual(events, [("cancel", state), ("forget", "session-1")])
+        self.assertEqual(fake._pending_by_session, {})
+        self.assertEqual(fake._harness_paused, {})
+
+    def test_new_request_cancels_old_paused_approval_before_replacement(self):
+        from kira.tools.agent import ToolAgent
+        from types import SimpleNamespace
+        from contextlib import nullcontext
+        import time
+
+        events = []
+        pending = SimpleNamespace(restored=False, created=time.time(), tool="delete_file", args={"path": "x.txt"})
+        state = SimpleNamespace(cancel=threading.Event())
+        turn = SimpleNamespace(runtime=SimpleNamespace(cancel=lambda run_state: events.append(("cancel", run_state))))
+        store = SimpleNamespace(forget=lambda owner: events.append(("forget", owner)))
+        fake = SimpleNamespace(
+            _pending_by_session={"session-1": pending},
+            _pending_new_sessions={"session-1"},
+            _harness_paused={"session-1": (pending, turn, state)},
+            _harness_store=store,
+            _use_session=lambda _owner: nullcontext(),
+        )
+
+        result = ToolAgent._resolve_confirmation_reply(fake, "start a new task", "session-1")
+
+        self.assertIsNone(result)
+        self.assertEqual(events, [("cancel", state), ("forget", "session-1")])
+        self.assertEqual(fake._pending_by_session, {})
+        self.assertEqual(fake._harness_paused, {})
+
     def test_in_memory_approval_does_not_forget_ticket_before_rust_resume(self):
         from kira.tools.agent import ToolAgent
         from types import SimpleNamespace
