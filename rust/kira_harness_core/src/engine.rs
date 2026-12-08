@@ -133,6 +133,10 @@ pub trait ActionPort {
     fn direct_result_output(&self, _call: &Call, _status: &str, _text: &str) -> Option<String> {
         None
     }
+    /// Format the one result shown when a restored approval is completed without another model turn.
+    fn final_result_output(&self, _call: &Call, _status: &str, _text: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -472,6 +476,13 @@ impl<'a> Engine<'a> {
             if s.status == Status::ActionResult {
                 if finish {
                     e.finish(s, refusal)?;
+                    if refusal.is_empty() {
+                        if let Some((true, status, text)) = s.last.as_ref() {
+                            if let Some(output) = ports.actions.final_result_output(&p.call, status, text) {
+                                s.output = output;
+                            }
+                        }
+                    }
                 } else {
                     e.run_loop(s, ports)?;
                 }
