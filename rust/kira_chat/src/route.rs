@@ -1,0 +1,263 @@
+//! Deterministic route policy, independent from provider health and execution state.
+use std::collections::{HashMap, HashSet};
+
+pub const LOCAL_ONLY: &str = "local_only";
+pub const CLOUD_PERMITTED: &str = "cloud_permitted";
+const PROTECTED_ROLES: [&str; 4] = ["surface", "deep", "reflection", "memory"];
+const FAST_LOCAL_MODEL: &str = "qwen2.5:3b";
+const FAST_CLOUD_MODEL: &str = "gemini-flash-lite-latest";
+const HEAVY_MODELS: [&str; 2] = ["gemini-4-hydrogen", "gemini-3.8-flash"];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Local,
+    Cloud,
+}
+
+#[derive(Clone, Debug)]
+pub struct Route {
+    pub id: String,
+    pub provider: String,
+    pub model: String,
+    pub kind: Kind,
+    pub is_google: bool,
+    pub supports_vision: bool,
+    pub vision_enabled: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct PolicySettings {
+    pub network_policy: String,
+    pub role_provider_allowlist: HashMap<String, Vec<String>>,
+    pub role_route_models: HashMap<String, Vec<String>>,
+    pub manual_route_id: String,
+    pub failover_enabled: bool,
+}
+
+impl Default for PolicySettings {
+    fn default() -> Self {
+        Self {
+            network_policy: LOCAL_ONLY.into(),
+            role_provider_allowlist: HashMap::new(),
+            role_route_models: HashMap::new(),
+            manual_route_id: String::new(),
+            failover_enabled: true,
+        }
+    }
+}
+
+/// Fail closed: only the exact cloud_permitted value authorizes cloud routes.
+pub fn normalize_network_policy(value: &str) -> &'static str {
+    if value.trim().eq_ignore_ascii_case(CLOUD_PERMITTED) {
+        CLOUD_PERMITTED
+    } else {
+        LOCAL_ONLY
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RouteDecision {
+    pub route_id: String,
+    pub allowed: bool,
+    pub reason: String,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Query<'a> {
+    pub role: &'a str,
+    pub preferred_route_id: &'a str,
+    pub vision_only: bool,
+}
+
+fn lc(s: &str) -> String {
+    s.trim().to_lowercase()
+}
+
+fn surface_rank(r: &Route) -> u8 {
+    let m = lc(&r.model);
+    if m == FAST_LOCAL_MODEL && r.kind == Kind::Local {
+        0
+    } else if m == FAST_CLOUD_MODEL && r.is_google {
+        1
+    } else if r.kind == Kind::Local {
+        2
+    } else {
+        3
+    }
+}
+
+fn heavy_rank(r: &Route) -> usize {
+    if r.is_google {
+        HEAVY_MODELS
+            .iter()
+            .position(|m| *m == lc(&r.model))
+            .unwrap_or(HEAVY_MODELS.len())
+    } else {
+        HEAVY_MODELS.len() + 1
+    }
+}
+
+/// Stable heavy-vision ordering that keeps an explicit preferred route first.
+pub fn prioritize_heavy_vision(routes: &[Route], preferred_id: &str) -> Vec<Route> {
+    let mut items: Vec<Route> = routes.to_vec();
+    let key = |r: &Route| {
+        let pos = HEAVY_MODELS.iter().position(|m| *m == lc(&r.model));
+        (
+            if r.is_google && pos.is_some() {
+                0
+            } else if r.is_google {
+                1
+            } else {
+                2
+            },
+            pos.unwrap_or(99),
+        )
+    };
+    items.sort_by_key(key);
+    if let Some(i) = items
+        .iter()
+        .position(|r| !preferred_id.is_empty() && r.id == preferred_id)
+    {
+        let p = items.remove(i);
+        items.insert(0, p);
+    }
+    items
+}
+
+fn set_of(list: Option<&Vec<String>>) -> HashSet<String> {
+    list.map(|l| l.iter().map(|v| lc(v)).filter(|v| !v.is_empty()).collect())
+        .unwrap_or_default()
+}
+
+pub fn select(
+    routes: &[Route],
+    settings: &PolicySettings,
+    q: Query<'_>,
+) -> (Vec<Route>, Vec<RouteDecision>) {
+    let mut decisions: Vec<(String, String)> = Vec::new();
+    let mut current: Vec<Route> = routes.to_vec();
+    let mut filter =
+        |items: Vec<Route>, keep: &dyn Fn(&Route) -> bool, reason: &str| -> Vec<Route> {
+            items
+                .into_iter()
+                .filter(|r| {
+                    let ok = keep(r);
+                    if !ok {
+                        decisions.push((r.id.clone(), reason.into()));
+                    }
+                    ok
+                })
+                .collect()
+        };
+    let policy = normalize_network_policy(&settings.network_policy);
+    if policy == LOCAL_ONLY {
+        current = filter(current, &|r| r.kind == Kind::Local, "blocked_by_local_only");
+    }
+    let role = q.role;
+    let has_list = settings.role_provider_allowlist.contains_key(role);
+    let restricted = has_list || PROTECTED_ROLES.contains(&role);
+    let allow = set_of(settings.role_provider_allowlist.get(role));
+    let allowed =
+        |r: &Route| allow.contains(&lc(&r.provider)) || (allow.contains("google") && r.is_google);
+    let vision_role = q.vision_only && (role == "surface" || role == "deep");
+    if restricted && !vision_role {
+        current = filter(current, &allowed, "blocked_by_role_provider_allowlist");
+    }
+    if q.vision_only {
+        current = filter(
+            current,
+            &|r| r.supports_vision,
+            "route_does_not_support_vision",
+        );
+    }
+    if vision_role {
+        current = filter(
+            current,
+            &|r| r.is_google || r.vision_enabled,
+            "vision_provider_not_google_or_explicitly_enabled",
+        );
+    }
+    if !q.vision_only && settings.role_route_models.contains_key(role) {
+        let models = set_of(settings.role_route_models.get(role));
+        let local_surface = role == "surface" && allow.contains("ollama");
+        let cloud_surface = role == "surface" && policy == CLOUD_PERMITTED;
+        current = filter(
+            current,
+            &|r| {
+                (local_surface && lc(&r.provider) == "ollama")
+                    || (cloud_surface && r.kind == Kind::Cloud && allowed(r))
+                    || models.contains(&lc(&r.model))
+            },
+            "blocked_by_role_model_allowlist",
+        );
+    }
+    if role == "surface" && !q.vision_only && policy == CLOUD_PERMITTED {
+        let (mut l, c): (Vec<Route>, Vec<Route>) =
+            current.into_iter().partition(|r| r.kind == Kind::Local);
+        l.extend(c);
+        current = l;
+    }
+    if !q.vision_only && role == "surface" {
+        current.sort_by_key(surface_rank);
+    } else if !q.vision_only && role == "deep" {
+        current.sort_by_key(heavy_rank);
+    }
+    let manual = (!settings.manual_route_id.is_empty())
+        .then(|| {
+            current
+                .iter()
+                .position(|r| r.id == settings.manual_route_id)
+        })
+        .flatten();
+    let mut ordered = current.clone();
+    if let Some(mi) = manual {
+        let m = ordered.remove(mi);
+        if settings.failover_enabled {
+            ordered.insert(0, m);
+        } else {
+            for r in &ordered {
+                decisions.push((r.id.clone(), "manual_failover_disabled".into()));
+            }
+            ordered = vec![m];
+        }
+    }
+    let manual_id = manual.map(|_| settings.manual_route_id.clone());
+    let mut preferred_id: Option<String> = None;
+    if let Some(i) = ordered.iter().position(|r| r.id == q.preferred_route_id) {
+        let p = ordered.remove(i);
+        preferred_id = Some(p.id.clone());
+        ordered.insert(0, p);
+    }
+    let mut result: Vec<RouteDecision> = ordered
+        .iter()
+        .map(|r| RouteDecision {
+            route_id: r.id.clone(),
+            allowed: true,
+            reason: if preferred_id.as_deref() == Some(&r.id) {
+                "preferred_route"
+            } else if manual_id.as_deref() == Some(&r.id) {
+                "manual_route"
+            } else {
+                "priority_order"
+            }
+            .into(),
+        })
+        .collect();
+    let selected: HashSet<&str> = ordered.iter().map(|r| r.id.as_str()).collect();
+    let decided: HashSet<String> = decisions.iter().map(|(i, _)| i.clone()).collect();
+    for r in routes {
+        if !selected.contains(r.id.as_str()) && !decided.contains(&r.id) {
+            decisions.push((r.id.clone(), "not_selected".into()));
+        }
+    }
+    result.extend(
+        decisions
+            .into_iter()
+            .map(|(route_id, reason)| RouteDecision {
+                route_id,
+                allowed: false,
+                reason,
+            }),
+    );
+    (ordered, result)
+}

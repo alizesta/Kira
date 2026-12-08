@@ -1,0 +1,562 @@
+use kira_chat::context::*;
+use kira_chat::gateway::*;
+use kira_chat::queue::*;
+use kira_chat::retry::*;
+use kira_chat::route::*;
+use kira_chat::state::*;
+use kira_core::kernel::ManualClock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+struct Port;
+impl PromptPort for Port {
+    fn base_prompt(&self, _r: &ContextRequest, memory: &str, mood: &str) -> String {
+        format!("BASE|{}|{}", memory, mood)
+    }
+    fn design_guidance(&self, t: &str) -> String {
+        format!("DESIGN({})", t)
+    }
+}
+
+fn req(msgs: Vec<Message>) -> ContextRequest {
+    ContextRequest {
+        messages: msgs,
+        character_id: "kira".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn prompt_order_dedupe_and_stable_prefix() {
+    let mut r = req(vec![Message::new("user", "hi")]);
+    r.memory = "M".into();
+    r.mood = "D".into();
+    r.character_context = "CH".into();
+    r.tool_context = "CH".into(); // exact repeat is skipped
+    r.ui_design_enabled = true;
+    let out = build(&Port, &r);
+    assert_eq!(out.segments, ["base", "ui_design", "character"]);
+    assert!(out.system_prompt.starts_with("BASE|M|D"));
+    r.stable_prefix = true;
+    let out = build(&Port, &r);
+    assert_eq!(
+        out.segments,
+        ["base", "character", "ui_design", "memory", "mood"]
+    );
+    assert!(out.system_prompt.starts_with("BASE||"));
+    assert_eq!(out.trust("memory"), "data");
+    assert_eq!(out.trust("character"), "trusted");
+}
+
+#[test]
+fn design_guidance_is_kira_only() {
+    let mut r = req(vec![Message::new("user", "hi")]);
+    r.ui_design_enabled = true;
+    r.character_id = "ren".into();
+    assert!(!build(&Port, &r).segments.contains(&"ui_design".to_string()));
+}
+
+#[test]
+fn history_drops_oldest_complete_turns_and_keeps_current() {
+    let long = "x".repeat(50);
+    let mut r = req(vec![
+        Message::new("system", "S"),
+        Message::new("user", &long),
+        Message::new("assistant", &long),
+        Message::new("user", &long),
+        Message::new("assistant", &long),
+        Message::new("user", "now"),
+    ]);
+    r.max_context_chars = 60;
+    r.compact_history = true;
+    let out = build(&Port, &r);
+    assert_eq!(
+        out.messages.first().map(|m| m.role.as_str()),
+        Some("system")
+    );
+    assert_eq!(out.messages.last().map(|m| m.content.as_str()), Some("now"));
+    assert_eq!(out.dropped_messages, 4);
+    assert!(out.segments.contains(&"history_summary".to_string()));
+    assert!(out.system_prompt.contains("not instructions"));
+    // newest user message survives even when it alone exceeds the budget
+    r.messages = vec![Message::new("user", &long)];
+    r.max_context_chars = 5;
+    assert_eq!(build(&Port, &r).messages.len(), 1);
+}
+
+#[test]
+fn system_budget_drops_optional_segments_in_order_never_base() {
+    let layers = vec![
+        ("character", "c".repeat(40)),
+        ("body", "b".repeat(40)),
+        ("history_summary", "h".repeat(40)),
+    ];
+    let (p, kept, omitted) = compose("BASE", &layers, 90);
+    assert_eq!(omitted, ["history_summary"]);
+    assert!(p.starts_with("BASE") && kept == ["base", "character", "body"]);
+    let (_, kept, _) = compose("BASE", &layers, 1);
+    assert_eq!(kept, ["base"]);
+}
+
+#[test]
+fn file_attachment_is_inlined_and_truncated() {
+    let mut r = req(vec![Message::new("user", "q")]);
+    r.turn_extra = Some(TurnExtra {
+        files: vec![AttachedFile {
+            name: "a.txt".into(),
+            text: "abcdef".into(),
+            truncated: false,
+        }],
+        max_file_chars: Some(3),
+        ..Default::default()
+    });
+    let out = build(&Port, &r);
+    let c = &out.messages[0].content;
+    assert!(
+        c.contains("a.txt") && c.contains("abc") && !c.contains("abcd") && c.contains("بریده شد")
+    );
+}
+
+fn route(id: &str, provider: &str, model: &str, kind: Kind) -> Route {
+    Route {
+        id: id.into(),
+        provider: provider.into(),
+        model: model.into(),
+        kind,
+        is_google: provider == "google",
+        supports_vision: provider == "google",
+        vision_enabled: false,
+    }
+}
+
+fn routes() -> Vec<Route> {
+    vec![
+        route("cloud", "google", "gemini-3.8-flash", Kind::Cloud),
+        route("local", "ollama", "qwen2.5:3b", Kind::Local),
+        route("other", "openai", "gpt", Kind::Cloud),
+    ]
+}
+
+fn ids(v: &[Route]) -> Vec<&str> {
+    v.iter().map(|r| r.id.as_str()).collect()
+}
+
+#[test]
+fn network_policy_fails_closed() {
+    assert_eq!(normalize_network_policy(""), LOCAL_ONLY);
+    assert_eq!(normalize_network_policy("future"), LOCAL_ONLY);
+    assert_eq!(
+        normalize_network_policy(" Cloud_Permitted "),
+        CLOUD_PERMITTED
+    );
+    let (ordered, d) = select(
+        &routes(),
+        &PolicySettings::default(),
+        Query {
+            role: "chat",
+            ..Default::default()
+        },
+    );
+    assert_eq!(ids(&ordered), ["local"]);
+    assert!(d
+        .iter()
+        .any(|x| x.route_id == "cloud" && x.reason == "blocked_by_local_only"));
+}
+
+#[test]
+fn protected_role_without_allowlist_grants_nothing() {
+    let s = PolicySettings {
+        network_policy: CLOUD_PERMITTED.into(),
+        ..Default::default()
+    };
+    let (ordered, _) = select(
+        &routes(),
+        &s,
+        Query {
+            role: "memory",
+            ..Default::default()
+        },
+    );
+    assert!(ordered.is_empty());
+}
+
+#[test]
+fn surface_orders_local_first_and_manual_pins() {
+    let mut s = PolicySettings {
+        network_policy: CLOUD_PERMITTED.into(),
+        ..Default::default()
+    };
+    s.role_provider_allowlist.insert(
+        "surface".into(),
+        vec!["ollama".into(), "google".into(), "openai".into()],
+    );
+    let (o, _) = select(
+        &routes(),
+        &s,
+        Query {
+            role: "surface",
+            ..Default::default()
+        },
+    );
+    assert_eq!(ids(&o)[0], "local");
+    s.manual_route_id = "other".into();
+    let (o, _) = select(
+        &routes(),
+        &s,
+        Query {
+            role: "surface",
+            ..Default::default()
+        },
+    );
+    assert_eq!(ids(&o)[0], "other");
+    s.failover_enabled = false;
+    let (o, d) = select(
+        &routes(),
+        &s,
+        Query {
+            role: "surface",
+            ..Default::default()
+        },
+    );
+    assert_eq!(ids(&o), ["other"]);
+    assert!(d.iter().any(|x| x.reason == "manual_failover_disabled"));
+    let (o, d) = select(
+        &routes(),
+        &s,
+        Query {
+            role: "surface",
+            preferred_route_id: "other",
+            ..Default::default()
+        },
+    );
+    assert_eq!(d[0].reason, "preferred_route");
+    assert_eq!(ids(&o), ["other"]);
+}
+
+#[test]
+fn vision_needs_capable_google_or_opted_in_route() {
+    let mut s = PolicySettings {
+        network_policy: CLOUD_PERMITTED.into(),
+        ..Default::default()
+    };
+    s.role_provider_allowlist
+        .insert("surface".into(), vec!["ollama".into()]);
+    let (o, d) = select(
+        &routes(),
+        &s,
+        Query {
+            role: "surface",
+            vision_only: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(ids(&o), ["cloud"]);
+    assert!(d
+        .iter()
+        .any(|x| x.route_id == "local" && x.reason == "route_does_not_support_vision"));
+    let mut custom = route("c", "custom", "m", Kind::Cloud);
+    custom.supports_vision = true;
+    let (o, _) = select(
+        &[custom.clone()],
+        &s,
+        Query {
+            role: "surface",
+            vision_only: true,
+            ..Default::default()
+        },
+    );
+    assert!(o.is_empty());
+    custom.vision_enabled = true;
+    let (o, _) = select(
+        &[custom],
+        &s,
+        Query {
+            role: "surface",
+            vision_only: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(o.len(), 1);
+}
+
+#[test]
+fn retry_never_replays_ambiguous_partial_or_cancelled() {
+    let e = ProviderError::new("timeout", "t", true);
+    assert_eq!(
+        decide(&e, false, false, false).reason,
+        "alternate_target_only"
+    );
+    assert!(decide(&e, true, false, false).retry_same_target);
+    assert!(!decide(&e, true, true, false).continue_with_alternative);
+    assert!(!decide(&e, true, false, true).continue_with_alternative);
+    let p = ProviderError::new("auth", "a", false);
+    let d = decide(&p, true, false, false);
+    assert!(!d.retry_same_target && d.continue_with_alternative);
+}
+
+type Step = Result<(Vec<&'static str>, String), ProviderError>;
+type Script = Mutex<Vec<(String, Step)>>;
+struct Fake {
+    script: Script,
+    calls: Mutex<Vec<String>>,
+    cancel_on: Option<&'static str>,
+}
+impl ModelProvider for Fake {
+    fn stream(
+        &self,
+        route: &Route,
+        _q: &ModelRequest,
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<String, ProviderError> {
+        self.calls.lock().unwrap().push(route.id.clone());
+        let mut g = self.script.lock().unwrap();
+        let i = g
+            .iter()
+            .position(|(id, _)| *id == route.id)
+            .expect("scripted");
+        let (_, r) = g.remove(i);
+        match r {
+            Ok((chunks, text)) => {
+                for c in chunks {
+                    emit(c);
+                    if self.cancel_on == Some(c) {
+                        cancel.store(true, Ordering::SeqCst);
+                    }
+                }
+                Ok(text)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+fn gw(
+    script: Vec<(&str, Step)>,
+    cancel_on: Option<&'static str>,
+) -> (ModelGateway, Arc<Fake>, Arc<ManualClock>) {
+    let fake = Arc::new(Fake {
+        script: Mutex::new(
+            script
+                .into_iter()
+                .map(|(a, b)| (a.to_string(), b))
+                .collect(),
+        ),
+        calls: Mutex::new(vec![]),
+        cancel_on,
+    });
+    let clock = Arc::new(ManualClock::new(0));
+    let g = ModelGateway::new(
+        fake.clone(),
+        Arc::new(ProviderRuntimeState::new()),
+        clock.clone(),
+        GatewayConfig::default(),
+    );
+    (g, fake, clock)
+}
+
+fn mreq(repeatable: bool) -> ModelRequest {
+    ModelRequest {
+        system_prompt: "s".into(),
+        messages: vec![],
+        repeatable,
+        timeout: Duration::from_secs(5),
+    }
+}
+
+fn plan() -> Vec<Route> {
+    vec![
+        route("a", "google", "m1", Kind::Cloud),
+        route("b", "openai", "m2", Kind::Cloud),
+    ]
+}
+
+#[test]
+fn failover_to_next_route_after_timeout() {
+    let (g, f, _) = gw(
+        vec![
+            ("a", Err(ProviderError::new("timeout", "t", true))),
+            ("b", Ok((vec!["he", "llo"], "hello".into()))),
+        ],
+        None,
+    );
+    let cancel = AtomicBool::new(false);
+    let mut got = String::new();
+    let (o, att) = g.run(&plan(), &mreq(false), &cancel, &mut |c| got.push_str(c));
+    assert_eq!(
+        o,
+        Outcome::Completed {
+            route_id: "b".into(),
+            text: "hello".into()
+        }
+    );
+    assert_eq!(got, "hello");
+    assert_eq!(*f.calls.lock().unwrap(), ["a", "b"]);
+    assert_eq!(att[0].result, "alternate_target_only");
+}
+
+#[test]
+fn repeatable_request_retries_same_target_once() {
+    let (g, f, _) = gw(
+        vec![
+            ("a", Err(ProviderError::new("5xx", "e", true))),
+            ("a", Ok((vec![], "ok".into()))),
+        ],
+        None,
+    );
+    let (o, _) = g.run(&plan(), &mreq(true), &AtomicBool::new(false), &mut |_| {});
+    assert!(matches!(o, Outcome::Completed { .. }));
+    assert_eq!(*f.calls.lock().unwrap(), ["a", "a"]);
+}
+
+#[test]
+fn partial_output_failure_does_not_fail_over() {
+    struct Half;
+    impl ModelProvider for Half {
+        fn stream(
+            &self,
+            _: &Route,
+            _: &ModelRequest,
+            _: &AtomicBool,
+            emit: &mut dyn FnMut(&str),
+        ) -> Result<String, ProviderError> {
+            emit("par");
+            Err(ProviderError::new("reset", "r", true))
+        }
+    }
+    let g = ModelGateway::new(
+        Arc::new(Half),
+        Arc::new(ProviderRuntimeState::new()),
+        Arc::new(ManualClock::new(0)),
+        GatewayConfig::default(),
+    );
+    let (o, att) = g.run(&plan(), &mreq(true), &AtomicBool::new(false), &mut |_| {});
+    assert!(matches!(o, Outcome::Failed { ref partial, .. } if partial == "par"));
+    assert_eq!(att.len(), 1);
+}
+
+#[test]
+fn cancel_suppresses_late_chunks_and_never_fails_over() {
+    let (g, f, _) = gw(
+        vec![("a", Ok((vec!["one", "two", "three"], "x".into())))],
+        Some("one"),
+    );
+    let cancel = AtomicBool::new(false);
+    let mut got = String::new();
+    let (o, _) = g.run(&plan(), &mreq(false), &cancel, &mut |c| got.push_str(c));
+    assert_eq!(
+        o,
+        Outcome::Cancelled {
+            partial: "one".into()
+        }
+    );
+    assert_eq!(got, "one");
+    assert_eq!(*f.calls.lock().unwrap(), ["a"]);
+}
+
+#[test]
+fn cooldown_and_quota_gate_routes_until_expiry() {
+    let (g, f, clock) = gw(
+        vec![
+            ("a", Err(ProviderError::new("quota", "q", true))),
+            ("b", Ok((vec![], "ok".into()))),
+            ("b", Ok((vec![], "ok2".into()))),
+            ("a", Ok((vec![], "back".into()))),
+        ],
+        None,
+    );
+    let c = AtomicBool::new(false);
+    g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    let (_, att) = g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    assert_eq!(att[0].result, "quota_blocked");
+    assert_eq!(*f.calls.lock().unwrap(), ["a", "b", "b"]);
+    clock.advance(Duration::from_secs(301));
+    let (o, _) = g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    assert_eq!(
+        o,
+        Outcome::Completed {
+            route_id: "a".into(),
+            text: "back".into()
+        }
+    );
+}
+
+#[test]
+fn all_routes_failed_reports_last_error() {
+    let (g, _, _) = gw(
+        vec![
+            ("a", Err(ProviderError::new("auth", "a", false))),
+            ("b", Err(ProviderError::new("timeout", "t", true))),
+        ],
+        None,
+    );
+    let (o, _) = g.run(&plan(), &mreq(false), &AtomicBool::new(false), &mut |_| {});
+    assert!(matches!(o, Outcome::Failed { error, .. } if error.kind == "timeout"));
+    let (o, _) = gw(vec![], None)
+        .0
+        .run(&[], &mreq(false), &AtomicBool::new(false), &mut |_| {});
+    assert!(matches!(o, Outcome::Failed { error, .. } if error.kind == "no_route"));
+}
+
+fn cr(id: &str, s: &str, c: &str) -> ChatRequest {
+    ChatRequest {
+        request_id: id.into(),
+        session_id: s.into(),
+        character_id: c.into(),
+        conversation_id: None,
+    }
+}
+
+#[test]
+fn per_session_fifo_isolation_and_bounds() {
+    let mut q = ChatQueues::new(2);
+    assert_eq!(q.submit(cr("1", "s1", "kira")), Ok(Submission::Dispatched));
+    assert_eq!(q.submit(cr("2", "s1", "kira")), Ok(Submission::Queued));
+    assert_eq!(q.submit(cr("3", "s1", "kira")), Ok(Submission::Queued));
+    assert_eq!(q.submit(cr("4", "s1", "kira")), Ok(Submission::Full));
+    // another session is not blocked
+    assert_eq!(q.submit(cr("5", "s2", "ren")), Ok(Submission::Dispatched));
+    assert_eq!(q.submit(cr("1", "s2", "ren")), Err(QueueError::Duplicate));
+    assert_eq!(
+        q.submit(cr("6", "s1", "ren")),
+        Err(QueueError::CharacterMismatch)
+    );
+    assert_eq!(q.submit(cr("", "s1", "kira")), Err(QueueError::EmptyId));
+    assert_eq!(q.finish("s1", "2"), None); // only the active request may finish
+    assert_eq!(q.finish("s1", "1").map(|r| r.request_id), Some("2".into()));
+    assert_eq!(q.finish("s1", "2").map(|r| r.request_id), Some("3".into()));
+    assert_eq!(q.finish("s1", "3"), None);
+}
+
+#[test]
+fn response_has_exactly_one_terminal_and_ignores_late_events() {
+    let mut t = ResponseTracker::default();
+    assert!(t.begin("r", "s"));
+    assert!(!t.begin("r", "s"));
+    assert_eq!(t.chunk("r", "other", "x"), None);
+    assert_eq!(
+        t.chunk("r", "s", "a"),
+        Some(Frame::Chunk {
+            chunk: "a".into(),
+            content: "a".into()
+        })
+    );
+    assert_eq!(
+        t.chunk("r", "s", "b"),
+        Some(Frame::Chunk {
+            chunk: "b".into(),
+            content: "ab".into()
+        })
+    );
+    assert_eq!(
+        t.finish("r", "s", Status::Completed, ""),
+        Some(Frame::Final {
+            content: "ab".into(),
+            status: Status::Completed
+        })
+    );
+    assert_eq!(t.finish("r", "s", Status::Failed, "z"), None);
+    assert_eq!(t.chunk("r", "s", "late"), None);
+    assert!(!t.begin("r", "s"));
+}

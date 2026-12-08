@@ -1,0 +1,10 @@
+//! Chat application core (KRP-018): provider-neutral context assembly, deterministic route
+//! policy, one provider gateway with retry/failover/cooldowns, and a per-session FIFO queue.
+//! No UI, no provider SDK, no persistence: those are ports/adapters.
+
+pub mod context;
+pub mod gateway;
+pub mod queue;
+pub mod retry;
+pub mod route;
+pub mod state;

@@ -1,0 +1,10 @@
+[package]
+name = "kira-chat"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira Chat: context assembly, route policy, provider gateway and request queue (KRP-018)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+kira-core = { path = "../kira-core" }
