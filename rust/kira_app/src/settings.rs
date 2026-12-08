@@ -1075,7 +1075,7 @@ where
         let mut imported = document
             .get("settings")
             .cloned()
-            .filter(Value::is_object)
+            .filter(|value| value.is_object())
             .ok_or(SettingsError::InvalidImport)?;
         let source_version = read_schema_version(&imported)?;
         if source_version != envelope_version {
@@ -1776,11 +1776,11 @@ fn collect_changed_paths(
         return;
     }
     if let (Value::Object(current), Value::Object(imported)) = (current, imported) {
-        let keys: std::collections::BTreeSet<&String> =
-            current.keys().chain(imported.keys()).collect();
+        let keys: std::collections::BTreeSet<String> =
+            current.keys().chain(imported.keys()).cloned().collect();
         for key in keys {
             let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
-            match (current.get(key), imported.get(key)) {
+            match (current.get(&key), imported.get(&key)) {
                 (Some(left), Some(right)) => collect_changed_paths(left, right, &path, changed),
                 _ => changed.push(path),
             }
