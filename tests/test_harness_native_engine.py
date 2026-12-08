@@ -100,6 +100,45 @@ class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
             "admitted", "context_ready", "model_turn", "finalizing", "completed"
         ])
 
+    def test_verifier_exception_fails_closed_instead_of_being_treated_as_absent(self):
+        engine = self._engine()
+
+        class ToolThenAnswer:
+            def __init__(self):
+                self.turns = 0
+                self.seen = []
+
+            def turn(self, messages):
+                self.turns += 1
+                if self.turns == 1:
+                    return {
+                        "text": "",
+                        "calls": [{"tool": "write_file", "args_json": '{"path":"x.txt"}'}],
+                        "errors": [],
+                        "native": False,
+                    }
+                self.seen = list(messages)
+                return {"text": "The check failed; I will not claim success.", "calls": [], "errors": [], "native": False}
+
+        class BrokenVerifierActions(self.Actions):
+            def execute(self, tool, args_json, confirmed=False):
+                self.executed.append((tool, args_json, confirmed))
+                return {"status": "ok", "ok": True, "text": "written", "summary": ""}
+
+            def verify(self, _tool, _args_json, _text):
+                raise RuntimeError("verification service failed")
+
+        model = ToolThenAnswer()
+        actions = BrokenVerifierActions()
+        state = engine.submit(
+            model, actions, "run-pyo3-verifier-error", "kira", "write x.txt",
+            "session-verifier-error", "conversation-verifier-error", "chat",
+            max_turns=3, max_active_seconds=30,
+        )
+        self.assertEqual(state["status"], "completed")
+        self.assertTrue(any("[result write_file error]" in item["content"] for item in model.seen))
+        self.assertTrue(any("could not be verified" in item["content"] for item in model.seen))
+
     def test_failed_capability_verifier_is_fed_back_as_an_error(self):
         engine = self._engine()
 
