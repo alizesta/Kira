@@ -1,12 +1,13 @@
 //! Privacy-preserving, bounded Rust panic evidence capture.
 //! Panic payloads, source paths and line contents are intentionally never recorded.
 
+use crate::Service;
 use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -172,9 +173,85 @@ impl Drop for CrashEvidenceQueue {
     }
 }
 
+#[derive(Clone)]
+pub struct CrashEvidenceHandle {
+    queue: Arc<Mutex<Option<CrashEvidenceQueue>>>,
+}
+
+impl CrashEvidenceHandle {
+    pub fn try_record(&self, evidence: CrashEvidence) -> Result<bool, CrashEvidenceError> {
+        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
+        Ok(queue.try_record(evidence))
+    }
+
+    pub fn dropped_count(&self) -> Result<u64, CrashEvidenceError> {
+        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        Ok(guard.as_ref().ok_or(CrashEvidenceError::NotReady)?.dropped_count())
+    }
+
+    pub fn sink_failure_count(&self) -> Result<u64, CrashEvidenceError> {
+        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        Ok(guard.as_ref().ok_or(CrashEvidenceError::NotReady)?.sink_failure_count())
+    }
+}
+
+pub struct CrashEvidenceRuntimeService {
+    capacity: usize,
+    sink: Arc<dyn CrashEvidenceSink>,
+    queue: Arc<Mutex<Option<CrashEvidenceQueue>>>,
+}
+
+impl CrashEvidenceRuntimeService {
+    pub fn new(capacity: usize, sink: Arc<dyn CrashEvidenceSink>) -> Self {
+        Self {
+            capacity,
+            sink,
+            queue: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn handle(&self) -> CrashEvidenceHandle {
+        CrashEvidenceHandle { queue: Arc::clone(&self.queue) }
+    }
+}
+
+impl Service for CrashEvidenceRuntimeService {
+    fn name(&self) -> &'static str { "crash_evidence" }
+
+    fn recover(&mut self) -> Result<(), String> {
+        let mut guard = self.queue.lock().map_err(|_| "crash evidence lock is poisoned".to_owned())?;
+        if guard.is_some() {
+            return Ok(());
+        }
+        let queue = CrashEvidenceQueue::new(self.capacity, Arc::clone(&self.sink))
+            .map_err(|error| error.to_string())?;
+        queue.install_panic_hook().map_err(|error| error.to_string())?;
+        *guard = Some(queue);
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        self.queue.lock().map_err(|_| "crash evidence lock is poisoned".to_owned())?
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(|| "crash evidence recovery did not initialize its queue".to_owned())
+    }
+
+    fn stop(&mut self) {
+        let mut queue = self.queue.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(mut queue) = queue.take() {
+            queue.shutdown();
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CrashEvidenceError {
     InvalidCapacity,
+    NotReady,
+    LockPoisoned,
     WorkerUnavailable,
     AlreadyInstalled,
 }
@@ -183,6 +260,8 @@ impl std::fmt::Display for CrashEvidenceError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::InvalidCapacity => "crash evidence queue capacity is invalid",
+            Self::NotReady => "crash evidence queue is not ready",
+            Self::LockPoisoned => "crash evidence queue state is unavailable",
             Self::WorkerUnavailable => "crash evidence worker could not be started",
             Self::AlreadyInstalled => "the process panic hook is already installed",
         })
@@ -195,6 +274,8 @@ impl IntoEnvelope for CrashEvidenceError {
     fn code(&self) -> &'static str {
         match self {
             Self::InvalidCapacity => "diagnostics.invalid_capacity",
+            Self::NotReady => "diagnostics.not_ready",
+            Self::LockPoisoned => "diagnostics.state_unavailable",
             Self::WorkerUnavailable => "diagnostics.worker_unavailable",
             Self::AlreadyInstalled => "diagnostics.panic_hook_installed",
         }
@@ -203,6 +284,8 @@ impl IntoEnvelope for CrashEvidenceError {
     fn safe_message(&self) -> &'static str {
         match self {
             Self::InvalidCapacity => "The crash evidence queue capacity is invalid.",
+            Self::NotReady => "The crash evidence queue is not ready.",
+            Self::LockPoisoned => "Crash evidence is temporarily unavailable.",
             Self::WorkerUnavailable => "The crash evidence worker is unavailable.",
             Self::AlreadyInstalled => "The process panic hook is already installed.",
         }
