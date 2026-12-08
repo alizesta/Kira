@@ -129,6 +129,34 @@ class BubbleTests(unittest.TestCase):
                 runtime_module.message_html("assistant", "Kira", "live reply", "ltr"),
             )
 
+    def test_final_provider_text_repairs_an_empty_or_stale_live_buffer(self):
+        from kira.ui.main_window_runtime import RuntimeController
+
+        session = SimpleNamespace(
+            session_id="kira",
+            _stream_text="",
+            _stream_dirty=False,
+        )
+        runtime = object.__new__(RuntimeController)
+        runtime.context = SimpleNamespace(session=session)
+
+        # A final response must still render even when no live chunk reached the UI.
+        self.assertTrue(runtime._reconcile_final_stream("سلام"))
+        self.assertEqual(session._stream_text, "سلام")
+        self.assertTrue(session._stream_dirty)
+
+        # A truncated live buffer is replaced by the authoritative final payload.
+        session._stream_text = "سلا"
+        session._stream_dirty = False
+        self.assertTrue(runtime._reconcile_final_stream("سلام دنیا"))
+        self.assertEqual(session._stream_text, "سلام دنیا")
+        self.assertTrue(session._stream_dirty)
+
+        # An already complete buffer is left untouched.
+        session._stream_dirty = False
+        self.assertFalse(runtime._reconcile_final_stream("سلام دنیا"))
+        self.assertFalse(session._stream_dirty)
+
 
 def context_with(**views):
     status = QLabel()
