@@ -365,6 +365,14 @@ class RustHarnessRuntimeAdapter:
         if state is not None:
             state.cancel.set()
         self.engine.cancel()
+        if state is not None:
+            try:
+                state.update(self.engine.snapshot_current())
+            except RuntimeError as exc:
+                # The active submit/resume owns the Rust Engine lock; it will publish its final
+                # cancelled snapshot when that operation returns. Never block or mask the signal.
+                if "busy" not in str(exc).lower():
+                    raise
 
 
 def create_runtime(model, registry, **kwargs):
