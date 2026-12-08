@@ -638,7 +638,7 @@ class ToolAgent(AutonomyMixin):
             return None
 
         normalized = re.sub(
-            r"\\s+", " ", str(text or "").lower().translate(_NORM)
+            r"\s+", " ", str(text or "").lower().translate(_NORM)
         ).strip(" .!؟?،,")
         words = len(normalized.split())
         if normalized and words <= 8 and CANCEL_RX.search(normalized):
