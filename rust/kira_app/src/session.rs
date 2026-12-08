@@ -484,7 +484,7 @@ where
             let mut guard = self.shared.lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let requests = guard.as_mut()
-                .map(SessionManager::drain_all_requests)
+                .map(|manager| manager.drain_all_requests())
                 .unwrap_or_default();
             let _ = guard.take();
             requests
