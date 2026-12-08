@@ -113,7 +113,7 @@ Implemented in source:
 - Implements redacted export and versioned import. Imported credentials and runtime-only observations are discarded, existing stored secrets are restored, all changed paths are authorized, one repository commit occurs, and only metadata change events are published.
 - The Settings authorizer remains an injected port. KRP-019 must provide the one production capability authority; no permissive production default was added.
 
-Regression tests have been authored for typed/global/character scope, secret handling, legacy plaintext migration and clearing, provider-secret preservation against hostile imports, schema migration, unknown-key retention, reset behavior, optimistic revision conflict, repository backup/replacement, Runtime recovery/handle lifecycle and EventHub publication. These tests are not reported as passing: no Rust compiler/Cargo toolchain or local repository checkout is available in this execution environment, and GitHub Actions were not run.
+Nineteen focused regression test cases are now authored for typed/global/character scope, malformed DPAPI preservation, legacy plaintext migration and clearing, secret handling, provider-secret preservation against hostile imports, all v0–v10 schema migrations, unknown-key retention, corrupt-file backup/recovery, reset behavior, optimistic revision conflict, repository backup/replacement, Runtime recovery/handle lifecycle and EventHub publication. These tests are not reported as passing: no Rust compiler/Cargo toolchain or local repository checkout is available in this execution environment, and GitHub Actions were not run.
 
 ### Remaining KRP-020 acceptance
 
