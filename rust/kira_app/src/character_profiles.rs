@@ -307,7 +307,10 @@ where
                 for raw in snapshot.profiles {
                     match normalize_profile_value(raw, None) {
                         Ok(profile) => {
-                            profiles.insert(profile.id.clone(), profile);
+                            if profiles.insert(profile.id.clone(), profile).is_some() {
+                                warnings.push("A duplicate character profile ID was collapsed.".into());
+                                repaired = true;
+                            }
                         }
                         Err(_) => {
                             warnings.push("An invalid character profile was skipped.".into());
@@ -913,6 +916,38 @@ mod tests {
             handle.with(|store| Ok(store.active_id().to_owned())),
             Err(ProfileError::NotReady)
         );
+    }
+
+    #[test]
+    fn built_in_refresh_updates_only_legacy_stock_traits_and_preserves_user_tuning() {
+        let mut legacy = default_kira();
+        legacy.description = LEGACY_KIRA_DESCRIPTION.into();
+        legacy.system_prompt = "old bundled prompt".into();
+        legacy.built_in = false;
+        legacy.traits.insert("warmth".into(), 0.76);
+        legacy.traits.insert("playfulness".into(), 0.65);
+        legacy.traits.insert("curiosity".into(), 0.42);
+        let mut repository = MemoryRepository {
+            snapshot: Some(ProfileRegistrySnapshot {
+                profiles: vec![serde_json::to_value(legacy).expect("profile")],
+                active_id: "kira".into(),
+                revision: 1,
+            }),
+            revision: 1,
+        };
+        let store = CharacterProfileStore::open(
+            repository,
+            MemoryCleaner::default(),
+            default_kira(),
+            None,
+        ).expect("refresh");
+        let refreshed = store.get("kira").expect("Kira");
+        assert_eq!(refreshed.description, default_kira().description);
+        assert_eq!(refreshed.system_prompt, default_kira().system_prompt);
+        assert!(refreshed.built_in);
+        assert_eq!(refreshed.traits.get("warmth"), Some(&0.9));
+        assert_eq!(refreshed.traits.get("playfulness"), Some(&0.8));
+        assert_eq!(refreshed.traits.get("curiosity"), Some(&0.42));
     }
 
     #[test]
