@@ -1,5 +1,6 @@
 #![cfg(feature = "python-extension")]
 
+#[allow(dead_code, unused_imports)]
 mod local_runtime;
 
 use kira_voice_runtime::{
