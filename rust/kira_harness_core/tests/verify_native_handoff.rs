@@ -185,7 +185,7 @@ fn native_calls_are_recorded_in_canonical_form_and_text_calls_are_not_duplicated
     );
     assert_eq!(assistant[1], "(tool request)");
     assert_eq!(
-        canonical_call(&call("x", "{\\\"ok\\\":true}")).unwrap(),
+        canonical_call(&call("x", "{\"ok\":true}")).unwrap(),
         "<kira_tool>{\"args\":{\"ok\":true},\"tool\":\"x\"}</kira_tool>"
     );
     assert!(canonical_call(&call("x", "not json")).is_err());
