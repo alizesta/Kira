@@ -582,6 +582,7 @@ mod tests {
             coordinator.delete_profile("kira"),
             Err(CharacterSessionError::Profile(ProfileError::CannotDeleteBuiltIn))
         );
+        assert!(session_handle.open(&ch("kira"), sid("s-kira-after")).is_ok());
         runtime.shutdown();
         std::fs::remove_dir_all(directory).expect("cleanup");
     }
