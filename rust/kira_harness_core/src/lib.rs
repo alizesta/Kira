@@ -284,7 +284,7 @@ mod python {
 
     #[cfg(feature = "store")]
     #[pyclass(name = "RunStore")]
-    struct PyRunStore(crate::store::RunStore);
+    pub(crate) struct PyRunStore(pub(crate) std::sync::Arc<crate::store::RunStore>);
 
     #[cfg(feature = "store")]
     #[pymethods]
@@ -297,7 +297,7 @@ mod python {
                 Some(p) => crate::store::RunStore::open(std::path::Path::new(p)),
                 None => crate::store::RunStore::in_memory(),
             };
-            store.map(Self).map_err(err)
+            store.map(|store| Self(std::sync::Arc::new(store))).map_err(err)
         }
         fn create(&self, run_id: &str, character: &str, now: i64) -> PyResult<(String, u64)> {
             self.0
@@ -368,6 +368,10 @@ mod python {
     }
 
     #[cfg(feature = "store")]
+    #[path = "python_engine.rs"]
+    mod python_engine;
+
+    #[cfg(feature = "store")]
     fn err(e: crate::store::StoreError) -> PyErr {
         PyValueError::new_err(e.to_string())
     }
@@ -415,6 +419,8 @@ mod python {
         m.add_class::<PyBudget>()?;
         #[cfg(feature = "store")]
         m.add_class::<PyRunStore>()?;
+        #[cfg(feature = "store")]
+        m.add_class::<python_engine::PyHarnessEngine>()?;
         m.add_function(wrap_pyfunction!(sensitive_name, m)?)?;
         m.add_function(wrap_pyfunction!(path_inside, m)?)?;
         m.add_function(wrap_pyfunction!(path_root_of, m)?)?;
