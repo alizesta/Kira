@@ -193,6 +193,10 @@ impl PyHarnessEngine {
         max_turns: u32,
         max_active_seconds: u64,
     ) -> PyResult<Option<Py<PyDict>>> {
+        let subscribers = {
+            let inner = self.lock_inner()?;
+            inner.subscribers.iter().map(|callback| callback.clone_ref(py)).collect::<Vec<_>>()
+        };
         let inner = Arc::clone(&self.inner);
         let restored = py
             .detach(move || -> Result<bool, String> {
@@ -202,7 +206,7 @@ impl PyHarnessEngine {
                 let store = Arc::clone(&inner.store);
                 let policy_version = inner.policy_version.clone();
                 let mut engine = make_engine(&store, policy_version);
-                let state = engine
+                let mut state = engine
                     .restore(
                         &run_id,
                         Limits {
@@ -211,6 +215,13 @@ impl PyHarnessEngine {
                         },
                     )
                     .map_err(|error| error.to_string())?;
+                if !subscribers.is_empty() {
+                    if let Some(restored) = state.as_mut() {
+                        restored.subscribe(move |id, sequence, status| {
+                            notify_all(&subscribers, id, sequence, status);
+                        });
+                    }
+                }
                 inner.state = state;
                 Ok(inner.state.is_some())
             })
