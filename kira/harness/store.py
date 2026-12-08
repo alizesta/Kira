@@ -88,13 +88,18 @@ class RunStorePending:
         if run_id is None:
             return self.forget(owner)
         with self.lock:
-            existing = {}
+            existing = None
             for rid, payload in self.runs.pending_all():       # keep the Run's ticket and checkpoint the runtime wrote (HNS-036)
                 if rid == run_id:
                     try:
                         existing = json.loads(payload)
-                    except ValueError:
-                        existing = {}
+                    except (TypeError, ValueError):
+                        existing = None
+                    break
+            if not isinstance(existing, dict):
+                self._ids.pop(owner, None)
+                self.runs.take_pending(run_id)
+                return
             merged = {**existing, **record, "owner": owner}
             # Rust checkpoints bind the exact canonical JSON argument string into their approval ticket.
             # The UI supplies a decoded dict; verify it, but never replace the signed payload value.
