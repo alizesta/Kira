@@ -4,6 +4,7 @@
 
 pub mod cancel;
 pub mod events;
+pub mod memory_emotion;
 pub mod session;
 
 use kira_core::boundary::IntoEnvelope;
