@@ -1,0 +1,817 @@
+//! Persistent character-profile CRUD and per-character data cleanup (KRP-017).
+//!
+//! Profile identity is separate from Settings values and Session identity. The repository
+//! stores only the registry document; character-scoped domain data remains with its owner.
+
+use kira_core::boundary::IntoEnvelope;
+use kira_core::CharacterId;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const PROFILE_SCHEMA_VERSION: u32 = 1;
+const DEFAULT_CHARACTER_ID: &str = "kira";
+static PROFILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CharacterProfile {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub notes: String,
+    pub system_prompt: String,
+    pub traits: BTreeMap<String, f64>,
+    pub built_in: bool,
+}
+
+impl Default for CharacterProfile {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            description: String::new(),
+            notes: String::new(),
+            system_prompt: String::new(),
+            traits: BTreeMap::new(),
+            built_in: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ProfileRegistrySnapshot {
+    pub profiles: Vec<Value>,
+    pub active_id: String,
+    pub revision: u64,
+}
+
+pub trait CharacterProfileRepository: Send {
+    fn load(&mut self) -> Result<Option<ProfileRegistrySnapshot>, ProfileError>;
+    fn commit(
+        &mut self,
+        expected_revision: u64,
+        profiles: &[CharacterProfile],
+        active_id: &str,
+    ) -> Result<u64, ProfileError>;
+    fn preserve_corrupt(&mut self) -> Result<(), ProfileError>;
+}
+
+pub struct JsonFileCharacterProfileRepository {
+    path: PathBuf,
+}
+
+impl JsonFileCharacterProfileRepository {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    fn read_bytes(&self) -> Result<Option<Vec<u8>>, ProfileError> {
+        match fs::read(&self.path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(ProfileError::Persistence),
+        }
+    }
+
+    fn corrupt_backup_path(&self) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0);
+        let sequence = PROFILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let name = self.path.file_name().and_then(|value| value.to_str()).unwrap_or("profiles.json");
+        self.path.with_file_name(format!(
+            "{name}.corrupt-{stamp}-{}-{sequence}",
+            std::process::id()
+        ))
+    }
+}
+
+impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
+    fn load(&mut self) -> Result<Option<ProfileRegistrySnapshot>, ProfileError> {
+        let Some(bytes) = self.read_bytes()? else {
+            return Ok(None);
+        };
+        let document: Value =
+            serde_json::from_slice(&bytes).map_err(|_| ProfileError::CorruptRegistry)?;
+        let object = document.as_object().ok_or(ProfileError::CorruptRegistry)?;
+        let schema = object.get("schema").and_then(Value::as_u64).unwrap_or(1);
+        if schema > u64::from(PROFILE_SCHEMA_VERSION) {
+            return Err(ProfileError::FutureSchema);
+        }
+        let active_id = object.get("active_id")
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_CHARACTER_ID)
+            .to_owned();
+        let profiles = match object.get("profiles") {
+            Some(Value::Array(values)) => values.clone(),
+            Some(Value::Object(values)) => values.iter().map(|(id, value)| {
+                let mut profile = value.clone();
+                if let Some(profile) = profile.as_object_mut() {
+                    profile.entry("id".into()).or_insert_with(|| Value::String(id.clone()));
+                }
+                profile
+            }).collect(),
+            None => Vec::new(),
+            _ => return Err(ProfileError::CorruptRegistry),
+        };
+        Ok(Some(ProfileRegistrySnapshot {
+            profiles,
+            active_id,
+            revision: revision_of(&bytes),
+        }))
+    }
+
+    fn commit(
+        &mut self,
+        expected_revision: u64,
+        profiles: &[CharacterProfile],
+        active_id: &str,
+    ) -> Result<u64, ProfileError> {
+        let current_bytes = self.read_bytes()?;
+        let current_revision = current_bytes.as_deref().map(revision_of).unwrap_or(0);
+        if current_revision != expected_revision {
+            return Err(ProfileError::ConcurrentUpdate);
+        }
+
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent).map_err(|_| ProfileError::Persistence)?;
+
+        if let Some(bytes) = current_bytes.as_deref() {
+            let backup = self.path.with_file_name(format!(
+                "{}.backup-{current_revision:016x}",
+                self.path.file_name().and_then(|value| value.to_str()).unwrap_or("profiles.json")
+            ));
+            if !backup.exists() {
+                write_new_synced(&backup, bytes)?;
+            }
+            if fs::read(&backup).map_err(|_| ProfileError::Persistence)? != bytes {
+                return Err(ProfileError::BackupVerification);
+            }
+        }
+
+        let document = serde_json::json!({
+            "schema": PROFILE_SCHEMA_VERSION,
+            "active_id": active_id,
+            "profiles": profiles,
+        });
+        let serialized = serde_json::to_vec_pretty(&document).map_err(|_| ProfileError::Serialization)?;
+        let sequence = PROFILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temp = self.path.with_file_name(format!(
+            ".{}.{}.{}.tmp",
+            self.path.file_name().and_then(|value| value.to_str()).unwrap_or("profiles"),
+            std::process::id(),
+            sequence
+        ));
+        write_new_synced(&temp, &serialized)?;
+        if replace_file_atomically(&temp, &self.path).is_err() {
+            let _ = fs::remove_file(&temp);
+            return Err(ProfileError::AtomicReplace);
+        }
+        #[cfg(unix)]
+        if let Ok(directory) = File::open(parent) {
+            directory.sync_all().map_err(|_| ProfileError::Persistence)?;
+        }
+        Ok(revision_of(&serialized))
+    }
+
+    fn preserve_corrupt(&mut self) -> Result<(), ProfileError> {
+        let Some(bytes) = self.read_bytes()? else {
+            return Ok(());
+        };
+        let backup = self.corrupt_backup_path();
+        write_new_synced(&backup, &bytes)?;
+        if fs::read(&backup).map_err(|_| ProfileError::Persistence)? != bytes {
+            return Err(ProfileError::BackupVerification);
+        }
+        fs::remove_file(&self.path).map_err(|_| ProfileError::Persistence)?;
+        Ok(())
+    }
+}
+
+pub trait ProfileDataCleaner: Send + Sync {
+    /// Removes only the deleted profile's private data directory, never shared history or facts.
+    fn remove_profile_data(&self, profile_id: &str) -> Result<(), ProfileError>;
+}
+
+pub struct FileSystemProfileDataCleaner {
+    characters_dir: PathBuf,
+}
+
+impl FileSystemProfileDataCleaner {
+    pub fn new(data_dir: impl Into<PathBuf>) -> Self {
+        Self { characters_dir: data_dir.into().join("characters") }
+    }
+}
+
+impl ProfileDataCleaner for FileSystemProfileDataCleaner {
+    fn remove_profile_data(&self, profile_id: &str) -> Result<(), ProfileError> {
+        validate_profile_id(profile_id)?;
+        let directory = self.characters_dir.join(profile_id);
+        match fs::remove_dir_all(directory) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(ProfileError::CleanupPending),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CharacterProfilePatch {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub notes: Option<String>,
+    pub system_prompt: Option<String>,
+    pub traits: Option<BTreeMap<String, f64>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProfileDeleteResult {
+    pub deleted: bool,
+    pub active_id: String,
+    pub cleanup_pending: bool,
+}
+
+pub struct CharacterProfileStore<R, C> {
+    repository: R,
+    cleaner: C,
+    profiles: BTreeMap<String, CharacterProfile>,
+    active_id: String,
+    default_traits: BTreeMap<String, f64>,
+    revision: u64,
+    warnings: Vec<String>,
+}
+
+impl<R, C> CharacterProfileStore<R, C>
+where
+    R: CharacterProfileRepository,
+    C: ProfileDataCleaner,
+{
+    pub fn open(
+        mut repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        requested_active: Option<&str>,
+    ) -> Result<Self, ProfileError> {
+        let default_kira = normalize_profile(default_kira)?;
+        if default_kira.id != DEFAULT_CHARACTER_ID || !default_kira.built_in {
+            return Err(ProfileError::InvalidDefaultProfile);
+        }
+
+        let mut warnings = Vec::new();
+        let loaded = match repository.load() {
+            Ok(value) => value,
+            Err(ProfileError::CorruptRegistry) => {
+                repository.preserve_corrupt()?;
+                warnings.push("The corrupt character registry was preserved; the default profile was restored.".into());
+                None
+            }
+            Err(error) => return Err(error),
+        };
+
+        let (mut profiles, mut active_id, mut revision, mut changed) = match loaded {
+            Some(snapshot) => {
+                let mut profiles = BTreeMap::new();
+                for raw in snapshot.profiles {
+                    match normalize_profile_value(raw, None) {
+                        Ok(profile) => {
+                            profiles.insert(profile.id.clone(), profile);
+                        }
+                        Err(_) => warnings.push("An invalid character profile was skipped.".into()),
+                    }
+                }
+                (profiles, snapshot.active_id, snapshot.revision, false)
+            }
+            None => (BTreeMap::new(), requested_active.unwrap_or(DEFAULT_CHARACTER_ID).to_owned(), 0, true),
+        };
+
+        match profiles.get_mut(DEFAULT_CHARACTER_ID) {
+            Some(profile) => {
+                if profile.system_prompt != default_kira.system_prompt {
+                    profile.system_prompt = default_kira.system_prompt.clone();
+                    changed = true;
+                }
+                if !profile.built_in {
+                    profile.built_in = true;
+                    changed = true;
+                }
+                if profile.description.is_empty() {
+                    profile.description = default_kira.description.clone();
+                    changed = true;
+                }
+                for (key, value) in &default_kira.traits {
+                    if !profile.traits.contains_key(key) {
+                        profile.traits.insert(key.clone(), *value);
+                        changed = true;
+                    }
+                }
+            }
+            None => {
+                profiles.insert(DEFAULT_CHARACTER_ID.to_owned(), default_kira.clone());
+                changed = true;
+            }
+        }
+
+        if !profiles.contains_key(&active_id) {
+            active_id = requested_active
+                .filter(|id| profiles.contains_key(*id))
+                .unwrap_or(DEFAULT_CHARACTER_ID)
+                .to_owned();
+            changed = true;
+        }
+
+        let mut store = Self {
+            repository,
+            cleaner,
+            profiles,
+            active_id,
+            default_traits: default_kira.traits,
+            revision,
+            warnings,
+        };
+        if changed {
+            revision = store.persist()?;
+            store.revision = revision;
+        }
+        Ok(store)
+    }
+
+    pub fn list(&self) -> Vec<CharacterProfile> {
+        let mut profiles: Vec<_> = self.profiles.values().cloned().collect();
+        profiles.sort_by(|left, right| {
+            let left_active = left.id == self.active_id;
+            let right_active = right.id == self.active_id;
+            right_active.cmp(&left_active)
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+        });
+        profiles
+    }
+
+    pub fn get(&self, profile_id: &str) -> Option<CharacterProfile> {
+        self.profiles.get(profile_id).cloned()
+    }
+
+    pub fn active_profile(&self) -> Option<CharacterProfile> {
+        self.get(&self.active_id).or_else(|| self.get(DEFAULT_CHARACTER_ID))
+    }
+
+    pub fn active_id(&self) -> &str {
+        &self.active_id
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    pub fn set_active(&mut self, profile_id: &str) -> Result<CharacterProfile, ProfileError> {
+        let profile = self.profiles.get(profile_id).cloned().ok_or(ProfileError::UnknownProfile)?;
+        if self.active_id != profile_id {
+            let next_active = profile_id.to_owned();
+            let revision = self.repository.commit(
+                self.revision,
+                &self.profile_values(),
+                &next_active,
+            )?;
+            self.active_id = next_active;
+            self.revision = revision;
+        }
+        Ok(profile)
+    }
+
+    pub fn create(&mut self, name: &str, description: &str) -> Result<CharacterProfile, ProfileError> {
+        let name = truncate_chars(name.trim(), 80);
+        if name.is_empty() {
+            return Err(ProfileError::InvalidProfile);
+        }
+        let id = self.new_profile_id(&name);
+        let profile = normalize_profile(CharacterProfile {
+            id: id.clone(),
+            name,
+            description: truncate_chars(description.trim(), 4000),
+            notes: String::new(),
+            system_prompt: String::new(),
+            traits: self.default_traits.clone(),
+            built_in: false,
+        })?;
+        let mut next = self.profile_values();
+        next.push(profile.clone());
+        let revision = self.repository.commit(self.revision, &next, &id)?;
+        self.profiles.insert(id.clone(), profile.clone());
+        self.active_id = id;
+        self.revision = revision;
+        Ok(profile)
+    }
+
+    pub fn update(
+        &mut self,
+        profile_id: &str,
+        patch: CharacterProfilePatch,
+    ) -> Result<CharacterProfile, ProfileError> {
+        let mut profile = self.profiles.get(profile_id).cloned().ok_or(ProfileError::UnknownProfile)?;
+        if let Some(value) = patch.name {
+            profile.name = value;
+        }
+        if let Some(value) = patch.description {
+            profile.description = value;
+        }
+        if let Some(value) = patch.notes {
+            profile.notes = value;
+        }
+        if let Some(value) = patch.system_prompt {
+            profile.system_prompt = value;
+        }
+        if let Some(value) = patch.traits {
+            profile.traits = value;
+        }
+        let profile = normalize_profile(profile)?;
+        let mut next = self.profile_values();
+        if let Some(existing) = next.iter_mut().find(|item| item.id == profile_id) {
+            *existing = profile.clone();
+        } else {
+            return Err(ProfileError::UnknownProfile);
+        }
+        let revision = self.repository.commit(self.revision, &next, &self.active_id)?;
+        self.profiles.insert(profile_id.to_owned(), profile.clone());
+        self.revision = revision;
+        Ok(profile)
+    }
+
+    pub fn delete(&mut self, profile_id: &str) -> Result<ProfileDeleteResult, ProfileError> {
+        validate_profile_id(profile_id)?;
+        if profile_id == DEFAULT_CHARACTER_ID {
+            return Err(ProfileError::CannotDeleteBuiltIn);
+        }
+        if !self.profiles.contains_key(profile_id) {
+            return Ok(ProfileDeleteResult {
+                deleted: false,
+                active_id: self.active_id.clone(),
+                cleanup_pending: false,
+            });
+        }
+        let mut next = self.profile_values();
+        next.retain(|profile| profile.id != profile_id);
+        let next_active = if self.active_id == profile_id {
+            DEFAULT_CHARACTER_ID.to_owned()
+        } else {
+            self.active_id.clone()
+        };
+        let revision = self.repository.commit(self.revision, &next, &next_active)?;
+        self.profiles.remove(profile_id);
+        self.active_id = next_active;
+        self.revision = revision;
+        let cleanup_pending = self.cleaner.remove_profile_data(profile_id).is_err();
+        Ok(ProfileDeleteResult {
+            deleted: true,
+            active_id: self.active_id.clone(),
+            cleanup_pending,
+        })
+    }
+
+    fn profile_values(&self) -> Vec<CharacterProfile> {
+        self.profiles.values().cloned().collect()
+    }
+
+    fn persist(&mut self) -> Result<u64, ProfileError> {
+        self.repository.commit(self.revision, &self.profile_values(), &self.active_id)
+    }
+
+    fn new_profile_id(&self, name: &str) -> String {
+        let mut slug = String::new();
+        let mut separator = false;
+        for character in name.chars() {
+            if character.is_ascii_alphanumeric() {
+                slug.push(character.to_ascii_lowercase());
+                separator = false;
+            } else if !slug.is_empty() && !separator {
+                slug.push('-');
+                separator = true;
+            }
+            if slug.len() >= 40 {
+                break;
+            }
+        }
+        let slug = slug.trim_matches('-');
+        let base = if slug.is_empty() { "character" } else { slug };
+        loop {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_millis() as u64)
+                .unwrap_or(0);
+            let sequence = PROFILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let candidate = format!("{base}-{stamp:016x}-{sequence:016x}");
+            if !self.profiles.contains_key(&candidate) {
+                return candidate;
+            }
+        }
+    }
+}
+
+fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -> Result<CharacterProfile, ProfileError> {
+    let mut value = value;
+    if let (Some(id), Some(object)) = (fallback_id, value.as_object_mut()) {
+        object.entry("id".into()).or_insert_with(|| Value::String(id.to_owned()));
+    }
+    let profile: CharacterProfile =
+        serde_json::from_value(value).map_err(|_| ProfileError::InvalidProfile)?;
+    normalize_profile(profile)
+}
+
+fn normalize_profile(mut profile: CharacterProfile) -> Result<CharacterProfile, ProfileError> {
+    validate_profile_id(&profile.id)?;
+    profile.name = truncate_chars(profile.name.trim(), 80);
+    if profile.name.is_empty() {
+        return Err(ProfileError::InvalidProfile);
+    }
+    profile.description = truncate_chars(profile.description.trim(), 4000);
+    profile.notes = truncate_chars(profile.notes.trim(), 12000);
+    profile.system_prompt = truncate_chars(profile.system_prompt.trim(), 30000);
+    profile.traits.retain(|key, value| !key.is_empty() && key.len() <= 64 && value.is_finite());
+    for value in profile.traits.values_mut() {
+        *value = value.clamp(0.0, 1.0);
+    }
+    Ok(profile)
+}
+
+fn validate_profile_id(profile_id: &str) -> Result<(), ProfileError> {
+    if profile_id.is_empty()
+        || profile_id.len() > 80
+        || !profile_id.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+        })
+    {
+        return Err(ProfileError::InvalidProfile);
+    }
+    CharacterId::new(profile_id.to_owned()).map_err(|_| ProfileError::InvalidProfile)?;
+    Ok(())
+}
+
+fn truncate_chars(value: &str, limit: usize) -> String {
+    value.chars().take(limit).collect()
+}
+
+fn revision_of(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), ProfileError> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|_| ProfileError::Persistence)?;
+    file.write_all(bytes).map_err(|_| ProfileError::Persistence)?;
+    file.sync_all().map_err(|_| ProfileError::Persistence)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+#[link(name = "Kernel32")]
+extern "system" {
+    fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
+}
+
+#[cfg(windows)]
+fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    let result = unsafe {
+        MoveFileExW(
+            source_wide.as_ptr(),
+            destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if result == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
+#[cfg(not(windows))]
+fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
+    fs::rename(source, destination)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfileError {
+    InvalidDefaultProfile,
+    InvalidProfile,
+    UnknownProfile,
+    CannotDeleteBuiltIn,
+    CorruptRegistry,
+    FutureSchema,
+    ConcurrentUpdate,
+    BackupVerification,
+    AtomicReplace,
+    Persistence,
+    Serialization,
+    CleanupPending,
+}
+
+impl std::fmt::Display for ProfileError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidDefaultProfile => "default character profile is invalid",
+            Self::InvalidProfile => "character profile is invalid",
+            Self::UnknownProfile => "character profile is not available",
+            Self::CannotDeleteBuiltIn => "built-in character profile cannot be deleted",
+            Self::CorruptRegistry => "character profile registry is corrupt",
+            Self::FutureSchema => "character profile registry is newer than this application",
+            Self::ConcurrentUpdate => "character profiles changed concurrently",
+            Self::BackupVerification => "character profile backup verification failed",
+            Self::AtomicReplace => "character profile replacement failed",
+            Self::Persistence => "character profile persistence failed",
+            Self::Serialization => "character profile serialization failed",
+            Self::CleanupPending => "character profile data cleanup is pending",
+        })
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
+impl IntoEnvelope for ProfileError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidProfile | Self::InvalidDefaultProfile => "character.invalid",
+            Self::UnknownProfile => "character.not_found",
+            Self::CannotDeleteBuiltIn => "character.protected",
+            Self::CorruptRegistry | Self::FutureSchema => "character.registry",
+            Self::ConcurrentUpdate => "character.conflict",
+            Self::CleanupPending => "character.cleanup_pending",
+            _ => "character.persistence",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::InvalidProfile | Self::InvalidDefaultProfile => "The character profile is invalid.",
+            Self::UnknownProfile => "The requested character profile is not available.",
+            Self::CannotDeleteBuiltIn => "The built-in character cannot be deleted.",
+            Self::CorruptRegistry => "Character profiles could not be loaded safely.",
+            Self::FutureSchema => "Character profiles were created by a newer application version.",
+            Self::ConcurrentUpdate => "Character profiles changed in another operation; reload before retrying.",
+            Self::CleanupPending => "The profile was removed; its private data cleanup is pending.",
+            _ => "Character profiles could not be saved safely.",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct MemoryRepository {
+        snapshot: Option<ProfileRegistrySnapshot>,
+        revision: u64,
+    }
+
+    impl CharacterProfileRepository for MemoryRepository {
+        fn load(&mut self) -> Result<Option<ProfileRegistrySnapshot>, ProfileError> {
+            Ok(self.snapshot.clone())
+        }
+
+        fn commit(
+            &mut self,
+            expected_revision: u64,
+            profiles: &[CharacterProfile],
+            active_id: &str,
+        ) -> Result<u64, ProfileError> {
+            if expected_revision != self.revision {
+                return Err(ProfileError::ConcurrentUpdate);
+            }
+            self.revision = self.revision.wrapping_add(1).max(1);
+            self.snapshot = Some(ProfileRegistrySnapshot {
+                profiles: profiles.iter()
+                    .map(serde_json::to_value)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| ProfileError::Serialization)?,
+                active_id: active_id.to_owned(),
+                revision: self.revision,
+            });
+            Ok(self.revision)
+        }
+
+        fn preserve_corrupt(&mut self) -> Result<(), ProfileError> {
+            self.snapshot = None;
+            self.revision = 0;
+            Ok(())
+        }
+    }
+
+    #[derive(Default)]
+    struct MemoryCleaner(std::sync::Mutex<Vec<String>>);
+
+    impl ProfileDataCleaner for MemoryCleaner {
+        fn remove_profile_data(&self, profile_id: &str) -> Result<(), ProfileError> {
+            self.0.lock().map_err(|_| ProfileError::CleanupPending)?
+                .push(profile_id.to_owned());
+            Ok(())
+        }
+    }
+
+    fn default_kira() -> CharacterProfile {
+        CharacterProfile {
+            id: "kira".into(),
+            name: "Kira".into(),
+            description: "Built-in Kira profile".into(),
+            notes: String::new(),
+            system_prompt: "Code-owned Kira identity".into(),
+            traits: BTreeMap::from([("warmth".into(), 0.9), ("playfulness".into(), 0.8)]),
+            built_in: true,
+        }
+    }
+
+    fn open_store() -> CharacterProfileStore<MemoryRepository, MemoryCleaner> {
+        CharacterProfileStore::open(
+            MemoryRepository::default(),
+            MemoryCleaner::default(),
+            default_kira(),
+            None,
+        ).expect("profile store")
+    }
+
+    #[test]
+    fn creates_updates_and_activates_a_custom_profile() {
+        let mut store = open_store();
+        let created = store.create("Ren", "A custom character").expect("create");
+        assert_ne!(created.id, "kira");
+        assert_eq!(store.active_id(), created.id);
+        let updated = store.update(&created.id, CharacterProfilePatch {
+            notes: Some("user notes".into()),
+            traits: Some(BTreeMap::from([("warmth".into(), 1.5)])),
+            ..CharacterProfilePatch::default()
+        }).expect("update");
+        assert_eq!(updated.notes, "user notes");
+        assert_eq!(updated.traits.get("warmth"), Some(&1.0));
+        assert_eq!(store.set_active("kira").expect("activate").id, "kira");
+    }
+
+    #[test]
+    fn built_in_kira_cannot_be_deleted_and_custom_delete_cleans_only_its_profile_data() {
+        let mut store = open_store();
+        assert_eq!(store.delete("kira"), Err(ProfileError::CannotDeleteBuiltIn));
+        let created = store.create("Mika", "").expect("create");
+        let deleted = store.delete(&created.id).expect("delete");
+        assert!(deleted.deleted);
+        assert_eq!(deleted.active_id, "kira");
+        assert!(!deleted.cleanup_pending);
+        assert_eq!(
+            store.cleaner.0.lock().expect("cleaner").as_slice(),
+            [created.id.as_str()]
+        );
+    }
+
+    #[test]
+    fn invalid_or_foreign_profile_ids_are_rejected() {
+        assert_eq!(validate_profile_id("../outside"), Err(ProfileError::InvalidProfile));
+        assert_eq!(validate_profile_id("a".repeat(81).as_str()), Err(ProfileError::InvalidProfile));
+        assert!(validate_profile_id("custom_character-1").is_ok());
+    }
+
+    #[test]
+    fn persisted_profile_names_and_prompts_are_bounded_and_traits_are_finite() {
+        let mut profile = default_kira();
+        profile.name = "N".repeat(100);
+        profile.system_prompt = "P".repeat(31_000);
+        profile.traits.insert("nan".into(), f64::NAN);
+        let normalized = normalize_profile(profile).expect("normalize");
+        assert_eq!(normalized.name.chars().count(), 80);
+        assert_eq!(normalized.system_prompt.chars().count(), 30_000);
+        assert!(!normalized.traits.contains_key("nan"));
+    }
+
+    #[test]
+    fn filesystem_repository_replaces_existing_file_and_preserves_backup() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-profiles-repo-{}-{}",
+            std::process::id(),
+            PROFILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("profiles.json");
+        let mut repository = JsonFileCharacterProfileRepository::new(&path);
+        let first = [default_kira()];
+        let first_revision = repository.commit(0, &first, "kira").expect("first commit");
+        let second = [CharacterProfile {
+            name: "Kira Updated".into(),
+            ..default_kira()
+        }];
+        repository.commit(first_revision, &second, "kira").expect("replace");
+        let loaded = repository.load().expect("load").expect("snapshot");
+        assert_eq!(loaded.profiles[0]["name"], "Kira Updated");
+        let backup = path.with_file_name(format!("profiles.json.backup-{first_revision:016x}"));
+        assert!(backup.exists());
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+}
