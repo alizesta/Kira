@@ -60,3 +60,63 @@ Implementation should remain small and domain-neutral. The following is the prop
 ## Status
 
 **KRP-011 is not complete.** This is a source gap analysis and proposed minimal boundary only. No code, manifest, dependency, lockfile, generated artifact, or runtime behavior was changed. Implementation is intentionally held until KRP-005's executable regression baseline is captured.
+
+
+## Concrete implementation shape and cross-contract alignment
+
+This section narrows the post-baseline implementation so KRP-011 does not create competing versions of contracts already frozen by KRP-004. These are implementation decisions to apply only after the executable KRP-005 baseline is captured; they are not source changes.
+
+### Typed identity
+
+Use distinct opaque newtypes rather than one interchangeable generic ID:
+
+- `RequestId` — one request lifecycle; maps to IPC v1 `request_id`.
+- `SessionId` — one live interaction session; maps to IPC v1 `session_id`.
+- `RunId` — one durable Harness execution; owned by the Runtime/Harness boundary.
+- `CorrelationId` — joins diagnostics/events across a broader operation when a request ID alone is insufficient.
+- `EventId` — identifies one emitted event and supports deduplication.
+
+Retain `CharacterId` unchanged. Do not silently narrow existing accepted values or serialized forms. Each constructor must apply the bounds of its owning contract (IPC session IDs currently allow up to 128 characters; the top-level request/event ID schema allows up to 256). IDs must remain non-interchangeable at compile time. Do not add a generic `EntityId` as a public escape hatch.
+
+### Time and deadlines
+
+Expose a small injected `Clock` port with two deliberately separate readings:
+
+- wall-clock UTC/Unix time for persisted timestamps and event serialization;
+- monotonic time for elapsed-time budgets and deadlines.
+
+A monotonic instant/deadline is process-local and must never be serialized or persisted. Provide a deterministic test clock that advances explicitly; tests must not sleep. The real clock adapter belongs outside the Kernel. The existing Harness `Budget` currently consumes `std::time::Instant`; migrate it to the shared abstraction only after its consumers and pause/resume behavior are covered, rather than adding a second competing budget implementation.
+
+### Stable safe errors
+
+Add a serializable application-facing envelope separate from `CoreError`. Keep source/storage errors private to their owner and translate them at the application/adapter boundary. Match the frozen IPC v1 vocabulary exactly at serialization: `code`, safe `message`, `recoverable`, and optional redacted `details`. The Kernel representation may carry an optional typed `CorrelationId`, but that internal field must not leak onto the v1 wire envelope unless the canonical schema is explicitly versioned.
+
+The mapping must preserve KRP-004's existing stable codes (`invalid_request`, `feature_unavailable`, `invalid_argument`, `internal_error`, `bridge_closed`); additional codes are additive and must have fixed semantics. Never serialize `CoreError::Sqlite`, filesystem errors, provider bodies, stack traces or Debug output. Existing `CoreError` may remain for local validation/SQLite compatibility during migration; do not make it the universal application error type.
+
+### Typed event envelope
+
+Define an immutable generic data envelope (typed payload, not arbitrary business logic) carrying:
+
+- typed `event_id` and stable `event_type`;
+- the payload's own non-zero contract version;
+- wall-clock occurrence timestamp;
+- optional character, session, request and correlation scope;
+- the typed domain payload.
+
+Map this to the existing IPC v1 envelope (`event_id`, `event_type`, ISO-8601 `timestamp`, optional `character_id`, `session_id`, `request_id`, `payload`) in the outer adapter. The shared envelope is not an event bus, queue, registry or subscription runtime. Keep `telemetry::RuntimeEvent` as best-effort diagnostics; do not conflate it with application/domain events.
+
+### Files and compatibility boundaries
+
+Expected first implementation surface, subject to the baseline and a fresh consumer audit:
+
+- `rust/kira-core/src/identity.rs` or focused sibling modules for distinct ID newtypes;
+- a new clock/deadline module alongside `time.rs`;
+- a separate safe application error-envelope module (do not serialize `CoreError`);
+- a typed event-envelope module that leaves event payload ownership in each domain;
+- `lib.rs` exports plus focused serialization, invalid-input, deterministic-clock and type-separation tests.
+
+Do not modify `kira/ui_bridge/ui-bridge-v1.schema.json`, generated Python/TypeScript files, persisted Emotion/Memory schemas, or domain DTO fields as part of this task unless a separate compatibility decision proves it necessary. The current IPC v1 `recoverable` field is authoritative for the wire mapping; do not introduce a parallel `retryable` spelling.
+
+### Current dependency/gate status
+
+The latest inspected `new-main` source confirms `kira-core` has only Serde as a required dependency (SQLite is optional), while `kira_harness_core` currently owns its own `Instant`-based `Budget` and no typed shared IDs. No additional dependency is justified by this contract. The KRP-005 baseline remains **BLOCKED**: this design addendum does not authorize implementation, and KRP-011 must not be marked complete until code, focused tests and the required Rust gates have actually run.
