@@ -184,7 +184,12 @@ fn native_calls_are_recorded_in_canonical_form_and_text_calls_are_not_duplicated
         "checking\n<kira_tool>{\"args\":{\"path\":\"a.txt\"},\"tool\":\"read_file\"}</kira_tool>"
     );
     assert_eq!(assistant[1], "(tool request)");
-    assert_eq!(canonical_call(&call("x", "not json")), "<kira_tool>{\"args\":{},\"tool\":\"x\"}</kira_tool>");
+    assert_eq!(
+        canonical_call(&call("x", "{\\\"ok\\\":true}")).unwrap(),
+        "<kira_tool>{\"args\":{\"ok\":true},\"tool\":\"x\"}</kira_tool>"
+    );
+    assert!(canonical_call(&call("x", "not json")).is_err());
+    assert!(canonical_call(&call("x", "[]")).is_err());
 }
 
 #[test]
