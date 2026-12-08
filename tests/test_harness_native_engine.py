@@ -100,6 +100,56 @@ class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
             "admitted", "context_ready", "model_turn", "finalizing", "completed"
         ])
 
+    def test_failed_capability_verifier_is_fed_back_as_an_error(self):
+        engine = self._engine()
+
+        class ToolThenAnswer:
+            def __init__(self):
+                self.turns = 0
+                self.seen = []
+
+            def turn(self, messages):
+                self.turns += 1
+                if self.turns == 1:
+                    return {
+                        "text": "",
+                        "calls": [{"tool": "write_file", "args_json": '{"path":"x.txt"}'}],
+                        "errors": [],
+                        "native": False,
+                    }
+                self.seen = list(messages)
+                return {"text": "The verification failed; I will not claim success.", "calls": [], "errors": [], "native": False}
+
+        class VerifyingActions(self.Actions):
+            def execute(self, tool, args_json, confirmed=False):
+                self.executed.append((tool, args_json, confirmed))
+                return {"status": "ok", "ok": True, "text": "written", "summary": ""}
+
+            def verify(self, tool, args_json, text):
+                self.assertion = (tool, args_json, text)
+                return False
+
+        model = ToolThenAnswer()
+        actions = VerifyingActions()
+        state = engine.submit(
+            model,
+            actions,
+            "run-pyo3-verifier",
+            "kira",
+            "write x.txt",
+            "session-verifier",
+            "conversation-verifier",
+            "chat",
+            max_turns=3,
+            max_active_seconds=30,
+        )
+
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(actions.executed, [("write_file", '{"path":"x.txt"}', False)])
+        self.assertEqual(actions.assertion, ("write_file", '{"path":"x.txt"}', "written"))
+        self.assertTrue(any("[result write_file error]" in item["content"] for item in model.seen))
+        self.assertTrue(any("could not be verified" in item["content"] for item in model.seen))
+
     def test_approval_resume_executes_once_and_completes(self):
         engine = self._engine()
         model = self.ConfirmationModel()
