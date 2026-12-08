@@ -799,7 +799,7 @@ fn secret_bearing_approval_arguments_are_never_written_to_pending_storage() {
     );
     let cancel = AtomicBool::new(false);
     let mut engine = rig.engine();
-    let state = engine.submit(
+    let mut state = engine.submit(
         &req("delete the resource"),
         LIM,
         &mut Ports { model: &mut model, actions: &mut actions, cancel: &cancel },
@@ -813,6 +813,16 @@ fn secret_bearing_approval_arguments_are_never_written_to_pending_storage() {
     assert!(!pending[0].1.contains("ticket"));
     assert!(pending[0].1.contains("checkpoint_unavailable"));
     assert!(engine.restore("r1", LIM).unwrap().is_none());
+
+    // The marker remains consumable by the live in-memory approval, but cannot restore after restart.
+    engine.resume(
+        &mut state,
+        true,
+        true,
+        &mut Ports { model: &mut model, actions: &mut actions, cancel: &cancel },
+    ).unwrap();
+    assert_eq!(state.status, Status::Completed);
+    assert_eq!(actions.0.ran, [("delete".to_owned(), true)]);
 }
 
 #[test]
