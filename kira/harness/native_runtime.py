@@ -146,6 +146,7 @@ class NativeRunState:
         self.active_used = 0.0
         self.active_start = 0.0
         self.last_result = None
+        self._terminal_metrics_recorded = False
         self._run_input = run_input
         self.sync(payload)
 
@@ -297,5 +298,6 @@ class RustHarnessRuntime:
         if state.run.status in (
             RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED,
             RunStatus.EXPIRED, RunStatus.SAFE_STOP, RunStatus.RECOVERY_REQUIRED,
-        ):
+        ) and not state._terminal_metrics_recorded:
             self.metrics.record(state.run.status.name)
+            state._terminal_metrics_recorded = True
