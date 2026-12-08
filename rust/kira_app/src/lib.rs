@@ -6,6 +6,7 @@ pub mod cancel;
 pub mod events;
 pub mod memory_emotion;
 pub mod session;
+pub mod settings;
 
 use kira_core::boundary::IntoEnvelope;
 use std::collections::{HashMap, HashSet};
