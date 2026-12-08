@@ -4,6 +4,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from kira.ui.pages._responsive_page_helper import normalize_page_widget
@@ -14,7 +15,7 @@ _APP = QApplication.instance() or QApplication([])
 def make_scroll_page():
     area = QScrollArea()
     area.setWidgetResizable(True)
-    area.setVerticalScrollBarPolicy(__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.ScrollBarAsNeeded)
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
 
     content = QWidget()
     layout = QVBoxLayout(content)
@@ -41,7 +42,7 @@ class ResponsivePageScrollTests(unittest.TestCase):
         )
         self.assertEqual(
             area.verticalScrollBarPolicy(),
-            __import__("PySide6.QtCore", fromlist=["Qt"]).Qt.ScrollBarAsNeeded,
+            Qt.ScrollBarAsNeeded,
         )
 
     def test_long_settings_content_remains_reachable_after_normalization(self):
