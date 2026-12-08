@@ -8,3 +8,5 @@ license = "LicenseRef-Proprietary"
 
 [dependencies]
 kira-core = { path = "../kira-core" }
+kira-emotional-engine = { path = "../emotional_engine" }
+kira-memory-engine = { path = "../memory_engine" }
