@@ -38,5 +38,5 @@ pub use vad::{SpeechEvent, SpeechEventKind, SpectralNoiseReducer, VadConfig, Vad
 
 pub use tts::{TtsCancellationToken, TtsEngineKind, TtsEvent, TtsMetrics, TtsProfileSnapshot, TtsProsodySnapshot, TtsScheduler, TtsSchedulerConfig, TtsSynthesis, DEFAULT_TTS_EVENT_CAPACITY, DEFAULT_TTS_PREFETCH_WINDOW};
 
-pub use tts_wav::{decode_pcm_wav, decode_wav_for_output, CloudWavAdapter, KittenWavAdapter, PiperWavAdapter, WavSynthesisBackend};
+pub use tts_wav::{decode_pcm_wav, decode_wav_for_output, CloudWavAdapter, KittenWavAdapter, PiperWavAdapter, RoutedWavTtsEngine, WavSynthesisBackend};
 pub use piper_host::PiperProcessBackend;
