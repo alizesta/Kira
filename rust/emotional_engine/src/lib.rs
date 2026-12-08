@@ -12,6 +12,7 @@ pub mod introspection;
 pub mod journaled_store;
 pub mod learning;
 pub mod legacy_import;
+pub mod legacy_restore;
 pub mod memory;
 pub mod persistence;
 pub mod policy;
@@ -46,7 +47,7 @@ pub use memory::{
     MemoryProvenance, MemorySpeaker,
 };
 pub use python_bridge::{PyCharacterState, PySelfAwarenessRuntime};
-pub use python_bridge::restore_stored_envelope;
+pub use legacy_restore::restore_stored_envelope;
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
 pub use self_awareness::{
