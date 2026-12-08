@@ -705,8 +705,9 @@ class ToolAgent(AutonomyMixin):
             try:
                 _pending, turn, run_state = paused
                 turn.runtime.cancel(run_state)
-            except Exception:  # noqa: BLE001 - continue clearing other pending sessions on failure
+            except Exception:  # noqa: BLE001 - preserve the ticket if durable cancellation failed
                 _LOGGER.exception("Could not synchronously cancel paused Harness Run for session %s", session)
+                continue
             paused_runs.pop(session, None)
             self._pending_by_session.pop(session, None)
             self._pending_new_sessions.discard(session)
