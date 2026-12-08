@@ -135,6 +135,14 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(port.execute("delete_file", "{}", True)["status"], "ok")
         self.assertEqual(dispatcher.calls, [("delete_file", {}, True)])
 
+    def test_legacy_and_native_adapters_share_the_same_capability_digest(self):
+        from kira.harness.capability_digest import capability_digest
+        from kira.harness.runtime import _capability
+
+        registry = _Registry()
+        self.assertEqual(capability_digest(registry, "read_file"), _capability(registry, "read_file"))
+        self.assertEqual(capability_digest(registry, "missing"), "")
+
     def test_action_port_preserves_dispatcher_execution_and_contract_digest(self):
         result = _ToolResult("get_datetime", "ok", "12:00", {}, level=1)
         dispatcher = _Dispatcher(result)
