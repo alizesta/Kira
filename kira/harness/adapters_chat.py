@@ -14,7 +14,6 @@ from .contracts.risk import risk_label
 from .contracts.identity import CharacterId, ConversationId, ProfileId, RunId, SessionId
 from .contracts.run import RunInput, RunStatus as S
 from .gateway import ModelGateway
-from .native_runtime import RustHarnessRuntime as HarnessRuntime
 from .verifiers import file_verifiers
 
 
@@ -128,9 +127,9 @@ class _RustActionPort:
             return False
 
     def capability(self, name: str) -> str:
-        # Keep the exact existing contract digest so pre-migration approval tickets remain verifiable.
-        from .runtime import _capability
-        return _capability(self.capabilities.agent.registry, name)
+        # Keep the exact persisted approval digest without importing the legacy execution loop.
+        from .capability_digest import capability_digest
+        return capability_digest(self.capabilities.agent.registry, name)
 
     @staticmethod
     def redact(text: str) -> str:
@@ -361,16 +360,20 @@ class RustHarnessRuntimeAdapter:
 
 
 def create_runtime(model, registry, **kwargs):
-    """Use Rust whenever the installed extension exports the engine; otherwise retain the staged Python path."""
+    """Use Rust when the extension exports the Engine; keep the legacy loop only as the explicit staged fallback."""
     from .native import core as native_core, HarnessUnavailable
+
+    def legacy_runtime():
+        from .runtime import HarnessRuntime as LegacyHarnessRuntime
+        return LegacyHarnessRuntime(model, registry, **kwargs)
 
     try:
         core = native_core()
     except HarnessUnavailable:
-        return HarnessRuntime(model, registry, **kwargs)
+        return legacy_runtime()
     if hasattr(core, "HarnessEngine"):
         return RustHarnessRuntimeAdapter(model, registry, **kwargs)
-    return HarnessRuntime(model, registry, **kwargs)
+    return legacy_runtime()
 
 
 def background_runtime(agent, router, system_prompt: str, *, max_turns: int = 4):
