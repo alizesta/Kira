@@ -699,6 +699,9 @@ impl<'a> Engine<'a> {
                     .set_step(&st.run_id, &step_id, "needs_confirm", (self.now_unix)())?;
                 let expires = (self.now_unix)() + APPROVAL_TTL_SECS;
                 let nonce = (self.nonce)();
+                if nonce.is_empty() || nonce.len() > 128 {
+                    return Err(EngineError::Admission("secure approval nonce unavailable"));
+                }
                 let t = ticket(
                     &st.run_id,
                     call,
