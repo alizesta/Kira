@@ -666,8 +666,28 @@ class ToolAgent(AutonomyMixin):
         return None
 
     # ------------------------------------------------------------ cancel (Stop button)
+    def _cancel_paused_runs(self, owner: str | None = None):
+        """Cancel paused runtimes before clearing their UI/store ownership."""
+        paused_runs = getattr(self, "_harness_paused", {})
+        targets = list(paused_runs.items()) if owner is None else (
+            [(owner, paused_runs[owner])] if owner in paused_runs else []
+        )
+        store = getattr(self, "_harness_store", None)
+        for session, paused in targets:
+            try:
+                _pending, turn, run_state = paused
+                turn.runtime.cancel(run_state)
+            except Exception:  # noqa: BLE001 - continue clearing other pending sessions on failure
+                _LOGGER.exception("Could not synchronously cancel paused Harness Run for session %s", session)
+            paused_runs.pop(session, None)
+            self._pending_by_session.pop(session, None)
+            self._pending_new_sessions.discard(session)
+            if store:
+                store.forget(session)
+
     def drop_all_pending(self):
         """Global stop: nothing that was waiting for approval may run later."""
+        self._cancel_paused_runs()
         store = getattr(self, "_harness_store", None)
         runs = getattr(store, "runs", None)
         if runs is not None:
@@ -677,7 +697,6 @@ class ToolAgent(AutonomyMixin):
             if store:
                 store.forget(owner)
         self._pending_new_sessions.clear()
-        getattr(self, "_harness_paused", {}).clear()
 
     def request_cancel(self, session_id: str | None = None):
         """Cancel one character's tool turn, or all tools for an application-wide safety/shutdown action."""
@@ -686,6 +705,7 @@ class ToolAgent(AutonomyMixin):
                 states = [self._fallback_turn_state, *self._session_states.values()]
             for state in states:
                 state.cancel.set()
+            self._cancel_paused_runs()
             self.registry.access.revoke_grants()
             WEB_CANCEL.cancel_all()
             return
@@ -693,6 +713,7 @@ class ToolAgent(AutonomyMixin):
         owner = str(session_id or "")
         with self._use_session(owner):
             self._cancel.set()
+            self._cancel_paused_runs(owner)
             self.registry.access.revoke_grants(owner)
             WEB_CANCEL.cancel_session(owner)
 
