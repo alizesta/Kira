@@ -145,7 +145,7 @@ A migration task is not complete if the new path works but the corresponding old
 
 > Feature-level Qt code must already have been deleted in the same task that migrated that feature. This phase is only for residual shared host infrastructure, global launch/dependency remnants and proving zero references.
 
-- [ ] **KRP-060 — Produce the exhaustive Qt/Python removal manifest.** Find all PySide6/Qt6/QtWebEngine/QWebChannel/QML imports, widgets, signals, slots, workers, themes, controllers, requirements, build hooks, launchers, installers, tests and Python runtime entry points. Separate historical documentation from production.
+- [~] **KRP-060 — Produce the exhaustive Qt/Python removal manifest.** @ChatGPT — source-only inventory of production Qt/PySide6 surfaces, bridge/transports, workers, themes, controllers, packaging and launch paths. Runtime/import reachability and owner-only Windows packaging checks will be explicitly separated; no deletion before each feature slice proves parity.
 - [ ] **KRP-061 — Close any remaining unmigrated legacy UI slice.** For each remaining screen/dialog/workflow, implement its Web/Tauri/Rust replacement, run parity/failure tests, switch callers and delete its Qt widget/controller and Qt-only tests in the same task/commit. No migrated screen may remain as an alternate.
 - [ ] **KRP-062 — Migrate all remaining Python application services.** Replace production business logic, service graph, state owners and persistence orchestration with Rust modules or explicit, isolated external adapters. Eliminate Python as a required runtime.
 - [ ] **KRP-063 — Remove Qt and Python bridge transports.** Delete QWebChannel, old UIBridgeRuntime transports and compatibility glue after all production UI traffic uses versioned Tauri IPC.
