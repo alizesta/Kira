@@ -6,7 +6,7 @@
 //! calls these synchronous, idempotent use cases through KRP-018.
 
 use crate::{RuntimeBuilder, Service};
-use kira_core::{CharacterId, Clock, IntoEnvelope};
+use kira_core::{boundary::IntoEnvelope, kernel::Clock, CharacterId};
 use kira_emotional_engine::{
     journaled_store as emotion_store, persistence as emotion_legacy_store, CharacterProfile,
     SelfAwarenessRuntime, SelfAwarenessView, UserSignal,
@@ -646,7 +646,7 @@ impl MemoryEmotionServices {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kira_core::ManualClock;
+    use kira_core::kernel::ManualClock;
     use std::{
         collections::BTreeMap,
         fs,
