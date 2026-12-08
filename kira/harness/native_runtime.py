@@ -35,16 +35,21 @@ class _ModelPort:
         # the initial Run message shifted past its reserved first-message slot.
         if hasattr(self.model, "history") and not self.model.history and messages:
             model_messages = [{"role": "system", "content": ""}, *messages]
-        native_turn = getattr(self.model, "native_turn", None)
-        native = native_turn(model_messages) if callable(native_turn) else None
-        if native is None:
-            text = str(self.model(model_messages) or "")
-            calls, errors = decode_calls(text, None)
-            native_mode = False
-        else:
-            text = str(native.get("text") or "")
-            calls, errors = decode_calls(None, native.get("tool_calls") or [])
-            native_mode = True
+        try:
+            native_turn = getattr(self.model, "native_turn", None)
+            native = native_turn(model_messages) if callable(native_turn) else None
+            if native is None:
+                text = str(self.model(model_messages) or "")
+                calls, errors = decode_calls(text, None)
+                native_mode = False
+            else:
+                text = str(native.get("text") or "")
+                calls, errors = decode_calls(None, native.get("tool_calls") or [])
+                native_mode = True
+        except BaseException:
+            if self.cancel_event.is_set():
+                self.engine.cancel()
+            raise
         if self.cancel_event.is_set():
             self.engine.cancel()
         encoded = [
@@ -88,11 +93,13 @@ class _ActionPort:
             self.engine.cancel()
             return {"status": "cancelled", "text": "cancelled before dispatch", "summary": "", "ok": False}
         args = json.loads(args_json)
-        result = self.dispatcher.execute(name, args, confirmed=confirmed)
+        try:
+            result = self.dispatcher.execute(name, args, confirmed=confirmed)
+        finally:
+            if self.cancel_event.is_set():
+                # Even a failing/cancelled capability must notify the Rust loop; an unknown outcome is not retried.
+                self.engine.cancel()
         self._last = (name, args_json, result)
-        if self.cancel_event.is_set():
-            # The result is retained; the Rust loop will record cancellation immediately after this call.
-            self.engine.cancel()
         return {
             "status": str(result.status),
             "text": str(result.text or ""),
