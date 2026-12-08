@@ -2,8 +2,8 @@
 //!
 //! The domain engines and their on-disk schemas remain separate. This module owns only
 //! composition, lifecycle, explicit character scope and the handoff of committed observations.
-//! It deliberately starts no worker or scheduler: Chat owns the committed-turn boundary and
-//! calls these synchronous, idempotent use cases through KRP-018.
+//! Memory owns one bounded observation/backfill/vector worker; Chat still owns the transcript
+//! and explicitly submits committed messages and history pages through typed, character-scoped APIs.
 
 use crate::{
     memory_embedding::{
@@ -35,7 +35,7 @@ use std::{
     path::{Path, PathBuf},
     ops::Deref,
     sync::{
-        mpsc::{self, SyncSender},
+        mpsc::{self, Receiver, SyncSender},
         Arc, Condvar, Mutex,
     },
     collections::VecDeque,
@@ -1659,6 +1659,7 @@ pub struct MemoryService {
     data_directory: PathBuf,
     profiles: Vec<CharacterProfile>,
     vector_worker: Option<JoinHandle<()>>,
+    worker_done: Option<Receiver<()>>,
 }
 
 impl MemoryService {
@@ -1687,6 +1688,7 @@ impl MemoryService {
             data_directory,
             profiles,
             vector_worker: None,
+            worker_done: None,
         }
     }
 
@@ -1751,8 +1753,9 @@ impl Service for MemoryService {
 
         let handle = self.handle.clone();
         let queue = Arc::clone(&self.handle.queue);
+        let (done_sender, done_receiver) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
-            .name("kira-memory-vector-index".to_owned())
+            .name("kira-memory-worker".to_owned())
             .spawn(move || {
                 while let Some(job) = queue.next_job() {
                     match job {
@@ -1817,26 +1820,53 @@ impl Service for MemoryService {
                         }
                     }
                 }
+                let _ = done_sender.send(());
             })
             .map_err(|error| {
                 if let Ok(mut state) = self.handle.state.lock() {
                     state.phase = DomainPhase::Recovered;
                 }
-                format!("Memory vector worker could not start: {error}")
+                format!("Memory worker could not start: {error}")
             })?;
         self.vector_worker = Some(worker);
+        self.worker_done = Some(done_receiver);
         Ok(())
     }
 
     fn stop(&mut self) {
-        // Close queue admission first and drain already accepted observations/backfill rows while
-        // the store handles are still Ready. Vector requests not yet running remain durable for
-        // a future Runtime start; an in-flight provider batch is bounded by its deadline.
+        // Close queue admission first and drain accepted observations/backfill within one finite
+        // shutdown budget. On timeout, deliberately skip checkpoint/backup rather than snapshot
+        // a store while a native worker may still be mutating it.
+        const SHUTDOWN_BUDGET: Duration = Duration::from_secs(10);
+        let shutdown_deadline = std::time::Instant::now() + SHUTDOWN_BUDGET;
         self.handle.queue.stop();
         let mut failures = Vec::new();
+
+        if let Some(done) = self.worker_done.take() {
+            let remaining = shutdown_deadline.saturating_duration_since(std::time::Instant::now());
+            match done.recv_timeout(remaining) {
+                Ok(()) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if let Ok(mut state) = self.handle.state.lock() {
+                        state.phase = DomainPhase::Stopped;
+                        state.last_error = Some(
+                            "Memory worker exceeded the 10-second shutdown budget; checkpoint and backup were skipped".to_owned(),
+                        );
+                    }
+                    // Dropping the JoinHandle detaches the worker. Its store Arc remains valid and
+                    // SQLite transactions remain durable; no backup races an unfinished worker.
+                    self.vector_worker.take();
+                    return;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    failures.push("Memory worker terminated without acknowledging shutdown".to_owned());
+                }
+            }
+        }
+
         if let Some(worker) = self.vector_worker.take() {
             if worker.join().is_err() {
-                failures.push("Memory work worker panicked during shutdown".to_owned());
+                failures.push("Memory worker panicked during shutdown".to_owned());
             }
         }
 
@@ -1851,10 +1881,26 @@ impl Service for MemoryService {
         let stores = match self.handle.state.lock() {
             Ok(mut state) => {
                 while state.active_calls > 0 {
-                    match self.handle.drained.wait(state) {
-                        Ok(next) => state = next,
+                    let remaining =
+                        shutdown_deadline.saturating_duration_since(std::time::Instant::now());
+                    if remaining.is_zero() {
+                        state.last_error = Some(
+                            "Memory operations exceeded the 10-second shutdown budget; checkpoint and backup were skipped".to_owned(),
+                        );
+                        return;
+                    }
+                    match self.handle.drained.wait_timeout(state, remaining) {
+                        Ok((next, timeout)) => {
+                            state = next;
+                            if timeout.timed_out() && state.active_calls > 0 {
+                                state.last_error = Some(
+                                    "Memory operations did not drain before shutdown; checkpoint and backup were skipped".to_owned(),
+                                );
+                                return;
+                            }
+                        }
                         Err(poisoned) => {
-                            let mut poisoned_state = poisoned.into_inner();
+                            let (mut poisoned_state, _) = poisoned.into_inner();
                             poisoned_state.last_error = Some(
                                 "Memory shutdown could not drain in-flight calls because its state lock was poisoned".to_owned()
                             );
