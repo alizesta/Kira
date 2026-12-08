@@ -281,9 +281,27 @@ impl PyHarnessEngine {
         self.snapshot(py)
     }
 
-    /// The flag is atomic and can be set from another Python thread while submit/resume has released the GIL.
-    fn cancel(&self) {
+    /// Signal cancellation, then drain a paused Run immediately. The mutex wait releases the GIL so
+    /// an in-flight model/action adapter can reacquire it, observe the flag and finish cleanly.
+    fn cancel(&self, py: Python<'_>) -> PyResult<()> {
         self.cancel.store(true, Ordering::SeqCst);
+        let inner = Arc::clone(&self.inner);
+        let cancel = Arc::clone(&self.cancel);
+        py.detach(move || -> Result<(), String> {
+            let mut inner = inner
+                .lock()
+                .map_err(|_| "Harness Engine lock is poisoned".to_owned())?;
+            if let Some(state) = inner.state.as_mut() {
+                let store = Arc::clone(&inner.store);
+                let policy_version = inner.policy_version.clone();
+                let mut engine = make_engine(&store, policy_version);
+                engine
+                    .cancel_state(state, &cancel)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        })
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Register a callback before submit or while a Run is paused. Callback failures are isolated.
