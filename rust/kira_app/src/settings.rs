@@ -1173,14 +1173,18 @@ fn validate_character_id(value: Option<&str>) -> Result<CharacterId, SettingsErr
 }
 
 fn read_schema_version(settings: &Value) -> Result<u32, SettingsError> {
-    match settings.get("settings_version") {
-        None => Ok(0),
+    let raw = settings.get("settings_version");
+    let version = match raw {
+        None => return Ok(0),
+        Some(Value::Bool(_)) | Some(Value::Null) => return Err(SettingsError::CorruptDocument),
+        Some(Value::String(value)) => value.parse::<u32>().ok(),
         Some(Value::Number(number)) => number
             .as_u64()
-            .and_then(|version| u32::try_from(version).ok())
-            .ok_or(SettingsError::CorruptDocument),
-        _ => Err(SettingsError::CorruptDocument),
-    }
+            .and_then(|value| u32::try_from(value).ok())
+            .or_else(|| number.as_f64().filter(|value| value.is_finite() && *value >= 0.0 && value.fract() == 0.0 && *value <= u32::MAX as f64).map(|value| value as u32)),
+        _ => None,
+    };
+    version.ok_or(SettingsError::CorruptDocument)
 }
 
 fn set_schema_version(settings: &mut Value, version: u32) {
@@ -1294,15 +1298,22 @@ fn validate_known_settings(
                 continue;
             };
             let mut next_profiles = profiles.clone();
+            let mut profiles_repaired = false;
             for (character, value) in profiles {
-                if CharacterId::new(character.clone()).is_err() || spec.validate(value).is_err() {
+                if CharacterId::new(character.clone()).is_err() {
+                    // Preserve unknown/legacy profile identifiers rather than deleting user data.
+                    warnings.push(format!("Unrecognized character setting scope preserved: {}", spec.key));
+                    continue;
+                }
+                if spec.validate(value).is_err() {
                     next_profiles.remove(character);
                     warnings.push(format!("Invalid character setting repaired: {}", spec.key));
-                    repaired = true;
+                    profiles_repaired = true;
                 }
             }
-            if repaired {
+            if profiles_repaired {
                 let _ = write_path(settings, &spec.key, Value::Object(next_profiles));
+                repaired = true;
             }
             continue;
         }
@@ -1356,56 +1367,69 @@ fn migrate_v0_to_v1(settings: &mut Value) {
 }
 
 fn migrate_v1_to_v2(settings: &mut Value, warnings: &mut Vec<String>) {
-    let mut replaced = Vec::new();
+    let retired_model = settings
+        .get("providers")
+        .and_then(|value| value.get("groq"))
+        .and_then(|value| value.get("model"))
+        .and_then(Value::as_str)
+        .and_then(|model| {
+            RETIRED_GROQ_MODELS
+                .iter()
+                .find(|(old, _)| *old == model)
+                .map(|(old, new)| ((*old).to_owned(), (*new).to_owned()))
+        });
+    let Some((old, new)) = retired_model else {
+        return;
+    };
+
+    let groq_roles: Vec<String> = settings
+        .get("role_provider_allowlist")
+        .and_then(Value::as_object)
+        .map(|allowlists| {
+            allowlists
+                .iter()
+                .filter_map(|(role, providers)| {
+                    providers
+                        .as_array()
+                        .filter(|items| items.iter().any(|item| item.as_str() == Some("groq")))
+                        .map(|_| role.clone())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     if let Some(model) = settings
         .get_mut("providers")
         .and_then(|value| value.get_mut("groq"))
-        .and_then(|value| value.get_mut("model"))
-        .and_then(Value::as_str)
+        .and_then(Value::as_object_mut)
+        .and_then(|provider| provider.get_mut("model"))
     {
-        if let Some((_, new)) = RETIRED_GROQ_MODELS.iter().find(|(old, _)| *old == model) {
-            replaced.push((model.to_owned(), (*new).to_owned()));
-        }
+        *model = Value::String(new.clone());
     }
-    for (old, new) in &replaced {
-        if let Some(model) = settings
-            .get_mut("providers")
-            .and_then(|value| value.get_mut("groq"))
-            .and_then(Value::as_object_mut)
-            .and_then(|provider| provider.get_mut("model"))
-        {
-            *model = Value::String(new.clone());
-        }
-        if let Some(routes) = settings.get_mut("routes").and_then(Value::as_array_mut) {
-            for route in routes {
-                let groq_route = route.get("provider").and_then(Value::as_str) == Some("groq");
-                if groq_route && route.get("model").and_then(Value::as_str) == Some(old.as_str()) {
-                    if let Some(route) = route.as_object_mut() {
-                        route.insert("model".into(), Value::String(new.clone()));
-                    }
+    if let Some(routes) = settings.get_mut("routes").and_then(Value::as_array_mut) {
+        for route in routes {
+            let groq_route = route.get("provider").and_then(Value::as_str) == Some("groq");
+            if groq_route && route.get("model").and_then(Value::as_str) == Some(old.as_str()) {
+                if let Some(route) = route.as_object_mut() {
+                    route.insert("model".into(), Value::String(new.clone()));
                 }
             }
         }
-        if let Some(models) = settings.get_mut("role_route_models").and_then(Value::as_object_mut) {
-            let allowlists = settings.get("role_provider_allowlist").and_then(Value::as_object);
-            for (role, values) in models.iter_mut() {
-                let groq_allowed = allowlists
-                    .and_then(|map| map.get(role))
-                    .and_then(Value::as_array)
-                    .is_some_and(|items| items.iter().any(|item| item.as_str() == Some("groq")));
-                if groq_allowed {
-                    if let Some(items) = values.as_array_mut() {
-                        for item in items {
-                            if item.as_str() == Some(old.as_str()) {
-                                *item = Value::String(new.clone());
-                            }
+    }
+    if let Some(models) = settings.get_mut("role_route_models").and_then(Value::as_object_mut) {
+        for (role, values) in models {
+            if groq_roles.iter().any(|allowed| allowed == role) {
+                if let Some(items) = values.as_array_mut() {
+                    for item in items {
+                        if item.as_str() == Some(old.as_str()) {
+                            *item = Value::String(new.clone());
                         }
                     }
                 }
             }
         }
-        warnings.push(format!("Retired provider model reference migrated: {old}"));
     }
+    warnings.push(format!("Retired provider model reference migrated: {old}"));
 }
 
 fn migrate_v2_to_v3(settings: &mut Value, warnings: &mut Vec<String>) {
@@ -1716,7 +1740,7 @@ mod tests {
             Some(SettingsError::SecretRequiresDedicatedOperation)
         );
         service.set_secret("tavily_api_key", b"do-not-export", None).expect("secret write");
-        assert_eq!(service.get("tavily_api_key", None).expect("status"), Value::Bool(true));
+        assert_eq!(service.get("tavily_api_key", None).expect("status"), serde_json::json!({"configured": true}));
         let exported = service.export().to_string();
         assert!(!exported.contains("do-not-export"));
         assert!(!exported.contains("test:"));
@@ -1734,7 +1758,7 @@ mod tests {
             .expect("registered custom provider secret");
         assert_eq!(
             service.get("providers.custom-demo.api_key", None).expect("status"),
-            Value::Bool(true)
+            serde_json::json!({"configured": true})
         );
     }
 
