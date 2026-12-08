@@ -94,7 +94,7 @@ A migration task is not complete if the new path works but the corresponding old
 
 ## Phase 1 — Rust application core and runtime (KRP-010–KRP-029)
 
-- [ ] **KRP-010 — Audit and consolidate the Rust workspace.** Inspect every Cargo manifest and public API; define an acyclic crate graph and dependency rules. Remove duplicate primitives only after caller/call-site proof.
+- [~] **KRP-010 — Audit and consolidate the Rust workspace.** @ChatGPT — source-only audit of all 13 manifests, public crate surfaces and dependency edges. KRP-005 executable baseline remains blocked; no code/dependency changes until baseline gates are run.
 - [ ] **KRP-011 — Establish the small shared Kernel contract.** Define validated IDs, clock/deadline, typed errors, contract versions, essential events and safe primitives. Keep domain behavior out of the shared kernel.
 - [ ] **KRP-012 — Establish application/domain boundaries.** Define bounded contexts, public ports, DTOs, repository contracts and error translation. Domain code must not depend on UI, Tauri, network, OS or concrete database implementations.
 - [ ] **KRP-013 — Implement one Rust composition root and application lifecycle.** Construct services once, validate dependencies, recover durable state before readiness and perform ordered graceful shutdown. No UI or adapter constructs a competing service graph.
