@@ -128,6 +128,22 @@ Specific Qt symbols confirmed in source:
 - `kira/ui/perception_worker_controller.py`: QObject/Slot and Qt worker ownership.
 - `kira/ui/custom_window_frame.py`: Qt event filters, QApplication, QFrame, labels/buttons and native resize edges.
 
+### 3.1.1 Additional Qt surfaces outside kira/ui
+
+The tree also contains a separate owner-run spike host and shared legacy presentation assets outside the 84-file kira/ui set:
+
+| Path | Confirmed role |
+|---|---|
+| `ui-spike/qt_host.py` | Standalone PySide6 + QtWebEngine/QWebChannel spike window using FakeCore; development/reference host, not the target production Tauri host |
+| `kira/theme.py` | Qt stylesheet/QSS selectors for QMainWindow, QWidget, QDialog, QMessageBox, QFileDialog and legacy widgets |
+| `kira/ui/shortcuts.py` | QShortcut/QKeySequence bindings; migrate to Tauri/global-shortcut capability plus React focus/navigation |
+| `kira/ui/appearance_runtime.py` | Qt QApplication/QWidget effects and appearance application; split React visual tokens from Tauri native window effects |
+| `kira/ui/lazy_speaker.py`, `kira/ui/lazy_game_mode_monitor.py` | QObject/Signal adapters around speaker and game-monitor ports; retain domain ports, replace Qt signal transport |
+| `kira/ui_bridge/vision_adapter.py` | Optional PySide6 Qt enum use in the legacy Vision bridge adapter |
+| `kira/ui_bridge/events.py` | Generic signal connect/disconnect adapter that explicitly supports Qt-style signals; remove Qt coupling when bridge event ownership migrates |
+
+The Qt-host spike is currently a separate executable development path. It must not be mistaken for an alternative production UI or retained after the canonical Tauri host is accepted.
+
 ### 3.2 Transitional bridge and WebShell
 
 | Path | Responsibility to replace |
