@@ -30,10 +30,15 @@ class _ModelPort:
         if self.cancel_event.is_set():
             self.engine.cancel()
             return {"text": "", "calls": [], "errors": [], "native": False}
+        model_messages = messages
+        # ModelGateway already owns Chat history; background turns have no history and need
+        # the initial Run message shifted past its reserved first-message slot.
+        if hasattr(self.model, "history") and not self.model.history and messages:
+            model_messages = [{"role": "system", "content": ""}, *messages]
         native_turn = getattr(self.model, "native_turn", None)
-        native = native_turn(messages) if callable(native_turn) else None
+        native = native_turn(model_messages) if callable(native_turn) else None
         if native is None:
-            text = str(self.model(messages) or "")
+            text = str(self.model(model_messages) or "")
             calls, errors = decode_calls(text, None)
             native_mode = False
         else:
@@ -213,6 +218,9 @@ class RustHarnessRuntime:
     def submit(self, run_input: RunInput, cancel: threading.Event | None = None) -> NativeRunState:
         if not str(run_input.text or "").strip():
             raise ValueError("run input is empty")
+        from .contracts.risk import POLICY_VERSION
+        if run_input.policy_version not in ("", POLICY_VERSION):
+            raise ValueError("run was built for another policy version")
         self._cancel_event = cancel if cancel is not None else threading.Event()
         model_port = _ModelPort(self.model, self.engine, self._cancel_event)
         action_port = _ActionPort(self.dispatcher, self._cancel_event, self.engine)
