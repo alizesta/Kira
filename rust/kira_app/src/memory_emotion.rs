@@ -1485,6 +1485,27 @@ impl MemoryHandle {
     /// and timestamps, while Memory owns only observation results and its per-character watermark.
     /// Each row commits idempotently before the watermark advances; a crash between those writes
     /// simply replays a row that the processed-message transaction recognizes as already applied.
+    /// Queue a bounded page of Chat history without blocking the Chat owner. The caller
+    /// keeps Chat storage ownership and may request subsequent pages after reading the watermark.
+    pub fn request_history_backfill(
+        &self,
+        character_id: &CharacterId,
+        rows: &[BackfillMessage],
+        limit: usize,
+    ) -> Result<(), MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        drop(store);
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.queue.push(MemoryWorkItem::Backfill {
+            character_id: character_id.clone(),
+            rows: rows.iter().take(limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT)).cloned().collect(),
+            limit: limit.clamp(1, MEMORY_BACKFILL_BATCH_LIMIT),
+            reply,
+        })?;
+        drop(receiver);
+        Ok(())
+    }
+
     pub fn backfill_history_batch(
         &self,
         character_id: &CharacterId,
@@ -1802,19 +1823,23 @@ impl Service for MemoryService {
     }
 
     fn stop(&mut self) {
-        // Close admission, stop the one owned worker and wait for an in-flight provider batch.
-        // Undrained vector rows remain durable in SQLite and are safe to retry after restart.
-        if let Ok(mut state) = self.handle.state.lock() {
-            state.phase = DomainPhase::Stopped;
-        } else {
-            return;
-        }
+        // Close queue admission first and drain already accepted observations/backfill rows while
+        // the store handles are still Ready. Vector requests not yet running remain durable for
+        // a future Runtime start; an in-flight provider batch is bounded by its deadline.
         self.handle.queue.stop();
         let mut failures = Vec::new();
         if let Some(worker) = self.vector_worker.take() {
             if worker.join().is_err() {
-                failures.push("Memory vector worker panicked during shutdown".to_owned());
+                failures.push("Memory work worker panicked during shutdown".to_owned());
             }
+        }
+
+        // All queued work has drained. Close direct-operation admission and wait for outstanding
+        // synchronous handles before checkpointing any per-character store.
+        if let Ok(mut state) = self.handle.state.lock() {
+            state.phase = DomainPhase::Stopped;
+        } else {
+            return;
         }
 
         let stores = match self.handle.state.lock() {
@@ -2374,6 +2399,49 @@ mod tests {
             .ingest_model_facts(&kira, "batch-1", "{invalid json", &[])
             .unwrap()
             .is_none());
+
+        runtime.shutdown();
+        assert!(memory.last_error().unwrap().is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn memory_observation_queue_flushes_in_order_and_replays_idempotently() {
+        let root = test_root("memory-observation-queue");
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, _, memory) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        memory
+            .enqueue_observation(
+                &kira,
+                "501",
+                "user",
+                "I usually work at 8 AM and enjoy playing guitar",
+                1_799_999_900,
+                &flags(),
+            )
+            .unwrap();
+        memory
+            .enqueue_observation(
+                &kira,
+                "501",
+                "user",
+                "I usually work at 8 AM and enjoy playing guitar",
+                1_799_999_900,
+                &flags(),
+            )
+            .unwrap();
+        assert!(memory.flush_observations().unwrap().is_empty());
+        assert_eq!(memory.stats(&kira).unwrap().habits_messages, 1);
 
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());
