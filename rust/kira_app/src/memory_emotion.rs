@@ -8,8 +8,9 @@
 use crate::{RuntimeBuilder, Service};
 use kira_core::{boundary::IntoEnvelope, kernel::Clock, CharacterId};
 use kira_emotional_engine::{
-    journaled_store as emotion_store, persistence as emotion_legacy_store, CharacterProfile,
-    SelfAwarenessRuntime, SelfAwarenessView, UserSignal,
+    journaled_store as emotion_store, legacy_import, persistence as emotion_legacy_store,
+    restore_stored_envelope, CharacterProfile, EmotionalEngine, SelfAwarenessRuntime,
+    SelfAwarenessView, UserSignal,
 };
 use kira_memory_engine::{
     ingest::{self, ObservationFlags, ObservationReport},
@@ -217,15 +218,43 @@ fn persist_emotion(
     Ok(())
 }
 
+/// Explicit source paths for the one-time import of the previous Python/Rust emotion runtime.
+/// Original files are read-only migration inputs and are never deleted or rewritten.
+#[derive(Clone, Debug)]
+pub struct LegacyEmotionFiles {
+    pub runtime_state_path: PathBuf,
+    pub legacy_mood_path: PathBuf,
+    pub sidecar_directory: PathBuf,
+    /// Optional per-character runtime policy supplied by the Settings owner.
+    pub runtime_config_json: Option<String>,
+}
+
+impl LegacyEmotionFiles {
+    pub fn new(
+        runtime_state_path: impl Into<PathBuf>,
+        legacy_mood_path: impl Into<PathBuf>,
+        sidecar_directory: impl Into<PathBuf>,
+    ) -> Self {
+        Self {
+            runtime_state_path: runtime_state_path.into(),
+            legacy_mood_path: legacy_mood_path.into(),
+            sidecar_directory: sidecar_directory.into(),
+            runtime_config_json: None,
+        }
+    }
+}
+
 pub struct EmotionService {
     handle: EmotionHandle,
     profiles: Vec<CharacterProfile>,
+    legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
 }
 
 impl EmotionService {
     fn new(
         directory: PathBuf,
         profiles: Vec<CharacterProfile>,
+        legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
@@ -239,11 +268,106 @@ impl EmotionService {
                 clock,
             },
             profiles,
+            legacy_files,
         }
     }
 
     pub fn handle(&self) -> EmotionHandle {
         self.handle.clone()
+    }
+
+    fn restore_sidecar(
+        runtime: &mut SelfAwarenessRuntime,
+        id: &CharacterId,
+        directories: &[&Path],
+        now: f64,
+        runtime_config_json: Option<&str>,
+    ) -> Result<bool, String> {
+        let mut candidates = Vec::new();
+        let mut sidecar_exists = false;
+        for directory in directories {
+            sidecar_exists |= emotion_legacy_store::has_sidecar_files(directory, id);
+            candidates.extend(emotion_legacy_store::load_sidecar_candidates(
+                directory,
+                id,
+                0.0,
+                now,
+            )?);
+        }
+        candidates.sort_by(|left, right| {
+            right
+                .captured_at
+                .total_cmp(&left.captured_at)
+        });
+
+        if candidates.is_empty() {
+            if sidecar_exists {
+                return Err(format!(
+                    "Emotion sidecar files for '{}' exist but none passed native validation; preserving originals",
+                    id.as_str()
+                ));
+            }
+            return Ok(false);
+        }
+
+        let mut failures = Vec::new();
+        for candidate in candidates {
+            match restore_stored_envelope(
+                runtime,
+                id,
+                &candidate,
+                now,
+                runtime_config_json,
+            ) {
+                Ok(()) => return Ok(true),
+                Err(error) => failures.push(format!("generation {}: {error}", candidate.captured_at)),
+            }
+        }
+        Err(format!(
+            "no verified legacy Emotion generation for '{}' could be restored ({})",
+            id.as_str(),
+            failures.join("; ")
+        ))
+    }
+
+    fn import_legacy_files(
+        runtime: &mut SelfAwarenessRuntime,
+        profile: &CharacterProfile,
+        files: &LegacyEmotionFiles,
+        now: f64,
+    ) -> Result<(), String> {
+        let imported = legacy_import::convert_files(
+            profile,
+            &files.runtime_state_path.to_string_lossy(),
+            &files.legacy_mood_path.to_string_lossy(),
+            now,
+        )?;
+        let default_engine =
+            EmotionalEngine::new(now).map_err(|error| error.to_string())?;
+        let default_config = default_engine.to_runtime_config_json()?;
+        let config = files
+            .runtime_config_json
+            .as_deref()
+            .unwrap_or(default_config.as_str());
+        let engine = EmotionalEngine::from_snapshot_parts(
+            &imported.emotional_state_json,
+            config,
+            now,
+        )?;
+        runtime
+            .register_with_engine(profile.clone(), engine)
+            .map_err(|error| error.to_string())?;
+        runtime
+            .restore_memories(
+                &profile.id,
+                &imported.memories_json,
+                now.floor() as i64,
+            )
+            .map_err(|error| error.to_string())?;
+        runtime
+            .restore_learning_json(&profile.id, &imported.learning_json, now)
+            .map_err(|error| error.to_string())?;
+        Ok(())
     }
 }
 
@@ -257,47 +381,61 @@ impl Service for EmotionService {
         if now < 0 {
             return Err("Emotion recovery received a negative clock value".to_owned());
         }
+        let now = now as f64;
         let directory = self.handle.directory.as_path();
         let mut candidate = SelfAwarenessRuntime::new();
 
         for profile in &self.profiles {
-            let id = profile.id.clone();
-            candidate
-                .register(profile.clone(), now as f64)
-                .map_err(|error| format!("Emotion registration failed: {error}"))?;
-
-            if emotion_store::has_database(directory, &id) {
-                let (captured_at, payload) = emotion_store::load_checkpoint(directory, &id)?
+            let id = &profile.id;
+            if emotion_store::has_database(directory, id) {
+                let (captured_at, payload) = emotion_store::load_checkpoint(directory, id)?
                     .ok_or_else(|| {
                         format!(
                             "Emotion database for '{}' exists without a recoverable checkpoint; data was preserved",
                             id.as_str()
                         )
                     })?;
-                if captured_at > now as f64 {
+                if captured_at > now {
                     return Err(format!(
                         "Emotion checkpoint for '{}' is newer than the injected clock",
                         id.as_str()
                     ));
                 }
                 candidate
-                    .restore_aggregate_json(&id, &payload, now as f64)
+                    .register(profile.clone(), now)
+                    .map_err(|error| format!("Emotion registration failed: {error}"))?;
+                candidate
+                    .restore_aggregate_json(id, &payload, now)
                     .map_err(|error| format!("Emotion restore failed: {error}"))?;
-            } else if emotion_legacy_store::has_sidecar_files(directory, &id) {
-                // A legacy sidecar is never ignored or overwritten by creating a fresh
-                // SQLite store. It must pass through the existing verified one-time import
-                // path before the Rust application runtime is allowed to claim readiness.
-                let _ = emotion_legacy_store::load_sidecar_candidates(
-                    directory,
-                    &id,
-                    0.0,
-                    now as f64,
-                )?;
-                return Err(format!(
-                    "verified legacy Emotion sidecar for '{}' requires the existing one-time import adapter before native startup",
-                    id.as_str()
-                ));
+                continue;
             }
+
+            let legacy = self.legacy_files.get(id);
+            let mut sidecar_directories = vec![directory];
+            if let Some(files) = legacy {
+                sidecar_directories.push(files.sidecar_directory.as_path());
+            }
+            let restored_sidecar = Self::restore_sidecar(
+                &mut candidate,
+                id,
+                &sidecar_directories,
+                now,
+                legacy.and_then(|files| files.runtime_config_json.as_deref()),
+            )?;
+            if !restored_sidecar {
+                if let Some(files) = legacy {
+                    Self::import_legacy_files(&mut candidate, profile, files, now)?;
+                } else {
+                    candidate
+                        .register(profile.clone(), now)
+                        .map_err(|error| format!("Emotion registration failed: {error}"))?;
+                }
+            }
+
+            // The new SQLite journal becomes authoritative only after a validated sidecar or
+            // legacy-file import has been applied completely in Rust. Source files are retained.
+            persist_emotion(&mut candidate, directory, id, now)
+                .map_err(|error| format!("Emotion initial checkpoint failed: {error}"))?;
         }
 
         let mut state = self
@@ -335,12 +473,18 @@ impl Service for EmotionService {
                 if state.phase == DomainPhase::Ready || state.phase == DomainPhase::Recovered {
                     for profile in &self.profiles {
                         let id = &profile.id;
-                        let timestamp = (now as f64).max(
-                            state
-                                .runtime
-                                .effective_timestamp(id, now as f64)
-                                .unwrap_or(now as f64),
-                        );
+                        let timestamp = match state.runtime.effective_timestamp(id, now as f64) {
+                            Ok(value) => (now as f64).max(value),
+                            Err(error) => {
+                                if failure.is_none() {
+                                    failure = Some(format!(
+                                        "could not resolve final Emotion timestamp for '{}': {error}",
+                                        id.as_str()
+                                    ));
+                                }
+                                continue;
+                            }
+                        };
                         if let Err(error) =
                             persist_emotion(&mut state.runtime, &self.handle.directory, id, timestamp)
                         {
@@ -595,6 +739,24 @@ impl MemoryEmotionServices {
         profiles: Vec<CharacterProfile>,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, MemoryEmotionError> {
+        Self::new_with_legacy_files(
+            emotion_directory,
+            memory_data_directory,
+            profiles,
+            HashMap::new(),
+            clock,
+        )
+    }
+
+    /// Construct the services with explicit previous-runtime input paths for each managed
+    /// character. Callers must pass the same paths used by the former RustEmotionRuntime owner.
+    pub fn new_with_legacy_files(
+        emotion_directory: impl Into<PathBuf>,
+        memory_data_directory: impl Into<PathBuf>,
+        profiles: Vec<CharacterProfile>,
+        legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, MemoryEmotionError> {
         if profiles.is_empty() {
             return Err(MemoryEmotionError::InvalidConfiguration);
         }
@@ -610,10 +772,22 @@ impl MemoryEmotionServices {
                 return Err(MemoryEmotionError::DuplicateCharacter);
             }
         }
+        if legacy_files.keys().any(|id| !seen.contains(id)) {
+            return Err(MemoryEmotionError::InvalidConfiguration);
+        }
+        for files in legacy_files.values() {
+            if files.runtime_state_path.as_os_str().is_empty()
+                || files.legacy_mood_path.as_os_str().is_empty()
+                || files.sidecar_directory.as_os_str().is_empty()
+            {
+                return Err(MemoryEmotionError::InvalidConfiguration);
+            }
+        }
 
         let emotion_service = EmotionService::new(
             emotion_directory.into(),
             profiles.clone(),
+            legacy_files,
             clock.clone(),
         );
         let memory_service =
