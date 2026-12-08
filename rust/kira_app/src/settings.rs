@@ -2238,6 +2238,57 @@ mod tests {
     }
 
     #[test]
+    fn every_legacy_schema_version_migrates_to_v11_without_losing_unknown_data() {
+        for version in 0..CURRENT_SETTINGS_SCHEMA_VERSION {
+            let mut settings = serde_json::json!({
+                "settings_version": version,
+                "custom_extension": {"preserve": true}
+            });
+            let mut warnings = Vec::new();
+            migrate_settings(&mut settings, version, &schema(), &mut warnings)
+                .expect("supported migration");
+            assert_eq!(settings["settings_version"], CURRENT_SETTINGS_SCHEMA_VERSION);
+            assert_eq!(settings["custom_extension"]["preserve"], true);
+        }
+        let mut future = serde_json::json!({"settings_version": 12});
+        assert_eq!(
+            migrate_settings(&mut future, 12, &schema(), &mut Vec::new()),
+            Err(SettingsError::FutureSchema(12))
+        );
+    }
+
+    #[test]
+    fn corrupt_settings_are_backed_up_before_defaults_replace_the_document() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-corrupt-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("settings.json");
+        fs::create_dir_all(&directory).expect("directory");
+        let corrupt = b"{not-json";
+        fs::write(&path, corrupt).expect("corrupt fixture");
+        let service = SettingsService::open(
+            JsonFileSettingsRepository::new(&path),
+            TestSecrets,
+            AllowAll,
+            schema(),
+            None,
+        ).expect("recover corrupt settings");
+        assert_eq!(service.schema_version(), CURRENT_SETTINGS_SCHEMA_VERSION);
+        assert!(path.exists(), "a clean defaults document is committed");
+        let backups: Vec<_> = fs::read_dir(&directory).expect("list backups")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|candidate| candidate.file_name().and_then(|name| name.to_str())
+                .is_some_and(|name| name.contains(".corrupt-")))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(&backups[0]).expect("backup bytes"), corrupt);
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
     fn migration_preserves_unknown_keys_and_applies_the_original_v7_policy_rule() {
         let schema = schema();
         let mut old = serde_json::json!({
