@@ -6,6 +6,12 @@ import { Icon } from "../components/Icon.jsx";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
 
+const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
+function neonEmoji(text) {
+  if (typeof text !== "string" || !text) return text;
+  return text.split(EMOJI_RUN).map((part, i) => i % 2 ? <span className="kira-neon-emoji" key={i}>{part}</span> : part);
+}
+
 function unwrap(raw) {
   let response = raw;
   if (typeof response === "string") {
@@ -251,7 +257,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
             {message.kind && message.kind !== "assistant" && <div className="kira-message__meta">
               <span className={"kira-message-kind kira-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : message.kind === "local" ? (locale === "fa" ? "محلی" : "Local") : (locale === "fa" ? "پیام سیستم" : "System")}</span>
             </div>}
-            <p dir="auto">{message.text}</p>
+            <p dir="auto">{neonEmoji(message.text)}</p>
             {message.attachments?.length > 0 ? <div className="kira-message-attachments">
               {message.attachments.map((attachment, attachmentIndex) => <span key={attachment.name + attachmentIndex}><Icon name="clip" /> {attachment.name}</span>)}
             </div> : message.attachmentCount > 0 ? <div className="kira-message-attachments"><span><Icon name="clip" /> {message.attachmentCount} {text.attachment}</span></div> : null}

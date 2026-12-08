@@ -82,3 +82,15 @@ body{-webkit-font-smoothing:antialiased;line-height:1.6}
 #kira-side-conversations .kira-rail-heading{padding:0 6px}#kira-side-conversations .kira-icon-button{width:28px;height:28px;flex:none}
 #kira-side-conversations .kira-conversation-list{flex:1;min-height:0;overflow:auto}#kira-side-conversations .kira-conversation-row{color:inherit;min-height:36px;flex:none}#kira-side-conversations .kira-conversation-copy{display:block;min-width:0}#kira-side-conversations .kira-conversation-copy small{display:none}
 .kira-side-people h4{font-size:12px}.kira-hero-actions button{white-space:nowrap}
+/* Windowed (non-maximised) sizes: the character rail would crowd the chat out, so the chat takes the full width and the rail hides. */
+@media(max-width:980px){.kira-app .kira-chat-workspace,.kira-app .kira-chat-workspace.is-history-open{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.kira-app .kira-chat-workspace>.kira-chat-side-rail{display:none!important}.kira-app .kira-chat-workspace .kira-chat-main{height:100%!important;max-height:100%!important}}
+/* Pages taller than the window (settings, memories, gallery) scroll inside their own cell instead of growing the grid. */
+.kira-app .layout.kira-ref-layout{grid-template-rows:minmax(0,1fr)!important;min-height:0}
+.kira-app .layout.kira-ref-layout>:not(.nav){min-height:0;min-width:0}
+.kira-app .kira-settings-wrap{min-height:0;max-height:100%;overflow-y:auto;overflow-x:hidden;padding-bottom:24px;overscroll-behavior:contain}
+.kira-app .nav.kira-side{overflow-y:auto;min-height:0}
+/* Neon emoji: the picker and any emoji in messages glow like the rest of the icons. */
+.kira-app .kira-emoji button{font-size:22px;filter:drop-shadow(0 0 3px #c084fc) drop-shadow(0 0 8px #8b5cf6aa);transition:transform .12s,filter .12s}
+.kira-app .kira-emoji button:hover{transform:scale(1.2);filter:drop-shadow(0 0 4px #fff) drop-shadow(0 0 12px #a78bfa)}
+.kira-app .kira-message__body p{font-family:inherit}
+.kira-app .kira-neon-emoji{filter:drop-shadow(0 0 3px #c084fc) drop-shadow(0 0 7px #8b5cf6aa)}
