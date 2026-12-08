@@ -1,8 +1,7 @@
 """Neon companion dashboard skin for the main chat page.
 
-Layout (matches the reference design): left column = brand, navigation, profile card, Quick People (the character tabs),
-conversations; centre = greeting, three stat cards, the chat card; right = the character panel (avatar, news) plus an action row,
-a playlist card and a quote card.
+Layout: left column = brand, character cards, New Chat, conversations and working Settings/Tools/Memory/About/Exit
+actions; centre = compact Latest News cards above the live chat; right = the active character portrait and mood panel.
 
 Everything is built from the widgets VoiceSettingsController.build_chat_tab() already created (moved, never recreated, so every
 signal and view reference keeps working) plus new widgets. Elements that have no feature behind them yet (Our Bond, Today's
@@ -29,7 +28,8 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect, QSizePolicy,
-    QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
+    QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton,
+    QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..config import ROOT
@@ -69,17 +69,15 @@ def _portrait_texts(character_id, fa):
     return (str(character_id).capitalize(), "")
 LEFT_WIDTH = 250
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2} (\d{2}:\d{2})")
-_ICONS = {"chat", "mic", "settings", "user", "home", "heart", "image", "book"}      # names make_icon() knows; the other navigation glyphs are plain text
+_ICONS = {"chat", "mic", "settings", "user", "home", "heart", "image", "book", "brain", "help", "terminal"}
 
-# key, icon name or glyph, English, Persian, tab key to open (None = display only)
+# The home shell keeps the navigation actions that exist in the desktop app.
 NAV = (
-    ("home", "home", "Home", "خانه", "tab_chat"),
-    ("chat", "chat", "Chat", "گفتگو", "tab_chat"),
-    ("call", "mic", "Voice Call", "تماس صوتی", None),
-    ("memories", "heart", "Memories", "خاطرات", None),
-    ("gallery", "image", "Gallery", "گالری", None),
-    ("journal", "book", "AIWU", "AIWU", None),
-    ("settings", "settings", "Settings", "تنظیمات", "tab_general"),
+    ("settings", "settings", "Settings", "تنظیمات"),
+    ("tools", "terminal", "Tools", "ابزارها"),
+    ("memory", "brain", "Memory", "حافظه"),
+    ("about", "help", "About", "درباره"),
+    ("exit", "⏻", "Exit", "خروج"),
 )
 
 STYLE = """
@@ -726,77 +724,107 @@ def _build_layout(context, controller, parts, lang) -> None:
     center.setLayoutDirection(rtl)
     center_layout = QVBoxLayout(center)
     center_layout.setContentsMargins(0, 0, 0, 0)
-    center_layout.setSpacing(12)
-    center_layout.addWidget(_build_greeting(context, lang))
-    parts["mood_card"] = _build_mood_card(context, parts, lang)      # lives under Kira's picture; Our Bond / Today's Vibe are gone
-    center_layout.addWidget(chat_card, 1)
+    center_layout.setSpacing(10)
+    parts["mood_card"] = _build_mood_card(context, parts, lang)
     parts["chat_card"] = chat_card
+
+    # Latest News is part of the home dashboard, not hidden behind a separate
+    # Journal destination. The same full feed remains available to the panel
+    # when compact mode is disabled elsewhere.
     panel = getattr(views, "news_feed_panel", None)
-    if panel is not None:                                  # the characters' news feed lives in Journal
-        for guard in [c for c in panel.children() if type(c).__name__ == "_HideGuard"]:
+    if panel is not None:
+        for guard in [child for child in panel.children() if type(child).__name__ == "_HideGuard"]:
             panel.removeEventFilter(guard)
             guard.deleteLater()
         panel.setParent(center)
-        center_layout.addWidget(panel, 1)
-        panel.setMaximumSize(16777215, 16777215)
+        panel.set_character(_active_cid(context))
+        compact = getattr(panel, "set_dashboard_compact", None)
+        if callable(compact):
+            compact(True)
         panel.setMinimumWidth(0)
-        panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        panel.hide()
+        panel.setMaximumWidth(16777215)
+        panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        panel.show()
+        center_layout.addWidget(panel, 0)
         parts["news_panel"] = panel
+    center_layout.addWidget(chat_card, 1)
     area_layout.addWidget(left, 0)
     area_layout.addWidget(center, 1)
 
 
 def _build_left(context, controller, parts, sidebar, tabs_frame, tabs_row, lang) -> QWidget:
+    """Build the launcher sidebar in the order of the original Kira dashboard."""
     fa = lang == "fa"
     scroll = QScrollArea()
     scroll.setObjectName("dashLeftScroll")
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     scroll.setFixedWidth(LEFT_WIDTH)
     scroll.viewport().setAutoFillBackground(False)
+
     column = QWidget()
     column.setObjectName("dashLeft")
     column.setLayoutDirection(Qt.LeftToRight)
     layout = QVBoxLayout(column)
     layout.setContentsMargins(8, 8, 8, 8)
-    layout.setSpacing(6)
+    layout.setSpacing(7)
 
-    brand = QHBoxLayout()                                  # cat-face logo, KIRA, sparkle: like the reference
+    brand = QHBoxLayout()
     brand.setSpacing(8)
     brand.addWidget(_icon_label("cat", 34, "#c4a6ff"))
     brand.addWidget(_label("KIRA", "dashBrand"))
     brand.addWidget(_icon_label("sparkle", 18, "#c4a6ff"), 0, Qt.AlignTop)
     brand.addStretch(1)
     layout.addLayout(brand)
+
     brand_sub = _label("دستیار هوشمند تو" if fa else "Your AI Companion", "dashBrandSub")
     brand_sub.setWordWrap(True)
     brand_sub.setLayoutDirection(Qt.LeftToRight)
     brand_sub.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     layout.addWidget(brand_sub)
-    layout.addLayout(_build_nav(context, controller, parts, lang))
-    parts["profile"] = _build_profile(context, parts, lang)     # the Kira/Online card is no longer shown; the conversation list takes its place
-    sidebar.setMinimumWidth(0)
-    sidebar.setMaximumWidth(16777215)
-    sidebar.setMinimumHeight(150)
-    sidebar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)   # its inner rows must not widen the column
-    new_chat = getattr(context.views, "new_chat_btn", None)
-    if new_chat is not None:
-        new_chat.hide()                                    # the Chat item above already starts a conversation view
-    _add_new_chat_plus(context, sidebar, new_chat, fa)
-    layout.addWidget(sidebar, 1)
+
+    # Character cards belong immediately below the brand, as in the reference.
     if tabs_frame is not None:
-        layout.addWidget(_label("افراد سریع" if fa else "Quick People", "dashSection"))
         tabs_frame.setMinimumWidth(0)
         tabs_frame.setLayoutDirection(Qt.LeftToRight)
         if tabs_row is not None:
-            tabs_row.setDirection(QBoxLayout.Direction.TopToBottom)     # one character per row, like the reference
+            tabs_row.setDirection(QBoxLayout.Direction.TopToBottom)
         layout.addWidget(tabs_frame)
+
+    # Keep the existing New Chat button and conversation list wired to the
+    # original SessionController. The button was hidden by the previous skin.
+    new_chat = getattr(context.views, "new_chat_btn", None)
+    if new_chat is not None:
+        new_chat.setText("＋ چت جدید" if fa else "＋ New Chat")
+        new_chat.setObjectName("newChatButton")
+        new_chat.setMinimumHeight(44)
+        new_chat.setMaximumHeight(48)
+        new_chat.setFlat(False)
+        new_chat.show()
+
+    if sidebar is not None:
+        sidebar.setMinimumWidth(0)
+        sidebar.setMaximumWidth(16777215)
+        sidebar.setMinimumHeight(112)
+        sidebar.setMaximumHeight(190)
+        sidebar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        emotion_face = getattr(context.views, "mood_emotion_icon", None)
+        if emotion_face is not None:
+            emotion_face.hide()
+        layout.addWidget(sidebar, 0)
+
+    layout.addStretch(1)
+    layout.addLayout(_build_nav(context, controller, parts, lang))
+
     scroll.setWidget(column)
-    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-    scroll.verticalScrollBar().setStyleSheet("QScrollBar:vertical { width: 0px; }")   # scrolls by wheel, takes no room
+    scroll.verticalScrollBar().setStyleSheet(
+        "QScrollBar:vertical { width: 5px; background: rgba(25,15,48,70); margin: 3px 1px; }"
+        "QScrollBar::handle:vertical { background: rgba(161,125,235,150); border-radius: 2px; min-height: 28px; }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+    )
+
     holder = QWidget()
     holder.setObjectName("dashLeftHolder")
     holder.setFixedWidth(LEFT_WIDTH + 5)
@@ -872,50 +900,75 @@ def _build_nav(context, controller, parts, lang) -> QVBoxLayout:
     layout.setSpacing(4)
     group = QButtonGroup(layout)
     buttons = {}
-    keys = list(getattr(context.views, "tab_keys", []) or [])
+    views = context.views
+    keys = list(getattr(views, "tab_keys", []) or [])
 
-    def activate(tab_key, key=None):
-        card, panel = parts.get("chat_card"), parts.get("news_panel")
-        if card is not None and panel is not None:
-            journal = key == "journal"
-            card.setVisible(not journal)
-            panel.setVisible(journal)
-            if journal:
-                session = getattr(context.state, "front", None) or getattr(context.state, "cur", None)
-                character_id = str(getattr(session, "cid", "") or "kira")
-                open_for_character = getattr(panel, "open_for_character", None)
-                if callable(open_for_character):
-                    open_for_character(character_id)
-                else:
-                    panel.set_character(character_id)
-                    panel.refresh_view()
-                buttons["journal"].setChecked(True)
-                return
-        if tab_key is None:
-            _soon(context, lang)
-        elif controller is not None and tab_key in keys:
-            controller.go_tab(keys.index(tab_key))
-        buttons["chat"].setChecked(True)                   # this page is still the chat page
+    def go_tab(tab_key):
+        if controller is None or tab_key not in keys:
+            return False
+        controller.go_tab(keys.index(tab_key))
+        return True
 
-    for key, glyph, english, persian, tab_key in NAV:
-        text = persian if fa else english
+    def open_tools(button):
+        menu = QMenu(button)
+        menu.setLayoutDirection(Qt.RightToLeft if fa else Qt.LeftToRight)
+        items = (
+            ("Skills & Tools" if not fa else "مهارت‌ها و ابزارها", "tab_ai"),
+            ("Voice & Conversation" if not fa else "صدا و مکالمه", "tab_voice"),
+            ("Characters" if not fa else "شخصیت‌ها", "tab_char"),
+            ("Appearance & Window" if not fa else "ظاهر و پنجره", "tab_appearance"),
+            ("Eye Vision" if not fa else "بینایی و Eye Mode", "tab_eye"),
+        )
+        for label, target in items:
+            action = menu.addAction(label)
+            action.triggered.connect(lambda checked=False, key=target: go_tab(key))
+        menu.exec(button.mapToGlobal(QPoint(0, button.height())))
+
+    def activate(key, button):
+        if key == "settings":
+            go_tab("tab_general")
+        elif key == "tools":
+            open_tools(button)
+        elif key == "memory":
+            try:
+                context.controllers.require("session").open_memory_dialog()
+            except Exception:
+                _LOG.exception("Could not open the character memory window")
+        elif key == "about":
+            QMessageBox.about(
+                views.chat_page.window(),
+                "دربارهٔ Kira" if fa else "About Kira",
+                (
+                    "Kira یک همراه هوشمند دسکتاپ با شخصیت‌های مستقل، گفتگوی چندمدلی و ابزارهای محلی است."
+                    if fa else
+                    "Kira is a desktop AI companion with independent characters, multi-provider chat and local tools."
+                ),
+            )
+        elif key == "exit":
+            context.controllers.require("lifecycle").quit_app()
+
+    for key, glyph, english, persian in NAV:
+        label = persian if fa else english
         button = QPushButton()
         button.setObjectName("navItem")
         button.setCheckable(True)
         button.setCursor(Qt.PointingHandCursor)
         button.setFocusPolicy(Qt.NoFocus)
         button.setFixedHeight(40)
-        button.setLayoutDirection(Qt.LeftToRight)   # shell controls remain LTR in every locale
+        button.setLayoutDirection(Qt.LeftToRight)
         if glyph in _ICONS:
-            dash_theme.set_icon(button, glyph, 22, normal="#b9a2ff", hover="#ffffff", checked="#ffffff", disabled="#52617B")
-            button.setText(" " + text)
+            dash_theme.set_icon(
+                button, glyph, 22,
+                normal="#b9a2ff", hover="#ffffff",
+                checked="#ffffff", disabled="#52617B",
+            )
+            button.setText(" " + label)
         else:
-            button.setText(f"{glyph}   {text}")
-        button.clicked.connect(lambda checked=False, target=tab_key, name=key: activate(target, name))
+            button.setText(f"{glyph}   {label}")
+        button.clicked.connect(lambda checked=False, target=key, item=button: activate(target, item))
         group.addButton(button)
         buttons[key] = button
         layout.addWidget(button)
-    buttons["chat"].setChecked(True)
     parts["nav"] = buttons
     return layout
 
@@ -1176,7 +1229,7 @@ def resize_chat_shell(context, available_width=None) -> None:
 
     # The main app navigation already consumes part of the window. Measure only
     # the remaining chat page so the right portrait never steals the chat column.
-    show_character_panel = width >= 900
+    show_character_panel = width >= 1000
     if avatar_card is not None:
         if show_character_panel:
             avatar_card.setFixedWidth(max(185, min(250, int(width * 0.23))))
