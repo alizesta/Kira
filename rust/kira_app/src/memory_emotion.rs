@@ -9,7 +9,8 @@ use crate::{RuntimeBuilder, Service};
 use kira_core::{boundary::IntoEnvelope, kernel::Clock, CharacterId};
 use kira_emotional_engine::{
     journaled_store as emotion_store, legacy_import, persistence as emotion_legacy_store,
-    restore_stored_envelope, CharacterProfile, EmotionalEngine, SelfAwarenessRuntime,
+    restore_stored_envelope, CharacterProfile, EmotionalEngine, EmotionalMemory, EmotionEvent,
+    EmotionEventPayload, EventProvenance, FeedbackCategory, SelfAwarenessRuntime,
     SelfAwarenessView, UserSignal,
 };
 use kira_memory_engine::{
@@ -242,6 +243,172 @@ impl EmotionHandle {
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
         *current = candidate;
         Ok(view)
+    }
+
+    /// Filter and apply model-proposed signals through the existing Rust transition policy.
+    pub fn process_model_signals(
+        &self,
+        character_id: &CharacterId,
+        signals: &[String],
+        event_id: &str,
+    ) -> Result<Vec<UserSignal>, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        let accepted = candidate
+            .process_model_signals(character_id, signals, now, event_id)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        *current = candidate;
+        Ok(accepted)
+    }
+
+    /// Apply classifier feedback as a typed, replay-safe event with explicit confidence.
+    pub fn observe_feedback(
+        &self,
+        character_id: &CharacterId,
+        category: FeedbackCategory,
+        evidence_confidence: f64,
+        event_id: &str,
+    ) -> Result<bool, MemoryEmotionError> {
+        if !evidence_confidence.is_finite() || !(0.0..=1.0).contains(&evidence_confidence) {
+            return Err(MemoryEmotionError::InvalidConfiguration);
+        }
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        let event = EmotionEvent {
+            event_id: event_id.to_owned(),
+            character_id: character_id.as_str().to_owned(),
+            occurred_at: now,
+            confidence: 1.0,
+            provenance: EventProvenance::Classifier,
+            payload: EmotionEventPayload::Feedback {
+                category,
+                evidence_confidence,
+            },
+        };
+        let applied = candidate
+            .apply_event(&event)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        if applied {
+            persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+            *current = candidate;
+        }
+        Ok(applied)
+    }
+
+    /// Add/reinforce emotional memory using the native policy and a caller-supplied stable event ID.
+    pub fn observe_memory_event(
+        &self,
+        character_id: &CharacterId,
+        kind: &str,
+        text: &str,
+        impact: f64,
+        signal: Option<&str>,
+        event_id: &str,
+    ) -> Result<bool, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        let applied = candidate
+            .observe_memory_event(character_id, kind, text, impact, now, signal, event_id)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        if applied {
+            persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+            *current = candidate;
+        }
+        Ok(applied)
+    }
+
+    pub fn advance(&self, character_id: &CharacterId) -> Result<(), MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        candidate
+            .advance(character_id, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        *current = candidate;
+        Ok(())
+    }
+
+    pub fn baseline_traits(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<HashMap<String, f64>, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let runtime = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        runtime
+            .baseline_traits(character_id)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))
+    }
+
+    pub fn unseen_model_signals(
+        &self,
+        character_id: &CharacterId,
+        signals: &[UserSignal],
+    ) -> Result<Vec<UserSignal>, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let runtime = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        runtime
+            .unseen_model_signals(character_id, signals)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))
+    }
+
+    pub fn memories(
+        &self,
+        character_id: &CharacterId,
+        limit: usize,
+    ) -> Result<Vec<EmotionalMemory>, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let runtime = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let now = self.timestamp()?.floor() as i64;
+        runtime
+            .recall_memories(character_id, None, now, limit.clamp(1, 128))
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))
+    }
+
+    pub fn recall_memories(
+        &self,
+        character_id: &CharacterId,
+        query: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<EmotionalMemory>, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let runtime = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let now = self.timestamp()?.floor() as i64;
+        runtime
+            .recall_memories(character_id, query, now, limit.clamp(1, 128))
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))
+    }
+
+    pub fn memories_json(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<String, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let runtime = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let now = self.timestamp()?.floor() as i64;
+        runtime
+            .memories_json(character_id, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))
     }
 
     pub fn is_ready(&self) -> Result<bool, MemoryEmotionError> {
