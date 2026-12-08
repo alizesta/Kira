@@ -4,6 +4,7 @@
 use crate::Service;
 use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
+use std::any::Any;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
@@ -31,8 +32,7 @@ pub struct CrashEvidence {
 }
 
 impl CrashEvidence {
-    fn from_panic(info: &std::panic::PanicHookInfo<'_>) -> Self {
-        let payload = info.payload();
+    fn from_panic(payload: &(dyn Any + Send), source_location_present: bool) -> Self {
         let payload_kind = if payload.is::<String>() || payload.is::<&str>() {
             PanicPayloadKind::String
         } else {
@@ -50,7 +50,7 @@ impl CrashEvidence {
                 .unwrap_or(0),
             thread_name,
             payload_kind,
-            source_location_present: info.location().is_some(),
+            source_location_present,
         }
     }
 }
@@ -148,7 +148,7 @@ impl CrashEvidenceQueue {
         let sender = self.sender.clone();
         let dropped = Arc::clone(&self.dropped);
         std::panic::set_hook(Box::new(move |info| {
-            let evidence = CrashEvidence::from_panic(info);
+            let evidence = CrashEvidence::from_panic(info.payload(), info.location().is_some());
             if sender.try_send(CrashMessage::Evidence(evidence)).is_err() {
                 dropped.fetch_add(1, Ordering::Relaxed);
             }
