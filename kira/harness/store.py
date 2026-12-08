@@ -96,7 +96,7 @@ class RunStorePending:
                     except (TypeError, ValueError):
                         existing = None
                     break
-            if not isinstance(existing, dict):
+            if not isinstance(existing, dict) or existing.get("checkpoint_unavailable") is True:
                 self._ids.pop(owner, None)
                 self.runs.take_pending(run_id)
                 return
