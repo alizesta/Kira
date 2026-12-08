@@ -1058,6 +1058,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-app"
+version = "0.1.0"
+dependencies = [
+ "kira-core",
+]
+
+[[package]]
 name = "kira-core"
 version = "0.1.0"
 dependencies = [

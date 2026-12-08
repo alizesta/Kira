@@ -1,0 +1,10 @@
+[package]
+name = "kira-app"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira application composition root and lifecycle (KRP-013)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+kira-core = { path = "../kira-core" }

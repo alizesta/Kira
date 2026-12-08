@@ -1,3 +1,3 @@
 [workspace]
-members = ["kse-supervisor", "kira-core", "emotional_engine", "memory_engine", "kira_voice_runtime", "kira_voice_text", "kira_voice_ezafe_host", "kira_voice_asr_host", "kira_voice_asr_protocol", "kira_voice_asr_bridge", "kira_voice_tts_bridge", "kira_voice_live_bridge", "kira_harness_core"]
+members = ["kse-supervisor", "kira-core", "emotional_engine", "memory_engine", "kira_voice_runtime", "kira_voice_text", "kira_voice_ezafe_host", "kira_voice_asr_host", "kira_voice_asr_protocol", "kira_voice_asr_bridge", "kira_voice_tts_bridge", "kira_voice_live_bridge", "kira_harness_core", "kira_app"]
 resolver = "2"
