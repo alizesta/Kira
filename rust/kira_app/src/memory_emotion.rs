@@ -988,6 +988,138 @@ impl MemoryHandle {
             .map_err(Into::into)
     }
 
+    /// Bounded hybrid retrieval. An absent, failed, malformed or expired query embedding always
+    /// falls back to the existing lexical ranking and never blocks on a provider beyond its parent deadline.
+    pub fn retrieve_with_embedding(
+        &self,
+        character_id: &CharacterId,
+        query: &str,
+        limit: usize,
+        deadline: &Deadline,
+    ) -> Result<Vec<kira_memory_engine::retrieve::RetrievedFact>, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        let limit = limit.clamp(1, 100);
+
+        let Some(binding) = self.embedding.as_ref() else {
+            return store
+                .retrieve_hybrid(
+                    character_id,
+                    query,
+                    None,
+                    None,
+                    1,
+                    limit,
+                    now,
+                    DEFAULT_TERM_DF_CAP,
+                    4096,
+                )
+                .map_err(Into::into);
+        };
+
+        let query_text = query.to_owned();
+        let vector = if deadline.expired(binding.monotonic_clock.as_ref()) {
+            None
+        } else {
+            match binding.provider.embed(
+                std::slice::from_ref(&query_text),
+                EmbeddingPurpose::Query,
+                deadline,
+                binding.monotonic_clock.as_ref(),
+            ) {
+                Ok(Some(vectors))
+                    if !deadline.expired(binding.monotonic_clock.as_ref())
+                        && binding.validate_vectors(&vectors, 1) =>
+                {
+                    vectors.into_iter().next()
+                }
+                _ => None,
+            }
+        };
+
+        let (query_vector, model_tag, index_version, flat_index_cap) = match vector {
+            Some(vector) => (
+                Some(vector),
+                Some(binding.contract.model_tag.as_str()),
+                binding.contract.index_version,
+                binding.contract.flat_index_cap,
+            ),
+            None => (None, None, 1, 4096),
+        };
+        store
+            .retrieve_hybrid(
+                character_id,
+                query,
+                query_vector.as_deref(),
+                model_tag,
+                index_version,
+                limit,
+                now,
+                DEFAULT_TERM_DF_CAP,
+                flat_index_cap,
+            )
+            .map_err(Into::into)
+    }
+
+    /// Index a bounded batch of pending facts via the explicit provider port. Provider failures,
+    /// malformed vectors and expired deadlines leave the queue untouched for a later retry.
+    pub fn process_vector_batch(
+        &self,
+        character_id: &CharacterId,
+        deadline: &Deadline,
+    ) -> Result<usize, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let Some(binding) = self.embedding.as_ref() else {
+            return Ok(0);
+        };
+        if deadline.expired(binding.monotonic_clock.as_ref()) {
+            return Ok(0);
+        }
+        let batch = store
+            .pending_vector_batch(character_id, binding.contract.batch_size)
+            .map_err(MemoryEmotionError::from)?;
+        if batch.is_empty() {
+            return Ok(0);
+        }
+        let texts = batch
+            .iter()
+            .map(|item| item.text.clone())
+            .collect::<Vec<_>>();
+        let vectors = match binding.provider.embed(
+            &texts,
+            EmbeddingPurpose::Index,
+            deadline,
+            binding.monotonic_clock.as_ref(),
+        ) {
+            Ok(Some(vectors))
+                if !deadline.expired(binding.monotonic_clock.as_ref())
+                    && binding.validate_vectors(&vectors, batch.len()) =>
+            {
+                vectors
+            }
+            _ => return Ok(0),
+        };
+
+        let now = self.timestamp()?;
+        let mut saved = 0;
+        for (item, vector) in batch.iter().zip(vectors.iter()) {
+            let fact_id = FactId::parse(character_id, item.fact_id.clone())
+                .map_err(MemoryEmotionError::from)?;
+            store
+                .save_vector(
+                    character_id,
+                    &fact_id,
+                    &binding.contract.model_tag,
+                    binding.contract.index_version,
+                    vector,
+                    now,
+                )
+                .map_err(MemoryEmotionError::from)?;
+            saved += 1;
+        }
+        Ok(saved)
+    }
+
     pub fn stats(&self, character_id: &CharacterId) -> Result<MemoryStats, MemoryEmotionError> {
         let store = self.store_for(character_id)?;
         lifecycle::stats(&store, character_id).map_err(Into::into)
