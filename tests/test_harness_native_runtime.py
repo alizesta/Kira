@@ -112,6 +112,29 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(reply["calls"], [])
         self.assertEqual(reply["text"], "")
 
+    def test_cancellation_during_failed_model_call_reaches_rust_engine(self):
+        engine = _FakeEngine()
+        event = threading.Event()
+
+        class CancelledModel:
+            def native_turn(self, _messages):
+                event.set()
+                raise RuntimeError("provider interrupted")
+
+        port = _ModelPort(CancelledModel(), engine, event)
+        with self.assertRaisesRegex(RuntimeError, "provider interrupted"):
+            port.turn([])
+
+        self.assertEqual(engine.cancel_calls, 1)
+
+    def test_resume_uses_the_same_cancel_aware_action_adapter_contract(self):
+        # Both initial and resumed actions use a three-argument ActionPort adapter.
+        engine = _FakeEngine()
+        dispatcher = _Dispatcher(_ToolResult("delete_file", "ok", "done", {}, level=3))
+        port = _ActionPort(dispatcher, threading.Event(), engine)
+        self.assertEqual(port.execute("delete_file", "{}", True)["status"], "ok")
+        self.assertEqual(dispatcher.calls, [("delete_file", {}, True)])
+
     def test_action_port_preserves_dispatcher_execution_and_contract_digest(self):
         result = _ToolResult("get_datetime", "ok", "12:00", {}, level=1)
         dispatcher = _Dispatcher(result)
