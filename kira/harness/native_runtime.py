@@ -5,11 +5,9 @@ Python remains an adapter for the existing ModelGateway and Dispatcher only.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import threading
 from collections import deque
-from types import SimpleNamespace
 
 from .contracts.identity import CharacterId, ConversationId, ProfileId, RunId, SessionId
 from .contracts.run import Run, RunInput, RunStatus
@@ -108,19 +106,9 @@ class _ActionPort:
         }
 
     def capability(self, name):
-        try:
-            tool = self.registry.get(name)
-            if tool is None:
-                return "missing"
-            raw = json.dumps(
-                [tool.description, tool.level, list(tool.params)],
-                default=str,
-                ensure_ascii=False,
-            ).encode("utf-8")
-            return hashlib.sha256(raw).hexdigest()[:16]
-        except Exception:
-            # An unavailable contract must not match a later, healthy capability contract.
-            return "capability-unavailable"
+        # Reuse the established ToolRegistry contract digest; a changed capability must invalidate an old approval.
+        from .runtime import _capability
+        return _capability(self.registry, name)
 
     @staticmethod
     def redact(value):
@@ -131,11 +119,16 @@ class _ActionPort:
         try:
             if self._last is None or self._last[0] != name or self._last[1] != args_json:
                 return None
+            result = self._last[2]
+            if str(result.status) != status or str(result.text or "") != text:
+                return None
             from ..tools.fast_commands import is_direct_result_tool
             if not is_direct_result_tool(name):
                 return None
-            from .contracts.result import describe
-            return describe(self._last[2])
+            from .contracts.result import Outcome, describe, outcome_of
+            if outcome_of(result) != Outcome.SUCCESS:
+                return None
+            return describe(result)
         except Exception:
             return None
 
