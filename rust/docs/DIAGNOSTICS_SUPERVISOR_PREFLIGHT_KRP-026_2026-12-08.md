@@ -118,13 +118,14 @@ Implemented:
 - `HEALTHY.json` contains exactly the launcher's expected status/nonce/revision/PID/parent-PID/timestamp fields. The parent PID is queried from the OS; the timestamp is UTC RFC3339. The file is written to a create-new temporary file, flushed, atomically replaced and parent-synced where supported. `CLOSED.txt` contains only the nonce and is written after shutdown.
 - Startup guard paths are constrained to the canonical guard directory and exact `HEALTHY.json` target; symlink/reparse targets are rejected. Nonce/revision lengths and hexadecimal syntax are validated before any write.
 - Fixed a health-probe unregister race: unregister now serializes with the health-check gate, so a probe captured in the current snapshot cannot be removed/replaced just before its worker begins. Added a blocking-probe concurrency regression test.
+- Added `kira_app::CrashEvidenceRuntimeService`/`CrashEvidenceHandle`. One bounded worker consumes a bounded queue; panic-hook producers use `try_send` only, overflow is counted, sink panics are isolated, and shutdown drains/joins the worker. The process-wide panic hook records only sequence/time, sanitized thread name, payload kind and a source-location-present bit—never panic text, source path or line contents. A single hook installation is enforced for the one-Runtime-per-process architecture.
 
-Four new regression tests are authored (three startup handshake tests and one probe/unregister race test); they have not been executed because Cargo/rustc and the local checkout are unavailable. GitHub Actions were not run.
+Seven new regression tests are authored (three startup handshake, one probe/unregister race and three crash queue tests); they have not been executed because Cargo/rustc and the local checkout are unavailable. GitHub Actions were not run.
 
 ### Remaining KRP-026 acceptance
 
 1. Integrate `StartupHealthHandle` with the actual Tauri first-event-loop and final shutdown paths; until that host integration exists, the new handshake is an available service/port, not an active launcher signal.
-2. Add the bounded persistent redacted log sink, crash/panic/native worker hooks and startup/clean-shutdown evidence retention with disk-full behavior.
+2. Add the bounded persistent redacted log sink and durable crash-evidence sink; wire native worker exit evidence and disk-full behavior. The process panic hook/queue is now present but has no concrete persistent sink.
 3. Implement the authenticated typed KSE Supervisor IPC client using the existing protocol; never move activation, trust-anchor or protected deployment authority into the app process.
 4. Port maintenance/repair state transitions with audit-before-transition semantics, evidence digests, approval and KRP-019 authorization; no executor means no action.
 5. Add Tauri health/telemetry commands and migrate Python diagnostics/health/maintenance callers only after parity.
