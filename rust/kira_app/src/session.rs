@@ -2,10 +2,14 @@
 //! bound to a character and a conversation. Identity always comes from the explicit scope of a request;
 //! the focused/active session is presentation only and is never an input to authorization.
 
+use crate::character_profiles::{
+    CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner, ProfileError,
+};
 use kira_core::boundary::IntoEnvelope;
 use kira_core::kernel::{ConversationId, RequestId, SessionId};
 use kira_core::CharacterId;
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SessionContext {
@@ -22,6 +26,7 @@ pub enum IdentityError {
     SessionExists,
     CharacterBusy,
     ConversationTaken,
+    RuntimeUnavailable,
 }
 
 impl std::fmt::Display for IdentityError {
@@ -32,6 +37,7 @@ impl std::fmt::Display for IdentityError {
             Self::SessionExists => "session already exists",
             Self::CharacterBusy => "character already has a live session",
             Self::ConversationTaken => "conversation is already bound",
+            Self::RuntimeUnavailable => "session authority is not ready",
         })
     }
 }
@@ -43,6 +49,7 @@ impl IntoEnvelope for IdentityError {
         match self {
             Self::NotFound => "identity.not_found",
             Self::UnknownCharacter => "identity.unknown_character",
+            Self::RuntimeUnavailable => "app.not_ready",
             _ => "identity.conflict",
         }
     }
@@ -50,6 +57,7 @@ impl IntoEnvelope for IdentityError {
         match self {
             Self::NotFound => "The requested item was not found.",
             Self::UnknownCharacter => "The character is not available.",
+            Self::RuntimeUnavailable => "Session authority is not ready yet.",
             _ => "The request conflicts with the current state.",
         }
     }
@@ -76,6 +84,15 @@ impl SessionManager {
 
     pub fn register_character(&mut self, id: CharacterId) {
         self.characters.insert(id);
+    }
+
+    /// A profile cannot be unregistered while it still owns a live session.
+    pub fn unregister_character(&mut self, id: &CharacterId) -> Result<(), IdentityError> {
+        if self.by_character.contains_key(id) {
+            return Err(IdentityError::CharacterBusy);
+        }
+        self.characters.remove(id);
+        Ok(())
     }
 
     /// One live session per character; the binding is fixed for the session's life.
@@ -214,6 +231,149 @@ impl SessionManager {
     }
 }
 
+/// Runtime-owned session authority initialized from the recovered profile registry.
+pub struct SessionRuntimeService<R, C> {
+    profiles: CharacterProfileHandle<R, C>,
+    shared: Arc<Mutex<Option<SessionManager>>>,
+}
+
+#[derive(Clone)]
+pub struct SessionHandle {
+    shared: Arc<Mutex<Option<SessionManager>>>,
+}
+
+impl SessionHandle {
+    pub fn with<T>(
+        &self,
+        operation: impl FnOnce(&mut SessionManager) -> Result<T, IdentityError>,
+    ) -> Result<T, IdentityError> {
+        let mut guard = self.shared.lock().map_err(|_| IdentityError::RuntimeUnavailable)?;
+        let manager = guard.as_mut().ok_or(IdentityError::RuntimeUnavailable)?;
+        operation(manager)
+    }
+
+    pub fn open(
+        &self,
+        character: &CharacterId,
+        session: SessionId,
+    ) -> Result<SessionContext, IdentityError> {
+        self.with(|manager| manager.open(character, session))
+    }
+
+    pub fn bind_conversation(
+        &self,
+        scope: &SessionContext,
+        conversation: ConversationId,
+    ) -> Result<SessionContext, IdentityError> {
+        self.with(|manager| manager.bind_conversation(scope, conversation))
+    }
+
+    pub fn authorize(&self, scope: &SessionContext) -> Result<SessionContext, IdentityError> {
+        self.with(|manager| manager.authorize(scope).cloned())
+    }
+
+    pub fn owns_conversation(
+        &self,
+        scope: &SessionContext,
+        conversation: &ConversationId,
+    ) -> Result<(), IdentityError> {
+        self.with(|manager| manager.owns_conversation(scope, conversation))
+    }
+
+    pub fn track_request(
+        &self,
+        scope: &SessionContext,
+        request: RequestId,
+    ) -> Result<(), IdentityError> {
+        self.with(|manager| manager.track_request(scope, request))
+    }
+
+    pub fn focus(&self, session: &SessionId) -> Result<(), IdentityError> {
+        self.with(|manager| manager.focus(session))
+    }
+
+    pub fn focused(&self) -> Result<Option<SessionId>, IdentityError> {
+        self.with(|manager| Ok(manager.focused().cloned()))
+    }
+
+    pub fn close(&self, scope: &SessionContext) -> Result<Vec<RequestId>, IdentityError> {
+        self.with(|manager| manager.close(scope))
+    }
+
+    pub fn register_character(&self, character: CharacterId) -> Result<(), IdentityError> {
+        self.with(|manager| {
+            manager.register_character(character);
+            Ok(())
+        })
+    }
+
+    pub fn unregister_character(&self, character: &CharacterId) -> Result<(), IdentityError> {
+        self.with(|manager| manager.unregister_character(character))
+    }
+}
+
+impl<R, C> SessionRuntimeService<R, C>
+where
+    R: CharacterProfileRepository,
+    C: ProfileDataCleaner,
+{
+    pub fn new(profiles: CharacterProfileHandle<R, C>) -> Self {
+        Self {
+            profiles,
+            shared: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn handle(&self) -> SessionHandle {
+        SessionHandle { shared: Arc::clone(&self.shared) }
+    }
+}
+
+impl<R, C> crate::Service for SessionRuntimeService<R, C>
+where
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    fn name(&self) -> &'static str {
+        "sessions"
+    }
+
+    fn depends_on(&self) -> &'static [&'static str] {
+        &["character_profiles"]
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        if self.shared.lock().map_err(|_| "session lock is poisoned".to_owned())?.is_some() {
+            return Ok(());
+        }
+        let characters = self.profiles.with(|profiles| {
+            profiles.list().into_iter()
+                .map(|profile| profile.character_id())
+                .collect::<Result<Vec<_>, _>>()
+        }).map_err(|error| error.to_string())?;
+        let mut manager = SessionManager::new();
+        for character in characters {
+            manager.register_character(character);
+        }
+        let mut guard = self.shared.lock().map_err(|_| "session lock is poisoned".to_owned())?;
+        *guard = Some(manager);
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        self.shared.lock().map_err(|_| "session lock is poisoned".to_owned())?
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(|| "session recovery did not initialize its authority".to_owned())
+    }
+
+    fn stop(&mut self) {
+        if let Ok(mut guard) = self.shared.lock() {
+            let _ = guard.take();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +394,16 @@ mod tests {
             m.register_character(ch(c));
         }
         m
+    }
+
+    #[test]
+    fn unregister_refuses_live_characters_and_allows_closed_characters() {
+        let mut manager = mgr();
+        let scope = manager.open(&ch("kira"), sid("s-kira")).unwrap();
+        assert_eq!(manager.unregister_character(&ch("kira")), Err(IdentityError::CharacterBusy));
+        manager.close(&scope).unwrap();
+        assert_eq!(manager.unregister_character(&ch("kira")), Ok(()));
+        assert_eq!(manager.open(&ch("kira"), sid("s-new")), Err(IdentityError::UnknownCharacter));
     }
 
     #[test]
