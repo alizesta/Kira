@@ -166,6 +166,15 @@ impl Budget {
             running_since: Some(now),
         }
     }
+    pub(crate) fn turns_left(&self) -> u32 {
+        self.turns_left
+    }
+    pub(crate) fn remaining(&self, now: std::time::Instant) -> std::time::Duration {
+        let running = self
+            .running_since
+            .map_or_else(Default::default, |s| now.saturating_duration_since(s));
+        self.time_left.saturating_sub(running)
+    }
     pub fn pause(&mut self, now: std::time::Instant) {
         if let Some(since) = self.running_since.take() {
             self.time_left = self

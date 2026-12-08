@@ -98,6 +98,9 @@ fn req(text: &str) -> RunRequest {
         character: "kira".into(),
         text: text.into(),
         policy_version: "p1".into(),
+        allowed: None,
+        triage: false,
+        escalate_on: vec![],
     }
 }
 const LIM: Limits = Limits {
@@ -533,4 +536,186 @@ fn model_failure_ends_failed_with_the_reason() {
         (st.status, st.error.as_str()),
         (Status::Failed, "provider down")
     );
+}
+
+#[test]
+fn scope_triage_and_restore() {
+    // out-of-scope capability is denied and never executes
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("shell", "{}"), say("fine")]),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+        AtomicBool::new(false),
+    );
+    let mut r = req("x");
+    r.allowed = Some(vec!["read".into()]);
+    let st = rig
+        .engine()
+        .submit(
+            &r,
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert!(
+        a.ran.is_empty()
+            && st
+                .messages
+                .iter()
+                .any(|x| x.content.contains("outside the scope"))
+    );
+    // an empty scope exposes nothing at all
+    let rig = Rig::new();
+    let (mut m, mut a) = (
+        script(vec![call("read", "{}"), say("fine")]),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+    );
+    let mut r = req("x");
+    r.allowed = Some(vec![]);
+    rig.engine()
+        .submit(
+            &r,
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert!(a.ran.is_empty());
+    // triage never runs tools: it escalates
+    let rig = Rig::new();
+    let (mut m, mut a) = (
+        script(vec![call("read", "{}")]),
+        Acts {
+            mode: Mode::Ok,
+            ran: vec![],
+        },
+    );
+    let mut r = req("x");
+    r.triage = true;
+    let st = rig
+        .engine()
+        .submit(
+            &r,
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert!(
+        st.escalate && a.ran.is_empty() && st.output.is_empty() && st.status == Status::Completed
+    );
+}
+
+#[test]
+fn paused_run_restores_without_executing_and_keeps_its_budget() {
+    let rig = Rig::new();
+    let c = AtomicBool::new(false);
+    let (mut m, mut a) = (
+        script(vec![call("delete", "{\"p\":1}")]),
+        Acts {
+            mode: Mode::Confirm,
+            ran: vec![],
+        },
+    );
+    let lim = Limits {
+        max_turns: 4,
+        max_active: Duration::from_secs(10),
+    };
+    rig.mono_ms.set(0);
+    let mut eng = rig.engine();
+    let st = eng
+        .submit(
+            &req("rm"),
+            lim,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(st.status, Status::Paused);
+    drop(st); // "restart": only the store survives
+    let mut st = eng.restore("r1", lim, true).unwrap().expect("restorable");
+    assert!(st.restored && a.ran.is_empty());
+    assert_eq!(st.messages[0].content, "rm");
+    let (mut m2, mut a2) = (
+        script(vec![]),
+        Acts {
+            mode: Mode::Confirm,
+            ran: vec![],
+        },
+    );
+    eng.resume(
+        &mut st,
+        true,
+        true,
+        &mut Ports {
+            model: &mut m2,
+            actions: &mut a2,
+            cancel: &c,
+        },
+    )
+    .unwrap();
+    assert_eq!(a2.ran, [("delete".to_string(), true)]);
+    assert_eq!(st.status, Status::Completed);
+    assert!(eng.restore("r1", lim, true).unwrap().is_none());
+    assert!(eng.restore("r1", lim, false).unwrap().is_none());
+}
+
+#[test]
+fn secret_bearing_or_oversized_checkpoints_are_not_restorable() {
+    struct Redacting(Acts);
+    impl ActionPort for Redacting {
+        fn execute(&mut self, c: &Call, k: bool) -> ActionOutcome {
+            self.0.execute(c, k)
+        }
+        fn capability(&self, t: &str) -> String {
+            self.0.capability(t)
+        }
+        fn redact(&self, text: &str) -> String {
+            text.replace("sk-secret", "***")
+        }
+    }
+    let rig = Rig::new();
+    let c = AtomicBool::new(false);
+    let (mut m, mut a) = (
+        script(vec![call("delete", "{}")]),
+        Redacting(Acts {
+            mode: Mode::Confirm,
+            ran: vec![],
+        }),
+    );
+    let mut eng = rig.engine();
+    let st = eng
+        .submit(
+            &req("key is sk-secret"),
+            LIM,
+            &mut Ports {
+                model: &mut m,
+                actions: &mut a,
+                cancel: &c,
+            },
+        )
+        .unwrap();
+    assert_eq!(st.status, Status::Paused);
+    assert!(eng.restore("r1", LIM, true).unwrap().is_none());
+    let stored = rig.store.pending_all().unwrap();
+    assert!(!stored[0].1.contains("sk-secret"));
 }

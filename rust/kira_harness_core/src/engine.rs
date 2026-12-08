@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub const APPROVAL_TTL_SECS: i64 = 300;
+/// A larger checkpoint is not stored: that Run then cannot be restored (fails closed).
+pub const CHECKPOINT_LIMIT: usize = 256_000;
+const CHECKPOINT_VERSION: u64 = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -52,6 +55,10 @@ pub trait ActionPort {
     fn execute(&mut self, call: &Call, confirmed: bool) -> ActionOutcome;
     /// Capability contract digest bound into approval tickets.
     fn capability(&self, tool: &str) -> String;
+    /// Secrets must never reach disk; a checkpoint that changes under redaction is not written.
+    fn redact(&self, text: &str) -> String {
+        text.to_owned()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +73,11 @@ pub struct RunRequest {
     pub character: String,
     pub text: String,
     pub policy_version: String,
+    /// Run scope: only these capabilities may run. `None` = unscoped; an empty set exposes nothing (fail closed).
+    pub allowed: Option<Vec<String>>,
+    /// Triage runs never execute tools: a tool request escalates (the caller retries on a stronger profile).
+    pub triage: bool,
+    pub escalate_on: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +102,13 @@ pub struct RunState {
     repeat: RepeatGuard,
     step_no: u32,
     last: Option<(bool, String, String)>,
+    allowed: Option<Vec<String>>,
+    triage: bool,
+    escalate_on: Vec<String>,
+    pub escalate: bool,
+    pub restored: bool,
+    character: String,
+    text: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -194,6 +213,13 @@ impl<'a> Engine<'a> {
             repeat: RepeatGuard::default(),
             step_no: 0,
             last: None,
+            allowed: req.allowed.clone(),
+            triage: req.triage,
+            escalate_on: req.escalate_on.clone(),
+            escalate: false,
+            restored: false,
+            character: req.character.clone(),
+            text: req.text.clone(),
         };
         self.to(&mut st, Status::Admitted)?;
         self.to(&mut st, Status::ContextReady)?;
@@ -345,6 +371,14 @@ impl<'a> Engine<'a> {
                 role: "assistant".into(),
                 content: shown,
             });
+            if wanted && (st.triage || reply.calls.iter().any(|c| st.escalate_on.contains(&c.tool)))
+            {
+                st.escalate = true;
+                st.output.clear();
+                st.messages.pop();
+                self.to(st, Status::Finalizing)?;
+                return self.to(st, Status::Completed);
+            }
             if !wanted {
                 st.output = reply.text;
                 self.to(st, Status::Finalizing)?;
@@ -376,6 +410,16 @@ impl<'a> Engine<'a> {
         confirmed: bool,
         ports: &mut Ports,
     ) -> Result<(), EngineError> {
+        if st.allowed.as_ref().is_some_and(|a| !a.contains(&call.tool)) {
+            self.to(st, Status::ActionResult)?;
+            self.feed(
+                st,
+                &call.tool,
+                "denied",
+                "this capability is outside the scope of this run",
+            );
+            return Ok(());
+        }
         let key = format!("{}\u{1}{}", call.tool, call.args);
         if !confirmed && !st.repeat.allows(&key) {
             self.to(st, Status::ActionResult)?;
@@ -422,18 +466,16 @@ impl<'a> Engine<'a> {
                 self.to(st, Status::ApprovalRequired)?;
                 self.to(st, Status::Paused)?;
                 st.budget.pause((self.mono)());
-                let payload = format!(
-                    "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
-                    call.tool, call.args, expires, nonce, t
-                );
-                self.store.save_pending(&st.run_id, &payload)?;
-                st.pending = Some(Pending {
+                let pending = Pending {
                     call: call.clone(),
                     summary,
                     expires,
                     nonce,
                     ticket: t,
-                });
+                };
+                let payload = self.pending_payload(st, &pending, ports.actions);
+                self.store.save_pending(&st.run_id, &payload)?;
+                st.pending = Some(pending);
                 Ok(())
             }
             ActionOutcome::Done { ok, status, text } => {
@@ -452,6 +494,120 @@ impl<'a> Engine<'a> {
                 Ok(())
             }
         }
+    }
+
+    fn pending_payload(&self, st: &RunState, p: &Pending, actions: &dyn ActionPort) -> String {
+        use serde_json::json;
+        let remaining = st.budget.remaining((self.mono)());
+        let base = json!({"tool": p.call.tool, "args": p.call.args, "summary": p.summary,
+            "expires": p.expires, "nonce": p.nonce, "ticket": p.ticket});
+        let mut full = base.clone();
+        full["checkpoint"] = json!({"v": CHECKPOINT_VERSION, "character": st.character, "text": st.text,
+            "messages": st.messages.iter().map(|m| json!([m.role, m.content])).collect::<Vec<_>>(),
+            "turns_left": st.budget.turns_left(), "remaining_ms": remaining.as_millis() as u64,
+            "step_no": st.step_no, "allowed": st.allowed, "triage": st.triage, "escalate_on": st.escalate_on});
+        let text = full.to_string();
+        if text.len() > CHECKPOINT_LIMIT || actions.redact(&text) != text {
+            return base.to_string(); // the ticket alone: not restorable, fails closed
+        }
+        text
+    }
+
+    /// Rebuild a paused Run from the durable pending record. Nothing executes: the owner must answer via
+    /// `resume`, and the restored Run does not regain already-consumed turn or active-time budget.
+    pub fn restore(
+        &mut self,
+        run_id: &str,
+        limits: Limits,
+        policy_version_ok: bool,
+    ) -> Result<Option<RunState>, EngineError> {
+        if !policy_version_ok {
+            return Ok(None);
+        }
+        let rec = self.store.get(run_id)?;
+        if rec.status != "paused" {
+            return Ok(None);
+        }
+        let Some((_, payload)) = self
+            .store
+            .pending_all()?
+            .into_iter()
+            .find(|(id, _)| id == run_id)
+        else {
+            return Ok(None);
+        };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&payload) else {
+            return Ok(None);
+        };
+        let (Some(cp), Some(tool), Some(args)) =
+            (v.get("checkpoint"), v["tool"].as_str(), v["args"].as_str())
+        else {
+            return Ok(None);
+        };
+        if cp["v"].as_u64() != Some(CHECKPOINT_VERSION)
+            || cp["character"].as_str() != Some(rec.character.as_str())
+        {
+            return Ok(None);
+        }
+        let messages: Vec<Message> = cp["messages"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|m| {
+                        Some(Message {
+                            role: m.get(0)?.as_str()?.to_owned(),
+                            content: m.get(1)?.as_str()?.to_owned(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let remaining =
+            Duration::from_millis(cp["remaining_ms"].as_u64().unwrap_or(0)).min(limits.max_active);
+        let turns = cp["turns_left"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
+        let pending = Pending {
+            call: Call {
+                tool: tool.to_owned(),
+                args: args.to_owned(),
+            },
+            summary: v["summary"].as_str().unwrap_or("").to_owned(),
+            expires: v["expires"].as_i64().unwrap_or(0),
+            nonce: v["nonce"].as_str().unwrap_or("").to_owned(),
+            ticket: v["ticket"].as_str().unwrap_or("").to_owned(),
+        };
+        let mut budget = Budget::new(turns, remaining, (self.mono)());
+        budget.pause((self.mono)());
+        let strings = |k: &str| {
+            cp[k]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        Ok(Some(RunState {
+            run_id: run_id.to_owned(),
+            status: Status::Paused,
+            sequence: rec.sequence,
+            messages,
+            pending: Some(pending),
+            output: String::new(),
+            error: String::new(),
+            events: Vec::new(),
+            budget,
+            repeat: RepeatGuard::default(),
+            step_no: cp["step_no"].as_u64().unwrap_or(0) as u32,
+            last: None,
+            allowed: cp["allowed"].as_array().map(|_| strings("allowed")),
+            triage: cp["triage"].as_bool().unwrap_or(false),
+            escalate_on: strings("escalate_on"),
+            escalate: false,
+            restored: true,
+            character: rec.character,
+            text: cp["text"].as_str().unwrap_or("").to_owned(),
+        }))
     }
 
     fn finish(&mut self, st: &mut RunState, refusal: &str) -> Result<(), EngineError> {
