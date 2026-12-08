@@ -1,5 +1,8 @@
 # KIRA ARCHITECTURE MASTER ROADMAP
 
+> **Migration-baseline notice (2026-12-08):** This document describes the former Python/PySide6 implementation and remains useful as a map of existing behavior during migration. It is not the final architecture. The approved target is [one Rust application core + one React Web UI + Tauri/WebView2](PLATFORM_REBUILD_ARCHITECTURE.md), tracked in [the active platform rebuild tracker](../rust/PROJECT_TRACKER.md). The final product contains no Qt/PySide6 UI, legacy widget screen or required Python application runtime.
+
+
 **Historical snapshot date:** 2026-11-19  
 **Current synchronization:** 2026-12-01; reviewed `new-main` HEAD `33d17f440385ce6f3ab9e80b33606d4759abe6ab`. Historical audit dates, counts and branch-specific notes below remain unchanged.  
 **Merged application-architecture deltas (2026-11-24 snapshot):** PRs #239 (startup deferral), #240 (topic-scoped tool schemas), #243 (inactive Session/service deferral), and #246 (Chat/UI import boundaries, history facade and SQLite schema manager) were recorded as merged at that snapshot.  
@@ -330,6 +333,6 @@ See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md), [Rust Archi
 
 ### Next implementation sequence
 
-The ordered work is tracked in [Rust Project Tracker — Part D](../rust/PROJECT_TRACKER.md#part-d--core-kernel--runtime-architecture): (1) baseline/boundary audit, (2) Kernel lifecycle and registries, (3) bounded Runtime and scheduler, (4) module contracts/orchestration, and (5) Intelligence/provider adapter boundaries.
+The current ordered work is tracked in [Kira Platform Rebuild Tracker](../rust/PROJECT_TRACKER.md); the final target and retirement rules are in [Platform Rebuild Architecture](PLATFORM_REBUILD_ARCHITECTURE.md).
 
 **Acceptance status:** the baseline audit is complete at source/documentation level. The four implementation tasks are not started. No Cargo build, PyO3 import, Python test, benchmark, CI run or Windows runtime acceptance is claimed here.
