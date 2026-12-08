@@ -338,7 +338,7 @@ where
                     let current = profile.traits.get(key).copied();
                     let legacy_stock = LEGACY_KIRA_TRAITS.iter()
                         .chain(FRIENDSHIP_KIRA_TRAITS.iter())
-                        .find(|(trait_key, _)| *trait_key == key)
+                        .find(|(trait_key, _)| *trait_key == key.as_str())
                         .is_some_and(|(_, stock)| current.is_some_and(|value| (value - stock).abs() < 1e-9));
                     if current.is_none() || legacy_stock {
                         profile.traits.insert(key.clone(), *value);
@@ -944,6 +944,12 @@ mod tests {
             store.cleaner.0.lock().expect("cleaner").as_slice(),
             [created.id.as_str()]
         );
+    }
+
+    #[test]
+    fn stored_profile_ids_convert_to_the_shared_validated_character_id() {
+        let profile = default_kira();
+        assert_eq!(profile.character_id().expect("character id").as_str(), "kira");
     }
 
     #[test]
