@@ -142,6 +142,41 @@ class NewsFeedPanelTests(unittest.TestCase):
         self.assertGreaterEqual(cover.width(), 54)
         self.assertLessEqual(cover.width(), 72)
 
+    def test_compact_dashboard_keeps_all_six_news_cards_in_two_visible_rows(self):
+        class SixPostsStore(_Store):
+            def list_posts(self, character_id, limit=12):
+                if character_id != "kira":
+                    return []
+                return [{
+                    "category": "gaming_industry",
+                    "title": f"خبر شماره {index}",
+                    "summary": "روایت کوتاه و قابل مشاهده برای داشبورد.",
+                    "source": "Example",
+                    "url": f"https://example.com/{index}",
+                    "image_url": "",
+                    "published_at": "2026-11-27T00:00:00Z",
+                    "first_seen_at": 1_000 + index,
+                } for index in range(6)]
+
+        self.panel._service.store = SixPostsStore()
+        self.panel.resize(640, 270)
+        self.panel.show()
+        self.panel.set_dashboard_compact(True, language="fa")
+        self.panel.set_character("kira")
+        _APP.processEvents()
+        self.panel._refresh_card_widths()
+        _APP.processEvents()
+
+        cards = self.panel.cards_container.findChildren(QFrame, "newsStoryCard")
+        self.assertEqual(len(cards), 6)
+        row_tops = {card.geometry().top() for card in cards}
+        self.assertEqual(len(row_tops), 2)
+        self.assertEqual(
+            self.panel.cards_scroll.verticalScrollBar().maximum(),
+            0,
+            "both dashboard rows should fit without hiding the second row",
+        )
+
     def test_switching_character_changes_authored_cards_and_keeps_them_isolated(self):
         self.panel.set_character("ren")
         text = self.panel.rendered_text()
