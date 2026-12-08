@@ -700,6 +700,12 @@ impl<'a> Engine<'a> {
                 let expires = (self.now_unix)() + APPROVAL_TTL_SECS;
                 let nonce = (self.nonce)();
                 if nonce.is_empty() || nonce.len() > 128 {
+                    self.store.set_step(
+                        &st.run_id,
+                        &step_id,
+                        "failed",
+                        (self.now_unix)(),
+                    )?;
                     return Err(EngineError::Admission("secure approval nonce unavailable"));
                 }
                 let t = ticket(
