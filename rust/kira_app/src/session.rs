@@ -397,6 +397,55 @@ mod tests {
     }
 
     #[test]
+    fn runtime_session_authority_is_recovered_from_registered_profiles() {
+        use crate::character_profiles::{
+            CharacterProfile, CharacterProfileRuntimeService, FileSystemProfileDataCleaner,
+            JsonFileCharacterProfileRepository,
+        };
+        use std::collections::BTreeMap;
+
+        let directory = std::env::temp_dir().join(format!(
+            "kira-session-runtime-{}",
+            std::process::id()
+        ));
+        let profile_service = CharacterProfileRuntimeService::new(
+            JsonFileCharacterProfileRepository::new(directory.join("characters").join("profiles.json")),
+            FileSystemProfileDataCleaner::new(&directory),
+            CharacterProfile {
+                id: "kira".into(),
+                name: "Kira".into(),
+                description: "Built-in".into(),
+                notes: String::new(),
+                system_prompt: "Kira core".into(),
+                traits: BTreeMap::new(),
+                built_in: true,
+            },
+            None,
+        );
+        let profile_handle = profile_service.handle();
+        let session_service = SessionRuntimeService::new(profile_handle);
+        let session_handle = session_service.handle();
+        let mut runtime = crate::RuntimeBuilder::new()
+            .register(session_service)
+            .register(profile_service)
+            .build()
+            .expect("runtime composition");
+        runtime.start().expect("profile then session recovery");
+        let scope = session_handle.open(&ch("kira"), sid("s-kira")).expect("registered profile");
+        assert_eq!(scope.character, ch("kira"));
+        assert_eq!(
+            session_handle.open(&ch("unknown"), sid("s-unknown")),
+            Err(IdentityError::UnknownCharacter)
+        );
+        runtime.shutdown();
+        assert_eq!(
+            session_handle.open(&ch("kira"), sid("after-stop")),
+            Err(IdentityError::RuntimeUnavailable)
+        );
+        std::fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
     fn unregister_refuses_live_characters_and_allows_closed_characters() {
         let mut manager = mgr();
         let scope = manager.open(&ch("kira"), sid("s-kira")).unwrap();
