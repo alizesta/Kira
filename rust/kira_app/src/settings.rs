@@ -842,7 +842,7 @@ where
 
     fn stop(&mut self) {
         if let Ok(mut guard) = self.shared.lock() {
-            guard.take();
+            let _ = guard.take();
         }
     }
 }
@@ -1157,6 +1157,9 @@ where
         merge_defaults(&mut imported, &self.schema.defaults);
         strip_imported_secrets(&mut imported, "", &self.schema);
         restore_existing_secrets(&self.settings, &mut imported, "", &self.schema);
+        // Re-merge after restoring secrets because a malformed imported parent object may
+        // have been replaced with a safe object while preserving existing credentials.
+        merge_defaults(&mut imported, &self.schema.defaults);
         let _ = validate_known_settings(&mut imported, &self.schema, &mut warnings);
         set_schema_version(&mut imported, self.schema.version);
 
