@@ -54,6 +54,30 @@ class HarnessEnginePyO3IntegrationTests(unittest.TestCase):
         store = kira_harness_core.RunStore(None)
         return kira_harness_core.HarnessEngine(store, policy)
 
+    def test_pre_cancelled_engine_does_not_invoke_the_model(self):
+        engine = self._engine()
+
+        class MustNotRunModel:
+            def turn(self, _messages):
+                raise AssertionError("a pre-cancelled Run must not invoke the provider")
+
+        engine.cancel()
+        state = engine.submit(
+            MustNotRunModel(),
+            self.Actions(),
+            "run-pyo3-pre-cancelled",
+            "kira",
+            "cancelled before submit",
+            "session-pre-cancel",
+            "conversation-pre-cancel",
+            "chat",
+            max_turns=3,
+            max_active_seconds=30,
+        )
+
+        self.assertEqual(state["status"], "cancelled")
+        self.assertEqual(state["output"], "")
+
     def test_submit_runs_the_single_rust_loop_and_exposes_a_snapshot(self):
         engine = self._engine()
         state = engine.submit(
