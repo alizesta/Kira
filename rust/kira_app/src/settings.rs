@@ -462,12 +462,6 @@ impl SettingsRepository for JsonFileSettingsRepository {
 #[cfg(windows)]
 fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::AsRawHandle;
-    use std::os::windows::prelude::OsStrExt as _;
-    #[link(name = "Kernel32")]
-    extern "system" {
-        fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
-    }
     const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
     const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
     let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -611,6 +605,12 @@ impl SecretStore for DpapiSecretStore {
             Err(SettingsError::SecretVaultUnavailable)
         }
     }
+}
+
+#[cfg(windows)]
+#[link(name = "Kernel32")]
+extern "system" {
+    fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
 }
 
 #[cfg(windows)]
