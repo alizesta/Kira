@@ -759,6 +759,7 @@ mod tests{
  use super::*;
  fn valid_config()->LocalVoiceConfig{LocalVoiceConfig{asr_host_path:PathBuf::from("host.exe"),asr_model_path:PathBuf::from("model.onnx"),asr_tokens_path:PathBuf::from("tokens.txt"),python_path:PathBuf::from("python.exe"),project_root:PathBuf::from("."),temp_dir:PathBuf::from("tmp"),input_device:String::new(),output_device:String::new(),sensitivity:100,barge_in_enabled:true,mic_gain:1.0,asr_threads:4,asr_timeout_seconds:30,tts_timeout_seconds:120,initial_turn_epoch:1}}
  #[test]fn local_voice_config_accepts_bounded_defaults(){assert!(valid_config().validate().is_ok());}
+ #[test]fn non_piper_voice_backends_do_not_require_python_or_piper_paths(){let mut c=valid_config();c.python_path=PathBuf::new();c.project_root=PathBuf::new();c.temp_dir=PathBuf::new();assert!(c.validate_common().is_ok());assert!(c.validate().is_err());}
  #[test]fn local_voice_config_rejects_invalid_epoch_threads_sensitivity_and_timeouts(){let mut c=valid_config();c.initial_turn_epoch=0;assert!(c.validate().is_err());c=valid_config();c.asr_threads=0;assert!(c.validate().is_err());c=valid_config();c.sensitivity=201;assert!(c.validate().is_err());c=valid_config();c.asr_timeout_seconds=4;assert!(c.validate().is_err());c=valid_config();c.tts_timeout_seconds=121;assert!(c.validate().is_err());}
  #[test]fn local_voice_config_rejects_missing_process_paths(){let mut c=valid_config();c.asr_tokens_path=PathBuf::new();assert!(c.validate().is_err());}
 }
