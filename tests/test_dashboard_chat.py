@@ -93,27 +93,41 @@ class BubbleTests(unittest.TestCase):
         self.assertEqual(dashboard_chat.clock_text("2026-11-27T20:18:00"), "8:18 PM")
         self.assertEqual(dashboard_chat.clock_text(""), "")
 
-    def test_installed_message_html_keeps_persisted_time_while_history_is_painted(self):
-        from kira.ui import main_window_session as session_module
+    def test_live_stream_and_restored_history_share_the_dashboard_renderer(self):
+        from kira.ui import (
+            main_window_runtime as runtime_module,
+            main_window_runtime_support as runtime_support_module,
+            main_window_session as session_module,
+        )
 
-        calls = []
-
-        def original(*args):
-            calls.append(args)
+        def original(*args, **kwargs):
             return "ORIGINAL"
 
         controller = SimpleNamespace(
             _suppress_conversation_refresh=True,
             _history_message_created_at="2026-11-27T20:18:00",
         )
-        with mock.patch.object(session_module, "message_html", original):
+        with (
+            mock.patch.object(session_module, "message_html", original),
+            mock.patch.object(runtime_module, "message_html", original),
+            mock.patch.object(runtime_support_module, "message_html", original),
+        ):
             dashboard_chat._install_bubbles(controller)
             installed = session_module.message_html
-            self.assertEqual(installed("system", "", "hi", "ltr"), "ORIGINAL")      # system/error keep the old look
+
+            # History restoration and the live QTextCursor streaming renderer
+            # must resolve to one identical function, not independent templates.
+            self.assertIs(runtime_module.message_html, installed)
+            self.assertIs(runtime_support_module.message_html, installed)
+            self.assertEqual(installed("system", "", "hi", "ltr"), "ORIGINAL")
             self.assertIn("8:18 PM", installed("user", "", "old", "ltr"))
+
             controller._suppress_conversation_refresh = False
             self.assertIn("✓✓", installed("user", "", "new", "ltr"))
-            self.assertIn(dashboard_chat.AVATAR_URL, installed("assistant", "", "reply", "ltr"))
+            self.assertIn(
+                dashboard_chat.AVATAR_URL,
+                runtime_module.message_html("assistant", "Kira", "live reply", "ltr"),
+            )
 
 
 def context_with(**views):
