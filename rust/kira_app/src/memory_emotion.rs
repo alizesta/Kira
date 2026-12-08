@@ -21,7 +21,7 @@ use kira_memory_engine::{
     FactRecord, MemoryError, MemoryStore,
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt,
     path::{Path, PathBuf},
     ops::Deref,
@@ -352,7 +352,7 @@ impl EmotionHandle {
     pub fn baseline_traits(
         &self,
         character_id: &CharacterId,
-    ) -> Result<HashMap<String, f64>, MemoryEmotionError> {
+    ) -> Result<BTreeMap<String, f64>, MemoryEmotionError> {
         let lease = self.runtime_for(character_id)?;
         let runtime = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         runtime
