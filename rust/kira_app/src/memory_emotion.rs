@@ -14,10 +14,10 @@ use kira_emotional_engine::{
 };
 use kira_memory_engine::{
     ingest::{self, ObservationFlags, ObservationReport},
-    lifecycle::{self, MemoryStats, SweepReport},
+    lifecycle::{self, HistoryMessage, MemoryItem, MemoryStats, SweepReport},
     prompt::{self, OlderMessage},
     retrieve::DEFAULT_TERM_DF_CAP,
-    MemoryError, MemoryStore,
+    FactRecord, MemoryError, MemoryStore,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -507,7 +507,7 @@ impl Service for EmotionService {
 }
 
 struct MemoryState {
-    stores: HashMap<CharacterId, MemoryStore>,
+    stores: HashMap<CharacterId, Arc<MemoryStore>>,
     phase: DomainPhase,
     last_error: Option<String>,
 }
@@ -525,6 +525,20 @@ impl MemoryHandle {
             return Err(MemoryEmotionError::NotReady);
         }
         Ok(state)
+    }
+
+    /// Clone the one character-owned store handle, then release the registry lock before I/O.
+    /// MemoryStore owns its own SQLite writer/read pools, so unrelated characters do not serialize
+    /// behind a global application mutex.
+    fn store_for(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<Arc<MemoryStore>, MemoryEmotionError> {
+        self.lock_ready()?
+            .stores
+            .get(character_id)
+            .cloned()
+            .ok_or(MemoryEmotionError::UnknownCharacter)
     }
 
     fn timestamp(&self) -> Result<i64, MemoryEmotionError> {
@@ -547,13 +561,9 @@ impl MemoryHandle {
         content: &str,
         flags: &ObservationFlags,
     ) -> Result<Option<ObservationReport>, MemoryEmotionError> {
-        let state = self.lock_ready()?;
+        let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        let store = state
-            .stores
-            .get(character_id)
-            .ok_or(MemoryEmotionError::UnknownCharacter)?;
-        ingest::observe_message(store, character_id, message_id, role, content, now, flags)
+        ingest::observe_message(&store, character_id, message_id, role, content, now, flags)
             .map_err(Into::into)
     }
 
@@ -567,14 +577,10 @@ impl MemoryHandle {
         query: Option<&str>,
         budget: usize,
     ) -> Result<String, MemoryEmotionError> {
-        let state = self.lock_ready()?;
+        let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        let store = state
-            .stores
-            .get(character_id)
-            .ok_or(MemoryEmotionError::UnknownCharacter)?;
         prompt::build_block(
-            store,
+            &store,
             character_id,
             older,
             include_voice_samples,
@@ -593,37 +599,133 @@ impl MemoryHandle {
         query: &str,
         limit: usize,
     ) -> Result<Vec<kira_memory_engine::retrieve::RetrievedFact>, MemoryEmotionError> {
-        let state = self.lock_ready()?;
+        let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        let store = state
-            .stores
-            .get(character_id)
-            .ok_or(MemoryEmotionError::UnknownCharacter)?;
         store
             .retrieve(character_id, query, limit.clamp(1, 32), now, DEFAULT_TERM_DF_CAP)
             .map_err(Into::into)
     }
 
     pub fn stats(&self, character_id: &CharacterId) -> Result<MemoryStats, MemoryEmotionError> {
-        let state = self.lock_ready()?;
-        let store = state
-            .stores
-            .get(character_id)
-            .ok_or(MemoryEmotionError::UnknownCharacter)?;
-        lifecycle::stats(store, character_id).map_err(Into::into)
+        let store = self.store_for(character_id)?;
+        lifecycle::stats(&store, character_id).map_err(Into::into)
     }
 
     pub fn archive_expired(
         &self,
         character_id: &CharacterId,
     ) -> Result<SweepReport, MemoryEmotionError> {
-        let state = self.lock_ready()?;
+        let store = self.store_for(character_id)?;
         let now = self.timestamp()?;
-        let store = state
-            .stores
-            .get(character_id)
-            .ok_or(MemoryEmotionError::UnknownCharacter)?;
-        lifecycle::archive_expired(store, character_id, now).map_err(Into::into)
+        lifecycle::archive_expired(&store, character_id, now).map_err(Into::into)
+    }
+
+    /// Return the same bounded Memory window used by the legacy UI's memory list.
+    pub fn list_items(
+        &self,
+        character_id: &CharacterId,
+        include_archived: bool,
+        limit: usize,
+    ) -> Result<Vec<MemoryItem>, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        lifecycle::list_items(&store, character_id, include_archived, limit.clamp(1, 512), now)
+            .map_err(Into::into)
+    }
+
+    pub fn add_note(
+        &self,
+        character_id: &CharacterId,
+        text: &str,
+        quote: Option<&str>,
+    ) -> Result<FactRecord, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        lifecycle::add_note(&store, character_id, text, quote, now).map_err(Into::into)
+    }
+
+    pub fn update_item(
+        &self,
+        character_id: &CharacterId,
+        item_id: &str,
+        text: &str,
+    ) -> Result<bool, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        lifecycle::update_item(&store, character_id, item_id, text, now).map_err(Into::into)
+    }
+
+    pub fn delete_item(
+        &self,
+        character_id: &CharacterId,
+        item_id: &str,
+    ) -> Result<bool, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        lifecycle::delete_item(&store, character_id, item_id).map_err(Into::into)
+    }
+
+    /// User-triggered forget-all is atomic and sets the chat-history watermark before backfill.
+    pub fn forget_all(
+        &self,
+        character_id: &CharacterId,
+        history_watermark: &str,
+    ) -> Result<(), MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        lifecycle::forget_all(&store, character_id, history_watermark).map_err(Into::into)
+    }
+
+    /// Forget the current conversation's voice samples and summaries, not durable facts/habits.
+    pub fn forget_conversation(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<usize, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        lifecycle::forget_conversation(&store, character_id).map_err(Into::into)
+    }
+
+    pub fn needs_summary(
+        &self,
+        character_id: &CharacterId,
+        total_messages: usize,
+        chat_window: usize,
+    ) -> Result<bool, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        lifecycle::needs_summary(&store, character_id, total_messages, chat_window)
+            .map_err(Into::into)
+    }
+
+    /// Summarize only the rows supplied by the Chat owner; this service never owns Chat history.
+    pub fn maintain(
+        &self,
+        character_id: &CharacterId,
+        rows: &[HistoryMessage],
+        chat_window: usize,
+    ) -> Result<bool, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        lifecycle::maintain(&store, character_id, rows, chat_window, now).map_err(Into::into)
+    }
+
+    pub fn initiative_candidates(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<Vec<kira_core::MemoryCandidate>, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        lifecycle::initiative_candidates(&store, character_id, now).map_err(Into::into)
+    }
+
+    pub fn current_value(
+        &self,
+        character_id: &CharacterId,
+        subject: &str,
+        predicate: &str,
+    ) -> Result<Option<String>, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        store
+            .current_value(character_id, subject, predicate, now)
+            .map_err(Into::into)
     }
 
     pub fn is_ready(&self) -> Result<bool, MemoryEmotionError> {
@@ -678,7 +780,7 @@ impl Service for MemoryService {
         for profile in &self.profiles {
             let store = MemoryStore::open(&self.data_directory, &profile.id)
                 .map_err(|error| format!("Memory recovery failed for '{}': {error}", profile.id.as_str()))?;
-            stores.insert(profile.id.clone(), store);
+            stores.insert(profile.id.clone(), Arc::new(store));
         }
         let mut state = self
             .handle
@@ -708,19 +810,32 @@ impl Service for MemoryService {
     }
 
     fn stop(&mut self) {
-        let mut failure = None;
-        if let Ok(mut state) = self.handle.state.lock() {
-            if state.phase == DomainPhase::Ready || state.phase == DomainPhase::Recovered {
-                for (id, store) in &state.stores {
-                    if let Err(error) = store.checkpoint_and_backup(id) {
-                        if failure.is_none() {
-                            failure = Some(error.to_string());
-                        }
-                    }
-                }
+        // Close admission before taking the backup snapshot. Calls that already cloned a store
+        // finish through its SQLite locks; no new application call can acquire a store handle.
+        let stores = match self.handle.state.lock() {
+            Ok(mut state) => {
+                let stores = state
+                    .stores
+                    .iter()
+                    .map(|(id, store)| (id.clone(), Arc::clone(store)))
+                    .collect::<Vec<_>>();
+                state.phase = DomainPhase::Stopped;
+                stores
             }
-            state.phase = DomainPhase::Stopped;
-            state.last_error = failure;
+            Err(_) => return,
+        };
+        let mut failures = Vec::new();
+        for (id, store) in stores {
+            if let Err(error) = store.checkpoint_and_backup(&id) {
+                failures.push(format!("{}: {error}", id.as_str()));
+            }
+        }
+        if let Ok(mut state) = self.handle.state.lock() {
+            state.last_error = if failures.is_empty() {
+                None
+            } else {
+                Some(failures.join("; "))
+            };
         }
     }
 }
