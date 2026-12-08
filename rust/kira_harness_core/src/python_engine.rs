@@ -367,6 +367,22 @@ struct PythonActionPort {
 }
 
 impl ActionPort for PythonActionPort {
+    fn verify(&mut self, call: &Call, text: &str) -> Option<bool> {
+        Python::attach(|py| -> PyResult<Option<bool>> {
+            let result = self.adapter.bind(py).call_method1(
+                "verify",
+                (call.tool.as_str(), call.args.as_str(), text),
+            )?;
+            if result.is_none() {
+                Ok(None)
+            } else {
+                result.extract::<bool>().map(Some)
+            }
+        })
+        .ok()
+        .flatten()
+    }
+
     fn execute(&mut self, call: &Call, confirmed: bool) -> ActionOutcome {
         let result = Python::attach(|py| -> PyResult<ActionOutcome> {
             let value = self.adapter.bind(py).call_method1(
