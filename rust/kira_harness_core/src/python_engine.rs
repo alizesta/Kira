@@ -210,6 +210,9 @@ impl PyHarnessEngine {
                 let mut inner = inner
                     .lock()
                     .map_err(|_| "Harness Engine lock is poisoned".to_owned())?;
+                if inner.state.is_some() {
+                    return Err("Harness Engine already owns a Run".to_owned());
+                }
                 let store = Arc::clone(&inner.store);
                 let policy_version = inner.policy_version.clone();
                 let mut engine = make_engine(&store, policy_version);
