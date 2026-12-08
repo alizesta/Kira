@@ -96,9 +96,14 @@ class RunStorePending:
                     except (TypeError, ValueError):
                         existing = None
                     break
-            if not isinstance(existing, dict) or existing.get("checkpoint_unavailable") is True:
+            if not isinstance(existing, dict):
                 self._ids.pop(owner, None)
                 self.runs.take_pending(run_id)
+                return
+            if existing.get("checkpoint_unavailable") is True:
+                # Keep the marker so an in-memory resume can consume the pending row; it contains
+                # no ticket material and load() removes it after a process restart.
+                self._ids[owner] = run_id
                 return
             merged = {**existing, **record, "owner": owner}
             # Rust checkpoints bind the exact canonical JSON argument string into their approval ticket.
