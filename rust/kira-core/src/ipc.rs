@@ -39,12 +39,12 @@ fn valid_rfc3339(value: &str) -> bool {
     let number = |start: usize, end: usize| {
         std::str::from_utf8(&bytes[start..end]).ok().and_then(|part| part.parse::<u32>().ok())
     };
-    let year = number(0, 4).unwrap_or(0);
-    let month = number(5, 7).unwrap_or(0);
-    let day = number(8, 10).unwrap_or(0);
-    let hour = number(11, 13).unwrap_or(99);
-    let minute = number(14, 16).unwrap_or(99);
-    let second = number(17, 19).unwrap_or(99);
+    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
+        number(0, 4), number(5, 7), number(8, 10),
+        number(11, 13), number(14, 16), number(17, 19),
+    ) else {
+        return false;
+    };
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let month_days = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -76,8 +76,11 @@ fn valid_rfc3339(value: &str) -> bool {
             {
                 return false;
             }
-            let offset_hour = number(index + 1, index + 3).unwrap_or(99);
-            let offset_minute = number(index + 4, index + 6).unwrap_or(99);
+            let (Some(offset_hour), Some(offset_minute)) = (
+                number(index + 1, index + 3), number(index + 4, index + 6),
+            ) else {
+                return false;
+            };
             offset_hour <= 23 && offset_minute <= 59
         }
         _ => false,
@@ -380,6 +383,18 @@ pub struct CancelResponse {
     pub request_id: String,
     pub target_request_id: String,
     pub accepted: bool,
+}
+
+impl CancelResponse {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.protocol_version != IPC_PROTOCOL_VERSION {
+            return Err("unsupported IPC protocol version");
+        }
+        if !valid_id(&self.request_id) || !valid_id(&self.target_request_id) {
+            return Err("invalid cancellation response identifier");
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
