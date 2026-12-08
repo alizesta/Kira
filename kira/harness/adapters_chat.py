@@ -121,7 +121,13 @@ class _RustActionPort:
 
     def verify(self, name: str, args_json: str, text: str):
         result = self.capabilities.results[-1] if self.capabilities.results else None
-        if result is None or result.tool != name or result.status != "ok":
+        try:
+            args = json.loads(args_json)
+        except (TypeError, ValueError):
+            return None
+        if (result is None or result.tool != name or result.status != "ok"
+                or not isinstance(args, dict) or result.args != args
+                or str(result.text or "") != text):
             return None
         check = self.verifiers.get(name)
         if check is None:
@@ -147,9 +153,14 @@ class _RustActionPort:
 
         if not is_direct_result_tool(name) or not self.capabilities.results:
             return None
+        try:
+            args = json.loads(args_json)
+        except (TypeError, ValueError):
+            return None
         result = self.capabilities.results[-1]
-        if (result.tool != name or result.status != status
-                or str(result.text or "") != text or outcome_of(result) != Outcome.SUCCESS):
+        if (not isinstance(args, dict) or result.tool != name or result.args != args
+                or result.status != status or str(result.text or "") != text
+                or outcome_of(result) != Outcome.SUCCESS):
             return None
         return describe(result)
 
@@ -158,9 +169,14 @@ class _RustActionPort:
 
         if not self.capabilities.results:
             return None
+        try:
+            args = json.loads(args_json)
+        except (TypeError, ValueError):
+            return None
         result = self.capabilities.results[-1]
-        if (result.tool != name or result.status != status
-                or str(result.text or "") != text or outcome_of(result) != Outcome.SUCCESS):
+        if (not isinstance(args, dict) or result.tool != name or result.args != args
+                or result.status != status or str(result.text or "") != text
+                or outcome_of(result) != Outcome.SUCCESS):
             return None
         return describe(result)
 
