@@ -42,6 +42,21 @@ pub trait TtsEngine: Send + 'static {
         cancellation: &TtsCancellationToken,
     ) -> AudioResult<Vec<AudioFrame>>;
 }
+
+impl<T> TtsEngine for Box<T>
+where
+    T: TtsEngine + ?Sized,
+{
+    fn synthesize(
+        &mut self,
+        request: &TtsRequest,
+        sentence_index: u32,
+        profile: &TtsProfileSnapshot,
+        cancellation: &TtsCancellationToken,
+    ) -> AudioResult<Vec<AudioFrame>> {
+        (**self).synthesize(request, sentence_index, profile, cancellation)
+    }
+}
 pub trait ProviderTransport: Send {
     fn connect(&mut self, route: RuntimeRoute) -> AudioResult<()>;
     fn send_audio(&mut self, frame: AudioFrame) -> AudioResult<()>;
