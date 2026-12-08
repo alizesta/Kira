@@ -415,10 +415,10 @@ impl SettingsRepository for JsonFileSettingsRepository {
             ));
             if !backup.exists() {
                 write_new_synced(&backup, bytes)?;
-                let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
-                if revision_of(&verified) != current_revision {
-                    return Err(SettingsError::BackupVerification);
-                }
+            }
+            let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+            if verified != bytes {
+                return Err(SettingsError::BackupVerification);
             }
         }
 
@@ -840,6 +840,10 @@ where
         if settings != defaults_before {
             changed = true;
         }
+        if protect_legacy_secrets(&mut settings, &schema, &secret_store)? {
+            changed = true;
+            warnings.push("Legacy plaintext credentials were moved into the OS secret vault.".into());
+        }
         if validate_known_settings(&mut settings, &schema, &mut warnings) {
             changed = true;
         }
@@ -958,7 +962,11 @@ where
         }
         let (target, apply_mode) = self.resolve_secret_target(key, provider_id)?;
         self.authorizer.authorize(&target, SettingsOperation::WriteSecret)?;
-        let protected = self.secret_store.protect(value)?;
+        let protected = if value.is_empty() {
+            String::new()
+        } else {
+            self.secret_store.protect(value)?
+        };
         let configured = self.secret_store.is_configured(&protected);
         let mut next = self.settings.clone();
         write_path(&mut next, &target, Value::String(protected))?;
@@ -1367,6 +1375,70 @@ fn remove_character_value(
     Ok(removed)
 }
 
+fn is_sensitive_setting_name(key: &str) -> bool {
+    let leaf = key.to_ascii_lowercase();
+    matches!(
+        leaf.as_str(),
+        "api_key" | "apikey" | "secret" | "client_secret" | "password"
+            | "passwd" | "access_token" | "refresh_token" | "credential"
+            | "credentials" | "private_key"
+    ) || leaf.ends_with("_api_key")
+        || leaf.ends_with("_token")
+        || leaf.ends_with("_secret")
+        || leaf.ends_with("_password")
+}
+
+fn protect_legacy_secrets<S: SecretStore>(
+    settings: &mut Value,
+    schema: &SettingsSchema,
+    secret_store: &S,
+) -> Result<bool, SettingsError> {
+    fn visit<S: SecretStore>(
+        value: &mut Value,
+        prefix: &str,
+        schema: &SettingsSchema,
+        secret_store: &S,
+        changed: &mut bool,
+    ) -> Result<(), SettingsError> {
+        match value {
+            Value::Object(object) => {
+                let keys: Vec<String> = object.keys().cloned().collect();
+                for key in keys {
+                    let path = if prefix.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{prefix}.{key}")
+                    };
+                    let sensitive = is_sensitive_setting_name(&key)
+                        || schema.resolve(&path).is_some_and(|spec| spec.sensitive);
+                    if sensitive {
+                        if let Some(Value::String(current)) = object.get(&key) {
+                            if !current.is_empty() && !secret_store.is_configured(current) {
+                                let protected = secret_store.protect(current.as_bytes())?;
+                                object.insert(key, Value::String(protected));
+                                *changed = true;
+                            }
+                        }
+                    } else if let Some(child) = object.get_mut(&key) {
+                        visit(child, &path, schema, secret_store, changed)?;
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    visit(item, prefix, schema, secret_store, changed)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    let mut changed = false;
+    visit(settings, "", schema, secret_store, &mut changed)?;
+    Ok(changed)
+}
+
 fn validate_known_settings(
     settings: &mut Value,
     schema: &SettingsSchema,
@@ -1628,14 +1700,7 @@ fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
             let keys: Vec<String> = object.keys().cloned().collect();
             for key in keys {
                 let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
-                let leaf = key.to_ascii_lowercase();
-                let sensitive_name = matches!(
-                    leaf.as_str(),
-                    "api_key" | "apikey" | "secret" | "client_secret" | "password"
-                    | "passwd" | "access_token" | "refresh_token" | "credential"
-                    | "credentials" | "private_key"
-                ) || leaf.ends_with("_api_key") || leaf.ends_with("_token")
-                    || leaf.ends_with("_secret") || leaf.ends_with("_password");
+                let sensitive_name = is_sensitive_setting_name(&key);
                 let runtime_only = RUNTIME_ONLY_KEYS.iter().any(|runtime| *runtime == key);
                 let sensitive_spec = schema.resolve(&path).is_some_and(|spec| spec.sensitive);
                 if sensitive_name || runtime_only || sensitive_spec {
