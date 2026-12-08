@@ -82,3 +82,20 @@ class ModelGateway:
             self.streamed = ""
             self._emit(str(result["text"]))
         return result
+
+
+def complete(router, messages, system_prompt, temperature=0.2, scope=None) -> dict:
+    """One bounded non-streaming model call for profiles that parse the reply themselves (Kode, HNS-114): same router,
+    same size cap and trace as chat turns; `scope` is the router's role_scope context manager, if any."""
+    import contextlib
+    started, received = time.monotonic(), 0
+
+    def count(piece):
+        nonlocal received
+        received += len(piece)
+        if received > MAX_REPLY_CHARS:
+            raise RuntimeError("پاسخ مدل از سقف مجاز بزرگ‌تر شد")
+    with (scope or contextlib.nullcontext()):
+        result = router.chat_stream(messages, system_prompt, temperature=temperature, on_chunk=count)
+    trace("model_turn", ms=int((time.monotonic() - started) * 1000), profile="coding")
+    return result

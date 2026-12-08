@@ -116,3 +116,20 @@ def test_background_runtime_scope_contains_only_free_tier_tools():
     rt = ac.background_runtime(agent, router=SimpleNamespace(), system_prompt="s")
     assert all(tier_of(t) == FREE for t in tools if t.name in rt.allowed)
     assert "send_email" not in rt.allowed
+
+
+def test_kode_model_call_goes_through_the_bounded_gateway():
+    import pytest
+    from kira.harness.gateway import MAX_REPLY_CHARS, complete
+
+    class Router:
+        def chat_stream(self, messages, system, temperature=0.2, on_chunk=None, **kw):
+            on_chunk("x" * 10)
+            return {"text": "ok"}
+
+    class Big(Router):
+        def chat_stream(self, *a, on_chunk=None, **k):
+            on_chunk("x" * (MAX_REPLY_CHARS + 1))
+    assert complete(Router(), [], "s")["text"] == "ok"
+    with pytest.raises(RuntimeError):
+        complete(Big(), [], "s")

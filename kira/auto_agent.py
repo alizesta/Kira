@@ -853,12 +853,11 @@ class KodeAutonomousEngine:
     ALL_TOOLS = READONLY_TOOLS + ("write", "replace", "delete", "run", "shell", "diff", "git", "lint", "review", "memory")
 
     def _ask_model(self, messages, role="coding_execution"):
+        from .harness.gateway import complete
         scope = getattr(self.router, "role_scope", None)
         route = {"deep": self.plan_route_id, "surface": self.exec_route_id, "reflection": self.review_route_id}.get(role, "")
-        if callable(scope):
-            with scope(role=role, route_id=route):
-                return self.router.chat_stream(messages, self.system_prompt, temperature=0.2, on_chunk=None)
-        return self.router.chat_stream(messages, self.system_prompt, temperature=0.2, on_chunk=None)
+        return complete(self.router, messages, self.system_prompt, 0.2,
+                        scope(role=role, route_id=route) if callable(scope) else None)
 
     def _cleanup_temp(self):
         parent, self._temp_parent = self._temp_parent, None
