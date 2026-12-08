@@ -132,6 +132,20 @@ class _ActionPort:
         except Exception:
             return None
 
+    def final_result_output(self, name, args_json, status, text):
+        try:
+            if self._last is None or self._last[0] != name or self._last[1] != args_json:
+                return None
+            result = self._last[2]
+            if str(result.status) != status or str(result.text or "") != text:
+                return None
+            from .contracts.result import Outcome, describe, outcome_of
+            if outcome_of(result) != Outcome.SUCCESS:
+                return None
+            return describe(result)
+        except Exception:
+            return None
+
 
 class NativeRunState:
     """Compatibility view consumed by the existing Chat/background UI adapters."""
