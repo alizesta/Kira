@@ -36,7 +36,6 @@ from ..harness import adapters_chat as harness_bridge
 from ..harness.contracts.run import RunStatus
 from ..harness.dispatcher import Dispatcher
 from ..harness.plan_profile import run_planned_turn, verified_executor
-from ..harness.native_runtime import RustHarnessRuntime as HarnessRuntime
 from ..harness.verifiers import file_verifiers
 from ..harness.store import make_pending_store
 from .registry import ToolResult, NEEDS_CONFIRM, BAD_ARGS, DENIED, OK, ACTION, LEVEL_NAMES, clip
@@ -620,37 +619,53 @@ class ToolAgent(AutonomyMixin):
         if pending is None:
             return None
         store = getattr(self, "_harness_store", None)
-        if store and not pending.restored:
-            store.forget(owner)                                    # every branch below consumes or drops it
+        paused = getattr(self, "_harness_paused", {}).get(owner)
+        in_memory_paused = bool(paused and paused[0] is pending)
+
+        # The Rust Engine owns take_pending() for an in-memory paused Run. Do not remove its
+        # durable ticket before resume/cancel; legacy and restored paths retain their own cleanup.
+        if store and not pending.restored and not in_memory_paused:
+            store.forget(owner)
+
         if time.time() - pending.created > CONFIRM_TTL:
-            self._pending_by_session.pop(owner, None)
-            self._pending_new_sessions.discard(owner)
-            if pending.restored:
-                self._answer_restored(pending, False)              # an expired restored approval ends its Run unexecuted
+            if in_memory_paused:
+                self._cancel_paused_runs(owner)
+            else:
+                self._pending_by_session.pop(owner, None)
+                self._pending_new_sessions.discard(owner)
+                if pending.restored:
+                    self._answer_restored(pending, False)
             return None
+
         normalized = re.sub(
-            r"\s+", " ", str(text or "").lower().translate(_NORM)
+            r"\\s+", " ", str(text or "").lower().translate(_NORM)
         ).strip(" .!؟?،,")
         words = len(normalized.split())
         if normalized and words <= 8 and CANCEL_RX.search(normalized):
-            self._pending_by_session.pop(owner, None)
-            self._pending_new_sessions.discard(owner)
-            if pending.restored:
-                self._answer_restored(pending, False)
-            paused = getattr(self, "_harness_paused", {}).pop(owner, None)
-            if paused and paused[0] is pending:                     # the waiting Run ends as cancelled, not left paused
-                paused[1].runtime.cancel(paused[2])
+            if in_memory_paused:
+                self._cancel_paused_runs(owner)
+            else:
+                self._pending_by_session.pop(owner, None)
+                self._pending_new_sessions.discard(owner)
+                if pending.restored:
+                    self._answer_restored(pending, False)
             return "باشه، لغو شد. هیچ تغییری ندادم." + self._after_confirm(pending, None, False)
+
         if normalized and words <= 8 and is_bare_confirmation(normalized):
             self._pending_by_session.pop(owner, None)
             self._pending_new_sessions.discard(owner)
             if pending.restored:
-                return self._answer_restored(pending, True)         # never through the legacy confirmation path
-            paused = getattr(self, "_harness_paused", {}).pop(owner, None)
-            if paused and paused[0] is pending:                     # resume the same in-memory Run
-                _, turn, state = paused
+                return self._answer_restored(pending, True)
+            if in_memory_paused:
+                _pending, turn, state = self._harness_paused.pop(owner)
                 state.cancel.clear()
-                turn.resume(state)
+                try:
+                    turn.resume(state)
+                finally:
+                    # Rust consumes the old ticket during resume. Retain the mapping only when
+                    # the same Run paused again and wrote a fresh approval record.
+                    if store and not (state.run.status == RunStatus.PAUSED and state.pending):
+                        store.forget(owner)
                 return self._harness_outcome(turn, state, None)["text"]
             self.registry.access.grant(pending.tool, pending.args)
             executor = verified_executor(self.registry, getattr(self, "policy", None))
@@ -659,10 +674,15 @@ class ToolAgent(AutonomyMixin):
             if result.ok and tool_meta is not None and tool_meta.verifies_result:
                 self._memoize(result)
             return (("✅ " + result.text) if result.ok else f"❌ انجام نشد: {result.text}") + self._after_confirm(pending, result, True)
-        self._pending_by_session.pop(owner, None)
-        self._pending_new_sessions.discard(owner)
-        if pending.restored:
-            self._answer_restored(pending, False)                  # a new request replaces it: the old approval is dropped unexecuted
+
+        # A new request replaces an in-memory paused Run; it must never leave the old ticket executable.
+        if in_memory_paused:
+            self._cancel_paused_runs(owner)
+        else:
+            self._pending_by_session.pop(owner, None)
+            self._pending_new_sessions.discard(owner)
+            if pending.restored:
+                self._answer_restored(pending, False)
         return None
 
     # ------------------------------------------------------------ cancel (Stop button)
