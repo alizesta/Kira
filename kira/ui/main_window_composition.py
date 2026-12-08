@@ -622,6 +622,9 @@ def initialize_main_window(
     # existing lazy-loaded QTabWidget, and Save is anchored at the bottom of
     # the category rail rather than floating in the global chat toolbar.
     from PySide6.QtWidgets import QButtonGroup, QLabel, QMessageBox
+    # The category rail is the single source of tab navigation; hide the
+    # QTabWidget's legacy native tab row to avoid two competing tab bars.
+    self.views.tabs.tabBar().hide()
     settings_workspace = QWidget(central)
     settings_workspace.setObjectName("settingsWorkspace")
     settings_workspace.setLayoutDirection(Qt.LeftToRight)
