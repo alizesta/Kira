@@ -2,12 +2,14 @@
 //!
 //! Exactly one session can own the microphone and speaker. Hardware is opened only
 //! on an explicit request; application startup/recovery never claims an audio device.
+use crate::settings::{SettingsAuthorizer, SettingsError, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_voice_live_bridge::GeminiLiveTransport;
 use kira_voice_runtime::{
     resolve_voice_route, AudioError, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
     LocalVoiceRuntime, RouteCapabilities, RouteDecision, VoiceRoute,
 };
+use serde_json::Value;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -27,20 +29,166 @@ pub struct VoiceRuntimeStatus {
     pub active_route: Option<VoiceRoute>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct VoiceSpeakRequest {
     pub text: String,
     pub character_id: String,
-    pub voice_id: Option<String>,
-    pub model_id: Option<String>,
-    pub rate_milli: u16,
-    pub volume_milli: u16,
+    /// Optional per-utterance override; absent values come from Rust Settings.
+    pub rate_milli: Option<u16>,
+    pub volume_milli: Option<u16>,
     pub pitch_milli: i16,
     pub length_scale_milli: u16,
     pub noise_scale_milli: u16,
     pub noise_w_milli: u16,
     pub comma_pause_ms: u16,
     pub sentence_pause_ms: u16,
+}
+
+impl VoiceSpeakRequest {
+    pub fn new(text: impl Into<String>, character_id: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            character_id: character_id.into(),
+            rate_milli: None,
+            volume_milli: None,
+            pitch_milli: 0,
+            length_scale_milli: 1000,
+            noise_scale_milli: 667,
+            noise_w_milli: 800,
+            comma_pause_ms: 125,
+            sentence_pause_ms: 265,
+        }
+    }
+}
+
+/// Fully resolved, immutable settings snapshot for one character's TTS request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedVoiceProfile {
+    pub character_id: String,
+    pub engine: String,
+    pub voice_id: Option<String>,
+    pub model_id: Option<String>,
+    pub rate_milli: u16,
+    pub volume_milli: u16,
+}
+
+impl ResolvedVoiceProfile {
+    pub fn from_settings(
+        character_id: &str,
+        character_profile: &Value,
+        default_engine: &Value,
+        legacy_engine: &Value,
+        global_rate: &Value,
+        global_volume: &Value,
+        default_model: &Value,
+    ) -> Result<Self, VoiceError> {
+        let character_id = character_id.trim().to_ascii_lowercase();
+        if character_id.is_empty()
+            || character_id.len() > 80
+            || !character_id.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+            })
+        {
+            return Err(VoiceError::InvalidConfiguration);
+        }
+
+        let profile = character_profile.as_object();
+        let profile_engine = profile
+            .and_then(|values| values.get("engine").or_else(|| values.get("backend")))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let engine = first_non_empty(&[
+            profile_engine,
+            default_engine.as_str().unwrap_or(""),
+            legacy_engine.as_str().unwrap_or(""),
+            "piper",
+        ])
+        .to_ascii_lowercase();
+
+        let voice_id = profile
+            .and_then(|values| values.get("voice_id"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let model_id = match voice_id.as_deref() {
+            Some("mana") => None,
+            Some(value) => Some(value.to_owned()),
+            None => default_model
+                .as_str()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned),
+        };
+
+        let rate = global_rate.as_i64().unwrap_or(0).clamp(-50, 50);
+        let rate_milli = (1000_i64 + rate * 10).clamp(500, 1500) as u16;
+        let volume = global_volume.as_f64().filter(|value| value.is_finite()).unwrap_or(0.9);
+        let volume_milli = (volume.clamp(0.0, 2.0) * 1000.0).round() as u16;
+
+        Ok(Self {
+            character_id,
+            engine,
+            voice_id,
+            model_id,
+            rate_milli,
+            volume_milli,
+        })
+    }
+}
+
+/// Reads the scoped per-character TTS setting from the single Rust Settings owner.
+pub trait VoiceProfileProvider: Send + Sync {
+    fn resolve_profile(&self, character_id: &str) -> Result<ResolvedVoiceProfile, VoiceError>;
+}
+
+pub struct SettingsVoiceProfileProvider<A> {
+    settings: SettingsHandle<A>,
+}
+
+impl<A> SettingsVoiceProfileProvider<A>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    pub fn new(settings: SettingsHandle<A>) -> Self {
+        Self { settings }
+    }
+}
+
+impl<A> VoiceProfileProvider for SettingsVoiceProfileProvider<A>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    fn resolve_profile(&self, character_id: &str) -> Result<ResolvedVoiceProfile, VoiceError> {
+        let character_id = character_id.trim().to_ascii_lowercase();
+        let (profile, default_engine, legacy_engine, rate, volume, default_model) =
+            self.settings
+                .with(|settings| {
+                    Ok((
+                        settings.get("character_tts_profiles", Some(&character_id))?,
+                        settings.get("default_tts_backend", None)?,
+                        settings.get("tts_engine", None)?,
+                        settings.get("voice_rate", None)?,
+                        settings.get("voice_volume", None)?,
+                        settings.get("local_voice_tts_model", None)?,
+                    ))
+                })
+                .map_err(VoiceError::Settings)?;
+
+        ResolvedVoiceProfile::from_settings(
+            &character_id,
+            &profile,
+            &default_engine,
+            &legacy_engine,
+            &rate,
+            &volume,
+            &default_model,
+        )
+    }
+}
+
+fn first_non_empty<'a>(values: &[&'a str]) -> &'a str {
+    values.iter().copied().find(|value| !value.trim().is_empty()).unwrap_or("piper")
 }
 
 /// Ephemeral Gemini Live connection input. The API key is never formatted, logged or
@@ -85,6 +233,9 @@ pub enum VoiceError {
     LiveInitializationFailed,
     LiveOperationFailed,
     Backend(AudioError),
+    Settings(SettingsError),
+    ProfileUnavailable,
+    UnsupportedTtsEngine(String),
 }
 
 impl std::fmt::Display for VoiceError {
@@ -101,6 +252,9 @@ impl std::fmt::Display for VoiceError {
             Self::LiveInitializationFailed => f.write_str("Gemini Live could not be initialized"),
             Self::LiveOperationFailed => f.write_str("The Gemini Live operation failed"),
             Self::Backend(error) => write!(f, "{error}"),
+            Self::Settings(error) => write!(f, "Voice settings are unavailable: {error}"),
+            Self::ProfileUnavailable => f.write_str("Per-character Voice settings are not connected"),
+            Self::UnsupportedTtsEngine(engine) => write!(f, "The Local Rust Voice runtime does not support TTS engine '{engine}'"),
         }
     }
 }
@@ -121,6 +275,9 @@ impl IntoEnvelope for VoiceError {
             Self::LiveInitializationFailed => "voice.live_initialization_failed",
             Self::LiveOperationFailed => "voice.live_operation_failed",
             Self::Backend(_) => "voice.backend",
+            Self::Settings(_) => "voice.settings",
+            Self::ProfileUnavailable => "voice.profile_unavailable",
+            Self::UnsupportedTtsEngine(_) => "voice.unsupported_tts_engine",
         }
     }
 
@@ -136,7 +293,9 @@ impl IntoEnvelope for VoiceError {
             Self::OpenPanicked => "Voice could not be initialized.",
             Self::LiveInitializationFailed => "Gemini Live could not be initialized.",
             Self::LiveOperationFailed => "The Voice operation could not be completed.",
-            Self::Backend(_) => "The Voice operation could not be completed.",
+            Self::Backend(_) | Self::Settings(_) => "The Voice operation could not be completed.",
+            Self::ProfileUnavailable => "Per-character Voice settings are not available.",
+            Self::UnsupportedTtsEngine(_) => "The selected voice engine is not supported by this Local runtime.",
         }
     }
 }
@@ -169,6 +328,7 @@ struct SharedVoiceState {
 #[derive(Clone)]
 pub struct VoiceHandle {
     shared: Arc<SharedVoiceState>,
+    profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
 }
 
 pub fn plan_voice_route(
@@ -370,16 +530,41 @@ impl VoiceHandle {
         self.close_active()
     }
 
+    pub fn resolved_profile(&self, character_id: &str) -> Result<ResolvedVoiceProfile, VoiceError> {
+        let provider = self.profile_provider.as_ref().ok_or(VoiceError::ProfileUnavailable)?;
+        provider.resolve_profile(character_id)
+    }
+
     pub fn speak(&self, request: VoiceSpeakRequest) -> Result<u64, VoiceError> {
+        // Check session ownership before touching Settings, then re-check after the
+        // profile snapshot is resolved so a concurrent close cannot race playback.
+        {
+            let state = self.lock()?;
+            if state.phase != VoicePhase::Ready {
+                return Err(VoiceError::NotReady);
+            }
+            match state.session.as_ref().ok_or(VoiceError::NotOpen)? {
+                ActiveVoiceSession::Local(_) => {}
+                ActiveVoiceSession::GeminiLive(_) => return Err(VoiceError::WrongRoute),
+            }
+        }
+
+        let profile = self.resolved_profile(&request.character_id)?;
+        if profile.engine != "piper" {
+            return Err(VoiceError::UnsupportedTtsEngine(profile.engine));
+        }
+        let rate_milli = request.rate_milli.unwrap_or(profile.rate_milli);
+        let volume_milli = request.volume_milli.unwrap_or(profile.volume_milli);
+
         let mut state = self.lock()?;
         Self::local_mut(&mut state)?
             .speak(
                 request.text,
-                request.character_id,
-                request.voice_id,
-                request.model_id,
-                request.rate_milli,
-                request.volume_milli,
+                profile.character_id,
+                profile.voice_id,
+                profile.model_id,
+                rate_milli,
+                volume_milli,
                 request.pitch_milli,
                 request.length_scale_milli,
                 request.noise_scale_milli,
@@ -448,6 +633,7 @@ impl VoiceHandle {
 
 pub struct VoiceRuntimeService {
     shared: Arc<SharedVoiceState>,
+    profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
 }
 
 impl VoiceRuntimeService {
@@ -461,12 +647,29 @@ impl VoiceRuntimeService {
                 }),
                 changed: Condvar::new(),
             }),
+            profile_provider: None,
         }
+    }
+
+    pub fn with_profile_provider(
+        mut self,
+        provider: Arc<dyn VoiceProfileProvider>,
+    ) -> Self {
+        self.profile_provider = Some(provider);
+        self
+    }
+
+    pub fn with_settings<A>(self, settings: SettingsHandle<A>) -> Self
+    where
+        A: SettingsAuthorizer + 'static,
+    {
+        self.with_profile_provider(Arc::new(SettingsVoiceProfileProvider::new(settings)))
     }
 
     pub fn handle(&self) -> VoiceHandle {
         VoiceHandle {
             shared: Arc::clone(&self.shared),
+            profile_provider: self.profile_provider.as_ref().map(Arc::clone),
         }
     }
 }
@@ -534,6 +737,66 @@ impl crate::Service for VoiceRuntimeService {
 mod tests {
     use super::*;
     use crate::{Phase, RuntimeBuilder};
+
+
+    #[test]
+    fn character_voice_profiles_resolve_independently_for_kira_ren_and_mika() {
+        let default_engine = serde_json::json!("piper");
+        let legacy_engine = serde_json::json!("piper");
+        let rate = serde_json::json!(0);
+        let volume = serde_json::json!(0.9);
+        let default_model = serde_json::json!("");
+
+        let kira = ResolvedVoiceProfile::from_settings(
+            "KIRA", &serde_json::json!({"engine":"piper","voice_id":"mana"}),
+            &default_engine, &legacy_engine, &rate, &volume, &default_model,
+        ).unwrap();
+        let ren = ResolvedVoiceProfile::from_settings(
+            "ren", &serde_json::json!({"engine":"piper","voice_id":"A:/voices/ren.onnx"}),
+            &default_engine, &legacy_engine, &rate, &volume, &default_model,
+        ).unwrap();
+        let mika = ResolvedVoiceProfile::from_settings(
+            "mika", &serde_json::json!({}),
+            &default_engine, &legacy_engine, &rate, &volume, &serde_json::json!("A:/voices/default.onnx"),
+        ).unwrap();
+
+        assert_eq!(kira.character_id, "kira");
+        assert_eq!(kira.voice_id.as_deref(), Some("mana"));
+        assert_eq!(kira.model_id, None);
+        assert_eq!(ren.character_id, "ren");
+        assert_eq!(ren.model_id.as_deref(), Some("A:/voices/ren.onnx"));
+        assert_eq!(mika.character_id, "mika");
+        assert_eq!(mika.model_id.as_deref(), Some("A:/voices/default.onnx"));
+        assert_ne!(kira, ren);
+        assert_ne!(ren, mika);
+    }
+
+    #[test]
+    fn voice_profile_uses_scoped_backend_and_clamps_global_audio_controls() {
+        let profile = ResolvedVoiceProfile::from_settings(
+            "ren",
+            &serde_json::json!({"backend":"kitten","voice_id":"ren-voice"}),
+            &serde_json::json!("piper"),
+            &serde_json::json!("piper"),
+            &serde_json::json!(500),
+            &serde_json::json!(3.0),
+            &serde_json::json!(""),
+        ).unwrap();
+
+        assert_eq!(profile.engine, "kitten");
+        assert_eq!(profile.rate_milli, 1500);
+        assert_eq!(profile.volume_milli, 2000);
+    }
+
+    #[test]
+    fn voice_profile_rejects_invalid_character_identity() {
+        let result = ResolvedVoiceProfile::from_settings(
+            "../kira", &serde_json::json!({}), &serde_json::json!("piper"),
+            &serde_json::json!("piper"), &serde_json::json!(0),
+            &serde_json::json!(0.9), &serde_json::json!(""),
+        );
+        assert_eq!(result, Err(VoiceError::InvalidConfiguration));
+    }
 
     #[test]
     fn voice_service_is_registered_and_started_without_claiming_audio_devices() {
