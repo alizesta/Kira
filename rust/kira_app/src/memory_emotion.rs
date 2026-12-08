@@ -24,7 +24,7 @@ use std::{
     fmt,
     path::{Path, PathBuf},
     ops::Deref,
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex},
 };
 
 #[derive(Debug)]
@@ -1165,6 +1165,40 @@ mod tests {
             local_hour: 12,
             assistant_style_ok: true,
         }
+    }
+
+    #[test]
+    fn emotion_runtime_locks_are_character_local() {
+        let root = test_root("emotion-character-locks");
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, emotion, _) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        let kira_first = emotion.runtime_for(&kira).unwrap();
+        let kira_again = emotion.runtime_for(&kira).unwrap();
+        let ren_lease = emotion.runtime_for(&ren).unwrap();
+
+        assert!(Arc::ptr_eq(&kira_first.runtime, &kira_again.runtime));
+        assert!(!Arc::ptr_eq(&kira_first.runtime, &ren_lease.runtime));
+        let kira_guard = kira_first.runtime.lock().unwrap();
+        assert!(ren_lease.runtime.try_lock().is_ok());
+        drop(kira_guard);
+        drop(kira_first);
+        drop(kira_again);
+        drop(ren_lease);
+
+        runtime.shutdown();
+        assert!(emotion.last_error().unwrap().is_none());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
