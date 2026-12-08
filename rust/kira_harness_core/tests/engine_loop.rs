@@ -161,7 +161,7 @@ fn plain_answer_completes_with_ordered_durable_transitions() {
 #[test]
 fn transition_subscriber_observes_ordered_initial_transitions() {
     let rig = Rig::new();
-    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = seen.clone();
     let (mut m, mut a, c) = (
         script(vec![say("hello")]),
@@ -176,7 +176,7 @@ fn transition_subscriber_observes_ordered_initial_transitions() {
             sink.borrow_mut().push((run_id.to_owned(), sequence, status));
         },
     ).unwrap();
-    let observed = seen.borrow();
+    let observed = seen.lock().unwrap();
     assert_eq!(observed.len(), st.events.len());
     assert!(observed.iter().all(|(run_id, _, _)| run_id == "r1"));
     assert_eq!(
