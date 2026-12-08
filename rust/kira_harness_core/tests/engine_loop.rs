@@ -156,6 +156,25 @@ fn plain_answer_completes_with_ordered_durable_transitions() {
 }
 
 #[test]
+fn first_turn_direct_result_tool_completes_without_a_second_model_call() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("get_datetime", "{}")]),
+        Acts { mode: Mode::Ok, ran: vec![] },
+        AtomicBool::new(false),
+    );
+    let st = rig.engine().submit(
+        &req("what time is it?"),
+        LIM,
+        &mut Ports { model: &mut m, actions: &mut a, cancel: &c },
+    ).unwrap();
+    assert_eq!(st.status, Status::Completed);
+    assert_eq!(st.output, "✅ done");
+    assert_eq!(m.1.borrow().len(), 1);
+    assert_eq!(a.ran, [("get_datetime".to_owned(), false)]);
+}
+
+#[test]
 fn terminal_failure_metrics_are_counted_once() {
     let rig = Rig::new();
     let (mut m, mut a, c) = (
