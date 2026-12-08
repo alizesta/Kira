@@ -35,6 +35,7 @@ class _RustModelPort:
 
     def __init__(self, gateway, *, triage: bool = False):
         self.gateway, self.triage = gateway, bool(triage)
+        self.cancel_event = None
 
     def turn(self, messages):
         from .tool_calls import decode_calls
@@ -44,18 +45,20 @@ class _RustModelPort:
         # Background has no history, so shift the initial Run message behind a reserved leading slot.
         if not self.gateway.history and messages:
             model_messages = [{"role": "system", "content": ""}, *messages]
-        native = None if self.triage else self.gateway.native_turn(model_messages)
-        if native is not None:
-            text = str(native.get("text") or "")
-            native_calls = native.get("tool_calls") or []
-            if not text.strip() and not native_calls:
-                raise RuntimeError("مدل در پاسخ Native Function Calling نه متن برگرداند و نه فراخوانی ابزار.")
-            calls, errors = decode_calls(None, native_calls)
-            is_native = True
-        else:
-            text = str(self.gateway(model_messages) or "")
-            calls, errors = decode_calls(text, None)
-            is_native = False
+        from ..tools.cancellation import cancellation_scope
+        with cancellation_scope(self.cancel_event):
+            native = None if self.triage else self.gateway.native_turn(model_messages)
+            if native is not None:
+                text = str(native.get("text") or "")
+                native_calls = native.get("tool_calls") or []
+                if not text.strip() and not native_calls:
+                    raise RuntimeError("مدل در پاسخ Native Function Calling نه متن برگرداند و نه فراخوانی ابزار.")
+                calls, errors = decode_calls(None, native_calls)
+                is_native = True
+            else:
+                text = str(self.gateway(model_messages) or "")
+                calls, errors = decode_calls(text, None)
+                is_native = False
 
         return {
             "text": text,
@@ -77,6 +80,7 @@ class _RustActionPort:
     def __init__(self, capabilities: _Capabilities, verifiers=None):
         self.capabilities = capabilities
         self.verifiers = dict(verifiers or {})
+        self.cancel_event = None
         self._done = set()
 
     def execute(self, name: str, args_json: str, confirmed: bool = False):
@@ -94,7 +98,9 @@ class _RustActionPort:
         elif tool is not None and tool.level >= 3 and key in self._done:
             result = ToolResult(name, DENIED, "این عملیات حساس در همین اجرا قبلاً انجام شده و دوباره اجرا نشد.", args)
         else:
-            result = self.capabilities.execute(name, args, confirmed=confirmed)
+            from ..tools.cancellation import cancellation_scope
+            with cancellation_scope(self.cancel_event):
+                result = self.capabilities.execute(name, args, confirmed=confirmed)
         outcome = outcome_of(result)
         if outcome == Outcome.UNCERTAIN or result.status in ("unknown_outcome", "uncertain"):
             return {
@@ -329,8 +335,10 @@ class RustHarnessRuntimeAdapter:
 
         watcher = threading.Thread(target=watch, name="KiraHarnessCancelBridge", daemon=True)
         watcher.start()
+        from ..tools.cancellation import cancellation_scope
         try:
-            return operation()
+            with cancellation_scope(event):
+                return operation()
         finally:
             stop.set()
             watcher.join(timeout=0.2)
@@ -349,6 +357,8 @@ class RustHarnessRuntimeAdapter:
                 raise RuntimeError("HarnessEngine already owns a non-terminal Run")
             self._reset_engine()
         cancel_event = cancel if cancel is not None else threading.Event()
+        self.model.cancel_event = cancel_event
+        self.actions.cancel_event = cancel_event
         if cancel_event.is_set():
             # Preserve a cancellation that arrived before admission; the Rust Engine consumes this flag.
             self.engine.cancel()
@@ -372,6 +382,8 @@ class RustHarnessRuntimeAdapter:
 
     def restore(self, run_id):
         cancel_event = threading.Event()
+        self.model.cancel_event = cancel_event
+        self.actions.cancel_event = cancel_event
         snapshot = self.engine.restore(
             str(run_id),
             max_turns=self.max_turns,
@@ -383,6 +395,8 @@ class RustHarnessRuntimeAdapter:
         return self._state
 
     def resume(self, state, approved, finish=False):
+        self.model.cancel_event = state.cancel
+        self.actions.cancel_event = state.cancel
         if state.cancel.is_set():
             self.engine.cancel()
             state.update(self.engine.snapshot_current())
