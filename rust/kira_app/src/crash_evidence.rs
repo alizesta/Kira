@@ -1,6 +1,7 @@
 //! Privacy-preserving, bounded Rust panic evidence capture.
 //! Panic payloads, source paths and line contents are intentionally never recorded.
 
+use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -189,6 +190,24 @@ impl std::fmt::Display for CrashEvidenceError {
 }
 
 impl std::error::Error for CrashEvidenceError {}
+
+impl IntoEnvelope for CrashEvidenceError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidCapacity => "diagnostics.invalid_capacity",
+            Self::WorkerUnavailable => "diagnostics.worker_unavailable",
+            Self::AlreadyInstalled => "diagnostics.panic_hook_installed",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::InvalidCapacity => "The crash evidence queue capacity is invalid.",
+            Self::WorkerUnavailable => "The crash evidence worker is unavailable.",
+            Self::AlreadyInstalled => "The process panic hook is already installed.",
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
