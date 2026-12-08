@@ -374,6 +374,22 @@ impl ActionPort for PythonActionPort {
         .unwrap_or_else(|_| "capability-unavailable".to_owned())
     }
 
+    fn verify(&mut self, call: &Call, text: &str) -> Option<bool> {
+        Python::attach(|py| -> PyResult<Option<bool>> {
+            let result = self.adapter.bind(py).call_method1(
+                "verify",
+                (call.tool.as_str(), call.args.as_str(), text),
+            )?;
+            if result.is_none() {
+                Ok(None)
+            } else {
+                result.extract::<bool>().map(Some)
+            }
+        })
+        .ok()
+        .flatten()
+    }
+
     fn redact(&self, text: &str) -> String {
         Python::attach(|py| {
             self.adapter
