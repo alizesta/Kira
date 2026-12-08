@@ -336,10 +336,12 @@ impl EmotionService {
         files: &LegacyEmotionFiles,
         now: f64,
     ) -> Result<(), String> {
+        let runtime_state_path = files.runtime_state_path.to_string_lossy();
+        let legacy_mood_path = files.legacy_mood_path.to_string_lossy();
         let imported = legacy_import::convert_files(
             profile,
-            &files.runtime_state_path.to_string_lossy(),
-            &files.legacy_mood_path.to_string_lossy(),
+            runtime_state_path.as_ref(),
+            legacy_mood_path.as_ref(),
             now,
         )?;
         let default_engine =
