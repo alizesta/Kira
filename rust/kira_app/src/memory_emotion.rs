@@ -1023,19 +1023,13 @@ impl MemoryHandle {
         let vector = if deadline.expired(binding.monotonic_clock.as_ref()) {
             None
         } else {
-            match binding.provider.embed(
+            match binding.embed_bounded(
                 std::slice::from_ref(&query_text),
                 EmbeddingPurpose::Query,
                 deadline,
-                binding.monotonic_clock.as_ref(),
             ) {
-                Ok(Some(vectors))
-                    if !deadline.expired(binding.monotonic_clock.as_ref())
-                        && binding.validate_vectors(&vectors, 1) =>
-                {
-                    vectors.into_iter().next()
-                }
-                _ => None,
+                Ok(Some(vectors)) => vectors.into_iter().next(),
+                Ok(None) | Err(_) => None,
             }
         };
 
@@ -1087,19 +1081,9 @@ impl MemoryHandle {
             .iter()
             .map(|item| item.text.clone())
             .collect::<Vec<_>>();
-        let vectors = match binding.provider.embed(
-            &texts,
-            EmbeddingPurpose::Index,
-            deadline,
-            binding.monotonic_clock.as_ref(),
-        ) {
-            Ok(Some(vectors))
-                if !deadline.expired(binding.monotonic_clock.as_ref())
-                    && binding.validate_vectors(&vectors, batch.len()) =>
-            {
-                vectors
-            }
-            _ => return Ok(0),
+        let vectors = match binding.embed_bounded(&texts, EmbeddingPurpose::Index, deadline) {
+            Ok(Some(vectors)) => vectors,
+            Ok(None) | Err(_) => return Ok(0),
         };
 
         let now = self.timestamp()?;
