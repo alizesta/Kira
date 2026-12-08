@@ -772,16 +772,34 @@ impl Service for EmotionService {
     }
 
     fn stop(&mut self) {
-        // Close admission, wait for the in-flight per-character operations to publish their
-        // checkpoints, then flush every remaining character generation independently.
+        // Close admission and drain in-flight per-character transitions within a finite budget.
+        // On timeout, skip the final checkpoint instead of snapshotting a partially active state.
+        const SHUTDOWN_BUDGET: Duration = Duration::from_secs(10);
+        let shutdown_deadline = std::time::Instant::now() + SHUTDOWN_BUDGET;
         let runtimes = match self.handle.state.lock() {
             Ok(mut state) => {
                 state.phase = DomainPhase::Stopped;
                 while state.active_calls > 0 {
-                    match self.handle.drained.wait(state) {
-                        Ok(next) => state = next,
+                    let remaining =
+                        shutdown_deadline.saturating_duration_since(std::time::Instant::now());
+                    if remaining.is_zero() {
+                        state.last_error = Some(
+                            "Emotion operations exceeded the 10-second shutdown budget; final checkpoint was skipped".to_owned(),
+                        );
+                        return;
+                    }
+                    match self.handle.drained.wait_timeout(state, remaining) {
+                        Ok((next, timeout)) => {
+                            state = next;
+                            if timeout.timed_out() && state.active_calls > 0 {
+                                state.last_error = Some(
+                                    "Emotion operations did not drain before shutdown; final checkpoint was skipped".to_owned(),
+                                );
+                                return;
+                            }
+                        }
                         Err(poisoned) => {
-                            let mut poisoned_state = poisoned.into_inner();
+                            let (mut poisoned_state, _) = poisoned.into_inner();
                             poisoned_state.last_error = Some(
                                 "Emotion shutdown could not drain in-flight calls because its state lock was poisoned".to_owned()
                             );
