@@ -1017,6 +1017,12 @@ impl MemoryWorkerQueue {
     fn is_stopping(&self) -> bool {
         self.state.lock().map_or(true, |state| state.stopping)
     }
+
+    fn has_pending_items(&self) -> bool {
+        self.state
+            .lock()
+            .map_or(true, |state| !state.pending.is_empty())
+    }
 }
 
 pub struct MemoryHandle {
@@ -1824,6 +1830,10 @@ impl Service for MemoryService {
                                     Duration::from_secs(3),
                                 );
                                 match handle.process_vector_batch(&character_id, &deadline) {
+                                    Ok(saved) if saved > 0 && queue.has_pending_items() => {
+                                        let _ = queue.request_vector_index(character_id.clone());
+                                        break;
+                                    }
                                     Ok(saved) if saved > 0 => continue,
                                     Ok(_) => break,
                                     Err(error) => {
