@@ -149,7 +149,7 @@ class _RustActionPort:
 
     def direct_result_output(self, name: str, args_json: str, status: str, text: str):
         from ..tools.fast_commands import is_direct_result_tool
-        from .contracts.result import Outcome, describe
+        from .contracts.result import Outcome, describe, outcome_of
 
         if not is_direct_result_tool(name) or not self.capabilities.results:
             return None
