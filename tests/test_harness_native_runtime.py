@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
 from kira.harness.contracts.run import RunInput, RunStatus
-from kira.harness.native_runtime import NativeRunState, _ActionPort, _ModelPort
+from kira.harness.native_runtime import NativeRunState, RustHarnessRuntime, _ActionPort, _ModelPort
 
 
 class _FakeEngine:
@@ -160,6 +160,63 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(engine.cancel_calls, 1)
         self.assertEqual(dispatcher.calls, [])
         self.assertEqual(returned["status"], "cancelled")
+
+    def test_runtime_cancel_synchronizes_a_paused_python_view(self):
+        cancel_event = threading.Event()
+        run_input = RunInput(
+            CharacterId("kira"), SessionId("s1"), ConversationId("c1"), ProfileId("chat"), "hello"
+        )
+        paused = {
+            "run_id": "run-2",
+            "status": "paused",
+            "sequence": 4,
+            "output": "",
+            "error": "",
+            "character": "kira",
+            "text": "hello",
+            "session": "s1",
+            "conversation": "c1",
+            "profile": "chat",
+            "messages": [{"role": "user", "content": "hello"}],
+            "events": [(4, "paused")],
+            "metrics": {"cancelled": 0, "failure_rate": 0.0},
+            "pending": {
+                "tool": "delete_file",
+                "args_json": '{"path":"x.txt"}',
+                "summary": "Delete x.txt",
+                "expires": 100,
+                "nonce": "nonce",
+                "ticket": "ticket",
+            },
+        }
+        cancelled = {
+            **paused,
+            "status": "cancelled",
+            "sequence": 5,
+            "events": [(4, "paused"), (5, "cancelled")],
+            "metrics": {"cancelled": 1, "failure_rate": 0.0},
+            "pending": None,
+        }
+
+        class SnapshotEngine:
+            def cancel(self):
+                self.cancelled = True
+
+            def snapshot_current(self):
+                return cancelled
+
+        runtime = RustHarnessRuntime.__new__(RustHarnessRuntime)
+        runtime.engine = SnapshotEngine()
+        runtime._state = NativeRunState(runtime.engine, run_input, paused, cancel_event, object())
+        runtime.metrics = __import__("kira.harness.ledger", fromlist=["RunMetrics"]).RunMetrics()
+
+        runtime.cancel(runtime._state)
+
+        self.assertTrue(cancel_event.is_set())
+        self.assertTrue(runtime.engine.cancelled)
+        self.assertEqual(runtime._state.run.status, RunStatus.CANCELLED)
+        self.assertIsNone(runtime._state.pending)
+        self.assertEqual(runtime.metrics.counts["CANCELLED"], 1)
 
     def test_native_state_snapshot_preserves_status_scope_and_pending_args(self):
         run_input = RunInput(
