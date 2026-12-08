@@ -215,6 +215,19 @@ where
     }
 }
 
+fn contains_arabic_script(text: &str) -> bool {
+    text.chars().any(|character| {
+        matches!(
+            character as u32,
+            0x0600..=0x06ff
+                | 0x0750..=0x077f
+                | 0x08a0..=0x08ff
+                | 0xfb50..=0xfdff
+                | 0xfe70..=0xfeff
+        )
+    })
+}
+
 fn first_non_empty<'a>(values: &[&'a str]) -> &'a str {
     values.iter().copied().find(|value| !value.trim().is_empty()).unwrap_or("piper")
 }
@@ -586,20 +599,32 @@ impl VoiceHandle {
         }
 
         let profile = self.resolved_profile(&request.character_id)?;
-        let engine = match profile.engine.as_str() {
-            "piper" => TtsEngineKind::Piper,
-            "kitten" => TtsEngineKind::Kitten,
-            "cloud_wav" => TtsEngineKind::CloudWav,
-            other => return Err(VoiceError::UnsupportedTtsEngine(other.to_owned())),
+        // Kitten is English-only. Match the Python bridge contract: Persian/Arabic
+        // text falls back to the same character's configured local Piper model.
+        let fallback_to_piper = profile.engine == "kitten" && contains_arabic_script(&request.text);
+        let engine = if fallback_to_piper {
+            TtsEngineKind::Piper
+        } else {
+            match profile.engine.as_str() {
+                "piper" => TtsEngineKind::Piper,
+                "kitten" => TtsEngineKind::Kitten,
+                "cloud_wav" => TtsEngineKind::CloudWav,
+                other => return Err(VoiceError::UnsupportedTtsEngine(other.to_owned())),
+            }
         };
         if engine != TtsEngineKind::Piper && self.tts_engine_factory.is_none() {
             return Err(VoiceError::UnsupportedTtsEngine(profile.engine));
         }
+        let (voice_id, model_id) = if fallback_to_piper {
+            (None, profile.fallback_model_id)
+        } else {
+            (profile.voice_id, profile.model_id)
+        };
         let snapshot = TtsProfileSnapshot {
             character_id: profile.character_id,
             engine,
-            voice_id: profile.voice_id,
-            model_id: profile.model_id,
+            voice_id,
+            model_id,
             rate_milli: request.rate_milli.unwrap_or(profile.rate_milli),
             volume_milli: request.volume_milli.unwrap_or(profile.volume_milli),
             prosody: TtsProsodySnapshot {
@@ -802,6 +827,25 @@ mod tests {
     use super::*;
     use crate::{Phase, RuntimeBuilder};
 
+
+    #[test]
+    fn kitten_profile_uses_piper_for_persian_and_keeps_its_local_fallback_model() {
+        let profile = ResolvedVoiceProfile::from_settings(
+            "ren",
+            &serde_json::json!({"engine":"kitten","voice_id":"expr-voice-2-female"}),
+            &serde_json::json!("piper"),
+            &serde_json::json!("piper"),
+            &serde_json::json!(0),
+            &serde_json::json!(0.9),
+            &serde_json::json!("A:/voices/default.onnx"),
+            &Value::Null,
+        ).expect("Kitten profile");
+        assert_eq!(profile.engine, "kitten");
+        assert_eq!(profile.model_id.as_deref(), Some("expr-voice-2-female"));
+        assert_eq!(profile.fallback_model_id.as_deref(), Some("A:/voices/default.onnx"));
+        assert!(contains_arabic_script("سلام دنیا"));
+        assert!(!contains_arabic_script("Hello there"));
+    }
 
     #[test]
     fn cloud_tts_aliases_resolve_to_the_shared_cloud_wav_engine() {
