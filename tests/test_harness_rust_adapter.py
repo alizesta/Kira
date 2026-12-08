@@ -148,3 +148,121 @@ class RustPortAdapterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RustRuntimeFacadeTests(unittest.TestCase):
+    def _fake_core(self):
+        class FakeEngine:
+            instances = []
+
+            def __init__(self, store, policy):
+                self.store, self.policy = store, policy
+                self.cancelled = False
+                self.subscribers = []
+                self.snapshot = None
+                self.last_request = None
+                self.last_resume = None
+                type(self).instances.append(self)
+
+            def subscribe(self, callback):
+                self.subscribers.append(callback)
+
+            def submit(self, model, actions, run_id, character, text, session, conversation, profile, **kwargs):
+                self.last_request = (run_id, character, text, session, conversation, profile, kwargs)
+                self.snapshot = {
+                    "run_id": run_id, "status": "paused", "sequence": 3,
+                    "output": "", "error": "", "escalate": False, "restored": False,
+                    "messages": [], "events": [(1, "created"), (3, "paused")],
+                    "metrics": {"completed": 0, "failed": 0, "failure_rate": 0.0},
+                    "pending": {
+                        "tool": "delete_file", "args_json": '{"path":"x"}',
+                        "summary": "Delete x", "expires": 500, "nonce": "nonce", "ticket": "ticket",
+                    },
+                }
+                return self.snapshot
+
+            def restore(self, run_id, **kwargs):
+                self.last_request = (run_id, kwargs)
+                self.snapshot = {
+                    "run_id": run_id, "status": "paused", "sequence": 3,
+                    "output": "", "error": "", "escalate": False, "restored": True,
+                    "messages": [], "events": [(1, "created"), (3, "paused")],
+                    "metrics": {"completed": 0, "failed": 0, "failure_rate": 0.0},
+                    "pending": {
+                        "tool": "delete_file", "args_json": '{"path":"x"}',
+                        "summary": "Delete x", "expires": 500, "nonce": "nonce", "ticket": "ticket",
+                    },
+                }
+                return self.snapshot
+
+            def resume(self, model, actions, approved, finish):
+                self.last_resume = (approved, finish)
+                self.snapshot = {
+                    **self.snapshot, "status": "completed", "sequence": 5,
+                    "output": "done", "pending": None,
+                }
+                return self.snapshot
+
+            def cancel(self):
+                self.cancelled = True
+
+        return SimpleNamespace(HarnessEngine=FakeEngine), FakeEngine
+
+    def _runtime(self, model=None):
+        from unittest.mock import patch
+        from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
+        agent = _Agent()
+        core, engine_type = self._fake_core()
+        patcher = patch("kira.harness.native.core", return_value=core)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        runtime = RustHarnessRuntimeAdapter(
+            model, _Capabilities(agent), store=object(), max_turns=5, max_active_seconds=45,
+            allowed=["get_datetime"],
+        )
+        return runtime, engine_type
+
+    def test_submit_builds_scoped_rust_request_and_python_state_view(self):
+        from kira.harness.contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
+        from kira.harness.contracts.run import RunInput, RunStatus
+
+        runtime, engine_type = self._runtime(_Gateway(text="ok"))
+        request = RunInput(CharacterId("kira"), SessionId("session-1"), ConversationId("conversation-1"),
+                           ProfileId("chat"), "hello")
+        state = runtime.submit(request)
+
+        engine = engine_type.instances[-1]
+        run_id, character, text, session, conversation, profile, options = engine.last_request
+        self.assertEqual((character, text, session, conversation, profile),
+                         ("kira", "hello", "session-1", "conversation-1", "chat"))
+        self.assertEqual(options["allowed"], ["get_datetime"])
+        self.assertEqual(options["max_turns"], 5)
+        self.assertEqual(options["max_active_seconds"], 45)
+        self.assertEqual(state.run.run_id.value, run_id)
+        self.assertEqual(state.run.status, RunStatus.PAUSED)
+        self.assertEqual(state.pending["args"], {"path": "x"})
+
+    def test_restore_and_resume_keep_finish_semantics(self):
+        from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
+        runtime, engine_type = self._runtime(None)
+        state = runtime.restore("run-restore")
+        self.assertTrue(state.restored)
+        self.assertEqual(state.pending["args"], {"path": "x"})
+        runtime.resume(state, True, finish=True)
+        self.assertEqual(state.output, "done")
+        self.assertEqual(state.run.status.value, "completed")
+        self.assertEqual(engine_type.instances[-1].last_resume, (True, True))
+
+    def test_cancel_sets_python_event_and_rust_atomic_flag(self):
+        from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
+        runtime, engine_type = self._runtime(_Gateway(text="ok"))
+        event = __import__("threading").Event()
+        request = SimpleNamespace(
+            character_id=SimpleNamespace(value="kira"), text="hello",
+            session_id=SimpleNamespace(value="s"), conversation_id=SimpleNamespace(value="c"),
+            profile_id=SimpleNamespace(value="chat"), policy_version="",
+        )
+        state = runtime.submit(request, cancel=event)
+        runtime.cancel(state)
+        self.assertTrue(event.is_set())
+        self.assertTrue(engine_type.instances[-1].cancelled)
