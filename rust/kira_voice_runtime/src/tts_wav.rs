@@ -137,6 +137,19 @@ fn validate_output_spec(spec: AudioSpec) -> AudioResult<()> {
     Ok(())
 }
 
+fn contains_arabic_script(text: &str) -> bool {
+    text.chars().any(|character| {
+        matches!(
+            character as u32,
+            0x0600..=0x06ff
+                | 0x0750..=0x077f
+                | 0x08a0..=0x08ff
+                | 0xfb50..=0xfdff
+                | 0xfe70..=0xfeff
+        )
+    })
+}
+
 fn render_backend<B: WavSynthesisBackend + ?Sized>(
     backend: &mut B,
     expected_engine: TtsEngineKind,
@@ -153,10 +166,8 @@ fn render_backend<B: WavSynthesisBackend + ?Sized>(
     if cancellation.is_cancelled() {
         return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
     }
-    if expected_engine == TtsEngineKind::Kitten
-        && request.text.chars().any(|character| character.is_alphabetic() && !character.is_ascii())
-    {
-        return Err(AudioError::InvalidConfiguration("Kitten TTS supports English text only"));
+    if expected_engine == TtsEngineKind::Kitten && contains_arabic_script(&request.text) {
+        return Err(AudioError::InvalidConfiguration("Kitten TTS does not accept Persian or Arabic text"));
     }
     let clauses = if expected_engine == TtsEngineKind::CloudWav {
         vec![request.text.trim().to_owned()]
