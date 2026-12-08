@@ -239,9 +239,12 @@ impl Service for CrashEvidenceRuntimeService {
     }
 
     fn stop(&mut self) {
-        let mut queue = self.queue.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(mut queue) = queue.take() {
+        let mut queue = {
+            let mut guard = self.queue.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.take()
+        };
+        if let Some(queue) = queue.as_mut() {
             queue.shutdown();
         }
     }
