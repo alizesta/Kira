@@ -2585,7 +2585,7 @@ mod tests {
             2
         );
         queue.stop();
-        assert!(queue.next_vector_character().is_none());
+        assert!(queue.next_job().is_none());
 
         let root = test_root("memory-vector-queue");
         let domains = MemoryEmotionServices::new(
