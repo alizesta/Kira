@@ -705,6 +705,24 @@ class ToolAgent(AutonomyMixin):
             if store:
                 store.forget(session)
 
+        # A restored approval has no live paused tuple. Resolve it as declined so Rust
+        # consumes the durable ticket and closes the Run without executing its action.
+        if owner is not None:
+            pending = self._pending_by_session.pop(owner, None)
+            self._pending_new_sessions.discard(owner)
+            if pending is not None:
+                if pending.restored:
+                    try:
+                        self._answer_restored(pending, False)
+                    except Exception:  # noqa: BLE001 - a Stop must still remove an orphaned approval
+                        _LOGGER.exception("Could not decline restored Harness approval for session %s", owner)
+                        if store:
+                            store.forget(owner)
+                elif store:
+                    store.forget(owner)
+            elif store:
+                store.forget(owner)
+
     def drop_all_pending(self):
         """Global stop: nothing that was waiting for approval may run later."""
         self._cancel_paused_runs()
@@ -725,7 +743,7 @@ class ToolAgent(AutonomyMixin):
                 states = [self._fallback_turn_state, *self._session_states.values()]
             for state in states:
                 state.cancel.set()
-            self._cancel_paused_runs()
+            self.drop_all_pending()
             self.registry.access.revoke_grants()
             WEB_CANCEL.cancel_all()
             return
