@@ -1,3 +1,5 @@
+from .capability_digest import _capability
+
 """The single Harness loop (HNS-027/028): one Run per turn, built by harness/adapters_chat.py for chat and background turns. Limits come from the Rust core; durable state is the RunStore."""
 from __future__ import annotations
 
@@ -48,13 +50,6 @@ class RunState:
     events: deque = field(default_factory=lambda: deque(maxlen=256))   # ordered (sequence, status), bounded
 
 
-def _capability(registry, tool: str) -> str:
-    """Digest of the tool's declared contract (description, level, params); a changed tool never inherits an old approval."""
-    try:
-        t = registry.get(tool)
-        return hashlib.sha256(json.dumps([t.description, t.level, list(t.params)], default=str).encode("utf-8")).hexdigest()[:16]
-    except Exception:                                      # noqa: BLE001 - unknown or test registries bind to nothing
-        return ""
 
 
 def _ticket(run_id: str, tool: str, args, expires=0, nonce="", capability="") -> str:
