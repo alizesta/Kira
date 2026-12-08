@@ -103,9 +103,13 @@ The final product has exactly one supported UI implementation: the React/TypeScr
 
 ## 7. Qt and legacy UI removal policy
 
-Qt is not the final host and is not a permanent rollback option. During migration, existing Qt code may be used only as a temporary compatibility path while the corresponding Tauri/Web/Rust replacement is implemented and verified.
+Qt is not the final host and is not a permanent rollback option. During migration, existing Qt code may remain only for capabilities that have not yet been migrated.
 
-Before a legacy UI component is removed, its visible behavior and data contract must have a replacement, behavior-level tests, failure handling and a migration/rollback procedure. The final cutover is not complete until:
+**Mandatory same-slice deletion:** each Qt-backed feature is migrated as one vertical slice. Once its Rust/Tauri/Web replacement passes behavior-level parity, failure and lifecycle tests, the production callers switch and the exact replaced Qt implementation is deleted in the same task/commit, including its widgets/controllers/workers, signal-slot wiring, Qt-only tests, imports and now-unused dependencies. A completed slice is never kept as a Qt fallback or a parallel active implementation. Do not defer feature-level Qt deletion to the final cleanup phase.
+
+Shared Qt host infrastructure (for example QWebEngine, QWebChannel or a common Qt application shell) may remain temporarily only while at least one explicitly identified, not-yet-migrated slice still depends on it. Delete the shared infrastructure immediately after its last dependent slice is migrated and removed.
+
+Before deleting a specific slice, its visible behavior and data contract must have a replacement, behavior-level tests, failure handling and a data/release rollback procedure. The final cutover is not complete until:
 - the Tauri/Web UI is the only supported launch path;
 - every required page and native capability is available through the new architecture;
 - the owner has accepted data preservation and target-Windows behavior;
