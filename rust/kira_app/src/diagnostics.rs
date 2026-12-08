@@ -470,6 +470,11 @@ impl DiagnosticsHandle {
         if !valid_identifier(component_id) {
             return Err(DiagnosticsError::InvalidIdentifier);
         }
+        let _check = match self.shared.check_gate.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::WouldBlock) => return Err(DiagnosticsError::ProbeStillRunning),
+            Err(TryLockError::Poisoned(_)) => return Err(DiagnosticsError::LockPoisoned),
+        };
         let state = self.lock_state()?;
         if !matches!(state.phase, DiagnosticsPhase::Built | DiagnosticsPhase::Ready) {
             return Err(DiagnosticsError::Closed);
@@ -1031,6 +1036,29 @@ mod tests {
         let after = handle.event_history().unwrap();
         assert_eq!(after.len(), 2);
         assert_eq!(after[1].event_type, FaultEventType::FaultRecovered);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn unregister_cannot_race_a_health_snapshot_before_the_probe_starts() {
+        let (handle, mut runtime) = ready_service();
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = sync_channel(1);
+        handle.register_probe("blocking", Duration::from_secs(2), true, move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv();
+            ProbeResult::healthy()
+        }).unwrap();
+        let checking = handle.clone();
+        let worker = thread::spawn(move || checking.check_health(None));
+        started_rx.recv_timeout(Duration::from_secs(1)).expect("probe started");
+        assert_eq!(
+            handle.unregister_probe("blocking"),
+            Err(DiagnosticsError::ProbeStillRunning)
+        );
+        release_tx.send(()).expect("release probe");
+        assert_eq!(worker.join().unwrap().unwrap().snapshot.overall, HealthStatus::Healthy);
+        assert!(handle.unregister_probe("blocking").unwrap());
         runtime.shutdown();
     }
 
