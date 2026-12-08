@@ -1087,21 +1087,23 @@ where
         let _ = validate_known_settings(&mut imported, &self.schema, &mut warnings);
         set_schema_version(&mut imported, self.schema.version);
 
-        let changed: Vec<&SettingSpec> = self.schema.specs.iter()
-            .filter(|spec| read_path(&self.settings, &spec.key) != read_path(&imported, &spec.key))
-            .collect();
-        for spec in &changed {
-            self.authorizer.authorize(&spec.key, SettingsOperation::Import)?;
+        let mut changed_keys = Vec::new();
+        collect_changed_paths(&self.settings, &imported, "", &mut changed_keys);
+        for key in &changed_keys {
+            self.authorizer.authorize(key, SettingsOperation::Import)?;
         }
 
         if imported != self.settings {
             self.persist(imported)?;
-            for spec in &changed {
-                self.publish_change(&spec.key, None, spec.apply_mode);
+            for key in &changed_keys {
+                let apply_mode = self.schema.resolve(key)
+                    .map(|spec| spec.apply_mode)
+                    .unwrap_or(ApplyMode::NextUse);
+                self.publish_change(key, None, apply_mode);
             }
         }
         Ok(SettingsImportResult {
-            imported_keys: changed.into_iter().map(|spec| spec.key.clone()).collect(),
+            imported_keys: changed_keys,
             revision: self.revision,
             warnings,
         })
@@ -1755,6 +1757,30 @@ fn remove_keys(target: &mut Value, keys: &[&str]) {
         for key in keys {
             object.remove(*key);
         }
+    }
+}
+
+fn collect_changed_paths(
+    current: &Value,
+    imported: &Value,
+    prefix: &str,
+    changed: &mut Vec<String>,
+) {
+    if current == imported {
+        return;
+    }
+    if let (Value::Object(current), Value::Object(imported)) = (current, imported) {
+        let keys: std::collections::BTreeSet<&String> =
+            current.keys().chain(imported.keys()).collect();
+        for key in keys {
+            let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+            match (current.get(key), imported.get(key)) {
+                (Some(left), Some(right)) => collect_changed_paths(left, right, &path, changed),
+                _ => changed.push(path),
+            }
+        }
+    } else {
+        changed.push(prefix.to_owned());
     }
 }
 
