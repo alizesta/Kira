@@ -48,6 +48,7 @@ pub enum MemoryEmotionError {
     InvalidConfiguration,
     InvalidInput,
     WorkerQueueFull,
+    WorkerTimedOut,
     DuplicateCharacter,
     UnsupportedCharacter,
     UnknownCharacter,
@@ -65,6 +66,7 @@ impl fmt::Display for MemoryEmotionError {
             Self::InvalidConfiguration => f.write_str("character domain configuration is invalid"),
             Self::InvalidInput => f.write_str("character domain operation arguments are invalid"),
             Self::WorkerQueueFull => f.write_str("the bounded Memory work queue is full"),
+            Self::WorkerTimedOut => f.write_str("the Memory worker did not finish before its deadline"),
             Self::DuplicateCharacter => f.write_str("character domain was registered more than once"),
             Self::UnsupportedCharacter => f.write_str("the character is not supported by the current Memory store"),
             Self::UnknownCharacter => f.write_str("the character is not registered"),
@@ -88,6 +90,7 @@ impl IntoEnvelope for MemoryEmotionError {
             }
             Self::InvalidInput => "request.invalid",
             Self::WorkerQueueFull => "memory.queue_full",
+            Self::WorkerTimedOut => "memory.timeout",
             Self::UnknownCharacter => "character.not_found",
             Self::NotReady | Self::AlreadyReady => "character.not_ready",
             Self::LockPoisoned => "character.lock",
@@ -104,6 +107,7 @@ impl IntoEnvelope for MemoryEmotionError {
             }
             Self::InvalidInput => "The character operation arguments are invalid.",
             Self::WorkerQueueFull => "Memory is busy; the operation was not queued.",
+            Self::WorkerTimedOut => "Memory is busy; retry the operation.",
             Self::UnknownCharacter => "The requested character is unavailable.",
             Self::NotReady | Self::AlreadyReady => "Character domains are not ready.",
             Self::LockPoisoned => "A character domain is temporarily unavailable.",
@@ -999,9 +1003,12 @@ impl MemoryWorkerQueue {
     fn flush(&self) -> Result<Vec<String>, MemoryEmotionError> {
         let (reply, receiver) = mpsc::sync_channel(1);
         self.push(MemoryWorkItem::Flush(reply))?;
-        receiver
-            .recv()
-            .map_err(|_| MemoryEmotionError::NotReady)
+        receiver.recv_timeout(Duration::from_secs(5)).map_err(|error| {
+            match error {
+                mpsc::RecvTimeoutError::Timeout => MemoryEmotionError::WorkerTimedOut,
+                mpsc::RecvTimeoutError::Disconnected => MemoryEmotionError::NotReady,
+            }
+        })
     }
 
     fn stop(&self) {
@@ -1115,7 +1122,7 @@ impl MemoryHandle {
         let store = self.store_for(character_id)?;
         drop(store);
         if message_id.trim().is_empty()
-            || !matches!(role, "user" | "assistant" | "system" | "tool")
+            || !matches!(role, "user" | "assistant")
             || timestamp < 0
         {
             return Err(MemoryEmotionError::InvalidInput);
@@ -1546,8 +1553,11 @@ impl MemoryHandle {
             reply,
         })?;
         receiver
-            .recv()
-            .map_err(|_| MemoryEmotionError::NotReady)?
+            .recv_timeout(Duration::from_secs(8))
+            .map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => MemoryEmotionError::WorkerTimedOut,
+                mpsc::RecvTimeoutError::Disconnected => MemoryEmotionError::NotReady,
+            })?
     }
 
     fn backfill_history_batch_now(
