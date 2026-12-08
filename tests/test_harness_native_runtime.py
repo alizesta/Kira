@@ -483,6 +483,37 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertIsNone(runtime._state.pending)
         self.assertEqual(runtime.metrics.counts["CANCELLED"], 1)
 
+    def test_chat_rust_run_state_exposes_durable_sequence_and_pending_args(self):
+        from kira.harness.adapters_chat import _RustRunState
+        from kira.harness.contracts.run import RunStatus
+
+        payload = {
+            "run_id": "run-chat-1",
+            "status": "paused",
+            "sequence": 12,
+            "output": "",
+            "error": "",
+            "messages": [{"role": "user", "content": "hello"}],
+            "events": [(11, "approval_required"), (12, "paused")],
+            "metrics": {"completed": 0, "failed": 0, "failure_rate": 0.0},
+            "pending": {
+                "tool": "delete_file",
+                "args_json": '{"path":"x.txt"}',
+                "summary": "Delete x.txt",
+                "expires": 500,
+                "nonce": "nonce",
+                "ticket": "ticket",
+            },
+        }
+
+        state = _RustRunState(payload, threading.Event())
+
+        self.assertEqual(state.run.status, RunStatus.PAUSED)
+        self.assertEqual(state.run.run_id.value, "run-chat-1")
+        self.assertEqual(state.run.sequence, 12)
+        self.assertEqual(state.pending["args"], {"path": "x.txt"})
+        self.assertEqual(state.events[-1], (12, "paused"))
+
     def test_native_state_snapshot_preserves_status_scope_and_pending_args(self):
         run_input = RunInput(
             CharacterId("kira"), SessionId("s1"), ConversationId("c1"), ProfileId("chat"), "hello"
