@@ -439,10 +439,12 @@ impl Service for EmotionService {
         }
         let now = now as f64;
         let directory = self.handle.directory.as_path();
-        let mut candidate = SelfAwarenessRuntime::new();
+        let mut recovered = HashMap::new();
 
         for profile in &self.profiles {
             let id = &profile.id;
+            let mut candidate = SelfAwarenessRuntime::new();
+
             if emotion_store::has_database(directory, id) {
                 let (captured_at, payload) = emotion_store::load_checkpoint(directory, id)?
                     .ok_or_else(|| {
@@ -463,46 +465,47 @@ impl Service for EmotionService {
                 candidate
                     .restore_aggregate_json(id, &payload, now)
                     .map_err(|error| format!("Emotion restore failed: {error}"))?;
-                continue;
-            }
-
-            let legacy = self.legacy_files.get(id);
-            let mut sidecar_directories = vec![directory];
-            if let Some(files) = legacy {
-                sidecar_directories.push(files.sidecar_directory.as_path());
-            }
-            let restored_sidecar = Self::restore_sidecar(
-                &mut candidate,
-                id,
-                &sidecar_directories,
-                now,
-                legacy.and_then(|files| files.runtime_config_json.as_deref()),
-            )?;
-            if !restored_sidecar {
+            } else {
+                let legacy = self.legacy_files.get(id);
+                let mut sidecar_directories = vec![directory];
                 if let Some(files) = legacy {
-                    Self::import_legacy_files(&mut candidate, profile, files, now)?;
-                } else {
-                    candidate
-                        .register(profile.clone(), now)
-                        .map_err(|error| format!("Emotion registration failed: {error}"))?;
+                    sidecar_directories.push(files.sidecar_directory.as_path());
                 }
+                let restored_sidecar = Self::restore_sidecar(
+                    &mut candidate,
+                    id,
+                    &sidecar_directories,
+                    now,
+                    legacy.and_then(|files| files.runtime_config_json.as_deref()),
+                )?;
+                if !restored_sidecar {
+                    if let Some(files) = legacy {
+                        Self::import_legacy_files(&mut candidate, profile, files, now)?;
+                    } else {
+                        candidate
+                            .register(profile.clone(), now)
+                            .map_err(|error| format!("Emotion registration failed: {error}"))?;
+                    }
+                }
+
+                // The new SQLite journal becomes authoritative only after a validated sidecar or
+                // legacy-file import has been applied completely in Rust. Source files are retained.
+                persist_emotion(&mut candidate, directory, id, now)
+                    .map_err(|error| format!("Emotion initial checkpoint failed: {error}"))?;
             }
 
-            // The new SQLite journal becomes authoritative only after a validated sidecar or
-            // legacy-file import has been applied completely in Rust. Source files are retained.
-            persist_emotion(&mut candidate, directory, id, now)
-                .map_err(|error| format!("Emotion initial checkpoint failed: {error}"))?;
+            recovered.insert(id.clone(), Arc::new(Mutex::new(candidate)));
         }
 
         let mut state = self
             .handle
             .state
             .lock()
-            .map_err(|_| "Emotion runtime lock is poisoned".to_owned())?;
-        if state.phase == DomainPhase::Ready {
-            return Err("Emotion runtime is already ready".to_owned());
+            .map_err(|_| "Emotion runtime registry lock is poisoned".to_owned())?;
+        if state.phase == DomainPhase::Ready || state.active_calls != 0 {
+            return Err("Emotion runtime cannot recover while active".to_owned());
         }
-        state.runtime = candidate;
+        state.runtimes = recovered;
         state.phase = DomainPhase::Recovered;
         state.last_error = None;
         Ok(())
@@ -513,7 +516,7 @@ impl Service for EmotionService {
             .handle
             .state
             .lock()
-            .map_err(|_| "Emotion runtime lock is poisoned".to_owned())?;
+            .map_err(|_| "Emotion runtime registry lock is poisoned".to_owned())?;
         if state.phase != DomainPhase::Recovered {
             return Err("Emotion runtime has not completed recovery".to_owned());
         }
@@ -522,44 +525,77 @@ impl Service for EmotionService {
     }
 
     fn stop(&mut self) {
-        let mut failure = None;
+        // Close admission, wait for the in-flight per-character operations to publish their
+        // checkpoints, then flush every remaining character generation independently.
+        let runtimes = match self.handle.state.lock() {
+            Ok(mut state) => {
+                state.phase = DomainPhase::Stopped;
+                while state.active_calls > 0 {
+                    match self.handle.drained.wait(state) {
+                        Ok(next) => state = next,
+                        Err(poisoned) => {
+                            let mut poisoned_state = poisoned.into_inner();
+                            poisoned_state.last_error = Some(
+                                "Emotion shutdown could not drain in-flight calls because its state lock was poisoned".to_owned()
+                            );
+                            return;
+                        }
+                    }
+                }
+                state
+                    .runtimes
+                    .iter()
+                    .map(|(id, runtime)| (id.clone(), Arc::clone(runtime)))
+                    .collect::<Vec<_>>()
+            }
+            Err(_) => return,
+        };
+
         let now = self.handle.clock.unix_seconds();
-        if now >= 0 {
-            if let Ok(mut state) = self.handle.state.lock() {
-                if state.phase == DomainPhase::Ready || state.phase == DomainPhase::Recovered {
-                    for profile in &self.profiles {
-                        let id = &profile.id;
-                        let timestamp = match state.runtime.effective_timestamp(id, now as f64) {
+        let mut failures = Vec::new();
+        if now < 0 {
+            failures.push("Emotion shutdown clock was invalid".to_owned());
+        } else {
+            for (id, runtime) in runtimes {
+                match runtime.lock() {
+                    Ok(mut runtime) => {
+                        let timestamp = match runtime.effective_timestamp(&id, now as f64) {
                             Ok(value) => (now as f64).max(value),
                             Err(error) => {
-                                if failure.is_none() {
-                                    failure = Some(format!(
-                                        "could not resolve final Emotion timestamp for '{}': {error}",
-                                        id.as_str()
-                                    ));
-                                }
+                                failures.push(format!(
+                                    "could not resolve final Emotion timestamp for '{}': {error}",
+                                    id.as_str()
+                                ));
                                 continue;
                             }
                         };
                         if let Err(error) =
-                            persist_emotion(&mut state.runtime, &self.handle.directory, id, timestamp)
+                            persist_emotion(&mut runtime, &self.handle.directory, &id, timestamp)
                         {
-                            if failure.is_none() {
-                                failure = Some(error.to_string());
-                            }
+                            failures.push(format!("{}: {error}", id.as_str()));
                         }
                     }
+                    Err(_) => failures.push(format!(
+                        "could not acquire Emotion state lock for '{}'",
+                        id.as_str()
+                    )),
                 }
-                state.phase = DomainPhase::Stopped;
-                state.last_error = failure;
             }
-        } else if let Ok(mut state) = self.handle.state.lock() {
-            state.phase = DomainPhase::Stopped;
-            state.last_error = Some("Emotion shutdown clock was invalid".to_owned());
+        }
+
+        if !kira_core::telemetry::flush(std::time::Duration::from_millis(1500)) {
+            failures.push("Rust Emotion telemetry did not drain before shutdown".to_owned());
+        }
+
+        if let Ok(mut state) = self.handle.state.lock() {
+            state.last_error = if failures.is_empty() {
+                None
+            } else {
+                Some(failures.join("; "))
+            };
         }
     }
 }
-
 struct MemoryState {
     stores: HashMap<CharacterId, Arc<MemoryStore>>,
     phase: DomainPhase,
