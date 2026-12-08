@@ -1061,6 +1061,7 @@ impl MemoryWorkerQueue {
                 state.pending.clear();
                 state.pending_bytes = 0;
                 state.pending_vector_characters.clear();
+                state.stopping = true;
                 self.wake.notify_all();
                 (jobs, bytes)
             }
