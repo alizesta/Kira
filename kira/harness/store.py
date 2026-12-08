@@ -104,20 +104,29 @@ class RunStorePending:
                     incoming_args = record.get("args")
                     if isinstance(incoming_args, str):
                         incoming_args = json.loads(incoming_args)
-                except ValueError:
+                except (TypeError, ValueError):
                     self._ids.pop(owner, None)
                     self.runs.take_pending(run_id)
                     return
-                if (
+                mismatched = (
                     not isinstance(bound_args, dict)
                     or not isinstance(incoming_args, dict)
                     or bound_args != incoming_args
-                    or existing.get("tool") != record.get("tool")
-                ):
+                )
+                # Every field involved in the human approval is immutable after Rust issues its ticket.
+                for field in ("tool", "summary", "ticket", "nonce", "expires", "checkpoint"):
+                    if field in existing and field in record and existing[field] != record[field]:
+                        mismatched = True
+                if "tool" in existing and "tool" in record and existing["tool"] != record["tool"]:
+                    mismatched = True
+                if mismatched:
                     self._ids.pop(owner, None)
                     self.runs.take_pending(run_id)
                     return
-                merged["args"] = existing["args"]
+                # Preserve the exact signed payload; the UI may add only its non-authoritative metadata.
+                for field in ("tool", "args", "summary", "ticket", "nonce", "expires", "checkpoint"):
+                    if field in existing:
+                        merged[field] = existing[field]
             text = json.dumps(merged, ensure_ascii=False, default=str)
             if redact_secrets(text) != text:                   # secrets are never written to disk
                 self._ids.pop(owner, None)
