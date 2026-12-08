@@ -127,7 +127,7 @@ class _ActionPort:
 
     def capability(self, name):
         # Reuse the established ToolRegistry contract digest; a changed capability must invalidate an old approval.
-        from .runtime import _capability
+        from .capability_digest import _capability
         return _capability(self.registry, name)
 
     @staticmethod
