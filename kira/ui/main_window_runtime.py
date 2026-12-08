@@ -123,6 +123,13 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             return
         self.context.session._stream_display_text = text
         self._speak_stream(text)
+        # When the provider finishes before the first live flush, there is no
+        # in-progress QTextCursor range to replace. Use the normal transcript
+        # append path for this final-only response instead of the incremental
+        # QTextCursor renderer. This keeps fast/non-streaming providers visible.
+        if final and self.context.session._stream_pos is None:
+            self.feature_controller("session").add_chat("assistant", text)
+            return
         name = self.context.services.character_service.display_name(self.context.services.settings)
         ui_dir = "rtl" if self.context.services.settings.get("ui_lang", "fa") == "fa" else "ltr"
         footer = self.feature_controller("session").chat_actions_html("assistant", text) if final else ""     # copy / edit / speak once the reply is complete
