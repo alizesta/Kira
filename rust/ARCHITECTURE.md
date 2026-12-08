@@ -1,7 +1,9 @@
 # Kira Rust Architecture
 
 **Active implementation branch:** `new-main`  
-**Status:** source-level architecture description; owner build, import, test and real-data acceptance remain pending.
+**Status:** historical implementation description; owner build, import, test and real-data acceptance in this snapshot remain unverified.
+
+**Current product target:** [Rust Core + one Web UI + Tauri, with complete Qt/Python-runtime retirement](../docs/PLATFORM_REBUILD_ARCHITECTURE.md). The active work queue is [Kira Platform Rebuild Tracker](PROJECT_TRACKER.md). This older file records the Rust domain baseline, not the final application architecture.
 
 ## Purpose and ownership
 
@@ -95,4 +97,4 @@ The target Rust Kernel may eventually own stable lifecycle contracts, module and
 
 **Migration rule:** do not duplicate or remove the current Python ModuleManager, DependencyContainer or EventBus as a preliminary step. Introduce typed Rust contracts, adapt one boundary at a time, preserve existing startup/shutdown semantics, and require owner-run build/import/tests and Windows runtime acceptance before cutover.
 
-The ordered implementation work is tracked in [PROJECT_TRACKER.md — Part D](PROJECT_TRACKER.md#part-d--core-kernel--runtime-architecture). The current baseline audit is source-only; Kernel and Runtime implementation tasks have not started.
+The current implementation work is tracked in [Kira Platform Rebuild Tracker](PROJECT_TRACKER.md). See the target architecture for the final Rust Core, Tauri and Qt-free product boundaries.
