@@ -801,12 +801,8 @@ impl<'a> Engine<'a> {
             "step_no": st.step_no, "allowed": st.allowed, "triage": st.triage, "escalate_on": st.escalate_on});
         let text = full.to_string();
         if text.len() > CHECKPOINT_LIMIT || actions.redact(&text) != text {
-            // Do not leak a secret from the ticket's own arguments through the "minimal" fallback.
-            // If that payload is itself sensitive or oversized, persist only a non-restorable marker.
-            let base_text = base.to_string();
-            if base_text.len() <= CHECKPOINT_LIMIT && actions.redact(&base_text) == base_text {
-                return base_text;
-            }
+            // Any checkpoint rejected for size/privacy is memory-only. Persist no args, ticket or nonce:
+            // a UI save must not turn a non-restorable approval into a disk-resident secret.
             return serde_json::json!({"checkpoint_unavailable": true}).to_string();
         }
         text
