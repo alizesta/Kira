@@ -826,3 +826,32 @@ fn first_turn_direct_result_finishes_without_a_second_model_call() {
     assert_eq!(a.0.ran, [("get_datetime".into(), false)]);
     assert_eq!(m.1.borrow().len(), 1);
 }
+
+
+#[test]
+fn unavailable_secure_nonce_fails_the_approval_without_leaving_a_running_step() {
+    let rig = Rig::new();
+    let mut engine = Engine {
+        store: &rig.store,
+        policy_version: "p1".into(),
+        now_unix: Box::new(|| 1_000),
+        mono: Box::new(|| rig.base + Duration::from_millis(rig.mono_ms.get())),
+        nonce: Box::new(String::new),
+    };
+    let (mut model, mut actions, cancel) = (
+        script(vec![call("delete_file", "{}")]),
+        Acts { mode: Mode::Confirm, ran: vec![] },
+        AtomicBool::new(false),
+    );
+    let state = engine.submit(
+        &req("delete the file"),
+        LIM,
+        &mut Ports { model: &mut model, actions: &mut actions, cancel: &cancel },
+    ).unwrap();
+
+    assert_eq!(state.status, Status::Failed);
+    assert!(state.pending.is_none());
+    assert!(state.error.contains("secure approval nonce unavailable"));
+    assert_eq!(rig.store.steps("r1").unwrap(), [("0001".into(), "failed".into())]);
+    assert!(rig.store.pending_all().unwrap().is_empty());
+}
