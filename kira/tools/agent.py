@@ -592,8 +592,13 @@ class ToolAgent(AutonomyMixin):
         try:
             state = None
             if runs is not None and pending.run_id:
-                runtime = HarnessRuntime(None, harness_bridge._Capabilities(self), max_turns=1,
-                                         verifiers=file_verifiers(getattr(self, "policy", None)), store=runs)
+                runtime = harness_bridge.create_runtime(
+                    None,
+                    harness_bridge._Capabilities(self),
+                    max_turns=1,
+                    verifiers=file_verifiers(getattr(self, "policy", None)),
+                    store=runs,
+                )
                 state = runtime.restore(pending.run_id)
             if state is None:
                 return RESTORE_FAILED
