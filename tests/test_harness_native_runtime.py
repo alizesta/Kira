@@ -135,6 +135,64 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(port.execute("delete_file", "{}", True)["status"], "ok")
         self.assertEqual(dispatcher.calls, [("delete_file", {}, True)])
 
+    def test_chat_adapter_cancel_syncs_a_paused_state_snapshot(self):
+        from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
+
+        class State:
+            def __init__(self):
+                self.cancel = threading.Event()
+                self.updated = None
+
+            def update(self, snapshot):
+                self.updated = snapshot
+
+        class Engine:
+            def __init__(self):
+                self.cancelled = False
+
+            def cancel(self):
+                self.cancelled = True
+
+            def snapshot_current(self):
+                return {"status": "cancelled", "pending": None}
+
+        runtime = RustHarnessRuntimeAdapter.__new__(RustHarnessRuntimeAdapter)
+        runtime.engine = Engine()
+        state = State()
+
+        runtime.cancel(state)
+
+        self.assertTrue(state.cancel.is_set())
+        self.assertTrue(runtime.engine.cancelled)
+        self.assertEqual(state.updated, {"status": "cancelled", "pending": None})
+
+    def test_chat_adapter_cancel_does_not_wait_for_busy_engine_snapshot(self):
+        from kira.harness.adapters_chat import RustHarnessRuntimeAdapter
+
+        class State:
+            def __init__(self):
+                self.cancel = threading.Event()
+                self.updated = None
+
+            def update(self, snapshot):
+                self.updated = snapshot
+
+        class Engine:
+            def cancel(self):
+                self.cancelled = True
+
+            def snapshot_current(self):
+                raise RuntimeError("Harness Engine is busy; retry after the active operation")
+
+        runtime = RustHarnessRuntimeAdapter.__new__(RustHarnessRuntimeAdapter)
+        runtime.engine = Engine()
+        state = State()
+
+        runtime.cancel(state)
+
+        self.assertTrue(state.cancel.is_set())
+        self.assertIsNone(state.updated)
+
     def test_chat_runtime_factory_uses_legacy_loop_only_when_extension_is_unavailable(self):
         from unittest.mock import patch
         from kira.harness import adapters_chat
