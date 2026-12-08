@@ -580,7 +580,15 @@ impl SecretStore for DpapiSecretStore {
     }
 
     fn is_configured(&self, protected: &str) -> bool {
-        protected.starts_with("dpapi:") && protected.len() > "dpapi:".len()
+        let Some(encoded) = protected
+            .strip_prefix("dpapi:")
+            .filter(|value| !value.is_empty() && value.len() <= 8192)
+        else {
+            return false;
+        };
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .is_ok_and(|encrypted| !encrypted.is_empty())
     }
 
     fn with_secret<T>(
@@ -590,7 +598,7 @@ impl SecretStore for DpapiSecretStore {
     ) -> Result<T, SettingsError> {
         let encoded = protected
             .strip_prefix("dpapi:")
-            .filter(|value| !value.is_empty())
+            .filter(|value| !value.is_empty() && value.len() <= 8192)
             .ok_or(SettingsError::SecretUnavailable)?;
         let encrypted = base64::engine::general_purpose::STANDARD
             .decode(encoded)
@@ -1008,6 +1016,9 @@ where
             self.secret_store.protect(value)?
         };
         let configured = self.secret_store.is_configured(&protected);
+        if !value.is_empty() && !configured {
+            return Err(SettingsError::SecretProtection);
+        }
         let mut next = self.settings.clone();
         write_path(&mut next, &target, Value::String(protected))?;
         self.persist(next)?;
@@ -1528,6 +1539,9 @@ fn protect_legacy_secrets<S: SecretStore>(
                         if let Some(Value::String(current)) = object.get(&key) {
                             if !current.is_empty() && !secret_store.is_configured(current) {
                                 let protected = secret_store.protect(current.as_bytes())?;
+                                if !secret_store.is_configured(&protected) {
+                                    return Err(SettingsError::SecretProtection);
+                                }
                                 object.insert(key, Value::String(protected));
                                 *changed = true;
                             }
