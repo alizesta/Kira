@@ -1,0 +1,1836 @@
+//! Rust-owned, schema-driven settings domain (KRP-020).
+//!
+//! The settings document deliberately keeps the legacy settings.json root shape and v11
+//! setting keys. The repository provides optimistic revision checks and atomic replacement;
+//! secret values are protected before entering that document. Production composition must
+//! supply the generated schema and the single capability authorizer owned by KRP-019.
+
+use base64::Engine as _;
+use kira_core::boundary::IntoEnvelope;
+use kira_core::CharacterId;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Number, Value};
+use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 11;
+pub const MAX_SETTING_KEY_LEN: usize = 256;
+pub const MAX_SECRET_LEN: usize = 4096;
+pub const MAX_READ_KEYS: usize = 128;
+pub const MAX_SEARCH_RESULTS: usize = 200;
+
+static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+const RETIRED_GROQ_MODELS: &[(&str, &str)] = &[
+    ("llama-3.3-70b-versatile", "openai/gpt-oss-120b"),
+    ("llama-3.1-8b-instant", "openai/gpt-oss-20b"),
+];
+
+const RUNTIME_ONLY_KEYS: &[&str] = &[
+    "api_registry",
+    "ollama_models",
+    "model_catalog_refreshed_at",
+    "model_tests",
+    "route_notes",
+    "character_initiative_history",
+];
+
+const RETIRED_V0_KEYS: &[&str] = &[
+    "web_engine",
+    "web_read_pages",
+    "voice_fa",
+    "voice_en",
+    "voice_ja",
+    "voice_pitch",
+    "voice_style",
+    "voice_style_degree",
+    "cloud_voice_provider",
+    "cloud_voice_id",
+    "cloud_voices",
+];
+
+const RETIRED_PROFILE_V0_KEYS: &[&str] = &[
+    "voice_fa",
+    "voice_en",
+    "voice_ja",
+    "voice_pitch",
+    "voice_style",
+    "voice_style_degree",
+    "cloud_voice_provider",
+    "cloud_voice_id",
+];
+
+const RETIRED_V5_KEYS: &[&str] = &[
+    "appearance_glow_adjusted",
+    "appearance_neon_shooter_v1",
+];
+
+const UI_ACCESSIBILITY_KEYS: &[&str] = &[
+    "ui_high_contrast",
+    "ui_reduce_transparency",
+    "ui_reduce_motion",
+    "ui_font_scale",
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingScope {
+    Global,
+    Character,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApplyMode {
+    Live,
+    NextUse,
+    Restart,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingValueType {
+    Boolean,
+    Integer,
+    Number,
+    String,
+    Array,
+    Object,
+    Any,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SettingSpec {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub value_type: SettingValueType,
+    pub default: Value,
+    pub scope: SettingScope,
+    #[serde(default)]
+    pub minimum: Option<f64>,
+    #[serde(default)]
+    pub maximum: Option<f64>,
+    #[serde(default)]
+    pub choices: Vec<Value>,
+    #[serde(default)]
+    pub label_key: String,
+    #[serde(default)]
+    pub help_key: String,
+    pub group: String,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    pub apply_mode: ApplyMode,
+    #[serde(default)]
+    pub sensitive: bool,
+}
+
+impl SettingSpec {
+    fn validate(&self, value: &Value) -> Result<(), SettingsError> {
+        if !matches_type(value, self.value_type) {
+            return Err(SettingsError::InvalidValue {
+                key: self.key.clone(),
+                reason: "type",
+            });
+        }
+        if !self.choices.is_empty() && !self.choices.iter().any(|choice| choice == value) {
+            return Err(SettingsError::InvalidValue {
+                key: self.key.clone(),
+                reason: "choice",
+            });
+        }
+        if let Some(number) = value.as_f64() {
+            if self.minimum.is_some_and(|minimum| number < minimum) {
+                return Err(SettingsError::InvalidValue {
+                    key: self.key.clone(),
+                    reason: "minimum",
+                });
+            }
+            if self.maximum.is_some_and(|maximum| number > maximum) {
+                return Err(SettingsError::InvalidValue {
+                    key: self.key.clone(),
+                    reason: "maximum",
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn public_metadata(&self) -> Value {
+        let mut object = Map::new();
+        object.insert("key".into(), Value::String(self.key.clone()));
+        object.insert(
+            "type".into(),
+            Value::String(match self.value_type {
+                SettingValueType::Boolean => "boolean",
+                SettingValueType::Integer => "integer",
+                SettingValueType::Number => "number",
+                SettingValueType::String => "string",
+                SettingValueType::Array => "array",
+                SettingValueType::Object => "object",
+                SettingValueType::Any => "any",
+            }.into()),
+        );
+        object.insert(
+            "default".into(),
+            if self.sensitive {
+                Value::String(String::new())
+            } else {
+                self.default.clone()
+            },
+        );
+        object.insert(
+            "scope".into(),
+            Value::String(match self.scope {
+                SettingScope::Global => "global",
+                SettingScope::Character => "character",
+            }.into()),
+        );
+        object.insert(
+            "min".into(),
+            self.minimum.and_then(Number::from_f64).map(Value::Number).unwrap_or(Value::Null),
+        );
+        object.insert(
+            "max".into(),
+            self.maximum.and_then(Number::from_f64).map(Value::Number).unwrap_or(Value::Null),
+        );
+        object.insert("choices".into(), Value::Array(self.choices.clone()));
+        object.insert("label_key".into(), Value::String(self.label_key.clone()));
+        object.insert("help_key".into(), Value::String(self.help_key.clone()));
+        object.insert("group".into(), Value::String(self.group.clone()));
+        object.insert(
+            "requires".into(),
+            Value::Array(self.requires.iter().cloned().map(Value::String).collect()),
+        );
+        object.insert(
+            "apply_mode".into(),
+            Value::String(match self.apply_mode {
+                ApplyMode::Live => "live",
+                ApplyMode::NextUse => "next_use",
+                ApplyMode::Restart => "restart",
+            }.into()),
+        );
+        object.insert("sensitive".into(), Value::Bool(self.sensitive));
+        Value::Object(object)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SettingsSchema {
+    version: u32,
+    defaults: Value,
+    specs: Vec<SettingSpec>,
+    index: BTreeMap<String, usize>,
+    groups: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SettingsSchemaFile {
+    schema_version: u32,
+    defaults: Value,
+    specs: Vec<SettingSpec>,
+}
+
+impl SettingsSchema {
+    pub fn new(
+        version: u32,
+        defaults: Value,
+        specs: Vec<SettingSpec>,
+    ) -> Result<Self, SettingsError> {
+        if version == 0 || !defaults.is_object() {
+            return Err(SettingsError::InvalidSchema);
+        }
+        let mut index = BTreeMap::new();
+        let mut groups = Vec::new();
+        for (position, spec) in specs.iter().enumerate() {
+            if !valid_setting_path(&spec.key)
+                || spec.group.is_empty()
+                || spec.group.len() > 64
+                || spec.minimum.is_some_and(|v| !v.is_finite())
+                || spec.maximum.is_some_and(|v| !v.is_finite())
+                || spec.minimum.zip(spec.maximum).is_some_and(|(lo, hi)| lo > hi)
+                || !matches_type(&spec.default, spec.value_type)
+            {
+                return Err(SettingsError::InvalidSchema);
+            }
+            if index.insert(spec.key.clone(), position).is_some() {
+                return Err(SettingsError::InvalidSchema);
+            }
+            if !groups.contains(&spec.group) {
+                groups.push(spec.group.clone());
+            }
+        }
+        Ok(Self {
+            version,
+            defaults,
+            specs,
+            index,
+            groups,
+        })
+    }
+
+    /// Loads the build-generated projection of kira/settings_schema.py and settings_catalog.py.
+    /// The generator is developer tooling; the installed application does not execute Python.
+    pub fn from_json(input: &str) -> Result<Self, SettingsError> {
+        let file: SettingsSchemaFile =
+            serde_json::from_str(input).map_err(|_| SettingsError::InvalidSchema)?;
+        Self::new(file.schema_version, file.defaults, file.specs)
+    }
+
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+
+    pub fn resolve(&self, key: &str) -> Option<&SettingSpec> {
+        self.index.get(key).and_then(|position| self.specs.get(*position))
+    }
+
+    pub fn groups(&self) -> &[String] {
+        &self.groups
+    }
+
+    pub fn catalog(&self) -> Vec<Value> {
+        self.specs.iter().map(SettingSpec::public_metadata).collect()
+    }
+
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
+        if !(1..=MAX_SEARCH_RESULTS).contains(&limit) {
+            return Err(SettingsError::InvalidSearchLimit);
+        }
+        let needle = normalize_search(query);
+        if needle.is_empty() {
+            return Ok(self.catalog().into_iter().take(limit).collect());
+        }
+        let mut matches = Vec::new();
+        for spec in &self.specs {
+            let haystack = normalize_search(&format!(
+                "{} {} {} {}",
+                spec.key, spec.group, spec.label_key, spec.help_key
+            ));
+            if haystack.contains(&needle)
+                || needle.split_whitespace().all(|part| haystack.contains(part))
+            {
+                matches.push(spec.public_metadata());
+                if matches.len() == limit {
+                    break;
+                }
+            }
+        }
+        Ok(matches)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SettingsSnapshot {
+    pub settings: Value,
+    pub revision: u64,
+}
+
+pub trait SettingsRepository: Send {
+    fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError>;
+    /// Must atomically replace the single settings document, and reject a stale revision.
+    fn commit(
+        &mut self,
+        expected_revision: u64,
+        settings: &Value,
+    ) -> Result<u64, SettingsError>;
+    /// Called only after load reports a malformed file. Implementations must preserve its bytes
+    /// before making the original path available for a clean schema-default document.
+    fn preserve_corrupt(&mut self) -> Result<(), SettingsError>;
+}
+
+/// Atomic JSON repository that retains the historical settings.json root shape. Its owner is the
+/// single Runtime service; callers must not construct parallel writers for the same path.
+pub struct JsonFileSettingsRepository {
+    path: PathBuf,
+}
+
+impl JsonFileSettingsRepository {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    fn read_bytes(&self) -> Result<Option<Vec<u8>>, SettingsError> {
+        match fs::read(&self.path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(SettingsError::Persistence),
+        }
+    }
+
+    fn corrupt_backup_path(&self) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0);
+        let name = self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json");
+        self.path.with_file_name(format!("{name}.corrupt-{stamp}-{}", std::process::id()))
+    }
+}
+
+impl SettingsRepository for JsonFileSettingsRepository {
+    fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+        let Some(bytes) = self.read_bytes()? else {
+            return Ok(None);
+        };
+        let settings: Value =
+            serde_json::from_slice(&bytes).map_err(|_| SettingsError::CorruptDocument)?;
+        if !settings.is_object() {
+            return Err(SettingsError::CorruptDocument);
+        }
+        Ok(Some(SettingsSnapshot {
+            revision: revision_of(&bytes),
+            settings,
+        }))
+    }
+
+    fn commit(
+        &mut self,
+        expected_revision: u64,
+        settings: &Value,
+    ) -> Result<u64, SettingsError> {
+        if !settings.is_object() {
+            return Err(SettingsError::CorruptDocument);
+        }
+        let current_bytes = self.read_bytes()?;
+        let current_revision = current_bytes.as_deref().map(revision_of).unwrap_or(0);
+        if current_revision != expected_revision {
+            return Err(SettingsError::ConcurrentUpdate);
+        }
+
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent).map_err(|_| SettingsError::Persistence)?;
+
+        if let Some(bytes) = current_bytes.as_deref() {
+            let backup = self.path.with_file_name(format!(
+                "{}.backup-{current_revision:016x}",
+                self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json")
+            ));
+            if !backup.exists() {
+                write_new_synced(&backup, bytes)?;
+                let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+                if revision_of(&verified) != current_revision {
+                    return Err(SettingsError::BackupVerification);
+                }
+            }
+        }
+
+        let serialized =
+            serde_json::to_vec_pretty(settings).map_err(|_| SettingsError::Serialization)?;
+        let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temp = self.path.with_file_name(format!(
+            ".{}.{}.{}.tmp",
+            self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings"),
+            std::process::id(),
+            sequence
+        ));
+        write_new_synced(&temp, &serialized)?;
+        if fs::rename(&temp, &self.path).is_err() {
+            let _ = fs::remove_file(&temp);
+            return Err(SettingsError::AtomicReplace);
+        }
+        #[cfg(unix)]
+        if let Ok(directory) = File::open(parent) {
+            directory.sync_all().map_err(|_| SettingsError::Persistence)?;
+        }
+        Ok(revision_of(&serialized))
+    }
+
+    fn preserve_corrupt(&mut self) -> Result<(), SettingsError> {
+        let Some(bytes) = self.read_bytes()? else {
+            return Ok(());
+        };
+        let backup = self.corrupt_backup_path();
+        write_new_synced(&backup, &bytes)?;
+        let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+        if verified != bytes {
+            return Err(SettingsError::BackupVerification);
+        }
+        fs::remove_file(&self.path).map_err(|_| SettingsError::Persistence)?;
+        Ok(())
+    }
+}
+
+fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|_| SettingsError::Persistence)?;
+    file.write_all(bytes).map_err(|_| SettingsError::Persistence)?;
+    file.sync_all().map_err(|_| SettingsError::Persistence)?;
+    Ok(())
+}
+
+fn revision_of(bytes: &[u8]) -> u64 {
+    // A compact concurrency token, not a security digest. File integrity is checked separately.
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettingsOperation {
+    Write,
+    Reset,
+    WriteSecret,
+}
+
+/// Delegates sensitive/protected mutation decisions to the one KRP-019 capability authority.
+pub trait SettingsAuthorizer: Send + Sync {
+    fn authorize(&self, key: &str, operation: SettingsOperation) -> Result<(), SettingsError>;
+}
+
+/// OS vault boundary. Secret bytes are provided only inside a provider-owned closure and are
+/// never returned by SettingsService or included in events, metadata, exports or error messages.
+pub trait SecretStore: Send + Sync {
+    fn protect(&self, plaintext: &[u8]) -> Result<String, SettingsError>;
+    fn is_configured(&self, protected: &str) -> bool;
+
+    fn with_secret<T>(
+        &self,
+        protected: &str,
+        consume: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, SettingsError>;
+}
+
+#[derive(Debug)]
+pub struct SecretMaterial {
+    bytes: Vec<u8>,
+}
+
+impl SecretMaterial {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self { bytes }
+    }
+
+    pub fn expose_to_provider(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl Drop for SecretMaterial {
+    fn drop(&mut self) {
+        for byte in &mut self.bytes {
+            // Prevent the compiler from optimizing the clearing write away.
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+    }
+}
+
+/// Windows DPAPI adapter compatible with the existing dpapi:<base64> settings representation.
+/// Other platforms fail closed; an insecure plaintext fallback is never used.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DpapiSecretStore;
+
+impl SecretStore for DpapiSecretStore {
+    fn protect(&self, plaintext: &[u8]) -> Result<String, SettingsError> {
+        if plaintext.len() > MAX_SECRET_LEN {
+            return Err(SettingsError::SecretTooLong);
+        }
+        #[cfg(windows)]
+        {
+            let encrypted = dpapi_protect(plaintext)?;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(encrypted);
+            Ok(format!("dpapi:{encoded}"))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = plaintext;
+            Err(SettingsError::SecretVaultUnavailable)
+        }
+    }
+
+    fn is_configured(&self, protected: &str) -> bool {
+        protected.starts_with("dpapi:") && protected.len() > "dpapi:".len()
+    }
+
+    fn with_secret<T>(
+        &self,
+        protected: &str,
+        consume: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, SettingsError> {
+        let encoded = protected
+            .strip_prefix("dpapi:")
+            .filter(|value| !value.is_empty())
+            .ok_or(SettingsError::SecretUnavailable)?;
+        let encrypted = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| SettingsError::SecretUnavailable)?;
+        #[cfg(windows)]
+        {
+            let material = SecretMaterial::new(dpapi_unprotect(&encrypted)?);
+            Ok(consume(material.expose_to_provider()))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (encrypted, consume);
+            Err(SettingsError::SecretVaultUnavailable)
+        }
+    }
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct DataBlob {
+    cb_data: u32,
+    pb_data: *mut u8,
+}
+
+#[cfg(windows)]
+#[link(name = "Crypt32")]
+extern "system" {
+    fn CryptProtectData(
+        data_in: *const DataBlob,
+        description: *const u16,
+        optional_entropy: *const DataBlob,
+        reserved: *mut std::ffi::c_void,
+        prompt: *mut std::ffi::c_void,
+        flags: u32,
+        data_out: *mut DataBlob,
+    ) -> i32;
+    fn CryptUnprotectData(
+        data_in: *const DataBlob,
+        description: *mut *mut u16,
+        optional_entropy: *const DataBlob,
+        reserved: *mut std::ffi::c_void,
+        prompt: *mut std::ffi::c_void,
+        flags: u32,
+        data_out: *mut DataBlob,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "Kernel32")]
+extern "system" {
+    fn LocalFree(memory: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+}
+
+#[cfg(windows)]
+fn dpapi_protect(plaintext: &[u8]) -> Result<Vec<u8>, SettingsError> {
+    let length = u32::try_from(plaintext.len()).map_err(|_| SettingsError::SecretTooLong)?;
+    let input = DataBlob {
+        cb_data: length,
+        pb_data: plaintext.as_ptr() as *mut u8,
+    };
+    let description: Vec<u16> = "Kira setting secret\0".encode_utf16().collect();
+    let mut output = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    let succeeded = unsafe {
+        CryptProtectData(
+            &input,
+            description.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            1,
+            &mut output,
+        )
+    };
+    if succeeded == 0 || output.pb_data.is_null() {
+        return Err(SettingsError::SecretProtection);
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
+    unsafe { LocalFree(output.pb_data.cast()) };
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(encrypted: &[u8]) -> Result<Vec<u8>, SettingsError> {
+    let length = u32::try_from(encrypted.len()).map_err(|_| SettingsError::SecretUnavailable)?;
+    let input = DataBlob {
+        cb_data: length,
+        pb_data: encrypted.as_ptr() as *mut u8,
+    };
+    let mut output = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    let succeeded = unsafe {
+        CryptUnprotectData(
+            &input,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            1,
+            &mut output,
+        )
+    };
+    if succeeded == 0 || output.pb_data.is_null() {
+        return Err(SettingsError::SecretUnavailable);
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
+    unsafe { LocalFree(output.pb_data.cast()) };
+    Ok(bytes)
+}
+
+pub trait SettingsChangeSink: Send + Sync {
+    fn publish(&self, change: SettingsChanged);
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SettingsChanged {
+    pub key: String,
+    pub character_id: Option<String>,
+    pub apply_mode: ApplyMode,
+    pub revision: u64,
+}
+
+pub struct SettingsService<R, S, A> {
+    repository: R,
+    secret_store: S,
+    authorizer: A,
+    schema: SettingsSchema,
+    settings: Value,
+    revision: u64,
+    warnings: Vec<String>,
+    events: Option<Arc<dyn SettingsChangeSink>>,
+}
+
+impl<R, S, A> SettingsService<R, S, A>
+where
+    R: SettingsRepository,
+    S: SecretStore,
+    A: SettingsAuthorizer,
+{
+    pub fn open(
+        mut repository: R,
+        secret_store: S,
+        authorizer: A,
+        schema: SettingsSchema,
+        events: Option<Arc<dyn SettingsChangeSink>>,
+    ) -> Result<Self, SettingsError> {
+        let mut warnings = Vec::new();
+        let loaded = match repository.load() {
+            Ok(value) => value,
+            Err(SettingsError::CorruptDocument) => {
+                repository.preserve_corrupt()?;
+                warnings.push("The corrupt settings file was preserved; defaults were restored.".into());
+                None
+            }
+            Err(error) => return Err(error),
+        };
+
+        let (mut settings, mut revision, mut changed) = match loaded {
+            Some(snapshot) => (snapshot.settings, snapshot.revision, false),
+            None => (schema.defaults.clone(), 0, true),
+        };
+        let source_version = read_schema_version(&settings)?;
+        if source_version > schema.version {
+            return Err(SettingsError::FutureSchema(source_version));
+        }
+        if source_version < schema.version {
+            migrate_settings(&mut settings, source_version, &schema, &mut warnings)?;
+            changed = true;
+        }
+
+        let defaults_before = settings.clone();
+        merge_defaults(&mut settings, &schema.defaults);
+        if settings != defaults_before {
+            changed = true;
+        }
+        if validate_known_settings(&mut settings, &schema, &mut warnings) {
+            changed = true;
+        }
+        set_schema_version(&mut settings, schema.version);
+        if changed {
+            revision = repository.commit(revision, &settings)?;
+        }
+
+        Ok(Self {
+            repository,
+            secret_store,
+            authorizer,
+            schema,
+            settings,
+            revision,
+            warnings,
+            events,
+        })
+    }
+
+    pub fn schema_version(&self) -> u32 {
+        self.schema.version
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    pub fn catalog(&self) -> Vec<Value> {
+        self.schema.catalog()
+    }
+
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
+        self.schema.search(query, limit)
+    }
+
+    pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
+        let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
+        if spec.sensitive {
+            let stored = read_path(&self.settings, key).and_then(Value::as_str).unwrap_or("");
+            return Ok(Value::Bool(self.secret_store.is_configured(stored)));
+        }
+        if spec.scope == SettingScope::Character {
+            let character = validate_character_id(character_id)?;
+            let profiles = read_path(&self.settings, key);
+            return Ok(profiles
+                .and_then(|value| value.get(character.as_str()).cloned())
+                .unwrap_or_else(|| spec.default.clone()));
+        }
+        Ok(read_path(&self.settings, key).unwrap_or_else(|| spec.default.clone()))
+    }
+
+    pub fn get_many(
+        &self,
+        keys: &[String],
+        character_id: Option<&str>,
+    ) -> Result<BTreeMap<String, Value>, SettingsError> {
+        if keys.len() > MAX_READ_KEYS {
+            return Err(SettingsError::TooManyKeys);
+        }
+        let mut result = BTreeMap::new();
+        for key in keys {
+            result.insert(key.clone(), self.get(key, character_id)?);
+        }
+        Ok(result)
+    }
+
+    pub fn set(
+        &mut self,
+        key: &str,
+        value: Value,
+        character_id: Option<&str>,
+    ) -> Result<SettingsWriteResult, SettingsError> {
+        let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
+        if spec.sensitive {
+            return Err(SettingsError::SecretRequiresDedicatedOperation);
+        }
+        self.authorizer.authorize(key, SettingsOperation::Write)?;
+        spec.validate(&value)?;
+        let character = if spec.scope == SettingScope::Character {
+            Some(validate_character_id(character_id)?.to_string())
+        } else {
+            None
+        };
+        let mut next = self.settings.clone();
+        if let Some(character) = character.as_deref() {
+            write_character_value(&mut next, key, character, value.clone())?;
+        } else {
+            write_path(&mut next, key, value.clone())?;
+        }
+        self.persist(next)?;
+        self.publish_change(key, character, spec.apply_mode);
+        Ok(SettingsWriteResult {
+            key: key.into(),
+            value,
+            scope: spec.scope,
+            apply_mode: spec.apply_mode,
+            revision: self.revision,
+        })
+    }
+
+    pub fn set_secret(
+        &mut self,
+        key: &str,
+        value: &[u8],
+        provider_id: Option<&str>,
+    ) -> Result<SecretWriteResult, SettingsError> {
+        if value.len() > MAX_SECRET_LEN {
+            return Err(SettingsError::SecretTooLong);
+        }
+        let (target, apply_mode) = self.resolve_secret_target(key, provider_id)?;
+        self.authorizer.authorize(&target, SettingsOperation::WriteSecret)?;
+        let protected = self.secret_store.protect(value)?;
+        let configured = self.secret_store.is_configured(&protected);
+        let mut next = self.settings.clone();
+        write_path(&mut next, &target, Value::String(protected))?;
+        self.persist(next)?;
+        self.publish_change(&target, None, apply_mode);
+        Ok(SecretWriteResult {
+            key: target,
+            configured,
+            revision: self.revision,
+        })
+    }
+
+    /// Provider-only access: this method is crate-visible and must never be exposed as a Tauri command.
+    pub(crate) fn with_secret_for_provider<T>(
+        &self,
+        key: &str,
+        consume: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, SettingsError> {
+        let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
+        if !spec.sensitive {
+            return Err(SettingsError::SecretUnavailable);
+        }
+        let stored = read_path(&self.settings, key)
+            .and_then(Value::as_str)
+            .ok_or(SettingsError::SecretUnavailable)?;
+        self.secret_store.with_secret(stored, consume)
+    }
+
+    pub fn reset(
+        &mut self,
+        key: Option<&str>,
+        group: Option<&str>,
+        character_id: Option<&str>,
+    ) -> Result<SettingsResetResult, SettingsError> {
+        if key.is_some() == group.is_some() {
+            return Err(SettingsError::ResetTargetRequired);
+        }
+        let targets: Vec<&SettingSpec> = if let Some(key) = key {
+            vec![self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?]
+        } else {
+            let group = group.ok_or(SettingsError::ResetTargetRequired)?;
+            if !self.schema.groups().iter().any(|known| known == group) {
+                return Err(SettingsError::UnknownGroup);
+            }
+            self.schema.specs.iter().filter(|spec| spec.group == group).collect()
+        };
+        let mut next = self.settings.clone();
+        let mut changed = Vec::new();
+        for spec in targets {
+            if spec.sensitive {
+                continue;
+            }
+            self.authorizer.authorize(&spec.key, SettingsOperation::Reset)?;
+            if spec.scope == SettingScope::Character {
+                let character = validate_character_id(character_id)?;
+                if remove_character_value(&mut next, &spec.key, character.as_str())? {
+                    changed.push((spec.key.clone(), Some(character.to_string()), spec.apply_mode));
+                }
+            } else {
+                write_path(&mut next, &spec.key, spec.default.clone())?;
+                changed.push((spec.key.clone(), None, spec.apply_mode));
+            }
+        }
+        if !changed.is_empty() {
+            self.persist(next)?;
+            for (key, character, apply_mode) in &changed {
+                self.publish_change(key, character.clone(), *apply_mode);
+            }
+        }
+        Ok(SettingsResetResult {
+            key: key.map(str::to_owned),
+            group: group.map(str::to_owned),
+            reset: changed.into_iter().map(|(key, _, _)| key).collect(),
+            revision: self.revision,
+        })
+    }
+
+    pub fn export(&self) -> Value {
+        let mut settings = self.settings.clone();
+        redact_export(&mut settings, "", &self.schema);
+        let mut object = Map::new();
+        object.insert("format".into(), Value::String("kira-settings".into()));
+        object.insert("schema_version".into(), Value::from(self.schema.version));
+        object.insert("settings".into(), settings);
+        Value::Object(object)
+    }
+
+    fn resolve_secret_target(
+        &self,
+        key: &str,
+        provider_id: Option<&str>,
+    ) -> Result<(String, ApplyMode), SettingsError> {
+        match key {
+            "tavily_api_key" => {
+                let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
+                if !spec.sensitive {
+                    return Err(SettingsError::InvalidSchema);
+                }
+                Ok((key.into(), spec.apply_mode))
+            }
+            "provider_api_key" => {
+                let provider_id = provider_id.ok_or(SettingsError::ProviderRequired)?;
+                if provider_id.is_empty()
+                    || provider_id.len() > 128
+                    || provider_id.trim() != provider_id
+                    || !provider_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+                {
+                    return Err(SettingsError::InvalidProvider);
+                }
+                let provider_path = format!("providers.{provider_id}");
+                if read_path(&self.settings, &provider_path).and_then(Value::as_object).is_none() {
+                    return Err(SettingsError::UnknownProvider);
+                }
+                let target = format!("{provider_path}.api_key");
+                let apply_mode = self.schema.resolve(&target)
+                    .filter(|spec| spec.sensitive)
+                    .map(|spec| spec.apply_mode)
+                    .unwrap_or(ApplyMode::NextUse);
+                Ok((target, apply_mode))
+            }
+            _ => Err(SettingsError::UnsupportedSecretSetting),
+        }
+    }
+
+    fn persist(&mut self, next: Value) -> Result<(), SettingsError> {
+        let revision = self.repository.commit(self.revision, &next)?;
+        self.settings = next;
+        self.revision = revision;
+        Ok(())
+    }
+
+    fn publish_change(&self, key: &str, character_id: Option<String>, apply_mode: ApplyMode) {
+        if let Some(events) = &self.events {
+            events.publish(SettingsChanged {
+                key: key.into(),
+                character_id,
+                apply_mode,
+                revision: self.revision,
+            });
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SettingsWriteResult {
+    pub key: String,
+    pub value: Value,
+    pub scope: SettingScope,
+    pub apply_mode: ApplyMode,
+    pub revision: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SecretWriteResult {
+    pub key: String,
+    pub configured: bool,
+    pub revision: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SettingsResetResult {
+    pub key: Option<String>,
+    pub group: Option<String>,
+    pub reset: Vec<String>,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingsError {
+    InvalidSchema,
+    CorruptDocument,
+    FutureSchema(u32),
+    UnknownKey(String),
+    InvalidValue { key: String, reason: &'static str },
+    InvalidCharacter,
+    InvalidSearchLimit,
+    TooManyKeys,
+    SecretRequiresDedicatedOperation,
+    SecretTooLong,
+    SecretVaultUnavailable,
+    SecretUnavailable,
+    SecretProtection,
+    UnsupportedSecretSetting,
+    ProviderRequired,
+    InvalidProvider,
+    UnknownProvider,
+    ResetTargetRequired,
+    UnknownGroup,
+    Unauthorized,
+    ConcurrentUpdate,
+    BackupVerification,
+    AtomicReplace,
+    Persistence,
+    Serialization,
+}
+
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidSchema => "invalid settings schema",
+            Self::CorruptDocument => "settings document is corrupt",
+            Self::FutureSchema(_) => "settings schema is newer than this application",
+            Self::UnknownKey(_) => "unknown setting",
+            Self::InvalidValue { .. } => "setting value is invalid",
+            Self::InvalidCharacter => "character scope is invalid",
+            Self::InvalidSearchLimit => "settings search limit is invalid",
+            Self::TooManyKeys => "too many settings requested",
+            Self::SecretRequiresDedicatedOperation => "secret must use the dedicated secret operation",
+            Self::SecretTooLong => "secret exceeds the allowed size",
+            Self::SecretVaultUnavailable => "secure secret storage is unavailable",
+            Self::SecretUnavailable => "secret is unavailable",
+            Self::SecretProtection => "secret protection failed",
+            Self::UnsupportedSecretSetting => "secret setting is not supported",
+            Self::ProviderRequired => "provider identity is required",
+            Self::InvalidProvider => "provider identity is invalid",
+            Self::UnknownProvider => "provider is not registered",
+            Self::ResetTargetRequired => "one settings reset target is required",
+            Self::UnknownGroup => "settings group is unknown",
+            Self::Unauthorized => "settings mutation is not authorized",
+            Self::ConcurrentUpdate => "settings changed concurrently",
+            Self::BackupVerification => "settings backup verification failed",
+            Self::AtomicReplace => "settings atomic replacement failed",
+            Self::Persistence => "settings persistence failed",
+            Self::Serialization => "settings serialization failed",
+        })
+    }
+}
+
+impl std::error::Error for SettingsError {}
+
+impl IntoEnvelope for SettingsError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::UnknownKey(_) => "settings.unknown_key",
+            Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
+            | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
+            | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "settings.invalid",
+            Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "settings.denied",
+            Self::FutureSchema(_) => "settings.future_schema",
+            Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "settings.secret_unavailable",
+            Self::ConcurrentUpdate => "settings.conflict",
+            Self::InvalidSchema | Self::CorruptDocument => "settings.schema",
+            _ => "settings.persistence",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::UnknownKey(_) => "The requested setting is not available.",
+            Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
+            | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
+            | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "The settings request is invalid.",
+            Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "The settings change is not authorized.",
+            Self::FutureSchema(_) => "Settings were created by a newer application version.",
+            Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "Secure credential storage is unavailable.",
+            Self::ConcurrentUpdate => "Settings changed in another operation; reload before retrying.",
+            Self::InvalidSchema | Self::CorruptDocument => "Settings could not be loaded safely.",
+            _ => "Settings could not be saved safely.",
+        }
+    }
+}
+
+fn valid_setting_path(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_SETTING_KEY_LEN
+        && key.split('.').all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+                })
+        })
+}
+
+fn matches_type(value: &Value, value_type: SettingValueType) -> bool {
+    match value_type {
+        SettingValueType::Boolean => value.is_boolean(),
+        SettingValueType::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
+        SettingValueType::Number => value.as_f64().is_some_and(f64::is_finite),
+        SettingValueType::String => value.is_string(),
+        SettingValueType::Array => value.is_array(),
+        SettingValueType::Object => value.is_object(),
+        SettingValueType::Any => true,
+    }
+}
+
+fn normalize_search(value: &str) -> String {
+    value
+        .to_ascii_lowercase()
+        .replace(['_', '.'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn validate_character_id(value: Option<&str>) -> Result<CharacterId, SettingsError> {
+    let value = value.ok_or(SettingsError::InvalidCharacter)?;
+    CharacterId::new(value.trim().to_owned()).map_err(|_| SettingsError::InvalidCharacter)
+}
+
+fn read_schema_version(settings: &Value) -> Result<u32, SettingsError> {
+    match settings.get("settings_version") {
+        None => Ok(0),
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .and_then(|version| u32::try_from(version).ok())
+            .ok_or(SettingsError::CorruptDocument),
+        _ => Err(SettingsError::CorruptDocument),
+    }
+}
+
+fn set_schema_version(settings: &mut Value, version: u32) {
+    if let Some(object) = settings.as_object_mut() {
+        object.insert("settings_version".into(), Value::from(version));
+    }
+}
+
+fn merge_defaults(target: &mut Value, defaults: &Value) {
+    let (Some(target_map), Some(default_map)) = (target.as_object_mut(), defaults.as_object()) else {
+        return;
+    };
+    for (key, default_value) in default_map {
+        match target_map.get_mut(key) {
+            Some(existing) if existing.is_object() && default_value.is_object() => {
+                merge_defaults(existing, default_value);
+            }
+            Some(_) => {}
+            None => {
+                target_map.insert(key.clone(), default_value.clone());
+            }
+        }
+    }
+}
+
+fn read_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut value = root;
+    for part in path.split('.') {
+        value = value.get(part)?;
+    }
+    Some(value)
+}
+
+fn write_path(root: &mut Value, path: &str, value: Value) -> Result<(), SettingsError> {
+    let parts: Vec<&str> = path.split('.').collect();
+    if parts.is_empty() || parts.iter().any(|part| part.is_empty()) {
+        return Err(SettingsError::InvalidSchema);
+    }
+    let mut current = root.as_object_mut().ok_or(SettingsError::InvalidSchema)?;
+    for part in &parts[..parts.len() - 1] {
+        let child = current.entry((*part).to_owned()).or_insert_with(|| Value::Object(Map::new()));
+        if !child.is_object() {
+            return Err(SettingsError::InvalidValue {
+                key: path.into(),
+                reason: "path",
+            });
+        }
+        current = child.as_object_mut().ok_or(SettingsError::InvalidSchema)?;
+    }
+    current.insert(parts[parts.len() - 1].to_owned(), value);
+    Ok(())
+}
+
+fn write_character_value(
+    settings: &mut Value,
+    key: &str,
+    character: &str,
+    value: Value,
+) -> Result<(), SettingsError> {
+    let profiles = read_path(settings, key).cloned().unwrap_or_else(|| Value::Object(Map::new()));
+    if !profiles.is_object() {
+        return Err(SettingsError::InvalidValue {
+            key: key.into(),
+            reason: "scope",
+        });
+    }
+    let mut profiles = profiles;
+    profiles
+        .as_object_mut()
+        .ok_or(SettingsError::InvalidSchema)?
+        .insert(character.into(), value);
+    write_path(settings, key, profiles)
+}
+
+fn remove_character_value(
+    settings: &mut Value,
+    key: &str,
+    character: &str,
+) -> Result<bool, SettingsError> {
+    let Some(profiles) = read_path(settings, key).cloned() else {
+        return Ok(false);
+    };
+    let Some(mut profiles) = profiles.as_object().cloned() else {
+        return Err(SettingsError::InvalidValue {
+            key: key.into(),
+            reason: "scope",
+        });
+    };
+    let removed = profiles.remove(character).is_some();
+    if removed {
+        write_path(settings, key, Value::Object(profiles))?;
+    }
+    Ok(removed)
+}
+
+fn validate_known_settings(
+    settings: &mut Value,
+    schema: &SettingsSchema,
+    warnings: &mut Vec<String>,
+) -> bool {
+    let mut repaired = false;
+    for spec in &schema.specs {
+        if spec.scope == SettingScope::Character {
+            let Some(profiles) = read_path(settings, &spec.key).cloned() else {
+                continue;
+            };
+            let Some(profiles) = profiles.as_object() else {
+                let _ = write_path(settings, &spec.key, Value::Object(Map::new()));
+                warnings.push(format!("Invalid character setting container repaired: {}", spec.key));
+                repaired = true;
+                continue;
+            };
+            let mut next_profiles = profiles.clone();
+            for (character, value) in profiles {
+                if CharacterId::new(character.clone()).is_err() || spec.validate(value).is_err() {
+                    next_profiles.remove(character);
+                    warnings.push(format!("Invalid character setting repaired: {}", spec.key));
+                    repaired = true;
+                }
+            }
+            if repaired {
+                let _ = write_path(settings, &spec.key, Value::Object(next_profiles));
+            }
+            continue;
+        }
+        if let Some(value) = read_path(settings, &spec.key).cloned() {
+            if spec.validate(&value).is_err() {
+                let _ = write_path(settings, &spec.key, spec.default.clone());
+                warnings.push(format!("Invalid setting repaired: {}", spec.key));
+                repaired = true;
+            }
+        }
+    }
+    repaired
+}
+
+fn migrate_settings(
+    settings: &mut Value,
+    source_version: u32,
+    schema: &SettingsSchema,
+    warnings: &mut Vec<String>,
+) -> Result<(), SettingsError> {
+    if source_version > schema.version {
+        return Err(SettingsError::FutureSchema(source_version));
+    }
+    for version in source_version..schema.version {
+        match version {
+            0 => migrate_v0_to_v1(settings),
+            1 => migrate_v1_to_v2(settings, warnings),
+            2 => migrate_v2_to_v3(settings, warnings),
+            3 => migrate_v3_to_v4(settings),
+            4 => remove_keys(settings, &["voice_engine_migrated"]),
+            5 => remove_keys(settings, RETIRED_V5_KEYS),
+            6 => migrate_v6_to_v7(settings, warnings),
+            7 => migrate_v7_to_v8(settings, schema, warnings),
+            8 => migrate_v8_to_v9(settings, schema),
+            9 => migrate_v9_to_v10(settings, schema),
+            10 => write_path(settings, "ui_engine", Value::String("web".into()))?,
+            _ => return Err(SettingsError::InvalidSchema),
+        }
+        set_schema_version(settings, version + 1);
+    }
+    Ok(())
+}
+
+fn migrate_v0_to_v1(settings: &mut Value) {
+    remove_keys(settings, RETIRED_V0_KEYS);
+    if let Some(profiles) = settings.get_mut("character_voice").and_then(Value::as_object_mut) {
+        for profile in profiles.values_mut() {
+            remove_keys(profile, RETIRED_PROFILE_V0_KEYS);
+        }
+    }
+}
+
+fn migrate_v1_to_v2(settings: &mut Value, warnings: &mut Vec<String>) {
+    let mut replaced = Vec::new();
+    if let Some(model) = settings
+        .get_mut("providers")
+        .and_then(|value| value.get_mut("groq"))
+        .and_then(|value| value.get_mut("model"))
+        .and_then(Value::as_str)
+    {
+        if let Some((_, new)) = RETIRED_GROQ_MODELS.iter().find(|(old, _)| *old == model) {
+            replaced.push((model.to_owned(), (*new).to_owned()));
+        }
+    }
+    for (old, new) in &replaced {
+        if let Some(model) = settings
+            .get_mut("providers")
+            .and_then(|value| value.get_mut("groq"))
+            .and_then(Value::as_object_mut)
+            .and_then(|provider| provider.get_mut("model"))
+        {
+            *model = Value::String(new.clone());
+        }
+        if let Some(routes) = settings.get_mut("routes").and_then(Value::as_array_mut) {
+            for route in routes {
+                let groq_route = route.get("provider").and_then(Value::as_str) == Some("groq");
+                if groq_route && route.get("model").and_then(Value::as_str) == Some(old.as_str()) {
+                    if let Some(route) = route.as_object_mut() {
+                        route.insert("model".into(), Value::String(new.clone()));
+                    }
+                }
+            }
+        }
+        if let Some(models) = settings.get_mut("role_route_models").and_then(Value::as_object_mut) {
+            let allowlists = settings.get("role_provider_allowlist").and_then(Value::as_object);
+            for (role, values) in models.iter_mut() {
+                let groq_allowed = allowlists
+                    .and_then(|map| map.get(role))
+                    .and_then(Value::as_array)
+                    .is_some_and(|items| items.iter().any(|item| item.as_str() == Some("groq")));
+                if groq_allowed {
+                    if let Some(items) = values.as_array_mut() {
+                        for item in items {
+                            if item.as_str() == Some(old.as_str()) {
+                                *item = Value::String(new.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        warnings.push(format!("Retired provider model reference migrated: {old}"));
+    }
+}
+
+fn migrate_v2_to_v3(settings: &mut Value, warnings: &mut Vec<String>) {
+    let ollama_disabled = settings
+        .get("providers")
+        .and_then(|value| value.get("ollama"))
+        .and_then(|value| value.get("enabled"))
+        .and_then(Value::as_bool) == Some(false);
+    if !ollama_disabled {
+        return;
+    }
+    let mut changed = 0usize;
+    if let Some(routes) = settings.get_mut("routes").and_then(Value::as_array_mut) {
+        for route in routes {
+            let is_ollama = route.get("provider").and_then(Value::as_str) == Some("ollama");
+            let enabled = route.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            if is_ollama && enabled {
+                if let Some(route) = route.as_object_mut() {
+                    route.insert("enabled".into(), Value::Bool(false));
+                    changed += 1;
+                }
+            }
+        }
+    }
+    if changed > 0 {
+        warnings.push(format!("Disabled {changed} Ollama routes because the provider is disabled."));
+    }
+}
+
+fn migrate_v3_to_v4(settings: &mut Value) {
+    remove_keys(settings, &["api_registry", "ollama_models", "model_catalog_refreshed_at", "model_tests"]);
+}
+
+fn migrate_v6_to_v7(settings: &mut Value, warnings: &mut Vec<String>) {
+    let had_notes = settings
+        .as_object_mut()
+        .and_then(|object| object.remove("route_notes"))
+        .is_some_and(|value| !value.is_null());
+    if had_notes {
+        warnings.push("Temporary route-health notes were removed from persistent settings.".into());
+    }
+}
+
+fn migrate_v7_to_v8(
+    settings: &mut Value,
+    schema: &SettingsSchema,
+    warnings: &mut Vec<String>,
+) {
+    if settings.get("network_policy").and_then(Value::as_str) != Some("local_only") {
+        return;
+    }
+    let allowlists = settings.get("role_provider_allowlist").and_then(Value::as_object);
+    let surface = allowlists.and_then(|map| map.get("surface"));
+    let should_migrate = match surface {
+        Some(Value::Array(values)) => values.len() == 1 && values[0].as_str() == Some("ollama"),
+        Some(_) => false,
+        None => true,
+    };
+    if !should_migrate {
+        return;
+    }
+    let _ = write_path(settings, "network_policy", Value::String("cloud_permitted".into()));
+    if let Some(default_surface) = read_path(&schema.defaults, "role_provider_allowlist.surface").cloned() {
+        let _ = write_path(settings, "role_provider_allowlist.surface", default_surface);
+    }
+    warnings.push("Untouched factory network policy migrated to cloud_permitted.".into());
+}
+
+fn migrate_v8_to_v9(settings: &mut Value, schema: &SettingsSchema) {
+    let default = read_path(&schema.defaults, "news_health_region")
+        .cloned()
+        .unwrap_or_else(|| Value::Object(Map::new()));
+    let current = settings.get("news_health_region").cloned();
+    let merged = match current {
+        Some(Value::Object(mut object)) => {
+            if let Some(default_object) = default.as_object() {
+                for (key, value) in default_object {
+                    object.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+            Value::Object(object)
+        }
+        _ => default,
+    };
+    let _ = write_path(settings, "news_health_region", merged);
+}
+
+fn migrate_v9_to_v10(settings: &mut Value, schema: &SettingsSchema) {
+    for key in UI_ACCESSIBILITY_KEYS {
+        if read_path(settings, key).is_none() {
+            if let Some(default) = read_path(&schema.defaults, key).cloned() {
+                let _ = write_path(settings, key, default);
+            }
+        }
+    }
+}
+
+fn remove_keys(target: &mut Value, keys: &[&str]) {
+    if let Some(object) = target.as_object_mut() {
+        for key in keys {
+            object.remove(*key);
+        }
+    }
+}
+
+fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
+    match settings {
+        Value::Object(object) => {
+            let keys: Vec<String> = object.keys().cloned().collect();
+            for key in keys {
+                let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+                let leaf = key.to_ascii_lowercase();
+                let sensitive_name = matches!(
+                    leaf.as_str(),
+                    "api_key" | "apikey" | "secret" | "client_secret" | "password"
+                    | "passwd" | "access_token" | "refresh_token" | "credential"
+                    | "credentials" | "private_key"
+                ) || leaf.ends_with("_api_key") || leaf.ends_with("_token")
+                    || leaf.ends_with("_secret") || leaf.ends_with("_password");
+                let runtime_only = RUNTIME_ONLY_KEYS.iter().any(|runtime| *runtime == key);
+                let sensitive_spec = schema.resolve(&path).is_some_and(|spec| spec.sensitive);
+                if sensitive_name || runtime_only || sensitive_spec {
+                    object.remove(&key);
+                } else if let Some(value) = object.get_mut(&key) {
+                    redact_export(value, &path, schema);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_export(item, prefix, schema);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct MemoryRepository {
+        settings: Option<Value>,
+        revision: u64,
+    }
+
+    impl SettingsRepository for MemoryRepository {
+        fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+            Ok(self.settings.clone().map(|settings| SettingsSnapshot {
+                settings,
+                revision: self.revision,
+            }))
+        }
+
+        fn commit(&mut self, expected_revision: u64, settings: &Value) -> Result<u64, SettingsError> {
+            if expected_revision != self.revision {
+                return Err(SettingsError::ConcurrentUpdate);
+            }
+            self.revision = self.revision.wrapping_add(1).max(1);
+            self.settings = Some(settings.clone());
+            Ok(self.revision)
+        }
+
+        fn preserve_corrupt(&mut self) -> Result<(), SettingsError> {
+            self.settings = None;
+            self.revision = 0;
+            Ok(())
+        }
+    }
+
+    struct TestSecrets;
+    impl SecretStore for TestSecrets {
+        fn protect(&self, plaintext: &[u8]) -> Result<String, SettingsError> {
+            Ok(format!("test:{}", base64::engine::general_purpose::STANDARD.encode(plaintext)))
+        }
+        fn is_configured(&self, protected: &str) -> bool {
+            protected.starts_with("test:")
+        }
+        fn with_secret<T>(
+            &self,
+            protected: &str,
+            consume: impl FnOnce(&[u8]) -> T,
+        ) -> Result<T, SettingsError> {
+            let encoded = protected.strip_prefix("test:").ok_or(SettingsError::SecretUnavailable)?;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .map_err(|_| SettingsError::SecretUnavailable)?;
+            Ok(consume(&bytes))
+        }
+    }
+
+    struct AllowAll;
+    impl SettingsAuthorizer for AllowAll {
+        fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            Ok(())
+        }
+    }
+
+    #[derive(Default)]
+    struct ChangeLog(std::sync::Mutex<Vec<SettingsChanged>>);
+    impl SettingsChangeSink for ChangeLog {
+        fn publish(&self, change: SettingsChanged) {
+            if let Ok(mut events) = self.0.lock() {
+                events.push(change);
+            }
+        }
+    }
+
+    fn spec(
+        key: &str,
+        value_type: SettingValueType,
+        default: Value,
+        scope: SettingScope,
+        group: &str,
+        sensitive: bool,
+    ) -> SettingSpec {
+        SettingSpec {
+            key: key.into(),
+            value_type,
+            default,
+            scope,
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+            label_key: format!("settings.{}.label", key.replace('.', "_")),
+            help_key: format!("settings.{}.help", key.replace('.', "_")),
+            group: group.into(),
+            requires: Vec::new(),
+            apply_mode: ApplyMode::Live,
+            sensitive,
+        }
+    }
+
+    fn schema() -> SettingsSchema {
+        let defaults = serde_json::json!({
+            "settings_version": 11,
+            "enabled": true,
+            "temperature": 0.7,
+            "character_notes": {},
+            "tavily_api_key": "",
+            "providers": {"custom-demo": {"api_key": ""}},
+            "network_policy": "local_only",
+            "role_provider_allowlist": {"surface": ["ollama"]},
+            "news_health_region": {"city": "", "country": "", "confirmed": false, "source": "", "confirmed_at": ""},
+            "ui_high_contrast": false,
+            "ui_reduce_transparency": false,
+            "ui_reduce_motion": false,
+            "ui_font_scale": 100,
+            "ui_engine": "legacy"
+        });
+        let mut temperature = spec("temperature", SettingValueType::Number, Value::from(0.7), SettingScope::Global, "assistant", false);
+        temperature.minimum = Some(0.0);
+        temperature.maximum = Some(2.0);
+        let mut font = spec("ui_font_scale", SettingValueType::Integer, Value::from(100), SettingScope::Global, "appearance", false);
+        font.choices = vec![100.into(), 110.into(), 125.into(), 150.into()];
+        SettingsSchema::new(11, defaults, vec![
+            spec("enabled", SettingValueType::Boolean, true.into(), SettingScope::Global, "preferences", false),
+            temperature,
+            spec("character_notes", SettingValueType::String, "".into(), SettingScope::Character, "characters", false),
+            spec("tavily_api_key", SettingValueType::String, "".into(), SettingScope::Global, "connections", true),
+            spec("providers.custom-demo.api_key", SettingValueType::String, "".into(), SettingScope::Global, "connections", true),
+            spec("network_policy", SettingValueType::String, "local_only".into(), SettingScope::Global, "connections", false),
+            font,
+        ]).expect("valid test settings schema")
+    }
+
+    fn open_service(
+        repository: MemoryRepository,
+        events: Option<Arc<dyn SettingsChangeSink>>,
+    ) -> SettingsService<MemoryRepository, TestSecrets, AllowAll> {
+        SettingsService::open(repository, TestSecrets, AllowAll, schema(), events)
+            .expect("test service should open")
+    }
+
+    #[test]
+    fn typed_writes_enforce_types_ranges_and_explicit_character_scope() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        assert!(matches!(
+            service.set("enabled", Value::String("yes".into()), None),
+            Err(SettingsError::InvalidValue { .. })
+        ));
+        assert!(matches!(
+            service.set("temperature", Value::from(2.1), None),
+            Err(SettingsError::InvalidValue { .. })
+        ));
+        assert_eq!(
+            service.set("character_notes", Value::String("Kira only".into()), None).err(),
+            Some(SettingsError::InvalidCharacter)
+        );
+        service.set("character_notes", Value::String("Kira only".into()), Some("kira"))
+            .expect("character-scoped write");
+        assert_eq!(
+            service.get("character_notes", Some("kira")).expect("read"),
+            Value::String("Kira only".into())
+        );
+        assert_eq!(
+            service.get("character_notes", Some("ren")).expect("isolated read"),
+            Value::String(String::new())
+        );
+    }
+
+    #[test]
+    fn secrets_are_written_only_through_the_vault_and_exports_are_redacted() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        assert_eq!(
+            service.set("tavily_api_key", Value::String("plain".into()), None).err(),
+            Some(SettingsError::SecretRequiresDedicatedOperation)
+        );
+        service.set_secret("tavily_api_key", b"do-not-export", None).expect("secret write");
+        assert_eq!(service.get("tavily_api_key", None).expect("status"), Value::Bool(true));
+        let exported = service.export().to_string();
+        assert!(!exported.contains("do-not-export"));
+        assert!(!exported.contains("test:"));
+        assert!(!exported.contains("tavily_api_key"));
+    }
+
+    #[test]
+    fn custom_provider_secret_requires_registered_provider_and_valid_identity() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        assert_eq!(
+            service.set_secret("provider_api_key", b"x", Some("../provider")).err(),
+            Some(SettingsError::InvalidProvider)
+        );
+        service.set_secret("provider_api_key", b"x", Some("custom-demo"))
+            .expect("registered custom provider secret");
+        assert_eq!(
+            service.get("providers.custom-demo.api_key", None).expect("status"),
+            Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn catalogue_never_returns_secret_defaults_and_search_is_bounded() {
+        let schema = schema();
+        let secret = schema.catalog().into_iter()
+            .find(|spec| spec.get("key").and_then(Value::as_str) == Some("tavily_api_key"))
+            .expect("secret metadata");
+        assert_eq!(secret.get("default"), Some(&Value::String(String::new())));
+        assert!(schema.search("connection", 10).is_ok());
+        assert_eq!(schema.search("", 0).err(), Some(SettingsError::InvalidSearchLimit));
+    }
+
+    #[test]
+    fn migration_preserves_unknown_keys_and_applies_the_original_v7_policy_rule() {
+        let schema = schema();
+        let mut old = serde_json::json!({
+            "settings_version": 7,
+            "network_policy": "local_only",
+            "role_provider_allowlist": {"surface": ["ollama"]},
+            "custom_extension": {"kept": true},
+            "route_notes": {"temporary": true}
+        });
+        let mut warnings = Vec::new();
+        migrate_settings(&mut old, 7, &schema, &mut warnings).expect("migration");
+        assert_eq!(old["network_policy"], "cloud_permitted");
+        assert_eq!(old["custom_extension"]["kept"], true);
+        assert_eq!(old["settings_version"], 11);
+        assert!(old.get("route_notes").is_none());
+    }
+
+    #[test]
+    fn customized_network_policy_does_not_get_overwritten_by_v7_migration() {
+        let schema = schema();
+        let mut old = serde_json::json!({
+            "settings_version": 7,
+            "network_policy": "local_only",
+            "role_provider_allowlist": {"surface": ["ollama", "google"]}
+        });
+        let mut warnings = Vec::new();
+        migrate_settings(&mut old, 7, &schema, &mut warnings).expect("migration");
+        assert_eq!(old["network_policy"], "local_only");
+        assert_eq!(old["role_provider_allowlist"]["surface"][1], "google");
+    }
+
+    #[test]
+    fn corrupt_known_values_are_repaired_without_deleting_unknown_values() {
+        let mut service = open_service(
+            MemoryRepository {
+                settings: Some(serde_json::json!({
+                    "settings_version": 11,
+                    "enabled": "invalid",
+                    "custom_key": "preserve"
+                })),
+                revision: 1,
+            },
+            None,
+        );
+        assert_eq!(service.get("enabled", None).expect("default"), Value::Bool(true));
+        assert_eq!(service.export()["settings"]["custom_key"], "preserve");
+        assert!(!service.warnings().is_empty());
+    }
+
+    #[test]
+    fn settings_change_event_is_published_only_after_the_commit() {
+        let log = Arc::new(ChangeLog::default());
+        let sink: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(MemoryRepository::default(), Some(sink));
+        service.set("enabled", Value::Bool(false), None).expect("commit");
+        let events = log.0.lock().expect("event lock");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].key, "enabled");
+        assert_eq!(events[0].revision, service.revision());
+    }
+
+    #[test]
+    fn reset_is_one_atomic_operation_and_never_resets_secrets() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        service.set("enabled", Value::Bool(false), None).expect("write");
+        service.set_secret("tavily_api_key", b"keep", None).expect("secret");
+        let result = service.reset(None, Some("preferences"), None).expect("reset");
+        assert!(result.reset.contains(&"enabled".to_owned()));
+        assert_eq!(service.get("enabled", None).expect("reset value"), Value::Bool(true));
+        assert_eq!(service.get("tavily_api_key", None).expect("secret status"), Value::Bool(true));
+    }
+
+    #[test]
+    fn stale_repository_revision_is_rejected() {
+        let mut repo = MemoryRepository::default();
+        repo.commit(0, &serde_json::json!({"settings_version": 11})).expect("first commit");
+        assert_eq!(
+            repo.commit(0, &serde_json::json!({"settings_version": 11})).err(),
+            Some(SettingsError::ConcurrentUpdate)
+        );
+    }
+
+    #[test]
+    fn runtime_only_and_nested_secret_fields_are_removed_from_exports() {
+        let schema = schema();
+        let mut document = serde_json::json!({
+            "settings_version": 11,
+            "api_registry": {"provider": "private"},
+            "providers": {"custom-demo": {"api_key": "dpapi:abc", "model": "m"}},
+            "character_initiative_history": {"kira": [1, 2]},
+            "safe": true
+        });
+        redact_export(&mut document, "", &schema);
+        assert!(document.get("api_registry").is_none());
+        assert!(document.get("character_initiative_history").is_none());
+        assert!(document["providers"]["custom-demo"].get("api_key").is_none());
+        assert_eq!(document["providers"]["custom-demo"]["model"], "m");
+        assert_eq!(document["safe"], true);
+    }
+}
