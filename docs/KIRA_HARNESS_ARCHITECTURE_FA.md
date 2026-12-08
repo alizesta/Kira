@@ -2,7 +2,8 @@
 
 **وضعیت:** معماری هدف برای پیاده‌سازی؛ این سند ادعا نمی‌کند که هارنس نهایی همین حالا در کد پیاده شده است.  
 **مخزن:** `alizesta/Kira` · **شاخهٔ مبنا:** `new-main`  
-**ترکر فعال:** [ترکر یکپارچهٔ Harness](../rust/PROJECT_TRACKER.md)  
+**سابقهٔ اجرای Harness:** [آرشیو ترکر Harness](HARNESS_IMPLEMENTATION_TRACKER_ARCHIVE_2026-12-08.md)  
+**معماری هدف فعلی محصول:** [هستهٔ Rust، رابط Web یکپارچه و Tauri](PLATFORM_REBUILD_ARCHITECTURE.md)  
 **ترکر قبلی KSE:** [آرشیو کامل نسخهٔ ۴ دسامبر ۲۰۲۶](KSE_TRACKER_ARCHIVE_2026-12-04.md)
 
 ## ۱. تصمیم معماری
