@@ -101,6 +101,37 @@ class RustPendingPayloadCompatibilityTests(unittest.TestCase):
         self.assertEqual(store.runs.taken, ["run-1"])
         self.assertNotIn("session-1", store._ids)
 
+    def test_save_drops_ui_ticket_when_original_rust_pending_record_is_missing(self):
+        value = RunStorePending.__new__(RunStorePending)
+        value.runs = _FakeRuns()
+        value._ids = {"session-1": "run-1"}
+        value.lock = threading.Lock()
+
+        value.save("session-1", {
+            "tool": "delete_file",
+            "args": {"path": "x.txt"},
+            "summary": "Delete x.txt",
+        }, "run-1")
+
+        self.assertNotIn("run-1", value.runs.pending)
+        self.assertNotIn("session-1", value._ids)
+
+    def test_save_drops_ui_ticket_when_original_rust_payload_is_malformed(self):
+        value = RunStorePending.__new__(RunStorePending)
+        value.runs = _FakeRuns([("run-1", "{not-json")])
+        value._ids = {"session-1": "run-1"}
+        value.lock = threading.Lock()
+
+        value.save("session-1", {
+            "tool": "delete_file",
+            "args": {"path": "x.txt"},
+            "summary": "Delete x.txt",
+        }, "run-1")
+
+        self.assertNotIn("run-1", value.runs.pending)
+        self.assertEqual(value.runs.taken, ["run-1"])
+        self.assertNotIn("session-1", value._ids)
+
     def test_save_drops_ticket_when_signed_approval_metadata_changes(self):
         original = {
             "tool": "delete_file",
