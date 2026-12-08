@@ -170,6 +170,27 @@ pub struct Pending {
     pub ticket: String,
 }
 
+/// Check that the durable pending row is the exact approval held by this live Run.
+/// A privacy marker is accepted only as the single-field, non-restorable marker emitted
+/// for an in-memory approval whose checkpoint contains sensitive data.
+fn pending_payload_matches(payload: &str, expected: &Pending) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return false;
+    };
+    if value.as_object().is_some_and(|object| {
+        object.len() == 1 && object.get("checkpoint_unavailable") == Some(&serde_json::Value::Bool(true))
+    }) {
+        return true;
+    }
+    value.get("tool").and_then(serde_json::Value::as_str) == Some(expected.call.tool.as_str())
+        && value.get("args").and_then(serde_json::Value::as_str) == Some(expected.call.args.as_str())
+        && value.get("summary").and_then(serde_json::Value::as_str) == Some(expected.summary.as_str())
+        && value.get("expires").and_then(serde_json::Value::as_i64) == Some(expected.expires)
+        && value.get("nonce").and_then(serde_json::Value::as_str) == Some(expected.nonce.as_str())
+        && value.get("ticket").and_then(serde_json::Value::as_str) == Some(expected.ticket.as_str())
+}
+
+
 pub struct RunState {
     pub run_id: String,
     pub status: Status,
@@ -439,11 +460,20 @@ impl<'a> Engine<'a> {
         if st.status != Status::Paused || st.pending.is_none() {
             return Err(EngineError::NotWaitingForApproval);
         }
-        let Some(p) = st.pending.take() else {
+        let Some(p) = st.pending.as_ref().cloned() else {
             return Err(EngineError::NotWaitingForApproval);
         };
-        if self.store.take_pending(&st.run_id)?.is_none() {
-            return Err(EngineError::ApprovalConsumed);
+        // A storage error leaves the in-memory ticket untouched so the caller may retry safely.
+        let durable = self.store.take_pending(&st.run_id)?;
+        let valid = durable
+            .as_deref()
+            .is_some_and(|payload| pending_payload_matches(payload, &p));
+        st.pending = None;
+        if !valid {
+            st.error = "approval ticket is missing or its durable payload changed; action was not run".into();
+            st.output = "Approval is no longer valid; the action was not run.".into();
+            self.to(st, Status::RecoveryRequired)?;
+            return Ok(());
         }
         st.budget.resume((self.mono)());
         let intact = p.ticket
