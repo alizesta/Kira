@@ -149,6 +149,24 @@ class NativeRuntimePortTests(unittest.TestCase):
         self.assertEqual(port.final_result_output("read_file", "{}", "ok", "12:00"), "✅ 12:00")
         self.assertIsNone(port.direct_result_output("read_file", "{}", "ok", "12:00"))
 
+    def test_ambiguous_mutating_result_is_marked_uncertain_for_rust_recovery(self):
+        result = _ToolResult("delete_file", "error", "process exited before result", {}, level=3)
+        port = _ActionPort(_Dispatcher(result), threading.Event(), _FakeEngine())
+
+        returned = port.execute("delete_file", "{}", False)
+
+        self.assertEqual(returned["status"], "uncertain")
+        self.assertFalse(returned["ok"])
+
+    def test_known_read_failure_remains_a_normal_action_result(self):
+        result = _ToolResult("read_file", "error", "file not found", {}, level=1)
+        port = _ActionPort(_Dispatcher(result), threading.Event(), _FakeEngine())
+
+        returned = port.execute("read_file", "{}", False)
+
+        self.assertEqual(returned["status"], "error")
+        self.assertFalse(returned["ok"])
+
     def test_cancellation_before_action_does_not_dispatch(self):
         engine = _FakeEngine()
         event = threading.Event()
