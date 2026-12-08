@@ -240,8 +240,8 @@ pub enum CharacterSessionError {
 impl std::fmt::Display for CharacterSessionError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Profile(error) => error.fmt(formatter),
-            Self::Identity(error) => error.fmt(formatter),
+            Self::Profile(error) => std::fmt::Display::fmt(error, formatter),
+            Self::Identity(error) => std::fmt::Display::fmt(error, formatter),
         }
     }
 }
@@ -483,6 +483,65 @@ mod tests {
             m.register_character(ch(c));
         }
         m
+    }
+
+    #[test]
+    fn profile_coordinator_prevents_deleting_a_character_with_a_live_session() {
+        use crate::character_profiles::{
+            CharacterProfile, CharacterProfileRuntimeService, FileSystemProfileDataCleaner,
+            JsonFileCharacterProfileRepository,
+        };
+        use std::collections::BTreeMap;
+
+        let directory = std::env::temp_dir().join(format!(
+            "kira-profile-session-coordinator-{}",
+            std::process::id()
+        ));
+        let profile_service = CharacterProfileRuntimeService::new(
+            JsonFileCharacterProfileRepository::new(directory.join("characters").join("profiles.json")),
+            FileSystemProfileDataCleaner::new(&directory),
+            CharacterProfile {
+                id: "kira".into(),
+                name: "Kira".into(),
+                description: "Built-in".into(),
+                notes: String::new(),
+                system_prompt: "Kira core".into(),
+                traits: BTreeMap::new(),
+                built_in: true,
+            },
+            None,
+        );
+        let profile_handle = profile_service.handle();
+        let session_service = SessionRuntimeService::new(profile_handle.clone());
+        let session_handle = session_service.handle();
+        let coordinator = CharacterSessionCoordinator::new(profile_handle, session_handle.clone());
+        let mut runtime = crate::RuntimeBuilder::new()
+            .register(session_service)
+            .register(profile_service)
+            .build()
+            .expect("runtime composition");
+        runtime.start().expect("profile and session recovery");
+
+        let profile = coordinator.create_profile("Ren", "Custom").expect("create");
+        let character = profile.character_id().expect("character id");
+        let scope = session_handle.open(&character, sid("s-ren")).expect("open session");
+        assert_eq!(
+            coordinator.delete_profile(&profile.id),
+            Err(CharacterSessionError::Identity(IdentityError::CharacterBusy))
+        );
+        session_handle.close(&scope).expect("close session");
+        let deleted = coordinator.delete_profile(&profile.id).expect("delete");
+        assert!(deleted.deleted);
+        assert_eq!(
+            session_handle.open(&character, sid("s-ren-2")),
+            Err(IdentityError::UnknownCharacter)
+        );
+        assert_eq!(
+            coordinator.delete_profile("kira"),
+            Err(CharacterSessionError::Profile(ProfileError::CannotDeleteBuiltIn))
+        );
+        runtime.shutdown();
+        std::fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
