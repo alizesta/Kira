@@ -511,6 +511,17 @@ mod tests {
         m
     }
 
+    #[derive(Default)]
+    struct TestCanceller(Mutex<Vec<RequestId>>);
+
+    impl SessionRequestCanceller for TestCanceller {
+        fn cancel_requests(&self, requests: &[RequestId]) {
+            if let Ok(mut cancelled) = self.0.lock() {
+                cancelled.extend_from_slice(requests);
+            }
+        }
+    }
+
     #[test]
     fn profile_coordinator_prevents_deleting_a_character_with_a_live_session() {
         use crate::character_profiles::{
@@ -538,7 +549,8 @@ mod tests {
             None,
         );
         let profile_handle = profile_service.handle();
-        let session_service = SessionRuntimeService::new(profile_handle.clone());
+        let canceller = Arc::new(TestCanceller::default());
+        let session_service = SessionRuntimeService::new(profile_handle.clone(), canceller.clone());
         let session_handle = session_service.handle();
         let coordinator = CharacterSessionCoordinator::new(profile_handle, session_handle.clone());
         let mut runtime = crate::RuntimeBuilder::new()
@@ -597,7 +609,8 @@ mod tests {
             None,
         );
         let profile_handle = profile_service.handle();
-        let session_service = SessionRuntimeService::new(profile_handle);
+        let canceller = Arc::new(TestCanceller::default());
+        let session_service = SessionRuntimeService::new(profile_handle, canceller.clone());
         let session_handle = session_service.handle();
         let mut runtime = crate::RuntimeBuilder::new()
             .register(session_service)
@@ -607,11 +620,17 @@ mod tests {
         runtime.start().expect("profile then session recovery");
         let scope = session_handle.open(&ch("kira"), sid("s-kira")).expect("registered profile");
         assert_eq!(scope.character, ch("kira"));
+        let request = RequestId::new("req-kira").unwrap();
+        session_handle.track_request(&scope, request.clone()).expect("track request");
         assert_eq!(
             session_handle.open(&ch("unknown"), sid("s-unknown")),
             Err(IdentityError::UnknownCharacter)
         );
         runtime.shutdown();
+        assert_eq!(
+            canceller.0.lock().expect("cancelled requests").as_slice(),
+            [request]
+        );
         assert_eq!(
             session_handle.open(&ch("kira"), sid("after-stop")),
             Err(IdentityError::RuntimeUnavailable)
