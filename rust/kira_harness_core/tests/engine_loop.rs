@@ -742,3 +742,37 @@ fn secret_bearing_or_oversized_checkpoints_are_not_restorable() {
     let stored = rig.store.pending_all().unwrap();
     assert!(!stored[0].1.contains("sk-secret"));
 }
+
+
+struct DirectActs(Acts);
+impl ActionPort for DirectActs {
+    fn execute(&mut self, c: &Call, confirmed: bool) -> ActionOutcome {
+        self.0.execute(c, confirmed)
+    }
+    fn capability(&self, t: &str) -> String {
+        self.0.capability(t)
+    }
+    fn direct_result_output(&self, call: &Call, status: &str, text: &str) -> Option<String> {
+        (call.tool == "get_datetime" && status == "ok").then(|| format!("direct: {text}"))
+    }
+}
+
+#[test]
+fn first_turn_direct_result_finishes_without_a_second_model_call() {
+    let rig = Rig::new();
+    let (mut m, mut a, c) = (
+        script(vec![call("get_datetime", "{}")]),
+        DirectActs(Acts { mode: Mode::Ok, ran: vec![] }),
+        AtomicBool::new(false),
+    );
+    let st = rig.engine().submit(
+        &req("what time is it?"),
+        LIM,
+        &mut Ports { model: &mut m, actions: &mut a, cancel: &c },
+    ).unwrap();
+
+    assert_eq!(st.status, Status::Completed);
+    assert_eq!(st.output, "direct: done");
+    assert_eq!(a.0.ran, [("get_datetime".into(), false)]);
+    assert_eq!(m.1.borrow().len(), 1);
+}
