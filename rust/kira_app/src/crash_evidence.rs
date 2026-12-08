@@ -94,7 +94,6 @@ impl CrashEvidenceQueue {
         let (sender, receiver) = sync_channel::<CrashMessage>(capacity);
         let dropped = Arc::new(AtomicU64::new(0));
         let sink_failures = Arc::new(AtomicU64::new(0));
-        let worker_dropped = Arc::clone(&dropped);
         let worker_failures = Arc::clone(&sink_failures);
         let worker = thread::Builder::new()
             .name("KiraCrashEvidence".to_owned())
@@ -110,7 +109,6 @@ impl CrashEvidenceQueue {
                         CrashMessage::Stop => break,
                     }
                 }
-                let _ = worker_dropped;
             })
             .map_err(|_| CrashEvidenceError::WorkerUnavailable)?;
         Ok(Self {
@@ -228,7 +226,7 @@ mod tests {
 
     #[test]
     fn crash_queue_is_bounded_nonblocking_and_flushes_in_order() {
-        let (started_tx, started_rx) = channel();
+        let (started_tx, started_rx) = sync_channel(2);
         let (release_tx, release_rx) = channel();
         let sink = Arc::new(BlockingSink {
             started: started_tx,
@@ -246,7 +244,7 @@ mod tests {
         release_tx.send(()).expect("release second");
         queue.shutdown();
         let records = sink.records.lock().expect("records");
-        assert_eq!(records.iter().map(|record| record.sequence).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(records.iter().map(|record| record.sequence).collect::<Vec<_>>(), vec![1, 2]);
     }
 
     #[test]
@@ -258,7 +256,7 @@ mod tests {
     #[test]
     fn invalid_queue_capacities_are_rejected() {
         let sink = Arc::new(BlockingSink {
-            started: channel().0,
+            started: sync_channel(1).0,
             release: Mutex::new(channel().1),
             records: Mutex::new(Vec::new()),
         });
