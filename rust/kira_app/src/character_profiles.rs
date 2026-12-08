@@ -649,11 +649,23 @@ where
 
 fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -> Result<CharacterProfile, ProfileError> {
     let mut value = value;
-    if let (Some(id), Some(object)) = (fallback_id, value.as_object_mut()) {
+    let object = value.as_object_mut().ok_or(ProfileError::InvalidProfile)?;
+    if let Some(id) = fallback_id {
         object.entry("id".into()).or_insert_with(|| Value::String(id.to_owned()));
     }
-    let profile: CharacterProfile =
+    let raw_traits = object.remove("traits").unwrap_or(Value::Null);
+    let mut profile: CharacterProfile =
         serde_json::from_value(value).map_err(|_| ProfileError::InvalidProfile)?;
+    if let Value::Object(raw_traits) = raw_traits {
+        profile.traits = raw_traits.into_iter()
+            .filter_map(|(key, value)| {
+                let number = value.as_f64().or_else(|| {
+                    value.as_str().and_then(|text| text.trim().parse::<f64>().ok())
+                })?;
+                number.is_finite().then_some((key, number))
+            })
+            .collect();
+    }
     normalize_profile(profile)
 }
 
@@ -992,6 +1004,19 @@ mod tests {
         assert_eq!(validate_profile_id("../outside"), Err(ProfileError::InvalidProfile));
         assert_eq!(validate_profile_id("a".repeat(81).as_str()), Err(ProfileError::InvalidProfile));
         assert!(validate_profile_id("custom_character-1").is_ok());
+    }
+
+    #[test]
+    fn malformed_trait_values_do_not_discard_the_entire_profile() {
+        let raw = serde_json::json!({
+            "id": "ren",
+            "name": "Ren",
+            "traits": {"warmth": "0.8", "invalid": "not-a-number"}
+        });
+        let profile = normalize_profile_value(raw, None).expect("profile remains valid");
+        assert_eq!(profile.name, "Ren");
+        assert_eq!(profile.traits.get("warmth"), Some(&0.8));
+        assert!(!profile.traits.contains_key("invalid"));
     }
 
     #[test]
