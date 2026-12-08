@@ -722,6 +722,60 @@ pub struct SettingsChanged {
     pub revision: u64,
 }
 
+/// Registers the single Settings owner with the application Runtime. The authorizer is
+/// injected by the capability layer; this adapter deliberately has no permissive default.
+pub struct SettingsRuntimeService<A> {
+    path: PathBuf,
+    authorizer: Option<A>,
+    service: Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>>,
+}
+
+impl<A> SettingsRuntimeService<A>
+where
+    A: SettingsAuthorizer,
+{
+    pub fn new(path: impl Into<PathBuf>, authorizer: A) -> Self {
+        Self { path: path.into(), authorizer: Some(authorizer), service: None }
+    }
+
+    pub fn service(&self) -> Option<&SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>> {
+        self.service.as_ref()
+    }
+
+    pub fn service_mut(&mut self) -> Option<&mut SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>> {
+        self.service.as_mut()
+    }
+}
+
+impl<A> crate::Service for SettingsRuntimeService<A>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    fn name(&self) -> &'static str { "settings" }
+
+    fn recover(&mut self) -> Result<(), String> {
+        if self.service.is_some() { return Ok(()); }
+        let authorizer = self.authorizer.take()
+            .ok_or_else(|| "settings authorizer is unavailable".to_owned())?;
+        let schema = SettingsSchema::from_json(include_str!(concat!(
+            env!("OUT_DIR"), "/settings_schema_v11.json"
+        )))
+        .map_err(|error| error.to_string())?;
+        let repository = JsonFileSettingsRepository::new(self.path.clone());
+        self.service = Some(SettingsService::open(
+            repository, DpapiSecretStore, authorizer, schema, None,
+        ).map_err(|error| error.to_string())?);
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        self.service.as_ref().map(|_| ())
+            .ok_or_else(|| "settings recovery did not initialize its owner".to_owned())
+    }
+
+    fn stop(&mut self) { self.service = None; }
+}
+
 pub struct SettingsService<R, S, A> {
     repository: R,
     secret_store: S,
@@ -1758,6 +1812,28 @@ mod tests {
             "settings.json.backup-{first_revision:016x}"
         ));
         assert_eq!(fs::read(&backup).expect("backup"), serde_json::to_vec_pretty(&first).expect("serialize"));
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_runtime_service_recovers_before_reporting_ready_and_stops_cleanly() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-runtime-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("settings.json");
+        let settings = SettingsRuntimeService::new(&path, AllowAll);
+        let mut runtime = crate::RuntimeBuilder::new()
+            .register(settings)
+            .build()
+            .expect("runtime composition");
+        assert_eq!(runtime.phase(), crate::Phase::Built);
+        runtime.start().expect("settings recovery and startup");
+        assert_eq!(runtime.phase(), crate::Phase::Ready);
+        runtime.shutdown();
+        assert_eq!(runtime.phase(), crate::Phase::Stopped);
+        assert!(path.exists());
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
