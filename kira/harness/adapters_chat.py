@@ -12,7 +12,7 @@ from .contracts.risk import risk_label
 from .contracts.identity import CharacterId, ConversationId, ProfileId, SessionId
 from .contracts.run import RunInput, RunStatus as S
 from .gateway import ModelGateway
-from .runtime import HarnessRuntime
+from .native_runtime import RustHarnessRuntime as HarnessRuntime
 from .verifiers import file_verifiers
 
 
