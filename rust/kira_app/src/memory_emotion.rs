@@ -1053,6 +1053,21 @@ impl MemoryWorkerQueue {
         }
     }
 
+    fn abandon_pending(&self) -> (usize, usize) {
+        match self.state.lock() {
+            Ok(mut state) => {
+                let jobs = state.pending.len();
+                let bytes = state.pending_bytes;
+                state.pending.clear();
+                state.pending_bytes = 0;
+                state.pending_vector_characters.clear();
+                self.wake.notify_all();
+                (jobs, bytes)
+            }
+            Err(_) => (0, 0),
+        }
+    }
+
     fn is_stopping(&self) -> bool {
         self.state.lock().map_or(true, |state| state.stopping)
     }
@@ -1952,14 +1967,15 @@ impl Service for MemoryService {
             match done.recv_timeout(remaining) {
                 Ok(()) => {}
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let (abandoned_jobs, abandoned_bytes) = self.handle.queue.abandon_pending();
                     if let Ok(mut state) = self.handle.state.lock() {
                         state.phase = DomainPhase::Stopped;
-                        state.last_error = Some(
-                            "Memory worker exceeded the 10-second shutdown budget; checkpoint and backup were skipped".to_owned(),
-                        );
+                        state.last_error = Some(format!(
+                            "Memory worker exceeded the 10-second shutdown budget; checkpoint and backup were skipped; abandoned {abandoned_jobs} queued jobs ({abandoned_bytes} bytes). Chat history remains the replay source"
+                        ));
                     }
-                    // Dropping the JoinHandle detaches the worker. Its store Arc remains valid and
-                    // SQLite transactions remain durable; no backup races an unfinished worker.
+                    // Dropping the JoinHandle detaches only the single in-flight job. It retains
+                    // its own store Arc; queued RAM payloads are released and no backup races it.
                     self.vector_worker.take();
                     return;
                 }
@@ -2632,6 +2648,38 @@ mod tests {
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn memory_queue_enforces_job_and_byte_budgets_and_can_abandon_pending_work() {
+        let queue = MemoryWorkerQueue::default();
+        for index in 0..MEMORY_WORK_QUEUE_CAPACITY {
+            queue
+                .push(MemoryWorkItem::Observe(MemoryObservation {
+                    character_id: CharacterId::new("kira").unwrap(),
+                    message_id: index.to_string(),
+                    role: "user".to_owned(),
+                    content: "x".to_owned(),
+                    timestamp: 100,
+                    flags: flags(),
+                }))
+                .unwrap();
+        }
+        assert!(matches!(
+            queue.push(MemoryWorkItem::Observe(MemoryObservation {
+                character_id: CharacterId::new("kira").unwrap(),
+                message_id: "overflow".to_owned(),
+                role: "user".to_owned(),
+                content: "x".to_owned(),
+                timestamp: 100,
+                flags: flags(),
+            })),
+            Err(MemoryEmotionError::WorkerQueueFull)
+        ));
+        let (jobs, bytes) = queue.abandon_pending();
+        assert_eq!(jobs, MEMORY_WORK_QUEUE_CAPACITY);
+        assert!(bytes > 0);
+        assert!(queue.next_job().is_none());
     }
 
     #[test]
