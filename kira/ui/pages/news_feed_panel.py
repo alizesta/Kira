@@ -348,7 +348,7 @@ class _NewsCard(QFrame):
                 f"border:1px solid rgba({rgb},190);border-radius:8px;padding:3px 10px;"
             )
             badge.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-            layout.addWidget(badge, 0, Qt.AlignRight)
+            text_layout.addWidget(badge, 0, Qt.AlignRight)
         category = CATEGORY_LABELS.get(item.get("category"), item.get("category") or "خبر")
         when = _published_label(item)
         source = str(item.get("source") or "").strip()
@@ -600,12 +600,13 @@ class NewsFeedPanel(QFrame):
         else:
             self.region_status.setText("موقعیت میکا هنوز تأیید نشده؛ پیشنهاد GPS/IP را بررسی و تأیید کن.")
 
-    def set_dashboard_compact(self, enabled: bool = True):
+    def set_dashboard_compact(self, enabled: bool = True, language: str = "fa"):
         """Switch between the full editorial feed and the compact home-dashboard strip."""
         enabled = bool(enabled)
         if self._dashboard_compact == enabled:
             return
         self._dashboard_compact = enabled
+        self._dashboard_language = "en" if str(language).lower() == "en" else "fa"
         if enabled:
             self.region_row.hide()
             self.status_label.hide()
@@ -613,7 +614,7 @@ class NewsFeedPanel(QFrame):
             self.refresh_button.setText("↻")
             self.refresh_button.setFixedWidth(34)
             self.refresh_button.setToolTip("به‌روزرسانی خبرهای شخصیت فعال")
-            self.title_label.setText("✦ آخرین خبرها")
+            self.title_label.setText("✦ Latest News" if self._dashboard_language == "en" else "✦ آخرین خبرها")
             self.setMinimumHeight(166)
             self.setMaximumHeight(190)
             self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -639,7 +640,7 @@ class NewsFeedPanel(QFrame):
         self._character_id = cid
         self.setStyleSheet(_card_style(cid))                          # scrollbar and empty-state colours follow the character
         self.title_label.setText(
-            "✦ آخرین خبرها" if self._dashboard_compact
+            ("✦ Latest News" if getattr(self, "_dashboard_language", "fa") == "en" else "✦ آخرین خبرها") if self._dashboard_compact
             else _CHARACTER_LABELS.get(cid, f"{cid or 'شخصیت'} · فید خبری اختصاصی تعریف نشده")
         )
         self.region_row.setVisible(not self._dashboard_compact and cid == "mika")
