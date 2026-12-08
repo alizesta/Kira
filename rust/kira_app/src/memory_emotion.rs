@@ -411,6 +411,48 @@ impl EmotionHandle {
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))
     }
 
+    /// Export the complete validated aggregate snapshot after advancing it to the shared clock.
+    pub fn snapshot_json(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<String, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        let snapshot = candidate
+            .snapshot_json(character_id, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        *current = candidate;
+        Ok(snapshot)
+    }
+
+    /// Restore a caller-supplied, Rust-validated snapshot transactionally and checkpoint the
+    /// accepted generation before it becomes visible to subsequent requests.
+    pub fn restore_snapshot_json(
+        &self,
+        character_id: &CharacterId,
+        payload: &str,
+    ) -> Result<(), MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        candidate
+            .restore_snapshot_json(character_id, payload, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        *current = candidate;
+        Ok(())
+    }
+
     pub fn is_ready(&self) -> Result<bool, MemoryEmotionError> {
         let state = self.state.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         Ok(state.phase == DomainPhase::Ready)
@@ -1428,6 +1470,64 @@ mod tests {
             local_hour: 12,
             assistant_style_ok: true,
         }
+    }
+
+    #[test]
+    fn emotion_operations_keep_signals_feedback_memories_and_snapshot_character_scoped() {
+        let root = test_root("emotion-operations");
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, emotion, _) = domains.register_into(RuntimeBuilder::new());
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        let signal = "curious".to_owned();
+        let accepted = emotion
+            .process_model_signals(&kira, std::slice::from_ref(&signal), "model-event-1")
+            .unwrap();
+        assert_eq!(accepted, vec![UserSignal::parse("curious").unwrap()]);
+        assert!(emotion
+            .process_model_signals(&kira, std::slice::from_ref(&signal), "model-event-2")
+            .unwrap()
+            .is_empty());
+        assert!(emotion
+            .observe_feedback(
+                &kira,
+                FeedbackCategory::LikedSupport,
+                0.9,
+                "feedback-event-1",
+            )
+            .unwrap());
+        assert!(emotion
+            .observe_memory_event(
+                &kira,
+                "interaction",
+                "The user values supportive conversations",
+                12.0,
+                Some("down"),
+                "emotion-memory-1",
+            )
+            .unwrap());
+
+        let memories = emotion.memories(&kira, 16).unwrap();
+        assert_eq!(memories.len(), 1);
+        assert!(emotion.memories(&ren, 16).unwrap().is_empty());
+
+        let snapshot = emotion.snapshot_json(&kira).unwrap();
+        emotion.restore_snapshot_json(&kira, &snapshot).unwrap();
+        assert_eq!(emotion.view(&kira).unwrap().character_id, kira);
+        assert_eq!(emotion.view(&ren).unwrap().character_id, ren);
+
+        runtime.shutdown();
+        assert!(emotion.last_error().unwrap().is_none());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
