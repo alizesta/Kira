@@ -30,6 +30,8 @@ fn sensitive_key(key: &str) -> bool {
     ["api_key", "apikey", "token", "secret", "password", "passwd", "passphrase", "authorization", "credential", "cookie", "private_key", "privatekey", "auth_key", "authkey", "signing_key", "signingkey", "encryption_key", "encryptionkey", "master_key", "masterkey"]
         .iter()
         .any(|needle| key.contains(needle))
+        || key == "key"
+        || key.ends_with("_key")
         || key.contains("path")
         || key.contains("directory")
         || key.contains("workspace")
@@ -418,16 +420,18 @@ mod tests {
     #[test]
     fn redacts_passphrases_cookies_and_signing_keys() {
         let safe = safe_text(
-            "passphrase=ssh-passphrase cookie=session-cookie signingKey=private-signing-key encryption_key=local-encryption-key",
+            "passphrase=ssh-passphrase cookie=session-cookie signingKey=private-signing-key encryption_key=local-encryption-key openrouter_key=router-secret provider_key=service-secret",
             1024,
         );
-        for secret in ["ssh-passphrase", "session-cookie", "private-signing-key", "local-encryption-key"] {
+        for secret in ["ssh-passphrase", "session-cookie", "private-signing-key", "local-encryption-key", "router-secret", "service-secret"] {
             assert!(!safe.contains(secret));
         }
         assert!(safe.contains("passphrase=[REDACTED]"));
         assert!(safe.contains("cookie=[REDACTED]"));
         assert!(safe.contains("signingKey=[REDACTED]"));
         assert!(safe.contains("encryption_key=[REDACTED]"));
+        assert!(safe.contains("openrouter_key=[REDACTED]"));
+        assert!(safe.contains("provider_key=[REDACTED]"));
     }
 
     #[test]
