@@ -122,7 +122,11 @@ impl JsonlTelemetryFileSink {
             state.failed = true;
             return Err(());
         }
-        if state.file.write_all(&line).and_then(|_| state.file.sync_data()).is_err() {
+        if state.file.write_all(&line).is_err() {
+            state.failed = true;
+            return Err(());
+        }
+        if state.file.sync_data().is_err() {
             state.failed = true;
             return Err(());
         }
@@ -590,6 +594,39 @@ mod tests {
         assert!(!contents.contains("must-not-persist-this-secret"));
         assert!(contents.contains("[REDACTED]"));
         fs::remove_file(path).expect("remove telemetry file");
+    }
+
+    #[test]
+    fn jsonl_telemetry_file_sink_rejects_invalid_limits_and_oversized_files() {
+        use std::fs::{self, OpenOptions};
+
+        let root = std::env::temp_dir();
+        let id = NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed);
+        let invalid_path = root.join(format!("kira-telemetry-invalid-{}-{id}.jsonl", std::process::id()));
+        let invalid_file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&invalid_path)
+            .expect("create invalid-limit file");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(invalid_file, 0),
+            Err(TelemetryFileSinkError::InvalidLimit)
+        ));
+        fs::remove_file(&invalid_path).expect("remove invalid-limit file");
+
+        let oversized_path = root.join(format!("kira-telemetry-oversized-{}-{id}.jsonl", std::process::id()));
+        fs::write(&oversized_path, b"12345").expect("write oversized file");
+        let oversized_file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&oversized_path)
+            .expect("open oversized file");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(oversized_file, 4),
+            Err(TelemetryFileSinkError::ExistingFileTooLarge)
+        ));
+        fs::remove_file(&oversized_path).expect("remove oversized file");
     }
 
     #[test]
