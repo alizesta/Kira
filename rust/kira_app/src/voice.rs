@@ -717,6 +717,15 @@ impl VoiceHandle {
         let state = self.lock()?;
         Ok(Self::live(&state)?.is_stopped())
     }
+
+    fn piper_process_exit_observer(&self) -> VoiceProcessExitObserver {
+        match self.crash_evidence.clone() {
+            Some(evidence) => Arc::new(move |exit_code| {
+                let _ = evidence.try_record_process_exit("piper_python_host", exit_code);
+            }),
+            None => Arc::new(|_| {}),
+        }
+    }
 }
 
 pub struct VoiceRuntimeService {
@@ -760,6 +769,24 @@ impl VoiceRuntimeService {
         factory: Arc<VoiceTtsEngineFactory>,
     ) -> Self {
         self.tts_engine_factory = Some(factory);
+        self.tts_engine_factory_with_exit_observer = None;
+        self
+    }
+
+    /// Installs a TTS factory that receives a non-blocking child-process exit observer.
+    /// Piper adapters can pass the callback to PiperProcessBackend::with_exit_observer.
+    pub fn with_tts_engine_factory_with_exit_observer(
+        mut self,
+        factory: Arc<VoiceTtsEngineFactoryWithExitObserver>,
+    ) -> Self {
+        self.tts_engine_factory = None;
+        self.tts_engine_factory_with_exit_observer = Some(factory);
+        self
+    }
+
+    /// Make Voice depend on Crash Evidence so child processes are torn down before its queue.
+    pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
+        self.crash_evidence = Some(evidence);
         self
     }
 
@@ -775,6 +802,11 @@ impl VoiceRuntimeService {
             shared: Arc::clone(&self.shared),
             profile_provider: self.profile_provider.as_ref().map(Arc::clone),
             tts_engine_factory: self.tts_engine_factory.as_ref().map(Arc::clone),
+            tts_engine_factory_with_exit_observer: self
+                .tts_engine_factory_with_exit_observer
+                .as_ref()
+                .map(Arc::clone),
+            crash_evidence: self.crash_evidence.clone(),
         }
     }
 }
@@ -791,10 +823,11 @@ impl crate::Service for VoiceRuntimeService {
     }
 
     fn depends_on(&self) -> &'static [&'static str] {
-        if self.profile_provider.is_some() {
-            &["settings"]
-        } else {
-            &[]
+        match (self.profile_provider.is_some(), self.crash_evidence.is_some()) {
+            (false, false) => &[],
+            (true, false) => &["settings"],
+            (false, true) => &["crash_evidence"],
+            (true, true) => &["settings", "crash_evidence"],
         }
     }
 
