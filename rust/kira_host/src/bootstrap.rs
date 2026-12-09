@@ -7,6 +7,9 @@ use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
     CrashEvidenceSink,
 };
+use kira_app::diagnostics::{
+    DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
+};
 use kira_app::character_profiles::{
     CharacterProfile, CharacterProfileHandle, CharacterProfileRuntimeService,
     FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
@@ -135,6 +138,7 @@ pub struct Host {
     hub: Arc<EventHub<HostEvent>>,
     events: Subscription<HostEvent>,
     crash_evidence: CrashEvidenceHandle,
+    diagnostics: DiagnosticsHandle,
 }
 
 pub fn default_kira() -> CharacterProfile {
@@ -173,10 +177,31 @@ impl Host {
         let sservice =
             SessionRuntimeService::new(profiles.clone(), Arc::new(Cancels(registry.clone())));
         let sessions = sservice.handle();
+        let diagnostics_service =
+            DiagnosticsRuntimeService::with_crash_evidence(crash_evidence.clone());
+        let diagnostics = diagnostics_service.handle();
+        let health_profiles = profiles.clone();
+        diagnostics
+            .register_probe(
+                "character_profiles",
+                std::time::Duration::from_secs(1),
+                true,
+                move || match health_profiles.with(|store| Ok(store.active_id().to_owned())) {
+                    Ok(_) => ProbeResult::healthy(),
+                    Err(_) => ProbeResult {
+                        status: HealthStatus::Unknown,
+                        reason_code: "PROFILE_UNAVAILABLE".to_owned(),
+                        confidence_milli: 0,
+                        severity: Some(Severity::High),
+                    },
+                },
+            )
+            .map_err(|error| format!("could not register character profile health probe: {error}"))?;
         let mut runtime = RuntimeBuilder::new()
             .register(crash_service)
-            .register(sservice)
             .register(pservice)
+            .register(diagnostics_service)
+            .register(sservice)
             .build()
             .map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
@@ -255,6 +280,7 @@ impl Host {
                 hub,
                 events,
                 crash_evidence,
+                diagnostics,
             },
             runtime,
         ))
@@ -317,6 +343,11 @@ impl Host {
     /// Clone the Runtime-owned non-blocking exit-evidence handle for native host workers.
     pub fn crash_evidence_handle(&self) -> CrashEvidenceHandle {
         self.crash_evidence.clone()
+    }
+
+    /// Clone the Runtime-owned read-only health and fault diagnostics handle.
+    pub fn diagnostics_handle(&self) -> DiagnosticsHandle {
+        self.diagnostics.clone()
     }
 
     /// After this no command runs. Call `runtime.shutdown()` right after.
