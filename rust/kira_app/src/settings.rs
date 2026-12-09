@@ -2576,6 +2576,14 @@ mod tests {
             service.get("enabled", None).expect("unchanged setting"),
             Value::Bool(true)
         );
+        assert_eq!(
+            service.set_secret("tavily_api_key", b"must-not-be-stored", None).err(),
+            Some(SettingsError::Unauthorized)
+        );
+        assert_eq!(
+            service.get("tavily_api_key", None).expect("unchanged secret status"),
+            serde_json::json!({"configured": false})
+        );
         assert_eq!(service.revision(), revision_before);
         assert_eq!(log.0.lock().expect("event log").len(), event_count_before);
     }
