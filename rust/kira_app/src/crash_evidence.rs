@@ -114,6 +114,24 @@ impl std::fmt::Display for CrashEvidenceFileSinkError {
 
 impl std::error::Error for CrashEvidenceFileSinkError {}
 
+impl IntoEnvelope for CrashEvidenceFileSinkError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidLimit => "diagnostics.crash_evidence.invalid_limit",
+            Self::FileUnavailable => "diagnostics.crash_evidence.file_unavailable",
+            Self::ExistingFileTooLarge => "diagnostics.crash_evidence.file_too_large",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::InvalidLimit => "The crash evidence file limit is invalid.",
+            Self::FileUnavailable => "The crash evidence file is unavailable.",
+            Self::ExistingFileTooLarge => "The existing crash evidence file exceeds its allowed size.",
+        }
+    }
+}
+
 impl JsonlCrashEvidenceFileSink {
     pub fn new(file: File, max_bytes: u64) -> Result<Self, CrashEvidenceFileSinkError> {
         if max_bytes == 0 || max_bytes > MAX_CRASH_EVIDENCE_FILE_BYTES {
