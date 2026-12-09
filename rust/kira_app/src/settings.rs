@@ -2043,7 +2043,7 @@ fn restore_existing_secrets(
                     .iter()
                     .find_map(|identity_key| {
                         let current_ids = unique_array_identities(current, identity_key, true)?;
-                        let imported_ids = unique_array_identities(imported, identity_key, false)?;
+                        let imported_ids = unique_array_identities(imported, identity_key, true)?;
                         (!imported_ids.is_empty()).then_some((*identity_key, current_ids))
                     })
                     .ok_or(SettingsError::InvalidImport)?;
