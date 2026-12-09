@@ -2345,14 +2345,16 @@ mod tests {
             .expect("Runtime");
         runtime.start().expect("Runtime start");
 
-        let mut memory_service = MemoryService::new(
-            test_root("memory-worker-exit"),
+        let root = test_root("memory-worker-exit");
+        let services = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
             profiles(),
             Arc::new(ManualClock::new(1_800_000_000)),
-            HashMap::new(),
-        );
-        memory_service.crash_evidence = Some(crash_handle.clone());
-        assert_eq!(memory_service.depends_on(), &["crash_evidence"]);
+        )
+        .expect("Memory and Emotion services")
+        .with_crash_evidence(crash_handle.clone());
+        assert_eq!(services.memory_service.depends_on(), &["crash_evidence"][..]);
 
         let simulated_panic: std::thread::Result<()> = Err(Box::new("private memory worker panic"));
         assert!(record_memory_worker_join(simulated_panic, Some(&crash_handle)));
