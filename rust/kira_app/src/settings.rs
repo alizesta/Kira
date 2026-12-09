@@ -2415,7 +2415,10 @@ mod tests {
         let result = service.reset(None, Some("preferences"), None).expect("reset");
         assert!(result.reset.contains(&"enabled".to_owned()));
         assert_eq!(service.get("enabled", None).expect("reset value"), Value::Bool(true));
-        assert_eq!(service.get("tavily_api_key", None).expect("secret status"), Value::Bool(true));
+        assert_eq!(
+            service.get("tavily_api_key", None).expect("secret status"),
+            serde_json::json!({"configured": true})
+        );
     }
 
     #[test]
