@@ -5,7 +5,7 @@
 use crate::boundary::IntoEnvelope;
 use serde::Serialize;
 use std::fs::File;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -43,8 +43,9 @@ struct TelemetryFileState {
 
 /// Durable bounded JSONL persistence for already-redacted RuntimeEvent records.
 ///
-/// The caller must create/open the file in the ACL-restricted application data
-/// directory and transfer exclusive ownership of its handle to this sink.
+/// The caller must open the file for read/append in the ACL-restricted application data
+/// directory and transfer exclusive ownership of its handle to this sink. Existing non-empty
+/// JSONL files must end at a complete newline boundary.
 pub struct JsonlTelemetryFileSink {
     state: Mutex<TelemetryFileState>,
     max_bytes: u64,
@@ -55,6 +56,7 @@ pub enum TelemetryFileSinkError {
     InvalidLimit,
     FileUnavailable,
     ExistingFileTooLarge,
+    IncompleteLastRecord,
     InstallFailed,
 }
 
@@ -64,6 +66,7 @@ impl std::fmt::Display for TelemetryFileSinkError {
             Self::InvalidLimit => "telemetry file size limit is invalid",
             Self::FileUnavailable => "telemetry file is unavailable",
             Self::ExistingFileTooLarge => "existing telemetry file exceeds its size limit",
+            Self::IncompleteLastRecord => "existing telemetry file ends with an incomplete JSONL record",
             Self::InstallFailed => "telemetry file sink could not be installed",
         })
     }
@@ -77,6 +80,7 @@ impl IntoEnvelope for TelemetryFileSinkError {
             Self::InvalidLimit => "diagnostics.telemetry.invalid_limit",
             Self::FileUnavailable => "diagnostics.telemetry.file_unavailable",
             Self::ExistingFileTooLarge => "diagnostics.telemetry.file_too_large",
+            Self::IncompleteLastRecord => "diagnostics.telemetry.incomplete_last_record",
             Self::InstallFailed => "diagnostics.telemetry.install_failed",
         }
     }
@@ -86,6 +90,7 @@ impl IntoEnvelope for TelemetryFileSinkError {
             Self::InvalidLimit => "The telemetry file limit is invalid.",
             Self::FileUnavailable => "The telemetry file is unavailable.",
             Self::ExistingFileTooLarge => "The existing telemetry file exceeds its allowed size.",
+            Self::IncompleteLastRecord => "The telemetry file ends with an incomplete record.",
             Self::InstallFailed => "The telemetry file sink could not be installed.",
         }
     }
@@ -103,6 +108,16 @@ impl JsonlTelemetryFileSink {
             return Err(TelemetryFileSinkError::ExistingFileTooLarge);
         }
         let mut file = file;
+        if bytes_written > 0 {
+            file.seek(SeekFrom::Start(bytes_written - 1))
+                .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
+            let mut last_byte = [0u8; 1];
+            file.read_exact(&mut last_byte)
+                .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
+            if last_byte[0] != b'\\n' {
+                return Err(TelemetryFileSinkError::IncompleteLastRecord);
+            }
+        }
         file.seek(SeekFrom::End(0))
             .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
         Ok(Self {
@@ -635,6 +650,28 @@ mod tests {
             assert!(!envelope.message.contains("A:"));
             assert!(!envelope.message.contains("/"));
         }
+    }
+
+    #[test]
+    fn jsonl_telemetry_sink_rejects_incomplete_trailing_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-incomplete-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{\"component\":\"partial").expect("write incomplete JSONL tail");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open incomplete JSONL file");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::IncompleteLastRecord)
+        ));
+        fs::remove_file(path).expect("remove incomplete JSONL file");
     }
 
     #[test]
