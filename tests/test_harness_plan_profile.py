@@ -56,6 +56,14 @@ def test_crash_is_recorded(tmp_path):
         run_planned_turn(Agent(tmp_path), lambda: {}["x"], store)
     assert store.seen[-1] == "failed"
 
+def test_invalid_turn_result_is_recorded_as_failed(tmp_path):
+    store = Store()
+
+    with pytest.raises(TypeError, match="planned turn returned an invalid result"):
+        run_planned_turn(Agent(tmp_path), lambda: None, store)
+
+    assert store.seen[-1] == "failed"
+
 def test_terminal_store_failure_does_not_mask_original_plan_error(tmp_path):
     class StoreWithTerminalFailure:
         def __init__(self):
