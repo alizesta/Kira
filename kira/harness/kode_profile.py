@@ -75,6 +75,8 @@ def run_mission(agent, store=None, character_id: str = "kira") -> dict:
         mission.to(S.MODEL_TURN)                               # an agent without hooks: one coarse turn
     try:
         result = agent.run()
+        if not isinstance(result, dict):
+            raise TypeError("Kode agent returned an invalid result")
     except BaseException:
         try:
             mission.to(S.FAILED)
