@@ -70,10 +70,12 @@ def run_mission(agent, store=None, character_id: str = "kira") -> dict:
     run_id = RunId.new().value
     store.create(run_id, character_id, int(time.time()))
     mission = _Mission(store, run_id)
-    mission.to(S.ADMITTED, S.CONTEXT_READY)
-    if not _instrument(agent, mission):
-        mission.to(S.MODEL_TURN)                               # an agent without hooks: one coarse turn
     try:
+        # Admission and the first model state are part of the same fail-safe boundary as
+        # execution: a partially persisted startup must not leave an apparently live Run.
+        mission.to(S.ADMITTED, S.CONTEXT_READY)
+        if not _instrument(agent, mission):
+            mission.to(S.MODEL_TURN)                           # an agent without hooks: one coarse turn
         result = agent.run()
         if not isinstance(result, dict):
             raise TypeError("Kode agent returned an invalid result")
