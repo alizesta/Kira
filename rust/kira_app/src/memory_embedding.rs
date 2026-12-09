@@ -252,7 +252,7 @@ mod tests {
     }
 
     struct EvidenceCollector {
-        records: Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
+        records: std::sync::Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
     }
 
     impl crate::crash_evidence::CrashEvidenceSink for EvidenceCollector {
