@@ -2246,6 +2246,7 @@ mod tests {
                 "tavily_api_key": "legacy-secret"
             })),
             revision: 1,
+            ..MemoryRepository::default()
         };
         let mut service = SettingsService::open(
             repository, TestSecrets, AllowAll, schema(), None,
@@ -2396,6 +2397,7 @@ mod tests {
                     "custom_key": "preserve"
                 })),
                 revision: 1,
+                ..MemoryRepository::default()
             },
             None,
         );
