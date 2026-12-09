@@ -572,6 +572,35 @@ mod tests {
         });
     }
     #[test]
+    fn telemetry_file_sink_errors_translate_to_safe_envelopes() {
+        let cases = [
+            (
+                TelemetryFileSinkError::InvalidLimit,
+                "diagnostics.telemetry.invalid_limit",
+            ),
+            (
+                TelemetryFileSinkError::FileUnavailable,
+                "diagnostics.telemetry.file_unavailable",
+            ),
+            (
+                TelemetryFileSinkError::ExistingFileTooLarge,
+                "diagnostics.telemetry.file_too_large",
+            ),
+            (
+                TelemetryFileSinkError::InstallFailed,
+                "diagnostics.telemetry.install_failed",
+            ),
+        ];
+
+        for (error, expected_code) in cases {
+            let envelope = error.to_envelope(None);
+            assert_eq!(envelope.code, expected_code);
+            assert!(!envelope.message.contains("A:"));
+            assert!(!envelope.message.contains("/"));
+        }
+    }
+
+    #[test]
     fn jsonl_telemetry_file_sink_persists_redacted_records_with_a_hard_limit() {
         use std::fs::{self, OpenOptions};
 
