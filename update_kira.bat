@@ -141,11 +141,11 @@ if exist "%KIRA_GIT_INFO_ATTRIBUTES%" (
 ) else (
   set "KIRA_GIT_INFO_ATTRIBUTES_CREATED=1"
 )
+set "KIRA_GIT_INFO_ATTRIBUTES_ACTIVE=1"
 >>"%KIRA_GIT_INFO_ATTRIBUTES%" echo.
 if errorlevel 1 goto :stash_fail
 >>"%KIRA_GIT_INFO_ATTRIBUTES%" echo update_kira.bat -text
 if errorlevel 1 goto :stash_fail
-set "KIRA_GIT_INFO_ATTRIBUTES_ACTIVE=1"
 rem This updater is running from a temporary copy, so restore its tracked checkout after stashing.
 rem The user's original updater remains preserved in the stash; this also normalizes Windows line endings.
 git restore --source=HEAD --staged --worktree -- update_kira.bat
