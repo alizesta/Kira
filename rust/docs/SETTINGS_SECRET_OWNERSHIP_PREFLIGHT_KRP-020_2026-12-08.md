@@ -163,3 +163,6 @@ KRP-020 now has **35 focused regression tests authored, 0 run here**. Source/tes
 ### Partial-identity rejection follow-up — 2026-12-09
 
 Tightened the same array rule: when restoring credentials from a non-empty secret-bearing array, **every** imported record must carry the selected stable identity key and all values must be unique. A mixed array where only some records have IDs is rejected with `InvalidImport`; this prevents a partially identified record from silently losing its existing secret during import. Added `import_rejects_partially_identified_secret_arrays`. The final KRP-020 regression inventory is now **36 tests authored, 0 run here**. Follow-up source/test commits: `8b3210c7ef7d036cd9d7b36bc33f427be05a1eb6` and `cf0d6a938c1bb087d5ffef743d94790d15d44b51`. The identity-map key type was also made owned rather than borrowed in `ad5137b6877a0ed8ec55638fa8872e8a96e937e4`.
+
+
+The strict-identity implementation was simplified to one validation pass: every record in both the stored and imported non-empty secret-bearing arrays must have a non-empty, trimmed, unique ID under the same identity field. Removed the obsolete optional-identity parameter and duplicate validation call. Follow-up source commit: `0a0534ae7fc477652d9e7c1adbefedb5453239e2`.
