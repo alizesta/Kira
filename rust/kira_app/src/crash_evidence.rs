@@ -585,7 +585,14 @@ impl Service for CrashEvidenceRuntimeService {
     fn name(&self) -> &'static str { "crash_evidence" }
 
     fn recover(&mut self) -> Result<(), String> {
-        let mut guard = self.queue.lock().map_err(|_| "crash evidence lock is poisoned".to_owned())?;
+        // Recovery must remain side-effect free: Runtime has not begun the
+        // start phase yet and will not stop services if another recover fails.
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        let mut guard = self.queue.lock()
+            .map_err(|_| "crash evidence lock is poisoned".to_owned())?;
         if guard.is_some() {
             return Ok(());
         }
@@ -594,13 +601,6 @@ impl Service for CrashEvidenceRuntimeService {
         queue.install_panic_hook().map_err(|error| error.to_string())?;
         *guard = Some(queue);
         Ok(())
-    }
-
-    fn start(&mut self) -> Result<(), String> {
-        self.queue.lock().map_err(|_| "crash evidence lock is poisoned".to_owned())?
-            .as_ref()
-            .map(|_| ())
-            .ok_or_else(|| "crash evidence recovery did not initialize its queue".to_owned())
     }
 
     fn stop(&mut self) {
@@ -700,6 +700,20 @@ mod tests {
             source_location_present: true,
             exit_code: None,
         }
+    }
+
+    #[test]
+    fn crash_evidence_recover_does_not_start_worker_or_install_panic_hook() {
+        let sink = Arc::new(ExitEvidenceCollector { records: Mutex::new(Vec::new()) });
+        let service = CrashEvidenceRuntimeService::new(4, sink);
+        let handle = service.handle();
+        let mut service = service;
+
+        Service::recover(&mut service).expect("side-effect-free recovery");
+        assert_eq!(
+            handle.try_record_worker_exit("worker", None),
+            Err(CrashEvidenceError::NotReady)
+        );
     }
 
     #[test]
