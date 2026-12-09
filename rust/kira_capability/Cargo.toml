@@ -1,0 +1,13 @@
+[package]
+name = "kira-capability"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira capability catalogue, authorization pipeline and execution broker (KRP-019)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+kira-core = { path = "../kira-core" }
+kira-harness-core = { path = "../kira_harness_core", default-features = false }
+serde_json = "1"
+sha2 = "0.10"

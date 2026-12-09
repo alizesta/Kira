@@ -1072,6 +1072,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-capability"
+version = "0.1.0"
+dependencies = [
+ "kira-core",
+ "kira-harness-core",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "kira-chat"
 version = "0.1.0"
 dependencies = [
