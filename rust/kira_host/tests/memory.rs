@@ -88,3 +88,14 @@ fn emotion_current_message_and_replay() {
     host.close();
     rt.shutdown();
 }
+
+#[test]
+fn diagnostics_snapshot_reports_health() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let s = call(&host, "diagnostics.snapshot", json!({}));
+    assert_eq!(s["ok"], true, "{s}");
+    assert_eq!(s["payload"]["snapshot"]["overall"], "HEALTHY");
+    host.close();
+    rt.shutdown();
+}

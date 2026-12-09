@@ -2,6 +2,7 @@
 //! forwards the raw JSON string to `Dispatcher::dispatch`; no policy lives in the shim.
 pub mod bootstrap;
 pub mod chat;
+pub mod diagnostics;
 pub mod emotion;
 pub mod history;
 pub mod identity;
