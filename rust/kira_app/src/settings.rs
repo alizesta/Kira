@@ -805,9 +805,14 @@ pub struct SettingsRuntimeService<A> {
     shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
 }
 
-#[derive(Clone)]
 pub struct SettingsHandle<A> {
     shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
+}
+
+impl<A> Clone for SettingsHandle<A> {
+    fn clone(&self) -> Self {
+        Self { shared: Arc::clone(&self.shared) }
+    }
 }
 
 impl<A> SettingsHandle<A>

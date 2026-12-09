@@ -1,0 +1,150 @@
+//! `settings.*` handlers over the single Settings owner in `kira_app`.
+use kira_app::settings::{SettingsAuthorizer, SettingsError, SettingsHandle, SettingsOperation};
+use kira_core::boundary::IntoEnvelope;
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::{CommandRequest, IpcError};
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
+/// Keys that widen what Kira may do or reach. They change only with a one-shot approval
+/// recorded through `grant`; there is no permissive default.
+pub const PROTECTED_KEYS: [&str; 9] = [
+    "network_policy",
+    "tools_allowed_paths",
+    "tools_mode",
+    "mcp_mode",
+    "role_provider_allowlist",
+    "role_route_models",
+    "desktop_vision_enabled",
+    "desktop_vision_allowlist",
+    "desktop_vision_blocklist",
+];
+
+#[derive(Default)]
+pub struct HostSettingsAuthorizer {
+    grants: Mutex<HashSet<String>>,
+}
+
+impl HostSettingsAuthorizer {
+    pub fn grant(&self, key: &str) {
+        if let Ok(mut g) = self.grants.lock() {
+            g.insert(key.into());
+        }
+    }
+}
+
+impl SettingsAuthorizer for HostSettingsAuthorizer {
+    fn authorize(&self, key: &str, op: SettingsOperation) -> Result<(), SettingsError> {
+        let top = key.split('.').next().unwrap_or(key);
+        // a bulk import/reset can touch protected keys, so it needs the same approval
+        let protected = PROTECTED_KEYS.contains(&top) || op == SettingsOperation::Import;
+        if !protected {
+            return Ok(());
+        }
+        let mut g = self
+            .grants
+            .lock()
+            .map_err(|_| SettingsError::LockPoisoned)?;
+        if g.remove(key) {
+            Ok(())
+        } else {
+            Err(SettingsError::Unauthorized)
+        }
+    }
+}
+
+fn map(e: SettingsError) -> IpcError {
+    let retry = matches!(e, SettingsError::ConcurrentUpdate | SettingsError::NotReady);
+    IpcError::new(e.code(), e.safe_message(), retry)
+}
+
+fn s<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a str> {
+    r.payload.get(k).and_then(Value::as_str)
+}
+
+pub fn register<A>(d: &mut Dispatcher, h: SettingsHandle<A>) -> Result<(), String>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    let hh = h.clone();
+    d.register(
+        "settings.get",
+        Box::new(move |r| {
+            let keys: Vec<String> = r
+                .payload
+                .get("keys")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let scope = r.character_id.clone();
+            let values = hh
+                .with(|st| st.get_many(&keys, scope.as_deref()))
+                .map_err(map)?;
+            Ok(json!({"values": values}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register("settings.set", Box::new(move |r| {
+        let key = s(r, "key").unwrap_or_default().to_string();
+        let value = r.payload.get("value").cloned().unwrap_or(Value::Null);
+        let scope = s(r, "character_id").map(String::from).or_else(|| r.character_id.clone());
+        let w = hh.with(|st| st.set(&key, value, scope.as_deref())).map_err(map)?;
+        Ok(json!({"key": w.key, "value": w.value, "apply_mode": format!("{:?}", w.apply_mode), "revision": w.revision}))
+    }))?;
+    let hh = h.clone();
+    d.register(
+        "settings.set_secret",
+        Box::new(move |r| {
+            let key = s(r, "secret_key").unwrap_or_default().to_string();
+            let provider = s(r, "provider_id")
+                .filter(|p| !p.is_empty())
+                .map(String::from);
+            let value = s(r, "value").unwrap_or_default().as_bytes().to_vec();
+            let w = hh
+                .with(|st| st.set_secret(&key, &value, provider.as_deref()))
+                .map_err(map)?;
+            // only presence ever leaves the Core
+            Ok(json!({"key": w.key, "configured": w.configured, "revision": w.revision}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "settings.catalog",
+        Box::new(move |_| Ok(json!({"catalog": hh.with(|st| Ok(st.catalog())).map_err(map)?}))),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "settings.search",
+        Box::new(move |r| {
+            let q = s(r, "query").unwrap_or_default().to_string();
+            let limit = r.payload.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            Ok(json!({"results": hh.with(|st| st.search(&q, limit)).map_err(map)?}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "settings.reset",
+        Box::new(move |r| {
+            let (key, group) = (
+                s(r, "key").map(String::from),
+                s(r, "group").map(String::from),
+            );
+            let scope = s(r, "character_id")
+                .map(String::from)
+                .or_else(|| r.character_id.clone());
+            let w = hh
+                .with(|st| st.reset(key.as_deref(), group.as_deref(), scope.as_deref()))
+                .map_err(map)?;
+            Ok(json!({"reset": w.reset, "revision": w.revision}))
+        }),
+    )?;
+    d.register(
+        "settings.export",
+        Box::new(move |_| Ok(json!({"document": h.with(|st| Ok(st.export())).map_err(map)?}))),
+    )
+}

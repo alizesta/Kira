@@ -56,7 +56,10 @@ fn host_exposes_runtime_diagnostics_with_a_live_character_profile_probe() {
     host.close();
     runtime.shutdown();
     assert_eq!(
-        diagnostics.status().expect("stopped Diagnostics status").phase,
+        diagnostics
+            .status()
+            .expect("stopped Diagnostics status")
+            .phase,
         DiagnosticsPhase::Stopped
     );
 }
@@ -138,6 +141,7 @@ fn full_turn_through_the_composition_root() {
 fn cloud_route_is_not_used_under_local_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.network_policy = Some("local_only".into());
     cfg.ollama_url = "http://127.0.0.1:1".into();
     cfg.gemini_url = "http://127.0.0.1:1".into();
     let (h, mut rt) = Host::start(cfg).unwrap();
@@ -216,8 +220,9 @@ fn stdio_daemon_answers_requests_and_rejects_garbage() {
         .collect();
     let event_worker_exit = crash_records
         .iter()
-        .find(|record| record["kind"] == "native_worker_exit"
-            && record["worker_name"] == "host_event_drainer")
+        .find(|record| {
+            record["kind"] == "native_worker_exit" && record["worker_name"] == "host_event_drainer"
+        })
         .expect("event-drain worker exit evidence");
     assert_eq!(event_worker_exit["exit_code"], json!(0));
     assert_eq!(event_worker_exit["payload_kind"], json!("none"));

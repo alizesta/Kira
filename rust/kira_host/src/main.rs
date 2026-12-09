@@ -44,7 +44,7 @@ fn main() -> ExitCode {
         .unwrap_or_else(|| std::path::PathBuf::from("kira-data"));
     let mut cfg = HostConfig::new(dir);
     if let Ok(p) = std::env::var("KIRA_NETWORK_POLICY") {
-        cfg.network_policy = p;
+        cfg.network_policy = Some(p);
     }
     let (host, mut runtime) = match Host::start(cfg) {
         Ok((h, rt)) => (Arc::new(h), rt),
@@ -77,8 +77,7 @@ fn main() -> ExitCode {
             let exit_code = Some(if matches!(result, Ok(Ok(()))) { 0 } else { 1 });
             let _ = crash_evidence.try_record_worker_exit("host_event_drainer", exit_code);
             let _ = done_tx.send(());
-        })
-    {
+        }) {
         Ok(worker) => worker,
         Err(error) => {
             eprintln!("kira-hostd: cannot start event worker: {error}");

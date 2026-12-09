@@ -1,8 +1,13 @@
 //! Composition root for the desktop host: wires every Rust service and exposes exactly two
 //! seams to the shell — `handle(raw_json)` and `drain_events()`.
 use crate::chat::{ChatService, HostEvent, Planner, SharedPrompt};
+use crate::settings::HostSettingsAuthorizer;
 use crate::sqlite_store::SqliteChatStore;
 use kira_app::cancel::RequestRegistry;
+use kira_app::character_profiles::{
+    CharacterProfile, CharacterProfileHandle, CharacterProfileRuntimeService,
+    FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
+};
 use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
     CrashEvidenceSink,
@@ -10,12 +15,9 @@ use kira_app::crash_evidence::{
 use kira_app::diagnostics::{
     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
 };
-use kira_app::character_profiles::{
-    CharacterProfile, CharacterProfileHandle, CharacterProfileRuntimeService,
-    FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
-};
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
+use kira_app::settings::SettingsRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
 use kira_chat::context::{ContextRequest, PromptPort};
 use kira_chat::gateway::{GatewayConfig, ModelGateway, ModelProvider, ModelRequest};
@@ -44,7 +46,10 @@ impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
         line.push(b'\n');
         let stderr = std::io::stderr();
         let mut output = stderr.lock();
-        output.write_all(&line).and_then(|_| output.flush()).map_err(|_| ())
+        output
+            .write_all(&line)
+            .and_then(|_| output.flush())
+            .map_err(|_| ())
     }
 }
 
@@ -55,8 +60,8 @@ pub struct HostConfig {
     pub ollama_model: String,
     pub gemini_url: String,
     pub gemini_model: String,
-    /// `local_only` unless the user explicitly permitted cloud.
-    pub network_policy: String,
+    /// Test/CLI override; normally the `network_policy` setting decides (fail-closed parser).
+    pub network_policy: Option<String>,
     pub max_pending: usize,
 }
 
@@ -68,7 +73,7 @@ impl HostConfig {
             ollama_model: "qwen2.5:3b".into(),
             gemini_url: "https://generativelanguage.googleapis.com".into(),
             gemini_model: "gemini-flash-lite-latest".into(),
-            network_policy: "local_only".into(),
+            network_policy: None,
             max_pending: 4,
         }
     }
@@ -196,12 +201,20 @@ impl Host {
                     },
                 },
             )
-            .map_err(|error| format!("could not register character profile health probe: {error}"))?;
+            .map_err(|error| {
+                format!("could not register character profile health probe: {error}")
+            })?;
+        let setsvc = SettingsRuntimeService::new(
+            cfg.data_dir.join("settings.json"),
+            HostSettingsAuthorizer::default(),
+        );
+        let settings_handle = setsvc.handle();
         let mut runtime = RuntimeBuilder::new()
             .register(crash_service)
             .register(pservice)
             .register(diagnostics_service)
             .register(sservice)
+            .register(setsvc)
             .build()
             .map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
@@ -238,14 +251,20 @@ impl Host {
                 vision_enabled: true,
             },
         ];
-        let mut settings = PolicySettings {
-            network_policy: cfg.network_policy.clone(),
-            ..PolicySettings::default()
-        };
-        settings
-            .role_provider_allowlist
-            .insert("surface".into(), vec!["ollama".into(), "google".into()]);
+        let (override_policy, sh) = (cfg.network_policy.clone(), settings_handle.clone());
         let planner: Arc<Planner> = Arc::new(move |_character| {
+            // read per turn so a changed setting applies to the next request; unknown = local_only
+            let stored = sh
+                .with(|st| st.get("network_policy", None))
+                .ok()
+                .and_then(|v| v.as_str().map(String::from));
+            let mut settings = PolicySettings {
+                network_policy: override_policy.clone().or(stored).unwrap_or_default(),
+                ..PolicySettings::default()
+            };
+            settings
+                .role_provider_allowlist
+                .insert("surface".into(), vec!["ollama".into(), "google".into()]);
             select(
                 &table,
                 &settings,
@@ -274,6 +293,7 @@ impl Host {
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
         crate::history::register(&mut dispatcher, store)?;
+        crate::settings::register(&mut dispatcher, settings_handle)?;
         Ok((
             Self {
                 dispatcher,
