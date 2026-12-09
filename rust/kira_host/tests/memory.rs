@@ -160,3 +160,72 @@ fn voice_settings_only_touch_voice_keys() {
     host.close();
     rt.shutdown();
 }
+
+#[test]
+fn conversation_lifecycle_and_character_crud() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let c = call(
+        &host,
+        "chat.create_conversation",
+        json!({"character_id":"kira","title":"a"}),
+    );
+    let id = c["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let p = json!({"character_id":"kira","conversation_id":id});
+    assert_eq!(
+        call(
+            &host,
+            "chat.update_conversation",
+            json!({"character_id":"kira","conversation_id":id,"title":"b","pinned":true})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        call(&host, "chat.archive_conversation", p.clone())["ok"],
+        true
+    );
+    let l = call(
+        &host,
+        "chat.list_conversations",
+        json!({"character_id":"kira"}),
+    );
+    assert!(l["payload"]["conversations"].as_array().unwrap().is_empty());
+    assert_eq!(
+        call(&host, "chat.restore_conversation", p.clone())["ok"],
+        true
+    );
+    let e = call(&host, "chat.export_transcript", p.clone());
+    assert_eq!(e["ok"], true, "{e}");
+    assert_eq!(
+        call(
+            &host,
+            "chat.trash_conversation",
+            json!({"character_id":"ren","conversation_id":id})
+        )["ok"],
+        false
+    );
+    let n = call(
+        &host,
+        "character.create",
+        json!({"name":"Zed","description":"d","prompt":"be zed"}),
+    );
+    assert_eq!(n["ok"], true, "{n}");
+    let zid = n["payload"]["id"].as_str().unwrap().to_string();
+    let u = call(
+        &host,
+        "character.update",
+        json!({"character_id":zid,"name":"Zed2"}),
+    );
+    assert_eq!(u["payload"]["name"], "Zed2", "{u}");
+    assert_eq!(
+        call(&host, "character.delete", json!({"character_id":"kira"}))["ok"],
+        false
+    );
+    let d = call(&host, "character.delete", json!({"character_id":zid}));
+    assert_eq!(d["payload"]["deleted"], true, "{d}");
+    host.close();
+    rt.shutdown();
+}

@@ -1,8 +1,8 @@
 //! `session.*`, `character.*` and `chat.cancel_request` handlers.
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::{
-    CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner,
-    ProfileError,
+    CharacterProfile, CharacterProfileHandle, CharacterProfilePatch, CharacterProfileRepository,
+    ProfileDataCleaner, ProfileError,
 };
 use kira_app::session::{IdentityError, SessionContext, SessionHandle};
 use kira_core::kernel::{ConversationId, RequestId, SessionId};
@@ -189,6 +189,68 @@ where
                 .map_err(profile)?;
             let c = found.ok_or_else(|| bad("Unknown character"))?;
             Ok(profile_json(&c, c.id == active))
+        }),
+    )?;
+
+    let pr2 = profiles.clone();
+    d.register(
+        "character.create",
+        Box::new(move |r| {
+            let name = s(r, "name")?.to_string();
+            let desc = r
+                .payload
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let prompt = r
+                .payload
+                .get("prompt")
+                .and_then(Value::as_str)
+                .map(String::from);
+            let created = pr2
+                .with(|st| {
+                    let c = st.create(&name, &desc)?;
+                    match prompt {
+                        Some(p) => st.update(
+                            &c.id,
+                            CharacterProfilePatch {
+                                system_prompt: Some(p),
+                                ..Default::default()
+                            },
+                        ),
+                        None => Ok(c),
+                    }
+                })
+                .map_err(profile)?;
+            Ok(profile_json(&created, false))
+        }),
+    )?;
+    let pr2 = profiles.clone();
+    d.register(
+        "character.update",
+        Box::new(move |r| {
+            let id = s(r, "character_id")?.to_string();
+            let get = |k: &str| r.payload.get(k).and_then(Value::as_str).map(String::from);
+            let patch = CharacterProfilePatch {
+                name: get("name"),
+                description: get("description"),
+                system_prompt: get("prompt"),
+                ..Default::default()
+            };
+            let (c, active) = pr2
+                .with(|st| Ok((st.update(&id, patch)?, st.active_id().to_string())))
+                .map_err(profile)?;
+            Ok(profile_json(&c, c.id == active))
+        }),
+    )?;
+    let pr2 = profiles.clone();
+    d.register(
+        "character.delete",
+        Box::new(move |r| {
+            let id = s(r, "character_id")?.to_string();
+            let res = pr2.with(|st| st.delete(&id)).map_err(profile)?;
+            Ok(json!({"deleted": res.deleted, "active_id": res.active_id, "cleanup_pending": res.cleanup_pending}))
         }),
     )?;
 

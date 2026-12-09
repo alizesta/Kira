@@ -139,6 +139,55 @@ impl SqliteChatStore {
     }
 
     /// Highest message id for a character (0 when none): the history watermark for forget-all.
+    /// Status-only change (active/archived/trashed); no message is ever deleted here.
+    pub fn set_status(
+        &self,
+        character: &str,
+        conversation: &str,
+        status: &str,
+    ) -> Result<(), String> {
+        if !["active", "archived", "trashed"].contains(&status)
+            || !self.owns(character, conversation)?
+        {
+            return Err("unknown conversation".into());
+        }
+        self.con()
+            .execute(
+                "UPDATE conversations SET status=?, updated_at=datetime('now') WHERE id=? AND character_id=?",
+                params![status, conversation, character],
+            )
+            .map(|_| ())
+            .map_err(e)
+    }
+
+    pub fn update_conversation(
+        &self,
+        character: &str,
+        conversation: &str,
+        title: Option<&str>,
+        pinned: Option<bool>,
+    ) -> Result<(), String> {
+        if !self.owns(character, conversation)? {
+            return Err("unknown conversation".into());
+        }
+        let con = self.con();
+        if let Some(t) = title {
+            con.execute(
+                "UPDATE conversations SET title=?, updated_at=datetime('now') WHERE id=?",
+                params![t, conversation],
+            )
+            .map_err(e)?;
+        }
+        if let Some(p) = pinned {
+            con.execute(
+                "UPDATE conversations SET metadata=json_set(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END,'$.pinned',json(?)), updated_at=datetime('now') WHERE id=?",
+                params![if p { "true" } else { "false" }, conversation],
+            )
+            .map_err(e)?;
+        }
+        Ok(())
+    }
+
     pub fn max_message_id(&self, character: &str) -> Result<i64, String> {
         self.con()
             .query_row(
