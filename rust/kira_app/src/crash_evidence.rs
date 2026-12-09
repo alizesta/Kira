@@ -46,6 +46,9 @@ pub struct CrashEvidence {
     /// Present only for child-process exit evidence; never overloads the reporting thread name.
     #[serde(default)]
     pub process_name: Option<String>,
+    /// Present only for native worker exit evidence.
+    #[serde(default)]
+    pub worker_name: Option<String>,
     pub payload_kind: PanicPayloadKind,
     pub source_location_present: bool,
     #[serde(default)]
@@ -72,6 +75,7 @@ impl CrashEvidence {
                 .unwrap_or(0),
             thread_name,
             process_name: None,
+            worker_name: None,
             payload_kind,
             source_location_present,
             exit_code: None,
@@ -94,14 +98,15 @@ impl CrashEvidence {
                 .duration_since(UNIX_EPOCH)
                 .map(|value| value.as_millis().min(u128::from(u64::MAX)) as u64)
                 .unwrap_or(0),
-            thread_name: if kind == CrashEvidenceKind::ChildProcessExit {
-                thread::current().name()
-                    .map(sanitize_thread_name)
-                    .unwrap_or_else(|| "unnamed".to_owned())
-            } else {
-                sanitize_thread_name(name)
-            },
+            thread_name: thread::current().name()
+                .map(sanitize_thread_name)
+                .unwrap_or_else(|| "unnamed".to_owned()),
             process_name: if kind == CrashEvidenceKind::ChildProcessExit {
+                Some(sanitize_thread_name(name))
+            } else {
+                None
+            },
+            worker_name: if kind == CrashEvidenceKind::NativeWorkerExit {
                 Some(sanitize_thread_name(name))
             } else {
                 None
@@ -144,6 +149,7 @@ fn sanitize_thread_name(value: &str) -> String {
 fn sanitize_crash_evidence(mut evidence: CrashEvidence) -> CrashEvidence {
     evidence.thread_name = sanitize_thread_name(&evidence.thread_name);
     evidence.process_name = evidence.process_name.map(|name| sanitize_thread_name(&name));
+    evidence.worker_name = evidence.worker_name.map(|name| sanitize_thread_name(&name));
     evidence
 }
 
@@ -689,6 +695,7 @@ mod tests {
             captured_at_unix_ms: 1,
             thread_name: "test_worker".into(),
             process_name: None,
+            worker_name: None,
             payload_kind: PanicPayloadKind::String,
             source_location_present: true,
             exit_code: None,
@@ -838,7 +845,8 @@ mod tests {
         assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
         assert_eq!(records[0].payload_kind, PanicPayloadKind::None);
         assert_eq!(records[0].exit_code, Some(17));
-        assert_eq!(records[0].thread_name, "worker");
+        assert_eq!(records[0].worker_name.as_deref(), Some("worker"));
+        assert_ne!(records[0].thread_name, "worker");
         assert!(!records[0].source_location_present);
         assert_eq!(records[1].kind, CrashEvidenceKind::ChildProcessExit);
         assert_eq!(records[1].payload_kind, PanicPayloadKind::None);
@@ -1019,6 +1027,7 @@ mod tests {
         assert_eq!(restored.thread_name, "worker");
         assert_eq!(restored.kind, CrashEvidenceKind::ChildProcessExit);
         assert_eq!(restored.process_name.as_deref(), Some("KiraUpdater"));
+        assert_eq!(restored.worker_name, None);
         assert_eq!(restored.exit_code, Some(17));
         fs::remove_file(path).expect("remove test evidence file");
     }
@@ -1077,6 +1086,7 @@ mod tests {
             serde_json::from_str(legacy).expect("legacy crash evidence remains readable");
         assert_eq!(restored.kind, CrashEvidenceKind::Panic);
         assert_eq!(restored.process_name, None);
+        assert_eq!(restored.worker_name, None);
         assert_eq!(restored.exit_code, None);
         assert_eq!(restored.sequence, 7);
     }
