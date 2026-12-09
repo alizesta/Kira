@@ -56,6 +56,26 @@ def test_crash_is_recorded(tmp_path):
         run_planned_turn(Agent(tmp_path), lambda: {}["x"], store)
     assert store.seen[-1] == "failed"
 
+def test_terminal_store_failure_does_not_mask_original_plan_error(tmp_path):
+    class StoreWithTerminalFailure:
+        def __init__(self):
+            self.transitions = []
+
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            self.transitions.append(target)
+            if target == "failed":
+                raise OSError("terminal persistence unavailable")
+
+    store = StoreWithTerminalFailure()
+
+    with pytest.raises(KeyError):
+        run_planned_turn(Agent(tmp_path), lambda: {}["original-failure"], store)
+
+    assert store.transitions == ["admitted", "context_ready", "model_turn", "failed"]
+
 
 def test_run_store_failure_blocks_the_planned_turn(tmp_path):
     class UnavailableStore:
