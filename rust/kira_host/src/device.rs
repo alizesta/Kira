@@ -43,7 +43,84 @@ fn p<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a Value> {
     r.payload.get(k)
 }
 
-pub fn register<A>(d: &mut Dispatcher, h: SettingsHandle<A>) -> Result<(), String>
+/// Bounded in-memory console of Host command failures (code + command only, never payloads).
+#[derive(Default)]
+pub struct ConsoleLog {
+    entries: std::sync::Mutex<std::collections::VecDeque<Value>>,
+}
+
+const CONSOLE_CAP: usize = 1000;
+
+impl ConsoleLog {
+    pub fn record(&self, level: &str, message: &str) {
+        if let Ok(mut g) = self.entries.lock() {
+            if g.len() >= CONSOLE_CAP {
+                g.pop_front();
+            }
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            g.push_back(json!({"ts_ms": ts, "level": level, "message": message}));
+        }
+    }
+
+    /// Record a failed command response; successful ones are ignored.
+    pub fn observe(&self, command: &str, response: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(response) else {
+            return;
+        };
+        if v["ok"] == true {
+            return;
+        }
+        let code = v["error"]["code"].as_str().unwrap_or("unknown");
+        let level = if matches!(code, "internal_error" | "bridge_closed") {
+            "error"
+        } else {
+            "warning"
+        };
+        self.record(level, &format!("{command} failed: {code}"));
+    }
+
+    fn snapshot(&self, limit: usize, query: &str, level: &str) -> Vec<Value> {
+        let rank = |l: &str| {
+            ["debug", "info", "warning", "error", "critical", "fatal"]
+                .iter()
+                .position(|x| *x == l)
+                .unwrap_or(0)
+        };
+        let q = query.to_lowercase();
+        let g = match self.entries.lock() {
+            Ok(g) => g,
+            Err(_) => return vec![],
+        };
+        let mut out: Vec<Value> = g
+            .iter()
+            .filter(|e| level == "all" || rank(e["level"].as_str().unwrap_or("")) >= rank(level))
+            .filter(|e| {
+                q.is_empty()
+                    || e["message"]
+                        .as_str()
+                        .is_some_and(|m| m.to_lowercase().contains(&q))
+            })
+            .cloned()
+            .collect();
+        let skip = out.len().saturating_sub(limit);
+        out.drain(..skip);
+        out
+    }
+
+    fn clear(&self) {
+        if let Ok(mut g) = self.entries.lock() {
+            g.clear();
+        }
+    }
+}
+
+pub fn register<A>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    console: std::sync::Arc<ConsoleLog>,
+) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
 {
@@ -182,8 +259,23 @@ where
         json!({"available": false, "models": []}),
     )?;
     fixed(d, "news.list", json!({"posts": []}))?;
-    fixed(d, "console.snapshot", json!({"entries": []}))?;
-    fixed(d, "console.clear", json!({"cleared": true}))?;
+    let c = console.clone();
+    d.register(
+        "console.snapshot",
+        Box::new(move |r| {
+            let limit = p(r, "limit").and_then(Value::as_u64).unwrap_or(200) as usize;
+            let query = p(r, "query").and_then(Value::as_str).unwrap_or("");
+            let level = p(r, "level").and_then(Value::as_str).unwrap_or("all");
+            Ok(json!({"entries": c.snapshot(limit, query, level)}))
+        }),
+    )?;
+    d.register(
+        "console.clear",
+        Box::new(move |_| {
+            console.clear();
+            Ok(json!({"cleared": true}))
+        }),
+    )?;
     fixed(d, "chat.activity_snapshot", json!({"active": []}))?;
     fixed(d, "chat.get_turn_attachments", json!({"attachments": []}))?;
     // fail closed: nothing is permitted until a Game Mode owner exists

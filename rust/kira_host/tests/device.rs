@@ -122,3 +122,39 @@ fn vision_settings_are_real_but_protected_keys_need_a_grant() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn console_records_failures_filters_and_clears() {
+    let (_d, h, mut rt) = host();
+    call(
+        &h,
+        "providers.set_default_route",
+        json!({"route_id":"nope"}),
+    );
+    call(&h, "vision.snapshot", json!({"session_id":"s"}));
+    let all = call(&h, "console.snapshot", json!({}));
+    assert_eq!(
+        all["payload"]["entries"].as_array().unwrap().len(),
+        2,
+        "{all}"
+    );
+    let q = call(
+        &h,
+        "console.snapshot",
+        json!({"query":"adapter_unavailable"}),
+    );
+    assert_eq!(q["payload"]["entries"].as_array().unwrap().len(), 1);
+    let e = call(&h, "console.snapshot", json!({"level":"error"}));
+    assert!(e["payload"]["entries"].as_array().unwrap().is_empty());
+    let l = call(&h, "console.snapshot", json!({"limit":1}));
+    assert_eq!(l["payload"]["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(call(&h, "console.clear", json!({}))["ok"], true);
+    assert!(
+        call(&h, "console.snapshot", json!({}))["payload"]["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    h.close();
+    rt.shutdown();
+}

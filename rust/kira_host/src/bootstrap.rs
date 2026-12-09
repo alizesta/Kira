@@ -145,6 +145,7 @@ pub struct Host {
     events: Subscription<HostEvent>,
     crash_evidence: CrashEvidenceHandle,
     diagnostics: DiagnosticsHandle,
+    console: Arc<crate::device::ConsoleLog>,
 }
 
 pub fn default_kira() -> CharacterProfile {
@@ -319,7 +320,8 @@ impl Host {
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
-        crate::device::register(&mut dispatcher, settings_handle.clone())?;
+        let console = Arc::new(crate::device::ConsoleLog::default());
+        crate::device::register(&mut dispatcher, settings_handle.clone(), console.clone())?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
@@ -339,13 +341,22 @@ impl Host {
                 events,
                 crash_evidence,
                 diagnostics,
+                console,
             },
             runtime,
         ))
     }
 
     pub fn handle(&self, raw: &str) -> String {
-        self.dispatcher.dispatch(raw)
+        let out = self.dispatcher.dispatch(raw);
+        let command = serde_json::from_str::<serde_json::Value>(raw)
+            .ok()
+            .and_then(|v| v["command"].as_str().map(String::from))
+            .unwrap_or_else(|| "unparsed".into());
+        if !command.starts_with("console.") {
+            self.console.observe(&command, &out);
+        }
+        out
     }
 
     pub fn unimplemented(&self) -> Vec<String> {
