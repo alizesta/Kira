@@ -129,6 +129,8 @@ Fixed Runtime recovery retry ownership. `SettingsRuntimeService` previously cons
 
 Strengthened the sensitive-field schema boundary further: names classified as secret-like (`key`, `*_key`, `token`, `*_token`, `*_secret`, credentials/password aliases, and private/signing/encryption keys) must be explicitly marked `sensitive` in every `SettingSpec`. This prevents a schema from routing a credential-shaped setting through ordinary `set/get`; sensitive specs still require a global string with an empty default. Expanded `schema_rejects_sensitive_settings_outside_global_empty_string_contract` to reject a secret-shaped spec incorrectly marked non-sensitive. Source commit: `fc2bdc4997c9b2f6181f26aa2f3018ff5cd055db`. The existing schema regression count is unchanged; test remains unexecuted.
 
+Bounded the Settings catalogue search input to `MAX_SEARCH_QUERY_BYTES = 512` before normalization, preventing arbitrarily large IPC search strings from causing unbounded allocation/work. Added typed `SettingsError::InvalidSearchQuery` and extended the existing search regression with a multibyte Persian query that exceeds the byte ceiling. Source commit: `4e5facd01d7a85e6de88c6089fecaec9c1413a7f`. This extends the existing regression; the authored test count remains 31 and has not been executed.
+
 ### Remaining KRP-020 acceptance
 
 1. Run `cargo test -p kira-app`, `cargo clippy -p kira-app --all-targets`, and the Windows-target build/test on the owner's supported environment; fix every failure.
