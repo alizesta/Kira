@@ -108,6 +108,20 @@ fn skip_sensitive_value(
     }
 }
 
+fn has_url_userinfo(value: &str) -> bool {
+    let candidate = value.trim_matches(|character: char| {
+        matches!(character, '"' | '\'' | '(' | '[' | '{' | '<' | ')' | ']' | '}' | '>' | ',')
+    });
+    let Some((_, authority_and_path)) = candidate.split_once("://") else {
+        return false;
+    };
+    let authority = authority_and_path
+        .split(|character| matches!(character, '/' | '?' | '#'))
+        .next()
+        .unwrap_or_default();
+    authority.contains('@')
+}
+
 fn is_compact_jwt(value: &str) -> bool {
     let candidate = value.trim_matches(|character: char| {
         !character.is_ascii_alphanumeric() && character != '_' && character != '-'
@@ -180,7 +194,7 @@ fn safe_text(value: &str, limit: usize) -> String {
                 candidate.len() >= 16
                     && token_prefix.iter().any(|prefix| candidate.starts_with(prefix))
             });
-        if contains_provider_token || is_compact_jwt(word) {
+        if contains_provider_token || is_compact_jwt(word) || has_url_userinfo(word) {
             output.push_str("[REDACTED]");
         } else if is_private_path_token(word) {
             output.push_str("[PATH_REDACTED]");
@@ -422,6 +436,19 @@ mod tests {
         let safe = safe_text(&format!("provider returned \"{token}\","), 1024);
         assert!(!safe.contains(token));
         assert!(safe.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_credentials_embedded_in_url_userinfo() {
+        let safe = safe_text(
+            "database https://alice:db-password@db.internal:5432/kira and postgres://service:sql-secret@localhost/kira",
+            1024,
+        );
+        assert!(!safe.contains("alice"));
+        assert!(!safe.contains("db-password"));
+        assert!(!safe.contains("service"));
+        assert!(!safe.contains("sql-secret"));
+        assert_eq!(safe.matches("[REDACTED]").count(), 2);
     }
 
     #[test]
