@@ -230,7 +230,6 @@ where
         ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),
         ("news.refresh", "the news client"),
-        ("chat.delete_turn_messages", "turn deletion"),
         ("emotion.set_traits", "trait editing"),
         ("coding.stop", "the coding session"),
     ] {

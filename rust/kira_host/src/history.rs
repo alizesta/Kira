@@ -115,6 +115,31 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
             Ok(json!({"conversation_id": text(r, "conversation_id")?, "message_count": msgs.len(), "transcript": transcript}))
         }),
     )?;
+    let s = store.clone();
+    d.register(
+        "chat.delete_turn_messages",
+        Box::new(move |r| {
+            let roles: Vec<String> = r
+                .payload
+                .get("roles")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let n = s
+                .delete_turn(
+                    text(r, "character_id")?,
+                    text(r, "conversation_id")?,
+                    text(r, "turn_id")?,
+                    &roles,
+                )
+                .map_err(|_| bad("Unknown conversation"))?;
+            Ok(json!({"deleted": n}))
+        }),
+    )?;
     d.register(
         "chat.get_messages",
         Box::new(move |r| {

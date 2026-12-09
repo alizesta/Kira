@@ -33,6 +33,17 @@ pub trait ChatStore: Send + Sync {
         role: &str,
         text: &str,
     ) -> Result<u64, String>;
+    /// Append tagged with the turn it belongs to (default: untagged).
+    fn append_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        role: &str,
+        text: &str,
+        _turn: &str,
+    ) -> Result<u64, String> {
+        self.append(character, conversation, role, text)
+    }
     fn recent(
         &self,
         character: &str,
@@ -277,7 +288,7 @@ impl ChatService {
         }
         let saved = self
             .store
-            .append(character, &job.conversation, "user", &job.text);
+            .append_turn(character, &job.conversation, "user", &job.text, &rid);
         match saved {
             Ok(id) => self.emit(
                 "message_saved",
@@ -340,9 +351,9 @@ impl ChatService {
             .run(&plan, &model, &job.token.flag(), &mut emit_chunk);
         match outcome {
             Run::Completed { text, route_id } => {
-                if let Ok(id) = self
-                    .store
-                    .append(character, &job.conversation, "assistant", &text)
+                if let Ok(id) =
+                    self.store
+                        .append_turn(character, &job.conversation, "assistant", &text, &rid)
                 {
                     self.emit(
                         "message_saved",
@@ -360,9 +371,13 @@ impl ChatService {
             }
             Run::Cancelled { partial } => {
                 if !partial.is_empty() {
-                    let _ = self
-                        .store
-                        .append(character, &job.conversation, "assistant", &partial);
+                    let _ = self.store.append_turn(
+                        character,
+                        &job.conversation,
+                        "assistant",
+                        &partial,
+                        &rid,
+                    );
                 }
                 finish(
                     Status::Cancelled,

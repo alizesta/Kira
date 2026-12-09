@@ -234,13 +234,14 @@ impl SqliteChatStore {
     }
 }
 
-impl ChatStore for SqliteChatStore {
-    fn append(
+impl SqliteChatStore {
+    fn insert(
         &self,
         character: &str,
         conversation: &str,
         role: &str,
         text: &str,
+        turn: Option<&str>,
     ) -> Result<u64, String> {
         if !["user", "assistant", "system"].contains(&role) {
             return Err("invalid role".into());
@@ -248,8 +249,14 @@ impl ChatStore for SqliteChatStore {
         self.create_conversation(character, conversation, "", &json!({}))?;
         let con = self.con();
         con.execute(
-            "INSERT INTO messages(role, content, created_at, character_id, conversation_id, metadata, status) VALUES (?, ?, datetime('now'), ?, ?, '{}', 'complete')",
-            params![role, text, character, conversation],
+            "INSERT INTO messages(role, content, created_at, character_id, conversation_id, metadata, status) VALUES (?, ?, datetime('now'), ?, ?, ?, 'complete')",
+            params![
+                role,
+                text,
+                character,
+                conversation,
+                turn.map_or_else(|| "{}".to_owned(), |t| json!({"turn_id": t}).to_string())
+            ],
         )
         .map_err(e)?;
         con.execute(
@@ -258,6 +265,56 @@ impl ChatStore for SqliteChatStore {
         )
         .map_err(e)?;
         Ok(con.last_insert_rowid() as u64)
+    }
+
+    /// Delete the chosen roles of one turn (explicit user action); other turns are untouched.
+    pub fn delete_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+        roles: &[String],
+    ) -> Result<usize, String> {
+        if !self.owns(character, conversation)? {
+            return Err("unknown conversation".into());
+        }
+        let con = self.con();
+        let mut n = 0;
+        for role in roles
+            .iter()
+            .filter(|r| ["user", "assistant"].contains(&r.as_str()))
+        {
+            n += con
+                .execute(
+                    "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND role=? AND json_valid(metadata) AND json_extract(metadata,'$.turn_id')=?",
+                    params![character, conversation, role, turn],
+                )
+                .map_err(e)?;
+        }
+        Ok(n)
+    }
+}
+
+impl ChatStore for SqliteChatStore {
+    fn append(
+        &self,
+        character: &str,
+        conversation: &str,
+        role: &str,
+        text: &str,
+    ) -> Result<u64, String> {
+        self.insert(character, conversation, role, text, None)
+    }
+
+    fn append_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        role: &str,
+        text: &str,
+        turn: &str,
+    ) -> Result<u64, String> {
+        self.insert(character, conversation, role, text, Some(turn))
     }
 
     fn recent(

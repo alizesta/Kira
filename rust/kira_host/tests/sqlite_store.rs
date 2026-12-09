@@ -149,3 +149,28 @@ fn history_commands_over_ipc() {
         json!([])
     );
 }
+
+#[test]
+fn delete_turn_removes_only_the_chosen_roles_of_that_turn() {
+    use kira_host::chat::ChatStore;
+    let dir = tempfile::tempdir().unwrap();
+    let s = kira_host::sqlite_store::SqliteChatStore::open(&dir.path().join("c.db")).unwrap();
+    s.append_turn("kira", "c", "user", "q1", "t1").unwrap();
+    s.append_turn("kira", "c", "assistant", "a1", "t1").unwrap();
+    s.append_turn("kira", "c", "user", "q2", "t2").unwrap();
+    assert_eq!(
+        s.delete_turn("kira", "c", "t1", &["assistant".to_string()])
+            .unwrap(),
+        1
+    );
+    assert!(s
+        .delete_turn("ren", "c", "t1", &["user".to_string()])
+        .is_err());
+    let left: Vec<String> = s
+        .messages("kira", "c", 10, 0)
+        .unwrap()
+        .iter()
+        .map(|m| m["content"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(left, vec!["q1", "q2"]);
+}
