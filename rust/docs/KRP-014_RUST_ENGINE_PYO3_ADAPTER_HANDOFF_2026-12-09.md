@@ -126,3 +126,15 @@ Plan and Kode are not migrated to HarnessEngine:
 - These profile wrappers do not move the model/action loop to Rust. Wrapping either whole loop inside a single ActionPort would retain the second loop and fail the single-runtime objective.
 
 Current source test inventory after the latest fetch: tests/test_harness_native_runtime.py — 30 methods; tests/test_harness_native_pending_store.py — 11; tests/test_harness_native_engine.py — 7; rust/kira_harness_core/tests/engine_loop.rs — 22 cases; rust/kira_harness_core/tests/verify_native_handoff.rs — 7 cases. All counts are source inventory, not pass results.
+
+## Addendum — planned Run character binding
+
+A source review of the real ToolAgent caller found that run_planned_turn was called without its optional character_id, while the helper defaulted every such Run to `kira`. The active `_turn_session_id` is explicitly the character scope used by ToolAgent, TaskPlan and system-access policy. This caused planned Run records for Ren/Mika to be attributed to Kira.
+
+The helper now infers the Run's character from the active session when no override is supplied, with the existing Kira fallback retained for ownerless turns. An explicit `character_id` remains authoritative. Added parameterized Ren/Mika regression cases and an explicit-override case in `tests/test_harness_plan_profile.py`.
+
+Source commits:
+- `8466e32175ced18a1a06aa1bec930ce1d5aa74d7` — fix planned Run character binding.
+- `537a16fbb5fa39062bbff8af66226a64e97ddfa9` — add character-scope regressions.
+
+These tests are authored but not executed in this environment; no Rust/PyO3 build or runtime acceptance is claimed. KRP-014 remains in progress, and the Plan/Kode model/action loops are still Python-owned.
