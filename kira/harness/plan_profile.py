@@ -25,7 +25,14 @@ def verified_executor(registry, policy):
     return Dispatcher(registry, file_verifiers(policy) if policy is not None else None)
 
 
-def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -> dict:
+def run_planned_turn(
+    agent,
+    turn,
+    store=None,
+    character_id: str | None = None,
+    *,
+    resume_plan: bool = False,
+) -> dict:
     """Run a planned turn with its TaskPlan durably bound to the exact Harness Run."""
     if store is None:
         return turn()
@@ -64,11 +71,12 @@ def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -
         # durable Run cannot be advanced into the active state.
         to(S.ADMITTED, S.CONTEXT_READY)
 
-        # A resumed plan already exists before this model turn. Bind and persist it
-        # before any model/action work so a crash cannot leave it pointing at an older Run.
-        active_plan = agent.tasks.active(owner)
-        if active_plan is not None:
-            persist_plan_binding(active_plan)
+        # Only an explicit resume belongs to the existing TaskPlan. A fresh request may
+        # coexist with an older paused plan, but must never steal that plan's Run binding.
+        if resume_plan:
+            active_plan = agent.tasks.active(owner)
+            if active_plan is not None:
+                persist_plan_binding(active_plan)
 
         to(S.MODEL_TURN)
         policy = getattr(agent, "policy", None)
