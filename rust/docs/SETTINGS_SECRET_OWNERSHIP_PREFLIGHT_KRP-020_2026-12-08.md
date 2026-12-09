@@ -147,3 +147,14 @@ Aligned secret-name path handling with the canonical dotted-key contract: `is_se
 ### Current rollback and data-safety boundary
 
 Revert the KRP-020 implementation commits to remove the Rust Settings slice; do not delete or rewrite the existing Python settings/profile files as rollback. No live owner settings file was touched. The repository-level backup and import protections are source-implemented but await execution on Windows. The current work does not certify production cutover or owner-data migration.
+
+
+## Import secret binding across reordered arrays — 2026-12-09
+
+The previous import restoration walked arrays with `zip`, pairing existing secret material by array position. Reordering two provider/server entries could therefore attach one record's saved credential to another entry. The restoration path now requires unique stable identity when a non-empty array contains secret-bearing data: `id`, `provider_id`, `server_id` or `uuid`. Existing secret values are restored only to an imported object with the same identity. If the array has no unique stable identity, or its type changes around secret-bearing data, import returns `InvalidImport` before committing; it does not guess by index. Deleting an entire secret-bearing array remains an explicit empty-array operation.
+
+Added two focused regressions:
+- `import_restores_array_secrets_by_stable_id_after_reordering`: reverses two service entries and verifies both DPAPI-like test secrets remain attached to their original IDs; an imported attacker-supplied credential is stripped.
+- `import_rejects_reordered_secret_arrays_without_stable_identity`: refuses an ambiguous array and verifies the live Settings document is unchanged.
+
+KRP-020 now has **35 focused regression tests authored, 0 run here**. Source/test commit: `d30967ebf26467702e61a406578017b8337732cc`. Cargo/rustc and a local checkout remain unavailable here; no GitHub Actions were run. The live user settings file and credentials were not accessed.
