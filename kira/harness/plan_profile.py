@@ -101,10 +101,11 @@ def run_planned_turn(
         plan_id = getattr(agent, "_turn_plan_ids", {}).get(owner)
         plan = agent.tasks.get(plan_id, session_id=owner) if plan_id else None
         if plan is None or plan.updated < started:
-            # The mapping was never populated in some production paths. The TaskStore
-            # remains authoritative; use its current session-scoped plan as a fallback.
+            # The mapping is absent in some production paths. The TaskStore remains
+            # authoritative, but only this Run's explicit binding is eligible; timestamps
+            # can move backwards or forwards and must never identify an unrelated old plan.
             latest = agent.tasks.latest(owner)
-            plan = latest if latest is not None and (latest.run_id == run_id or latest.updated >= started) else None
+            plan = latest if latest is not None and latest.run_id == run_id else None
         if plan is not None:
             # Always save here, even if TaskStore.new already set run_id: an earlier
             # in-turn save may have failed or been interrupted.
