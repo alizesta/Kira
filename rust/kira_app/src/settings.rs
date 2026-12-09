@@ -2410,11 +2410,24 @@ mod tests {
     #[test]
     fn reset_is_one_atomic_operation_and_never_resets_secrets() {
         let mut service = open_service(MemoryRepository::default(), None);
-        service.set("enabled", Value::Bool(false), None).expect("write");
+        service.set("enabled", Value::Bool(false), None).expect("unrelated setting");
+        service.set("network_policy", Value::String("cloud_permitted".into()), None)
+            .expect("connection setting");
         service.set_secret("tavily_api_key", b"keep", None).expect("secret");
-        let result = service.reset(None, Some("preferences"), None).expect("reset");
-        assert!(result.reset.contains(&"enabled".to_owned()));
-        assert_eq!(service.get("enabled", None).expect("reset value"), Value::Bool(true));
+        let revision_before_reset = service.revision();
+
+        let result = service.reset(None, Some("connections"), None).expect("reset");
+        assert!(result.reset.contains(&"network_policy".to_owned()));
+        assert!(!result.reset.contains(&"tavily_api_key".to_owned()));
+        assert_eq!(result.revision, revision_before_reset + 1);
+        assert_eq!(
+            service.get("network_policy", None).expect("reset value"),
+            Value::String("local_only".into())
+        );
+        assert_eq!(
+            service.get("enabled", None).expect("unrelated setting"),
+            Value::Bool(false)
+        );
         assert_eq!(
             service.get("tavily_api_key", None).expect("secret status"),
             serde_json::json!({"configured": true})
