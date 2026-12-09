@@ -687,6 +687,30 @@ mod tests {
     }
 
     #[test]
+    fn crash_evidence_file_sink_errors_have_typed_safe_envelopes() {
+        let cases = [
+            (
+                CrashEvidenceFileSinkError::InvalidLimit,
+                "diagnostics.crash_evidence.invalid_limit",
+            ),
+            (
+                CrashEvidenceFileSinkError::FileUnavailable,
+                "diagnostics.crash_evidence.file_unavailable",
+            ),
+            (
+                CrashEvidenceFileSinkError::ExistingFileTooLarge,
+                "diagnostics.crash_evidence.file_too_large",
+            ),
+        ];
+
+        for (error, expected_code) in cases {
+            assert_eq!(error.code(), expected_code);
+            assert!(!error.safe_message().contains("A:"));
+            assert!(!error.safe_message().contains("/"));
+        }
+    }
+
+    #[test]
     fn jsonl_crash_evidence_sink_rejects_invalid_limits_and_oversized_files() {
         use std::fs::{self, OpenOptions};
 
