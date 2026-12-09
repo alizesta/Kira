@@ -36,16 +36,25 @@ fn sensitive_key(key: &str) -> bool {
 }
 
 fn is_private_path_token(value: &str) -> bool {
-    let bytes = value.as_bytes();
+    // Error messages commonly wrap paths in punctuation, e.g.
+    // "failed to open (/home/user/config.json)". Strip only surrounding
+    // delimiters before checking the path root; never normalize the path.
+    let candidate = value.trim_matches(|character: char| {
+        matches!(
+            character,
+            '(' | '[' | '{' | '<' | ')' | ']' | '}' | '>' | '"' | '\'' | ',' | ';'
+        )
+    });
+    let bytes = candidate.as_bytes();
     (bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/'))
-        || value.contains('\\')
-        || value.starts_with("\\\\")
+        || candidate.contains('\\')
+        || candidate.starts_with("\\\\")
         || ["/home/", "/Users/", "/mnt/", "/var/", "/tmp/", "/opt/", "/root/"]
             .iter()
-            .any(|prefix| value.starts_with(prefix))
+            .any(|prefix| candidate.starts_with(prefix))
 }
 
 fn safe_text(value: &str, limit: usize) -> String {
@@ -274,6 +283,19 @@ mod tests {
         assert!(!safe.contains("supersecret"));
         assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
         assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
+    }
+
+    #[test]
+    fn redacts_private_paths_wrapped_in_error_punctuation() {
+        let safe = safe_text(
+            r#"failed to open (/home/alize/.config/kira/token.json), also [C:\Users\Alize\AppData\Local\secret]."#,
+            1024,
+        );
+        assert!(!safe.contains("/home/alize"));
+        assert!(!safe.contains("token.json"));
+        assert!(!safe.contains(r#"C:\Users"#));
+        assert!(!safe.contains("AppData"));
+        assert!(safe.contains("[PATH_REDACTED]"));
     }
 
     #[test]
