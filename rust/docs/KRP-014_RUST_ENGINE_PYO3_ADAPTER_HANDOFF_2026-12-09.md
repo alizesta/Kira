@@ -160,11 +160,12 @@ Changes:
 - Newly created plans inherit the Run ID during their owning turn, so any successful TaskStore save inside the turn already carries the correct binding.
 - Final binding now falls back to the authoritative session-scoped `TaskStore.latest()` when `_turn_plan_ids` is absent/stale and always persists the final binding; a failed save restores the in-memory previous Run ID and fails the Run closed.
 
-Added three Plan regressions in `tests/test_harness_plan_profile.py`:
+Added six Plan regressions in `tests/test_harness_plan_profile.py`:
 - `test_new_task_plan_run_id_is_saved_during_the_turn`
 - `test_task_plan_is_bound_before_a_resumed_turn_starts`
 - `test_task_plan_run_binding_survives_a_mid_turn_failure`
 - `test_task_run_scope_only_binds_the_matching_character`
 - `test_task_run_scope_is_restored_after_an_exception`
+- `test_latest_plan_fallback_binds_without_mapping_after_clock_change`
 
-The Plan test inventory is now **18 methods authored, 0 run here**; Kode remains **14 methods authored, 0 run here**. Source commits: `72239b893fdcbd5cb32e6e26d2f7cb9d25fb174b` (context-local TaskStore binding), `e6fdb32b1204b43509770bd5213f06ee56951dd9` (Plan wrapper integration), and `f6914a5bbe58cdfc30f84189c3ef0c6d1b4176dc` (three regressions), plus `434d4fe74eaceb9866ad1c484ec0e1fcc505096e` (character-scope and ContextVar cleanup regressions) and `1368b323f5d180d399e83e41b1444378191bff32` (clock-safe latest-plan fallback). No GitHub Actions were run. Cargo/rustc and a local checkout remain unavailable; no runtime acceptance is claimed.
+The Plan test inventory is now **19 methods authored, 0 run here**; Kode remains **14 methods authored, 0 run here**. Source commits: `72239b893fdcbd5cb32e6e26d2f7cb9d25fb174b` (context-local TaskStore binding), `e6fdb32b1204b43509770bd5213f06ee56951dd9` (Plan wrapper integration), and `f6914a5bbe58cdfc30f84189c3ef0c6d1b4176dc` (three regressions), plus `434d4fe74eaceb9866ad1c484ec0e1fcc505096e` (character-scope and ContextVar cleanup regressions) and `1368b323f5d180d399e83e41b1444378191bff32` (clock-safe latest-plan fallback), plus `33bb86097d841193f2e313e8a9838173d1e87041` (fallback regression). No GitHub Actions were run. Cargo/rustc and a local checkout remain unavailable; no runtime acceptance is claimed.
