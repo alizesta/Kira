@@ -112,6 +112,7 @@ pub enum StartupHealthPhase {
     Built,
     Ready,
     Healthy,
+    RuntimeStopped,
     Closed,
 }
 
@@ -152,7 +153,7 @@ impl StartupHealthHandle {
     /// Returns false when running without the Windows startup guard.
     pub fn mark_clean_shutdown(&self) -> Result<bool, StartupHealthError> {
         let mut state = self.state.lock().map_err(|_| StartupHealthError::LockPoisoned)?;
-        if state.phase != StartupHealthPhase::Healthy {
+        if state.phase != StartupHealthPhase::RuntimeStopped {
             return Err(StartupHealthError::InvalidState);
         }
         if let Some(guard) = &state.guard {
@@ -232,7 +233,11 @@ impl Service for StartupHealthRuntimeService {
     }
 
     fn stop(&mut self) {
-        // The host must signal clean shutdown after Runtime::shutdown returns.
+        let mut state = self.state.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if matches!(state.phase, StartupHealthPhase::Ready | StartupHealthPhase::Healthy) {
+            state.phase = StartupHealthPhase::RuntimeStopped;
+        }
     }
 }
 
@@ -522,7 +527,12 @@ mod tests {
             parent_process_id().map(u64::from)
         );
         assert!(healthy["timestamp"].as_str().is_some_and(|value| value.ends_with('Z')));
+        assert_eq!(
+            handle.mark_clean_shutdown(),
+            Err(StartupHealthError::InvalidState)
+        );
         runtime.shutdown();
+        assert_eq!(handle.phase().expect("phase"), StartupHealthPhase::RuntimeStopped);
         assert!(handle.mark_clean_shutdown().expect("clean shutdown"));
         assert_eq!(
             fs::read_to_string(directory.join("CLOSED.txt")).expect("closed marker"),
@@ -570,6 +580,7 @@ mod tests {
         runtime.start().expect("start");
         assert!(!handle.mark_healthy().expect("disabled healthy"));
         runtime.shutdown();
+        assert_eq!(handle.mark_healthy(), Err(StartupHealthError::InvalidState));
         assert!(!handle.mark_clean_shutdown().expect("disabled clean shutdown"));
     }
 }
