@@ -1142,6 +1142,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-vision"
+version = "0.1.0"
+dependencies = [
+ "kira-core",
+]
+
+[[package]]
 name = "kira-voice-asr-bridge"
 version = "0.1.0"
 dependencies = [
