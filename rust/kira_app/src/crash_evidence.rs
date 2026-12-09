@@ -187,15 +187,30 @@ impl CrashEvidenceSink for JsonlCrashEvidenceFileSink {
         if state.failed {
             return Err(());
         }
-        let next_size = state.bytes_written.checked_add(record_bytes).ok_or(())?;
-        if next_size > self.max_bytes {
+        let current_size = match state.file.seek(SeekFrom::End(0)) {
+            Ok(size) => size,
+            Err(_) => {
+                state.failed = true;
+                return Err(());
+            }
+        };
+        if current_size != state.bytes_written {
+            state.failed = true;
             return Err(());
         }
-        let write_result = state.file
-            .seek(SeekFrom::End(0))
-            .and_then(|_| state.file.write_all(&line))
-            .and_then(|_| state.file.sync_data());
-        if write_result.is_err() {
+        let Some(next_size) = state.bytes_written.checked_add(record_bytes) else {
+            state.failed = true;
+            return Err(());
+        };
+        if next_size > self.max_bytes {
+            state.failed = true;
+            return Err(());
+        }
+        if state.file.write_all(&line).is_err() {
+            state.failed = true;
+            return Err(());
+        }
+        if state.file.sync_data().is_err() {
             state.failed = true;
             return Err(());
         }
@@ -796,6 +811,39 @@ mod tests {
         let restored: CrashEvidence = serde_json::from_str(contents.trim()).expect("JSONL record");
         assert_eq!(restored, safe_record);
         assert_eq!(restored.thread_name, "worker");
+        fs::remove_file(path).expect("remove test evidence file");
+    }
+
+    #[test]
+    fn crash_evidence_jsonl_sink_fails_closed_when_file_changes_externally() {
+        use std::fs::{self, OpenOptions};
+        use std::io::Write;
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-external-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create crash evidence file");
+        let sink = JsonlCrashEvidenceFileSink::new(file, 1024).expect("file sink");
+
+        let mut external = OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open external writer");
+        external.write_all(b"external append\\n").expect("append externally");
+        drop(external);
+        let external_size = fs::metadata(&path).expect("metadata").len();
+
+        assert!(sink.record(&evidence(1)).is_err());
+        assert!(sink.record(&evidence(2)).is_err()); // the first mismatch latches the sink closed
+        drop(sink);
+        assert_eq!(fs::metadata(&path).expect("metadata").len(), external_size);
         fs::remove_file(path).expect("remove test evidence file");
     }
 
