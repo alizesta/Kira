@@ -97,20 +97,27 @@ impl JsonlTelemetryFileSink {
     fn record(&self, event: RuntimeEvent) -> Result<(), ()> {
         let event = sanitize_event(event);
         let mut line = serde_json::to_vec(&event).map_err(|_| ())?;
-        line.push(b'\\n');
+        line.push(b'\n');
         let record_bytes = u64::try_from(line.len()).map_err(|_| ())?;
         let mut state = self.state.lock().map_err(|_| ())?;
         if state.failed {
             return Err(());
         }
-        let current_size = state.file.seek(SeekFrom::End(0)).map_err(|_| {
-            state.failed = true;
-        })?;
+        let current_size = match state.file.seek(SeekFrom::End(0)) {
+            Ok(size) => size,
+            Err(_) => {
+                state.failed = true;
+                return Err(());
+            }
+        };
         if current_size != state.bytes_written {
             state.failed = true;
             return Err(());
         }
-        let next_size = state.bytes_written.checked_add(record_bytes).ok_or(())?;
+        let Some(next_size) = state.bytes_written.checked_add(record_bytes) else {
+            state.failed = true;
+            return Err(());
+        };
         if next_size > self.max_bytes {
             state.failed = true;
             return Err(());
