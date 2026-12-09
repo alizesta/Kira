@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{
     channel, sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError,
 };
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, TryLockError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -490,7 +490,11 @@ pub struct CrashEvidenceHandle {
 
 impl CrashEvidenceHandle {
     pub fn try_record(&self, evidence: CrashEvidence) -> Result<bool, CrashEvidenceError> {
-        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let guard = match self.queue.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::WouldBlock) => return Err(CrashEvidenceError::QueueBusy),
+            Err(TryLockError::Poisoned(_)) => return Err(CrashEvidenceError::LockPoisoned),
+        };
         let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
         Ok(queue.try_record(evidence))
     }
@@ -500,7 +504,11 @@ impl CrashEvidenceHandle {
         worker_name: &str,
         exit_code: Option<i32>,
     ) -> Result<bool, CrashEvidenceError> {
-        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let guard = match self.queue.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::WouldBlock) => return Err(CrashEvidenceError::QueueBusy),
+            Err(TryLockError::Poisoned(_)) => return Err(CrashEvidenceError::LockPoisoned),
+        };
         let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
         Ok(queue.try_record_worker_exit(worker_name, exit_code))
     }
@@ -510,7 +518,11 @@ impl CrashEvidenceHandle {
         process_name: &str,
         exit_code: Option<i32>,
     ) -> Result<bool, CrashEvidenceError> {
-        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let guard = match self.queue.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::WouldBlock) => return Err(CrashEvidenceError::QueueBusy),
+            Err(TryLockError::Poisoned(_)) => return Err(CrashEvidenceError::LockPoisoned),
+        };
         let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
         Ok(queue.try_record_process_exit(process_name, exit_code))
     }
@@ -584,6 +596,7 @@ impl Service for CrashEvidenceRuntimeService {
 pub enum CrashEvidenceError {
     InvalidCapacity,
     NotReady,
+    QueueBusy,
     LockPoisoned,
     WorkerUnavailable,
     AlreadyInstalled,
@@ -594,6 +607,7 @@ impl std::fmt::Display for CrashEvidenceError {
         formatter.write_str(match self {
             Self::InvalidCapacity => "crash evidence queue capacity is invalid",
             Self::NotReady => "crash evidence queue is not ready",
+            Self::QueueBusy => "crash evidence queue state is busy",
             Self::LockPoisoned => "crash evidence queue state is unavailable",
             Self::WorkerUnavailable => "crash evidence worker could not be started",
             Self::AlreadyInstalled => "the process panic hook is already installed",
@@ -608,6 +622,7 @@ impl IntoEnvelope for CrashEvidenceError {
         match self {
             Self::InvalidCapacity => "diagnostics.invalid_capacity",
             Self::NotReady => "diagnostics.not_ready",
+            Self::QueueBusy => "diagnostics.queue_busy",
             Self::LockPoisoned => "diagnostics.state_unavailable",
             Self::WorkerUnavailable => "diagnostics.worker_unavailable",
             Self::AlreadyInstalled => "diagnostics.panic_hook_installed",
@@ -618,6 +633,7 @@ impl IntoEnvelope for CrashEvidenceError {
         match self {
             Self::InvalidCapacity => "The crash evidence queue capacity is invalid.",
             Self::NotReady => "The crash evidence queue is not ready.",
+            Self::QueueBusy => "Crash evidence is temporarily busy.",
             Self::LockPoisoned => "Crash evidence is temporarily unavailable.",
             Self::WorkerUnavailable => "The crash evidence worker is unavailable.",
             Self::AlreadyInstalled => "The process panic hook is already installed.",
@@ -760,6 +776,25 @@ mod tests {
             self.records.lock().map_err(|_| ())?.push(evidence.clone());
             Ok(())
         }
+    }
+
+    #[test]
+    fn crash_evidence_handle_producers_do_not_wait_for_runtime_state_lock() {
+        let queue = Arc::new(Mutex::new(None));
+        let handle = CrashEvidenceHandle { queue: Arc::clone(&queue) };
+        let guard = queue.lock().expect("queue lock");
+
+        assert_eq!(handle.try_record(evidence(1)), Err(CrashEvidenceError::QueueBusy));
+        assert_eq!(
+            handle.try_record_worker_exit("worker", Some(1)),
+            Err(CrashEvidenceError::QueueBusy)
+        );
+        assert_eq!(
+            handle.try_record_process_exit("KiraUpdater", Some(1)),
+            Err(CrashEvidenceError::QueueBusy)
+        );
+
+        drop(guard);
     }
 
     #[test]
