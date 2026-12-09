@@ -3098,6 +3098,27 @@ mod tests {
     }
 
     #[test]
+    fn import_rejects_partially_identified_secret_arrays() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
+        let beta_secret = TestSecrets.protect(b"beta-secret").expect("protect Beta secret");
+        service.settings["opaque_services"] = serde_json::json!([
+            {"id": "alpha", "endpoint": "https://alpha.example", "api_key": alpha_secret},
+            {"id": "beta", "endpoint": "https://beta.example", "api_key": beta_secret}
+        ]);
+        let before = service.settings.clone();
+
+        let mut document = service.export();
+        let services = document["settings"]["opaque_services"]
+            .as_array_mut()
+            .expect("exported services");
+        services[1].as_object_mut().expect("second service").remove("id");
+
+        assert_eq!(service.import(&document).err(), Some(SettingsError::InvalidImport));
+        assert_eq!(service.settings, before);
+    }
+
+    #[test]
     fn runtime_only_and_nested_secret_fields_are_removed_from_exports() {
         let schema = schema();
         let mut document = serde_json::json!({
