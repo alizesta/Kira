@@ -225,9 +225,7 @@ impl CrashEvidenceQueue {
         let remaining = deadline.saturating_duration_since(Instant::now());
         match self.done.recv_timeout(remaining) {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                if let Some(worker) = self.worker.take() {
-                    let _ = worker.join();
-                }
+                self.worker.take(); // completion is signalled before the handle is discarded
                 CrashEvidenceShutdown::Stopped
             }
             Err(RecvTimeoutError::Timeout) => {
