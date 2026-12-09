@@ -170,7 +170,7 @@ fn safe_text(value: &str, limit: usize) -> String {
         }
         let token_prefix = [
             "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
-            "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-",
+            "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "aiza",
         ];
         let contains_provider_token = lower
             .split(|character: char| {
@@ -460,6 +460,18 @@ mod tests {
         assert!(safe.contains("api_key=[REDACTED]"));
         assert!(safe.contains("password=[REDACTED]"));
         assert!(safe.contains("authorization=[REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_google_ai_studio_api_keys_in_unstructured_messages() {
+        let key = "AIzaSyD3MOabcdefghijklmnopqrstuv";
+        let safe = safe_text(
+            &format!("Gemini failed key={key}; provider returned \"{key}\""),
+            1024,
+        );
+
+        assert!(!safe.contains(key));
+        assert_eq!(safe.matches("[REDACTED]").count(), 2);
     }
 
     #[test]
