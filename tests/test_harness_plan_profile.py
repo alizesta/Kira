@@ -9,10 +9,11 @@ core = pytest.importorskip("kira_harness_core")
 
 class Store:
     def __init__(self):
-        self.real, self.seen = core.RunStore(None), []
+        self.real, self.seen, self.characters = core.RunStore(None), [], []
 
-    def create(self, *a):
-        self.real.create(*a)
+    def create(self, run_id, character_id, created_at):
+        self.characters.append(character_id)
+        self.real.create(run_id, character_id, created_at)
 
     def apply(self, run_id, target, sequence, now):
         self.real.apply(run_id, target, sequence, now)
@@ -69,6 +70,24 @@ def test_run_store_failure_blocks_the_planned_turn(tmp_path):
         run_planned_turn(Agent(tmp_path), lambda: called.append(True) or {}, UnavailableStore())
 
     assert called == []
+
+@pytest.mark.parametrize("character_id", ["ren", "mika"])
+def test_planned_run_inherits_the_active_character_scope(tmp_path, character_id):
+    agent, store = Agent(tmp_path), Store()
+    agent._turn_session_id = character_id
+
+    run_planned_turn(agent, lambda: {}, store)
+
+    assert store.characters == [character_id]
+
+
+def test_explicit_planned_run_character_override_is_preserved(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    agent._turn_session_id = "mika"
+
+    run_planned_turn(agent, lambda: {}, store, character_id="kira")
+
+    assert store.characters == ["kira"]
 
 
 def test_steps_go_through_the_run_dispatcher_only_inside_a_run(tmp_path):
