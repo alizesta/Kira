@@ -40,6 +40,37 @@ def test_new_backups_are_hash_manifest_verified_before_restore():
     assert "[IO.FileAttributes]::ReparsePoint" in rollback
 
 
+
+def test_startup_guard_uses_full_snapshot_rollback_for_first_checkout():
+    guard = (ROOT / "scripts" / "startup_guard.ps1").read_text(encoding="utf-8")
+    assert "$isFirstCheckoutSnapshot = ($fullSnapshot -eq '1' -and -not $previous)" in guard
+    assert "$hasCommittedBaseline = ($previous -match '^[0-9a-f]{40}
+    rollback = (ROOT / "scripts" / "rollback_update.ps1").read_text(encoding="utf-8")
+    assert "$formatVersion=1" in rollback
+    assert "if ($formatVersion -eq 2)" in rollback
+    assert "Version 2 backup manifest is missing" in rollback
+)" in guard
+    assert "$restoredFromFullSnapshot = $true" in guard
+    assert "restored_from_full_snapshot = $restoredFromFullSnapshot" in guard
+    assert "$block.restored_from_full_snapshot" in guard
+    assert "Recovery verification failed at stage" in guard
+
+
+def test_startup_guard_records_authenticated_progress_and_rollback_stage():
+    guard = (ROOT / "scripts" / "startup_guard.ps1").read_text(encoding="utf-8")
+    assert "function Read-StartupProgress" in guard
+    assert "Read-StartupProgress $nonce $launchRevision $process.Id" in guard
+    assert "startup_phase_elapsed_ms" in guard
+    assert "rollback_stage = $rollbackStage" in guard
+    assert "Last startup phase:" in guard
+
+
+def test_rollback_verifies_each_restored_destination_after_copy():
+    rollback = (ROOT / "scripts" / "rollback_update.ps1").read_text(encoding="utf-8")
+    assert "Restored file metadata does not match the verified snapshot" in rollback
+    assert "Restored file hash does not match the verified snapshot" in rollback
+    assert "Get-FileHash -LiteralPath $target -Algorithm SHA256" in rollback
+
 def test_legacy_backups_remain_supported_but_v2_manifest_cannot_be_missing():
     rollback = (ROOT / "scripts" / "rollback_update.ps1").read_text(encoding="utf-8")
     assert "$formatVersion=1" in rollback

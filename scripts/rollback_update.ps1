@@ -164,6 +164,17 @@ try {
     $target=Join-Path $RepoRoot $relative; $parent=Split-Path -Parent $target
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
     Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+    $targetInfo = Get-Item -LiteralPath $target -Force -ErrorAction Stop
+    if (
+      $targetInfo.PSIsContainer -or
+      (($targetInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or
+      [long]$targetInfo.Length -ne [long]$file.Length
+    ) { throw "Restored file metadata does not match the verified snapshot: $relative" }
+    $sourceHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    if ($sourceHash -ne $targetHash) {
+      throw "Restored file hash does not match the verified snapshot: $relative"
+    }
   }
   if ($previousHead) { Write-Host "[ROLLBACK] Restored revision and $expected files from $stamp." } else { Write-Host "[ROLLBACK] Restored complete pre-Git source snapshot and $expected files from $stamp; current branch remains $expectedCurrentBranch." }
   if ($preservedStash) {

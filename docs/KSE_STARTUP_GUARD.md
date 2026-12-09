@@ -25,6 +25,14 @@ New pre-update snapshots use format v2: each copied file has a relative-path, by
 
 If no matching committed pre-update revision exists (for example, a first checkout without a prior Git commit), the guard does not claim rollback succeeded. It blocks startup/update and requests owner recovery. A failed rollback is also fail-closed.
 
+
+## Startup progress and first-checkout recovery
+
+- Before the first Qt event-loop tick, the Python bootstrap writes an atomic startup_guard/PROGRESS.json record at each major startup boundary and around each application-module start. The record is bound to the launch nonce, source revision and process/parent PID; it contains only a bounded phase name and elapsed milliseconds, never exception text, user content, provider output or filesystem paths.
+- The PowerShell guard accepts progress only when its nonce, revision and process identity match the current launch. On timeout or early exit, it records the last phase and elapsed time in BLOCKED.json; it also records the exact recovery stage and PowerShell error type/line when snapshot verification fails. Stale or malformed progress is ignored.
+- A first checkout may have no PREVIOUS_COMMIT.txt because no earlier Git commit existed. When the snapshot explicitly declares FULL_SOURCE_SNAPSHOT.txt = 1, matches the exact failed UPDATED_COMMIT.txt and branch, and no conflicting LAST_GOOD.txt exists, the guard now invokes the same verified rollback helper. The helper restores the entire pre-update source snapshot while preserving the current Git commit/branch; the guard then verifies those remain unchanged and records restored_from_full_snapshot = true. This is a source-tree restore, not a Git revision rollback.
+- After copying, the rollback helper rechecks destination file type, reparse-point state, length and SHA-256 against the verified snapshot. First-checkout and normal committed rollback remain fail-closed when metadata, branch, revision, or post-copy verification differs.
+
 ## Protected boundary
 
 KSE-12 writes are denied for `start_kira.bat`, `start_kira.vbs`, `update_kira.bat`, `rollback.bat`, `scripts/startup_guard.ps1`, `scripts/backup_update.ps1`, `scripts/rollback_update.ps1`, `kira/startup_health.py`, `kira/main.py`, `kira/__init__.py` and `kira/ui/bootstrap.py`. The guard and its state live outside the Python process; the health hook cannot write arbitrary paths.
