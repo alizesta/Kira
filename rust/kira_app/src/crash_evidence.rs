@@ -119,7 +119,7 @@ impl CrashEvidence {
 }
 
 fn sanitize_thread_name(value: &str) -> String {
-    let lower = value.to_ascii_lowercase();
+    let lower: String = value.chars().take(256).map(|character| character.to_ascii_lowercase()).collect();
     let looks_like_path = value.contains('/') || value.contains('\\')
         || (value.as_bytes().len() >= 2
             && value.as_bytes()[0].is_ascii_alphabetic()
