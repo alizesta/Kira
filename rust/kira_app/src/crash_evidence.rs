@@ -793,6 +793,14 @@ mod tests {
             handle.try_record_process_exit("KiraUpdater", Some(1)),
             Err(CrashEvidenceError::QueueBusy)
         );
+        assert_eq!(
+            CrashEvidenceError::QueueBusy.code(),
+            "diagnostics.queue_busy"
+        );
+        assert_eq!(
+            CrashEvidenceError::QueueBusy.safe_message(),
+            "Crash evidence is temporarily busy."
+        );
 
         drop(guard);
     }
