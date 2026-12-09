@@ -700,6 +700,15 @@ mod tests {
             JsonlTelemetryFileSink::new(invalid_file, 0),
             Err(TelemetryFileSinkError::InvalidLimit)
         ));
+        let invalid_file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&invalid_path)
+            .expect("reopen invalid-limit file");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(invalid_file, MAX_TELEMETRY_FILE_BYTES + 1),
+            Err(TelemetryFileSinkError::InvalidLimit)
+        ));
         fs::remove_file(&invalid_path).expect("remove invalid-limit file");
 
         let oversized_path = root.join(format!("kira-telemetry-oversized-{}-{id}.jsonl", std::process::id()));
