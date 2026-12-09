@@ -157,6 +157,7 @@ fn stdio_daemon_answers_requests_and_rejects_garbage() {
         .arg(dir.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
@@ -176,4 +177,17 @@ fn stdio_daemon_answers_requests_and_rejects_garbage() {
     assert!(child.wait().unwrap().success());
     assert_eq!(lines[0]["payload"]["characters"][0]["id"], json!("kira"));
     assert_eq!(lines[1]["error"]["code"], json!("invalid_request"));
+
+    let crash_records: Vec<Value> = BufReader::new(child.stderr.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str(&line).ok())
+        .collect();
+    let event_worker_exit = crash_records
+        .iter()
+        .find(|record| record["kind"] == "native_worker_exit"
+            && record["worker_name"] == "host_event_drainer")
+        .expect("event-drain worker exit evidence");
+    assert_eq!(event_worker_exit["exit_code"], json!(0));
+    assert_eq!(event_worker_exit["payload_kind"], json!("none"));
 }
