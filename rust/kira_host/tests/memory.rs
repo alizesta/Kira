@@ -229,3 +229,74 @@ fn conversation_lifecycle_and_character_crud() {
     host.close();
     rt.shutdown();
 }
+
+#[test]
+fn provider_registry_crud_persists_and_protects_built_ins() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let bad = call(
+        &host,
+        "providers.add_provider",
+        json!({"label":"x","base_url":"http://u:p@h/v1"}),
+    );
+    assert_eq!(bad["ok"], false);
+    let a = call(
+        &host,
+        "providers.add_provider",
+        json!({"label":"My LLM","base_url":"http://localhost:8000/v1","local":true,"first_model":"m1"}),
+    );
+    assert_eq!(a["ok"], true, "{a}");
+    let pid = a["payload"]["provider_id"].as_str().unwrap().to_string();
+    let r = call(
+        &host,
+        "providers.add_route",
+        json!({"provider_id":pid,"model":"m2"}),
+    );
+    let rid = r["payload"]["route_id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(
+            &host,
+            "providers.update_route",
+            json!({"route_id":rid,"changes":{"enabled":false}})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        call(
+            &host,
+            "providers.set_default_route",
+            json!({"route_id":rid})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        call(
+            &host,
+            "providers.update_provider",
+            json!({"provider_id":"ollama","changes":{"enabled":false}})
+        )["ok"],
+        false
+    );
+    assert_eq!(
+        call(
+            &host,
+            "providers.remove_route",
+            json!({"route_id":"ollama"})
+        )["ok"],
+        false
+    );
+    let g = call(&host, "providers.get_routes", json!({}));
+    assert_eq!(g["payload"]["routes"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        call(
+            &host,
+            "providers.remove_provider",
+            json!({"provider_id":pid})
+        )["ok"],
+        true
+    );
+    let g = call(&host, "providers.get_routes", json!({}));
+    assert_eq!(g["payload"]["routes"].as_array().unwrap().len(), 2);
+    host.close();
+    rt.shutdown();
+}

@@ -274,6 +274,10 @@ impl Host {
             },
         ]);
         let table_for_planner = table.clone();
+        let route_registry = Arc::new(crate::providers::RouteRegistry::open(
+            table.as_ref().clone(),
+            cfg.data_dir.join("providers_user.json"),
+        ));
         let (override_policy, sh) = (cfg.network_policy.clone(), settings_handle.clone());
         let planner: Arc<Planner> = Arc::new(move |_character| {
             // read per turn so a changed setting applies to the next request; unknown = local_only
@@ -316,7 +320,7 @@ impl Host {
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
-        crate::providers::register(&mut dispatcher, table, settings_handle.clone())?;
+        crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
         crate::emotion::register(&mut dispatcher, emotion)?;
         crate::memory::register(&mut dispatcher, memory, store.clone())?;

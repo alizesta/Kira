@@ -1,24 +1,247 @@
-//! `providers.get_routes/set_default_route/set_manual_route/set_failover` over the Host route
-//! table and the three scalar route settings. Provider/route CRUD is a separate slice.
+//! `providers.*`: route selection plus a persisted registry of user-added providers/routes.
+//! Built-in routes are read-only. User routes are recorded but never offered to the planner until
+//! a driver for them exists (KRP-018), so adding one cannot widen network reach.
 use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
 use kira_chat::route::{Kind, Route};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 fn bad(m: &str) -> IpcError {
     IpcError::new("invalid_payload", m, false)
 }
 
+/// User-added providers and routes, persisted atomically in `providers_user.json`.
+pub struct RouteRegistry {
+    base: Vec<Route>,
+    path: PathBuf,
+    user: Mutex<Value>,
+}
+
+fn clean_url(u: &str) -> Option<String> {
+    let u = u.trim();
+    let rest = u
+        .strip_prefix("https://")
+        .or_else(|| u.strip_prefix("http://"))?;
+    let host = rest.split('/').next()?;
+    // credentials in the URL would be stored in plain text
+    (!host.is_empty() && !host.contains('@') && !u.chars().any(char::is_control))
+        .then(|| u.to_owned())
+}
+
+impl RouteRegistry {
+    pub fn open(base: Vec<Route>, path: PathBuf) -> Self {
+        let user = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| {
+                v.get("providers").is_some_and(Value::is_array)
+                    && v.get("routes").is_some_and(Value::is_array)
+            })
+            .unwrap_or_else(|| json!({"providers": [], "routes": []}));
+        Self {
+            base,
+            path,
+            user: Mutex::new(user),
+        }
+    }
+
+    pub fn base(&self) -> &[Route] {
+        &self.base
+    }
+
+    fn save(&self, v: &Value) -> Result<(), IpcError> {
+        let err = || IpcError::new("internal_error", "could not save providers", true);
+        let tmp = self.path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec(v).map_err(|_| err())?).map_err(|_| err())?;
+        std::fs::rename(&tmp, &self.path).map_err(|_| err())
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Value) -> Result<T, IpcError>) -> Result<T, IpcError> {
+        let mut g = self
+            .user
+            .lock()
+            .map_err(|_| IpcError::new("internal_error", "providers unavailable", true))?;
+        let mut next = g.clone();
+        let out = f(&mut next)?;
+        self.save(&next)?;
+        *g = next;
+        Ok(out)
+    }
+
+    fn snapshot(&self) -> Value {
+        self.user
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| json!({"providers": [], "routes": []}))
+    }
+
+    pub fn route_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.base.iter().map(|r| r.id.clone()).collect();
+        if let Some(a) = self.snapshot()["routes"].as_array() {
+            ids.extend(
+                a.iter()
+                    .filter_map(|r| r["route_id"].as_str().map(String::from)),
+            );
+        }
+        ids
+    }
+}
+
+fn s<'a>(r: &'a kira_ipc::envelope::CommandRequest, k: &str) -> &'a str {
+    r.payload.get(k).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn find<'a>(v: &'a mut Value, list: &str, key: &str, id: &str) -> Option<&'a mut Value> {
+    v[list].as_array_mut()?.iter_mut().find(|x| x[key] == id)
+}
+
+fn register_crud(d: &mut Dispatcher, reg: Arc<RouteRegistry>) -> Result<(), String> {
+    let g = reg.clone();
+    d.register(
+        "providers.add_provider",
+        Box::new(move |r| {
+            let label = s(r, "label").trim().to_owned();
+            let url = clean_url(s(r, "base_url")).ok_or_else(|| bad("base_url must be an http(s) URL without credentials"))?;
+            let local = r.payload.get("local").and_then(Value::as_bool).unwrap_or(false);
+            let model = s(r, "first_model").trim().to_owned();
+            g.with(|v| {
+                let n = v["providers"].as_array().map_or(0, Vec::len);
+                let slug: String = label.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+                let mut id = format!("custom-{slug}");
+                while v["providers"].as_array().is_some_and(|a| a.iter().any(|p| p["provider_id"] == id.as_str()))
+                    || g.base.iter().any(|b| b.provider == id)
+                {
+                    id = format!("custom-{slug}-{}", n + 1);
+                }
+                v["providers"].as_array_mut().map(|a| {
+                    a.push(json!({"provider_id": id, "label": label, "base_url": url, "local": local, "enabled": true}))
+                });
+                if !model.is_empty() {
+                    let rid = format!("{id}/{model}");
+                    v["routes"].as_array_mut().map(|a| a.push(json!({"route_id": rid, "provider_id": id, "model": model, "label": model, "enabled": true})));
+                }
+                Ok(json!({"provider_id": id}))
+            })
+        }),
+    )?;
+    let g = reg.clone();
+    d.register(
+        "providers.update_provider",
+        Box::new(move |r| {
+            let id = s(r, "provider_id").to_owned();
+            let ch = r.payload.get("changes").cloned().unwrap_or_default();
+            g.with(|v| {
+                let p = find(v, "providers", "provider_id", &id)
+                    .ok_or_else(|| bad("unknown or built-in provider"))?;
+                if let Some(u) = ch.get("base_url").and_then(Value::as_str) {
+                    p["base_url"] = json!(clean_url(u).ok_or_else(|| bad("invalid base_url"))?);
+                }
+                for k in ["label", "enabled"] {
+                    if let Some(x) = ch.get(k) {
+                        p[k] = x.clone();
+                    }
+                }
+                Ok(json!({"provider_id": id}))
+            })
+        }),
+    )?;
+    let g = reg.clone();
+    d.register(
+        "providers.remove_provider",
+        Box::new(move |r| {
+            let id = s(r, "provider_id").to_owned();
+            g.with(|v| {
+                let a = v["providers"]
+                    .as_array_mut()
+                    .ok_or_else(|| bad("registry unavailable"))?;
+                let before = a.len();
+                a.retain(|p| p["provider_id"] != id.as_str());
+                if a.len() == before {
+                    return Err(bad("unknown or built-in provider"));
+                }
+                if let Some(rs) = v["routes"].as_array_mut() {
+                    rs.retain(|x| x["provider_id"] != id.as_str());
+                }
+                Ok(json!({"removed": true}))
+            })
+        }),
+    )?;
+    let g = reg.clone();
+    d.register(
+        "providers.add_route",
+        Box::new(move |r| {
+            let (pid, model) = (s(r, "provider_id").to_owned(), s(r, "model").trim().to_owned());
+            let en = r.payload.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            g.with(|v| {
+                find(v, "providers", "provider_id", &pid).ok_or_else(|| bad("unknown or built-in provider"))?;
+                let rid = format!("{pid}/{model}");
+                if v["routes"].as_array().is_some_and(|a| a.iter().any(|x| x["route_id"] == rid.as_str())) {
+                    return Err(bad("route already exists"));
+                }
+                v["routes"].as_array_mut().map(|a| a.push(json!({"route_id": rid, "provider_id": pid, "model": model, "label": model, "enabled": en})));
+                Ok(json!({"route_id": rid}))
+            })
+        }),
+    )?;
+    let g = reg.clone();
+    d.register(
+        "providers.update_route",
+        Box::new(move |r| {
+            let id = s(r, "route_id").to_owned();
+            let ch = r.payload.get("changes").cloned().unwrap_or_default();
+            g.with(|v| {
+                let x = find(v, "routes", "route_id", &id)
+                    .ok_or_else(|| bad("unknown or built-in route"))?;
+                for k in [
+                    "label",
+                    "model",
+                    "enabled",
+                    "timeout_seconds",
+                    "cooldown_seconds",
+                    "context_length",
+                    "max_tokens",
+                    "predict",
+                ] {
+                    if let Some(val) = ch.get(k) {
+                        x[k] = val.clone();
+                    }
+                }
+                Ok(json!({"route_id": id}))
+            })
+        }),
+    )?;
+    d.register(
+        "providers.remove_route",
+        Box::new(move |r| {
+            let id = s(r, "route_id").to_owned();
+            reg.with(|v| {
+                let a = v["routes"]
+                    .as_array_mut()
+                    .ok_or_else(|| bad("registry unavailable"))?;
+                let before = a.len();
+                a.retain(|x| x["route_id"] != id.as_str());
+                if a.len() == before {
+                    return Err(bad("unknown or built-in route"));
+                }
+                Ok(json!({"removed": true}))
+            })
+        }),
+    )
+}
+
 pub fn register<A>(
     d: &mut Dispatcher,
-    table: Arc<Vec<Route>>,
+    reg: Arc<RouteRegistry>,
     h: SettingsHandle<A>,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
 {
+    register_crud(d, reg.clone())?;
+    let table = reg;
     let get = {
         let h = h.clone();
         move |k: &str| h.with(|st| st.get(k, None)).ok()
@@ -30,13 +253,22 @@ where
             let default = g("default_route_id").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
             let manual = g("manual_route_id").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
             let failover = g("failover_enabled").and_then(|v| v.as_bool()).unwrap_or(true);
-            let routes: Vec<Value> = t
+            let mut routes: Vec<Value> = t
+                .base()
                 .iter()
                 .map(|r| json!({"route_id": r.id, "provider_id": r.provider, "model": r.model,
                     "kind": if r.kind == Kind::Local { "local" } else { "cloud" },
-                    "supports_vision": r.supports_vision}))
+                    "supports_vision": r.supports_vision, "built_in": true, "enabled": true}))
                 .collect();
-            Ok(json!({"routes": routes, "default_route_id": default, "manual_route_id": manual, "failover_enabled": failover}))
+            let user = t.snapshot();
+            if let Some(a) = user["routes"].as_array() {
+                routes.extend(a.iter().map(|x| {
+                    let mut x = x.clone();
+                    x["built_in"] = json!(false);
+                    x
+                }));
+            }
+            Ok(json!({"providers": user["providers"], "routes": routes, "default_route_id": default, "manual_route_id": manual, "failover_enabled": failover}))
         }),
     )?;
     for (cmd, key, allow_empty) in [
@@ -52,7 +284,7 @@ where
                     .get("route_id")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                if !(allow_empty && id.is_empty()) && !t.iter().any(|x| x.id == id) {
+                if !(allow_empty && id.is_empty()) && !t.route_ids().iter().any(|x| x == id) {
                     return Err(bad("unknown route"));
                 }
                 h.with(|st| st.set(key, json!(id), None)).map_err(|_| {
