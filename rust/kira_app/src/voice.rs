@@ -2,6 +2,7 @@
 //!
 //! Exactly one session can own the microphone and speaker. Hardware is opened only
 //! on an explicit request; application startup/recovery never claims an audio device.
+use crate::crash_evidence::CrashEvidenceHandle;
 use crate::settings::{SettingsAuthorizer, SettingsError, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_voice_live_bridge::GeminiLiveTransport;
@@ -369,11 +370,20 @@ struct SharedVoiceState {
 pub type VoiceTtsEngineFactory =
     dyn Fn(AudioSpec) -> Result<Box<dyn TtsEngine>, AudioError> + Send + Sync;
 
+/// Non-blocking child-process exit callback passed to an observer-aware TTS factory.
+pub type VoiceProcessExitObserver = Arc<dyn Fn(Option<i32>) + Send + Sync>;
+pub type VoiceTtsEngineFactoryWithExitObserver =
+    dyn Fn(AudioSpec, VoiceProcessExitObserver) -> Result<Box<dyn TtsEngine>, AudioError>
+        + Send
+        + Sync;
+
 #[derive(Clone)]
 pub struct VoiceHandle {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
+    tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
 }
 
 pub fn plan_voice_route(
@@ -703,6 +713,8 @@ pub struct VoiceRuntimeService {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
+    tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
 }
 
 impl VoiceRuntimeService {
@@ -718,6 +730,8 @@ impl VoiceRuntimeService {
             }),
             profile_provider: None,
             tts_engine_factory: None,
+            tts_engine_factory_with_exit_observer: None,
+            crash_evidence: None,
         }
     }
 
