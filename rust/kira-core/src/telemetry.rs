@@ -233,14 +233,17 @@ where
 
 /// Wait for queued events to reach the Python sink. Intended only for shutdown paths.
 pub fn flush(timeout: Duration) -> bool {
-    let deadline = Instant::now() + timeout;
-    while PENDING_EVENTS.load(Ordering::Relaxed) != 0 {
-        if Instant::now() >= deadline {
+    let started = Instant::now();
+    loop {
+        if PENDING_EVENTS.load(Ordering::Relaxed) == 0 {
+            return true;
+        }
+        let remaining = timeout.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(1));
+        std::thread::sleep(remaining.min(Duration::from_millis(1)));
     }
-    true
 }
 
 /// Number of native diagnostic events discarded because the bounded queue was unavailable.
@@ -251,6 +254,11 @@ pub fn dropped_events() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flush_accepts_maximum_duration_without_deadline_overflow() {
+        assert!(flush(Duration::MAX));
+    }
 
     #[test]
     fn measurement_preserves_success_and_error_results() {
