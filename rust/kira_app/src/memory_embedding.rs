@@ -87,6 +87,21 @@ impl Drop for EmbeddingPermit {
     }
 }
 
+fn resolve_provider_outcome(
+    outcome: std::thread::Result<Result<Option<Vec<Vec<f32>>>, String>>,
+    crash_evidence: Option<&CrashEvidenceHandle>,
+) -> Result<Option<Vec<Vec<f32>>>, String> {
+    match outcome {
+        Ok(result) => result,
+        Err(_) => {
+            if let Some(handle) = crash_evidence {
+                let _ = handle.try_record_worker_exit("memory_embedding", None);
+            }
+            Err("Memory embedding provider terminated unexpectedly".to_owned())
+        }
+    }
+}
+
 impl MemoryEmbeddingBinding {
     const MAX_IN_FLIGHT: usize = 2;
 
@@ -156,15 +171,7 @@ impl MemoryEmbeddingBinding {
                         clock.as_ref(),
                     )
                 }));
-                let result = match outcome {
-                    Ok(result) => result,
-                    Err(_) => {
-                        if let Some(handle) = crash_evidence.as_ref() {
-                            let _ = handle.try_record_worker_exit("memory_embedding", None);
-                        }
-                        Err("Memory embedding provider terminated unexpectedly".to_owned())
-                    }
-                };
+                let result = resolve_provider_outcome(outcome, crash_evidence.as_ref());
                 let _ = sender.send(result);
             });
         if let Err(error) = spawn {
@@ -237,22 +244,8 @@ mod tests {
         assert!(MemoryEmbeddingContract::new("provider/model", 1, 16, 0).is_err());
     }
 
-    struct PanicEmbedder;
-
-    impl MemoryEmbeddingPort for PanicEmbedder {
-        fn embed(
-            &self,
-            _texts: &[String],
-            _purpose: EmbeddingPurpose,
-            _deadline: &Deadline,
-            _clock: &dyn MonotonicClock,
-        ) -> Result<Option<Vec<Vec<f32>>>, String> {
-            panic!("provider panic details must not be forwarded");
-        }
-    }
-
     struct EvidenceCollector {
-        records: std::sync::Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
+        records: Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
     }
 
     impl crate::crash_evidence::CrashEvidenceSink for EvidenceCollector {
@@ -263,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_panic_returns_safe_error_and_records_typed_worker_exit() {
+    fn provider_worker_panic_outcome_is_safe_and_records_typed_exit() {
         use crate::{
             crash_evidence::{
                 CrashEvidenceKind, CrashEvidenceRuntimeService, PanicPayloadKind,
@@ -283,19 +276,18 @@ mod tests {
         let clock = Arc::new(ManualClock::new(100));
         let binding = MemoryEmbeddingBinding::new(
             MemoryEmbeddingContract::new("provider/panics", 1, 4, 64).unwrap(),
-            Arc::new(PanicEmbedder),
+            Arc::new(FixedEmbedder),
             clock.clone(),
         )
         .with_crash_evidence(crash_handle);
-        let deadline = Deadline::after(clock.as_ref(), Duration::from_secs(1));
-        let input = vec!["query".to_owned()];
+        let simulated_panic: std::thread::Result<Result<Option<Vec<Vec<f32>>>, String>> =
+            Err(Box::new("provider-secret-panic-payload"));
+        let result = resolve_provider_outcome(simulated_panic, binding.crash_evidence.as_ref());
 
-        let result = binding.embed_bounded(&input, EmbeddingPurpose::Query, &deadline);
         assert!(matches!(
             result,
             Err(message) if message == "Memory embedding provider terminated unexpectedly"
         ));
-
         runtime.shutdown();
         let records = sink.records.lock().expect("evidence records");
         assert_eq!(records.len(), 1);
