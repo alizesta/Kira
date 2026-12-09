@@ -1002,6 +1002,38 @@ mod tests {
     }
 
     #[test]
+    fn probe_configuration_and_results_fail_closed_at_input_boundaries() {
+        assert!(matches!(
+            HealthProbe::new("../private", Duration::from_secs(1), false, ProbeResult::healthy),
+            Err(DiagnosticsError::InvalidProbe)
+        ));
+        assert!(matches!(
+            HealthProbe::new("storage", Duration::from_millis(49), false, ProbeResult::healthy),
+            Err(DiagnosticsError::InvalidProbe)
+        ));
+        assert!(matches!(
+            HealthProbe::new("storage", Duration::from_secs(61), false, ProbeResult::healthy),
+            Err(DiagnosticsError::InvalidProbe)
+        ));
+        assert!(HealthProbe::new(
+            "storage.core-1",
+            Duration::from_millis(50),
+            false,
+            ProbeResult::healthy
+        ).is_ok());
+
+        assert!(matches!(
+            ProbeResult::new(HealthStatus::Healthy, "lowercase", 1000, None),
+            Err(DiagnosticsError::InvalidProbeResult)
+        ));
+        assert!(matches!(
+            ProbeResult::new(HealthStatus::Healthy, "OK", 1001, None),
+            Err(DiagnosticsError::InvalidProbeResult)
+        ));
+        assert!(ProbeResult::new(HealthStatus::Healthy, "OK", 1000, None).is_ok());
+    }
+
+    #[test]
     fn registered_probe_is_not_executed_until_health_check() {
         let (handle, mut runtime) = ready_service();
         let calls = Arc::new(AtomicUsize::new(0));
