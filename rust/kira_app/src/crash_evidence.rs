@@ -6,7 +6,7 @@ use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{
     channel, sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError,
 };
@@ -80,9 +80,34 @@ enum CrashMessage {
     Stop,
 }
 
+struct ProducerGuard<'a> {
+    active: &'a AtomicUsize,
+}
+
+impl<'a> ProducerGuard<'a> {
+    fn try_acquire(accepting: &AtomicBool, active: &'a AtomicUsize) -> Option<Self> {
+        if !accepting.load(Ordering::SeqCst) {
+            return None;
+        }
+        active.fetch_add(1, Ordering::SeqCst);
+        if !accepting.load(Ordering::SeqCst) {
+            active.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Self { active })
+    }
+}
+
+impl Drop for ProducerGuard<'_> {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct CrashEvidenceQueue {
     sender: SyncSender<CrashMessage>,
     accepting: Arc<AtomicBool>,
+    active_producers: Arc<AtomicUsize>,
     stop_requested: Arc<AtomicBool>,
     done: Receiver<()>,
     dropped: Arc<AtomicU64>,
@@ -112,6 +137,7 @@ impl CrashEvidenceQueue {
         let sink_failures = Arc::new(AtomicU64::new(0));
         let worker_failures = Arc::clone(&sink_failures);
         let accepting = Arc::new(AtomicBool::new(true));
+        let active_producers = Arc::new(AtomicUsize::new(0));
         let stop_requested = Arc::new(AtomicBool::new(false));
         let worker_stop_requested = Arc::clone(&stop_requested);
         let (done_tx, done) = channel();
@@ -139,6 +165,7 @@ impl CrashEvidenceQueue {
         Ok(Self {
             sender,
             accepting,
+            active_producers,
             stop_requested,
             done,
             dropped,
@@ -149,10 +176,12 @@ impl CrashEvidenceQueue {
 
     /// Non-blocking producer API suitable for panic hooks and native worker callbacks.
     pub fn try_record(&self, evidence: CrashEvidence) -> bool {
-        if !self.accepting.load(Ordering::Acquire) {
+        let Some(_producer) =
+            ProducerGuard::try_acquire(&self.accepting, &self.active_producers)
+        else {
             self.dropped.fetch_add(1, Ordering::Relaxed);
             return false;
-        }
+        };
         match self.sender.try_send(CrashMessage::Evidence(evidence)) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
@@ -177,12 +206,15 @@ impl CrashEvidenceQueue {
             .map_err(|_| CrashEvidenceError::AlreadyInstalled)?;
         let sender = self.sender.clone();
         let accepting = Arc::clone(&self.accepting);
+        let active_producers = Arc::clone(&self.active_producers);
         let dropped = Arc::clone(&self.dropped);
         std::panic::set_hook(Box::new(move |info| {
-            if !accepting.load(Ordering::Acquire) {
+            let Some(_producer) =
+                ProducerGuard::try_acquire(&accepting, &active_producers)
+            else {
                 dropped.fetch_add(1, Ordering::Relaxed);
                 return;
-            }
+            };
             let evidence = CrashEvidence::from_panic(info.payload(), info.location().is_some());
             if sender.try_send(CrashMessage::Evidence(evidence)).is_err() {
                 dropped.fetch_add(1, Ordering::Relaxed);
@@ -205,8 +237,17 @@ impl CrashEvidenceQueue {
             return CrashEvidenceShutdown::Stopped;
         }
 
-        self.accepting.store(false, Ordering::Release);
+        self.accepting.store(false, Ordering::SeqCst);
         let started = Instant::now();
+        while self.active_producers.load(Ordering::SeqCst) != 0 {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                self.stop_requested.store(true, Ordering::Release);
+                drop(self.worker.take());
+                return CrashEvidenceShutdown::TimedOut;
+            }
+            thread::sleep(remaining.min(Duration::from_millis(1)));
+        }
         loop {
             match self.sender.try_send(CrashMessage::Stop) {
                 Ok(()) | Err(TrySendError::Disconnected(_)) => break,
@@ -443,6 +484,45 @@ mod tests {
             let _ = self.finished.send(());
             Ok(())
         }
+    }
+
+    struct ImmediateSink {
+        records: Mutex<Vec<u64>>,
+    }
+
+    impl CrashEvidenceSink for ImmediateSink {
+        fn record(&self, evidence: &CrashEvidence) -> Result<(), ()> {
+            self.records.lock().map_err(|_| ())?.push(evidence.sequence);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn shutdown_waits_for_admitted_producers_before_sending_stop() {
+        let sink = Arc::new(ImmediateSink { records: Mutex::new(Vec::new()) });
+        let mut queue = CrashEvidenceQueue::new(2, sink.clone()).expect("queue");
+        let sender = queue.sender.clone();
+        let producer = ProducerGuard::try_acquire(&queue.accepting, &queue.active_producers)
+            .expect("producer admission");
+        let (shutdown_tx, shutdown_rx) = sync_channel(1);
+
+        thread::spawn(move || {
+            let outcome = queue.shutdown_timeout(Duration::from_secs(1));
+            let _ = shutdown_tx.send(outcome);
+        });
+
+        assert!(matches!(
+            shutdown_rx.recv_timeout(Duration::from_millis(50)),
+            Err(RecvTimeoutError::Timeout)
+        ));
+        sender.try_send(CrashMessage::Evidence(evidence(99))).expect("admitted evidence");
+        drop(producer);
+
+        assert_eq!(
+            shutdown_rx.recv_timeout(Duration::from_secs(1)).expect("shutdown result"),
+            CrashEvidenceShutdown::Stopped
+        );
+        assert_eq!(*sink.records.lock().expect("records"), vec![99]);
     }
 
     #[test]
