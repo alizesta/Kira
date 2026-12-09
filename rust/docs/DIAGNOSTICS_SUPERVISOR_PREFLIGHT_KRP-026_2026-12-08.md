@@ -141,7 +141,7 @@ Rust build, formatting, clippy and test execution remain unavailable in this imp
 
 1. Wire `StartupHealthHandle` to the actual Tauri first-event-loop and final shutdown paths. The current `ui-spike/src-tauri/src/main.rs` still does not construct `kira_app::Runtime` or send launcher health/clean-shutdown signals.
 2. Both bounded JSONL sinks are implemented, but neither is yet opened under the app-data ACL or wired into Runtime/Tauri. The host must securely create/open the files and install both sinks; fault-test disk-full, cap exhaustion, durable flush, restart/reopen and path/ACL behavior.
-3. Health Probe, Memory Embedding, Memory observation and stdio host event-drainer exits are wired to Crash Evidence. Wire remaining native-worker and supervised child-process teardown/completion paths; verify delivery and exit-code handling.
+3. Health Probe, Memory Embedding, Memory observation and stdio host event-drainer exits are wired to Crash Evidence. `PiperProcessBackend` exposes an optional child-exit observer, but the Voice TTS factory still needs to inject it using `CrashEvidenceHandle`. Wire that seam plus remaining native-worker and supervised child-process teardown/completion paths; verify delivery and exit-code handling.
 4. Implement the typed authenticated KSE Supervisor IPC client using the existing protocol; keep activation, trust-anchor and protected deployment authority in the independent Supervisor.
 5. Port maintenance/repair state transitions with audit-before-transition semantics, evidence digests, approval and KRP-019 authorization; no executor means no action.
 6. Add Tauri health/telemetry commands and migrate Python diagnostics/health/maintenance callers only after parity.
