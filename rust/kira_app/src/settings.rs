@@ -2029,6 +2029,13 @@ mod tests {
         }
     }
 
+    struct DenyAll;
+    impl SettingsAuthorizer for DenyAll {
+        fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            Err(SettingsError::Unauthorized)
+        }
+    }
+
     #[derive(Default)]
     struct ChangeLog(std::sync::Mutex<Vec<SettingsChanged>>);
     impl SettingsChangeSink for ChangeLog {
@@ -2543,6 +2550,34 @@ mod tests {
             repo.commit(0, &serde_json::json!({"settings_version": 11})).err(),
             Some(SettingsError::ConcurrentUpdate)
         );
+    }
+
+    #[test]
+    fn denied_mutation_keeps_settings_revision_and_events_unchanged() {
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = SettingsService::open(
+            MemoryRepository::default(),
+            TestSecrets,
+            DenyAll,
+            schema(),
+            Some(events),
+        )
+        .expect("settings service should open");
+        let revision_before = service.revision();
+        let event_count_before = log.0.lock().expect("event log").len();
+
+        assert_eq!(
+            service.set("enabled", Value::Bool(false), None).err(),
+            Some(SettingsError::Unauthorized)
+        );
+
+        assert_eq!(
+            service.get("enabled", None).expect("unchanged setting"),
+            Value::Bool(true)
+        );
+        assert_eq!(service.revision(), revision_before);
+        assert_eq!(log.0.lock().expect("event log").len(), event_count_before);
     }
 
     #[test]
