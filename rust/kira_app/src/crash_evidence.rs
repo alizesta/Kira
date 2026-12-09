@@ -1046,6 +1046,10 @@ mod tests {
                 CrashEvidenceFileSinkError::ExistingFileTooLarge,
                 "diagnostics.crash_evidence.file_too_large",
             ),
+            (
+                CrashEvidenceFileSinkError::IncompleteLastRecord,
+                "diagnostics.crash_evidence.incomplete_last_record",
+            ),
         ];
 
         for (error, expected_code) in cases {
