@@ -721,7 +721,6 @@ mod tests {
     }
 
     #[test]
-    fn redacts_sensitive_detail_keys_and_bearer_tokens() {    #[test]
     fn redacts_sensitive_detail_keys_and_bearer_tokens() {
         let event = sanitize_event(RuntimeEvent {
             component: "voice".to_owned(),
