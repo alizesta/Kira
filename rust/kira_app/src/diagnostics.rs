@@ -1135,6 +1135,31 @@ mod tests {
             ProbeResult::new(HealthStatus::Healthy, "A".repeat(65), 1000, None),
             Err(DiagnosticsError::InvalidProbeResult)
         ));
+
+        let (handle, mut runtime) = ready_service();
+        assert!(handle.set_queue_depth("worker.queue_1", 1_000_000).is_ok());
+        assert_eq!(
+            handle.set_queue_depth("worker.queue_1", 1_000_001),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        assert_eq!(
+            handle.set_queue_depth("../private", 1),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        assert!(handle.set_external_metric(&"m".repeat(128), 1, &"u".repeat(32)).is_ok());
+        assert_eq!(
+            handle.set_external_metric(&"m".repeat(129), 1, "items"),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        assert_eq!(
+            handle.set_external_metric("memory_usage", 1, &"u".repeat(33)),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        assert_eq!(
+            handle.set_external_metric("memory_usage", 1, "items per second"),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        runtime.shutdown();
     }
 
     #[test]
