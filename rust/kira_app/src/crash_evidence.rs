@@ -150,6 +150,27 @@ fn sanitize_crash_evidence(mut evidence: CrashEvidence) -> CrashEvidence {
     evidence.thread_name = sanitize_thread_name(&evidence.thread_name);
     evidence.process_name = evidence.process_name.map(|name| sanitize_thread_name(&name));
     evidence.worker_name = evidence.worker_name.map(|name| sanitize_thread_name(&name));
+
+    match evidence.kind {
+        CrashEvidenceKind::Panic => {
+            evidence.process_name = None;
+            evidence.worker_name = None;
+            evidence.exit_code = None;
+            if evidence.payload_kind == PanicPayloadKind::None {
+                evidence.payload_kind = PanicPayloadKind::NonString;
+            }
+        }
+        CrashEvidenceKind::NativeWorkerExit => {
+            evidence.process_name = None;
+            evidence.payload_kind = PanicPayloadKind::None;
+            evidence.source_location_present = false;
+        }
+        CrashEvidenceKind::ChildProcessExit => {
+            evidence.worker_name = None;
+            evidence.payload_kind = PanicPayloadKind::None;
+            evidence.source_location_present = false;
+        }
+    }
     evidence
 }
 
@@ -926,6 +947,35 @@ mod tests {
         );
 
         drop(guard);
+    }
+
+    #[test]
+    fn caller_supplied_crash_evidence_is_canonicalized_to_its_kind() {
+        let mut panic = evidence(55);
+        panic.process_name = Some("unexpected-process".to_owned());
+        panic.worker_name = Some("unexpected-worker".to_owned());
+        panic.exit_code = Some(9);
+        let panic = sanitize_crash_evidence(panic);
+        assert_eq!(panic.kind, CrashEvidenceKind::Panic);
+        assert_eq!(panic.process_name, None);
+        assert_eq!(panic.worker_name, None);
+        assert_eq!(panic.exit_code, None);
+        assert_eq!(panic.payload_kind, PanicPayloadKind::String);
+        assert!(panic.source_location_present);
+
+        let mut child = evidence(56);
+        child.kind = CrashEvidenceKind::ChildProcessExit;
+        child.process_name = Some("KiraUpdater".to_owned());
+        child.worker_name = Some("not-a-process-worker".to_owned());
+        child.exit_code = Some(17);
+        child.payload_kind = PanicPayloadKind::String;
+        child.source_location_present = true;
+        let child = sanitize_crash_evidence(child);
+        assert_eq!(child.process_name.as_deref(), Some("KiraUpdater"));
+        assert_eq!(child.worker_name, None);
+        assert_eq!(child.exit_code, Some(17));
+        assert_eq!(child.payload_kind, PanicPayloadKind::None);
+        assert!(!child.source_location_present);
     }
 
     #[test]
