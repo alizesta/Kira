@@ -984,6 +984,16 @@ mod tests {
     }
 
     #[test]
+    fn legacy_crash_evidence_json_defaults_to_panic_without_exit_code() {
+        let legacy = r#"{"sequence":7,"captured_at_unix_ms":123,"thread_name":"worker","payload_kind":"string","source_location_present":false}"#;
+        let restored: CrashEvidence =
+            serde_json::from_str(legacy).expect("legacy crash evidence remains readable");
+        assert_eq!(restored.kind, CrashEvidenceKind::Panic);
+        assert_eq!(restored.exit_code, None);
+        assert_eq!(restored.sequence, 7);
+    }
+
+    #[test]
     fn thread_names_are_bounded_and_redacted_to_safe_ascii() {
         assert_eq!(sanitize_thread_name("Kira/voice:private"), "worker");
         assert_eq!(sanitize_thread_name(r#"C:\Users\Alize\Kira"#), "worker");
