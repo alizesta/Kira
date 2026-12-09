@@ -69,6 +69,36 @@ fn is_private_path_token(value: &str) -> bool {
         || candidate.starts_with("../")
 }
 
+fn skip_pem_block(words: &mut std::iter::Peekable<std::str::SplitWhitespace<'_>>) {
+    // Consume the remainder of the BEGIN marker, then every line through the
+    // END marker. If the closing marker is missing, fail closed to end-of-field.
+    let mut header_complete = false;
+    while let Some(part) = words.next() {
+        if part.trim_matches(|character: char| matches!(character, '"' | '\'' | ')' | ']' | '}' | ',' ))
+            .ends_with("-----")
+        {
+            header_complete = true;
+            break;
+        }
+    }
+    if !header_complete {
+        return;
+    }
+
+    let mut end_started = false;
+    while let Some(part) = words.next() {
+        let marker = part.to_ascii_lowercase();
+        if marker.starts_with("-----end") {
+            end_started = true;
+        } else if end_started
+            && part.trim_matches(|character: char| matches!(character, '"' | '\'' | ')' | ']' | '}' | ','))
+                .ends_with("-----")
+        {
+            return;
+        }
+    }
+}
+
 fn has_closing_quote(value: &str, quote: char) -> bool {
     let mut escaped = false;
     for character in value.chars() {
@@ -156,6 +186,14 @@ fn safe_text(value: &str, limit: usize) -> String {
         if output.len() >= limit { break; }
         if !output.is_empty() { output.push(' '); }
         let lower = word.to_ascii_lowercase();
+        let marker = lower.trim_start_matches(|character: char| {
+            !character.is_ascii_alphanumeric() && character != '-'
+        });
+        if marker.starts_with("-----begin") {
+            output.push_str("[PEM_REDACTED]");
+            skip_pem_block(&mut words);
+            continue;
+        }
         if lower == "bearer" {
             output.push_str("Bearer [REDACTED]");
             let _ = words.next();
@@ -440,6 +478,18 @@ mod tests {
         let safe = safe_text(&format!("provider returned \"{token}\","), 1024);
         assert!(!safe.contains(token));
         assert!(safe.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_complete_multiline_pem_key_blocks() {
+        let safe = safe_text(
+            "private key follows:\n-----BEGIN RSA PRIVATE KEY-----\nBASE64_PRIVATE_KEY_MATERIAL\nMORE_PRIVATE_KEY_MATERIAL\n-----END RSA PRIVATE KEY-----\nfinished",
+            1024,
+        );
+        assert!(!safe.contains("BASE64_PRIVATE_KEY_MATERIAL"));
+        assert!(!safe.contains("MORE_PRIVATE_KEY_MATERIAL"));
+        assert!(safe.contains("[PEM_REDACTED]"));
+        assert!(safe.contains("finished"));
     }
 
     #[test]
