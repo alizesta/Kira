@@ -37,22 +37,29 @@ def run_planned_turn(agent, turn, store=None, character_id: str = "kira") -> dic
         for target in targets:
             try:
                 store.apply(run_id, target.value, sequence, int(time.time()))
-            except Exception as exc:                        # noqa: BLE001 - tools may have acted: the reply must survive
-                trace("run_store_error", run_id=run_id, error=type(exc).__name__)
-                return
+            except Exception as exc:  # noqa: BLE001 - a planned run must never execute without durable state
+                trace("run_store_error", run_id=run_id, error=type(exc).__name__, target=target.value)
+                raise RuntimeError(f"Could not persist planned Run transition: {target.value}") from exc
             sequence += 1
 
-    to(S.ADMITTED, S.CONTEXT_READY, S.MODEL_TURN)
-    started = time.time()
-    policy = getattr(agent, "policy", None)
-    token = _dispatcher.set(verified_executor(agent.registry, policy))
+    token = None
     try:
+        # Admission is part of the safety boundary: do not start a plan when its
+        # durable Run cannot be advanced into the active state.
+        to(S.ADMITTED, S.CONTEXT_READY, S.MODEL_TURN)
+        started = time.time()
+        policy = getattr(agent, "policy", None)
+        token = _dispatcher.set(verified_executor(agent.registry, policy))
         result = turn()
     except BaseException:
-        to(S.FAILED)
+        try:
+            to(S.FAILED)
+        except Exception as exc:  # noqa: BLE001 - retain the original failure if storage is still unavailable
+            trace("run_store_terminal_error", run_id=run_id, error=type(exc).__name__)
         raise
     finally:
-        _dispatcher.reset(token)
+        if token is not None:
+            _dispatcher.reset(token)
     plan_id = agent._turn_plan_ids.get(owner)
     plan = agent.tasks.get(plan_id, session_id=owner) if plan_id else None
     if plan is not None and plan.updated < started:         # left over from an earlier turn
