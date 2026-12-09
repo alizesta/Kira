@@ -2088,6 +2088,32 @@ mod tests {
     }
 
     #[test]
+    fn schema_rejects_version_and_default_projection_drift() {
+        let base = schema();
+
+        let mut mismatched_default = base.defaults.clone();
+        mismatched_default["enabled"] = Value::Bool(false);
+        assert_eq!(
+            SettingsSchema::new(base.version, mismatched_default, base.specs.clone()).err(),
+            Some(SettingsError::InvalidSchema)
+        );
+
+        let mut mismatched_version = base.defaults.clone();
+        mismatched_version["settings_version"] = Value::from(base.version + 1);
+        assert_eq!(
+            SettingsSchema::new(base.version, mismatched_version, base.specs.clone()).err(),
+            Some(SettingsError::InvalidSchema)
+        );
+
+        let mut malformed_character_root = base.defaults.clone();
+        malformed_character_root["character_notes"] = Value::String("shared".into());
+        assert_eq!(
+            SettingsSchema::new(base.version, malformed_character_root, base.specs.clone()).err(),
+            Some(SettingsError::InvalidSchema)
+        );
+    }
+
+    #[test]
     fn generated_schema_projection_matches_v11_sensitive_and_default_contracts() {
         let generated = include_str!(concat!(
             env!("OUT_DIR"),
