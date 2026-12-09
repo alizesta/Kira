@@ -7,6 +7,7 @@ pub mod emotion;
 pub mod history;
 pub mod identity;
 pub mod memory;
+pub mod providers;
 pub mod settings;
 pub mod skills;
 pub mod sqlite_store;

@@ -99,3 +99,41 @@ fn diagnostics_snapshot_reports_health() {
     host.close();
     rt.shutdown();
 }
+
+#[test]
+fn route_settings_validate_against_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let g = call(&host, "providers.get_routes", json!({}));
+    assert_eq!(g["ok"], true, "{g}");
+    assert_eq!(g["payload"]["routes"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        call(
+            &host,
+            "providers.set_default_route",
+            json!({"route_id":"nope"})
+        )["ok"],
+        false
+    );
+    assert_eq!(
+        call(
+            &host,
+            "providers.set_default_route",
+            json!({"route_id":"ollama"})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        call(&host, "providers.set_manual_route", json!({"route_id":""}))["ok"],
+        true
+    );
+    assert_eq!(
+        call(&host, "providers.set_failover", json!({"enabled":false}))["ok"],
+        true
+    );
+    let g = call(&host, "providers.get_routes", json!({}));
+    assert_eq!(g["payload"]["default_route_id"], "ollama");
+    assert_eq!(g["payload"]["failover_enabled"], false);
+    host.close();
+    rt.shutdown();
+}

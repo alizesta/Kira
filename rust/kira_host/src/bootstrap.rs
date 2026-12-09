@@ -253,7 +253,7 @@ impl Host {
             Arc::new(SystemMonotonic::default()),
             GatewayConfig::default(),
         ));
-        let table = vec![
+        let table = Arc::new(vec![
             Route {
                 id: "ollama".into(),
                 provider: "ollama".into(),
@@ -272,7 +272,8 @@ impl Host {
                 supports_vision: true,
                 vision_enabled: true,
             },
-        ];
+        ]);
+        let table_for_planner = table.clone();
         let (override_policy, sh) = (cfg.network_policy.clone(), settings_handle.clone());
         let planner: Arc<Planner> = Arc::new(move |_character| {
             // read per turn so a changed setting applies to the next request; unknown = local_only
@@ -288,7 +289,7 @@ impl Host {
                 .role_provider_allowlist
                 .insert("surface".into(), vec!["ollama".into(), "google".into()]);
             select(
-                &table,
+                &table_for_planner,
                 &settings,
                 Query {
                     role: "surface",
@@ -314,6 +315,7 @@ impl Host {
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
+        crate::providers::register(&mut dispatcher, table, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
         crate::emotion::register(&mut dispatcher, emotion)?;
         crate::memory::register(&mut dispatcher, memory, store.clone())?;
