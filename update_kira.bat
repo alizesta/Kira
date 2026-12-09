@@ -178,92 +178,16 @@ if not errorlevel 1 (
 
 rem Restore the user's original per-repository attributes after the old commit has been replaced.
 call :restore_git_info_attributes
-if errorlevel 1 goto :git_fail
-rem The new updater blob is LF-normalized, so the normal Windows checkout rule is safe again.
-git restore --source=HEAD --worktree -- update_kira.bat
-if errorlevel 1 goto :git_fail
-git diff --quiet HEAD -- update_kira.bat
-if errorlevel 1 goto :git_fail
-git diff --cached --quiet HEAD -- update_kira.bat
-if errorlevel 1 goto :git_fail
-
-rem Record the exact updated revision so rollback cannot discard later user commits.
-powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $head=(& git -C $env:KIRA_REPO_DIR rev-parse HEAD); if($LASTEXITCODE -ne 0){exit 1}; $branch=(& git -C $env:KIRA_REPO_DIR branch --show-current); if($LASTEXITCODE -ne 0){exit 1}; [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_COMMIT.txt'),$head.Trim()); [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_BRANCH.txt'),$branch.Trim())"
-if errorlevel 1 goto :sync_fail
-
-echo.
-echo [VERIFY] Checking that every fetched project change was applied...
-git diff --quiet HEAD "origin/%BRANCH%"
-if errorlevel 1 goto :sync_fail
-echo [FILES] All changed project files are now applied and verified.
-
-rem Remove files that are not part of the repository (leftovers from old versions).
-rem Git-ignored paths (.venv, data, logs, backup_prev, dependency-locks, ...) are never touched
-rem because git clean runs without -x; the extra -e rules protect build output and staging.
-echo.
-echo [CLEAN] Removing extra files that are not part of Kira...
-git clean -fd -e target -e .venv -e .uvboot -e backup_prev -e dependency-locks -e kira_fixes -e data -e logs
-if errorlevel 1 echo [WARNING] Extra-file cleanup reported an error; the update itself remains complete.
-
-echo.
-echo [LATEST] Installed revision:
-git log -1 --format="  %%h  %%cs  %%s"
-
-if "%NEEDS_INSTALL%"=="1" (
-  echo.
-  echo [4/4] Setup files changed. Running dependency/model setup...
-  if "%NEEDS_RUST%"=="1" set "KIRA_SKIP_RUST=1"
-  call install.bat
-  if errorlevel 1 goto :install_fail
-) else (
-  echo.
-  echo [4/4] No dependency, setup, or model files changed.
-  echo [SKIP] Skipping install.bat, package scans, model checks, downloads, compileall, and full test suite.
-)
-
-if "%NEEDS_RUST%"=="1" (
-  echo.
-  echo [RUST] Rust engine sources changed. Rebuilding and installing the Rust extension...
-  call scripts\build_rust_extension.bat
-  if errorlevel 1 goto :rust_fail
-  echo [RUST] Emotion and memory extensions installed and import-checked.
-)
-
-echo.
-echo [OK] Incremental update completed successfully.
-echo [DONE] Project files are synchronized with origin/%BRANCH%.
-echo Only changed files were applied; unchanged dependencies and models were left untouched.
-echo.
-echo [CLEANUP] Removing disposable Python caches and bytecode automatically...
-echo This never targets .venv, models, databases, settings, attachments, or unknown files.
-if not exist "scripts\safe_cleanup.ps1" (
-  echo [CLEANUP] Cleanup script is not present in this revision; skipping.
-  goto :cleanup_skipped
-)
-powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\safe_cleanup.ps1" -Apply
-if errorlevel 1 echo [WARNING] Cleanup reported an error; the update itself remains complete.
-:cleanup_skipped
-echo.
-pause
-exit /b 0
-
-:restore_git_info_attributes
 if not "%KIRA_GIT_INFO_ATTRIBUTES_ACTIVE%"=="1" exit /b 0
-if "%KIRA_GIT_INFO_ATTRIBUTES_CREATED%"=="1" (
-  if exist "%KIRA_GIT_INFO_ATTRIBUTES%" del /q "%KIRA_GIT_INFO_ATTRIBUTES%" >nul 2>&1
-  if exist "%KIRA_GIT_INFO_ATTRIBUTES%" exit /b 1
-) else (
-  if not exist "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" exit /b 1
-  copy /b /y "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" "%KIRA_GIT_INFO_ATTRIBUTES%" >nul
-  if errorlevel 1 exit /b 1
-)
-if exist "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" del /q "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" >nul 2>&1
+rem Restore the exact pre-update bytes; PowerShell handles relative Git paths and verifies the result.
+powershell -NoProfile -Command "$p=$env:KIRA_GIT_INFO_ATTRIBUTES; if(-not [IO.Path]::IsPathRooted($p)){$p=Join-Path $env:KIRA_REPO_DIR $p}; $b=$env:KIRA_GIT_INFO_ATTRIBUTES_BACKUP; if($env:KIRA_GIT_INFO_ATTRIBUTES_CREATED -eq '1'){if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}; if(Test-Path -LiteralPath $p){Write-Host '[ATTRIBUTES] Could not remove the temporary attributes file.'; exit 1}} else {if(-not (Test-Path -LiteralPath $b -PathType Leaf)){Write-Host '[ATTRIBUTES] Original attributes backup is missing.'; exit 1}; $expected=(Get-FileHash -LiteralPath $b -Algorithm SHA256).Hash; Copy-Item -LiteralPath $b -Destination $p -Force; if(-not (Test-Path -LiteralPath $p -PathType Leaf) -or (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne $expected){Write-Host '[ATTRIBUTES] Original attributes restore verification failed.'; exit 1}}; if($b -and (Test-Path -LiteralPath $b)){Remove-Item -LiteralPath $b -Force}; exit 0"
+if errorlevel 1 exit /b 1
 set "KIRA_GIT_INFO_ATTRIBUTES="
 set "KIRA_GIT_INFO_ATTRIBUTES_BACKUP="
 set "KIRA_GIT_INFO_ATTRIBUTES_CREATED="
 set "KIRA_GIT_INFO_ATTRIBUTES_ACTIVE="
+echo [ATTRIBUTES] Original Git attributes restored and verified.
 exit /b 0
-
 :sync_fail
 call :restore_git_info_attributes
 echo.
