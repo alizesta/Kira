@@ -261,7 +261,9 @@ impl SettingsSchema {
                     && spec.default.as_f64().is_none())
                 || spec.choices.iter().any(|choice| !matches_type(choice, spec.value_type))
                 || (spec.sensitive
-                    && (spec.scope != SettingScope::Global || spec.value_type != SettingValueType::String))
+                    && (spec.scope != SettingScope::Global
+                        || spec.value_type != SettingValueType::String
+                        || spec.default.as_str() != Some("")))
                 || spec.validate(&spec.default).is_err()
             {
                 return Err(SettingsError::InvalidSchema);
@@ -2129,7 +2131,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_rejects_sensitive_settings_outside_global_string_contract() {
+    fn schema_rejects_sensitive_settings_outside_global_empty_string_contract() {
         let base = schema();
 
         let mut character_secret_specs = base.specs.clone();
@@ -2158,6 +2160,19 @@ mod tests {
         secret.default = Value::Bool(false);
         assert_eq!(
             SettingsSchema::new(base.version, non_string_defaults, non_string_secret_specs).err(),
+            Some(SettingsError::InvalidSchema)
+        );
+
+        let mut non_empty_defaults = base.defaults.clone();
+        non_empty_defaults["tavily_api_key"] = Value::String("embedded-secret".into());
+        let mut non_empty_secret_specs = base.specs.clone();
+        non_empty_secret_specs
+            .iter_mut()
+            .find(|spec| spec.key == "tavily_api_key")
+            .expect("secret setting spec")
+            .default = Value::String("embedded-secret".into());
+        assert_eq!(
+            SettingsSchema::new(base.version, non_empty_defaults, non_empty_secret_specs).err(),
             Some(SettingsError::InvalidSchema)
         );
     }
