@@ -204,6 +204,7 @@ pub enum CrashEvidenceFileSinkError {
     FileUnavailable,
     ExistingFileTooLarge,
     IncompleteLastRecord,
+    MalformedRecord,
 }
 
 impl std::fmt::Display for CrashEvidenceFileSinkError {
@@ -213,6 +214,7 @@ impl std::fmt::Display for CrashEvidenceFileSinkError {
             Self::FileUnavailable => "crash evidence file is unavailable",
             Self::ExistingFileTooLarge => "existing crash evidence file exceeds its size limit",
             Self::IncompleteLastRecord => "existing crash evidence file ends with an incomplete JSONL record",
+            Self::MalformedRecord => "existing crash evidence file contains a malformed JSONL record",
         })
     }
 }
@@ -226,6 +228,7 @@ impl IntoEnvelope for CrashEvidenceFileSinkError {
             Self::FileUnavailable => "diagnostics.crash_evidence.file_unavailable",
             Self::ExistingFileTooLarge => "diagnostics.crash_evidence.file_too_large",
             Self::IncompleteLastRecord => "diagnostics.crash_evidence.incomplete_last_record",
+            Self::MalformedRecord => "diagnostics.crash_evidence.malformed_record",
         }
     }
 
@@ -235,6 +238,7 @@ impl IntoEnvelope for CrashEvidenceFileSinkError {
             Self::FileUnavailable => "The crash evidence file is unavailable.",
             Self::ExistingFileTooLarge => "The existing crash evidence file exceeds its allowed size.",
             Self::IncompleteLastRecord => "The crash evidence file ends with an incomplete record.",
+            Self::MalformedRecord => "The crash evidence file contains a malformed record.",
         }
     }
 }
@@ -252,13 +256,24 @@ impl JsonlCrashEvidenceFileSink {
         }
         let mut file = file;
         if bytes_written > 0 {
-            file.seek(SeekFrom::Start(bytes_written - 1))
+            let mut contents = Vec::new();
+            (&mut file)
+                .take(max_bytes.saturating_add(1))
+                .read_to_end(&mut contents)
                 .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
-            let mut last_byte = [0u8; 1];
-            file.read_exact(&mut last_byte)
-                .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
-            if last_byte[0] != b'\n' {
+            if contents.len() as u64 > max_bytes {
+                return Err(CrashEvidenceFileSinkError::ExistingFileTooLarge);
+            }
+            if contents.len() as u64 != bytes_written {
+                return Err(CrashEvidenceFileSinkError::FileUnavailable);
+            }
+            if contents.last() != Some(&b'\n') {
                 return Err(CrashEvidenceFileSinkError::IncompleteLastRecord);
+            }
+            for line in contents[..contents.len() - 1].split(|byte| *byte == b'\n') {
+                if line.is_empty() || serde_json::from_slice::<CrashEvidence>(line).is_err() {
+                    return Err(CrashEvidenceFileSinkError::MalformedRecord);
+                }
             }
         }
         file.seek(SeekFrom::End(0))
@@ -1151,6 +1166,28 @@ mod tests {
         ));
 
         fs::remove_file(path).expect("remove oversized fixture");
+    }
+
+    #[test]
+    fn jsonl_crash_evidence_sink_rejects_malformed_existing_records() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-malformed-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{not-json}\n").expect("write malformed JSONL");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open malformed JSONL");
+        assert!(matches!(
+            JsonlCrashEvidenceFileSink::new(file, 1024),
+            Err(CrashEvidenceFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(path).expect("remove malformed JSONL");
     }
 
     #[test]
