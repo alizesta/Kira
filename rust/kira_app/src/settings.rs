@@ -1980,20 +1980,16 @@ fn contains_sensitive_data(value: &Value, prefix: &str, schema: &SettingsSchema)
 fn unique_array_identities<'a>(
     items: &'a [Value],
     identity_key: &str,
-    require_each: bool,
 ) -> Option<BTreeMap<String, &'a Value>> {
     let mut identities = BTreeMap::new();
     for item in items {
         let identity = item
             .as_object()
             .and_then(|object| object.get(identity_key))
-            .and_then(Value::as_str);
-        let Some(identity) = identity.filter(|value| !value.is_empty() && value.trim() == *value) else {
-            if require_each {
-                return None;
-            }
-            continue;
-        };
+            .and_then(Value::as_str)?;
+        if identity.is_empty() || identity.trim() != identity {
+            return None;
+        }
         if identities.insert(identity.to_owned(), item).is_some() {
             return None;
         }
@@ -2042,14 +2038,12 @@ fn restore_existing_secrets(
                 let (identity_key, current_by_id) = identity_keys
                     .iter()
                     .find_map(|identity_key| {
-                        let current_ids = unique_array_identities(current, identity_key, true)?;
-                        let imported_ids = unique_array_identities(imported, identity_key, true)?;
+                        let current_ids = unique_array_identities(current, identity_key)?;
+                        let imported_ids = unique_array_identities(imported, identity_key)?;
                         (!imported_ids.is_empty()).then_some((*identity_key, current_ids))
                     })
                     .ok_or(SettingsError::InvalidImport)?;
 
-                let _ = unique_array_identities(imported, identity_key, false)
-                    .ok_or(SettingsError::InvalidImport)?;
                 for imported_item in imported.iter_mut() {
                     let identity = imported_item
                         .get(identity_key)
