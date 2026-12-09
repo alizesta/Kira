@@ -60,7 +60,21 @@ impl CrashEvidence {
 }
 
 fn sanitize_thread_name(value: &str) -> String {
-    value.chars()
+    let lower = value.to_ascii_lowercase();
+    let looks_like_path = value.contains('/') || value.contains('\\')
+        || (value.as_bytes().len() >= 2
+            && value.as_bytes()[0].is_ascii_alphabetic()
+            && value.as_bytes()[1] == b':');
+    let contains_credential_marker = [
+        "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+        "xox", "aiza", "tvly-", "token", "secret", "password", "credential",
+        "apikey", "api_key",
+    ].iter().any(|marker| lower.contains(marker));
+    if looks_like_path || contains_credential_marker {
+        return "worker".to_owned();
+    }
+
+    let sanitized: String = value.chars()
         .take(64)
         .map(|character| {
             if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
@@ -69,7 +83,13 @@ fn sanitize_thread_name(value: &str) -> String {
                 '_'
             }
         })
-        .collect()
+        .collect();
+    if sanitized.is_empty() { "worker".to_owned() } else { sanitized }
+}
+
+fn sanitize_crash_evidence(mut evidence: CrashEvidence) -> CrashEvidence {
+    evidence.thread_name = sanitize_thread_name(&evidence.thread_name);
+    evidence
 }
 
 pub trait CrashEvidenceSink: Send + Sync + 'static {
@@ -159,7 +179,8 @@ impl JsonlCrashEvidenceFileSink {
 
 impl CrashEvidenceSink for JsonlCrashEvidenceFileSink {
     fn record(&self, evidence: &CrashEvidence) -> Result<(), ()> {
-        let mut line = serde_json::to_vec(evidence).map_err(|_| ())?;
+        let evidence = sanitize_crash_evidence(evidence.clone());
+        let mut line = serde_json::to_vec(&evidence).map_err(|_| ())?;
         line.push(b'\n');
         let record_bytes = u64::try_from(line.len()).map_err(|_| ())?;
         let mut state = self.state.lock().map_err(|_| ())?;
@@ -293,6 +314,7 @@ impl CrashEvidenceQueue {
             self.dropped.fetch_add(1, Ordering::Relaxed);
             return false;
         };
+        let evidence = sanitize_crash_evidence(evidence);
         match self.sender.try_send(CrashMessage::Evidence(evidence)) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
@@ -759,8 +781,10 @@ mod tests {
             .read(true)
             .open(&path)
             .expect("create crash evidence file");
-        let record = evidence(42);
-        let max_bytes = serde_json::to_vec(&record).expect("serialize test record").len() as u64 + 1;
+        let mut record = evidence(42);
+        record.thread_name = r#"C:\Users\Alize\private"#.to_owned();
+        let safe_record = sanitize_crash_evidence(record.clone());
+        let max_bytes = serde_json::to_vec(&safe_record).expect("serialize test record").len() as u64 + 1;
         let sink = JsonlCrashEvidenceFileSink::new(file, max_bytes).expect("bounded file sink");
 
         assert!(sink.record(&record).is_ok());
@@ -770,13 +794,17 @@ mod tests {
         let contents = fs::read_to_string(&path).expect("read persisted evidence");
         assert_eq!(contents.lines().count(), 1);
         let restored: CrashEvidence = serde_json::from_str(contents.trim()).expect("JSONL record");
-        assert_eq!(restored, record);
+        assert_eq!(restored, safe_record);
+        assert_eq!(restored.thread_name, "worker");
         fs::remove_file(path).expect("remove test evidence file");
     }
 
     #[test]
     fn thread_names_are_bounded_and_redacted_to_safe_ascii() {
-        assert_eq!(sanitize_thread_name("Kira/voice:private"), "Kira_voice_private");
+        assert_eq!(sanitize_thread_name("Kira/voice:private"), "worker");
+        assert_eq!(sanitize_thread_name(r#"C:\Users\Alize\Kira"#), "worker");
+        assert_eq!(sanitize_thread_name("thread-secret-token"), "worker");
+        assert_eq!(sanitize_thread_name("KiraCrashEvidence"), "KiraCrashEvidence");
         assert_eq!(sanitize_thread_name(&"x".repeat(100)).len(), 64);
     }
 
