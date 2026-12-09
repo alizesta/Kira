@@ -1,0 +1,222 @@
+//! SQLite chat history adapter, byte-compatible with the legacy Python schema (version 2).
+//! It never migrates or rewrites existing data: an older/unknown database is refused (the
+//! Python owner keeps migrating until the data-migration task), a newer one is never opened.
+use crate::chat::ChatStore;
+use kira_chat::context::Message;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+pub const SCHEMA_VERSION: i64 = 2;
+
+pub struct SqliteChatStore {
+    con: Mutex<Connection>,
+}
+
+fn e(err: rusqlite::Error) -> String {
+    err.to_string()
+}
+
+const DDL: [&str; 7] = [
+    "CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, character_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, character_id TEXT NOT NULL DEFAULT 'kira', conversation_id TEXT, metadata TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'complete')",
+    "CREATE INDEX IF NOT EXISTS messages_character_order ON messages(character_id, id)",
+    "CREATE INDEX IF NOT EXISTS messages_conversation_order ON messages(conversation_id, id)",
+    "CREATE INDEX IF NOT EXISTS conversations_character_updated ON conversations(character_id, updated_at)",
+    "CREATE TABLE IF NOT EXISTS persistence_schema (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL, description TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS persistence_receipts (token TEXT PRIMARY KEY NOT NULL)",
+];
+
+impl SqliteChatStore {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let existed = path.exists();
+        let con = Connection::open(path).map_err(e)?;
+        con.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(e)?;
+        let version: i64 = con
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(e)?;
+        if existed && version != SCHEMA_VERSION && version != 0 {
+            return Err(format!("unsupported chat schema version {version}"));
+        }
+        if existed && version == 0 {
+            let tables: i64 = con
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(e)?;
+            if tables > 0 {
+                return Err("legacy chat database must be migrated first".into());
+            }
+        }
+        if version == 0 {
+            let tx = con.unchecked_transaction().map_err(e)?;
+            for sql in DDL {
+                tx.execute(sql, []).map_err(e)?;
+            }
+            for (v, d) in [
+                (1, "conversation ids, message metadata and stream status"),
+                (2, "idempotent durable pending-message replay receipts"),
+            ] {
+                tx.execute("INSERT OR IGNORE INTO persistence_schema(version, applied_at, description) VALUES (?, datetime('now'), ?)", params![v, d]).map_err(e)?;
+            }
+            tx.execute(&format!("PRAGMA user_version = {SCHEMA_VERSION}"), [])
+                .map_err(e)?;
+            tx.commit().map_err(e)?;
+        }
+        Ok(Self {
+            con: Mutex::new(con),
+        })
+    }
+
+    fn con(&self) -> MutexGuard<'_, Connection> {
+        self.con.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Create (or fetch, when `id` is given and owned by the character) a conversation.
+    pub fn create_conversation(
+        &self,
+        character: &str,
+        id: &str,
+        title: &str,
+        metadata: &Value,
+    ) -> Result<String, String> {
+        let con = self.con();
+        let owner: Option<String> = con
+            .query_row(
+                "SELECT character_id FROM conversations WHERE id=?",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(e)?;
+        match owner {
+            Some(o) if o != character => Err("conversation belongs to another character".into()),
+            Some(_) => Ok(id.to_string()),
+            None => {
+                con.execute(
+                    "INSERT INTO conversations(id, character_id, title, metadata, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', datetime('now'), datetime('now'))",
+                    params![id, character, title, metadata.to_string()],
+                )
+                .map_err(e)?;
+                Ok(id.to_string())
+            }
+        }
+    }
+
+    pub fn list_conversations(
+        &self,
+        character: &str,
+        statuses: &[String],
+    ) -> Result<Vec<Value>, String> {
+        let con = self.con();
+        let mut st = con.prepare("SELECT id, title, status, created_at, updated_at FROM conversations WHERE character_id=? ORDER BY updated_at DESC, rowid DESC").map_err(e)?;
+        let rows = st
+            .query_map([character], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })
+            .map_err(e)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, title, status, created, updated) = row.map_err(e)?;
+            if statuses.is_empty() && status != "active"
+                || !statuses.is_empty() && !statuses.contains(&status)
+            {
+                continue;
+            }
+            out.push(json!({"id": id, "title": title, "status": status, "created_at": created, "updated_at": updated}));
+        }
+        Ok(out)
+    }
+
+    pub fn owns(&self, character: &str, conversation: &str) -> Result<bool, String> {
+        let owner: Option<String> = self
+            .con()
+            .query_row(
+                "SELECT character_id FROM conversations WHERE id=?",
+                [conversation],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(e)?;
+        Ok(owner.as_deref() == Some(character))
+    }
+
+    pub fn messages(
+        &self,
+        character: &str,
+        conversation: &str,
+        limit: usize,
+        after_id: i64,
+    ) -> Result<Vec<Value>, String> {
+        if !self.owns(character, conversation)? {
+            return Err("unknown conversation".into());
+        }
+        let con = self.con();
+        let mut st = con
+            .prepare("SELECT id, role, content, status, created_at FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id>? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
+            .map_err(e)?;
+        let rows = st
+            .query_map(params![character, conversation, after_id, limit as i64], |r| {
+                Ok(json!({"id": r.get::<_, i64>(0)?, "role": r.get::<_, String>(1)?, "content": r.get::<_, String>(2)?, "status": r.get::<_, String>(3)?, "created_at": r.get::<_, Option<String>>(4)?}))
+            })
+            .map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+}
+
+impl ChatStore for SqliteChatStore {
+    fn append(
+        &self,
+        character: &str,
+        conversation: &str,
+        role: &str,
+        text: &str,
+    ) -> Result<u64, String> {
+        if !["user", "assistant", "system"].contains(&role) {
+            return Err("invalid role".into());
+        }
+        self.create_conversation(character, conversation, "", &json!({}))?;
+        let con = self.con();
+        con.execute(
+            "INSERT INTO messages(role, content, created_at, character_id, conversation_id, metadata, status) VALUES (?, ?, datetime('now'), ?, ?, '{}', 'complete')",
+            params![role, text, character, conversation],
+        )
+        .map_err(e)?;
+        con.execute(
+            "UPDATE conversations SET updated_at=datetime('now') WHERE id=?",
+            [conversation],
+        )
+        .map_err(e)?;
+        Ok(con.last_insert_rowid() as u64)
+    }
+
+    fn recent(
+        &self,
+        character: &str,
+        conversation: &str,
+        limit: usize,
+    ) -> Result<Vec<Message>, String> {
+        let v = self
+            .messages(character, conversation, limit.max(1), 0)
+            .or_else(|err| {
+                if err == "unknown conversation" {
+                    Ok(vec![])
+                } else {
+                    Err(err)
+                }
+            })?;
+        Ok(v.iter()
+            .filter_map(|m| Some(Message::new(m["role"].as_str()?, m["content"].as_str()?)))
+            .collect())
+    }
+}

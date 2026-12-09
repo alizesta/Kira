@@ -1127,6 +1127,7 @@ dependencies = [
  "kira-chat",
  "kira-core",
  "kira-ipc",
+ "rusqlite",
  "serde_json",
  "tempfile",
 ]
