@@ -31,6 +31,37 @@ fn call(h: &Host, cmd: &str, payload: Value) -> Value {
 }
 
 #[test]
+fn host_exposes_runtime_diagnostics_with_a_live_character_profile_probe() {
+    use kira_app::diagnostics::{DiagnosticsPhase, HealthStatus};
+
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let (host, mut runtime) =
+        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+    let diagnostics = host.diagnostics_handle();
+
+    let status = diagnostics.status().expect("Diagnostics status");
+    assert_eq!(status.phase, DiagnosticsPhase::Ready);
+    assert_eq!(status.registered_probes, 1);
+
+    let health = diagnostics.check_health(None).expect("health snapshot");
+    assert_eq!(health.snapshot.overall, HealthStatus::Healthy);
+    let profile = health
+        .observations
+        .iter()
+        .find(|observation| observation.component_id == "character_profiles")
+        .expect("character profile probe");
+    assert_eq!(profile.status, HealthStatus::Healthy);
+    assert_eq!(profile.reason_code, "OK");
+
+    host.close();
+    runtime.shutdown();
+    assert_eq!(
+        diagnostics.status().expect("stopped Diagnostics status").phase,
+        DiagnosticsPhase::Stopped
+    );
+}
+
+#[test]
 fn full_turn_through_the_composition_root() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
