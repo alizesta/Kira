@@ -1013,7 +1013,7 @@ mod tests {
             .register(crash_service)
             .build()
             .expect("Runtime dependency ordering");
-        assert_eq!(runtime.start_order(), ["crash_evidence", "voice"]);
+        assert_eq!(runtime.start_order().as_slice(), &["crash_evidence", "voice"]);
         runtime.start().expect("Runtime start");
 
         let observer = voice_handle.piper_process_exit_observer();
