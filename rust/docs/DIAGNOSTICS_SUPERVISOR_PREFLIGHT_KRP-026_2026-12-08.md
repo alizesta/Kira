@@ -109,26 +109,33 @@ No Windows service was queried or started; no trust anchor, audit journal, deplo
 
 **No privileged operation or update was performed.**
 
-## 9. KRP-026 implementation progress — 2026-12-08
+## 9. KRP-026 implementation progress — updated 2026-12-09
 
 Implemented:
 
 - Added `kira_app::startup_health::StartupHealthRuntimeService` and `StartupHealthHandle`. The service reads the launch context (`KIRA_STARTUP_GUARD_DIR`, `KIRA_STARTUP_HEALTH_FILE`, `KIRA_STARTUP_NONCE`, `KIRA_STARTUP_REVISION`) during recovery and fails closed on partial/invalid context. No guard environment means an explicit disabled mode.
-- The host must call `mark_healthy` only after its first event-loop health point and `mark_clean_shutdown` only after `Runtime::shutdown` has completed. This preserves the launcher's one-use nonce and 40-hex source revision contract; the service deliberately does not mark the app healthy merely because Runtime services started.
-- `HEALTHY.json` contains exactly the launcher's expected status/nonce/revision/PID/parent-PID/timestamp fields. The parent PID is queried from the OS; the timestamp is UTC RFC3339. The file is written to a create-new temporary file, flushed, atomically replaced and parent-synced where supported. `CLOSED.txt` contains only the nonce and is written after shutdown.
+- The host must call `mark_healthy` only after its first event-loop health point and `mark_clean_shutdown` only after `Runtime::shutdown` has completed. The service deliberately does not mark the app healthy merely because Runtime services started. **This host call site is not wired yet.**
+- `HEALTHY.json` contains the launcher's expected status/nonce/revision/PID/parent-PID/timestamp fields. The parent PID is queried from the OS; the timestamp is UTC RFC3339. The file is written through a create-new temporary file, flushed, atomically replaced and parent-synced where supported. `CLOSED.txt` contains only the nonce and is written after shutdown.
 - Startup guard paths are constrained to the canonical guard directory and exact `HEALTHY.json` target; symlink/reparse targets are rejected. Nonce/revision lengths and hexadecimal syntax are validated before any write.
-- Fixed a health-probe unregister race: unregister now serializes with the health-check gate, so a probe captured in the current snapshot cannot be removed/replaced just before its worker begins. Added a blocking-probe concurrency regression test.
-- Added `kira_app::CrashEvidenceRuntimeService`/`CrashEvidenceHandle`. One bounded worker consumes a bounded queue; panic-hook producers use `try_send` only, overflow is counted, sink panics are isolated, and shutdown drains/joins the worker. The process-wide panic hook records only sequence/time, sanitized thread name, payload kind and a source-location-present bit—never panic text, source path or line contents. A single hook installation is enforced for the one-Runtime-per-process architecture.
+- Health probe unregister serializes with the health-check gate, so a probe captured by the current snapshot cannot be removed/replaced just before its worker begins.
+- Health probe threads now have an exit guard. Normal exit or unwind clears stale busy state; a later health check reports `PROBE_WORKER_EXITED` instead of reporting a dead worker as permanently busy.
+- Added `kira_app::CrashEvidenceRuntimeService`/`CrashEvidenceHandle`. One bounded worker consumes a bounded queue; panic-hook producers use non-blocking `try_send`, overflow is counted, sink panics are isolated, and the process-wide hook records only sequence/time, sanitized thread name, payload kind and a source-location-present bit—never panic text, source path or line contents.
+- Crash evidence shutdown now closes admission with a sequentially consistent in-flight producer gate, waits for already-admitted producers before enqueueing the ordered Stop marker, and is bounded by `CRASH_EVIDENCE_SHUTDOWN_TIMEOUT` (2 seconds by default). `shutdown_timeout` supports shorter fault tests; after a deadline, the worker handle is detached and queued evidence may be abandoned. Rust cannot forcibly terminate a permanently blocked sink callback.
+- Shutdown timeout calculations for Crash Evidence and telemetry use elapsed-time subtraction rather than adding an arbitrary `Duration` to `Instant`, avoiding overflow/fallback-to-immediate-timeout behavior for very large durations.
+- Telemetry sanitization now covers punctuation-wrapped paths from arbitrary absolute Unix roots, home/dot-relative paths, Windows paths, common provider-token prefixes, punctuation/quoted tokens, compact JWTs, Basic/Bearer authorization credentials, camelCase API/private/signing keys, passphrases and cookies. Secret-key values in quoted multi-word JSON/Bearer forms are consumed as a whole. Text limits are byte-accurate and preserve UTF-8 boundaries (including Persian text); details and queue length remain bounded.
 
-Seven new regression tests are authored (three startup handshake, one probe/unregister race and three crash queue tests); they have not been executed because Cargo/rustc and the local checkout are unavailable. GitHub Actions were not run.
+**Twenty-two new regression tests are authored, 0 run**: 3 startup-handshake tests; 1 probe/unregister race test; 2 worker-exit tests; 4 crash-queue/hook regression cases including drain/idempotence, unresponsive-sink deadline, maximum-duration timeout and admitted-producer ordering; 2 private-path tests; 1 quoted provider-token test; 1 arbitrary-field provider-token test; 1 complete JSON/Bearer secret-value test; 1 Basic-authorization credential test; 1 camelCase key test; 1 compact-JWT test; 1 passphrase/cookie/signing-key test; and 1 maximum-duration telemetry flush test. The existing payload-bound test was also extended with Persian UTF-8 assertions. The count and source commits are maintained in `rust/PROJECT_TRACKER.md`.
+
+Rust build, formatting, clippy and test execution remain unavailable in this implementation environment (no local checkout or Cargo/rustc toolchain); GitHub Actions were not run. No Windows service, Supervisor trust anchor, audit journal, deployment state, log file or update bundle was accessed.
 
 ### Remaining KRP-026 acceptance
 
-1. Integrate `StartupHealthHandle` with the actual Tauri first-event-loop and final shutdown paths; until that host integration exists, the new handshake is an available service/port, not an active launcher signal.
-2. Add the bounded persistent redacted log sink and durable crash-evidence sink; wire native worker exit evidence and disk-full behavior. The process panic hook/queue is now present but has no concrete persistent sink.
-3. Implement the authenticated typed KSE Supervisor IPC client using the existing protocol; never move activation, trust-anchor or protected deployment authority into the app process.
-4. Port maintenance/repair state transitions with audit-before-transition semantics, evidence digests, approval and KRP-019 authorization; no executor means no action.
-5. Add Tauri health/telemetry commands and migrate Python diagnostics/health/maintenance callers only after parity.
-6. Run health/probe fault tests, telemetry privacy tests, startup nonce/revision/PID mismatch and clean-shutdown tests, Windows path/reparse/atomic-write tests, Supervisor authentication/replay/ACL tests and full Rust gates. None has run in this session.
+1. Wire `StartupHealthHandle` to the actual Tauri first-event-loop and final shutdown paths. The current `ui-spike/src-tauri/src/main.rs` still does not construct `kira_app::Runtime` or send launcher health/clean-shutdown signals.
+2. Add bounded persistent redacted runtime-log and crash-evidence sinks, including disk-full behavior and durable flush verification. The telemetry sink is injected and Crash Evidence exposes a sink trait, but neither has a concrete persistent app-data sink wired to the host.
+3. Extend worker-exit evidence beyond the health-probe thread guard to native worker/process supervision and report delivery.
+4. Implement the typed authenticated KSE Supervisor IPC client using the existing protocol; keep activation, trust-anchor and protected deployment authority in the independent Supervisor.
+5. Port maintenance/repair state transitions with audit-before-transition semantics, evidence digests, approval and KRP-019 authorization; no executor means no action.
+6. Add Tauri health/telemetry commands and migrate Python diagnostics/health/maintenance callers only after parity.
+7. Execute Rust format, clippy, unit/integration/property/fault tests; then owner-run Windows path/reparse/atomic-write, Supervisor authentication/replay/ACL and service-install/recovery drills. None of these gates has run in this session.
 
-No Windows service, Supervisor trust anchor, audit journal, deployment store, log file or update bundle was accessed. The independent `kse-supervisor` remains the only privileged activation/recovery authority. KRP-026 remains in progress.
+No privileged operation or update was performed. The independent `kse-supervisor` remains the only privileged activation/recovery authority. KRP-026 remains in progress.
