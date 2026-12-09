@@ -25,12 +25,15 @@ def verified_executor(registry, policy):
     return Dispatcher(registry, file_verifiers(policy) if policy is not None else None)
 
 
-def run_planned_turn(agent, turn, store=None, character_id: str = "kira") -> dict:
+def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -> dict:
     """turn() unchanged. A turn that leaves its plan unfinished ends in safe_stop; resuming starts a new run."""
     if store is None:
         return turn()
-    run_id, sequence, owner = RunId.new().value, 0, agent._turn_session_id
-    store.create(run_id, character_id, int(time.time()))
+    run_id, sequence, owner = RunId.new().value, 0, str(agent._turn_session_id or "")
+    # ToolAgent's session scope is the owning character for TaskPlan and policy. Do not
+    # silently attribute Ren/Mika plan Runs to Kira when the caller omits an override.
+    run_character_id = str(character_id or owner or "kira")
+    store.create(run_id, run_character_id, int(time.time()))
 
     def to(*targets):
         nonlocal sequence
