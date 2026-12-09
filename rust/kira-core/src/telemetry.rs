@@ -2,8 +2,12 @@
 //!
 //! Producers only perform a non-blocking queue send. A dedicated worker invokes
 //! the installed sink, keeping Python/GIL work and log persistence off decision paths.
+use serde::Serialize;
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -11,6 +15,7 @@ use std::time::{Duration, Instant};
 const QUEUE_CAPACITY: usize = 1024;
 
 #[derive(Clone, Debug)]
+#[derive(Serialize)]
 pub struct RuntimeEvent {
     pub component: String,
     pub operation: String,
@@ -24,6 +29,123 @@ static SENDER: OnceLock<SyncSender<RuntimeEvent>> = OnceLock::new();
 static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 static DROPPED_EVENTS: AtomicU64 = AtomicU64::new(0);
 static PENDING_EVENTS: AtomicU64 = AtomicU64::new(0);
+static SINK_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// Maximum size of a persistent structured telemetry JSONL file.
+pub const MAX_TELEMETRY_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+struct TelemetryFileState {
+    file: File,
+    bytes_written: u64,
+    failed: bool,
+}
+
+/// Durable bounded JSONL persistence for already-redacted RuntimeEvent records.
+///
+/// The caller must create/open the file in the ACL-restricted application data
+/// directory and transfer exclusive ownership of its handle to this sink.
+pub struct JsonlTelemetryFileSink {
+    state: Mutex<TelemetryFileState>,
+    max_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TelemetryFileSinkError {
+    InvalidLimit,
+    FileUnavailable,
+    ExistingFileTooLarge,
+    InstallFailed,
+}
+
+impl std::fmt::Display for TelemetryFileSinkError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidLimit => "telemetry file size limit is invalid",
+            Self::FileUnavailable => "telemetry file is unavailable",
+            Self::ExistingFileTooLarge => "existing telemetry file exceeds its size limit",
+            Self::InstallFailed => "telemetry file sink could not be installed",
+        })
+    }
+}
+
+impl std::error::Error for TelemetryFileSinkError {}
+
+impl JsonlTelemetryFileSink {
+    pub fn new(file: File, max_bytes: u64) -> Result<Self, TelemetryFileSinkError> {
+        if max_bytes == 0 || max_bytes > MAX_TELEMETRY_FILE_BYTES {
+            return Err(TelemetryFileSinkError::InvalidLimit);
+        }
+        let bytes_written = file.metadata()
+            .map_err(|_| TelemetryFileSinkError::FileUnavailable)?
+            .len();
+        if bytes_written > max_bytes {
+            return Err(TelemetryFileSinkError::ExistingFileTooLarge);
+        }
+        let mut file = file;
+        file.seek(SeekFrom::End(0))
+            .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
+        Ok(Self {
+            state: Mutex::new(TelemetryFileState {
+                file,
+                bytes_written,
+                failed: false,
+            }),
+            max_bytes,
+        })
+    }
+
+    fn record(&self, event: RuntimeEvent) -> Result<(), ()> {
+        let event = sanitize_event(event);
+        let mut line = serde_json::to_vec(&event).map_err(|_| ())?;
+        line.push(b'\\n');
+        let record_bytes = u64::try_from(line.len()).map_err(|_| ())?;
+        let mut state = self.state.lock().map_err(|_| ())?;
+        if state.failed {
+            return Err(());
+        }
+        let current_size = state.file.seek(SeekFrom::End(0)).map_err(|_| {
+            state.failed = true;
+        })?;
+        if current_size != state.bytes_written {
+            state.failed = true;
+            return Err(());
+        }
+        let next_size = state.bytes_written.checked_add(record_bytes).ok_or(())?;
+        if next_size > self.max_bytes {
+            state.failed = true;
+            return Err(());
+        }
+        if state.file.write_all(&line).and_then(|_| state.file.sync_data()).is_err() {
+            state.failed = true;
+            return Err(());
+        }
+        state.bytes_written = next_size;
+        Ok(())
+    }
+}
+
+/// Installs a bounded durable JSONL telemetry sink. The file handle must have
+/// been opened securely by the host; producers still only enqueue to memory.
+pub fn install_jsonl_file_sink(
+    file: File,
+    max_bytes: u64,
+) -> Result<(), TelemetryFileSinkError> {
+    let sink = Arc::new(JsonlTelemetryFileSink::new(file, max_bytes)?);
+    let writer = Arc::clone(&sink);
+    if install_sink(move |event| {
+        if writer.record(event).is_err() {
+            SINK_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
+    }) {
+        Ok(())
+    } else {
+        Err(TelemetryFileSinkError::InstallFailed)
+    }
+}
+
+pub fn sink_failures() -> u64 {
+    SINK_FAILURES.load(Ordering::Relaxed)
+}
 
 fn sensitive_key(key: &str) -> bool {
     let normalized = key.to_ascii_lowercase().replace('-', "_").replace(' ', "_");
@@ -388,6 +510,8 @@ pub fn dropped_events() -> u64 {
 mod tests {
     use super::*;
 
+    static NEXT_TEST_FILE_ID: AtomicU64 = AtomicU64::new(1);
+
     #[test]
     fn flush_accepts_maximum_duration_without_deadline_overflow() {
         assert!(flush(Duration::MAX));
@@ -415,6 +539,52 @@ mod tests {
             details: Vec::new(),
         });
     }
+    #[test]
+    fn jsonl_telemetry_file_sink_persists_redacted_records_with_a_hard_limit() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create telemetry file");
+        let event = RuntimeEvent {
+            component: "provider".to_owned(),
+            operation: "request".to_owned(),
+            status: "error".to_owned(),
+            duration_ms: Some(12.0),
+            trace_id: None,
+            details: vec![("api_key".to_owned(), "must-not-persist-this-secret".to_owned())],
+        };
+        let sanitized = sanitize_event(event.clone());
+        let max_bytes = serde_json::to_vec(&sanitized).expect("serialize sanitized event").len() as u64 + 1;
+        let sink = JsonlTelemetryFileSink::new(file, max_bytes).expect("bounded telemetry sink");
+
+        assert!(sink.record(event.clone()).is_ok());
+        assert!(sink.record(event).is_err());
+        assert!(sink.record(RuntimeEvent {
+            component: "later".to_owned(),
+            operation: "later".to_owned(),
+            status: "info".to_owned(),
+            duration_ms: None,
+            trace_id: None,
+            details: Vec::new(),
+        }).is_err()); // capacity exhaustion latches the sink closed
+        drop(sink);
+
+        let contents = fs::read_to_string(&path).expect("read telemetry file");
+        assert_eq!(contents.lines().count(), 1);
+        assert!(!contents.contains("must-not-persist-this-secret"));
+        assert!(contents.contains("[REDACTED]"));
+        fs::remove_file(path).expect("remove telemetry file");
+    }
+
     #[test]
     fn redacts_sensitive_detail_keys_and_bearer_tokens() {
         let event = sanitize_event(RuntimeEvent {
