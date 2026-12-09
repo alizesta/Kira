@@ -149,3 +149,20 @@ Added `test_terminal_fallback_failure_does_not_mask_completed_write_error`: when
 Plan terminal-state persistence now follows the same failure boundary as Kode. If persisting `CANCELLED`, `SAFE_STOP`, `FINALIZING` or `COMPLETED` fails after the turn and TaskPlan binding succeeded, `run_planned_turn` attempts `FAILED`, traces any secondary storage failure by exception type, and re-raises the original terminal-write error. Added `test_failed_terminal_transition_marks_plan_run_failed_before_reraising` and `test_terminal_fallback_failure_does_not_mask_completed_plan_write_error` in `tests/test_harness_plan_profile.py`. Source commit: `02870ea05877f2eed98875bc2e16614e95629c0c`; test commit: `a8882f3ce0a7eb3bc871b8cd9414aca525dc9238`. Authored, not run.
 
 Kode instrumentation is now scoped to exactly one Run. `_instrument` snapshots the Agent's original `mission`, `_exec` and `approve` instance attributes and returns a restoration callback; `run_mission` invokes it in `finally`, including when execution or terminal persistence fails. This prevents process/approval hooks that close over an earlier `_Mission` from being stacked onto a later Run using the same Agent instance. Added `test_kode_instrumentation_is_restored_before_agent_reuse`, which leaves the first Run in `POLICY_CHECK` when `FAILED` persistence is rejected, then reuses the same Agent and proves no transition is written to the old Run and the original methods are restored. Source commit: `e8a1e7dc647b3a3ed01eb092d83a5b4eb251b667`; test commit: `67c74a5abf652d35d69393f6b1b7eb989c359291`. Authored, not run.
+
+## TaskPlan ↔ Harness Run crash-window and character-isolation hardening — 2026-12-09
+
+The prior Plan wrapper bound `TaskPlan.run_id` only after `turn()` returned. A process crash after TaskStore had already saved a newly created or updated plan, but before the wrapper's final binding write, could leave the durable plan attached to no Run or an older Run. The adapter also relied on `_turn_plan_ids`, although some production creation paths do not populate that map.
+
+Changes:
+- Added `harness_run_scope(run_id, session_id)` in `kira/tools/tasks.py`, backed by a `ContextVar`. `TaskStore.new()` stamps the active Run ID only when the new plan's session matches the current scope. This keeps concurrent Kira/Ren/Mika turns isolated and avoids patching shared TaskStore methods.
+- `run_planned_turn()` now binds and durably saves an already-active/resumed plan before entering `MODEL_TURN`.
+- Newly created plans inherit the Run ID during their owning turn, so any successful TaskStore save inside the turn already carries the correct binding.
+- Final binding now falls back to the authoritative session-scoped `TaskStore.latest()` when `_turn_plan_ids` is absent/stale and always persists the final binding; a failed save restores the in-memory previous Run ID and fails the Run closed.
+
+Added three Plan regressions in `tests/test_harness_plan_profile.py`:
+- `test_new_task_plan_run_id_is_saved_during_the_turn`
+- `test_task_plan_is_bound_before_a_resumed_turn_starts`
+- `test_task_plan_run_binding_survives_a_mid_turn_failure`
+
+The Plan test inventory is now **16 methods authored, 0 run here**; Kode remains **14 methods authored, 0 run here**. Source commits: `72239b893fdcbd5cb32e6e26d2f7cb9d25fb174b` (context-local TaskStore binding), `e6fdb32b1204b43509770bd5213f06ee56951dd9` (Plan wrapper integration), and `f6914a5bbe58cdfc30f84189c3ef0c6d1b4176dc` (three regressions). No GitHub Actions were run. Cargo/rustc and a local checkout remain unavailable; no runtime acceptance is claimed.
