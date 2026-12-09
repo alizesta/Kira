@@ -1971,6 +1971,7 @@ mod tests {
     struct MemoryRepository {
         settings: Option<Value>,
         revision: u64,
+        fail_commits: Option<Arc<std::sync::atomic::AtomicBool>>,
     }
 
     impl SettingsRepository for MemoryRepository {
@@ -1984,6 +1985,9 @@ mod tests {
         fn commit(&mut self, expected_revision: u64, settings: &Value) -> Result<u64, SettingsError> {
             if expected_revision != self.revision {
                 return Err(SettingsError::ConcurrentUpdate);
+            }
+            if self.fail_commits.as_ref().is_some_and(|fail| fail.load(Ordering::SeqCst)) {
+                return Err(SettingsError::Persistence);
             }
             self.revision = self.revision.wrapping_add(1).max(1);
             self.settings = Some(settings.clone());
@@ -2468,6 +2472,31 @@ mod tests {
             repo.commit(0, &serde_json::json!({"settings_version": 11})).err(),
             Some(SettingsError::ConcurrentUpdate)
         );
+    }
+
+    #[test]
+    fn failed_persistence_keeps_memory_revision_and_events_unchanged() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let repository = MemoryRepository {
+            fail_commits: Some(Arc::clone(&fail_commits)),
+            ..MemoryRepository::default()
+        };
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(repository, Some(events));
+        let revision_before = service.revision();
+
+        fail_commits.store(true, Ordering::SeqCst);
+        assert_eq!(
+            service.set("enabled", Value::Bool(false), None).err(),
+            Some(SettingsError::Persistence)
+        );
+        assert_eq!(
+            service.get("enabled", None).expect("original setting"),
+            Value::Bool(true)
+        );
+        assert_eq!(service.revision(), revision_before);
+        assert!(log.0.lock().expect("event log").is_empty());
     }
 
     #[test]
