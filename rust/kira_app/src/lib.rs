@@ -7,6 +7,7 @@ pub mod crash_evidence;
 pub mod diagnostics;
 pub mod character_profiles;
 pub mod events;
+pub mod mcp_config;
 pub mod memory_embedding;
 pub mod memory_emotion;
 pub mod session;
