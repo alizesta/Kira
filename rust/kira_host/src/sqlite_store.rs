@@ -138,6 +138,17 @@ impl SqliteChatStore {
         Ok(out)
     }
 
+    /// Highest message id for a character (0 when none): the history watermark for forget-all.
+    pub fn max_message_id(&self, character: &str) -> Result<i64, String> {
+        self.con()
+            .query_row(
+                "SELECT COALESCE(MAX(id),0) FROM messages WHERE character_id=?",
+                [character],
+                |r| r.get(0),
+            )
+            .map_err(e)
+    }
+
     pub fn owns(&self, character: &str, conversation: &str) -> Result<bool, String> {
         let owner: Option<String> = self
             .con()

@@ -4,6 +4,7 @@ pub mod bootstrap;
 pub mod chat;
 pub mod history;
 pub mod identity;
+pub mod memory;
 pub mod settings;
 pub mod skills;
 pub mod sqlite_store;

@@ -1,0 +1,55 @@
+use kira_host::bootstrap::{Host, HostConfig};
+use serde_json::{json, Value};
+
+fn call(h: &Host, cmd: &str, payload: Value) -> Value {
+    serde_json::from_str(&h.handle(
+        &json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
+    ))
+    .unwrap()
+}
+
+#[test]
+fn notes_crud_forget_and_character_isolation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let a = call(
+        &host,
+        "memory.add_note",
+        json!({"character_id":"kira","text":"likes tea"}),
+    );
+    assert_eq!(a["ok"], true, "{a}");
+    let id = a["payload"]["item_id"].as_str().unwrap().to_string();
+    let l = call(&host, "memory.list", json!({"character_id":"kira"}));
+    assert!(l["payload"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["text"].as_str().is_some_and(|s| s.contains("likes tea"))));
+    let other = call(&host, "memory.list", json!({"character_id":"ren"}));
+    assert!(other["payload"]["items"].as_array().unwrap().is_empty());
+    let u = call(
+        &host,
+        "memory.update_item",
+        json!({"character_id":"kira","item_id":id,"text":"likes coffee"}),
+    );
+    assert_eq!(u["payload"]["updated"], true, "{u}");
+    let unknown = call(&host, "memory.list", json!({"character_id":"nobody"}));
+    assert_eq!(unknown["ok"], false);
+    let d = call(
+        &host,
+        "memory.delete_item",
+        json!({"character_id":"kira","item_id":id}),
+    );
+    assert_eq!(d["payload"]["deleted"], true, "{d}");
+    call(
+        &host,
+        "memory.add_note",
+        json!({"character_id":"kira","text":"x"}),
+    );
+    let f = call(&host, "memory.forget_all", json!({"character_id":"kira"}));
+    assert_eq!(f["ok"], true, "{f}");
+    let l = call(&host, "memory.list", json!({"character_id":"kira"}));
+    assert!(l["payload"]["items"].as_array().unwrap().is_empty());
+    host.close();
+    rt.shutdown();
+}

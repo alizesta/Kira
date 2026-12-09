@@ -16,6 +16,7 @@ use kira_app::diagnostics::{
     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
 };
 use kira_app::events::{Delivery, EventHub, Subscription};
+use kira_app::memory_emotion::MemoryEmotionServices;
 use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
 use kira_app::settings::SettingsRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
@@ -24,7 +25,7 @@ use kira_chat::gateway::{GatewayConfig, ModelGateway, ModelProvider, ModelReques
 use kira_chat::retry::ProviderError;
 use kira_chat::route::{select, Kind, PolicySettings, Query, Route};
 use kira_chat::state::ProviderRuntimeState;
-use kira_core::kernel::{RequestId, SystemMonotonic};
+use kira_core::kernel::{RequestId, SystemClock, SystemMonotonic};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{event_envelope, Scope};
 use kira_ipc::redact::redact;
@@ -209,14 +210,35 @@ impl Host {
             HostSettingsAuthorizer::default(),
         );
         let settings_handle = setsvc.handle();
-        let mut runtime = RuntimeBuilder::new()
-            .register(crash_service)
-            .register(pservice)
-            .register(diagnostics_service)
-            .register(sservice)
-            .register(setsvc)
-            .build()
-            .map_err(|e| format!("{e:?}"))?;
+        // Memory's store allowlist is fixed (kira/ren/mika); profiles are not loaded before start.
+        let supported: Vec<kira_emotional_engine::CharacterProfile> = ["kira", "ren", "mika"]
+            .into_iter()
+            .filter_map(|id| {
+                Some(kira_emotional_engine::CharacterProfile {
+                    id: kira_core::CharacterId::new(id).ok()?,
+                    display_name: id.to_owned(),
+                    identity_version: 1,
+                    baseline_traits: BTreeMap::new(),
+                })
+            })
+            .collect();
+        let domain = MemoryEmotionServices::new(
+            cfg.data_dir.join("emotion"),
+            cfg.data_dir.join("memory"),
+            supported,
+            Arc::new(SystemClock),
+        )
+        .map_err(|e| format!("{e:?}"))?
+        .with_crash_evidence(crash_evidence.clone());
+        let (builder, _emotion, memory) = domain.register_into(
+            RuntimeBuilder::new()
+                .register(crash_service)
+                .register(pservice)
+                .register(diagnostics_service)
+                .register(sservice)
+                .register(setsvc),
+        );
+        let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
 
         let store = Arc::new(SqliteChatStore::open(&cfg.data_dir.join("chat.db"))?);
@@ -292,6 +314,7 @@ impl Host {
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
+        crate::memory::register(&mut dispatcher, memory, store.clone())?;
         crate::history::register(&mut dispatcher, store)?;
         let skills = Arc::new(
             kira_app::skills::SharedSkillService::new(cfg.data_dir.join("skills"))
