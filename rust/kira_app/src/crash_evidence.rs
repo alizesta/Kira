@@ -6,11 +6,13 @@ use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{
+    channel, sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError,
+};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 static NEXT_CRASH_ID: AtomicU64 = AtomicU64::new(1);
 static PANIC_HOOK_INSTALLED: OnceLock<()> = OnceLock::new();
@@ -80,9 +82,21 @@ enum CrashMessage {
 
 pub struct CrashEvidenceQueue {
     sender: SyncSender<CrashMessage>,
+    accepting: Arc<AtomicBool>,
+    stop_requested: Arc<AtomicBool>,
+    done: Receiver<()>,
     dropped: Arc<AtomicU64>,
     sink_failures: Arc<AtomicU64>,
     worker: Option<JoinHandle<()>>,
+}
+
+/// Normal shutdown gives the worker a bounded window to flush queued evidence.
+pub const CRASH_EVIDENCE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CrashEvidenceShutdown {
+    Stopped,
+    TimedOut,
 }
 
 impl CrashEvidenceQueue {
@@ -97,24 +111,36 @@ impl CrashEvidenceQueue {
         let dropped = Arc::new(AtomicU64::new(0));
         let sink_failures = Arc::new(AtomicU64::new(0));
         let worker_failures = Arc::clone(&sink_failures);
+        let accepting = Arc::new(AtomicBool::new(true));
+        let stop_requested = Arc::new(AtomicBool::new(false));
+        let worker_stop_requested = Arc::clone(&stop_requested);
+        let (done_tx, done) = channel();
         let worker = thread::Builder::new()
             .name("KiraCrashEvidence".to_owned())
             .spawn(move || {
-                while let Ok(message) = receiver.recv() {
-                    match message {
-                        CrashMessage::Evidence(evidence) => {
+                loop {
+                    if worker_stop_requested.load(Ordering::Acquire) {
+                        break;
+                    }
+                    match receiver.recv_timeout(Duration::from_millis(25)) {
+                        Ok(CrashMessage::Evidence(evidence)) => {
                             let result = std::panic::catch_unwind(AssertUnwindSafe(|| sink.record(&evidence)));
                             if !matches!(result, Ok(Ok(()))) {
                                 worker_failures.fetch_add(1, Ordering::Relaxed);
                             }
                         }
-                        CrashMessage::Stop => break,
+                        Ok(CrashMessage::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => {}
                     }
                 }
+                let _ = done_tx.send(());
             })
             .map_err(|_| CrashEvidenceError::WorkerUnavailable)?;
         Ok(Self {
             sender,
+            accepting,
+            stop_requested,
+            done,
             dropped,
             sink_failures,
             worker: Some(worker),
@@ -123,6 +149,10 @@ impl CrashEvidenceQueue {
 
     /// Non-blocking producer API suitable for panic hooks and native worker callbacks.
     pub fn try_record(&self, evidence: CrashEvidence) -> bool {
+        if !self.accepting.load(Ordering::Acquire) {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
         match self.sender.try_send(CrashMessage::Evidence(evidence)) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
@@ -146,8 +176,13 @@ impl CrashEvidenceQueue {
             .set(())
             .map_err(|_| CrashEvidenceError::AlreadyInstalled)?;
         let sender = self.sender.clone();
+        let accepting = Arc::clone(&self.accepting);
         let dropped = Arc::clone(&self.dropped);
         std::panic::set_hook(Box::new(move |info| {
+            if !accepting.load(Ordering::Acquire) {
+                dropped.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
             let evidence = CrashEvidence::from_panic(info.payload(), info.location().is_some());
             if sender.try_send(CrashMessage::Evidence(evidence)).is_err() {
                 dropped.fetch_add(1, Ordering::Relaxed);
@@ -156,20 +191,57 @@ impl CrashEvidenceQueue {
         Ok(())
     }
 
-    pub fn shutdown(&mut self) {
+    /// Stop accepting new evidence, enqueue the drain marker, and wait only until the deadline.
+    ///
+    /// Rust cannot forcibly stop a sink callback that blocks forever. On timeout the worker handle
+    /// is detached and a stop flag makes the worker exit as soon as that callback returns; queued
+    /// evidence not yet delivered is abandoned rather than blocking application shutdown.
+    pub fn shutdown(&mut self) -> CrashEvidenceShutdown {
+        self.shutdown_timeout(CRASH_EVIDENCE_SHUTDOWN_TIMEOUT)
+    }
+
+    pub fn shutdown_timeout(&mut self, timeout: Duration) -> CrashEvidenceShutdown {
         if self.worker.is_none() {
-            return;
+            return CrashEvidenceShutdown::Stopped;
         }
-        let _ = self.sender.send(CrashMessage::Stop);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+
+        self.accepting.store(false, Ordering::Release);
+        let deadline = Instant::now().checked_add(timeout).unwrap_or_else(Instant::now);
+        loop {
+            match self.sender.try_send(CrashMessage::Stop) {
+                Ok(()) | Err(TrySendError::Disconnected(_)) => break,
+                Err(TrySendError::Full(_)) => {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        self.stop_requested.store(true, Ordering::Release);
+                        self.worker.take(); // dropping JoinHandle detaches the unresponsive worker
+                        return CrashEvidenceShutdown::TimedOut;
+                    }
+                    thread::sleep(remaining.min(Duration::from_millis(5)));
+                }
+            }
+        }
+
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match self.done.recv_timeout(remaining) {
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
+                if let Some(worker) = self.worker.take() {
+                    let _ = worker.join();
+                }
+                CrashEvidenceShutdown::Stopped
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                self.stop_requested.store(true, Ordering::Release);
+                self.worker.take(); // dropping JoinHandle detaches the unresponsive worker
+                CrashEvidenceShutdown::TimedOut
+            }
         }
     }
 }
 
 impl Drop for CrashEvidenceQueue {
     fn drop(&mut self) {
-        self.shutdown();
+        let _ = self.shutdown();
     }
 }
 
@@ -350,6 +422,53 @@ mod tests {
         queue.shutdown();
         let records = sink.records.lock().expect("records");
         assert_eq!(records.iter().map(|record| record.sequence).collect::<Vec<_>>(), vec![1, 2]);
+    }
+
+    struct UnresponsiveSink {
+        started: SyncSender<()>,
+        release: Mutex<Receiver<()>>,
+        finished: SyncSender<()>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CrashEvidenceSink for UnresponsiveSink {
+        fn record(&self, _evidence: &CrashEvidence) -> Result<(), ()> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let _ = self.started.try_send(());
+            self.release.lock().map_err(|_| ())?
+                .recv()
+                .map_err(|_| ())?;
+            let _ = self.finished.send(());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn shutdown_returns_by_deadline_when_a_sink_never_returns() {
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = channel();
+        let (finished_tx, finished_rx) = sync_channel(1);
+        let sink = Arc::new(UnresponsiveSink {
+            started: started_tx,
+            release: Mutex::new(release_rx),
+            finished: finished_tx,
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let mut queue = CrashEvidenceQueue::new(1, sink.clone()).expect("queue");
+        assert!(queue.try_record(evidence(1)));
+        started_rx.recv_timeout(Duration::from_secs(1)).expect("sink started");
+        assert!(queue.try_record(evidence(2))); // fill the bounded queue behind the blocked callback
+
+        let started_at = Instant::now();
+        let outcome = queue.shutdown_timeout(Duration::from_millis(50));
+        assert_eq!(outcome, CrashEvidenceShutdown::TimedOut);
+        assert!(started_at.elapsed() < Duration::from_secs(1));
+
+        release_tx.send(()).expect("release blocked sink");
+        finished_rx.recv_timeout(Duration::from_secs(1)).expect("sink returned");
+        thread::sleep(Duration::from_millis(30));
+        assert_eq!(sink.calls.load(Ordering::Acquire), 1); // queued evidence is abandoned after timeout
+        assert!(!queue.try_record(evidence(3))); // shutdown closes admission
     }
 
     #[test]
