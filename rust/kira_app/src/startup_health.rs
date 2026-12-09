@@ -605,6 +605,27 @@ mod tests {
     }
 
     #[test]
+    fn startup_health_errors_translate_to_safe_envelopes() {
+        let cases = [
+            (StartupHealthError::InvalidEnvironment, "startup.invalid_environment"),
+            (StartupHealthError::UnsafePath, "startup.unsafe_path"),
+            (StartupHealthError::Persistence, "startup.persistence"),
+            (StartupHealthError::ParentProcessUnavailable, "startup.parent_process_unavailable"),
+            (StartupHealthError::Serialization, "startup.serialization"),
+            (StartupHealthError::InvalidState, "startup.invalid_state"),
+            (StartupHealthError::LockPoisoned, "startup.state_unavailable"),
+        ];
+
+        for (error, expected_code) in cases {
+            let envelope = error.to_envelope(None);
+            assert_eq!(envelope.code, expected_code);
+            assert!(!envelope.message.contains("A:"));
+            assert!(!envelope.message.contains('/'));
+            assert!(!envelope.message.contains("ntdll"));
+        }
+    }
+
+    #[test]
     fn parent_process_lookup_failure_fails_closed() {
         assert_eq!(
             required_parent_pid(None),
