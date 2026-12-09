@@ -564,14 +564,30 @@ impl CrashEvidenceHandle {
 pub struct CrashEvidenceRuntimeService {
     capacity: usize,
     sink: Arc<dyn CrashEvidenceSink>,
+    install_panic_hook: bool,
     queue: Arc<Mutex<Option<CrashEvidenceQueue>>>,
 }
 
 impl CrashEvidenceRuntimeService {
     pub fn new(capacity: usize, sink: Arc<dyn CrashEvidenceSink>) -> Self {
+        Self::with_panic_hook(capacity, sink, true)
+    }
+
+    /// Creates a queue service for hosts that already own the process-wide panic hook.
+    /// Worker/process exit evidence remains enabled; only global hook installation is skipped.
+    pub fn new_without_panic_hook(capacity: usize, sink: Arc<dyn CrashEvidenceSink>) -> Self {
+        Self::with_panic_hook(capacity, sink, false)
+    }
+
+    fn with_panic_hook(
+        capacity: usize,
+        sink: Arc<dyn CrashEvidenceSink>,
+        install_panic_hook: bool,
+    ) -> Self {
         Self {
             capacity,
             sink,
+            install_panic_hook,
             queue: Arc::new(Mutex::new(None)),
         }
     }
@@ -598,7 +614,9 @@ impl Service for CrashEvidenceRuntimeService {
         }
         let queue = CrashEvidenceQueue::new(self.capacity, Arc::clone(&self.sink))
             .map_err(|error| error.to_string())?;
-        queue.install_panic_hook().map_err(|error| error.to_string())?;
+        if self.install_panic_hook {
+            queue.install_panic_hook().map_err(|error| error.to_string())?;
+        }
         *guard = Some(queue);
         Ok(())
     }
