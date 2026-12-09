@@ -1,0 +1,179 @@
+use kira_host::bootstrap::{Host, HostConfig};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+fn fake_ollama() -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let mut c = c;
+            c.set_read_timeout(Some(Duration::from_millis(200))).ok();
+            let mut b = [0u8; 8192];
+            let _ = c.read(&mut b);
+            let body = "{\"message\":{\"content\":\"Sa\"},\"done\":false}\n{\"message\":{\"content\":\"lam\"},\"done\":true}\n";
+            let _ = c.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    url
+}
+
+fn call(h: &Host, cmd: &str, payload: Value) -> Value {
+    serde_json::from_str(&h.handle(
+        &json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
+    ))
+    .unwrap()
+}
+
+#[test]
+fn full_turn_through_the_composition_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.ollama_url = fake_ollama();
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let conv = call(
+        &h,
+        "chat.create_conversation",
+        json!({"character_id": "kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let act = call(
+        &h,
+        "session.activate",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
+    );
+    assert_eq!(act["ok"], json!(true), "{act}");
+    let sub = call(
+        &h,
+        "chat.submit_message",
+        json!({"session_id": sid, "character_id": "kira", "text": "salam"}),
+    );
+    assert_eq!(sub["ok"], json!(true), "{sub}");
+    let mut events = Vec::new();
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(10)
+        && !events
+            .iter()
+            .any(|e: &Value| e["event_type"] == "request_completed")
+    {
+        events.extend(
+            h.drain_events("2026-12-09T00:00:00Z")
+                .iter()
+                .map(|s| serde_json::from_str::<Value>(s).unwrap()),
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let done = events
+        .iter()
+        .find(|e| e["event_type"] == "request_completed")
+        .expect("completed");
+    assert_eq!(done["payload"]["content"], json!("Salam"));
+    assert_eq!(
+        (done["character_id"].clone(), done["session_id"].clone()),
+        (json!("kira"), json!(sid))
+    );
+    let msgs = call(
+        &h,
+        "chat.get_messages",
+        json!({"character_id": "kira", "conversation_id": conv}),
+    );
+    let roles: Vec<&str> = msgs["payload"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(roles, ["user", "assistant"]);
+    h.close();
+    assert_eq!(
+        call(&h, "session.list", json!({}))["error"]["code"],
+        json!("bridge_closed")
+    );
+    rt.shutdown();
+}
+
+#[test]
+fn cloud_route_is_not_used_under_local_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.ollama_url = "http://127.0.0.1:1".into();
+    cfg.gemini_url = "http://127.0.0.1:1".into();
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let conv = call(
+        &h,
+        "chat.create_conversation",
+        json!({"character_id": "kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    call(
+        &h,
+        "session.activate",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
+    );
+    call(
+        &h,
+        "chat.submit_message",
+        json!({"session_id": sid, "character_id": "kira", "text": "x"}),
+    );
+    let t = Instant::now();
+    let mut failed = None;
+    while t.elapsed() < Duration::from_secs(10) && failed.is_none() {
+        failed = h
+            .drain_events("t")
+            .iter()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .find(|e| e["event_type"] == "request_failed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // only the local route exists, so the failure comes from ollama, never a cloud attempt
+    assert_eq!(
+        failed.expect("failed")["payload"]["code"],
+        json!("unavailable")
+    );
+    rt.shutdown();
+}
+
+#[test]
+fn stdio_daemon_answers_requests_and_rejects_garbage() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kira-hostd"))
+        .arg(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({"protocol_version":1,"request_id":"a","command":"character.list","payload":{}})
+    )
+    .unwrap();
+    writeln!(stdin, "garbage").unwrap();
+    drop(stdin);
+    let lines: Vec<Value> = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .map(|l| serde_json::from_str(&l).unwrap())
+        .collect();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(lines[0]["payload"]["characters"][0]["id"], json!("kira"));
+    assert_eq!(lines[1]["error"]["code"], json!("invalid_request"));
+}

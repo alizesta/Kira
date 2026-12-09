@@ -1,0 +1,319 @@
+//! Composition root for the desktop host: wires every Rust service and exposes exactly two
+//! seams to the shell — `handle(raw_json)` and `drain_events()`.
+use crate::chat::{ChatService, HostEvent, Planner, SharedPrompt};
+use crate::sqlite_store::SqliteChatStore;
+use kira_app::cancel::RequestRegistry;
+use kira_app::character_profiles::{
+    CharacterProfile, CharacterProfileHandle, CharacterProfileRuntimeService,
+    FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
+};
+use kira_app::events::{Delivery, EventHub, Subscription};
+use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
+use kira_app::{Runtime, RuntimeBuilder};
+use kira_chat::context::{ContextRequest, PromptPort};
+use kira_chat::gateway::{GatewayConfig, ModelGateway, ModelProvider, ModelRequest};
+use kira_chat::retry::ProviderError;
+use kira_chat::route::{select, Kind, PolicySettings, Query, Route};
+use kira_chat::state::ProviderRuntimeState;
+use kira_core::kernel::{RequestId, SystemMonotonic};
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::{event_envelope, Scope};
+use kira_ipc::redact::redact;
+use kira_ipc::schema::Registry;
+use kira_providers::gemini::{GeminiProvider, KeySource};
+use kira_providers::ollama::OllamaProvider;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub struct HostConfig {
+    pub data_dir: PathBuf,
+    pub ollama_url: String,
+    pub ollama_model: String,
+    pub gemini_url: String,
+    pub gemini_model: String,
+    /// `local_only` unless the user explicitly permitted cloud.
+    pub network_policy: String,
+    pub max_pending: usize,
+}
+
+impl HostConfig {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            ollama_url: "http://127.0.0.1:11434".into(),
+            ollama_model: "qwen2.5:3b".into(),
+            gemini_url: "https://generativelanguage.googleapis.com".into(),
+            gemini_model: "gemini-flash-lite-latest".into(),
+            network_policy: "local_only".into(),
+            max_pending: 4,
+        }
+    }
+}
+
+struct EnvKey;
+impl KeySource for EnvKey {
+    fn key(&self) -> Option<String> {
+        std::env::var("GEMINI_API_KEY").ok()
+    }
+}
+
+/// Routes a request to the driver that matches the route's provider.
+struct Switch {
+    ollama: OllamaProvider,
+    gemini: GeminiProvider,
+}
+
+impl ModelProvider for Switch {
+    fn stream(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<String, ProviderError> {
+        match route.provider.as_str() {
+            "ollama" => self.ollama.stream(route, q, cancel, emit),
+            "google" => self.gemini.stream(route, q, cancel, emit),
+            _ => Err(ProviderError::new("no_route", "unknown provider", false)),
+        }
+    }
+}
+
+struct ProfilePrompt<R, C> {
+    profiles: CharacterProfileHandle<R, C>,
+}
+
+impl<R, C> PromptPort for ProfilePrompt<R, C>
+where
+    R: kira_app::character_profiles::CharacterProfileRepository + 'static,
+    C: kira_app::character_profiles::ProfileDataCleaner + 'static,
+{
+    fn base_prompt(&self, r: &ContextRequest, _memory: &str, _mood: &str) -> String {
+        self.profiles
+            .with(|p| Ok(p.get(&r.character_id).map(|c| c.system_prompt)))
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+    fn design_guidance(&self, _latest_user_text: &str) -> String {
+        String::new()
+    }
+}
+
+struct Cancels(Arc<RequestRegistry>);
+impl SessionRequestCanceller for Cancels {
+    fn cancel_requests(&self, requests: &[RequestId]) {
+        for r in requests {
+            let _ = self.0.cancel(r);
+        }
+    }
+}
+
+pub struct Host {
+    dispatcher: Dispatcher,
+    hub: Arc<EventHub<HostEvent>>,
+    events: Subscription<HostEvent>,
+}
+
+pub fn default_kira() -> CharacterProfile {
+    CharacterProfile {
+        id: "kira".into(),
+        name: "Kira".into(),
+        description: "Kira".into(),
+        notes: String::new(),
+        system_prompt:
+            "You are Kira, a warm and capable personal AI companion. Reply in the user's language."
+                .into(),
+        traits: BTreeMap::new(),
+        built_in: true,
+    }
+}
+
+impl Host {
+    /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
+    pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
+        std::fs::create_dir_all(&cfg.data_dir).map_err(|e| e.to_string())?;
+        let registry = Arc::new(RequestRegistry::new(32));
+        let pservice = CharacterProfileRuntimeService::new(
+            JsonFileCharacterProfileRepository::new(
+                cfg.data_dir.join("characters").join("profiles.json"),
+            ),
+            FileSystemProfileDataCleaner::new(&cfg.data_dir),
+            default_kira(),
+            None,
+        );
+        let profiles = pservice.handle();
+        let sservice =
+            SessionRuntimeService::new(profiles.clone(), Arc::new(Cancels(registry.clone())));
+        let sessions = sservice.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(sservice)
+            .register(pservice)
+            .build()
+            .map_err(|e| format!("{e:?}"))?;
+        runtime.start().map_err(|e| format!("{e:?}"))?;
+
+        let store = Arc::new(SqliteChatStore::open(&cfg.data_dir.join("chat.db"))?);
+        let hub = Arc::new(EventHub::new(2048));
+        let events = hub.subscribe();
+        let gateway = Arc::new(ModelGateway::new(
+            Arc::new(Switch {
+                ollama: OllamaProvider::new(&cfg.ollama_url),
+                gemini: GeminiProvider::new(&cfg.gemini_url, Arc::new(EnvKey)),
+            }),
+            Arc::new(ProviderRuntimeState::new()),
+            Arc::new(SystemMonotonic::default()),
+            GatewayConfig::default(),
+        ));
+        let table = vec![
+            Route {
+                id: "ollama".into(),
+                provider: "ollama".into(),
+                model: cfg.ollama_model.clone(),
+                kind: Kind::Local,
+                is_google: false,
+                supports_vision: false,
+                vision_enabled: false,
+            },
+            Route {
+                id: "gemini".into(),
+                provider: "google".into(),
+                model: cfg.gemini_model.clone(),
+                kind: Kind::Cloud,
+                is_google: true,
+                supports_vision: true,
+                vision_enabled: true,
+            },
+        ];
+        let mut settings = PolicySettings {
+            network_policy: cfg.network_policy.clone(),
+            ..PolicySettings::default()
+        };
+        settings
+            .role_provider_allowlist
+            .insert("surface".into(), vec!["ollama".into(), "google".into()]);
+        let planner: Arc<Planner> = Arc::new(move |_character| {
+            select(
+                &table,
+                &settings,
+                Query {
+                    role: "surface",
+                    ..Default::default()
+                },
+            )
+            .0
+        });
+        let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt {
+            profiles: profiles.clone(),
+        });
+        let chat = ChatService::new(
+            sessions.clone(),
+            registry.clone(),
+            hub.clone(),
+            store.clone(),
+            prompt,
+            gateway,
+            planner,
+            cfg.max_pending,
+        );
+
+        let mut dispatcher = Dispatcher::new(Registry::load()?);
+        crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
+        crate::chat::register(&mut dispatcher, chat)?;
+        crate::history::register(&mut dispatcher, store)?;
+        Ok((
+            Self {
+                dispatcher,
+                hub,
+                events,
+            },
+            runtime,
+        ))
+    }
+
+    pub fn handle(&self, raw: &str) -> String {
+        self.dispatcher.dispatch(raw)
+    }
+
+    pub fn unimplemented(&self) -> Vec<String> {
+        self.dispatcher.unimplemented()
+    }
+
+    /// Events as ready-to-send v1 envelopes (redacted). Lagged subscribers are reported.
+    pub fn drain_events(&self, now_iso: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for d in self.events.drain() {
+            match d {
+                Delivery::Event { seq, event } => {
+                    let mut payload = event.payload;
+                    redact(&mut payload);
+                    if let Ok(env) = event_envelope(
+                        self.dispatcher.registry(),
+                        &format!("evt-{seq}"),
+                        event.event_type,
+                        now_iso,
+                        &event.scope,
+                        payload,
+                    ) {
+                        out.push(env.to_string());
+                    }
+                }
+                Delivery::Lagged { missed_from } => {
+                    let payload = serde_json::json!({"missed_from": missed_from});
+                    if let Ok(env) = event_envelope(
+                        self.dispatcher.registry(),
+                        "evt-lagged",
+                        "request_failed",
+                        now_iso,
+                        &Scope::default(),
+                        payload,
+                    ) {
+                        out.push(env.to_string());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub fn hub(&self) -> &Arc<EventHub<HostEvent>> {
+        &self.hub
+    }
+
+    /// After this no command runs. Call `runtime.shutdown()` right after.
+    pub fn close(&self) {
+        self.dispatcher.close();
+    }
+}
+
+pub fn iso_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // civil-from-days (Howard Hinnant)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+pub fn parse_value(s: &str) -> Option<Value> {
+    serde_json::from_str(s).ok()
+}

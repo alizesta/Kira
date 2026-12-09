@@ -11,8 +11,13 @@ kira-core = { path = "../kira-core" }
 kira-app = { path = "../kira_app" }
 kira-ipc = { path = "../kira_ipc" }
 kira-chat = { path = "../kira_chat" }
+kira-providers = { path = "../kira_providers" }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
+
+[[bin]]
+name = "kira-hostd"
+path = "src/main.rs"
 
 [dev-dependencies]
 tempfile = "3"
