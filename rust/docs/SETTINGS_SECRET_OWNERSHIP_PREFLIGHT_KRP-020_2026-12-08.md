@@ -119,7 +119,7 @@ Added a dynamic custom-provider secret-read fix: `with_secret_for_provider` now 
 
 A second small correctness fix makes resetting a global setting whose stored value already equals its default a true no-op: it no longer increments the repository revision or emits a `SettingsChanged` event. Added `resetting_an_already_default_global_setting_is_a_noop`, which checks the returned reset list, revision and event log. Source commit: `2c5c511366c814bc36c41a2f3a8802b6220afa78`. This test is authored only and remains unexecuted.
 
-Hardened `SettingsSchema::new` so a sensitive setting must be a global string setting, matching the dedicated secret write/read API and metadata-only representation. Added `schema_rejects_sensitive_settings_outside_global_string_contract`, covering character-scoped and non-string secret specs. Source commit: `833989f8caee3cab220ff21baa656661d03b5fce`. The regression has not been executed.
+Hardened `SettingsSchema::new` so a sensitive setting must be a global string setting with an empty default, matching the dedicated secret write/read API and preventing credentials from being embedded in the generated defaults tree. Expanded `schema_rejects_sensitive_settings_outside_global_empty_string_contract` to reject character-scoped, non-string and non-empty-default secret specs. Source commits: `833989f8caee3cab220ff21baa656661d03b5fce`, `f7f8e37186bcffa133414cfc7348b2af24da05f0`. The regression has not been executed.
 
 Added `importing_the_current_export_is_idempotent`: importing the current redacted export after restoring the service's existing secrets leaves the imported-key list empty, preserves the revision and emits no change event. Source commit: `30585aa59658c9c416e5be8a685839141308e3fc`. Authored only; not run.
 
