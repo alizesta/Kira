@@ -64,6 +64,19 @@ def test_invalid_turn_result_is_recorded_as_failed(tmp_path):
 
     assert store.seen[-1] == "failed"
 
+def test_task_plan_binding_save_failure_marks_run_failed(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    plan = agent.tasks.new("goal", session_id="kira")
+    plan.status = P_DONE
+    plan.updated = float("inf")
+    agent._turn_plan_ids["kira"] = plan.id
+    agent.tasks.save = lambda: False
+
+    with pytest.raises(RuntimeError, match="Could not persist planned TaskPlan binding"):
+        run_planned_turn(agent, lambda: {}, store)
+
+    assert store.seen[-1] == "failed"
+
 def test_terminal_store_failure_does_not_mask_original_plan_error(tmp_path):
     class StoreWithTerminalFailure:
         def __init__(self):
