@@ -538,6 +538,10 @@ mod tests {
         assert_eq!(handle.phase().expect("phase"), StartupHealthPhase::HealthyRuntimeStopped);
         assert!(handle.mark_clean_shutdown().expect("clean shutdown"));
         assert_eq!(
+            handle.mark_healthy(),
+            Err(StartupHealthError::InvalidState)
+        );
+        assert_eq!(
             fs::read_to_string(directory.join("CLOSED.txt")).expect("closed marker"),
             "0123456789abcdef0123456789abcdef"
         );
