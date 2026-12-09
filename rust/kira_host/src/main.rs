@@ -45,7 +45,9 @@ fn main() -> ExitCode {
     // Install a redacting fallback first; Crash Evidence captures metadata, then
     // forwards to this hook so panic payloads never reach stderr.
     std::panic::set_hook(Box::new(|_| {
-        eprintln!("kira-hostd: panic captured; details redacted");
+        let stderr = std::io::stderr();
+        let mut output = stderr.lock();
+        let _ = writeln!(output, "kira-hostd: panic captured; details redacted");
     }));
     if let Err(error) = host.install_crash_evidence_panic_hook() {
         eprintln!("kira-hostd: cannot install crash evidence hook: {error}");
