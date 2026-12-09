@@ -4,7 +4,8 @@ use crate::chat::{ChatService, HostEvent, Planner, SharedPrompt};
 use crate::sqlite_store::SqliteChatStore;
 use kira_app::cancel::RequestRegistry;
 use kira_app::crash_evidence::{
-    CrashEvidence, CrashEvidenceHandle, CrashEvidenceRuntimeService, CrashEvidenceSink,
+    CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
+    CrashEvidenceSink,
 };
 use kira_app::character_profiles::{
     CharacterProfile, CharacterProfileHandle, CharacterProfileRuntimeService,
@@ -306,6 +307,11 @@ impl Host {
 
     pub fn hub(&self) -> &Arc<EventHub<HostEvent>> {
         &self.hub
+    }
+
+    /// Install the Runtime-owned panic hook after the host Runtime has started.
+    pub fn install_crash_evidence_panic_hook(&self) -> Result<(), CrashEvidenceError> {
+        self.crash_evidence.install_panic_hook()
     }
 
     /// Clone the Runtime-owned non-blocking exit-evidence handle for native host workers.
