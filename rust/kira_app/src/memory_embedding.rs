@@ -264,7 +264,7 @@ mod tests {
             RuntimeBuilder,
         };
 
-        let sink = Arc::new(EvidenceCollector { records: Mutex::new(Vec::new()) });
+        let sink = Arc::new(EvidenceCollector { records: std::sync::Mutex::new(Vec::new()) });
         let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(4, sink.clone());
         let crash_handle = crash_service.handle();
         let mut runtime = RuntimeBuilder::new()
