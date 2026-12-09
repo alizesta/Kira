@@ -6,6 +6,7 @@
 //! and explicitly submits committed messages and history pages through typed, character-scoped APIs.
 
 use crate::{
+    crash_evidence::CrashEvidenceHandle,
     memory_embedding::{
         EmbeddingPurpose, MemoryEmbeddingBinding, MemoryEmbeddingContract, MemoryEmbeddingPort,
     },
@@ -1784,6 +1785,22 @@ pub struct MemoryService {
     profiles: Vec<CharacterProfile>,
     vector_worker: Option<JoinHandle<()>>,
     worker_done: Option<Receiver<()>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
+}
+
+const MEMORY_CRASH_EVIDENCE_DEPENDENCIES: &[&str] = &["crash_evidence"];
+
+fn record_memory_worker_join(
+    result: std::thread::Result<()>,
+    crash_evidence: Option<&CrashEvidenceHandle>,
+) -> bool {
+    if result.is_ok() {
+        return false;
+    }
+    if let Some(handle) = crash_evidence {
+        let _ = handle.try_record_worker_exit("memory_worker", None);
+    }
+    true
 }
 
 impl MemoryService {
@@ -1813,6 +1830,7 @@ impl MemoryService {
             profiles,
             vector_worker: None,
             worker_done: None,
+            crash_evidence: None,
         }
     }
 
@@ -1824,6 +1842,14 @@ impl MemoryService {
 impl Service for MemoryService {
     fn name(&self) -> &'static str {
         "memory"
+    }
+
+    fn depends_on(&self) -> &'static [&'static str] {
+        if self.crash_evidence.is_some() {
+            MEMORY_CRASH_EVIDENCE_DEPENDENCIES
+        } else {
+            &[]
+        }
     }
 
     fn recover(&mut self) -> Result<(), String> {
@@ -1993,7 +2019,7 @@ impl Service for MemoryService {
         }
 
         if let Some(worker) = self.vector_worker.take() {
-            if worker.join().is_err() {
+            if record_memory_worker_join(worker.join(), self.crash_evidence.as_ref()) {
                 failures.push("Memory worker panicked during shutdown".to_owned());
             }
         }
@@ -2073,6 +2099,13 @@ pub struct MemoryEmotionServices {
 }
 
 impl MemoryEmotionServices {
+    /// Attach the Runtime-owned Crash Evidence queue to the native Memory worker.
+    /// Memory then declares its lifecycle dependency so its worker joins before evidence shutdown.
+    pub fn with_crash_evidence(mut self, handle: CrashEvidenceHandle) -> Self {
+        self.memory_service.crash_evidence = Some(handle);
+        self
+    }
+
     /// Build the two domain services that share one injected clock and explicit profile set.
     /// Register these service instances into exactly one application Runtime.
     /// Fresh-install constructor. Existing installations must supply explicit legacy file
@@ -2279,6 +2312,58 @@ mod tests {
             }
             Ok(Some(texts.iter().map(|_| vec![0.1, 0.3, 0.7]).collect()))
         }
+    }
+
+    struct MemoryExitEvidenceCollector {
+        records: std::sync::Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
+    }
+
+    impl crate::crash_evidence::CrashEvidenceSink for MemoryExitEvidenceCollector {
+        fn record(&self, evidence: &crate::crash_evidence::CrashEvidence) -> Result<(), ()> {
+            self.records.lock().map_err(|_| ())?.push(evidence.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn disconnected_memory_worker_join_records_typed_exit_before_runtime_shutdown() {
+        use crate::{
+            crash_evidence::{
+                CrashEvidenceKind, CrashEvidenceRuntimeService, PanicPayloadKind,
+            },
+            RuntimeBuilder,
+        };
+
+        let sink = Arc::new(MemoryExitEvidenceCollector {
+            records: std::sync::Mutex::new(Vec::new()),
+        });
+        let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(4, sink.clone());
+        let crash_handle = crash_service.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(crash_service)
+            .build()
+            .expect("Runtime");
+        runtime.start().expect("Runtime start");
+
+        let mut memory_service = MemoryService::new(
+            test_root("memory-worker-exit"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+            HashMap::new(),
+        );
+        memory_service.crash_evidence = Some(crash_handle.clone());
+        assert_eq!(memory_service.depends_on(), &["crash_evidence"]);
+
+        let simulated_panic: std::thread::Result<()> = Err(Box::new("private memory worker panic"));
+        assert!(record_memory_worker_join(simulated_panic, Some(&crash_handle)));
+
+        runtime.shutdown();
+        let records = sink.records.lock().expect("memory worker evidence");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(records[0].worker_name.as_deref(), Some("memory_worker"));
+        assert_eq!(records[0].payload_kind, PanicPayloadKind::None);
+        assert_eq!(records[0].exit_code, None);
     }
 
     #[test]
