@@ -297,15 +297,39 @@ class ModuleManager:
                 raise
             raise ModuleManagerError(f"Could not start module '{module_id}': {record.error}") from exc
 
-    def start_all(self) -> dict[str, ModuleState]:
+    @staticmethod
+    def _notify_start_progress(
+        callback: Callable[[str, str], None] | None,
+        module_id: str,
+        state: str,
+    ) -> None:
+        if callback is None:
+            return
+        try:
+            callback(module_id, state)
+        except Exception:  # noqa: BLE001 - progress diagnostics must not alter lifecycle
+            _LOGGER.debug("Startup progress callback failed for module %s", module_id, exc_info=True)
+
+    def start_all(
+        self,
+        *,
+        progress_callback: Callable[[str, str], None] | None = None,
+    ) -> dict[str, ModuleState]:
         """Attempt every enabled registration; isolated failures stay on that module record."""
         for module_id in tuple(self._modules):
             if not self._modules[module_id].enabled:
                 continue
+            self._notify_start_progress(progress_callback, module_id, "starting")
             try:
                 self.start(module_id)
             except ModuleManagerError:
-                continue
+                pass
+            finally:
+                self._notify_start_progress(
+                    progress_callback,
+                    module_id,
+                    self._modules[module_id].state.value,
+                )
         return self.snapshot()
 
     def stop(self, module_id: str) -> None:

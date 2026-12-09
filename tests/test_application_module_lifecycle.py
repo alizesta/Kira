@@ -37,9 +37,21 @@ class ApplicationFeatureLifecycleTests(unittest.TestCase):
             )
 
             self.assertEqual(set(module_ids), set(APPLICATION_FEATURE_DEPENDENCIES))
-            states = manager.start_all()
+            progress = []
+
+            def record_progress(module_id: str, state: str) -> None:
+                progress.append((module_id, state))
+                # Diagnostics are non-authoritative; a broken observer cannot stop startup.
+                raise RuntimeError("progress sink unavailable")
+
+            states = manager.start_all(progress_callback=record_progress)
             self.assertEqual(set(states), set(module_ids))
             self.assertTrue(all(state == ModuleState.STARTED for state in states.values()))
+            self.assertEqual(len(progress), len(module_ids) * 2)
+            self.assertEqual(progress[0], (module_ids[0], "starting"))
+            self.assertEqual(progress[1], (module_ids[0], ModuleState.STARTED.value))
+            self.assertEqual(progress[-2][1], "starting")
+            self.assertEqual(progress[-1][1], ModuleState.STARTED.value)
 
             expected_services = (
                 "memory_service",

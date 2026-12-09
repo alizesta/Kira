@@ -170,9 +170,21 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     phases: dict[str, dict[str, float]] = {}
     memory_samples: dict[str, dict[str, float]] = {}
 
+    def report_startup_phase(name: str) -> None:
+        try:
+            from ..startup_health import signal_startup_progress
+
+            signal_startup_progress(
+                name,
+                elapsed_ms=max(0, int((perf_counter() - started_at) * 1000)),
+            )
+        except Exception:  # noqa: BLE001 - progress reporting must never block startup
+            pass
+
     def mark_phase(name: str) -> None:
         nonlocal previous_mark
         now = perf_counter()
+        report_startup_phase(name)
         phases[name] = {
             "elapsed_ms": round((now - started_at) * 1000, 2),
             "since_previous_ms": round((now - previous_mark) * 1000, 2),
@@ -225,12 +237,14 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
 
             transfer_file_port = LocalChatTransferFileAdapter()
 
+        report_startup_phase("settings_loading")
         settings = load_settings()
         mark_phase("settings_loaded")
         container = DependencyContainer()
         event_bus = EventBus()
         chat_event_publisher = ChatEventPublisher(event_bus)
         module_manager = ModuleManager(container, event_bus)
+        report_startup_phase("modules_registering")
         module_ids = register_application_modules(
             module_manager,
             container,
@@ -240,7 +254,12 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         )
         mark_phase("modules_registered")
 
-        states = module_manager.start_all()
+        report_startup_phase("modules_starting")
+        states = module_manager.start_all(
+            progress_callback=lambda module_id, state: report_startup_phase(
+                f"module_{module_id}_{state}"
+            )
+        )
         failed = {
             module_id: module_manager.error(module_id)
             for module_id, state in states.items()
@@ -266,6 +285,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
 
         mark_phase("harness_ready")
 
+        report_startup_phase("main_window_constructing")
         session_manager = SessionManager(ChatSession)
         tool_agent = LazyToolAgent(
             lambda: _create_tool_agent(settings, DATA_DIR, ROOT),
@@ -291,6 +311,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
                 DATA_DIR,
                 post_generator=news_post_generator,
             )
+            report_startup_phase("news_feed_starting")
             news_feed_service.start()
         except Exception as exc:  # noqa: BLE001 - news is optional and must not block chat startup
             logging.getLogger("kira.bootstrap").warning(
@@ -336,6 +357,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             return runtime
 
         vision_runtime_provider = VisionRuntimeProvider(build_vision_runtime)
+        report_startup_phase("main_window_composition_starting")
         initialize_main_window(
             window,
             vision_runtime_provider=vision_runtime_provider,
@@ -373,10 +395,12 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         # Build the production bridge from the initialized service graph. The
         # WebShell registers the QWebChannel object when its QWebEnginePage exists.
         # No socket/listener is started during desktop startup.
+        report_startup_phase("ui_bridge_constructing")
         ui_bridge_runtime = UIBridgeRuntime.from_application_context(
             window.presentation_context
         )
         from .web_shell import install_web_shell, switch_ui_engine
+        report_startup_phase("web_shell_installing")
         install_web_shell(window, ui_bridge_runtime, settings=settings)
         window.switch_ui_engine = lambda engine: switch_ui_engine(
             window, engine, ui_bridge_runtime, settings
@@ -388,6 +412,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             register_standard_probe_suite,
         )
 
+        report_startup_phase("health_probe_registry_starting")
         health_service = SelfHealthService()
         health_probes = build_kira_health_probes(
             module_manager=module_manager,

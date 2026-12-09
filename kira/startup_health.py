@@ -131,7 +131,7 @@ def signal_startup_progress(phase: str, *, elapsed_ms: int | None = None) -> boo
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         temporary = guard_dir / f".PROGRESS.{os.getpid()}.{uuid.uuid4().hex}.tmp"
-        with temporary.open("x", encoding="utf-8", newline="\\n") as stream:
+        with temporary.open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))
             stream.flush()
             os.fsync(stream.fileno())
