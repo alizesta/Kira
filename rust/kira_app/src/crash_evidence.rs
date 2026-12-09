@@ -669,6 +669,40 @@ mod tests {
     }
 
     #[test]
+    fn jsonl_crash_evidence_sink_rejects_invalid_limits_and_oversized_files() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-limit-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"existing-data").expect("write oversized fixture");
+        let file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&path)
+            .expect("open oversized fixture");
+
+        assert!(matches!(
+            JsonlCrashEvidenceFileSink::new(file, 0),
+            Err(CrashEvidenceFileSinkError::InvalidLimit)
+        ));
+
+        let file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&path)
+            .expect("reopen oversized fixture");
+        assert!(matches!(
+            JsonlCrashEvidenceFileSink::new(file, 4),
+            Err(CrashEvidenceFileSinkError::ExistingFileTooLarge)
+        ));
+
+        fs::remove_file(path).expect("remove oversized fixture");
+    }
+
+    #[test]
     fn jsonl_crash_evidence_file_sink_persists_with_a_hard_size_limit() {
         use std::fs::{self, OpenOptions};
 
