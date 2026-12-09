@@ -50,7 +50,25 @@ function Read-StartupProgress([string]$Nonce, [string]$Revision, [int]$ProcessId
       $value.status -ne 'starting' -or
       $value.nonce -ne $Nonce -or
       ([string]$value.revision).ToLowerInvariant() -ne $Revision.ToLowerInvariant() -or
-      [string]$value.phase -notmatch '^[a-z0-9][a-z0-9_.-]{0,63}[string]$Nonce) {
+      ([string]$value.phase) -notmatch '^[a-z0-9][a-z0-9_.-]{0,63}$'
+    ) { return $null }
+    $pidValue = 0
+    $parentPidValue = 0
+    [void][int]::TryParse([string]$value.pid, [ref]$pidValue)
+    [void][int]::TryParse([string]$value.parent_pid, [ref]$parentPidValue)
+    if ($pidValue -ne $ProcessId -and $parentPidValue -ne $ProcessId) { return $null }
+    $elapsed = 0
+    if ($null -ne $value.elapsed_ms) {
+      if (-not [long]::TryParse([string]$value.elapsed_ms, [ref]$elapsed)) { return $null }
+      if ($elapsed -lt 0 -or $elapsed -gt 86400000) { return $null }
+    }
+    return [pscustomobject]@{ Phase = [string]$value.phase; ElapsedMs = $elapsed }
+  } catch {
+    return $null
+  }
+}
+
+function Test-CleanShutdownNonce([string]$Nonce) {
   $closedFile = Join-Path $script:GuardDir 'CLOSED.txt'
   if (-not (Test-Path -LiteralPath $closedFile -PathType Leaf)) { return $false }
   try {
@@ -137,16 +155,17 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
         $previousFile = Join-Path $snapshot 'PREVIOUS_COMMIT.txt'
         $fullSnapshotFile = Join-Path $snapshot 'FULL_SOURCE_SNAPSHOT.txt'
 
-        foreach ($requiredMetadata in @($updatedFile, $updatedBranchFile, $previousFile, $fullSnapshotFile)) {
+        foreach ($requiredMetadata in @($updatedFile, $updatedBranchFile, $previousFile)) {
           if (-not (Test-Path -LiteralPath $requiredMetadata -PathType Leaf)) {
             throw "Required rollback metadata is missing: $([IO.Path]::GetFileName($requiredMetadata))"
           }
         }
-
         $updated = ([string](Get-Content -LiteralPath $updatedFile -Raw -ErrorAction Stop)).Trim().ToLowerInvariant()
         $updatedBranch = ([string](Get-Content -LiteralPath $updatedBranchFile -Raw -ErrorAction Stop)).Trim()
         $previous = ([string](Get-Content -LiteralPath $previousFile -Raw -ErrorAction Stop)).Trim().ToLowerInvariant()
-        $fullSnapshot = ([string](Get-Content -LiteralPath $fullSnapshotFile -Raw -ErrorAction Stop)).Trim()
+        $fullSnapshot = if (Test-Path -LiteralPath $fullSnapshotFile -PathType Leaf) {
+          ([string](Get-Content -LiteralPath $fullSnapshotFile -Raw -ErrorAction Stop)).Trim()
+        } else { '0' }
         $isFirstCheckoutSnapshot = ($fullSnapshot -eq '1' -and -not $previous)
         $hasCommittedBaseline = ($previous -match '^[0-9a-f]{40}$')
 
@@ -253,6 +272,8 @@ function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [strin
     $message = "KSE restored known-good immutable bundle $kseRestoredBundle, but the Git rollback also failed. Startup remains blocked until owner recovery." + [Environment]::NewLine + "Block marker: " + (Join-Path $script:GuardDir 'BLOCKED.json')
   } elseif ($kseRollbackSucceeded -and $kseRestoredBundle) {
     $message = "Kira could not start safely. KSE restored known-good immutable bundle $kseRestoredBundle." + [Environment]::NewLine + "Updates remain blocked until the owner reviews the failure and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
+  } elseif ($kseRollbackSucceeded -and $rollbackSucceeded -and $restoredFromFullSnapshot) {
+    $message = "Kira could not start safely. KSE cleared the unbootstrapped active pointer and the complete pre-update source snapshot was restored; there was no prior Git commit to return to." + [Environment]::NewLine + "Updates remain blocked until the owner reviews the failure and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
   } elseif ($kseRollbackSucceeded -and $rollbackSucceeded) {
     $message = "Kira could not start safely. KSE cleared the unbootstrapped active pointer and the previous Git revision was verified; the guarded compatibility worktree will be used." + [Environment]::NewLine + "Updates remain blocked until the owner reviews the failure and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
   } elseif ($kseRollbackSucceeded) {
