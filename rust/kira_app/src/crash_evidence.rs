@@ -511,7 +511,7 @@ mod tests {
             .expect("producer admission");
         let (shutdown_tx, shutdown_rx) = sync_channel(1);
 
-        thread::spawn(move || {
+        let shutdown_thread = thread::spawn(move || {
             let outcome = queue.shutdown_timeout(Duration::from_secs(1));
             let _ = shutdown_tx.send(outcome);
         });
@@ -525,13 +525,14 @@ mod tests {
             shutdown_rx.recv_timeout(Duration::from_millis(50)),
             Err(RecvTimeoutError::Timeout)
         ));
-        sender.try_send(CrashMessage::Evidence(evidence(99))).expect("admitted evidence");
+        assert!(sender.try_send(CrashMessage::Evidence(evidence(99))).is_ok());
         drop(producer);
 
         assert_eq!(
             shutdown_rx.recv_timeout(Duration::from_secs(1)).expect("shutdown result"),
             CrashEvidenceShutdown::Stopped
         );
+        shutdown_thread.join().expect("shutdown thread");
         assert_eq!(*sink.records.lock().expect("records"), vec![99]);
     }
 
