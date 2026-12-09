@@ -24,6 +24,8 @@ pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
 // Behavior-selection thresholds and context score modifiers.
 pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD: f64 = 35.0;
 pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT: f64 = 0.12;
+/// Teasing contributes a small secondary signal to a playful delivery style.
+pub const BEHAVIOR_PLAYFUL_TEASING_WEIGHT: f64 = 2.0;
 pub const BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD: f64 = 30.0;
 pub const BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT: f64 = 0.18;
 pub const BEHAVIOR_RELATIONSHIP_SCORE_TENSION_THRESHOLD: f64 = 40.0;

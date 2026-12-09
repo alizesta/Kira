@@ -13,6 +13,25 @@ fn runtime_config_differs(
     Ok(stored_aggregate.get("runtime_config") != Some(&configured))
 }
 
+
+/// Persist one aggregate using the same non-decreasing timestamp used to capture it.
+/// Callers must keep the character runtime lock for this whole operation.
+fn save_current_checkpoint(
+    runtime: &mut SelfAwarenessRuntime,
+    id: &CharacterId,
+    directory: &Path,
+    requested_now: f64,
+) -> Result<String, String> {
+    let captured_at = runtime
+        .effective_timestamp(id, requested_now)
+        .map_err(|error| error.to_string())?;
+    let aggregate = runtime
+        .aggregate_snapshot_json(id, captured_at)
+        .map_err(|error| error.to_string())?;
+    let path = crate::journaled_store::save_checkpoint(directory, id, captured_at, &aggregate)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 fn production_snapshot_and_save(
     runtime: &mut SelfAwarenessRuntime,
     id: &CharacterId,
@@ -114,16 +133,12 @@ impl PySelfAwarenessRuntime {
         directory: &str,
         now: f64,
     ) -> PyResult<String> {
+        let save_directory = Path::new(directory).to_path_buf();
         self.with_runtime("save_persisted_snapshot", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            let aggregate = runtime
-                .aggregate_snapshot_json(&id, now)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            let path =
-                crate::journaled_store::save_checkpoint(Path::new(directory), &id, now, &aggregate)
-                    .map_err(PyValueError::new_err)?;
-            Ok(path.to_string_lossy().into_owned())
+            save_current_checkpoint(runtime, &id, &save_directory, now)
+                .map_err(PyValueError::new_err)
         })
     }
 
@@ -281,20 +296,11 @@ impl PySelfAwarenessRuntime {
                 || runtime_config_changed
             {
                 let snapshot_id = id.clone();
-                let migrated =
-                    self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
-                        runtime
-                            .aggregate_snapshot_json(&snapshot_id, now)
-                            .map_err(|error| PyValueError::new_err(error.to_string()))
-                    })?;
-                py.detach(|| {
-                    crate::journaled_store::save_checkpoint(
-                        Path::new(directory),
-                        &id,
-                        now,
-                        &migrated,
-                    )
-                    .map_err(PyValueError::new_err)
+                let save_directory = Path::new(directory).to_path_buf();
+                self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
+                    save_current_checkpoint(runtime, &snapshot_id, &save_directory, now)
+                        .map(|_| ())
+                        .map_err(PyValueError::new_err)
                 })?;
             }
             return Ok(captured_at);
@@ -333,25 +339,22 @@ impl PySelfAwarenessRuntime {
                 match restored {
                     Ok(()) => {
                         let snapshot_id = id.clone();
-                        let aggregate = self.with_runtime(
+                        let save_directory = Path::new(directory).to_path_buf();
+                        self.with_runtime(
                             "open_character_json",
                             py,
                             id.as_str(),
                             move |runtime| {
-                                runtime
-                                    .aggregate_snapshot_json(&snapshot_id, now)
-                                    .map_err(|error| PyValueError::new_err(error.to_string()))
+                                save_current_checkpoint(
+                                    runtime,
+                                    &snapshot_id,
+                                    &save_directory,
+                                    now,
+                                )
+                                .map(|_| ())
+                                .map_err(PyValueError::new_err)
                             },
                         )?;
-                        py.detach(|| {
-                            crate::journaled_store::save_checkpoint(
-                                Path::new(directory),
-                                &id,
-                                now,
-                                &aggregate,
-                            )
-                            .map_err(PyValueError::new_err)
-                        })?;
                         return Ok(candidate.captured_at);
                     }
                     Err(error) => {
@@ -374,14 +377,10 @@ impl PySelfAwarenessRuntime {
             runtime_config_json,
         )?;
         let snapshot_id = id.clone();
-        let aggregate =
-            self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
-                runtime
-                    .aggregate_snapshot_json(&snapshot_id, now)
-                    .map_err(|error| PyValueError::new_err(error.to_string()))
-            })?;
-        py.detach(|| {
-            crate::journaled_store::save_checkpoint(Path::new(directory), &id, now, &aggregate)
+        let save_directory = Path::new(directory).to_path_buf();
+        self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
+            save_current_checkpoint(runtime, &snapshot_id, &save_directory, now)
+                .map(|_| ())
                 .map_err(PyValueError::new_err)
         })?;
         Ok(now)
@@ -406,15 +405,23 @@ impl PySelfAwarenessRuntime {
         directory: &str,
         now: f64,
     ) -> PyResult<String> {
+        let save_directory = Path::new(directory).to_path_buf();
         self.with_runtime("capture_rollback_point", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            let aggregate = runtime
-                .aggregate_snapshot_json(&id, now)
+            let captured_at = runtime
+                .effective_timestamp(&id, now)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            let path =
-                crate::persistence::save_rollback_point(Path::new(directory), &id, now, &aggregate)
-                    .map_err(PyValueError::new_err)?;
+            let aggregate = runtime
+                .aggregate_snapshot_json(&id, captured_at)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let path = crate::persistence::save_rollback_point(
+                &save_directory,
+                &id,
+                captured_at,
+                &aggregate,
+            )
+            .map_err(PyValueError::new_err)?;
             Ok(path.to_string_lossy().into_owned())
         })
     }
@@ -496,6 +503,42 @@ mod tests {
         assert!(runtime_config_differs(&stored, Some("{invalid")).is_err());
     }
 
+
+    #[test]
+    fn save_checkpoint_uses_the_effective_character_timestamp_when_wall_clock_lags() {
+        use std::collections::BTreeMap;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let id = CharacterId::new("kira".to_owned()).unwrap();
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let logical_now = 1_700_000_000.000_001_f64;
+        let mut runtime = SelfAwarenessRuntime::new();
+        runtime.register(profile, logical_now).unwrap();
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "kira-emotion-logical-clock-{}-{nonce}",
+            std::process::id()
+        ));
+
+        save_current_checkpoint(&mut runtime, &id, &directory, 1_700_000_000.0).unwrap();
+        let (captured_at, payload) = crate::journaled_store::load_checkpoint(&directory, &id)
+            .unwrap()
+            .unwrap();
+        let aggregate: serde_json::Value = serde_json::from_str(&payload).unwrap();
+
+        assert_eq!(captured_at, logical_now);
+        assert_eq!(aggregate["captured_at"].as_f64(), Some(captured_at));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn production_snapshot_and_checkpoint_share_one_native_capture() {

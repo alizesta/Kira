@@ -653,6 +653,44 @@ mod tests {
     }
 
     #[test]
+    fn built_in_character_baselines_select_distinct_neutral_behaviours() {
+        let kira = serde_json::json!({
+            "personality_traits": {
+                "playfulness": 0.94, "warmth": 0.99, "curiosity": 0.82,
+                "confidence": 0.94, "assertiveness": 0.76, "teasing": 0.88,
+                "empathy": 0.98, "independence": 0.48, "patience": 0.94,
+                "carefulness": 0.84
+            },
+            "relationship": {"closeness": 28.0, "trust": 50.0, "tension": 0.0},
+            "energy": 76
+        });
+        let ren = serde_json::json!({
+            "personality_traits": {
+                "playfulness": 0.28, "warmth": 0.48, "curiosity": 0.92,
+                "confidence": 0.72, "assertiveness": 0.82, "teasing": 0.18,
+                "empathy": 0.58, "independence": 0.88, "patience": 0.88,
+                "carefulness": 0.96
+            },
+            "relationship": {"closeness": 28.0, "trust": 50.0, "tension": 0.0},
+            "energy": 76
+        });
+        let mika = serde_json::json!({
+            "personality_traits": {
+                "playfulness": 0.82, "warmth": 0.90, "curiosity": 0.72,
+                "confidence": 0.72, "assertiveness": 0.48, "teasing": 0.48,
+                "empathy": 0.94, "independence": 0.50, "patience": 0.78,
+                "carefulness": 0.92
+            },
+            "relationship": {"closeness": 28.0, "trust": 50.0, "tension": 0.0},
+            "energy": 76
+        });
+
+        assert_eq!(decide("", &kira, "chat", "wait").behaviour, "playful");
+        assert_eq!(decide("", &ren, "chat", "wait").behaviour, "curious");
+        assert_eq!(decide("", &mika, "chat", "wait").behaviour, "affectionate");
+    }
+
+    #[test]
     fn deterministic_tie_break_uses_declared_order() {
         let result = decide("", &Value::Null, "chat", "wait");
         assert_eq!(result.behaviour, "playful");

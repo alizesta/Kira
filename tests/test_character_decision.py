@@ -155,7 +155,7 @@ class CharacterDecisionTests(unittest.TestCase):
     def test_arabic_and_persian_letter_variants_share_detection_normalization(self):
         self.assertEqual(normalize_detection_text("خودكشي"), "خودکشی")
         self.assertTrue(self.engine.decide("خودكشي به ذهنم رسیده").serious_context)
-        self.assertEqual(mood._norm("ميترسم و نگرانم"), "میترسم و نگرانم")
+        self.assertEqual(normalize_detection_text("ميترسم و نگرانم"), "میترسم و نگرانم")
 
     def test_colloquial_mood_detection_covers_indirect_persian_expressions(self):
         self.assertIn("down", mood.detect_user_states("دیگه بریدم، طاقتم تموم شده"))

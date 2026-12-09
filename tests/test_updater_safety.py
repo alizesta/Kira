@@ -46,6 +46,9 @@ def test_startup_guard_uses_full_snapshot_rollback_for_first_checkout():
     assert "$isFirstCheckoutSnapshot = ($fullSnapshot -eq '1' -and -not $previous)" in guard
     assert "$hasCommittedBaseline = ($previous -match '^[0-9a-f]{40}$')" in guard
     assert "$restoredFromFullSnapshot = $true" in guard
+    assert "$sourceRestoreAttempted = [bool]$isFirstCheckoutSnapshot" in guard
+    assert "$gitRollbackAttempted = [bool]$hasCommittedBaseline" in guard
+    assert "source_restore_attempted = $sourceRestoreAttempted" in guard
     assert "restored_from_full_snapshot = $restoredFromFullSnapshot" in guard
     assert "$block.restored_from_full_snapshot" in guard
     assert "Recovery verification failed at stage" in guard
