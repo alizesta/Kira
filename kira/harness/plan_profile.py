@@ -65,13 +65,20 @@ def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -
     finally:
         if token is not None:
             _dispatcher.reset(token)
-    plan_id = agent._turn_plan_ids.get(owner)
-    plan = agent.tasks.get(plan_id, session_id=owner) if plan_id else None
-    if plan is not None and plan.updated < started:         # left over from an earlier turn
-        plan = None
-    if plan is not None:
-        plan.run_id = run_id
-        agent.tasks.save()
+    try:
+        plan_id = agent._turn_plan_ids.get(owner)
+        plan = agent.tasks.get(plan_id, session_id=owner) if plan_id else None
+        if plan is not None and plan.updated < started:     # left over from an earlier turn
+            plan = None
+        if plan is not None:
+            plan.run_id = run_id
+            agent.tasks.save()
+    except BaseException:
+        try:
+            to(S.FAILED)
+        except Exception as exc:  # noqa: BLE001 - preserve the plan-store failure if RunStore is also unavailable
+            trace("run_store_terminal_error", run_id=run_id, error=type(exc).__name__)
+        raise
     if result.get("stopped"):
         to(S.CANCELLED)
     elif plan is not None and plan.status != P_DONE:
