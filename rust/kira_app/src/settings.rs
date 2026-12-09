@@ -2638,6 +2638,22 @@ mod tests {
     }
 
     #[test]
+    fn importing_the_current_export_is_idempotent() {
+        let log = Arc::new(ChangeLog::default());
+        let sink: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(MemoryRepository::default(), Some(sink));
+        let revision = service.revision();
+        let exported = service.export();
+
+        let result = service.import(&exported).expect("import current export");
+
+        assert!(result.imported_keys.is_empty());
+        assert_eq!(result.revision, revision);
+        assert_eq!(service.revision(), revision);
+        assert!(log.0.lock().expect("event log").is_empty());
+    }
+
+    #[test]
     fn failed_import_keeps_all_values_revision_and_events_unchanged() {
         let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let repository = MemoryRepository {
