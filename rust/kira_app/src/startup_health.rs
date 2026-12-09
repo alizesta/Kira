@@ -113,6 +113,7 @@ pub enum StartupHealthPhase {
     Ready,
     Healthy,
     RuntimeStopped,
+    HealthyRuntimeStopped,
     Closed,
 }
 
@@ -153,7 +154,7 @@ impl StartupHealthHandle {
     /// Returns false when running without the Windows startup guard.
     pub fn mark_clean_shutdown(&self) -> Result<bool, StartupHealthError> {
         let mut state = self.state.lock().map_err(|_| StartupHealthError::LockPoisoned)?;
-        if state.phase != StartupHealthPhase::RuntimeStopped {
+        if state.phase != StartupHealthPhase::HealthyRuntimeStopped {
             return Err(StartupHealthError::InvalidState);
         }
         if let Some(guard) = &state.guard {
@@ -235,9 +236,11 @@ impl Service for StartupHealthRuntimeService {
     fn stop(&mut self) {
         let mut state = self.state.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if matches!(state.phase, StartupHealthPhase::Ready | StartupHealthPhase::Healthy) {
-            state.phase = StartupHealthPhase::RuntimeStopped;
-        }
+        state.phase = match state.phase {
+            StartupHealthPhase::Ready => StartupHealthPhase::RuntimeStopped,
+            StartupHealthPhase::Healthy => StartupHealthPhase::HealthyRuntimeStopped,
+            phase => phase,
+        };
     }
 }
 
@@ -532,7 +535,7 @@ mod tests {
             Err(StartupHealthError::InvalidState)
         );
         runtime.shutdown();
-        assert_eq!(handle.phase().expect("phase"), StartupHealthPhase::RuntimeStopped);
+        assert_eq!(handle.phase().expect("phase"), StartupHealthPhase::HealthyRuntimeStopped);
         assert!(handle.mark_clean_shutdown().expect("clean shutdown"));
         assert_eq!(
             fs::read_to_string(directory.join("CLOSED.txt")).expect("closed marker"),
@@ -552,6 +555,20 @@ mod tests {
             Err(StartupHealthError::ParentProcessUnavailable)
         );
         assert_eq!(required_parent_pid(Some(42)), Ok(42));
+    }
+
+    #[test]
+    fn startup_without_healthy_ack_cannot_write_clean_shutdown() {
+        let service = StartupHealthRuntimeService::with_guard(None);
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("start");
+        runtime.shutdown();
+        assert_eq!(handle.phase().expect("phase"), StartupHealthPhase::RuntimeStopped);
+        assert_eq!(
+            handle.mark_clean_shutdown(),
+            Err(StartupHealthError::InvalidState)
+        );
     }
 
     #[test]
