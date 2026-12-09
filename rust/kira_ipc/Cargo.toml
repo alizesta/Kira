@@ -1,0 +1,10 @@
+[package]
+name = "kira-ipc"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira typed IPC boundary v1: strict envelopes, schema validation, allowlisted dispatch, redaction (KRP-031)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+serde_json = "1"

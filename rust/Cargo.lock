@@ -1120,6 +1120,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "kira-kode"
 version = "0.1.0"
 dependencies = [

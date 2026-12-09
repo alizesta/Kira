@@ -1,0 +1,107 @@
+//! Allowlisted dispatcher. Handlers are the Rust use cases; registering a name that is not in
+//! the canonical schema is refused, so the registry cannot drift from the contract.
+use crate::envelope::{error_response, ok_response, parse_request, CommandRequest, IpcError};
+use crate::redact::redact;
+use crate::schema::Registry;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub type Handler = Box<dyn Fn(&CommandRequest) -> Result<Value, IpcError> + Send + Sync>;
+
+pub struct Dispatcher {
+    registry: Registry,
+    handlers: HashMap<String, Handler>,
+    closed: AtomicBool,
+}
+
+impl Dispatcher {
+    pub fn new(registry: Registry) -> Self {
+        Self {
+            registry,
+            handlers: HashMap::new(),
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    pub fn register(&mut self, command: &str, handler: Handler) -> Result<(), String> {
+        if !self.registry.has_command(command) {
+            return Err(format!("{command} is not in the v1 contract"));
+        }
+        if self.handlers.insert(command.into(), handler).is_some() {
+            return Err(format!("{command} registered twice"));
+        }
+        Ok(())
+    }
+
+    /// Commands in the contract that still have no Rust handler (migration progress).
+    pub fn unimplemented(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .registry
+            .command_names()
+            .filter(|c| !self.handlers.contains_key(*c))
+            .cloned()
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// After shutdown no command runs and no event may be emitted.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    pub fn dispatch(&self, raw: &str) -> String {
+        self.dispatch_value(raw).to_string()
+    }
+
+    pub fn dispatch_value(&self, raw: &str) -> Value {
+        let req = match parse_request(raw, &self.registry) {
+            Ok(r) => r,
+            Err((id, e)) => return error_response(&id, &e),
+        };
+        if self.is_closed() {
+            return error_response(
+                &req.request_id,
+                &IpcError::new("bridge_closed", "The application is shutting down", false),
+            );
+        }
+        if let Err(why) = self.registry.validate_payload(&req.command, &req.payload) {
+            // the schema path is safe; the offending value is never echoed
+            return error_response(
+                &req.request_id,
+                &IpcError::new("invalid_argument", &why, true),
+            );
+        }
+        let Some(handler) = self.handlers.get(&req.command) else {
+            return error_response(
+                &req.request_id,
+                &IpcError::new(
+                    "feature_unavailable",
+                    "This feature is not available yet",
+                    false,
+                ),
+            );
+        };
+        let outcome = catch_unwind(AssertUnwindSafe(|| handler(&req)));
+        let mut resp = match outcome {
+            Ok(Ok(payload)) => ok_response(&req.request_id, payload),
+            Ok(Err(e)) => error_response(&req.request_id, &e),
+            Err(_) => error_response(
+                &req.request_id,
+                &IpcError::new("internal_error", "Internal error", true),
+            ),
+        };
+        redact(&mut resp);
+        resp
+    }
+}
