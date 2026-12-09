@@ -37,7 +37,7 @@ struct HostCrashEvidenceStderrSink;
 impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
     fn record(&self, evidence: &CrashEvidence) -> Result<(), ()> {
         let mut line = serde_json::to_vec(evidence).map_err(|_| ())?;
-        line.push(b'\\n');
+        line.push(b'\n');
         let stderr = std::io::stderr();
         let mut output = stderr.lock();
         output.write_all(&line).and_then(|_| output.flush()).map_err(|_| ())
