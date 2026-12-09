@@ -72,9 +72,11 @@ def test_task_plan_binding_save_failure_marks_run_failed(tmp_path):
     agent._turn_plan_ids["kira"] = plan.id
     agent.tasks.save = lambda: False
 
+    previous_run_id = plan.run_id
     with pytest.raises(RuntimeError, match="Could not persist planned TaskPlan binding"):
         run_planned_turn(agent, lambda: {}, store)
 
+    assert plan.run_id == previous_run_id
     assert store.seen[-1] == "failed"
 
 def test_terminal_store_failure_does_not_mask_original_plan_error(tmp_path):
