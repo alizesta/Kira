@@ -76,7 +76,10 @@ def run_mission(agent, store=None, character_id: str = "kira") -> dict:
     try:
         result = agent.run()
     except BaseException:
-        mission.to(S.FAILED)
+        try:
+            mission.to(S.FAILED)
+        except Exception as exc:  # noqa: BLE001 - preserve the original Kode failure if terminal persistence also fails
+            trace("kode_run_terminal_error", run_id=run_id, error=type(exc).__name__)
         raise
     if result.get("stopped"):
         mission.to(S.CANCELLED)
