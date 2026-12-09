@@ -1192,6 +1192,44 @@ mod tests {
     }
 
     #[test]
+    fn crash_evidence_jsonl_sink_reopens_valid_file_and_appends_next_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-reopen-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create crash evidence file");
+        let sink = JsonlCrashEvidenceFileSink::new(file, 4096).expect("initial sink");
+        assert!(sink.record(&evidence(41)).is_ok());
+        drop(sink);
+
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("reopen crash evidence file");
+        let reopened = JsonlCrashEvidenceFileSink::new(file, 4096).expect("reopened sink");
+        assert!(reopened.record(&evidence(42)).is_ok());
+        drop(reopened);
+
+        let contents = fs::read_to_string(&path).expect("read JSONL");
+        let records = contents.lines()
+            .map(|line| serde_json::from_str::<CrashEvidence>(line).expect("valid JSONL record"))
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].sequence, 41);
+        assert_eq!(records[1].sequence, 42);
+        fs::remove_file(path).expect("remove JSONL");
+    }
+
+    #[test]
     fn crash_evidence_jsonl_sink_fails_closed_when_file_changes_externally() {
         use std::fs::{self, OpenOptions};
         use std::io::Write;
