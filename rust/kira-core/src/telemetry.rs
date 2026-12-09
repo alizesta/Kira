@@ -490,6 +490,13 @@ mod tests {
         assert!(!safe.contains("MORE_PRIVATE_KEY_MATERIAL"));
         assert!(safe.contains("[PEM_REDACTED]"));
         assert!(safe.contains("finished"));
+
+        let incomplete = safe_text(
+            "-----BEGIN PRIVATE KEY-----\nINCOMPLETE_PRIVATE_KEY_MATERIAL",
+            1024,
+        );
+        assert!(!incomplete.contains("INCOMPLETE_PRIVATE_KEY_MATERIAL"));
+        assert!(incomplete.contains("[PEM_REDACTED]"));
     }
 
     #[test]
