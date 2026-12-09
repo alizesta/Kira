@@ -45,6 +45,15 @@ fn is_private_path_token(value: &str) -> bool {
             '(' | '[' | '{' | '<' | ')' | ']' | '}' | '>' | '"' | '\'' | ',' | ';'
         )
     });
+    // Handle key=value diagnostics without exposing the value. This is useful
+    // for fields such as file=/etc/kira/config.json whose key is not sensitive.
+    let candidate = candidate
+        .split_once('=')
+        .map(|(_, path)| path)
+        .unwrap_or(candidate)
+        .trim_matches(|character: char| {
+            matches!(character, '(' | '[' | '{' | '<' | ')' | ']' | '}' | '>' | '"' | '\'' | ',' | ';')
+        });
     let bytes = candidate.as_bytes();
     (bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()
@@ -52,9 +61,10 @@ fn is_private_path_token(value: &str) -> bool {
         && matches!(bytes[2], b'\\' | b'/'))
         || candidate.contains('\\')
         || candidate.starts_with("\\\\")
-        || ["/home/", "/Users/", "/mnt/", "/var/", "/tmp/", "/opt/", "/root/"]
-            .iter()
-            .any(|prefix| candidate.starts_with(prefix))
+        || candidate.starts_with('/')
+        || candidate.starts_with("~/")
+        || candidate.starts_with("./")
+        || candidate.starts_with("../")
 }
 
 fn safe_text(value: &str, limit: usize) -> String {
@@ -305,6 +315,18 @@ mod tests {
         assert!(!safe.contains(r#"C:\Users"#));
         assert!(!safe.contains("AppData"));
         assert!(safe.contains("[PATH_REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_absolute_and_relative_unix_paths_outside_known_roots() {
+        let safe = safe_text(
+            "failed to read /etc/kira/settings.toml; workspace ~/Kira/secrets/config.json file=../private/token.txt",
+            1024,
+        );
+        assert!(!safe.contains("/etc/kira"));
+        assert!(!safe.contains("~/Kira"));
+        assert!(!safe.contains("../private"));
+        assert_eq!(safe.matches("[PATH_REDACTED]").count(), 3);
     }
 
     #[test]
