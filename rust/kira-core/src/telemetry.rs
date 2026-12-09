@@ -27,7 +27,7 @@ static PENDING_EVENTS: AtomicU64 = AtomicU64::new(0);
 
 fn sensitive_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase().replace('-', "_").replace(' ', "_");
-    ["api_key", "token", "secret", "password", "passwd", "authorization", "credential", "private_key"]
+    ["api_key", "apikey", "token", "secret", "password", "passwd", "authorization", "credential", "private_key", "privatekey", "auth_key", "authkey"]
         .iter()
         .any(|needle| key.contains(needle))
         || key.contains("path")
@@ -375,6 +375,20 @@ mod tests {
         assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
         assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
         assert_eq!(safe.matches("[REDACTED]").count(), 2);
+    }
+
+    #[test]
+    fn redacts_camel_case_api_and_private_keys() {
+        let safe = safe_text(
+            r#"apiKey=provider-secret privateKey=signing-secret "clientApiKey":"json-secret""#,
+            1024,
+        );
+        for secret in ["provider-secret", "signing-secret", "json-secret"] {
+            assert!(!safe.contains(secret));
+        }
+        assert!(safe.contains("apiKey=[REDACTED]"));
+        assert!(safe.contains("privateKey=[REDACTED]"));
+        assert!(safe.contains("clientApiKey=[REDACTED]"));
     }
 
     #[test]
