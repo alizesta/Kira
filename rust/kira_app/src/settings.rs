@@ -1082,8 +1082,16 @@ where
         key: &str,
         consume: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, SettingsError> {
-        let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
-        if !spec.sensitive {
+        let schema_marks_sensitive = self.schema.resolve(key).is_some_and(|spec| spec.sensitive);
+        let registered_custom_provider_secret = key
+            .strip_prefix("providers.")
+            .and_then(|path| path.strip_suffix(".api_key"))
+            .is_some_and(|provider_id| {
+                valid_provider_id(provider_id)
+                    && read_path(&self.settings, &format!("providers.{provider_id}"))
+                        .is_some_and(Value::is_object)
+            });
+        if !schema_marks_sensitive && !registered_custom_provider_secret {
             return Err(SettingsError::SecretUnavailable);
         }
         let stored = read_path(&self.settings, key)
@@ -1223,11 +1231,7 @@ where
             }
             "provider_api_key" => {
                 let provider_id = provider_id.ok_or(SettingsError::ProviderRequired)?;
-                if provider_id.is_empty()
-                    || provider_id.len() > 128
-                    || provider_id.trim() != provider_id
-                    || !provider_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-                {
+                if !valid_provider_id(provider_id) {
                     return Err(SettingsError::InvalidProvider);
                 }
                 let provider_path = format!("providers.{provider_id}");
@@ -1400,6 +1404,15 @@ impl IntoEnvelope for SettingsError {
             _ => "Settings could not be saved safely.",
         }
     }
+}
+
+fn valid_provider_id(provider_id: &str) -> bool {
+    !provider_id.is_empty()
+        && provider_id.len() <= 128
+        && provider_id.trim() == provider_id
+        && provider_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 fn valid_setting_path(key: &str) -> bool {
@@ -2146,7 +2159,10 @@ mod tests {
             "temperature": 0.7,
             "character_notes": {},
             "tavily_api_key": "",
-            "providers": {"custom-demo": {"api_key": ""}},
+            "providers": {
+                "custom-demo": {"api_key": ""},
+                "runtime-custom": {"endpoint": "https://provider.example"}
+            },
             "network_policy": "local_only",
             "role_provider_allowlist": {"surface": ["ollama"]},
             "news_health_region": {"city": "", "country": "", "confirmed": false, "source": "", "confirmed_at": ""},
@@ -2338,6 +2354,25 @@ mod tests {
             .expect("registered custom provider secret");
         assert_eq!(
             service.get("providers.custom-demo.api_key", None).expect("status"),
+            serde_json::json!({"configured": true})
+        );
+    }
+
+    #[test]
+    fn runtime_registered_custom_provider_secret_is_available_without_static_schema_spec() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let key = "providers.runtime-custom.api_key";
+        assert!(service.schema.resolve(key).is_none());
+
+        service.set_secret("provider_api_key", b"runtime-token", Some("runtime-custom"))
+            .expect("registered runtime provider secret");
+
+        let secret_matches = service
+            .with_secret_for_provider(key, |secret| secret == b"runtime-token")
+            .expect("provider may consume its registered secret");
+        assert!(secret_matches);
+        assert_eq!(
+            service.get(key, None).expect("secret metadata"),
             serde_json::json!({"configured": true})
         );
     }
