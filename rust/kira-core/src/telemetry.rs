@@ -77,6 +77,9 @@ fn safe_text(value: &str, limit: usize) -> String {
         if output.len() >= limit { break; }
         if !output.is_empty() { output.push(' '); }
         let lower = word.to_ascii_lowercase();
+        let token_candidate = lower.trim_matches(|character: char| {
+            !character.is_ascii_alphanumeric() && character != '_' && character != '-'
+        });
         if lower == "bearer" {
             output.push_str("Bearer [REDACTED]");
             let _ = words.next();
@@ -115,7 +118,9 @@ fn safe_text(value: &str, limit: usize) -> String {
             "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
             "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-",
         ];
-        if token_prefix.iter().any(|prefix| lower.starts_with(prefix)) && word.len() >= 16 {
+        if token_prefix.iter().any(|prefix| token_candidate.starts_with(prefix))
+            && token_candidate.len() >= 16
+        {
             output.push_str("[REDACTED]");
         } else if is_private_path_token(word) {
             output.push_str("[PATH_REDACTED]");
@@ -315,6 +320,17 @@ mod tests {
         assert!(!safe.contains(r#"C:\Users"#));
         assert!(!safe.contains("AppData"));
         assert!(safe.contains("[PATH_REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_quoted_and_punctuation_wrapped_provider_tokens() {
+        let safe = safe_text(
+            r#"provider returned "sk-abcdefghijklmnopqrstuvwxyz", ["ghp_abcdefghijklmnopqrstuvwxyz"]"#,
+            1024,
+        );
+        assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
+        assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
+        assert_eq!(safe.matches("[REDACTED]").count(), 2);
     }
 
     #[test]
