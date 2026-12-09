@@ -308,7 +308,7 @@ fn is_hex(value: &str, expected_len: usize) -> bool {
 }
 
 fn canonical_guard_dir(path: &Path) -> Result<PathBuf, StartupHealthError> {
-    ensure_safe_target(path)?;
+    ensure_safe_directory(path)?;
     let canonical = path.canonicalize().map_err(|_| StartupHealthError::UnsafePath)?;
     if !canonical.is_dir() {
         return Err(StartupHealthError::UnsafePath);
