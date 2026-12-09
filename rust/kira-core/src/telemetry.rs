@@ -443,6 +443,13 @@ fn sanitize_event(mut event: RuntimeEvent) -> RuntimeEvent {
     event
 }
 
+fn dispatch_to_sink<F>(sink: &F, event: RuntimeEvent) -> bool
+where
+    F: Fn(RuntimeEvent),
+{
+    catch_unwind(AssertUnwindSafe(|| sink(event))).is_ok()
+}
+
 /// Install one asynchronous event sink for this native extension instance.
 pub fn install_sink<F>(sink: F) -> bool
 where
@@ -459,7 +466,9 @@ where
         .name("KiraRustTelemetry".to_owned())
         .spawn(move || {
             while let Ok(event) = receiver.recv() {
-                let _ = catch_unwind(AssertUnwindSafe(|| sink(event)));
+                if !dispatch_to_sink(&sink, event) {
+                    SINK_FAILURES.fetch_add(1, Ordering::Relaxed);
+                }
                 PENDING_EVENTS.fetch_sub(1, Ordering::Relaxed);
             }
         });
@@ -571,6 +580,33 @@ mod tests {
             details: Vec::new(),
         });
     }
+    #[test]
+    fn telemetry_sink_panic_isolated_and_counted_before_next_event() {
+        let calls = AtomicU64::new(0);
+        let delivered = AtomicU64::new(0);
+        let sink = |_: RuntimeEvent| {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("simulated telemetry sink panic");
+            }
+            delivered.fetch_add(1, Ordering::SeqCst);
+        };
+        let make_event = || RuntimeEvent {
+            component: "test".to_owned(),
+            operation: "dispatch".to_owned(),
+            status: "info".to_owned(),
+            duration_ms: None,
+            trace_id: None,
+            details: Vec::new(),
+        };
+
+        let before = sink_failures();
+        assert!(!dispatch_to_sink(&sink, make_event()));
+        SINK_FAILURES.fetch_add(1, Ordering::Relaxed);
+        assert!(dispatch_to_sink(&sink, make_event()));
+        assert_eq!(delivered.load(Ordering::SeqCst), 1);
+        assert_eq!(sink_failures(), before + 1);
+    }
+
     #[test]
     fn telemetry_file_sink_errors_translate_to_safe_envelopes() {
         let cases = [
