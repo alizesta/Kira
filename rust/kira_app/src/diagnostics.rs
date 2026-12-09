@@ -1141,6 +1141,41 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_shutdown_is_bounded_when_probe_callback_ignores_stop() {
+        let (handle, mut runtime) = ready_service();
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = sync_channel(1);
+        let release_rx = Mutex::new(release_rx);
+        handle.register_probe(
+            "blocked",
+            Duration::from_secs(2),
+            false,
+            move || {
+                let _ = started_tx.send(());
+                let _ = release_rx.lock().ok().and_then(|receiver| receiver.recv().ok());
+                ProbeResult::healthy()
+            },
+        ).expect("register blocked probe");
+
+        let checking = handle.clone();
+        let (result_tx, result_rx) = sync_channel(1);
+        let checker = thread::spawn(move || {
+            let _ = result_tx.send(checking.check_health(None));
+        });
+        started_rx.recv_timeout(Duration::from_secs(1)).expect("probe callback started");
+
+        let shutdown_started = Instant::now();
+        runtime.shutdown();
+        let shutdown_elapsed = shutdown_started.elapsed();
+
+        release_tx.send(()).expect("release blocked callback");
+        let result = result_rx.recv_timeout(Duration::from_secs(1)).expect("health check result");
+        assert!(matches!(result, Err(DiagnosticsError::NotReady)));
+        checker.join().expect("health checker thread");
+        assert!(shutdown_elapsed < Duration::from_millis(500));
+    }
+
+    #[test]
     fn probe_configuration_and_results_fail_closed_at_input_boundaries() {
         assert!(matches!(
             HealthProbe::new("../private", Duration::from_secs(1), false, ProbeResult::healthy),
