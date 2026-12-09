@@ -135,7 +135,20 @@ def _process_memory_snapshot() -> dict[str, float] | None:
 
 
 def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -> None:
+    startup_started_at = perf_counter()
+    def report_startup_phase(name: str) -> None:
+    try:
+    from ..startup_health import signal_startup_progress
+    
+    signal_startup_progress(
+    name,
+    elapsed_ms=max(0, int((perf_counter() - started_at) * 1000)),
+    )
+    except Exception:  # noqa: BLE001 - progress reporting must never block startup
+    pass
+    report_startup_phase("python_bootstrap_starting")
     # Install Python/thread/native crash hooks before Qt or provider threads start.
+    report_startup_phase("crash_diagnostics_installing")
     try:
         from ..config import DATA_DIR
         from ..crash_diagnostics import install_crash_diagnostics
@@ -144,10 +157,12 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     except Exception:  # noqa: BLE001 - diagnostics must never prevent Kira from opening
         pass
 
+    report_startup_phase("qt_import_starting")
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication
 
+    report_startup_phase("qapplication_constructing")
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("Kira")
     try:                                                    # application / taskbar / dialog icon: Kira's face
@@ -165,21 +180,11 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             app.setFont(QFont("Vazirmatn", 10))
     except Exception:                                       # noqa: BLE001 - a font must never block start-up
         pass
-    started_at = perf_counter()
+    started_at = startup_started_at
     previous_mark = started_at
     phases: dict[str, dict[str, float]] = {}
     memory_samples: dict[str, dict[str, float]] = {}
 
-    def report_startup_phase(name: str) -> None:
-        try:
-            from ..startup_health import signal_startup_progress
-
-            signal_startup_progress(
-                name,
-                elapsed_ms=max(0, int((perf_counter() - started_at) * 1000)),
-            )
-        except Exception:  # noqa: BLE001 - progress reporting must never block startup
-            pass
 
     def mark_phase(name: str) -> None:
         nonlocal previous_mark

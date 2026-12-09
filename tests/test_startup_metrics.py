@@ -49,5 +49,15 @@ class StartupMetricsTests(unittest.TestCase):
             _write_startup_metrics(file_path, {})
 
 
+
+def test_first_startup_progress_is_written_before_qt_imports():
+    bootstrap = (ROOT / "kira" / "ui" / "bootstrap.py").read_text(encoding="utf-8")
+    run_start = bootstrap.index("def run_application(")
+    early_phase = bootstrap.index('report_startup_phase("python_bootstrap_starting")', run_start)
+    qt_import = bootstrap.index("from PySide6.QtCore import QTimer, Qt", run_start)
+    assert early_phase > run_start
+    assert qt_import > early_phase
+
+
 if __name__ == "__main__":
     unittest.main()
