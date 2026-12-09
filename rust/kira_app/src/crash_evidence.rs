@@ -26,13 +26,26 @@ pub enum PanicPayloadKind {
     NonString,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrashEvidenceKind {
+    #[default]
+    Panic,
+    NativeWorkerExit,
+    ChildProcessExit,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CrashEvidence {
+    #[serde(default)]
+    pub kind: CrashEvidenceKind,
     pub sequence: u64,
     pub captured_at_unix_ms: u64,
     pub thread_name: String,
     pub payload_kind: PanicPayloadKind,
     pub source_location_present: bool,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
 }
 
 impl CrashEvidence {
@@ -47,6 +60,7 @@ impl CrashEvidence {
             .map(sanitize_thread_name)
             .unwrap_or_else(|| "unnamed".to_owned());
         Self {
+            kind: CrashEvidenceKind::Panic,
             sequence: NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed),
             captured_at_unix_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -55,6 +69,30 @@ impl CrashEvidence {
             thread_name,
             payload_kind,
             source_location_present,
+            exit_code: None,
+        }
+    }
+
+    fn from_worker_exit(worker_name: &str, exit_code: Option<i32>) -> Self {
+        Self::from_exit(CrashEvidenceKind::NativeWorkerExit, worker_name, exit_code)
+    }
+
+    fn from_process_exit(process_name: &str, exit_code: Option<i32>) -> Self {
+        Self::from_exit(CrashEvidenceKind::ChildProcessExit, process_name, exit_code)
+    }
+
+    fn from_exit(kind: CrashEvidenceKind, name: &str, exit_code: Option<i32>) -> Self {
+        Self {
+            kind,
+            sequence: NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed),
+            captured_at_unix_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|value| value.as_millis().min(u128::from(u64::MAX)) as u64)
+                .unwrap_or(0),
+            thread_name: sanitize_thread_name(name),
+            payload_kind: PanicPayloadKind::NonString,
+            source_location_present: false,
+            exit_code,
         }
     }
 }
@@ -339,6 +377,16 @@ impl CrashEvidenceQueue {
         }
     }
 
+    /// Record a native worker exit without blocking the worker's termination path.
+    pub fn try_record_worker_exit(&self, worker_name: &str, exit_code: Option<i32>) -> bool {
+        self.try_record(CrashEvidence::from_worker_exit(worker_name, exit_code))
+    }
+
+    /// Record a supervised child-process exit without forwarding command lines or paths.
+    pub fn try_record_process_exit(&self, process_name: &str, exit_code: Option<i32>) -> bool {
+        self.try_record(CrashEvidence::from_process_exit(process_name, exit_code))
+    }
+
     pub fn dropped_count(&self) -> u64 {
         self.dropped.load(Ordering::Acquire)
     }
@@ -445,6 +493,26 @@ impl CrashEvidenceHandle {
         let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
         let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
         Ok(queue.try_record(evidence))
+    }
+
+    pub fn try_record_worker_exit(
+        &self,
+        worker_name: &str,
+        exit_code: Option<i32>,
+    ) -> Result<bool, CrashEvidenceError> {
+        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
+        Ok(queue.try_record_worker_exit(worker_name, exit_code))
+    }
+
+    pub fn try_record_process_exit(
+        &self,
+        process_name: &str,
+        exit_code: Option<i32>,
+    ) -> Result<bool, CrashEvidenceError> {
+        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
+        Ok(queue.try_record_process_exit(process_name, exit_code))
     }
 
     pub fn dropped_count(&self) -> Result<u64, CrashEvidenceError> {
@@ -583,11 +651,13 @@ mod tests {
 
     fn evidence(sequence: u64) -> CrashEvidence {
         CrashEvidence {
+            kind: CrashEvidenceKind::Panic,
             sequence,
             captured_at_unix_ms: 1,
             thread_name: "test_worker".into(),
             payload_kind: PanicPayloadKind::String,
             source_location_present: true,
+            exit_code: None,
         }
     }
 
@@ -679,6 +749,37 @@ mod tests {
         );
         shutdown_thread.join().expect("shutdown thread");
         assert_eq!(*sink.records.lock().expect("records"), vec![99]);
+    }
+
+    struct ExitEvidenceCollector {
+        records: Mutex<Vec<CrashEvidence>>,
+    }
+
+    impl CrashEvidenceSink for ExitEvidenceCollector {
+        fn record(&self, evidence: &CrashEvidence) -> Result<(), ()> {
+            self.records.lock().map_err(|_| ())?.push(evidence.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn worker_and_child_process_exit_evidence_is_typed_nonblocking_and_redacted() {
+        let sink = Arc::new(ExitEvidenceCollector { records: Mutex::new(Vec::new()) });
+        let mut queue = CrashEvidenceQueue::new(4, sink.clone()).expect("queue");
+
+        assert!(queue.try_record_worker_exit(r#"C:\Users\Alize\private\worker"#, Some(17)));
+        assert!(queue.try_record_process_exit("KiraUpdater", Some(0)));
+        assert_eq!(queue.shutdown(), CrashEvidenceShutdown::Stopped);
+
+        let records = sink.records.lock().expect("records");
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(records[0].exit_code, Some(17));
+        assert_eq!(records[0].thread_name, "worker");
+        assert!(!records[0].source_location_present);
+        assert_eq!(records[1].kind, CrashEvidenceKind::ChildProcessExit);
+        assert_eq!(records[1].exit_code, Some(0));
+        assert_eq!(records[1].thread_name, "KiraUpdater");
     }
 
     #[test]
