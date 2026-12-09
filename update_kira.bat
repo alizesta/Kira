@@ -128,6 +128,24 @@ set "KIRA_PRE_UPDATE_STASH="
 for /f "delims=" %%S in ('git rev-parse -q --verify refs/stash 2^>nul') do set "KIRA_PRE_UPDATE_STASH=%%S"
 git stash push --include-untracked -m "kira-auto-update-backup"
 if errorlevel 1 goto :stash_fail
+rem Older commits stored this .bat as CRLF even though .gitattributes requires LF in the index.
+rem Temporarily disable text conversion for this one path until the branch reaches its normalized blob.
+set "KIRA_GIT_INFO_ATTRIBUTES="
+for /f "delims=" %%G in ('git rev-parse --git-path info/attributes 2^>nul') do set "KIRA_GIT_INFO_ATTRIBUTES=%%G"
+if not defined KIRA_GIT_INFO_ATTRIBUTES goto :stash_fail
+set "KIRA_GIT_INFO_ATTRIBUTES_BACKUP=%TEMP%\KiraGitAttributes_%RANDOM%_%RANDOM%.bak"
+set "KIRA_GIT_INFO_ATTRIBUTES_CREATED=0"
+if exist "%KIRA_GIT_INFO_ATTRIBUTES%" (
+  copy /b /y "%KIRA_GIT_INFO_ATTRIBUTES%" "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" >nul
+  if errorlevel 1 goto :stash_fail
+) else (
+  set "KIRA_GIT_INFO_ATTRIBUTES_CREATED=1"
+)
+>>"%KIRA_GIT_INFO_ATTRIBUTES%" echo.
+if errorlevel 1 goto :stash_fail
+>>"%KIRA_GIT_INFO_ATTRIBUTES%" echo update_kira.bat -text
+if errorlevel 1 goto :stash_fail
+set "KIRA_GIT_INFO_ATTRIBUTES_ACTIVE=1"
 rem This updater is running from a temporary copy, so restore its tracked checkout after stashing.
 rem The user's original updater remains preserved in the stash; this also normalizes Windows line endings.
 git restore --source=HEAD --staged --worktree -- update_kira.bat
@@ -157,6 +175,17 @@ if not errorlevel 1 (
   git checkout -b "%BRANCH%" "origin/%BRANCH%"
   if errorlevel 1 goto :git_fail
 )
+
+rem Restore the user's original per-repository attributes after the old commit has been replaced.
+call :restore_git_info_attributes
+if errorlevel 1 goto :git_fail
+rem The new updater blob is LF-normalized, so the normal Windows checkout rule is safe again.
+git restore --source=HEAD --worktree -- update_kira.bat
+if errorlevel 1 goto :git_fail
+git diff --quiet HEAD -- update_kira.bat
+if errorlevel 1 goto :git_fail
+git diff --cached --quiet HEAD -- update_kira.bat
+if errorlevel 1 goto :git_fail
 
 rem Record the exact updated revision so rollback cannot discard later user commits.
 powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $head=(& git -C $env:KIRA_REPO_DIR rev-parse HEAD); if($LASTEXITCODE -ne 0){exit 1}; $branch=(& git -C $env:KIRA_REPO_DIR branch --show-current); if($LASTEXITCODE -ne 0){exit 1}; [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_COMMIT.txt'),$head.Trim()); [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_BRANCH.txt'),$branch.Trim())"
@@ -218,7 +247,25 @@ echo.
 pause
 exit /b 0
 
+:restore_git_info_attributes
+if not "%KIRA_GIT_INFO_ATTRIBUTES_ACTIVE%"=="1" exit /b 0
+if "%KIRA_GIT_INFO_ATTRIBUTES_CREATED%"=="1" (
+  if exist "%KIRA_GIT_INFO_ATTRIBUTES%" del /q "%KIRA_GIT_INFO_ATTRIBUTES%" >nul 2>&1
+  if exist "%KIRA_GIT_INFO_ATTRIBUTES%" exit /b 1
+) else (
+  if not exist "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" exit /b 1
+  copy /b /y "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" "%KIRA_GIT_INFO_ATTRIBUTES%" >nul
+  if errorlevel 1 exit /b 1
+)
+if exist "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" del /q "%KIRA_GIT_INFO_ATTRIBUTES_BACKUP%" >nul 2>&1
+set "KIRA_GIT_INFO_ATTRIBUTES="
+set "KIRA_GIT_INFO_ATTRIBUTES_BACKUP="
+set "KIRA_GIT_INFO_ATTRIBUTES_CREATED="
+set "KIRA_GIT_INFO_ATTRIBUTES_ACTIVE="
+exit /b 0
+
 :sync_fail
+call :restore_git_info_attributes
 echo.
 echo [ERROR] Git checkout completed, but local files do not match origin/%BRANCH%.
 echo The updater did not report success. Check the Git status and retry.
@@ -227,6 +274,7 @@ pause
 exit /b 1
 
 :stash_fail
+call :restore_git_info_attributes
 echo.
 echo [ERROR] Local changes could not be safely stashed. No update was applied.
 echo Your working files and the pre-update backup have been left in place.
@@ -235,6 +283,7 @@ pause
 exit /b 1
 
 :local_ahead
+call :restore_git_info_attributes
 echo.
 echo [ERROR] Local branch %BRANCH% contains commits not present on GitHub.
 echo No local commits were overwritten. Back up or push those commits, then retry.
@@ -242,6 +291,7 @@ pause
 exit /b 1
 
 :rust_fail
+call :restore_git_info_attributes
 echo.
 echo [ERROR] Native Rust extensions could not be built or installed.
 echo The updater will not report success or silently fall back to Python memory.
@@ -251,6 +301,7 @@ pause
 exit /b 1
 
 :install_fail
+call :restore_git_info_attributes
 echo.
 echo [ERROR] Kira files were updated, but dependency/model setup failed.
 if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] Run rollback.bat to restore the pre-update revision.
@@ -258,6 +309,7 @@ pause
 exit /b 1
 
 :git_fail
+call :restore_git_info_attributes
 echo.
 echo [ERROR] Update failed. Check internet connection and GitHub access.
 if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] If files were changed, run rollback.bat to restore the pre-update revision.
@@ -265,6 +317,7 @@ pause
 exit /b 1
 
 :low_disk
+call :restore_git_info_attributes
 echo.
 echo [ABORTED] Update stopped before modifying project files because disk space is low.
 echo Free at least 1 GB on the drive containing Kira, then retry.
@@ -272,6 +325,7 @@ pause
 exit /b 1
 
 :backup_fail
+call :restore_git_info_attributes
 echo.
 echo [ABORTED] A verified pre-update backup could not be created.
 echo No project checkout or update was applied. Check disk space and permissions.
