@@ -100,6 +100,30 @@ def test_partial_run_admission_failure_records_failed_before_reraising():
     assert called == []
 
 
+def test_failed_terminal_transition_marks_run_failed_before_reraising():
+    transitions = []
+
+    class FinalizationFailureStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            transitions.append(target)
+            return target != "completed"
+
+    with pytest.raises(RuntimeError, match="Could not persist Harness Run transition: completed"):
+        run_mission(Agent({"stopped": False}), FinalizationFailureStore())
+
+    assert transitions == [
+        "admitted",
+        "context_ready",
+        "model_turn",
+        "finalizing",
+        "completed",
+        "failed",
+    ]
+
+
 def test_false_run_store_transition_blocks_kode_execution():
     class RejectingStore:
         def create(self, *args):
