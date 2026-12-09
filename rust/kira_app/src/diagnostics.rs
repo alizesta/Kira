@@ -1021,6 +1021,21 @@ mod tests {
             false,
             ProbeResult::healthy
         ).is_ok());
+        assert!(HealthProbe::new(
+            "a".repeat(128),
+            Duration::from_millis(50),
+            false,
+            ProbeResult::healthy
+        ).is_ok());
+        assert!(matches!(
+            HealthProbe::new(
+                "a".repeat(129),
+                Duration::from_millis(50),
+                false,
+                ProbeResult::healthy
+            ),
+            Err(DiagnosticsError::InvalidProbe)
+        ));
 
         assert!(matches!(
             ProbeResult::new(HealthStatus::Healthy, "lowercase", 1000, None),
@@ -1031,6 +1046,11 @@ mod tests {
             Err(DiagnosticsError::InvalidProbeResult)
         ));
         assert!(ProbeResult::new(HealthStatus::Healthy, "OK", 1000, None).is_ok());
+        assert!(ProbeResult::new(HealthStatus::Healthy, "A".repeat(64), 1000, None).is_ok());
+        assert!(matches!(
+            ProbeResult::new(HealthStatus::Healthy, "A".repeat(65), 1000, None),
+            Err(DiagnosticsError::InvalidProbeResult)
+        ));
     }
 
     #[test]
