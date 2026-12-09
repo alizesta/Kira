@@ -1981,7 +1981,7 @@ fn unique_array_identities<'a>(
     items: &'a [Value],
     identity_key: &str,
     require_each: bool,
-) -> Option<BTreeMap<&'a str, &'a Value>> {
+) -> Option<BTreeMap<String, &'a Value>> {
     let mut identities = BTreeMap::new();
     for item in items {
         let identity = item
@@ -1994,7 +1994,7 @@ fn unique_array_identities<'a>(
             }
             continue;
         };
-        if identities.insert(identity, item).is_some() {
+        if identities.insert(identity.to_owned(), item).is_some() {
             return None;
         }
     }
