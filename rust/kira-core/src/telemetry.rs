@@ -447,7 +447,11 @@ fn dispatch_to_sink<F>(sink: &F, event: RuntimeEvent) -> bool
 where
     F: Fn(RuntimeEvent),
 {
-    catch_unwind(AssertUnwindSafe(|| sink(event))).is_ok()
+    let succeeded = catch_unwind(AssertUnwindSafe(|| sink(event))).is_ok();
+    if !succeeded {
+        SINK_FAILURES.fetch_add(1, Ordering::Relaxed);
+    }
+    succeeded
 }
 
 /// Install one asynchronous event sink for this native extension instance.
@@ -466,9 +470,7 @@ where
         .name("KiraRustTelemetry".to_owned())
         .spawn(move || {
             while let Ok(event) = receiver.recv() {
-                if !dispatch_to_sink(&sink, event) {
-                    SINK_FAILURES.fetch_add(1, Ordering::Relaxed);
-                }
+                let _ = dispatch_to_sink(&sink, event);
                 PENDING_EVENTS.fetch_sub(1, Ordering::Relaxed);
             }
         });
@@ -601,7 +603,6 @@ mod tests {
 
         let before = sink_failures();
         assert!(!dispatch_to_sink(&sink, make_event()));
-        SINK_FAILURES.fetch_add(1, Ordering::Relaxed);
         assert!(dispatch_to_sink(&sink, make_event()));
         assert_eq!(delivered.load(Ordering::SeqCst), 1);
         assert_eq!(sink_failures(), before + 1);
