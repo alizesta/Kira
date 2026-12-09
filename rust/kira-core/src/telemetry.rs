@@ -113,7 +113,16 @@ fn safe_text(value: &str, limit: usize) -> String {
             output.push_str(word);
         }
     }
-    output.chars().take(limit).collect()
+    // The transport budget is a byte budget. Character-count truncation
+    // lets multibyte text (notably Persian) exceed the serialized payload cap.
+    if output.len() > limit {
+        let mut boundary = limit;
+        while !output.is_char_boundary(boundary) {
+            boundary -= 1;
+        }
+        output.truncate(boundary);
+    }
+    output
 }
 
 fn sanitize_event(mut event: RuntimeEvent) -> RuntimeEvent {
@@ -314,6 +323,9 @@ mod tests {
         assert!(event.trace_id.as_ref().unwrap().len() <= 256);
         assert_eq!(event.details.len(), 32);
         assert!(event.details.iter().all(|(key, value)| key.len() <= 128 && value.len() <= 1024));
+        let persian = safe_text(&"ش".repeat(300), 128);
+        assert!(persian.len() <= 128);
+        assert!(persian.is_char_boundary(persian.len()));
         let path_safe = safe_text(r#"A:\Project KIRA\private\token.json /home/kira/.config/secret"#, 1024);
         assert!(!path_safe.contains("private"));
         assert!(!path_safe.contains("secret"));
