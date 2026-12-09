@@ -106,6 +106,28 @@ fn skip_sensitive_value(
     }
 }
 
+fn is_compact_jwt(value: &str) -> bool {
+    let candidate = value.trim_matches(|character: char| {
+        !character.is_ascii_alphanumeric() && character != '_' && character != '-'
+    });
+    let mut parts = candidate.split('.');
+    let (Some(header), Some(payload), Some(signature)) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    parts.next().is_none()
+        && header.starts_with("eyJ")
+        && header.len() >= 8
+        && payload.len() >= 8
+        && signature.len() >= 8
+        && [header, payload, signature].iter().all(|part| {
+            part.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+            })
+        })
+}
+
 fn safe_text(value: &str, limit: usize) -> String {
     // Bound the input before tokenization so sanitizing hostile fields cannot
     // allocate an unbounded temporary buffer.
@@ -156,7 +178,7 @@ fn safe_text(value: &str, limit: usize) -> String {
                 candidate.len() >= 16
                     && token_prefix.iter().any(|prefix| candidate.starts_with(prefix))
             });
-        if contains_provider_token {
+        if contains_provider_token || is_compact_jwt(word) {
             output.push_str("[REDACTED]");
         } else if is_private_path_token(word) {
             output.push_str("[PATH_REDACTED]");
@@ -375,6 +397,14 @@ mod tests {
         assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
         assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
         assert_eq!(safe.matches("[REDACTED]").count(), 2);
+    }
+
+    #[test]
+    fn redacts_quoted_compact_jwt_tokens() {
+        let token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature1234567890";
+        let safe = safe_text(&format!("provider returned \"{token}\","), 1024);
+        assert!(!safe.contains(token));
+        assert!(safe.contains("[REDACTED]"));
     }
 
     #[test]
