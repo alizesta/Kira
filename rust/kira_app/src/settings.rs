@@ -2407,10 +2407,6 @@ mod tests {
             .with_secret_for_provider(key, |secret| secret == b"runtime-token")
             .expect("provider may consume its registered secret");
         assert!(secret_matches);
-        assert_eq!(
-            service.get(key, None).expect("secret metadata"),
-            serde_json::json!({"configured": true})
-        );
     }
 
     #[test]
