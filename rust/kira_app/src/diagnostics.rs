@@ -531,6 +531,9 @@ impl DiagnosticsHandle {
             Ok(guard) => guard,
             Err(TryLockError::WouldBlock) => {
                 let state = self.lock_state()?;
+                if state.phase != DiagnosticsPhase::Ready {
+                    return Err(DiagnosticsError::NotReady);
+                }
                 if let Some(previous) = &state.last_run {
                     let mut stale = previous.clone();
                     stale.snapshot.stale = true;
@@ -1117,6 +1120,35 @@ mod tests {
         assert!(matches!(result, Err(DiagnosticsError::NotReady)));
         assert_eq!(later_calls.load(Ordering::SeqCst), 0);
         checker.join().expect("health checker thread");
+    }
+
+    #[test]
+    fn concurrent_health_check_does_not_return_stale_snapshot_after_shutdown() {
+        let (handle, mut runtime) = ready_service();
+        handle.register_probe("z_healthy", Duration::from_secs(1), false, ProbeResult::healthy).unwrap();
+        assert_eq!(handle.check_health(None).unwrap().snapshot.overall, HealthStatus::Healthy);
+
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = sync_channel(1);
+        let release_rx = Mutex::new(release_rx);
+        handle.register_probe("a_blocking", Duration::from_secs(1), false, move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.lock().ok().and_then(|receiver| receiver.recv().ok());
+            ProbeResult::healthy()
+        }).unwrap();
+
+        let checking = handle.clone();
+        let (first_tx, first_rx) = sync_channel(1);
+        let first_thread = thread::spawn(move || {
+            let _ = first_tx.send(checking.check_health(None));
+        });
+        started_rx.recv_timeout(Duration::from_secs(1)).expect("blocking probe started");
+
+        runtime.shutdown();
+        assert!(matches!(handle.check_health(None), Err(DiagnosticsError::NotReady)));
+        release_tx.send(()).expect("release blocked probe");
+        assert!(matches!(first_rx.recv_timeout(Duration::from_secs(1)).expect("first health result"), Err(DiagnosticsError::NotReady)));
+        first_thread.join().expect("first health thread");
     }
 
     #[test]
