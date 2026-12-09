@@ -230,7 +230,7 @@ impl Host {
         )
         .map_err(|e| format!("{e:?}"))?
         .with_crash_evidence(crash_evidence.clone());
-        let (builder, _emotion, memory) = domain.register_into(
+        let (builder, emotion, memory) = domain.register_into(
             RuntimeBuilder::new()
                 .register(crash_service)
                 .register(pservice)
@@ -314,6 +314,7 @@ impl Host {
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
+        crate::emotion::register(&mut dispatcher, emotion)?;
         crate::memory::register(&mut dispatcher, memory, store.clone())?;
         crate::history::register(&mut dispatcher, store)?;
         let skills = Arc::new(

@@ -53,3 +53,38 @@ fn notes_crud_forget_and_character_isolation() {
     host.close();
     rt.shutdown();
 }
+
+#[test]
+fn emotion_current_message_and_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let c = call(&host, "emotion.current", json!({"character_id":"kira"}));
+    assert_eq!(c["ok"], true, "{c}");
+    let m = call(
+        &host,
+        "emotion.user_message",
+        json!({"character_id":"kira","text":"thank you so much!"}),
+    );
+    assert_eq!(m["ok"], true, "{m}");
+    assert!(m["payload"]["signals"].is_array());
+    let s = call(
+        &host,
+        "emotion.model_user_states",
+        json!({"character_id":"kira","states":["bogus"]}),
+    );
+    assert_eq!(s["ok"], true, "{s}");
+    assert_eq!(
+        call(&host, "emotion.current", json!({"character_id":"nobody"}))["ok"],
+        false
+    );
+    assert_eq!(
+        call(
+            &host,
+            "emotion.activate_character",
+            json!({"character_id":"kira"})
+        )["ok"],
+        true
+    );
+    host.close();
+    rt.shutdown();
+}
