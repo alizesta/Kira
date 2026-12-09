@@ -2467,6 +2467,41 @@ mod tests {
     }
 
     #[test]
+    fn failed_group_reset_keeps_all_settings_and_events_unchanged() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let repository = MemoryRepository {
+            fail_commits: Some(Arc::clone(&fail_commits)),
+            ..MemoryRepository::default()
+        };
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(repository, Some(events));
+        service
+            .set("network_policy", Value::String("cloud_permitted".into()), None)
+            .expect("custom connection setting");
+        service.set_secret("tavily_api_key", b"keep", None).expect("configured secret");
+        let revision_before = service.revision();
+        let event_count_before = log.0.lock().expect("event log").len();
+
+        fail_commits.store(true, Ordering::SeqCst);
+        assert_eq!(
+            service.reset(None, Some("connections"), None).err(),
+            Some(SettingsError::Persistence)
+        );
+
+        assert_eq!(
+            service.get("network_policy", None).expect("unchanged setting"),
+            Value::String("cloud_permitted".into())
+        );
+        assert_eq!(
+            service.get("tavily_api_key", None).expect("unchanged secret status"),
+            serde_json::json!({"configured": true})
+        );
+        assert_eq!(service.revision(), revision_before);
+        assert_eq!(log.0.lock().expect("event log").len(), event_count_before);
+    }
+
+    #[test]
     fn stale_repository_revision_is_rejected() {
         let mut repo = MemoryRepository::default();
         repo.commit(0, &serde_json::json!({"settings_version": 11})).expect("first commit");
