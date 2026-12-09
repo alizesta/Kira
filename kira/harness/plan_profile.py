@@ -39,7 +39,9 @@ def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -
         nonlocal sequence
         for target in targets:
             try:
-                store.apply(run_id, target.value, sequence, int(time.time()))
+                persisted = store.apply(run_id, target.value, sequence, int(time.time()))
+                if persisted is False:
+                    raise RuntimeError("RunStore rejected the transition")
             except Exception as exc:  # noqa: BLE001 - a planned run must never execute without durable state
                 trace("run_store_error", run_id=run_id, error=type(exc).__name__, target=target.value)
                 raise RuntimeError(f"Could not persist planned Run transition: {target.value}") from exc
