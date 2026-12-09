@@ -1480,7 +1480,10 @@ fn normalize_search(value: &str) -> String {
 
 fn validate_character_id(value: Option<&str>) -> Result<CharacterId, SettingsError> {
     let value = value.ok_or(SettingsError::InvalidCharacter)?;
-    CharacterId::new(value.trim().to_owned()).map_err(|_| SettingsError::InvalidCharacter)
+    if value.trim() != value {
+        return Err(SettingsError::InvalidCharacter);
+    }
+    CharacterId::new(value.to_owned()).map_err(|_| SettingsError::InvalidCharacter)
 }
 
 fn read_schema_version(settings: &Value) -> Result<u32, SettingsError> {
@@ -2390,6 +2393,35 @@ mod tests {
         );
         assert!(path.exists());
         fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn character_scope_rejects_whitespace_padded_ids_without_aliasing() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        service
+            .set("character_notes", Value::String("Ren private note".into()), Some("ren"))
+            .expect("write exact Ren scope");
+
+        assert_eq!(
+            service
+                .get("character_notes", Some(" ren "))
+                .err(),
+            Some(SettingsError::InvalidCharacter)
+        );
+        assert_eq!(
+            service
+                .set("character_notes", Value::String("misrouted".into()), Some("ren "))
+                .err(),
+            Some(SettingsError::InvalidCharacter)
+        );
+        assert_eq!(
+            service.reset(Some("character_notes"), None, Some(" ren")).err(),
+            Some(SettingsError::InvalidCharacter)
+        );
+        assert_eq!(
+            service.get("character_notes", Some("ren")).expect("Ren scope unchanged"),
+            Value::String("Ren private note".into())
+        );
     }
 
     #[test]
