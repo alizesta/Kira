@@ -341,7 +341,8 @@ fn ensure_safe_target(path: &Path) -> Result<(), StartupHealthError> {
         Ok(metadata) if metadata.file_type().is_symlink() || is_reparse_point(&metadata) => {
             Err(StartupHealthError::UnsafePath)
         }
-        Ok(_) => Ok(()),
+        Ok(metadata) if metadata.file_type().is_file() => Ok(()),
+        Ok(_) => Err(StartupHealthError::UnsafePath),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err(StartupHealthError::UnsafePath),
     }
@@ -576,6 +577,30 @@ mod tests {
             fs::read(&target).expect("previous target retained"),
             b"previous healthy marker"
         );
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn startup_atomic_write_rejects_directory_targets_before_creating_temp() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "kira-startup-directory-target-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).expect("test directory");
+        let temporary = directory.join(".HEALTHY.tmp");
+        let target_directory = directory.join("HEALTHY.json");
+        fs::create_dir(&target_directory).expect("directory target");
+
+        assert_eq!(
+            write_and_replace(&temporary, &target_directory, b"healthy"),
+            Err(StartupHealthError::UnsafePath)
+        );
+        assert!(!temporary.exists());
+        assert!(target_directory.is_dir());
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
