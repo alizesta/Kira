@@ -3,6 +3,9 @@
 use crate::chat::{ChatService, HostEvent, Planner, SharedPrompt};
 use crate::sqlite_store::SqliteChatStore;
 use kira_app::cancel::RequestRegistry;
+use kira_app::crash_evidence::{
+    CrashEvidence, CrashEvidenceHandle, CrashEvidenceRuntimeService, CrashEvidenceSink,
+};
 use kira_app::character_profiles::{
     CharacterProfile, CharacterProfileHandle, CharacterProfileRuntimeService,
     FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
@@ -24,9 +27,22 @@ use kira_providers::gemini::{GeminiProvider, KeySource};
 use kira_providers::ollama::OllamaProvider;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+
+struct HostCrashEvidenceStderrSink;
+
+impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
+    fn record(&self, evidence: &CrashEvidence) -> Result<(), ()> {
+        let mut line = serde_json::to_vec(evidence).map_err(|_| ())?;
+        line.push(b'\\n');
+        let stderr = std::io::stderr();
+        let mut output = stderr.lock();
+        output.write_all(&line).and_then(|_| output.flush()).map_err(|_| ())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct HostConfig {
@@ -117,6 +133,7 @@ pub struct Host {
     dispatcher: Dispatcher,
     hub: Arc<EventHub<HostEvent>>,
     events: Subscription<HostEvent>,
+    crash_evidence: CrashEvidenceHandle,
 }
 
 pub fn default_kira() -> CharacterProfile {
@@ -138,6 +155,11 @@ impl Host {
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| e.to_string())?;
         let registry = Arc::new(RequestRegistry::new(32));
+        let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(
+            128,
+            Arc::new(HostCrashEvidenceStderrSink),
+        );
+        let crash_evidence = crash_service.handle();
         let pservice = CharacterProfileRuntimeService::new(
             JsonFileCharacterProfileRepository::new(
                 cfg.data_dir.join("characters").join("profiles.json"),
@@ -151,6 +173,7 @@ impl Host {
             SessionRuntimeService::new(profiles.clone(), Arc::new(Cancels(registry.clone())));
         let sessions = sservice.handle();
         let mut runtime = RuntimeBuilder::new()
+            .register(crash_service)
             .register(sservice)
             .register(pservice)
             .build()
@@ -230,6 +253,7 @@ impl Host {
                 dispatcher,
                 hub,
                 events,
+                crash_evidence,
             },
             runtime,
         ))
@@ -282,6 +306,11 @@ impl Host {
 
     pub fn hub(&self) -> &Arc<EventHub<HostEvent>> {
         &self.hub
+    }
+
+    /// Clone the Runtime-owned non-blocking exit-evidence handle for native host workers.
+    pub fn crash_evidence_handle(&self) -> CrashEvidenceHandle {
+        self.crash_evidence.clone()
     }
 
     /// After this no command runs. Call `runtime.shutdown()` right after.
