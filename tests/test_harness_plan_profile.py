@@ -56,6 +56,81 @@ def test_crash_is_recorded(tmp_path):
         run_planned_turn(Agent(tmp_path), lambda: {}["x"], store)
     assert store.seen[-1] == "failed"
 
+
+def test_new_task_plan_run_id_is_saved_during_the_turn(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    observed = {}
+
+    def turn():
+        plan = agent.tasks.new("new goal", session_id="kira")
+        plan.status = P_PAUSED
+        plan.updated += 1
+        agent._turn_plan_ids["kira"] = plan.id
+        assert agent.tasks.save()
+
+        reloaded = TaskStore(tmp_path)
+        reloaded.load()
+        saved = reloaded.latest("kira")
+        assert saved is not None
+        observed["plan_id"] = saved.id
+        observed["run_id"] = saved.run_id
+        assert saved.run_id
+        return {}
+
+    run_planned_turn(agent, turn, store)
+
+    assert observed["plan_id"]
+    assert observed["run_id"]
+    assert store.seen[-1] == "safe_stop"
+
+
+def test_task_plan_is_bound_before_a_resumed_turn_starts(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    plan = agent.tasks.new("resume goal", session_id="kira")
+    plan.status = P_PAUSED
+    plan.updated += 1
+    assert agent.tasks.save()
+    observed = {}
+
+    def turn():
+        reloaded = TaskStore(tmp_path)
+        reloaded.load()
+        saved = reloaded.latest("kira")
+        assert saved is not None
+        observed["run_id_before_turn"] = saved.run_id
+        assert saved.run_id
+        return {}
+
+    run_planned_turn(agent, turn, store)
+
+    assert observed["run_id_before_turn"] == plan.run_id
+    assert store.seen[-1] == "safe_stop"
+
+
+def test_task_plan_run_binding_survives_a_mid_turn_failure(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    observed = {}
+
+    def turn():
+        plan = agent.tasks.new("crash-safe goal", session_id="kira")
+        plan.status = P_PAUSED
+        plan.updated += 1
+        agent._turn_plan_ids["kira"] = plan.id
+        assert agent.tasks.save()
+        observed["run_id"] = plan.run_id
+        raise RuntimeError("failure after durable plan save")
+
+    with pytest.raises(RuntimeError, match="failure after durable plan save"):
+        run_planned_turn(agent, turn, store)
+
+    reloaded = TaskStore(tmp_path)
+    reloaded.load()
+    saved = reloaded.latest("kira")
+    assert saved is not None
+    assert saved.run_id == observed["run_id"]
+    assert saved.run_id
+    assert store.seen[-1] == "failed"
+
 def test_invalid_turn_result_is_recorded_as_failed(tmp_path):
     store = Store()
 
