@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 from kira.ui.bootstrap import _write_startup_metrics
+from kira.runtime_logging import get_runtime_log_writer
 
 
 class StartupMetricsTests(unittest.TestCase):
@@ -33,6 +34,10 @@ class StartupMetricsTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             _write_startup_metrics(Path(temporary), phases, memory_samples)
             _write_startup_metrics(Path(temporary), phases, memory_samples)
+            # RuntimeLogWriter persists through its worker queue; drain it before
+            # the temporary directory is removed or the sidecar is read.
+            writer = get_runtime_log_writer(Path(temporary) / "logs")
+            self.assertTrue(writer.flush(timeout=1.0))
             log_path = Path(temporary) / "logs" / "startup-performance.jsonl"
             lines = log_path.read_text(encoding="utf-8").splitlines()
 
