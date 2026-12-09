@@ -1124,6 +1124,7 @@ name = "kira-host"
 version = "0.1.0"
 dependencies = [
  "kira-app",
+ "kira-chat",
  "kira-core",
  "kira-ipc",
  "serde_json",

@@ -1,0 +1,390 @@
+//! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
+//! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
+use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
+use kira_app::events::EventHub;
+use kira_app::session::{SessionContext, SessionHandle};
+use kira_chat::context::{build, AttachedFile, ContextRequest, Message, PromptPort, TurnExtra};
+use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome as Run};
+use kira_chat::queue::{ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission};
+use kira_chat::route::Route;
+use kira_core::kernel::{ConversationId, RequestId, SessionId};
+use kira_core::CharacterId;
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+#[derive(Clone, Debug)]
+pub struct HostEvent {
+    pub event_type: &'static str,
+    pub scope: Scope,
+    pub payload: Value,
+}
+
+/// Durable history port; the real adapter is the SQLite chat repository.
+pub trait ChatStore: Send + Sync {
+    fn append(
+        &self,
+        character: &str,
+        conversation: &str,
+        role: &str,
+        text: &str,
+    ) -> Result<u64, String>;
+    fn recent(
+        &self,
+        character: &str,
+        conversation: &str,
+        limit: usize,
+    ) -> Result<Vec<Message>, String>;
+}
+
+pub type Planner = dyn Fn(&str) -> Vec<Route> + Send + Sync;
+pub type SharedPrompt = dyn PromptPort + Send + Sync;
+
+struct Job {
+    scope: SessionContext,
+    conversation: String,
+    text: String,
+    files: Vec<AttachedFile>,
+    images: Vec<String>,
+    token: CancelToken,
+    request_id: RequestId,
+}
+
+pub struct ChatService {
+    sessions: SessionHandle,
+    registry: Arc<RequestRegistry>,
+    hub: Arc<EventHub<HostEvent>>,
+    store: Arc<dyn ChatStore>,
+    prompt: Arc<SharedPrompt>,
+    gateway: Arc<ModelGateway>,
+    planner: Arc<Planner>,
+    queues: Mutex<ChatQueues>,
+    tracker: Mutex<ResponseTracker>,
+    jobs: Mutex<HashMap<String, Job>>,
+    counter: AtomicU64,
+    timeout: Duration,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn bad(msg: &str) -> IpcError {
+    IpcError::new("invalid_argument", msg, true)
+}
+
+impl ChatService {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        sessions: SessionHandle,
+        registry: Arc<RequestRegistry>,
+        hub: Arc<EventHub<HostEvent>>,
+        store: Arc<dyn ChatStore>,
+        prompt: Arc<SharedPrompt>,
+        gateway: Arc<ModelGateway>,
+        planner: Arc<Planner>,
+        max_pending: usize,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            sessions,
+            registry,
+            hub,
+            store,
+            prompt,
+            gateway,
+            planner,
+            queues: Mutex::new(ChatQueues::new(max_pending)),
+            tracker: Mutex::new(ResponseTracker::default()),
+            jobs: Mutex::new(HashMap::new()),
+            counter: AtomicU64::new(0),
+            timeout: Duration::from_secs(120),
+        })
+    }
+
+    fn emit(&self, kind: &'static str, job: &Job, payload: Value) {
+        let scope = Scope {
+            character_id: Some(job.scope.character.as_str().into()),
+            session_id: Some(job.scope.session.as_str().into()),
+        };
+        self.hub.publish(HostEvent {
+            event_type: kind,
+            scope,
+            payload,
+        });
+    }
+
+    pub fn submit(self: &Arc<Self>, r: &CommandRequest) -> Result<Value, IpcError> {
+        let get = |k: &str| r.payload.get(k).and_then(Value::as_str);
+        let character = CharacterId::new(get("character_id").unwrap_or_default().to_string())
+            .map_err(|_| bad("Invalid character"))?;
+        let session = SessionId::new(get("session_id").unwrap_or_default().to_string())
+            .map_err(|_| bad("Invalid session"))?;
+        let scope = SessionContext {
+            character,
+            session,
+            conversation: None,
+        };
+        let live = self
+            .sessions
+            .authorize(&scope)
+            .map_err(|_| bad("Unknown session or character"))?;
+        let conversation = match get("conversation_id") {
+            Some(c) => {
+                let cid =
+                    ConversationId::new(c.to_string()).map_err(|_| bad("Invalid conversation"))?;
+                self.sessions
+                    .with(|m| m.owns_conversation(&scope, &cid))
+                    .map_err(|_| bad("Unknown conversation"))?;
+                c.to_string()
+            }
+            None => live
+                .conversation
+                .as_ref()
+                .map(|c| c.as_str().to_string())
+                .ok_or_else(|| bad("conversation_id is required"))?,
+        };
+        let text = get("text").unwrap_or_default().to_string();
+        let (mut files, mut images) = (Vec::new(), Vec::new());
+        for a in r
+            .payload
+            .get("attachments")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let name = a
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("attachment")
+                .to_string();
+            match a.get("kind").and_then(Value::as_str) {
+                Some("image") => images.push(name),
+                _ => files.push(AttachedFile {
+                    name,
+                    text: a
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    truncated: false,
+                }),
+            }
+        }
+        if text.trim().is_empty() && files.is_empty() && images.is_empty() {
+            return Err(bad("Empty message"));
+        }
+        let rid_text = format!("req-{}", self.counter.fetch_add(1, Ordering::SeqCst) + 1);
+        let request_id = RequestId::new(rid_text.clone())
+            .map_err(|_| IpcError::new("internal_error", "Internal error", true))?;
+        let token = self
+            .registry
+            .begin(request_id.clone(), None)
+            .map_err(|_| IpcError::new("rate_limited", "Too many active requests", true))?;
+        if self
+            .sessions
+            .track_request(&scope, request_id.clone())
+            .is_err()
+        {
+            let _ = self.registry.finish(&request_id, Outcome::Failed);
+            return Err(bad("Unknown session or character"));
+        }
+        let job = Job {
+            scope: scope.clone(),
+            conversation: conversation.clone(),
+            text,
+            files,
+            images,
+            token,
+            request_id: request_id.clone(),
+        };
+        let chat_req = ChatRequest {
+            request_id: rid_text.clone(),
+            session_id: scope.session.as_str().into(),
+            character_id: scope.character.as_str().into(),
+            conversation_id: Some(conversation),
+        };
+        let verdict = lock(&self.queues).submit(chat_req);
+        match verdict {
+            Ok(Submission::Dispatched) => {
+                self.emit(
+                    "request_submitted",
+                    &job,
+                    json!({"request_id": rid_text, "queued": false}),
+                );
+                let me = Arc::clone(self);
+                std::thread::spawn(move || me.worker(job));
+                Ok(json!({"request_id": rid_text, "status": "dispatched"}))
+            }
+            Ok(Submission::Queued) => {
+                self.emit(
+                    "request_submitted",
+                    &job,
+                    json!({"request_id": rid_text, "queued": true}),
+                );
+                lock(&self.jobs).insert(rid_text.clone(), job);
+                Ok(json!({"request_id": rid_text, "status": "queued"}))
+            }
+            Ok(Submission::Full) | Err(_) => {
+                let _ = self.registry.finish(&request_id, Outcome::Failed);
+                Err(IpcError::new(
+                    "rate_limited",
+                    "This session has too many pending messages",
+                    true,
+                ))
+            }
+        }
+    }
+
+    fn worker(self: Arc<Self>, first: Job) {
+        let mut current = Some(first);
+        while let Some(job) = current.take() {
+            let rid = job.request_id.as_str().to_string();
+            let session = job.scope.session.as_str().to_string();
+            self.run(&job);
+            current = lock(&self.queues)
+                .finish(&session, &rid)
+                .and_then(|n| lock(&self.jobs).remove(&n.request_id));
+        }
+    }
+
+    fn run(&self, job: &Job) {
+        let rid = job.request_id.as_str().to_string();
+        let (character, session) = (job.scope.character.as_str(), job.scope.session.as_str());
+        lock(&self.tracker).begin(&rid, session);
+        let finish =
+            |status: Status, kind: &'static str, payload: Value, outcome: Outcome, text: &str| {
+                let frame = lock(&self.tracker).finish(&rid, session, status, text);
+                if let Some(Frame::Final { content, .. }) = frame {
+                    let mut p = payload;
+                    p["request_id"] = json!(rid);
+                    p["content"] = json!(content);
+                    self.emit(kind, job, p);
+                }
+                let _ = self.registry.finish(&job.request_id, outcome);
+            };
+        if job.token.is_cancelled() {
+            return finish(
+                Status::Cancelled,
+                "request_cancelled",
+                json!({}),
+                Outcome::Cancelled,
+                "",
+            );
+        }
+        let saved = self
+            .store
+            .append(character, &job.conversation, "user", &job.text);
+        match saved {
+            Ok(id) => self.emit(
+                "message_saved",
+                job,
+                json!({"request_id": rid, "role": "user", "message_id": id}),
+            ),
+            Err(_) => {
+                return finish(
+                    Status::Failed,
+                    "request_failed",
+                    json!({"code": "storage_unavailable"}),
+                    Outcome::Failed,
+                    "",
+                )
+            }
+        }
+        let mut history = self
+            .store
+            .recent(character, &job.conversation, 50)
+            .unwrap_or_default();
+        if history.last().map(|m| m.role.as_str()) != Some("user") {
+            history.push(Message::new("user", &job.text));
+        }
+        let ctx = build(
+            &*self.prompt,
+            &ContextRequest {
+                messages: history,
+                character_id: character.into(),
+                turn_extra: Some(TurnExtra {
+                    files: job.files.clone(),
+                    images: job.images.clone(),
+                    ..Default::default()
+                }),
+                compact_history: true,
+                max_context_chars: 60_000,
+                ..Default::default()
+            },
+        );
+        let plan = (self.planner)(character);
+        self.emit("request_started", job, json!({"request_id": rid}));
+        let model = ModelRequest {
+            system_prompt: ctx.system_prompt,
+            messages: ctx.messages,
+            repeatable: false,
+            timeout: self.timeout,
+        };
+        let mut emit_chunk = |chunk: &str| {
+            if let Some(Frame::Chunk { content, .. }) =
+                lock(&self.tracker).chunk(&rid, session, chunk)
+            {
+                self.emit(
+                    "stream_chunk_received",
+                    job,
+                    json!({"request_id": rid, "chunk": chunk, "content": content}),
+                );
+            }
+        };
+        let (outcome, _) = self
+            .gateway
+            .run(&plan, &model, &job.token.flag(), &mut emit_chunk);
+        match outcome {
+            Run::Completed { text, route_id } => {
+                if let Ok(id) = self
+                    .store
+                    .append(character, &job.conversation, "assistant", &text)
+                {
+                    self.emit(
+                        "message_saved",
+                        job,
+                        json!({"request_id": rid, "role": "assistant", "message_id": id}),
+                    );
+                }
+                finish(
+                    Status::Completed,
+                    "request_completed",
+                    json!({"route_id": route_id}),
+                    Outcome::Completed,
+                    &text,
+                );
+            }
+            Run::Cancelled { partial } => {
+                if !partial.is_empty() {
+                    let _ = self
+                        .store
+                        .append(character, &job.conversation, "assistant", &partial);
+                }
+                finish(
+                    Status::Cancelled,
+                    "request_cancelled",
+                    json!({}),
+                    Outcome::Cancelled,
+                    &partial,
+                );
+            }
+            Run::Failed { error, partial } => {
+                finish(
+                    Status::Failed,
+                    "request_failed",
+                    json!({"code": error.kind, "retryable": error.retryable}),
+                    Outcome::Failed,
+                    &partial,
+                );
+            }
+        }
+    }
+}
+
+pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String> {
+    d.register("chat.submit_message", Box::new(move |r| svc.submit(r)))
+}
