@@ -417,7 +417,8 @@ mod tests {
         release_tx.send(()).expect("release first");
         started_rx.recv_timeout(Duration::from_secs(1)).expect("second sink started");
         release_tx.send(()).expect("release second");
-        queue.shutdown();
+        assert_eq!(queue.shutdown(), CrashEvidenceShutdown::Stopped);
+        assert_eq!(queue.shutdown(), CrashEvidenceShutdown::Stopped); // repeated shutdown is harmless
         let records = sink.records.lock().expect("records");
         assert_eq!(records.iter().map(|record| record.sequence).collect::<Vec<_>>(), vec![1, 2]);
     }
