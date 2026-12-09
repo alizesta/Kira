@@ -1,0 +1,16 @@
+[package]
+name = "kira-host"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira host composition: binds IPC v1 commands to Rust use cases (KRP-030/031)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+kira-core = { path = "../kira-core" }
+kira-app = { path = "../kira_app" }
+kira-ipc = { path = "../kira_ipc" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

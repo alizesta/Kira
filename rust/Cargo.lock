@@ -1120,6 +1120,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-host"
+version = "0.1.0"
+dependencies = [
+ "kira-app",
+ "kira-core",
+ "kira-ipc",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "kira-ipc"
 version = "0.1.0"
 dependencies = [

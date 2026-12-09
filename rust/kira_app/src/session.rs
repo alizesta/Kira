@@ -230,6 +230,18 @@ impl SessionManager {
         Ok(live.requests.into_iter().collect())
     }
 
+    /// Live sessions in a stable order (by session id).
+    pub fn list(&self) -> Vec<SessionContext> {
+        let mut v: Vec<SessionContext> = self.sessions.values().map(|l| l.ctx.clone()).collect();
+        v.sort_by(|a, b| a.session.as_str().cmp(b.session.as_str()));
+        v
+    }
+
+    /// The character that owns a tracked request, if any.
+    pub fn request_owner(&self, request: &RequestId) -> Option<&SessionContext> {
+        self.sessions.values().find(|l| l.requests.contains(request)).map(|l| &l.ctx)
+    }
+
     /// Drains all outstanding requests during Runtime shutdown.
     pub fn drain_all_requests(&mut self) -> Vec<RequestId> {
         let mut requests = Vec::new();

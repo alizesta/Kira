@@ -1,0 +1,3 @@
+//! The single place where IPC commands meet Rust use cases. A Tauri `#[tauri::command]` only
+//! forwards the raw JSON string to `Dispatcher::dispatch`; no policy lives in the shim.
+pub mod identity;
