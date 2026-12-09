@@ -26,7 +26,7 @@ static DROPPED_EVENTS: AtomicU64 = AtomicU64::new(0);
 static PENDING_EVENTS: AtomicU64 = AtomicU64::new(0);
 
 fn sensitive_key(key: &str) -> bool {
-    let key = key.to_ascii_lowercase().replace('-', "_").replace(' ', "_");
+    let normalized = key.to_ascii_lowercase().replace('-', "_").replace(' ', "_");
     let characters: Vec<char> = key.chars().collect();
     let mut camel_normalized = String::with_capacity(key.len() + 8);
     for (index, character) in characters.iter().copied().enumerate() {
@@ -35,7 +35,8 @@ fn sensitive_key(key: &str) -> bool {
             let next = characters.get(index + 1).copied();
             if previous.is_ascii_lowercase()
                 || previous.is_ascii_digit()
-                || (previous.is_ascii_uppercase() && next.is_some_and(char::is_ascii_lowercase))
+                || (previous.is_ascii_uppercase()
+                    && next.is_some_and(|value| value.is_ascii_lowercase()))
             {
                 camel_normalized.push('_');
             }
@@ -45,14 +46,14 @@ fn sensitive_key(key: &str) -> bool {
     let camel_normalized = camel_normalized.replace('-', "_").replace(' ', "_");
     ["api_key", "apikey", "token", "secret", "password", "passwd", "passphrase", "authorization", "credential", "cookie", "private_key", "privatekey", "auth_key", "authkey", "signing_key", "signingkey", "encryption_key", "encryptionkey", "master_key", "masterkey"]
         .iter()
-        .any(|needle| key.contains(needle))
-        || key == "key"
-        || key.ends_with("_key")
+        .any(|needle| normalized.contains(needle))
+        || normalized == "key"
+        || normalized.ends_with("_key")
         || camel_normalized == "key"
         || camel_normalized.ends_with("_key")
-        || key.contains("path")
-        || key.contains("directory")
-        || key.contains("workspace")
+        || normalized.contains("path")
+        || normalized.contains("directory")
+        || normalized.contains("workspace")
 }
 
 fn is_private_path_token(value: &str) -> bool {
