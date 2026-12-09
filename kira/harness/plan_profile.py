@@ -96,7 +96,7 @@ def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -
             # The mapping was never populated in some production paths. The TaskStore
             # remains authoritative; use its current session-scoped plan as a fallback.
             latest = agent.tasks.latest(owner)
-            plan = latest if latest is not None and latest.updated >= started else None
+            plan = latest if latest is not None and (latest.run_id == run_id or latest.updated >= started) else None
         if plan is not None:
             # Always save here, even if TaskStore.new already set run_id: an earlier
             # in-turn save may have failed or been interrupted.
