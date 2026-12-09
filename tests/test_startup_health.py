@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kira.startup_health import signal_startup_healthy
+from kira.startup_health import signal_startup_healthy, signal_startup_progress
 
 
 class StartupHealthTests(unittest.TestCase):
@@ -62,6 +62,45 @@ class StartupHealthTests(unittest.TestCase):
             with mock.patch.dict(os.environ, env, clear=False):
                 self.assertFalse(signal_startup_healthy())
             self.assertFalse((guard / "other.json").exists())
+
+
+    def test_progress_record_is_nonce_bound_and_contains_only_startup_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            guard = Path(temporary) / "startup_guard"
+            guard.mkdir()
+            env = {
+                "KIRA_STARTUP_HEALTH_FILE": str(guard / "HEALTHY.json"),
+                "KIRA_STARTUP_GUARD_DIR": str(guard),
+                "KIRA_STARTUP_NONCE": "a" * 32,
+                "KIRA_STARTUP_REVISION": "b" * 40,
+            }
+            with mock.patch.dict(os.environ, env, clear=False):
+                self.assertTrue(signal_startup_progress("module_provider_starting", elapsed_ms=1234))
+            payload = json.loads((guard / "PROGRESS.json").read_text(encoding="utf-8"))
+            self.assertEqual(payload["status"], "starting")
+            self.assertEqual(payload["phase"], "module_provider_starting")
+            self.assertEqual(payload["elapsed_ms"], 1234)
+            self.assertEqual(payload["nonce"], "a" * 32)
+            self.assertEqual(payload["revision"], "b" * 40)
+            self.assertEqual(payload["pid"], os.getpid())
+            self.assertNotIn("message", payload)
+            self.assertNotIn("path", payload)
+
+    def test_progress_rejects_unbounded_or_invalid_phase_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            guard = Path(temporary) / "startup_guard"
+            guard.mkdir()
+            env = {
+                "KIRA_STARTUP_HEALTH_FILE": str(guard / "HEALTHY.json"),
+                "KIRA_STARTUP_GUARD_DIR": str(guard),
+                "KIRA_STARTUP_NONCE": "a" * 32,
+                "KIRA_STARTUP_REVISION": "b" * 40,
+            }
+            with mock.patch.dict(os.environ, env, clear=False):
+                self.assertFalse(signal_startup_progress("../private/path", elapsed_ms=1))
+                self.assertFalse(signal_startup_progress("provider", elapsed_ms=-1))
+                self.assertFalse(signal_startup_progress("provider", elapsed_ms=True))
+            self.assertFalse((guard / "PROGRESS.json").exists())
 
 
 if __name__ == "__main__":
