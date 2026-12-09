@@ -1049,7 +1049,8 @@ class ToolAgent(AutonomyMixin):
                     if getattr(plan, "complex", False) and self.planning_enabled():
                         runs = getattr(getattr(self, "_harness_store", None), "runs", None)
                         return run_planned_turn(self, lambda: self.run_planned(
-                            router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool), runs)
+                            router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool),
+                            runs, resume_plan=bool(getattr(plan, "resume", False)))
                     return self._run_harness(router, messages, system_prompt, self.temperature(temperature), plan, on_chunk, on_event, on_tool)
             finally:
                 self._active_schema_scope.reset(schema_scope_token)
