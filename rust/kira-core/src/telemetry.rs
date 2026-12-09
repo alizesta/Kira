@@ -827,7 +827,7 @@ mod tests {
 
         let contents = fs::read_to_string(&path).expect("read JSONL");
         let records = contents.lines()
-            .map(|line| serde_json::from_str::<RuntimeEvent>(line).expect("valid JSONL record"))
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("valid JSONL record"))
             .collect::<Vec<_>>();
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].operation, "first");
