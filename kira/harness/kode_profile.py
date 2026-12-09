@@ -52,15 +52,36 @@ class _Mission(RunRecorder):
         return pause
 
 
-def _instrument(agent, mission: _Mission) -> bool:
+def _instrument(agent, mission: _Mission):
     if not hasattr(agent, "mission"):                          # an agent whose loop is not the Harness loop
-        return False
-    agent.mission = mission
+        return None
+    namespace = getattr(agent, "__dict__", None)
+    if not isinstance(namespace, dict):
+        return None
+    names = ["mission"]
     if hasattr(agent, "_exec"):
-        agent._exec = mission.process(agent._exec)
+        names.append("_exec")
     if hasattr(agent, "approve"):
-        agent.approve = mission.approval(agent.approve)
-    return True
+        names.append("approve")
+    original = {name: (name in namespace, namespace.get(name)) for name in names}
+
+    def restore():
+        for name, (was_instance_attribute, value) in original.items():
+            if was_instance_attribute:
+                namespace[name] = value
+            else:
+                namespace.pop(name, None)
+
+    try:
+        agent.mission = mission
+        if "_exec" in original:
+            agent._exec = mission.process(agent._exec)
+        if "approve" in original:
+            agent.approve = mission.approval(agent.approve)
+    except BaseException:
+        restore()
+        raise
+    return restore
 
 
 def run_mission(agent, store=None, character_id: str = "kira") -> dict:
@@ -70,11 +91,13 @@ def run_mission(agent, store=None, character_id: str = "kira") -> dict:
     run_id = RunId.new().value
     store.create(run_id, character_id, int(time.time()))
     mission = _Mission(store, run_id)
+    restore_instrumentation = None
     try:
         # Admission and the first model state are part of the same fail-safe boundary as
         # execution: a partially persisted startup must not leave an apparently live Run.
         mission.to(S.ADMITTED, S.CONTEXT_READY)
-        if not _instrument(agent, mission):
+        restore_instrumentation = _instrument(agent, mission)
+        if restore_instrumentation is None:
             mission.to(S.MODEL_TURN)                           # an agent without hooks: one coarse turn
         result = agent.run()
         if not isinstance(result, dict):
@@ -85,6 +108,9 @@ def run_mission(agent, store=None, character_id: str = "kira") -> dict:
         except Exception as exc:  # noqa: BLE001 - preserve the original Kode failure if terminal persistence also fails
             trace("kode_run_terminal_error", run_id=run_id, error=type(exc).__name__)
         raise
+    finally:
+        if restore_instrumentation is not None:
+            restore_instrumentation()
     try:
         if result.get("stopped"):
             mission.to(S.CANCELLED)
