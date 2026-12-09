@@ -137,15 +137,16 @@ def _process_memory_snapshot() -> dict[str, float] | None:
 def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -> None:
     startup_started_at = perf_counter()
     def report_startup_phase(name: str) -> None:
-    try:
-    from ..startup_health import signal_startup_progress
-    
-    signal_startup_progress(
-    name,
-    elapsed_ms=max(0, int((perf_counter() - started_at) * 1000)),
-    )
-    except Exception:  # noqa: BLE001 - progress reporting must never block startup
-    pass
+        try:
+            from ..startup_health import signal_startup_progress
+
+            signal_startup_progress(
+                name,
+                elapsed_ms=max(0, int((perf_counter() - startup_started_at) * 1000)),
+            )
+        except Exception:  # noqa: BLE001 - progress reporting must never block startup
+            pass
+
     report_startup_phase("python_bootstrap_starting")
     # Install Python/thread/native crash hooks before Qt or provider threads start.
     report_startup_phase("crash_diagnostics_installing")
