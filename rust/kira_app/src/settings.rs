@@ -1130,7 +1130,7 @@ where
                 if remove_character_value(&mut next, &spec.key, character.as_str())? {
                     changed.push((spec.key.clone(), Some(character.to_string()), spec.apply_mode));
                 }
-            } else {
+            } else if read_path(&next, &spec.key).is_some_and(|value| value != &spec.default) {
                 write_path(&mut next, &spec.key, spec.default.clone())?;
                 changed.push((spec.key.clone(), None, spec.apply_mode));
             }
@@ -2548,6 +2548,22 @@ mod tests {
             service.get("tavily_api_key", None).expect("secret status"),
             serde_json::json!({"configured": true})
         );
+    }
+
+    #[test]
+    fn resetting_an_already_default_global_setting_is_a_noop() {
+        let log = Arc::new(ChangeLog::default());
+        let sink: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(MemoryRepository::default(), Some(sink));
+        let revision = service.revision();
+
+        let result = service
+            .reset(Some("enabled"), None, None)
+            .expect("reset already-default setting");
+
+        assert!(result.reset.is_empty());
+        assert_eq!(service.revision(), revision);
+        assert!(log.0.lock().expect("event log").is_empty());
     }
 
     #[test]
