@@ -1625,24 +1625,10 @@ fn protect_legacy_secrets<S: SecretStore>(
                     } else {
                         format!("{prefix}.{key}")
                     };
-                    let sensitive = is_sensitive_setting_name(&key)
-                        || schema.resolve(&path).is_some_and(|spec| spec.sensitive);
-                    if sensitive {
-                        if let Some(Value::String(current)) = object.get(&key) {
-                            if current.starts_with("dpapi:") && !secret_store.is_configured(current) {
-                                // Never reinterpret a malformed legacy ciphertext as plaintext.
-                                return Err(SettingsError::SecretUnavailable);
-                            }
-                            if !current.is_empty() && !secret_store.is_configured(current) {
-                                let protected = secret_store.protect(current.as_bytes())?;
-                                if !secret_store.is_configured(&protected) {
-                                    return Err(SettingsError::SecretProtection);
-                                }
-                                object.insert(key, Value::String(protected));
-                                *changed = true;
-                            }
-                        }
-                    } else if let Some(child) = object.get_mut(&key) {
+                    // Always descend through containers. Sensitivity is evaluated against
+                    // the complete dotted path at string leaves, so a parent such as
+                    // "credentials" cannot hide plaintext descendants from migration.
+                    if let Some(child) = object.get_mut(&key) {
                         visit(child, &path, schema, secret_store, changed)?;
                     }
                 }
@@ -1650,6 +1636,24 @@ fn protect_legacy_secrets<S: SecretStore>(
             Value::Array(items) => {
                 for item in items {
                     visit(item, prefix, schema, secret_store, changed)?;
+                }
+            }
+            Value::String(current) => {
+                let sensitive = is_sensitive_setting_name(prefix)
+                    || schema.resolve(prefix).is_some_and(|spec| spec.sensitive);
+                if sensitive {
+                    if current.starts_with("dpapi:") && !secret_store.is_configured(current) {
+                        // Never reinterpret a malformed legacy ciphertext as plaintext.
+                        return Err(SettingsError::SecretUnavailable);
+                    }
+                    if !current.is_empty() && !secret_store.is_configured(current) {
+                        let protected = secret_store.protect(current.as_bytes())?;
+                        if !secret_store.is_configured(&protected) {
+                            return Err(SettingsError::SecretProtection);
+                        }
+                        *current = protected;
+                        *changed = true;
+                    }
                 }
             }
             _ => {}
@@ -3089,6 +3093,47 @@ mod tests {
 
         assert_eq!(service.import(&document).err(), Some(SettingsError::InvalidImport));
         assert_eq!(service.settings, before);
+    }
+
+    #[test]
+    fn nested_legacy_credentials_are_protected_recursively() {
+        let mut settings = serde_json::json!({
+            "credentials": {
+                "provider": {
+                    "endpoint": "https://private-provider.example",
+                    "password": "nested-password"
+                },
+                "tokens": ["first-token", "second-token"]
+            }
+        });
+
+        assert!(protect_legacy_secrets(&mut settings, &schema(), &TestSecrets)
+            .expect("nested legacy credentials should migrate"));
+
+        for path in [
+            "credentials.provider.endpoint",
+            "credentials.provider.password",
+        ] {
+            let stored = read_path(&settings, path)
+                .and_then(Value::as_str)
+                .expect("protected nested string");
+            assert!(stored.starts_with("test:"));
+        }
+        let stored_password = read_path(&settings, "credentials.provider.password")
+            .and_then(Value::as_str)
+            .expect("password");
+        assert_eq!(
+            TestSecrets.with_secret(stored_password, |bytes| bytes.to_vec())
+                .expect("unprotect nested password"),
+            b"nested-password"
+        );
+        assert!(!settings.to_string().contains("nested-password"));
+        for index in 0..2 {
+            let stored = settings["credentials"]["tokens"][index]
+                .as_str()
+                .expect("protected token");
+            assert!(stored.starts_with("test:"));
+        }
     }
 
     #[test]
