@@ -2,7 +2,7 @@
 import pytest
 
 from kira.harness.plan_profile import run_planned_turn, step_executor
-from kira.tools.tasks import P_DONE, P_PAUSED, TaskStore
+from kira.tools.tasks import P_DONE, P_PAUSED, TaskStore, harness_run_scope
 
 core = pytest.importorskip("kira_harness_core")
 
@@ -130,6 +130,30 @@ def test_task_plan_run_binding_survives_a_mid_turn_failure(tmp_path):
     assert saved.run_id == observed["run_id"]
     assert saved.run_id
     assert store.seen[-1] == "failed"
+
+def test_task_run_scope_only_binds_the_matching_character(tmp_path):
+    tasks = TaskStore(tmp_path)
+
+    with harness_run_scope("run-kira", "kira"):
+        kira = tasks.new("Kira plan", session_id="kira")
+        ren = tasks.new("Ren plan", session_id="ren")
+
+    assert kira.run_id == "run-kira"
+    assert ren.run_id == ""
+
+
+def test_task_run_scope_is_restored_after_an_exception(tmp_path):
+    tasks = TaskStore(tmp_path)
+
+    with pytest.raises(RuntimeError, match="interrupt scoped turn"):
+        with harness_run_scope("run-mika", "mika"):
+            scoped = tasks.new("Mika plan", session_id="mika")
+            assert scoped.run_id == "run-mika"
+            raise RuntimeError("interrupt scoped turn")
+
+    outside = tasks.new("outside plan", session_id="mika")
+    assert outside.run_id == ""
+
 
 def test_invalid_turn_result_is_recorded_as_failed(tmp_path):
     store = Store()
