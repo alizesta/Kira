@@ -265,11 +265,7 @@ impl SettingsSchema {
                     && (spec.scope != SettingScope::Global
                         || spec.value_type != SettingValueType::String
                         || spec.default.as_str() != Some("")))
-                || (spec.key
-                    .rsplit('.')
-                    .next()
-                    .is_some_and(is_sensitive_setting_name)
-                    && !spec.sensitive)
+                || (is_sensitive_setting_name(&spec.key) && !spec.sensitive)
                 || spec.validate(&spec.default).is_err()
             {
                 return Err(SettingsError::InvalidSchema);
@@ -1595,15 +1591,17 @@ fn remove_character_value(
 }
 
 fn is_sensitive_setting_name(key: &str) -> bool {
-    let leaf = key.to_ascii_lowercase();
-    matches!(
-        leaf.as_str(),
-        "api_key" | "apikey" | "secret" | "client_secret" | "password" | "passwd"
-            | "access_token" | "refresh_token" | "credential" | "credentials" | "private_key"
-    ) || leaf.ends_with("_api_key")
-        || leaf.ends_with("_token")
-        || leaf.ends_with("_secret")
-        || leaf.ends_with("_password")
+    key.split('.').any(|part| {
+        let part = part.to_ascii_lowercase();
+        matches!(
+            part.as_str(),
+            "api_key" | "apikey" | "secret" | "client_secret" | "password" | "passwd"
+                | "access_token" | "refresh_token" | "credential" | "credentials" | "private_key"
+        ) || part.ends_with("_api_key")
+            || part.ends_with("_token")
+            || part.ends_with("_secret")
+            || part.ends_with("_password")
+    })
 }
 
 fn protect_legacy_secrets<S: SecretStore>(
@@ -2130,6 +2128,19 @@ mod tests {
             apply_mode: ApplyMode::Live,
             sensitive,
         }
+    }
+
+    #[test]
+    fn sensitive_name_detection_checks_every_dotted_path_segment() {
+        for key in [
+            "credentials.provider.endpoint",
+            "profile.private_key.metadata",
+            "providers.custom.api_key",
+            "auth.access_token.value",
+        ] {
+            assert!(is_sensitive_setting_name(key), "expected sensitive path: {key}");
+        }
+        assert!(!is_sensitive_setting_name("providers.custom.endpoint"));
     }
 
     #[test]
