@@ -850,7 +850,7 @@ fn encode_active_pointer_slot(record: &ActivePointerRecord) -> Result<Vec<u8>> {
         ));
     }
     let payload = format!(
-        "{ACTIVE_POINTER_MAGIC}\n{}\n{}\n{}\n",
+        "{ACTIVE_VERSION_POINTER_MAGIC}\n{}\n{}\n{}\n",
         record.sequence, record.bundle_id, record.source_commit
     );
     let checksum = sha256_bytes(payload.as_bytes());
@@ -884,7 +884,7 @@ fn parse_active_pointer_slot(slot: &[u8]) -> Result<Option<ActivePointerRecord>>
         SupervisorError::IntegrityFailure("active version pointer slot is not UTF-8")
     })?;
     let fields: Vec<&str> = text.lines().collect();
-    if fields.len() != 5 || fields[0] != ACTIVE_POINTER_MAGIC {
+    if fields.len() != 5 || fields[0] != ACTIVE_VERSION_POINTER_MAGIC {
         return Err(SupervisorError::IntegrityFailure(
             "active version pointer slot schema is invalid",
         ));
@@ -900,7 +900,7 @@ fn parse_active_pointer_slot(slot: &[u8]) -> Result<Option<ActivePointerRecord>>
         ));
     }
     let payload = format!(
-        "{ACTIVE_POINTER_MAGIC}\n{sequence}\n{bundle_id}\n{source_commit}\n"
+        "{ACTIVE_VERSION_POINTER_MAGIC}\n{sequence}\n{bundle_id}\n{source_commit}\n"
     );
     if sha256_bytes(payload.as_bytes()) != fields[4] {
         return Err(SupervisorError::IntegrityFailure(
@@ -1655,4 +1655,3 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
 }
-
