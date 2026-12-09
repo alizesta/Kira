@@ -1,5 +1,6 @@
 """Static safety contracts for the Windows incremental updater and rollback scripts."""
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,3 +73,21 @@ def test_legacy_backups_remain_supported_but_v2_manifest_cannot_be_missing():
     assert "$formatVersion=1" in rollback
     assert "if ($formatVersion -eq 2)" in rollback
     assert "Version 2 backup manifest is missing" in rollback
+
+
+def test_startup_guard_has_one_recovery_function_and_no_duplicate_helpers():
+    guard = (ROOT / "scripts" / "startup_guard.ps1").read_text(encoding="utf-8")
+    functions = re.findall(
+        r"(?m)^function\\s+([A-Za-z][A-Za-z0-9_-]*)\\s*\\{",
+        guard,
+    )
+    assert functions
+    assert len(functions) == len(set(functions))
+    assert functions.count("Invoke-StartupRecovery") == 1
+    assert functions.count("Invoke-Git") == 1
+    assert functions.count("Test-CleanShutdownNonce") == 1
+    assert functions.count("Read-StartupProgress") == 1
+    assert guard.count("$block = [ordered]@{") == 1
+    assert "$gitRollbackAttempted = [bool]$hasCommittedBaseline" in guard
+    assert "$sourceRestoreAttempted = [bool]$isFirstCheckoutSnapshot" in guard
+    assert "rollback_error_line = $rollbackErrorLine" in guard
