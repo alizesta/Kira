@@ -45,6 +45,26 @@ def test_crash_is_recorded_and_reraised():
         run_mission(Agent(KeyError("x")), store)
     assert store.seen[-1] == "failed"
 
+def test_run_store_admission_failure_blocks_kode_execution():
+    class UnavailableStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, *args):
+            raise OSError("durable store unavailable")
+
+    called = []
+
+    class SideEffectAgent:
+        def run(self):
+            called.append(True)
+            return {"stopped": False}
+
+    with pytest.raises(OSError, match="durable store unavailable"):
+        run_mission(SideEffectAgent(), UnavailableStore())
+
+    assert called == []
+
 def test_terminal_store_failure_does_not_mask_original_kode_error():
     class StoreWithTerminalFailure:
         def __init__(self):
