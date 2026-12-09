@@ -132,7 +132,7 @@ mod tests {
         let mut output = Vec::new();
         write_redacted_panic_notice(&mut output).expect("write fixed notice");
         let notice = String::from_utf8(output).expect("UTF-8 notice");
-        assert_eq!(notice, "kira-hostd: panic captured; details redacted\\n");
+        assert_eq!(notice, "kira-hostd: panic captured; details redacted\n");
         assert!(!notice.contains("secret panic payload"));
     }
 
