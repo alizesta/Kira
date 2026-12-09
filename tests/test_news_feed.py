@@ -199,7 +199,7 @@ class NewsFeedStoreTests(unittest.TestCase):
                         "title": source["title"],
                         "url": source["url"],
                         "snippet": source["summary"],
-                        "date": "2026-11-28",
+                        "date": datetime.now(timezone.utc).date().isoformat(),
                     }]}
                 return {"results": []}
 
