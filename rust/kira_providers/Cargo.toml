@@ -1,0 +1,12 @@
+[package]
+name = "kira-providers"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira model provider adapters (Ollama, Gemini) behind the kira_chat ModelProvider port"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+kira-chat = { path = "../kira_chat" }
+serde_json = "1"
+ureq = { version = "2.10", default-features = false, features = ["tls", "json"] }
