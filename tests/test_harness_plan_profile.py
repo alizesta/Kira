@@ -84,6 +84,31 @@ def test_new_task_plan_run_id_is_saved_during_the_turn(tmp_path):
     assert store.seen[-1] == "safe_stop"
 
 
+def test_latest_plan_fallback_binds_without_mapping_after_clock_change(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    observed = {}
+
+    def turn():
+        plan = agent.tasks.new("unmapped goal", session_id="kira")
+        plan.status = P_PAUSED
+        plan.updated = float("-inf")
+        agent._turn_plan_ids.pop("kira", None)
+        assert agent.tasks.save()
+        observed["run_id"] = plan.run_id
+        assert plan.run_id
+        return {}
+
+    run_planned_turn(agent, turn, store)
+
+    reloaded = TaskStore(tmp_path)
+    reloaded.load()
+    saved = reloaded.latest("kira")
+    assert saved is not None
+    assert saved.run_id == observed["run_id"]
+    assert saved.run_id
+    assert store.seen[-1] == "safe_stop"
+
+
 def test_task_plan_is_bound_before_a_resumed_turn_starts(tmp_path):
     agent, store = Agent(tmp_path), Store()
     plan = agent.tasks.new("resume goal", session_id="kira")
