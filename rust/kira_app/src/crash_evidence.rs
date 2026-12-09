@@ -256,6 +256,8 @@ impl JsonlCrashEvidenceFileSink {
         }
         let mut file = file;
         if bytes_written > 0 {
+            file.seek(SeekFrom::Start(0))
+                .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
             let mut contents = Vec::new();
             (&mut file)
                 .take(max_bytes.saturating_add(1))
@@ -1301,11 +1303,12 @@ mod tests {
         assert!(sink.record(&evidence(41)).is_ok());
         drop(sink);
 
-        let file = OpenOptions::new()
+        let mut file = OpenOptions::new()
             .append(true)
             .read(true)
             .open(&path)
             .expect("reopen crash evidence file");
+        file.seek(SeekFrom::End(0)).expect("position crash evidence handle at EOF");
         let reopened = JsonlCrashEvidenceFileSink::new(file, 4096).expect("reopened sink");
         assert!(reopened.record(&evidence(42)).is_ok());
         drop(reopened);
