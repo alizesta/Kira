@@ -1512,6 +1512,11 @@ fn merge_defaults(target: &mut Value, defaults: &Value) {
             Some(existing) if existing.is_object() && default_value.is_object() => {
                 merge_defaults(existing, default_value);
             }
+            Some(existing) if default_value.is_object() => {
+                // A malformed parent blocks every nested schema path. Replace only that
+                // subtree with its canonical object defaults; keep unrelated sibling keys.
+                *existing = default_value.clone();
+            }
             Some(_) => {}
             None => {
                 target_map.insert(key.clone(), default_value.clone());
@@ -2749,6 +2754,28 @@ mod tests {
         assert_eq!(service.get("enabled", None).expect("default"), Value::Bool(true));
         assert_eq!(service.export()["settings"]["custom_key"], "preserve");
         assert!(!service.warnings().is_empty());
+    }
+
+    #[test]
+    fn malformed_object_parent_is_replaced_without_deleting_sibling_settings() {
+        let schema = schema();
+        let expected_providers = schema.defaults["providers"].clone();
+        let mut service = open_service(
+            MemoryRepository {
+                settings: Some(serde_json::json!({
+                    "settings_version": 11,
+                    "providers": "malformed",
+                    "custom_key": "preserve"
+                })),
+                revision: 1,
+                ..MemoryRepository::default()
+            },
+            None,
+        );
+
+        assert_eq!(service.settings["providers"], expected_providers);
+        assert_eq!(service.settings["custom_key"], "preserve");
+        assert!(service.revision() > 1);
     }
 
     #[test]
