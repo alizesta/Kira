@@ -23,6 +23,7 @@ pub const MAX_SETTING_KEY_LEN: usize = 256;
 pub const MAX_SECRET_LEN: usize = 4096;
 pub const MAX_READ_KEYS: usize = 128;
 pub const MAX_SEARCH_RESULTS: usize = 200;
+pub const MAX_SEARCH_QUERY_BYTES: usize = 512;
 
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -331,6 +332,9 @@ impl SettingsSchema {
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
         if !(1..=MAX_SEARCH_RESULTS).contains(&limit) {
             return Err(SettingsError::InvalidSearchLimit);
+        }
+        if query.len() > MAX_SEARCH_QUERY_BYTES {
+            return Err(SettingsError::InvalidSearchQuery);
         }
         let needle = normalize_search(query);
         if needle.is_empty() {
@@ -1335,6 +1339,7 @@ pub enum SettingsError {
     InvalidValue { key: String, reason: &'static str },
     InvalidCharacter,
     InvalidSearchLimit,
+    InvalidSearchQuery,
     TooManyKeys,
     SecretRequiresDedicatedOperation,
     SecretTooLong,
@@ -1368,6 +1373,7 @@ impl std::fmt::Display for SettingsError {
             Self::InvalidValue { .. } => "setting value is invalid",
             Self::InvalidCharacter => "character scope is invalid",
             Self::InvalidSearchLimit => "settings search limit is invalid",
+            Self::InvalidSearchQuery => "settings search query is too long",
             Self::TooManyKeys => "too many settings requested",
             Self::SecretRequiresDedicatedOperation => "secret must use the dedicated secret operation",
             Self::SecretTooLong => "secret exceeds the allowed size",
@@ -1397,7 +1403,7 @@ impl IntoEnvelope for SettingsError {
         match self {
             Self::UnknownKey(_) => "settings.unknown_key",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
-            | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
+            | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
             | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "settings.invalid",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "settings.denied",
             Self::FutureSchema(_) => "settings.future_schema",
@@ -1415,7 +1421,7 @@ impl IntoEnvelope for SettingsError {
         match self {
             Self::UnknownKey(_) => "The requested setting is not available.",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
-            | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
+            | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
             | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "The settings request is invalid.",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "The settings change is not authorized.",
             Self::FutureSchema(_) => "Settings were created by a newer application version.",
@@ -2517,6 +2523,16 @@ mod tests {
         assert_eq!(secret.get("default"), Some(&Value::String(String::new())));
         assert!(schema.search("connection", 10).is_ok());
         assert_eq!(schema.search("", 0).err(), Some(SettingsError::InvalidSearchLimit));
+        let oversized_query = "پ".repeat((MAX_SEARCH_QUERY_BYTES / 2) + 1);
+        assert_eq!(
+            oversized_query.len(),
+            MAX_SEARCH_QUERY_BYTES + 2,
+            "the regression must exceed the byte limit, not merely the character count"
+        );
+        assert_eq!(
+            schema.search(&oversized_query, 10).err(),
+            Some(SettingsError::InvalidSearchQuery)
+        );
     }
 
     #[test]
