@@ -54,6 +54,8 @@ def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -
         policy = getattr(agent, "policy", None)
         token = _dispatcher.set(verified_executor(agent.registry, policy))
         result = turn()
+        if not isinstance(result, dict):
+            raise TypeError("planned turn returned an invalid result")
     except BaseException:
         try:
             to(S.FAILED)
