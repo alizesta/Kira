@@ -104,27 +104,38 @@ fn is_runtime_event_record(value: &serde_json::Value) -> bool {
     let Some(object) = value.as_object() else {
         return false;
     };
-    let valid_text = |field: &str| object.get(field).is_some_and(serde_json::Value::is_string);
-    let valid_optional_text = |field: &str| {
-        object.get(field).is_some_and(|value| value.is_null() || value.is_string())
+    let valid_text = |field: &str, max_bytes: usize| {
+        object.get(field).and_then(serde_json::Value::as_str)
+            .is_some_and(|value| value.len() <= max_bytes)
+    };
+    let valid_optional_text = |field: &str, max_bytes: usize| {
+        object.get(field).is_some_and(|value| {
+            value.is_null()
+                || value.as_str().is_some_and(|text| text.len() <= max_bytes)
+        })
     };
     let valid_duration = object.get("duration_ms")
-        .is_some_and(|value| value.is_null() || value.as_f64().is_some());
+        .is_some_and(|value| {
+            value.is_null()
+                || value.as_f64().is_some_and(|duration| duration.is_finite() && duration >= 0.0)
+        });
     let valid_details = object.get("details")
         .and_then(serde_json::Value::as_array)
         .is_some_and(|details| {
-            details.iter().all(|entry| {
+            details.len() <= 32 && details.iter().all(|entry| {
                 entry.as_array().is_some_and(|pair| {
-                    pair.len() == 2 && pair[0].is_string() && pair[1].is_string()
+                    pair.len() == 2
+                        && pair[0].as_str().is_some_and(|key| key.len() <= 128)
+                        && pair[1].as_str().is_some_and(|value| value.len() <= 1024)
                 })
             })
         });
 
-    valid_text("component")
-        && valid_text("operation")
-        && valid_text("status")
+    valid_text("component", 128)
+        && valid_text("operation", 128)
+        && valid_text("status", 32)
         && valid_duration
-        && valid_optional_text("trace_id")
+        && valid_optional_text("trace_id", 256)
         && valid_details
 }
 
@@ -763,7 +774,25 @@ mod tests {
             Err(TelemetryFileSinkError::MalformedRecord)
         ));
         fs::remove_file(path).expect("remove wrong-shaped telemetry event");
-    }
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-negative-duration-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(
+            &path,
+            b"{\"component\":\"provider\",\"operation\":\"request\",\"status\":\"error\",\"duration_ms\":-1,\"trace_id\":null,\"details\":[]}\n",
+        ).expect("write negative-duration event");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open negative-duration event");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(path).expect("remove negative-duration event");    }
 
     #[test]
     fn jsonl_telemetry_sink_rejects_incomplete_trailing_record() {
