@@ -981,6 +981,56 @@ mod tests {
         assert_eq!(result, Err(VoiceError::InvalidConfiguration));
     }
 
+    struct PiperExitEvidenceCollector {
+        records: std::sync::Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
+    }
+
+    impl crate::crash_evidence::CrashEvidenceSink for PiperExitEvidenceCollector {
+        fn record(
+            &self,
+            evidence: &crate::crash_evidence::CrashEvidence,
+        ) -> Result<(), ()> {
+            self.records.lock().map_err(|_| ())?.push(evidence.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn voice_piper_exit_observer_records_before_crash_evidence_runtime_stops() {
+        let sink = Arc::new(PiperExitEvidenceCollector {
+            records: std::sync::Mutex::new(Vec::new()),
+        });
+        let crash_service =
+            crate::crash_evidence::CrashEvidenceRuntimeService::new_without_panic_hook(
+                4,
+                sink.clone(),
+            );
+        let crash_handle = crash_service.handle();
+        let voice_service = VoiceRuntimeService::new().with_crash_evidence(crash_handle);
+        let voice_handle = voice_service.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(voice_service)
+            .register(crash_service)
+            .build()
+            .expect("Runtime dependency ordering");
+        assert_eq!(runtime.start_order(), ["crash_evidence", "voice"]);
+        runtime.start().expect("Runtime start");
+
+        let observer = voice_handle.piper_process_exit_observer();
+        observer(Some(23));
+        runtime.shutdown();
+
+        let records = sink.records.lock().expect("Crash Evidence records");
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].kind,
+            crate::crash_evidence::CrashEvidenceKind::ChildProcessExit
+        );
+        assert_eq!(records[0].process_name.as_deref(), Some("piper_python_host"));
+        assert_eq!(records[0].exit_code, Some(23));
+        assert_eq!(records[0].payload_kind, crate::crash_evidence::PanicPayloadKind::None);
+    }
+
     #[test]
     fn voice_service_is_registered_and_started_without_claiming_audio_devices() {
         let service = VoiceRuntimeService::new();
