@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 import logging
 import os
 import re
@@ -34,6 +35,23 @@ _LOGGER = logging.getLogger(__name__)
 FILE_NAME = "kira_tasks.json"
 HISTORY_KEEP = 5                       # finished / cancelled plans kept besides the active one
 STALE_AFTER = 24 * 3600                # an older unfinished task is still resumable but is marked as possibly outdated
+
+_ACTIVE_HARNESS_RUN: ContextVar[tuple[str, str] | None] = ContextVar(
+    "kira_active_harness_run", default=None
+)
+
+
+@contextmanager
+def harness_run_scope(run_id: str, session_id: str):
+    """Bind plans created in this execution context to one Run and one character session."""
+    normalized_run_id = str(run_id or "").strip()
+    if not normalized_run_id:
+        raise ValueError("a non-empty Harness Run ID is required")
+    token = _ACTIVE_HARNESS_RUN.set((normalized_run_id, str(session_id or "")))
+    try:
+        yield
+    finally:
+        _ACTIVE_HARNESS_RUN.reset(token)
 STEP_MAX_ATTEMPTS = 2                  # one call may be tried this many times (a retry only for transient errors of read-only tools)
 FAIL_SIG_MAX = 2                       # the same failing call (same tool + arguments) is never executed a third time
 
@@ -645,6 +663,9 @@ class TaskStore:
         with self.lock:
             plan = TaskPlan(f"t{uuid.uuid4().hex[:16]}", _safe(goal, 240))
             plan.session_id = str(session_id or "")
+            active_run = _ACTIVE_HARNESS_RUN.get()
+            if active_run is not None and active_run[1] == plan.session_id:
+                plan.run_id = active_run[0]
             self.plans.append(plan)
             self.plans = self._trim_history(self.plans)
             return plan
