@@ -152,6 +152,8 @@ impl JsonlTelemetryFileSink {
         }
         let mut file = file;
         if bytes_written > 0 {
+            file.seek(SeekFrom::Start(0))
+                .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
             let mut contents = Vec::new();
             (&mut file)
                 .take(max_bytes.saturating_add(1))
@@ -933,11 +935,12 @@ mod tests {
         assert!(sink.record(event("first")).is_ok());
         drop(sink);
 
-        let file = OpenOptions::new()
+        let mut file = OpenOptions::new()
             .append(true)
             .read(true)
             .open(&path)
             .expect("reopen telemetry file");
+        file.seek(SeekFrom::End(0)).expect("position telemetry handle at EOF");
         let reopened = JsonlTelemetryFileSink::new(file, 4096).expect("reopened sink");
         assert!(reopened.record(event("second")).is_ok());
         drop(reopened);
