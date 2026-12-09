@@ -421,23 +421,6 @@ impl ActionPort for PythonActionPort {
         })
     }
 
-    fn verify(&mut self, call: &Call, text: &str) -> Option<bool> {
-        match Python::attach(|py| -> PyResult<Option<bool>> {
-            let result = self.adapter.bind(py).call_method1(
-                "verify",
-                (call.tool.as_str(), call.args.as_str(), text),
-            )?;
-            if result.is_none() {
-                Ok(None)
-            } else {
-                result.extract::<bool>().map(Some)
-            }
-        }) {
-            Ok(verdict) => verdict,
-            Err(_) => Some(false), // verifier faults must never turn an action into a reported success
-        }
-    }
-
     fn redact(&self, text: &str) -> String {
         Python::attach(|py| {
             self.adapter
