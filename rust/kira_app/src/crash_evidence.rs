@@ -1057,6 +1057,20 @@ mod tests {
     }
 
     #[test]
+    fn panic_payload_text_is_never_serialized_into_crash_evidence() {
+        let secret = String::from("PRIVATE_PANIC_PAYLOAD_MUST_NOT_BE_STORED");
+        let evidence = CrashEvidence::from_panic(&secret as &(dyn Any + Send), true);
+        let json = serde_json::to_string(&evidence).expect("serialize metadata-only evidence");
+
+        assert_eq!(evidence.kind, CrashEvidenceKind::Panic);
+        assert_eq!(evidence.payload_kind, PanicPayloadKind::String);
+        assert!(evidence.source_location_present);
+        assert_eq!(evidence.process_name, None);
+        assert!(!json.contains(&secret));
+        assert!(!json.contains("PRIVATE_PANIC_PAYLOAD_MUST_NOT_BE_STORED"));
+    }
+
+    #[test]
     fn legacy_crash_evidence_json_defaults_to_panic_without_exit_code() {
         let legacy = r#"{"sequence":7,"captured_at_unix_ms":123,"thread_name":"worker","payload_kind":"string","source_location_present":false}"#;
         let restored: CrashEvidence =
