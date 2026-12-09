@@ -2,6 +2,7 @@
 //!
 //! Producers only perform a non-blocking queue send. A dedicated worker invokes
 //! the installed sink, keeping Python/GIL work and log persistence off decision paths.
+use crate::boundary::IntoEnvelope;
 use serde::Serialize;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
@@ -69,6 +70,26 @@ impl std::fmt::Display for TelemetryFileSinkError {
 }
 
 impl std::error::Error for TelemetryFileSinkError {}
+
+impl IntoEnvelope for TelemetryFileSinkError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidLimit => "diagnostics.telemetry.invalid_limit",
+            Self::FileUnavailable => "diagnostics.telemetry.file_unavailable",
+            Self::ExistingFileTooLarge => "diagnostics.telemetry.file_too_large",
+            Self::InstallFailed => "diagnostics.telemetry.install_failed",
+        }
+    }
+
+    fn safe_message(&self) -> &'static str {
+        match self {
+            Self::InvalidLimit => "The telemetry file limit is invalid.",
+            Self::FileUnavailable => "The telemetry file is unavailable.",
+            Self::ExistingFileTooLarge => "The existing telemetry file exceeds its allowed size.",
+            Self::InstallFailed => "The telemetry file sink could not be installed.",
+        }
+    }
+}
 
 impl JsonlTelemetryFileSink {
     pub fn new(file: File, max_bytes: u64) -> Result<Self, TelemetryFileSinkError> {
