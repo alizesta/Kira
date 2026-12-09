@@ -1211,7 +1211,7 @@ where
         migrate_settings(&mut imported, source_version, &self.schema, &mut warnings)?;
         merge_defaults(&mut imported, &self.schema.defaults);
         strip_imported_secrets(&mut imported, "", &self.schema);
-        restore_existing_secrets(&self.settings, &mut imported, "", &self.schema);
+        restore_existing_secrets(&self.settings, &mut imported, "", &self.schema)?;
         // Re-merge after restoring secrets because a malformed imported parent object may
         // have been replaced with a safe object while preserving existing credentials.
         merge_defaults(&mut imported, &self.schema.defaults);
@@ -1962,12 +1962,51 @@ fn strip_imported_secrets(settings: &mut Value, prefix: &str, schema: &SettingsS
     }
 }
 
+fn contains_sensitive_data(value: &Value, prefix: &str, schema: &SettingsSchema) -> bool {
+    match value {
+        Value::Object(object) => object.iter().any(|(key, child)| {
+            let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+            is_sensitive_setting_name(key)
+                || schema.resolve(&path).is_some_and(|spec| spec.sensitive)
+                || contains_sensitive_data(child, &path, schema)
+        }),
+        Value::Array(items) => items
+            .iter()
+            .any(|item| contains_sensitive_data(item, prefix, schema)),
+        _ => false,
+    }
+}
+
+fn unique_array_identities<'a>(
+    items: &'a [Value],
+    identity_key: &str,
+    require_each: bool,
+) -> Option<BTreeMap<&'a str, &'a Value>> {
+    let mut identities = BTreeMap::new();
+    for item in items {
+        let identity = item
+            .as_object()
+            .and_then(|object| object.get(identity_key))
+            .and_then(Value::as_str);
+        let Some(identity) = identity.filter(|value| !value.is_empty() && value.trim() == *value) else {
+            if require_each {
+                return None;
+            }
+            continue;
+        };
+        if identities.insert(identity, item).is_some() {
+            return None;
+        }
+    }
+    Some(identities)
+}
+
 fn restore_existing_secrets(
     current: &Value,
     imported: &mut Value,
     prefix: &str,
     schema: &SettingsSchema,
-) {
+) -> Result<(), SettingsError> {
     match (current, imported) {
         (Value::Object(current), Value::Object(imported)) => {
             for (key, current_value) in current {
@@ -1982,19 +2021,54 @@ fn restore_existing_secrets(
                     if !imported_value.is_object() {
                         *imported_value = Value::Object(Map::new());
                     }
-                    restore_existing_secrets(current_value, imported_value, &path, schema);
+                    restore_existing_secrets(current_value, imported_value, &path, schema)?;
                 } else if let Some(imported_value) = imported.get_mut(key) {
-                    restore_existing_secrets(current_value, imported_value, &path, schema);
+                    restore_existing_secrets(current_value, imported_value, &path, schema)?;
+                } else if contains_sensitive_data(current_value, &path, schema) {
+                    // Do not silently discard credentials nested below an omitted container.
+                    return Err(SettingsError::InvalidImport);
                 }
             }
         }
         (Value::Array(current), Value::Array(imported)) => {
-            for (current_value, imported_value) in current.iter().zip(imported.iter_mut()) {
-                restore_existing_secrets(current_value, imported_value, prefix, schema);
+            let contains_secrets = current
+                .iter()
+                .any(|item| contains_sensitive_data(item, prefix, schema));
+            if contains_secrets && !current.is_empty() && !imported.is_empty() {
+                // Array position is not identity: imports may reorder entries. Restore secrets
+                // only through a unique, stable record ID; never attach one record's key to
+                // another record merely because both occupy the same index.
+                let identity_keys = ["id", "provider_id", "server_id", "uuid"];
+                let (identity_key, current_by_id) = identity_keys
+                    .iter()
+                    .find_map(|identity_key| {
+                        let current_ids = unique_array_identities(current, identity_key, true)?;
+                        let imported_ids = unique_array_identities(imported, identity_key, false)?;
+                        (!imported_ids.is_empty()).then_some((*identity_key, current_ids))
+                    })
+                    .ok_or(SettingsError::InvalidImport)?;
+
+                let _ = unique_array_identities(imported, identity_key, false)
+                    .ok_or(SettingsError::InvalidImport)?;
+                for imported_item in imported.iter_mut() {
+                    let identity = imported_item
+                        .get(identity_key)
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty() && value.trim() == *value);
+                    if let Some(existing) = identity.and_then(|id| current_by_id.get(id)) {
+                        restore_existing_secrets(existing, imported_item, prefix, schema)?;
+                    }
+                }
             }
+        }
+        _ if contains_sensitive_data(current, prefix, schema) => {
+            // A type change around secret-bearing data is ambiguous. Refuse it rather than
+            // silently dropping credentials or restoring them into a different structure.
+            return Err(SettingsError::InvalidImport);
         }
         _ => {}
     }
+    Ok(())
 }
 
 fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
@@ -2971,6 +3045,56 @@ mod tests {
             b"keep-provider-secret"
         );
         assert!(!service.export().to_string().contains("attacker-secret"));
+    }
+
+    #[test]
+    fn import_restores_array_secrets_by_stable_id_after_reordering() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
+        let beta_secret = TestSecrets.protect(b"beta-secret").expect("protect Beta secret");
+        service.settings["connected_services"] = serde_json::json!([
+            {"id": "alpha", "endpoint": "https://alpha.example", "api_key": alpha_secret},
+            {"id": "beta", "endpoint": "https://beta.example", "api_key": beta_secret}
+        ]);
+
+        let mut document = service.export();
+        let services = document["settings"]["connected_services"]
+            .as_array_mut()
+            .expect("exported service array");
+        services.reverse();
+        services[0]["api_key"] = Value::String("attacker-controlled-secret".into());
+
+        service.import(&document).expect("reordered import");
+
+        let services = service.settings["connected_services"]
+            .as_array()
+            .expect("imported service array");
+        assert_eq!(services[0]["id"], "beta");
+        assert_eq!(services[0]["api_key"], beta_secret);
+        assert_eq!(services[1]["id"], "alpha");
+        assert_eq!(services[1]["api_key"], alpha_secret);
+        assert!(!service.settings.to_string().contains("attacker-controlled-secret"));
+    }
+
+    #[test]
+    fn import_rejects_reordered_secret_arrays_without_stable_identity() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
+        let beta_secret = TestSecrets.protect(b"beta-secret").expect("protect Beta secret");
+        service.settings["opaque_services"] = serde_json::json!([
+            {"endpoint": "https://alpha.example", "api_key": alpha_secret},
+            {"endpoint": "https://beta.example", "api_key": beta_secret}
+        ]);
+        let before = service.settings.clone();
+
+        let mut document = service.export();
+        document["settings"]["opaque_services"]
+            .as_array_mut()
+            .expect("exported opaque service array")
+            .reverse();
+
+        assert_eq!(service.import(&document).err(), Some(SettingsError::InvalidImport));
+        assert_eq!(service.settings, before);
     }
 
     #[test]
