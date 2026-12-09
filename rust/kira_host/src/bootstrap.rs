@@ -293,6 +293,11 @@ impl Host {
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
         crate::history::register(&mut dispatcher, store)?;
+        let skills = Arc::new(
+            kira_app::skills::SharedSkillService::new(cfg.data_dir.join("skills"))
+                .map_err(|e| e.to_string())?,
+        );
+        crate::skills::register(&mut dispatcher, skills, cfg.data_dir.clone())?;
         crate::settings::register(&mut dispatcher, settings_handle)?;
         Ok((
             Self {

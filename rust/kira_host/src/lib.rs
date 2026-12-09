@@ -5,4 +5,5 @@ pub mod chat;
 pub mod history;
 pub mod identity;
 pub mod settings;
+pub mod skills;
 pub mod sqlite_store;

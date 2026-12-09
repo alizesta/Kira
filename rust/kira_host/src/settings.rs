@@ -5,7 +5,7 @@ use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 /// Keys that widen what Kira may do or reach. They change only with a one-shot approval
 /// recorded through `grant`; there is no permissive default.
