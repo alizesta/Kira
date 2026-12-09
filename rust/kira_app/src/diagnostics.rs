@@ -4,6 +4,7 @@
 //! a one-item request queue; a timed-out probe remains occupied until it really exits.
 //! Missing, late, invalid and panicking evidence is UNKNOWN, never HEALTHY.
 
+use crate::crash_evidence::CrashEvidenceHandle;
 use crate::Service;
 use kira_core::boundary::IntoEnvelope;
 use kira_core::kernel::CorrelationId;
@@ -21,6 +22,8 @@ const MAX_PROBES: usize = 64;
 const MAX_HISTORY: usize = 256;
 const MAX_METRICS: usize = 64;
 const REPEAT_EVENT_INTERVAL: Duration = Duration::from_secs(60);
+const NO_DIAGNOSTICS_DEPENDENCIES: &[&str] = &[];
+const CRASH_EVIDENCE_DEPENDENCIES: &[&str] = &["crash_evidence"];
 static NEXT_DIAGNOSTIC_ID: AtomicU64 = AtomicU64::new(1);
 
 fn unix_millis() -> u64 {
@@ -173,17 +176,25 @@ struct ProbeWorker {
 struct ProbeWorkerExitGuard {
     busy: Arc<AtomicBool>,
     alive: Arc<AtomicBool>,
+    crash_evidence: Option<CrashEvidenceHandle>,
+    worker_name: String,
 }
 
 impl Drop for ProbeWorkerExitGuard {
     fn drop(&mut self) {
         self.busy.store(false, Ordering::Release);
         self.alive.store(false, Ordering::Release);
+        if let Some(crash_evidence) = &self.crash_evidence {
+            let _ = crash_evidence.try_record_worker_exit(&self.worker_name, None);
+        }
     }
 }
 
 impl ProbeWorker {
-    fn new(probe: HealthProbe) -> Result<Self, DiagnosticsError> {
+    fn new(
+        probe: HealthProbe,
+        crash_evidence: Option<CrashEvidenceHandle>,
+    ) -> Result<Self, DiagnosticsError> {
         let (sender, receiver) = sync_channel::<ProbeTask>(1);
         let busy = Arc::new(AtomicBool::new(false));
         let worker_busy = Arc::clone(&busy);
@@ -191,13 +202,16 @@ impl ProbeWorker {
         let alive = Arc::new(AtomicBool::new(true));
         let worker_alive = Arc::clone(&alive);
         let callback = Arc::clone(&probe.callback);
-        let thread_name = format!("KiraHealth-{}", probe.component_id);
+        let worker_name = probe.component_id.clone();
+        let thread_name = format!("KiraHealth-{worker_name}");
         thread::Builder::new()
             .name(thread_name)
             .spawn(move || {
                 let _exit_guard = ProbeWorkerExitGuard {
                     busy: exit_busy,
                     alive: worker_alive,
+                    crash_evidence,
+                    worker_name,
                 };
                 Self::worker_loop(receiver, worker_busy, callback);
             })
@@ -440,6 +454,7 @@ struct SharedDiagnostics {
     state: Mutex<DiagnosticsState>,
     probes: Mutex<BTreeMap<String, Arc<ProbeWorker>>>,
     check_gate: Mutex<()>,
+    crash_evidence: Option<CrashEvidenceHandle>,
 }
 
 #[derive(Clone)]
@@ -487,7 +502,10 @@ impl DiagnosticsHandle {
         if probes.len() >= MAX_PROBES {
             return Err(DiagnosticsError::ProbeLimitReached);
         }
-        let worker = Arc::new(ProbeWorker::new(probe.clone())?);
+        let worker = Arc::new(ProbeWorker::new(
+            probe.clone(),
+            self.shared.crash_evidence.clone(),
+        )?);
         probes.insert(probe.component_id, worker);
         // Keep the lock order stable: service state before probe map.
         drop(probes);
@@ -921,6 +939,16 @@ pub struct DiagnosticsRuntimeService {
 
 impl DiagnosticsRuntimeService {
     pub fn new() -> Self {
+        Self::build(None)
+    }
+
+    /// Attach the Runtime-owned Crash Evidence queue to native Diagnostics worker exits.
+    /// Runtime dependency ordering guarantees Diagnostics stops before Crash Evidence.
+    pub fn with_crash_evidence(crash_evidence: CrashEvidenceHandle) -> Self {
+        Self::build(Some(crash_evidence))
+    }
+
+    fn build(crash_evidence: Option<CrashEvidenceHandle>) -> Self {
         Self {
             shared: Arc::new(SharedDiagnostics {
                 state: Mutex::new(DiagnosticsState {
@@ -932,6 +960,7 @@ impl DiagnosticsRuntimeService {
                 }),
                 probes: Mutex::new(BTreeMap::new()),
                 check_gate: Mutex::new(()),
+                crash_evidence,
             }),
         }
     }
@@ -947,6 +976,14 @@ impl Default for DiagnosticsRuntimeService {
 
 impl Service for DiagnosticsRuntimeService {
     fn name(&self) -> &'static str { "diagnostics" }
+
+    fn depends_on(&self) -> &'static [&'static str] {
+        if self.shared.crash_evidence.is_some() {
+            CRASH_EVIDENCE_DEPENDENCIES
+        } else {
+            NO_DIAGNOSTICS_DEPENDENCIES
+        }
+    }
 
     fn recover(&mut self) -> Result<(), String> {
         let mut state = self.shared.state.lock().map_err(|_| "Diagnostics state lock is poisoned".to_owned())?;
@@ -999,6 +1036,53 @@ mod tests {
         let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
         runtime.start().unwrap();
         (handle, runtime)
+    }
+
+    struct CrashEvidenceCollector {
+        sender: SyncSender<crate::crash_evidence::CrashEvidence>,
+    }
+
+    impl crate::crash_evidence::CrashEvidenceSink for CrashEvidenceCollector {
+        fn record(&self, evidence: &crate::crash_evidence::CrashEvidence) -> Result<(), ()> {
+            self.sender.send(evidence.clone()).map_err(|_| ())
+        }
+    }
+
+    #[test]
+    fn health_probe_worker_exit_is_reported_before_crash_evidence_shutdown() {
+        let (evidence_tx, evidence_rx) = sync_channel(4);
+        let crash_service = crate::crash_evidence::CrashEvidenceRuntimeService::new_without_panic_hook(
+            4,
+            Arc::new(CrashEvidenceCollector { sender: evidence_tx }),
+        );
+        let diagnostics_service =
+            DiagnosticsRuntimeService::with_crash_evidence(crash_service.handle());
+        let handle = diagnostics_service.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(diagnostics_service)
+            .register(crash_service)
+            .build()
+            .expect("Runtime");
+        assert_eq!(runtime.start_order(), vec!["crash_evidence", "diagnostics"]);
+        runtime.start().expect("Runtime start");
+
+        handle.register_probe(
+            "storage",
+            Duration::from_secs(1),
+            false,
+            ProbeResult::healthy,
+        ).expect("register probe");
+        assert!(handle.unregister_probe("storage").expect("unregister probe"));
+
+        let evidence = evidence_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("health worker exit evidence");
+        assert_eq!(evidence.kind, crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(evidence.worker_name.as_deref(), Some("storage"));
+        assert_eq!(evidence.thread_name, "KiraHealth-storage");
+        assert_eq!(evidence.process_name, None);
+        assert_eq!(evidence.exit_code, None);
+        runtime.shutdown();
     }
 
     #[test]
@@ -1117,6 +1201,8 @@ mod tests {
             let _guard = ProbeWorkerExitGuard {
                 busy: Arc::clone(&busy),
                 alive: Arc::clone(&alive),
+                crash_evidence: None,
+                worker_name: "unwind-test".to_owned(),
             };
             panic!("simulated worker panic");
         }));
