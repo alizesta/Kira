@@ -101,7 +101,9 @@ fn skip_sensitive_value(
                 }
             }
         }
-    } else if value.eq_ignore_ascii_case("bearer") {
+    } else if value.eq_ignore_ascii_case("bearer")
+        || value.eq_ignore_ascii_case("basic")
+    {
         let _ = words.next();
     }
 }
@@ -434,6 +436,16 @@ mod tests {
         assert!(safe.contains("apiKey=[REDACTED]"));
         assert!(safe.contains("privateKey=[REDACTED]"));
         assert!(safe.contains("clientApiKey=[REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_basic_authorization_credentials() {
+        let safe = safe_text(
+            "Authorization: Basic dXNlcjpwYXNz",
+            1024,
+        );
+        assert!(!safe.contains("dXNlcjpwYXNz"));
+        assert!(safe.contains("Authorization=[REDACTED]"));
     }
 
     #[test]
