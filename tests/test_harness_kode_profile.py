@@ -124,6 +124,34 @@ def test_failed_terminal_transition_marks_run_failed_before_reraising():
     ]
 
 
+def test_terminal_fallback_failure_does_not_mask_completed_write_error():
+    transitions = []
+
+    class UnavailableTerminalStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            transitions.append(target)
+            if target == "completed":
+                raise OSError("completed write unavailable")
+            if target == "failed":
+                raise OSError("failed write unavailable")
+            return True
+
+    with pytest.raises(OSError, match="completed write unavailable"):
+        run_mission(Agent({"stopped": False}), UnavailableTerminalStore())
+
+    assert transitions == [
+        "admitted",
+        "context_ready",
+        "model_turn",
+        "finalizing",
+        "completed",
+        "failed",
+    ]
+
+
 def test_false_run_store_transition_blocks_kode_execution():
     class RejectingStore:
         def create(self, *args):
