@@ -12,6 +12,8 @@ class RunRecorder:
 
     def to(self, *targets):
         for target in targets:
-            self.store.apply(self.run_id, target.value, self.sequence, int(time.time()))
+            result = self.store.apply(self.run_id, target.value, self.sequence, int(time.time()))
+            if result is False:
+                raise RuntimeError(f"Could not persist Harness Run transition: {target.value}")
             self.sequence += 1
             self.status = target
