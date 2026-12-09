@@ -64,6 +64,16 @@ class StartupHealthTests(unittest.TestCase):
             self.assertFalse((guard / "other.json").exists())
 
 
+
+    def test_entrypoint_progress_precedes_bootstrap_import(self):
+        source = (Path(__file__).resolve().parents[1] / "kira" / "main.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertLess(
+            source.index("signal_startup_progress"),
+            source.index("from .ui.bootstrap import run_application"),
+        )
+
     def test_progress_record_is_nonce_bound_and_contains_only_startup_metadata(self):
         with tempfile.TemporaryDirectory() as temporary:
             guard = Path(temporary) / "startup_guard"

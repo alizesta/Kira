@@ -8,6 +8,15 @@ from __future__ import annotations
 
 def main() -> None:
     """Start Kira through the application composition root."""
+    # Record the entrypoint before importing the Qt composition graph. This is
+    # intentionally best-effort so diagnostics can never prevent normal launch.
+    try:
+        from .startup_health import signal_startup_progress
+
+        signal_startup_progress("entrypoint_importing_bootstrap")
+    except Exception:  # noqa: BLE001 - startup diagnostics are never authoritative
+        pass
+
     from .ui.bootstrap import run_application
 
     run_application()
