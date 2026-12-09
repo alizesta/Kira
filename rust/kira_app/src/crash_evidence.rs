@@ -850,6 +850,39 @@ mod tests {
         assert_eq!(records[2].process_name.as_deref(), Some("worker"));
     }
 
+    struct PanicOnceSink {
+        calls: AtomicUsize,
+        delivered: SyncSender<u64>,
+    }
+
+    impl CrashEvidenceSink for PanicOnceSink {
+        fn record(&self, evidence: &CrashEvidence) -> Result<(), ()> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("simulated crash evidence sink failure");
+            }
+            self.delivered.send(evidence.sequence).map_err(|_| ())
+        }
+    }
+
+    #[test]
+    fn sink_panic_isolated_and_worker_processes_later_evidence() {
+        let (delivered_tx, delivered_rx) = sync_channel(1);
+        let sink = Arc::new(PanicOnceSink {
+            calls: AtomicUsize::new(0),
+            delivered: delivered_tx,
+        });
+        let mut queue = CrashEvidenceQueue::new(2, sink).expect("queue");
+
+        assert!(queue.try_record(evidence(1)));
+        assert!(queue.try_record(evidence(2)));
+        assert_eq!(
+            delivered_rx.recv_timeout(Duration::from_secs(1)).expect("second record delivered"),
+            2
+        );
+        assert_eq!(queue.sink_failure_count(), 1);
+        assert_eq!(queue.shutdown(), CrashEvidenceShutdown::Stopped);
+    }
+
     #[test]
     fn shutdown_timeout_accepts_maximum_duration_without_overflow() {
         let sink = Arc::new(BlockingSink {
