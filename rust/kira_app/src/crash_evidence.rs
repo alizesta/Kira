@@ -230,7 +230,7 @@ impl CrashEvidenceQueue {
             }
             Err(RecvTimeoutError::Timeout) => {
                 self.stop_requested.store(true, Ordering::Release);
-                self.worker.take(); // dropping JoinHandle detaches the unresponsive worker
+                drop(self.worker.take()); // dropping JoinHandle detaches the unresponsive worker
                 CrashEvidenceShutdown::TimedOut
             }
         }
