@@ -2,9 +2,30 @@
 //! events are interleaved as their own lines). A Tauri shell calls the same `Host`.
 use kira_host::bootstrap::{iso_now, Host, HostConfig};
 use std::io::{BufRead, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-fn main() {
+fn drain_events_until_stopped(
+    host: Arc<Host>,
+    output: Arc<Mutex<std::io::Stdout>>,
+    stop: Arc<AtomicBool>,
+) -> Result<(), ()> {
+    while !stop.load(Ordering::Acquire) {
+        for line in host.drain_events(&iso_now()) {
+            let mut writer = output.lock().map_err(|_| ())?;
+            writeln!(writer, "{line}").map_err(|_| ())?;
+            writer.flush().map_err(|_| ())?;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
     let dir = std::env::args()
         .nth(1)
         .map(std::path::PathBuf::from)
@@ -17,30 +38,56 @@ fn main() {
         Ok((h, rt)) => (Arc::new(h), rt),
         Err(e) => {
             eprintln!("kira-hostd: cannot start: {e}");
-            std::process::exit(2);
+            return ExitCode::from(2);
         }
     };
+
     let out = Arc::new(Mutex::new(std::io::stdout()));
-    let (h, o) = (host.clone(), out.clone());
-    std::thread::spawn(move || loop {
-        for line in h.drain_events(&iso_now()) {
-            if let Ok(mut w) = o.lock() {
-                let _ = writeln!(w, "{line}");
-                let _ = w.flush();
-            }
+    let stop = Arc::new(AtomicBool::new(false));
+    let (done_tx, done_rx) = sync_channel(1);
+    let worker_host = Arc::clone(&host);
+    let worker_output = Arc::clone(&out);
+    let worker_stop = Arc::clone(&stop);
+    let crash_evidence = host.crash_evidence_handle();
+    let event_worker = match std::thread::Builder::new()
+        .name("kira-host-event-drain".to_owned())
+        .spawn(move || {
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                drain_events_until_stopped(worker_host, worker_output, worker_stop)
+            }));
+            let exit_code = Some(if matches!(result, Ok(Ok(()))) { 0 } else { 1 });
+            let _ = crash_evidence.try_record_worker_exit("host_event_drainer", exit_code);
+            let _ = done_tx.send(());
+        })
+    {
+        Ok(worker) => worker,
+        Err(error) => {
+            eprintln!("kira-hostd: cannot start event worker: {error}");
+            host.close();
+            runtime.shutdown();
+            return ExitCode::from(3);
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    });
+    };
+
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         if line.trim().is_empty() {
             continue;
         }
-        let resp = host.handle(&line);
-        if let Ok(mut w) = out.lock() {
-            let _ = writeln!(w, "{resp}");
-            let _ = w.flush();
+        let response = host.handle(&line);
+        if let Ok(mut writer) = out.lock() {
+            let _ = writeln!(writer, "{response}");
+            let _ = writer.flush();
         }
+    }
+
+    stop.store(true, Ordering::Release);
+    if done_rx.recv_timeout(Duration::from_millis(250)).is_ok() {
+        let _ = event_worker.join();
+    } else {
+        // A blocked stdout writer must not hold host Runtime shutdown indefinitely.
+        drop(event_worker);
     }
     host.close();
     runtime.shutdown();
+    ExitCode::SUCCESS
 }
