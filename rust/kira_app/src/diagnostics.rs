@@ -167,6 +167,19 @@ struct ProbeWorker {
     probe: HealthProbe,
     sender: SyncSender<ProbeTask>,
     busy: Arc<AtomicBool>,
+    alive: Arc<AtomicBool>,
+}
+
+struct ProbeWorkerExitGuard {
+    busy: Arc<AtomicBool>,
+    alive: Arc<AtomicBool>,
+}
+
+impl Drop for ProbeWorkerExitGuard {
+    fn drop(&mut self) {
+        self.busy.store(false, Ordering::Release);
+        self.alive.store(false, Ordering::Release);
+    }
 }
 
 impl ProbeWorker {
@@ -174,13 +187,22 @@ impl ProbeWorker {
         let (sender, receiver) = sync_channel::<ProbeTask>(1);
         let busy = Arc::new(AtomicBool::new(false));
         let worker_busy = Arc::clone(&busy);
+        let exit_busy = Arc::clone(&busy);
+        let alive = Arc::new(AtomicBool::new(true));
+        let worker_alive = Arc::clone(&alive);
         let callback = Arc::clone(&probe.callback);
         let thread_name = format!("KiraHealth-{}", probe.component_id);
         thread::Builder::new()
             .name(thread_name)
-            .spawn(move || Self::worker_loop(receiver, worker_busy, callback))
+            .spawn(move || {
+                let _exit_guard = ProbeWorkerExitGuard {
+                    busy: exit_busy,
+                    alive: worker_alive,
+                };
+                Self::worker_loop(receiver, worker_busy, callback);
+            })
             .map_err(|_| DiagnosticsError::WorkerUnavailable)?;
-        Ok(Self { probe, sender, busy })
+        Ok(Self { probe, sender, busy, alive })
     }
 
     fn worker_loop(
@@ -216,8 +238,15 @@ impl ProbeWorker {
     }
 
     fn run(&self) -> Result<ProbeCompletion, &'static str> {
+        if !self.alive.load(Ordering::Acquire) {
+            return Err("PROBE_WORKER_EXITED");
+        }
         if self.busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
-            return Err("PROBE_STILL_RUNNING");
+            return if self.alive.load(Ordering::Acquire) {
+                Err("PROBE_STILL_RUNNING")
+            } else {
+                Err("PROBE_WORKER_EXITED")
+            };
         }
 
         let (reply, response) = sync_channel(1);
@@ -241,7 +270,7 @@ impl ProbeWorker {
     }
 
     fn is_busy(&self) -> bool {
-        self.busy.load(Ordering::Acquire)
+        self.busy.load(Ordering::Acquire) && self.alive.load(Ordering::Acquire)
     }
 }
 
@@ -967,6 +996,38 @@ mod tests {
         assert_eq!(run.snapshot.overall, HealthStatus::Healthy);
         assert!(run.snapshot.complete);
         runtime.shutdown();
+    }
+
+    #[test]
+    fn worker_exit_clears_busy_and_is_reported_explicitly() {
+        let probe = HealthProbe::new(
+            "worker-exit",
+            Duration::from_millis(50),
+            false,
+            ProbeResult::healthy,
+        )
+        .expect("probe");
+        let worker = ProbeWorker::new(probe).expect("worker");
+        worker.busy.store(true, Ordering::Release);
+        worker.alive.store(false, Ordering::Release);
+        assert_eq!(worker.run(), Err("PROBE_WORKER_EXITED"));
+        assert!(!worker.is_busy());
+    }
+
+    #[test]
+    fn worker_exit_guard_clears_state_during_unwind() {
+        let busy = Arc::new(AtomicBool::new(true));
+        let alive = Arc::new(AtomicBool::new(true));
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = ProbeWorkerExitGuard {
+                busy: Arc::clone(&busy),
+                alive: Arc::clone(&alive),
+            };
+            panic!("simulated worker panic");
+        }));
+        assert!(result.is_err());
+        assert!(!busy.load(Ordering::Acquire));
+        assert!(!alive.load(Ordering::Acquire));
     }
 
     #[test]
