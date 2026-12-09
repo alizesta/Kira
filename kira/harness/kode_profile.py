@@ -85,13 +85,20 @@ def run_mission(agent, store=None, character_id: str = "kira") -> dict:
         except Exception as exc:  # noqa: BLE001 - preserve the original Kode failure if terminal persistence also fails
             trace("kode_run_terminal_error", run_id=run_id, error=type(exc).__name__)
         raise
-    if result.get("stopped"):
-        mission.to(S.CANCELLED)
-    elif result.get("resume_available"):                       # ended without a verified delivery
-        mission.to(S.FAILED)
-    else:
-        if mission.status == S.CONTEXT_READY:
-            mission.to(S.MODEL_TURN)
-        mission.to(S.FINALIZING, S.COMPLETED)
+    try:
+        if result.get("stopped"):
+            mission.to(S.CANCELLED)
+        elif result.get("resume_available"):                   # ended without a verified delivery
+            mission.to(S.FAILED)
+        else:
+            if mission.status == S.CONTEXT_READY:
+                mission.to(S.MODEL_TURN)
+            mission.to(S.FINALIZING, S.COMPLETED)
+    except BaseException:
+        try:
+            mission.to(S.FAILED)
+        except Exception as exc:  # noqa: BLE001 - preserve the original terminal persistence error
+            trace("kode_run_terminal_error", run_id=run_id, error=type(exc).__name__)
+        raise
     trace("kode_run_end", run_id=run_id, actions=mission.actions, approvals=mission.approvals)
     return result
