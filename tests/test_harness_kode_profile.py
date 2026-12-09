@@ -45,6 +45,14 @@ def test_crash_is_recorded_and_reraised():
         run_mission(Agent(KeyError("x")), store)
     assert store.seen[-1] == "failed"
 
+def test_invalid_kode_result_is_recorded_as_failed():
+    store = Store()
+
+    with pytest.raises(TypeError, match="Kode agent returned an invalid result"):
+        run_mission(Agent(None), store)
+
+    assert store.seen[-1] == "failed"
+
 def test_run_store_admission_failure_blocks_kode_execution():
     class UnavailableStore:
         def create(self, *args):
