@@ -5,6 +5,8 @@ use crate::Service;
 use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{
@@ -73,6 +75,94 @@ fn sanitize_thread_name(value: &str) -> String {
 pub trait CrashEvidenceSink: Send + Sync + 'static {
     /// Implementations must be bounded; they run on the evidence worker, never in the panic hook.
     fn record(&self, evidence: &CrashEvidence) -> Result<(), ()>;
+}
+
+/// Hard ceiling for the append-only JSONL crash evidence file.
+pub const MAX_CRASH_EVIDENCE_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+struct CrashEvidenceFileState {
+    file: File,
+    bytes_written: u64,
+    failed: bool,
+}
+
+/// Durable, bounded JSONL persistence for metadata-only crash evidence.
+///
+/// The caller must open the file inside the application's ACL-restricted data
+/// directory and transfer exclusive ownership of the handle to this sink.
+pub struct JsonlCrashEvidenceFileSink {
+    state: Mutex<CrashEvidenceFileState>,
+    max_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CrashEvidenceFileSinkError {
+    InvalidLimit,
+    FileUnavailable,
+    ExistingFileTooLarge,
+}
+
+impl std::fmt::Display for CrashEvidenceFileSinkError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidLimit => "crash evidence file size limit is invalid",
+            Self::FileUnavailable => "crash evidence file is unavailable",
+            Self::ExistingFileTooLarge => "existing crash evidence file exceeds its size limit",
+        })
+    }
+}
+
+impl std::error::Error for CrashEvidenceFileSinkError {}
+
+impl JsonlCrashEvidenceFileSink {
+    pub fn new(file: File, max_bytes: u64) -> Result<Self, CrashEvidenceFileSinkError> {
+        if max_bytes == 0 || max_bytes > MAX_CRASH_EVIDENCE_FILE_BYTES {
+            return Err(CrashEvidenceFileSinkError::InvalidLimit);
+        }
+        let bytes_written = file.metadata()
+            .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?
+            .len();
+        if bytes_written > max_bytes {
+            return Err(CrashEvidenceFileSinkError::ExistingFileTooLarge);
+        }
+        let mut file = file;
+        file.seek(SeekFrom::End(0))
+            .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
+        Ok(Self {
+            state: Mutex::new(CrashEvidenceFileState {
+                file,
+                bytes_written,
+                failed: false,
+            }),
+            max_bytes,
+        })
+    }
+}
+
+impl CrashEvidenceSink for JsonlCrashEvidenceFileSink {
+    fn record(&self, evidence: &CrashEvidence) -> Result<(), ()> {
+        let mut line = serde_json::to_vec(evidence).map_err(|_| ())?;
+        line.push(b'\n');
+        let record_bytes = u64::try_from(line.len()).map_err(|_| ())?;
+        let mut state = self.state.lock().map_err(|_| ())?;
+        if state.failed {
+            return Err(());
+        }
+        let next_size = state.bytes_written.checked_add(record_bytes).ok_or(())?;
+        if next_size > self.max_bytes {
+            return Err(());
+        }
+        let write_result = state.file
+            .seek(SeekFrom::End(0))
+            .and_then(|_| state.file.write_all(&line))
+            .and_then(|_| state.file.sync_data());
+        if write_result.is_err() {
+            state.failed = true;
+            return Err(());
+        }
+        state.bytes_written = next_size;
+        Ok(())
+    }
 }
 
 enum CrashMessage {
@@ -576,6 +666,36 @@ mod tests {
         thread::sleep(Duration::from_millis(30));
         assert_eq!(sink.calls.load(Ordering::Acquire), 1); // queued evidence is abandoned after timeout
         assert!(!queue.try_record(evidence(3))); // shutdown closes admission
+    }
+
+    #[test]
+    fn jsonl_crash_evidence_file_sink_persists_with_a_hard_size_limit() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create crash evidence file");
+        let record = evidence(42);
+        let max_bytes = serde_json::to_vec(&record).expect("serialize test record").len() as u64 + 1;
+        let sink = JsonlCrashEvidenceFileSink::new(file, max_bytes).expect("bounded file sink");
+
+        assert!(sink.record(&record).is_ok());
+        assert!(sink.record(&record).is_err()); // the file never grows past its configured ceiling
+        drop(sink);
+
+        let contents = fs::read_to_string(&path).expect("read persisted evidence");
+        assert_eq!(contents.lines().count(), 1);
+        let restored: CrashEvidence = serde_json::from_str(contents.trim()).expect("JSONL record");
+        assert_eq!(restored, record);
+        fs::remove_file(path).expect("remove test evidence file");
     }
 
     #[test]
