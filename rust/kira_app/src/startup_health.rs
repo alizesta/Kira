@@ -517,6 +517,10 @@ mod tests {
         assert_eq!(healthy["nonce"], "0123456789abcdef0123456789abcdef");
         assert_eq!(healthy["revision"], "0123456789abcdef0123456789abcdef01234567");
         assert_eq!(healthy["pid"], std::process::id());
+        assert_eq!(
+            healthy["parent_pid"].as_u64(),
+            parent_process_id().map(u64::from)
+        );
         assert!(healthy["timestamp"].as_str().is_some_and(|value| value.ends_with('Z')));
         runtime.shutdown();
         assert!(handle.mark_clean_shutdown().expect("clean shutdown"));
