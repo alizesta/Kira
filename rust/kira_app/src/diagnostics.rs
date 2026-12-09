@@ -1015,6 +1015,29 @@ mod tests {
     }
 
     #[test]
+    fn disconnected_probe_worker_is_reported_not_marked_busy() {
+        let probe = HealthProbe::new(
+            "disconnected-worker",
+            Duration::from_millis(50),
+            false,
+            ProbeResult::healthy,
+        )
+        .expect("probe");
+        let (sender, receiver) = sync_channel::<ProbeTask>(1);
+        drop(receiver);
+        let worker = ProbeWorker {
+            probe,
+            sender,
+            busy: Arc::new(AtomicBool::new(false)),
+            alive: Arc::new(AtomicBool::new(true)),
+        };
+
+        assert_eq!(worker.run(), Err("PROBE_WORKER_EXITED"));
+        assert!(!worker.is_busy());
+        assert!(!worker.busy.load(Ordering::Acquire));
+    }
+
+    #[test]
     fn worker_exit_guard_clears_state_during_unwind() {
         let busy = Arc::new(AtomicBool::new(true));
         let alive = Arc::new(AtomicBool::new(true));
