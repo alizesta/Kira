@@ -9,6 +9,10 @@ use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+fn write_redacted_panic_notice(output: &mut impl Write) -> std::io::Result<()> {
+    writeln!(output, "kira-hostd: panic captured; details redacted")
+}
+
 fn drain_events_until_stopped(
     host: Arc<Host>,
     output: Arc<Mutex<std::io::Stdout>>,
@@ -47,7 +51,7 @@ fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {
         let stderr = std::io::stderr();
         let mut output = stderr.lock();
-        let _ = writeln!(output, "kira-hostd: panic captured; details redacted");
+        let _ = write_redacted_panic_notice(&mut output);
     }));
     if let Err(error) = host.install_crash_evidence_panic_hook() {
         eprintln!("kira-hostd: cannot install crash evidence hook: {error}");
@@ -104,4 +108,36 @@ fn main() -> ExitCode {
     host.close();
     runtime.shutdown();
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_redacted_panic_notice;
+    use std::io::{self, Write};
+
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed"))
+        }
+    }
+
+    #[test]
+    fn redacted_panic_fallback_emits_only_a_fixed_payload_free_notice() {
+        let mut output = Vec::new();
+        write_redacted_panic_notice(&mut output).expect("write fixed notice");
+        let notice = String::from_utf8(output).expect("UTF-8 notice");
+        assert_eq!(notice, "kira-hostd: panic captured; details redacted\\n");
+        assert!(!notice.contains("secret panic payload"));
+    }
+
+    #[test]
+    fn redacted_panic_fallback_returns_io_errors_without_panicking() {
+        assert!(write_redacted_panic_notice(&mut FailingWriter).is_err());
+    }
 }
