@@ -502,7 +502,9 @@ mod tests {
         let sink = Arc::new(ImmediateSink { records: Mutex::new(Vec::new()) });
         let mut queue = CrashEvidenceQueue::new(2, sink.clone()).expect("queue");
         let sender = queue.sender.clone();
-        let producer = ProducerGuard::try_acquire(&queue.accepting, &queue.active_producers)
+        let accepting = Arc::clone(&queue.accepting);
+        let active_producers = Arc::clone(&queue.active_producers);
+        let producer = ProducerGuard::try_acquire(&accepting, &active_producers)
             .expect("producer admission");
         let (shutdown_tx, shutdown_rx) = sync_channel(1);
 
