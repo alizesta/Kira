@@ -78,7 +78,7 @@ def test_legacy_backups_remain_supported_but_v2_manifest_cannot_be_missing():
 def test_startup_guard_has_one_recovery_function_and_no_duplicate_helpers():
     guard = (ROOT / "scripts" / "startup_guard.ps1").read_text(encoding="utf-8")
     functions = re.findall(
-        r"(?m)^function\\s+([A-Za-z][A-Za-z0-9_-]*)\\s*\\{",
+        r"(?m)^function\s+([A-Za-z][A-Za-z0-9_-]*)\s*\{",
         guard,
     )
     assert functions
