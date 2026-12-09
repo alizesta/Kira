@@ -947,7 +947,8 @@ mod tests {
         let sink = JsonlCrashEvidenceFileSink::new(file, max_bytes).expect("bounded file sink");
 
         assert!(sink.record(&record).is_ok());
-        assert!(sink.record(&record).is_err()); // the file never grows past its configured ceiling
+        assert!(sink.record(&record).is_err()); // capacity exhaustion closes the sink
+        assert!(sink.record(&record).is_err()); // a closed sink rejects all later records
         drop(sink);
 
         let contents = fs::read_to_string(&path).expect("read persisted evidence");
