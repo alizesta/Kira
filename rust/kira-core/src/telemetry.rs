@@ -364,6 +364,19 @@ fn is_compact_jwt(value: &str) -> bool {
         })
 }
 
+fn quoted_path_remainder(value: &str) -> Option<(char, &str)> {
+    let candidate = value
+        .split_once('=')
+        .map(|(_, remainder)| remainder)
+        .unwrap_or(value);
+    let quote = candidate.chars().next()?;
+    if !matches!(quote, '"' | '\'') {
+        return None;
+    }
+    let remainder = candidate.get(quote.len_utf8()..)?;
+    is_private_path_token(remainder).then_some((quote, remainder))
+}
+
 fn safe_text(value: &str, limit: usize) -> String {
     // Bound the input before tokenization so sanitizing hostile fields cannot
     // allocate an unbounded temporary buffer.
@@ -426,6 +439,15 @@ fn safe_text(value: &str, limit: usize) -> String {
             output.push_str("[REDACTED]");
         } else if is_private_path_token(word) {
             output.push_str("[PATH_REDACTED]");
+            if let Some((quote, remainder)) = quoted_path_remainder(word) {
+                if !has_closing_quote(remainder, quote) {
+                    while let Some(part) = words.next() {
+                        if has_closing_quote(part, quote) {
+                            break;
+                        }
+                    }
+                }
+            }
         } else {
             output.push_str(word);
         }
@@ -853,6 +875,30 @@ mod tests {
         assert!(!safe.contains(r#"C:\Users"#));
         assert!(!safe.contains("AppData"));
         assert!(safe.contains("[PATH_REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_complete_quoted_paths_with_spaces() {
+        let unix = safe_text(
+            r#"failed to open "/home/alize/My Documents/Kira/private/settings.json" denied"#,
+            1024,
+        );
+        assert!(!unix.contains("/home"));
+        assert!(!unix.contains("My"));
+        assert!(!unix.contains("Documents"));
+        assert!(!unix.contains("settings.json"));
+        assert!(unix.contains("[PATH_REDACTED]"));
+        assert!(unix.contains("denied"));
+
+        let windows = safe_text(
+            r#"failed to open file="C:\Users\Alize\Project Kira\private\config.json" denied"#,
+            1024,
+        );
+        assert!(!windows.contains("Users"));
+        assert!(!windows.contains("Project Kira"));
+        assert!(!windows.contains("config.json"));
+        assert!(windows.contains("[PATH_REDACTED]"));
+        assert!(windows.contains("denied"));
     }
 
     #[test]
