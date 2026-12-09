@@ -1598,10 +1598,9 @@ fn is_sensitive_setting_name(key: &str) -> bool {
     let leaf = key.to_ascii_lowercase();
     matches!(
         leaf.as_str(),
-        "key" | "api_key" | "apikey" | "secret" | "secret_key" | "client_secret"
-            | "password" | "passwd" | "token" | "access_token" | "refresh_token"
-            | "credential" | "credentials" | "private_key" | "signing_key" | "encryption_key"
-    ) || leaf.ends_with("_key")
+        "api_key" | "apikey" | "secret" | "client_secret" | "password" | "passwd"
+            | "access_token" | "refresh_token" | "credential" | "credentials" | "private_key"
+    ) || leaf.ends_with("_api_key")
         || leaf.ends_with("_token")
         || leaf.ends_with("_secret")
         || leaf.ends_with("_password")
