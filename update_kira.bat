@@ -122,16 +122,17 @@ if errorlevel 1 (
 )
 
 echo.
-echo [2/4] Preserving local tracked edits...
-git diff --quiet >nul 2>&1
-set "WORKTREE_DIRTY=%ERRORLEVEL%"
-git diff --cached --quiet >nul 2>&1
-if errorlevel 1 set "WORKTREE_DIRTY=1"
+echo [2/4] Preserving local tracked and untracked edits...
+set "WORKTREE_DIRTY=0"
+for /f "delims=" %%S in ('git status --porcelain --untracked-files=normal') do set "WORKTREE_DIRTY=1"
 if "%WORKTREE_DIRTY%"=="1" (
-  git stash push -m "kira-auto-update-backup"
-  if errorlevel 1 goto :git_fail
-  powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $stash=(git -C $env:KIRA_REPO_DIR rev-parse -q --verify refs/stash 2>$null); if($LASTEXITCODE -eq 0){[IO.File]::WriteAllText((Join-Path $snapshot 'PRE_UPDATE_STASH.txt'),$stash.Trim())}"
-  if errorlevel 1 goto :git_fail
+  git stash push --include-untracked -m "kira-auto-update-backup"
+  if errorlevel 1 goto :stash_fail
+  set "WORKTREE_DIRTY=0"
+  for /f "delims=" %%S in ('git status --porcelain --untracked-files=normal') do set "WORKTREE_DIRTY=1"
+  if "%WORKTREE_DIRTY%"=="1" goto :stash_fail
+  powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $stash=(git -C $env:KIRA_REPO_DIR rev-parse -q --verify refs/stash 2>$null); if($LASTEXITCODE -eq 0){[IO.File]::WriteAllText((Join-Path $snapshot 'PRE_UPDATE_STASH.txt'),$stash.Trim())} else { exit 1 }"
+  if errorlevel 1 goto :stash_fail
 )
 
 echo [3/4] Downloading only changed project files...
@@ -212,6 +213,14 @@ echo.
 echo [ERROR] Git checkout completed, but local files do not match origin/%BRANCH%.
 echo The updater did not report success. Check the Git status and retry.
 if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] Run rollback.bat to restore the pre-update revision.
+pause
+exit /b 1
+
+:stash_fail
+echo.
+echo [ERROR] Local changes could not be safely stashed. No update was applied.
+echo Your working files and the pre-update backup have been left in place.
+if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] Review backup_prev before retrying.
 pause
 exit /b 1
 
