@@ -174,3 +174,8 @@ A parent key classified as sensitive (for example `credentials`) previously stop
 
 
 Stable-ID uniqueness is now explicitly covered as well: `import_rejects_duplicate_ids_in_secret_arrays` rejects duplicated record IDs and verifies the live Settings tree remains unchanged. KRP-020 now has **38 regression tests authored, 0 run here**. Source/test commit: `caf7c373b5cf6c915a84dbeb32a0a98d40db5138`.
+
+
+### Malformed object-parent recovery — 2026-12-09
+
+`merge_defaults()` previously ignored an existing non-object value when the canonical default at that path was an object. A malformed parent such as `providers: "malformed"` therefore blocked all nested schema defaults; `validate_known_settings()` could not see those child paths to repair them. It now replaces only that malformed parent subtree with the canonical object defaults and retains unrelated sibling settings. Added `malformed_object_parent_is_replaced_without_deleting_sibling_settings`. KRP-020 now has **39 regression tests authored, 0 run here**. Source/test commit: `c7f056d690e21fa5124aff95b6c0bb74001055a1`.
