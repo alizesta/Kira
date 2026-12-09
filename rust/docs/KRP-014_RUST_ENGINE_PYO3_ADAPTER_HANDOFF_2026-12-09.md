@@ -63,6 +63,7 @@
 The source bridge and caller wiring have continued beyond the initial handoff:
 
 - The PyO3 verifier adapter now distinguishes a missing verifier (`None`) from a verifier that raises or returns an invalid type (`Some(false)`). A verifier failure can no longer be silently treated as a successful unverified action.
+- A subsequent source review removed an accidentally duplicated `ActionPort::verify` method definition in `python_engine.rs`; the crate previously had two implementations of the same trait method and could not compile. The retained implementation preserves the missing-verifier/failed-verifier distinction above. This source correction has not yet been compile-verified.
 - PyO3 `cancel()` sets the atomic signal before attempting a nonblocking lock. It returns immediately when an active Engine owns the lock, allowing a Python callback to cancel its own Run without deadlocking. A paused Run is transitioned to Cancelled immediately and its durable pending row is consumed.
 - Cancellation is not reset on `submit` or `resume`; the per-Run Engine is one-shot. A cancel signal set before admission is honoured and prevents the model provider from running.
 - Restoring into an Engine that already owns a Run is rejected. This prevents a second checkpoint from replacing a live or paused in-memory Run.
