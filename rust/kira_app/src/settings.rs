@@ -2502,6 +2502,40 @@ mod tests {
     }
 
     #[test]
+    fn failed_import_keeps_all_values_revision_and_events_unchanged() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let repository = MemoryRepository {
+            fail_commits: Some(Arc::clone(&fail_commits)),
+            ..MemoryRepository::default()
+        };
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(repository, Some(events));
+        let mut document = service.export();
+        document["settings"]["enabled"] = Value::Bool(false);
+        document["settings"]["network_policy"] = Value::String("cloud_permitted".into());
+        let revision_before = service.revision();
+        let event_count_before = log.0.lock().expect("event log").len();
+
+        fail_commits.store(true, Ordering::SeqCst);
+        assert_eq!(
+            service.import(&document).err(),
+            Some(SettingsError::Persistence)
+        );
+
+        assert_eq!(
+            service.get("enabled", None).expect("unchanged preference"),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            service.get("network_policy", None).expect("unchanged connection setting"),
+            Value::String("local_only".into())
+        );
+        assert_eq!(service.revision(), revision_before);
+        assert_eq!(log.0.lock().expect("event log").len(), event_count_before);
+    }
+
+    #[test]
     fn stale_repository_revision_is_rejected() {
         let mut repo = MemoryRepository::default();
         repo.commit(0, &serde_json::json!({"settings_version": 11})).expect("first commit");
