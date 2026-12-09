@@ -2060,6 +2060,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn generated_schema_projection_matches_v11_sensitive_and_default_contracts() {
+        let generated = include_str!(concat!(
+            env!("OUT_DIR"),
+            "/settings_schema_v11.json"
+        ));
+        let schema = SettingsSchema::from_json(generated).expect("generated v11 schema");
+
+        assert_eq!(schema.version(), CURRENT_SETTINGS_SCHEMA_VERSION);
+        assert_eq!(
+            read_path(&schema.defaults, "network_policy").and_then(Value::as_str),
+            Some("cloud_permitted")
+        );
+        for key in [
+            "tavily_api_key",
+            "providers.groq.api_key",
+            "providers.cloudflare.api_key",
+            "providers.mistral.api_key",
+            "providers.openrouter.api_key",
+        ] {
+            let spec = schema.resolve(key).unwrap_or_else(|| panic!("generated schema is missing {key}"));
+            assert!(spec.sensitive, "generated schema must mark {key} sensitive");
+            assert_eq!(spec.default, Value::String(String::new()), "secret default for {key} must be empty");
+        }
+    }
+
     fn schema() -> SettingsSchema {
         let defaults = serde_json::json!({
             "settings_version": 11,
