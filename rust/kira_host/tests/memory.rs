@@ -137,3 +137,26 @@ fn route_settings_validate_against_the_table() {
     host.close();
     rt.shutdown();
 }
+
+#[test]
+fn voice_settings_only_touch_voice_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let s = call(&host, "voice.settings_snapshot", json!({}));
+    assert_eq!(s["ok"], true, "{s}");
+    let u = call(
+        &host,
+        "voice.update_settings",
+        json!({"values":{"voice_rate":12}}),
+    );
+    assert_eq!(u["ok"], true, "{u}");
+    assert_eq!(u["payload"]["values"]["voice_rate"], 12);
+    let bad = call(
+        &host,
+        "voice.update_settings",
+        json!({"values":{"network_policy":"cloud_permitted"}}),
+    );
+    assert_eq!(bad["ok"], false);
+    host.close();
+    rt.shutdown();
+}

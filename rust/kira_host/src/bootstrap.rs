@@ -315,6 +315,7 @@ impl Host {
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
+        crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::providers::register(&mut dispatcher, table, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
         crate::emotion::register(&mut dispatcher, emotion)?;
