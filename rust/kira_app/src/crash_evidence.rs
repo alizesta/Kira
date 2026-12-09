@@ -214,7 +214,7 @@ impl CrashEvidenceQueue {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
                         self.stop_requested.store(true, Ordering::Release);
-                        self.worker.take(); // dropping JoinHandle detaches the unresponsive worker
+                        drop(self.worker.take()); // dropping JoinHandle detaches the unresponsive worker
                         return CrashEvidenceShutdown::TimedOut;
                     }
                     thread::sleep(remaining.min(Duration::from_millis(5)));
@@ -225,7 +225,7 @@ impl CrashEvidenceQueue {
         let remaining = deadline.saturating_duration_since(Instant::now());
         match self.done.recv_timeout(remaining) {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                self.worker.take(); // completion is signalled before the handle is discarded
+                drop(self.worker.take()); // completion is signalled before the handle is discarded
                 CrashEvidenceShutdown::Stopped
             }
             Err(RecvTimeoutError::Timeout) => {
