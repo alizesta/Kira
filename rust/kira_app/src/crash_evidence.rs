@@ -6,7 +6,7 @@ use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::fs::File;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{
@@ -169,8 +169,9 @@ struct CrashEvidenceFileState {
 
 /// Durable, bounded JSONL persistence for metadata-only crash evidence.
 ///
-/// The caller must open the file inside the application's ACL-restricted data
-/// directory and transfer exclusive ownership of the handle to this sink.
+/// The caller must open the file for read/append inside the application's ACL-restricted
+/// data directory and transfer exclusive ownership of the handle to this sink. Existing
+/// non-empty JSONL files must end at a complete newline boundary.
 pub struct JsonlCrashEvidenceFileSink {
     state: Mutex<CrashEvidenceFileState>,
     max_bytes: u64,
@@ -181,6 +182,7 @@ pub enum CrashEvidenceFileSinkError {
     InvalidLimit,
     FileUnavailable,
     ExistingFileTooLarge,
+    IncompleteLastRecord,
 }
 
 impl std::fmt::Display for CrashEvidenceFileSinkError {
@@ -189,6 +191,7 @@ impl std::fmt::Display for CrashEvidenceFileSinkError {
             Self::InvalidLimit => "crash evidence file size limit is invalid",
             Self::FileUnavailable => "crash evidence file is unavailable",
             Self::ExistingFileTooLarge => "existing crash evidence file exceeds its size limit",
+            Self::IncompleteLastRecord => "existing crash evidence file ends with an incomplete JSONL record",
         })
     }
 }
@@ -201,6 +204,7 @@ impl IntoEnvelope for CrashEvidenceFileSinkError {
             Self::InvalidLimit => "diagnostics.crash_evidence.invalid_limit",
             Self::FileUnavailable => "diagnostics.crash_evidence.file_unavailable",
             Self::ExistingFileTooLarge => "diagnostics.crash_evidence.file_too_large",
+            Self::IncompleteLastRecord => "diagnostics.crash_evidence.incomplete_last_record",
         }
     }
 
@@ -209,6 +213,7 @@ impl IntoEnvelope for CrashEvidenceFileSinkError {
             Self::InvalidLimit => "The crash evidence file limit is invalid.",
             Self::FileUnavailable => "The crash evidence file is unavailable.",
             Self::ExistingFileTooLarge => "The existing crash evidence file exceeds its allowed size.",
+            Self::IncompleteLastRecord => "The crash evidence file ends with an incomplete record.",
         }
     }
 }
@@ -225,6 +230,16 @@ impl JsonlCrashEvidenceFileSink {
             return Err(CrashEvidenceFileSinkError::ExistingFileTooLarge);
         }
         let mut file = file;
+        if bytes_written > 0 {
+            file.seek(SeekFrom::Start(bytes_written - 1))
+                .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
+            let mut last_byte = [0u8; 1];
+            file.read_exact(&mut last_byte)
+                .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
+            if last_byte[0] != b'\\n' {
+                return Err(CrashEvidenceFileSinkError::IncompleteLastRecord);
+            }
+        }
         file.seek(SeekFrom::End(0))
             .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
         Ok(Self {
@@ -1082,6 +1097,28 @@ mod tests {
         ));
 
         fs::remove_file(path).expect("remove oversized fixture");
+    }
+
+    #[test]
+    fn jsonl_crash_evidence_sink_rejects_incomplete_trailing_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-incomplete-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{\"sequence\":42").expect("write incomplete JSONL tail");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open incomplete JSONL file");
+        assert!(matches!(
+            JsonlCrashEvidenceFileSink::new(file, 1024),
+            Err(CrashEvidenceFileSinkError::IncompleteLastRecord)
+        ));
+        fs::remove_file(path).expect("remove incomplete JSONL file");
     }
 
     #[test]
