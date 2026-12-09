@@ -2614,6 +2614,34 @@ mod tests {
     }
 
     #[test]
+    fn resetting_missing_character_override_is_a_noop_for_other_characters() {
+        let log = Arc::new(ChangeLog::default());
+        let sink: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(MemoryRepository::default(), Some(sink));
+        service
+            .set("character_notes", Value::String("Ren private note".into()), Some("ren"))
+            .expect("write Ren-scoped note");
+        let revision = service.revision();
+        let event_count = log.0.lock().expect("event log").len();
+
+        let result = service
+            .reset(Some("character_notes"), None, Some("kira"))
+            .expect("reset Kira's absent override");
+
+        assert!(result.reset.is_empty());
+        assert_eq!(
+            service.get("character_notes", Some("ren")).expect("Ren note"),
+            Value::String("Ren private note".into())
+        );
+        assert_eq!(
+            service.get("character_notes", Some("kira")).expect("Kira default"),
+            Value::String(String::new())
+        );
+        assert_eq!(service.revision(), revision);
+        assert_eq!(log.0.lock().expect("event log").len(), event_count);
+    }
+
+    #[test]
     fn failed_group_reset_keeps_all_settings_and_events_unchanged() {
         let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let repository = MemoryRepository {
