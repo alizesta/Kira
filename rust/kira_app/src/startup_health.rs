@@ -68,12 +68,13 @@ impl StartupGuard {
     fn write_healthy(&self) -> Result<(), StartupHealthError> {
         validate_health_target(&self.guard_dir, &self.health_file)?;
         let pid = std::process::id();
+        let parent_pid = required_parent_pid(parent_process_id())?;
         let payload = HealthyAcknowledgement {
             status: "healthy",
             nonce: &self.nonce,
             revision: &self.revision,
             pid,
-            parent_pid: parent_process_id().unwrap_or(pid),
+            parent_pid,
             timestamp: rfc3339_now(),
         };
         let bytes = serde_json::to_vec(&payload).map_err(|_| StartupHealthError::Serialization)?;
@@ -240,6 +241,7 @@ pub enum StartupHealthError {
     InvalidEnvironment,
     UnsafePath,
     Persistence,
+    ParentProcessUnavailable,
     Serialization,
     InvalidState,
     LockPoisoned,
@@ -251,6 +253,7 @@ impl std::fmt::Display for StartupHealthError {
             Self::InvalidEnvironment => "startup guard environment is invalid",
             Self::UnsafePath => "startup health target path is unsafe",
             Self::Persistence => "startup health acknowledgement could not be persisted",
+            Self::ParentProcessUnavailable => "startup parent process could not be identified",
             Self::Serialization => "startup health acknowledgement could not be serialized",
             Self::InvalidState => "startup health acknowledgement is not valid in this lifecycle phase",
             Self::LockPoisoned => "startup health state is unavailable",
@@ -266,6 +269,7 @@ impl IntoEnvelope for StartupHealthError {
             Self::InvalidEnvironment => "startup.invalid_environment",
             Self::UnsafePath => "startup.unsafe_path",
             Self::Persistence => "startup.persistence",
+            Self::ParentProcessUnavailable => "startup.parent_process_unavailable",
             Self::Serialization => "startup.serialization",
             Self::InvalidState => "startup.invalid_state",
             Self::LockPoisoned => "startup.state_unavailable",
@@ -277,10 +281,15 @@ impl IntoEnvelope for StartupHealthError {
             Self::InvalidEnvironment => "The startup guard context is invalid.",
             Self::UnsafePath => "The startup health target is not a trusted path.",
             Self::Persistence | Self::Serialization => "The startup health acknowledgement could not be written.",
+            Self::ParentProcessUnavailable => "The startup parent process could not be verified.",
             Self::InvalidState => "The startup health handshake is not valid in this lifecycle phase.",
             Self::LockPoisoned => "The startup health handshake is temporarily unavailable.",
         }
     }
+}
+
+fn required_parent_pid(parent_pid: Option<u32>) -> Result<u32, StartupHealthError> {
+    parent_pid.ok_or(StartupHealthError::ParentProcessUnavailable)
 }
 
 fn is_hex(value: &str, expected_len: usize) -> bool {
@@ -513,6 +522,15 @@ mod tests {
             "0123456789abcdef0123456789abcdef"
         );
         fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn parent_process_lookup_failure_fails_closed() {
+        assert_eq!(
+            required_parent_pid(None),
+            Err(StartupHealthError::ParentProcessUnavailable)
+        );
+        assert_eq!(required_parent_pid(Some(42)), Ok(42));
     }
 
     #[test]
