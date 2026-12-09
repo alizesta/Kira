@@ -114,7 +114,7 @@ impl JsonlTelemetryFileSink {
             let mut last_byte = [0u8; 1];
             file.read_exact(&mut last_byte)
                 .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
-            if last_byte[0] != b'\\n' {
+            if last_byte[0] != b'\n' {
                 return Err(TelemetryFileSinkError::IncompleteLastRecord);
             }
         }
@@ -637,6 +637,10 @@ mod tests {
             (
                 TelemetryFileSinkError::ExistingFileTooLarge,
                 "diagnostics.telemetry.file_too_large",
+            ),
+            (
+                TelemetryFileSinkError::IncompleteLastRecord,
+                "diagnostics.telemetry.incomplete_last_record",
             ),
             (
                 TelemetryFileSinkError::InstallFailed,
