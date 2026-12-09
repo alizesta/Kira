@@ -1065,6 +1065,16 @@ mod tests {
             .read(true)
             .append(true)
             .open(&path)
+            .expect("reopen oversized fixture for maximum limit");
+        assert!(matches!(
+            JsonlCrashEvidenceFileSink::new(file, MAX_CRASH_EVIDENCE_FILE_BYTES + 1),
+            Err(CrashEvidenceFileSinkError::InvalidLimit)
+        ));
+
+        let file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&path)
             .expect("reopen oversized fixture");
         assert!(matches!(
             JsonlCrashEvidenceFileSink::new(file, 4),
