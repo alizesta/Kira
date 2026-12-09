@@ -558,9 +558,14 @@ pub struct CharacterProfileRuntimeService<R, C> {
     shared: Arc<Mutex<Option<CharacterProfileStore<R, C>>>>,
 }
 
-#[derive(Clone)]
 pub struct CharacterProfileHandle<R, C> {
     shared: Arc<Mutex<Option<CharacterProfileStore<R, C>>>>,
+}
+
+impl<R, C> Clone for CharacterProfileHandle<R, C> {
+    fn clone(&self) -> Self {
+        Self { shared: Arc::clone(&self.shared) }
+    }
 }
 
 impl<R, C> CharacterProfileHandle<R, C>

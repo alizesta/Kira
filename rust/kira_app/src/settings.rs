@@ -975,7 +975,7 @@ where
                 .and_then(|value| value.get(character.as_str()).cloned())
                 .unwrap_or_else(|| spec.default.clone()));
         }
-        Ok(read_path(&self.settings, key).unwrap_or_else(|| spec.default.clone()))
+        Ok(read_path(&self.settings, key).cloned().unwrap_or_else(|| spec.default.clone()))
     }
 
     pub fn get_many(

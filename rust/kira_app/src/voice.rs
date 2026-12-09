@@ -366,10 +366,10 @@ struct SharedVoiceState {
     changed: Condvar,
 }
 
-#[derive(Clone)]
 pub type VoiceTtsEngineFactory =
     dyn Fn(AudioSpec) -> Result<Box<dyn TtsEngine>, AudioError> + Send + Sync;
 
+#[derive(Clone)]
 pub struct VoiceHandle {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,

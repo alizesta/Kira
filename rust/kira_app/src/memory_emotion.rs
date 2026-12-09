@@ -890,7 +890,6 @@ struct MemoryState {
     last_error: Option<String>,
 }
 
-#[derive(Clone)]
 const MEMORY_WORK_QUEUE_CAPACITY: usize = 5_000;
 const MEMORY_WORK_QUEUE_BYTE_BUDGET: usize = 24 * 1024 * 1024;
 const MEMORY_MAX_OBSERVATION_BYTES: usize = 32 * 1024;
@@ -1075,6 +1074,7 @@ impl MemoryWorkerQueue {
 
 }
 
+#[derive(Clone)]
 pub struct MemoryHandle {
     state: Arc<Mutex<MemoryState>>,
     drained: Arc<Condvar>,

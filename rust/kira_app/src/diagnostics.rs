@@ -1044,9 +1044,10 @@ mod tests {
         let (handle, mut runtime) = ready_service();
         let (started_tx, started_rx) = sync_channel(1);
         let (release_tx, release_rx) = sync_channel(1);
+        let release_rx = Mutex::new(release_rx);
         handle.register_probe("blocking", Duration::from_secs(2), true, move || {
             let _ = started_tx.send(());
-            let _ = release_rx.recv();
+            let _ = release_rx.lock().map(|r| r.recv());
             ProbeResult::healthy()
         }).unwrap();
         let checking = handle.clone();
