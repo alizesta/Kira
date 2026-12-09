@@ -30,6 +30,14 @@ fn drain_events_until_stopped(
 }
 
 fn main() -> ExitCode {
+    // Install a redacting fallback before Host::start; the Crash Evidence hook
+    // is installed only after the Runtime-owned queue is ready.
+    std::panic::set_hook(Box::new(|_| {
+        let stderr = std::io::stderr();
+        let mut output = stderr.lock();
+        let _ = write_redacted_panic_notice(&mut output);
+    }));
+
     let dir = std::env::args()
         .nth(1)
         .map(std::path::PathBuf::from)
@@ -46,13 +54,6 @@ fn main() -> ExitCode {
         }
     };
 
-    // Install a redacting fallback first; Crash Evidence captures metadata, then
-    // forwards to this hook so panic payloads never reach stderr.
-    std::panic::set_hook(Box::new(|_| {
-        let stderr = std::io::stderr();
-        let mut output = stderr.lock();
-        let _ = write_redacted_panic_notice(&mut output);
-    }));
     if let Err(error) = host.install_crash_evidence_panic_hook() {
         eprintln!("kira-hostd: cannot install crash evidence hook: {error}");
         host.close();
