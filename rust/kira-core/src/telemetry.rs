@@ -27,7 +27,7 @@ static PENDING_EVENTS: AtomicU64 = AtomicU64::new(0);
 
 fn sensitive_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase().replace('-', "_").replace(' ', "_");
-    ["api_key", "apikey", "token", "secret", "password", "passwd", "authorization", "credential", "private_key", "privatekey", "auth_key", "authkey"]
+    ["api_key", "apikey", "token", "secret", "password", "passwd", "passphrase", "authorization", "credential", "cookie", "private_key", "privatekey", "auth_key", "authkey", "signing_key", "signingkey", "encryption_key", "encryptionkey", "master_key", "masterkey"]
         .iter()
         .any(|needle| key.contains(needle))
         || key.contains("path")
@@ -397,6 +397,21 @@ mod tests {
         assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
         assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
         assert_eq!(safe.matches("[REDACTED]").count(), 2);
+    }
+
+    #[test]
+    fn redacts_passphrases_cookies_and_signing_keys() {
+        let safe = safe_text(
+            "passphrase=ssh-passphrase cookie=session-cookie signingKey=private-signing-key encryption_key=local-encryption-key",
+            1024,
+        );
+        for secret in ["ssh-passphrase", "session-cookie", "private-signing-key", "local-encryption-key"] {
+            assert!(!safe.contains(secret));
+        }
+        assert!(safe.contains("passphrase=[REDACTED]"));
+        assert!(safe.contains("cookie=[REDACTED]"));
+        assert!(safe.contains("signingKey=[REDACTED]"));
+        assert!(safe.contains("encryption_key=[REDACTED]"));
     }
 
     #[test]
