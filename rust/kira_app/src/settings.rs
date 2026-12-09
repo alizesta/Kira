@@ -241,7 +241,11 @@ impl SettingsSchema {
         defaults: Value,
         specs: Vec<SettingSpec>,
     ) -> Result<Self, SettingsError> {
-        if version == 0 || !defaults.is_object() {
+        if version == 0
+            || !defaults.is_object()
+            || read_path(&defaults, "settings_version").and_then(Value::as_u64)
+                != Some(u64::from(version))
+        {
             return Err(SettingsError::InvalidSchema);
         }
         let mut index = BTreeMap::new();
@@ -259,6 +263,18 @@ impl SettingsSchema {
                 || spec.validate(&spec.default).is_err()
             {
                 return Err(SettingsError::InvalidSchema);
+            }
+            match spec.scope {
+                SettingScope::Global => {
+                    if read_path(&defaults, &spec.key) != Some(&spec.default) {
+                        return Err(SettingsError::InvalidSchema);
+                    }
+                }
+                SettingScope::Character => {
+                    if !read_path(&defaults, &spec.key).is_some_and(Value::is_object) {
+                        return Err(SettingsError::InvalidSchema);
+                    }
+                }
             }
             if index.insert(spec.key.clone(), position).is_some() {
                 return Err(SettingsError::InvalidSchema);
