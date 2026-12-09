@@ -1115,6 +1115,10 @@ mod tests {
                 CrashEvidenceFileSinkError::IncompleteLastRecord,
                 "diagnostics.crash_evidence.incomplete_last_record",
             ),
+            (
+                CrashEvidenceFileSinkError::MalformedRecord,
+                "diagnostics.crash_evidence.malformed_record",
+            ),
         ];
 
         for (error, expected_code) in cases {
