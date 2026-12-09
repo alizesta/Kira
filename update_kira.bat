@@ -144,6 +144,13 @@ if not errorlevel 1 (
   for /f "tokens=1,2" %%A in ('git rev-list --left-right --count "%BRANCH%...origin/%BRANCH%"') do if not "%%A"=="0" goto :local_ahead
   git checkout "%BRANCH%"
   if errorlevel 1 goto :git_fail
+  rem Checkout may refresh Windows line endings; normalize the running updater again immediately before fast-forward.
+  git restore --source=HEAD --staged --worktree -- update_kira.bat
+  if errorlevel 1 goto :git_fail
+  git diff --quiet HEAD -- update_kira.bat
+  if errorlevel 1 goto :git_fail
+  git diff --cached --quiet HEAD -- update_kira.bat
+  if errorlevel 1 goto :git_fail
   git merge --ff-only "origin/%BRANCH%"
   if errorlevel 1 goto :git_fail
 ) else (
