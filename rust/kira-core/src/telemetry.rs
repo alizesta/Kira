@@ -67,6 +67,45 @@ fn is_private_path_token(value: &str) -> bool {
         || candidate.starts_with("../")
 }
 
+fn has_closing_quote(value: &str, quote: char) -> bool {
+    let mut escaped = false;
+    for character in value.chars() {
+        if escaped {
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == quote {
+            return true;
+        }
+    }
+    false
+}
+
+fn skip_sensitive_value(
+    words: &mut std::iter::Peekable<std::str::SplitWhitespace<'_>>,
+    inline_value: &str,
+) {
+    let value = if inline_value.trim().is_empty() {
+        words.next()
+    } else {
+        Some(inline_value.trim())
+    };
+    let Some(value) = value else { return };
+
+    if let Some(quote @ ('"' | '\'')) = value.chars().next() {
+        let remainder = value.get(quote.len_utf8()..).unwrap_or_default();
+        if !has_closing_quote(remainder, quote) {
+            while let Some(part) = words.next() {
+                if has_closing_quote(part, quote) {
+                    break;
+                }
+            }
+        }
+    } else if value.eq_ignore_ascii_case("bearer") {
+        let _ = words.next();
+    }
+}
+
 fn safe_text(value: &str, limit: usize) -> String {
     // Bound the input before tokenization so sanitizing hostile fields cannot
     // allocate an unbounded temporary buffer.
@@ -84,16 +123,13 @@ fn safe_text(value: &str, limit: usize) -> String {
         }
         let split_at = word.find('=').or_else(|| word.find(':'));
         if let Some(index) = split_at {
-            let key = word[..index].trim_matches(|ch| ch == '"' || ch == '\'');
+            let key = word[..index].trim_matches(|character: char| {
+                !character.is_ascii_alphanumeric() && character != '_'
+            });
             if sensitive_key(key) {
                 output.push_str(key);
                 output.push_str("=[REDACTED]");
-                if word[index + 1..].is_empty() {
-                    let next = words.next();
-                    if next.is_some_and(|item| item.eq_ignore_ascii_case("bearer")) {
-                        let _ = words.next();
-                    }
-                }
+                skip_sensitive_value(&mut words, &word[index + 1..]);
                 continue;
             }
         } else {
@@ -104,10 +140,7 @@ fn safe_text(value: &str, limit: usize) -> String {
                 output.push_str(key);
                 output.push_str("=[REDACTED]");
                 let _ = words.next();
-                let next = words.next();
-                if next.is_some_and(|item| item.eq_ignore_ascii_case("bearer")) {
-                    let _ = words.next();
-                }
+                skip_sensitive_value(&mut words, "");
                 continue;
             }
         }
@@ -342,6 +375,20 @@ mod tests {
         assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
         assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
         assert_eq!(safe.matches("[REDACTED]").count(), 2);
+    }
+
+    #[test]
+    fn redacts_complete_json_and_bearer_secret_values() {
+        let safe = safe_text(
+            r#"{"api_key":"do not leak", "password": "my secret phrase", authorization: Bearer auth-secret}"#,
+            1024,
+        );
+        for secret in ["do", "not", "leak", "my", "secret", "phrase", "auth-secret"] {
+            assert!(!safe.split_whitespace().any(|word| word.contains(secret)));
+        }
+        assert!(safe.contains("api_key=[REDACTED]"));
+        assert!(safe.contains("password=[REDACTED]"));
+        assert!(safe.contains("authorization=[REDACTED]"));
     }
 
     #[test]
