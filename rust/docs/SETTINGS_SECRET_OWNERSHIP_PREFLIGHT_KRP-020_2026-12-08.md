@@ -171,3 +171,6 @@ The strict-identity implementation was simplified to one validation pass: every 
 ### Nested legacy credential container migration — 2026-12-09
 
 A parent key classified as sensitive (for example `credentials`) previously stopped the migration walk when its value was an object or array. That left string descendants unprotected at rest even though canonical Python v11 `_is_sensitive()` classifies every descendant path as sensitive. The visitor now descends through all objects/arrays and evaluates the **full dotted path at each string leaf**; it protects nested object values and string-array entries while continuing to reject malformed DPAPI ciphertext. Added `nested_legacy_credentials_are_protected_recursively`, covering a nested provider endpoint/password and an array of token strings. KRP-020 now has **37 regression tests authored, 0 run here**. Source/test commit: `71feff1fd618baccfd338c1dc5b4baeba9eddf13`. This matches the canonical classifier in `kira/settings_catalog.py`; no live settings file was read or modified.
+
+
+Stable-ID uniqueness is now explicitly covered as well: `import_rejects_duplicate_ids_in_secret_arrays` rejects duplicated record IDs and verifies the live Settings tree remains unchanged. KRP-020 now has **38 regression tests authored, 0 run here**. Source/test commit: `caf7c373b5cf6c915a84dbeb32a0a98d40db5138`.
