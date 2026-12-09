@@ -114,6 +114,20 @@ def test_run_store_failure_blocks_the_planned_turn(tmp_path):
 
     assert called == []
 
+def test_false_run_store_transition_blocks_the_planned_turn(tmp_path):
+    class RejectingStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, *args):
+            return False
+
+    called = []
+    with pytest.raises(RuntimeError, match="Could not persist planned Run transition"):
+        run_planned_turn(Agent(tmp_path), lambda: called.append(True) or {}, RejectingStore())
+
+    assert called == []
+
 @pytest.mark.parametrize("character_id", ["ren", "mika"])
 def test_planned_run_inherits_the_active_character_scope(tmp_path, character_id):
     agent, store = Agent(tmp_path), Store()
