@@ -549,6 +549,37 @@ mod tests {
     }
 
     #[test]
+    fn startup_atomic_write_preserves_stale_temp_and_previous_target_on_collision() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "kira-startup-temp-collision-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).expect("temporary test directory");
+        let temporary = directory.join(".HEALTHY.stale.tmp");
+        let target = directory.join("HEALTHY.json");
+        fs::write(&temporary, b"stale temporary data").expect("stale temp fixture");
+        fs::write(&target, b"previous healthy marker").expect("previous target fixture");
+
+        assert_eq!(
+            write_and_replace(&temporary, &target, b"new healthy marker"),
+            Err(StartupHealthError::Persistence)
+        );
+        assert_eq!(
+            fs::read(&temporary).expect("stale temp retained"),
+            b"stale temporary data"
+        );
+        assert_eq!(
+            fs::read(&target).expect("previous target retained"),
+            b"previous healthy marker"
+        );
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
     fn parent_process_lookup_failure_fails_closed() {
         assert_eq!(
             required_parent_pid(None),
