@@ -73,6 +73,33 @@ def test_run_store_admission_failure_blocks_kode_execution():
 
     assert called == []
 
+def test_partial_run_admission_failure_records_failed_before_reraising():
+    transitions = []
+
+    class PartialAdmissionStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            if target == "context_ready":
+                return False
+            transitions.append(target)
+            return True
+
+    called = []
+
+    class SideEffectAgent:
+        def run(self):
+            called.append(True)
+            return {"stopped": False}
+
+    with pytest.raises(RuntimeError, match="Could not persist Harness Run transition: context_ready"):
+        run_mission(SideEffectAgent(), PartialAdmissionStore())
+
+    assert transitions == ["admitted", "failed"]
+    assert called == []
+
+
 def test_false_run_store_transition_blocks_kode_execution():
     class RejectingStore:
         def create(self, *args):
