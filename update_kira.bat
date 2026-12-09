@@ -128,6 +128,10 @@ set "KIRA_PRE_UPDATE_STASH="
 for /f "delims=" %%S in ('git rev-parse -q --verify refs/stash 2^>nul') do set "KIRA_PRE_UPDATE_STASH=%%S"
 git stash push --include-untracked -m "kira-auto-update-backup"
 if errorlevel 1 goto :stash_fail
+rem This updater is running from a temporary copy, so restore its tracked checkout after stashing.
+rem The user's original updater remains preserved in the stash; this also normalizes Windows line endings.
+git checkout-index --force -- update_kira.bat
+if errorlevel 1 goto :stash_fail
 powershell -NoProfile -Command "$s=@(git -C $env:KIRA_REPO_DIR status --porcelain --untracked-files=normal); if($s.Count -gt 0){Write-Host '[STASH] Working tree is still dirty after stash.'; exit 1}; $backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $stash=(git -C $env:KIRA_REPO_DIR rev-parse -q --verify refs/stash 2>$null); if($LASTEXITCODE -eq 0 -and $stash.Trim() -ne $env:KIRA_PRE_UPDATE_STASH){[IO.File]::WriteAllText((Join-Path $snapshot 'PRE_UPDATE_STASH.txt'),$stash.Trim())}"
 if errorlevel 1 goto :stash_fail
 echo [3/4] Downloading only changed project files...
