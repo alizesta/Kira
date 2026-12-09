@@ -87,10 +87,17 @@ def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -
         except Exception as exc:  # noqa: BLE001 - preserve the plan-store failure if RunStore is also unavailable
             trace("run_store_terminal_error", run_id=run_id, error=type(exc).__name__)
         raise
-    if result.get("stopped"):
-        to(S.CANCELLED)
-    elif plan is not None and plan.status != P_DONE:
-        to(S.SAFE_STOP)
-    else:
-        to(S.FINALIZING, S.COMPLETED)
+    try:
+        if result.get("stopped"):
+            to(S.CANCELLED)
+        elif plan is not None and plan.status != P_DONE:
+            to(S.SAFE_STOP)
+        else:
+            to(S.FINALIZING, S.COMPLETED)
+    except BaseException:
+        try:
+            to(S.FAILED)
+        except Exception as exc:  # noqa: BLE001 - preserve the original terminal persistence error
+            trace("run_store_terminal_error", run_id=run_id, error=type(exc).__name__)
+        raise
     return result
