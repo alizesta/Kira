@@ -1120,6 +1120,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-kode"
+version = "0.1.0"
+dependencies = [
+ "kira-harness-core",
+ "libc",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "kira-memory-engine"
 version = "0.1.0"
 dependencies = [
