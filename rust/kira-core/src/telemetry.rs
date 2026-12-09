@@ -830,8 +830,8 @@ mod tests {
             .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("valid JSONL record"))
             .collect::<Vec<_>>();
         assert_eq!(records.len(), 2);
-        assert_eq!(records[0].operation, "first");
-        assert_eq!(records[1].operation, "second");
+        assert_eq!(records[0]["operation"].as_str(), Some("first"));
+        assert_eq!(records[1]["operation"].as_str(), Some("second"));
         fs::remove_file(path).expect("remove JSONL");
     }
 
