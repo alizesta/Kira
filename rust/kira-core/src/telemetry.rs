@@ -789,6 +789,53 @@ mod tests {
     }
 
     #[test]
+    fn telemetry_jsonl_sink_reopens_valid_file_and_appends_next_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-reopen-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let event = |operation: &str| RuntimeEvent {
+            component: "recovery".to_owned(),
+            operation: operation.to_owned(),
+            status: "ok".to_owned(),
+            duration_ms: Some(1.0),
+            trace_id: None,
+            details: Vec::new(),
+        };
+
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create telemetry file");
+        let sink = JsonlTelemetryFileSink::new(file, 4096).expect("initial sink");
+        assert!(sink.record(event("first")).is_ok());
+        drop(sink);
+
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("reopen telemetry file");
+        let reopened = JsonlTelemetryFileSink::new(file, 4096).expect("reopened sink");
+        assert!(reopened.record(event("second")).is_ok());
+        drop(reopened);
+
+        let contents = fs::read_to_string(&path).expect("read JSONL");
+        let records = contents.lines()
+            .map(|line| serde_json::from_str::<RuntimeEvent>(line).expect("valid JSONL record"))
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].operation, "first");
+        assert_eq!(records[1].operation, "second");
+        fs::remove_file(path).expect("remove JSONL");
+    }
+
+    #[test]
     fn jsonl_telemetry_sink_fails_closed_when_file_changes_externally() {
         use std::fs::{self, OpenOptions};
         use std::io::Write;
