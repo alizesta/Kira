@@ -590,6 +590,14 @@ pub struct CrashEvidenceHandle {
 }
 
 impl CrashEvidenceHandle {
+    /// Installs the process-wide panic hook after the owning Runtime has started.
+    /// Hosts may set a redacting fallback hook before calling this method.
+    pub fn install_panic_hook(&self) -> Result<(), CrashEvidenceError> {
+        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
+        queue.install_panic_hook()
+    }
+
     pub fn try_record(&self, evidence: CrashEvidence) -> Result<bool, CrashEvidenceError> {
         let guard = match self.queue.try_lock() {
             Ok(guard) => guard,
@@ -937,6 +945,14 @@ mod tests {
             self.records.lock().map_err(|_| ())?.push(evidence.clone());
             Ok(())
         }
+    }
+
+    #[test]
+    fn crash_evidence_handle_cannot_install_panic_hook_before_runtime_start() {
+        let handle = CrashEvidenceHandle {
+            queue: Arc::new(Mutex::new(None)),
+        };
+        assert_eq!(handle.install_panic_hook(), Err(CrashEvidenceError::NotReady));
     }
 
     #[test]
