@@ -84,7 +84,7 @@ def test_new_task_plan_run_id_is_saved_during_the_turn(tmp_path):
     assert store.seen[-1] == "safe_stop"
 
 
-def test_latest_plan_fallback_binds_without_mapping_after_clock_change(tmp_path):
+def test_latest_plan_fallback_uses_run_id_not_plan_timestamp(tmp_path):
     agent, store = Agent(tmp_path), Store()
     observed = {}
 
