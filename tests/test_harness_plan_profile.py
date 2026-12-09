@@ -79,6 +79,60 @@ def test_task_plan_binding_save_failure_marks_run_failed(tmp_path):
     assert plan.run_id == previous_run_id
     assert store.seen[-1] == "failed"
 
+def test_failed_terminal_transition_marks_plan_run_failed_before_reraising(tmp_path):
+    transitions = []
+
+    class FinalizationFailureStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            transitions.append(target)
+            if target == "completed":
+                raise OSError("completed write unavailable")
+            return True
+
+    with pytest.raises(RuntimeError, match="Could not persist planned Run transition: completed"):
+        run_planned_turn(Agent(tmp_path), lambda: {}, FinalizationFailureStore())
+
+    assert transitions == [
+        "admitted",
+        "context_ready",
+        "model_turn",
+        "finalizing",
+        "completed",
+        "failed",
+    ]
+
+
+def test_terminal_fallback_failure_does_not_mask_completed_plan_write_error(tmp_path):
+    transitions = []
+
+    class UnavailableTerminalStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            transitions.append(target)
+            if target == "completed":
+                raise OSError("completed write unavailable")
+            if target == "failed":
+                raise OSError("failed write unavailable")
+            return True
+
+    with pytest.raises(RuntimeError, match="Could not persist planned Run transition: completed"):
+        run_planned_turn(Agent(tmp_path), lambda: {}, UnavailableTerminalStore())
+
+    assert transitions == [
+        "admitted",
+        "context_ready",
+        "model_turn",
+        "finalizing",
+        "completed",
+        "failed",
+    ]
+
+
 def test_terminal_store_failure_does_not_mask_original_plan_error(tmp_path):
     class StoreWithTerminalFailure:
         def __init__(self):
