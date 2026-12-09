@@ -963,7 +963,10 @@ mod tests {
             .open(&path)
             .expect("create crash evidence file");
         let mut record = evidence(42);
+        record.kind = CrashEvidenceKind::ChildProcessExit;
         record.thread_name = r#"C:\Users\Alize\private"#.to_owned();
+        record.process_name = Some("KiraUpdater".to_owned());
+        record.exit_code = Some(17);
         let safe_record = sanitize_crash_evidence(record.clone());
         let max_bytes = serde_json::to_vec(&safe_record).expect("serialize test record").len() as u64 + 1;
         let sink = JsonlCrashEvidenceFileSink::new(file, max_bytes).expect("bounded file sink");
@@ -978,6 +981,9 @@ mod tests {
         let restored: CrashEvidence = serde_json::from_str(contents.trim()).expect("JSONL record");
         assert_eq!(restored, safe_record);
         assert_eq!(restored.thread_name, "worker");
+        assert_eq!(restored.kind, CrashEvidenceKind::ChildProcessExit);
+        assert_eq!(restored.process_name.as_deref(), Some("KiraUpdater"));
+        assert_eq!(restored.exit_code, Some(17));
         fs::remove_file(path).expect("remove test evidence file");
     }
 
