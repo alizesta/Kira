@@ -166,3 +166,8 @@ Tightened the same array rule: when restoring credentials from a non-empty secre
 
 
 The strict-identity implementation was simplified to one validation pass: every record in both the stored and imported non-empty secret-bearing arrays must have a non-empty, trimmed, unique ID under the same identity field. Removed the obsolete optional-identity parameter and duplicate validation call. Follow-up source commit: `0a0534ae7fc477652d9e7c1adbefedb5453239e2`.
+
+
+### Nested legacy credential container migration — 2026-12-09
+
+A parent key classified as sensitive (for example `credentials`) previously stopped the migration walk when its value was an object or array. That left string descendants unprotected at rest even though canonical Python v11 `_is_sensitive()` classifies every descendant path as sensitive. The visitor now descends through all objects/arrays and evaluates the **full dotted path at each string leaf**; it protects nested object values and string-array entries while continuing to reject malformed DPAPI ciphertext. Added `nested_legacy_credentials_are_protected_recursively`, covering a nested provider endpoint/password and an array of token strings. KRP-020 now has **37 regression tests authored, 0 run here**. Source/test commit: `71feff1fd618baccfd338c1dc5b4baeba9eddf13`. This matches the canonical classifier in `kira/settings_catalog.py`; no live settings file was read or modified.
