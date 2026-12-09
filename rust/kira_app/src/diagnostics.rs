@@ -1104,7 +1104,7 @@ mod tests {
         runtime.shutdown();
         release_tx.send(()).expect("release first probe");
         let result = result_rx.recv_timeout(Duration::from_secs(1)).expect("health result");
-        assert_eq!(result, Err(DiagnosticsError::NotReady));
+        assert!(matches!(result, Err(DiagnosticsError::NotReady)));
         assert_eq!(later_calls.load(Ordering::SeqCst), 0);
         checker.join().expect("health checker thread");
     }
