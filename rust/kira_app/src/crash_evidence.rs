@@ -1098,6 +1098,8 @@ mod tests {
         assert_eq!(sanitize_thread_name("thread-secret-token"), "worker");
         assert_eq!(sanitize_thread_name("KiraCrashEvidence"), "KiraCrashEvidence");
         assert_eq!(sanitize_thread_name(&"x".repeat(100)).len(), 64);
+        assert_eq!(sanitize_thread_name(&format!("token{}", "x".repeat(100_000))), "worker");
+        assert_eq!(sanitize_thread_name(&"x".repeat(100_000)).len(), 64);
     }
 
     #[test]
