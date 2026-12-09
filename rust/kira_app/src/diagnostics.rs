@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const MAX_PROBES: usize = 64;
 const MAX_HISTORY: usize = 256;
 const MAX_METRICS: usize = 64;
+const PROBE_WORKER_STOP_GRACE: Duration = Duration::from_millis(100);
 const REPEAT_EVENT_INTERVAL: Duration = Duration::from_secs(60);
 const NO_DIAGNOSTICS_DEPENDENCIES: &[&str] = &[];
 const CRASH_EVIDENCE_DEPENDENCIES: &[&str] = &["crash_evidence"];
@@ -160,6 +161,11 @@ struct ProbeTask {
     reply: SyncSender<ProbeCompletion>,
 }
 
+enum ProbeCommand {
+    Run(ProbeTask),
+    Stop,
+}
+
 struct ProbeCompletion {
     result: Option<ProbeResult>,
     error_code: Option<&'static str>,
@@ -168,9 +174,10 @@ struct ProbeCompletion {
 
 struct ProbeWorker {
     probe: HealthProbe,
-    sender: SyncSender<ProbeTask>,
+    sender: SyncSender<ProbeCommand>,
     busy: Arc<AtomicBool>,
     alive: Arc<AtomicBool>,
+    stopping: Arc<AtomicBool>,
 }
 
 struct ProbeWorkerExitGuard {
@@ -183,10 +190,11 @@ struct ProbeWorkerExitGuard {
 impl Drop for ProbeWorkerExitGuard {
     fn drop(&mut self) {
         self.busy.store(false, Ordering::Release);
-        self.alive.store(false, Ordering::Release);
         if let Some(crash_evidence) = &self.crash_evidence {
             let _ = crash_evidence.try_record_worker_exit(&self.worker_name, None);
         }
+        // A waiter observing !alive is guaranteed the exit record was already offered.
+        self.alive.store(false, Ordering::Release);
     }
 }
 
@@ -195,12 +203,14 @@ impl ProbeWorker {
         probe: HealthProbe,
         crash_evidence: Option<CrashEvidenceHandle>,
     ) -> Result<Self, DiagnosticsError> {
-        let (sender, receiver) = sync_channel::<ProbeTask>(1);
+        let (sender, receiver) = sync_channel::<ProbeCommand>(1);
         let busy = Arc::new(AtomicBool::new(false));
         let worker_busy = Arc::clone(&busy);
         let exit_busy = Arc::clone(&busy);
         let alive = Arc::new(AtomicBool::new(true));
         let worker_alive = Arc::clone(&alive);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let worker_stopping = Arc::clone(&stopping);
         let callback = Arc::clone(&probe.callback);
         let worker_name = probe.component_id.clone();
         let thread_name = format!("KiraHealth-{worker_name}");
@@ -213,18 +223,32 @@ impl ProbeWorker {
                     crash_evidence,
                     worker_name,
                 };
-                Self::worker_loop(receiver, worker_busy, callback);
+                Self::worker_loop(receiver, worker_busy, callback, worker_stopping);
             })
             .map_err(|_| DiagnosticsError::WorkerUnavailable)?;
-        Ok(Self { probe, sender, busy, alive })
+        Ok(Self { probe, sender, busy, alive, stopping })
     }
 
     fn worker_loop(
-        receiver: Receiver<ProbeTask>,
+        receiver: Receiver<ProbeCommand>,
         busy: Arc<AtomicBool>,
         callback: ProbeCallback,
+        stopping: Arc<AtomicBool>,
     ) {
-        while let Ok(task) = receiver.recv() {
+        while let Ok(command) = receiver.recv() {
+            let task = match command {
+                ProbeCommand::Stop => break,
+                ProbeCommand::Run(task) => task,
+            };
+            if stopping.load(Ordering::Acquire) {
+                busy.store(false, Ordering::Release);
+                let _ = task.reply.send(ProbeCompletion {
+                    result: None,
+                    error_code: Some("PROBE_WORKER_STOPPING"),
+                    duration_ms: 0,
+                });
+                break;
+            }
             let started = Instant::now();
             let result = catch_unwind(AssertUnwindSafe(|| callback()));
             let completion = match result {
@@ -252,6 +276,9 @@ impl ProbeWorker {
     }
 
     fn run(&self) -> Result<ProbeCompletion, &'static str> {
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("PROBE_WORKER_STOPPING");
+        }
         if !self.alive.load(Ordering::Acquire) {
             return Err("PROBE_WORKER_EXITED");
         }
@@ -264,7 +291,7 @@ impl ProbeWorker {
         }
 
         let (reply, response) = sync_channel(1);
-        match self.sender.try_send(ProbeTask { reply }) {
+        match self.sender.try_send(ProbeCommand::Run(ProbeTask { reply })) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
                 self.busy.store(false, Ordering::Release);
@@ -281,6 +308,11 @@ impl ProbeWorker {
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("PROBE_TIMEOUT"),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("PROBE_WORKER_EXITED"),
         }
+    }
+
+    fn request_stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+        let _ = self.sender.try_send(ProbeCommand::Stop);
     }
 
     fn is_busy(&self) -> bool {
@@ -1015,6 +1047,15 @@ impl Service for DiagnosticsRuntimeService {
             Ok(mut probes) => std::mem::take(&mut *probes),
             Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
         };
+        for worker in probes.values() {
+            worker.request_stop();
+        }
+        let stop_started = Instant::now();
+        while probes.values().any(|worker| worker.alive.load(Ordering::Acquire))
+            && stop_started.elapsed() < PROBE_WORKER_STOP_GRACE
+        {
+            thread::sleep(Duration::from_millis(1));
+        }
         drop(probes);
         let mut state = match self.shared.state.lock() {
             Ok(state) => state,
@@ -1082,7 +1123,21 @@ mod tests {
         assert_eq!(evidence.thread_name, "KiraHealth-storage");
         assert_eq!(evidence.process_name, None);
         assert_eq!(evidence.exit_code, None);
+
+        handle.register_probe(
+            "shutdown_probe",
+            Duration::from_secs(1),
+            false,
+            ProbeResult::healthy,
+        ).expect("register shutdown probe");
         runtime.shutdown();
+        let shutdown_evidence = evidence_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("shutdown worker exit evidence");
+        assert_eq!(shutdown_evidence.kind, crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(shutdown_evidence.worker_name.as_deref(), Some("shutdown_probe"));
+        assert_eq!(shutdown_evidence.thread_name, "KiraHealth-shutdown_probe");
+        assert_eq!(shutdown_evidence.process_name, None);
     }
 
     #[test]
@@ -1204,13 +1259,14 @@ mod tests {
             ProbeResult::healthy,
         )
         .expect("probe");
-        let (sender, receiver) = sync_channel::<ProbeTask>(1);
+        let (sender, receiver) = sync_channel::<ProbeCommand>(1);
         drop(receiver);
         let worker = ProbeWorker {
             probe,
             sender,
             busy: Arc::new(AtomicBool::new(false)),
             alive: Arc::new(AtomicBool::new(true)),
+            stopping: Arc::new(AtomicBool::new(false)),
         };
 
         assert_eq!(worker.run(), Err("PROBE_WORKER_EXITED"));
