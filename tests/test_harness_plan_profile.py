@@ -91,7 +91,7 @@ def test_latest_plan_fallback_binds_without_mapping_after_clock_change(tmp_path)
     def turn():
         plan = agent.tasks.new("unmapped goal", session_id="kira")
         plan.status = P_PAUSED
-        plan.updated = float("-inf")
+        plan.updated = -1e20
         agent._turn_plan_ids.pop("kira", None)
         assert agent.tasks.save()
         observed["run_id"] = plan.run_id
@@ -107,6 +107,33 @@ def test_latest_plan_fallback_binds_without_mapping_after_clock_change(tmp_path)
     assert saved.run_id == observed["run_id"]
     assert saved.run_id
     assert store.seen[-1] == "safe_stop"
+
+
+def test_fresh_turn_does_not_rebind_an_existing_paused_plan(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    old_plan = agent.tasks.new("older paused goal", session_id="kira")
+    old_plan.status = P_PAUSED
+    old_plan.run_id = "previous-run"
+    old_plan.updated = -1e20
+    assert agent.tasks.save()
+    agent._turn_plan_ids.pop("kira", None)
+
+    def turn():
+        reloaded = TaskStore(tmp_path)
+        reloaded.load()
+        saved = reloaded.latest("kira")
+        assert saved is not None
+        assert saved.run_id == "previous-run"
+        return {}
+
+    run_planned_turn(agent, turn, store, resume_plan=False)
+
+    reloaded = TaskStore(tmp_path)
+    reloaded.load()
+    saved = reloaded.latest("kira")
+    assert saved is not None
+    assert saved.run_id == "previous-run"
+    assert store.seen[-1] == "completed"
 
 
 def test_task_plan_is_bound_before_a_resumed_turn_starts(tmp_path):
@@ -126,7 +153,7 @@ def test_task_plan_is_bound_before_a_resumed_turn_starts(tmp_path):
         assert saved.run_id
         return {}
 
-    run_planned_turn(agent, turn, store)
+    run_planned_turn(agent, turn, store, resume_plan=True)
 
     assert observed["run_id_before_turn"] == plan.run_id
     assert store.seen[-1] == "safe_stop"
