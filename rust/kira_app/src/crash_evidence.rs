@@ -1012,23 +1012,48 @@ mod tests {
         record.process_name = Some("KiraUpdater".to_owned());
         record.exit_code = Some(17);
         let safe_record = sanitize_crash_evidence(record.clone());
-        let max_bytes = serde_json::to_vec(&safe_record).expect("serialize test record").len() as u64 + 1;
+
+        let mut worker_record = evidence(43);
+        worker_record.kind = CrashEvidenceKind::NativeWorkerExit;
+        worker_record.thread_name = "KiraMemory".to_owned();
+        worker_record.worker_name = Some("vector-indexer".to_owned());
+        worker_record.payload_kind = PanicPayloadKind::None;
+        worker_record.source_location_present = false;
+        worker_record.exit_code = Some(0);
+        let safe_worker_record = sanitize_crash_evidence(worker_record.clone());
+
+        let child_bytes = serde_json::to_vec(&safe_record).expect("serialize process record").len() as u64;
+        let worker_bytes = serde_json::to_vec(&safe_worker_record).expect("serialize worker record").len() as u64;
+        let max_bytes = child_bytes + worker_bytes + 2;
         let sink = JsonlCrashEvidenceFileSink::new(file, max_bytes).expect("bounded file sink");
 
         assert!(sink.record(&record).is_ok());
+        assert!(sink.record(&worker_record).is_ok());
         assert!(sink.record(&record).is_err()); // capacity exhaustion closes the sink
         assert!(sink.record(&record).is_err()); // a closed sink rejects all later records
         drop(sink);
 
         let contents = fs::read_to_string(&path).expect("read persisted evidence");
-        assert_eq!(contents.lines().count(), 1);
-        let restored: CrashEvidence = serde_json::from_str(contents.trim()).expect("JSONL record");
+        let mut lines = contents.lines();
+        assert_eq!(lines.clone().count(), 2);
+        let restored: CrashEvidence = serde_json::from_str(lines.next().expect("process record"))
+            .expect("JSONL process record");
+        let restored_worker: CrashEvidence = serde_json::from_str(lines.next().expect("worker record"))
+            .expect("JSONL worker record");
+        assert!(lines.next().is_none());
         assert_eq!(restored, safe_record);
         assert_eq!(restored.thread_name, "worker");
         assert_eq!(restored.kind, CrashEvidenceKind::ChildProcessExit);
         assert_eq!(restored.process_name.as_deref(), Some("KiraUpdater"));
         assert_eq!(restored.worker_name, None);
         assert_eq!(restored.exit_code, Some(17));
+        assert_eq!(restored_worker, safe_worker_record);
+        assert_eq!(restored_worker.thread_name, "KiraMemory");
+        assert_eq!(restored_worker.worker_name.as_deref(), Some("vector-indexer"));
+        assert_eq!(restored_worker.process_name, None);
+        assert_eq!(restored_worker.kind, CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(restored_worker.payload_kind, PanicPayloadKind::None);
+        assert_eq!(restored_worker.exit_code, Some(0));
         fs::remove_file(path).expect("remove test evidence file");
     }
 
