@@ -442,7 +442,8 @@ impl CrashEvidenceQueue {
         self.sink_failures.load(Ordering::Acquire)
     }
 
-    /// Installs one process-wide hook. Raw panic text and source paths are not forwarded.
+    /// Installs one process-wide hook. Crash Evidence stores only payload kind and source-location presence;
+    /// after queue shutdown, panics are forwarded to the hook that was installed previously.
     pub fn install_panic_hook(&self) -> Result<(), CrashEvidenceError> {
         PANIC_HOOK_INSTALLED
             .set(())
