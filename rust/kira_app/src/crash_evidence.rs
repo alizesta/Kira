@@ -236,7 +236,7 @@ impl JsonlCrashEvidenceFileSink {
             let mut last_byte = [0u8; 1];
             file.read_exact(&mut last_byte)
                 .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
-            if last_byte[0] != b'\\n' {
+            if last_byte[0] != b'\n' {
                 return Err(CrashEvidenceFileSinkError::IncompleteLastRecord);
             }
         }
