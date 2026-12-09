@@ -555,6 +555,14 @@ impl DiagnosticsHandle {
 
         let mut observations = Vec::with_capacity(probes.len().max(1));
         for (component_id, worker) in probes {
+            // Runtime shutdown may begin while an earlier probe is still running.
+            // Do not dispatch additional callbacks from the captured snapshot once stopping.
+            {
+                let state = self.lock_state()?;
+                if state.phase != DiagnosticsPhase::Ready {
+                    return Err(DiagnosticsError::NotReady);
+                }
+            }
             let observation = match worker.run() {
                 Ok(completion) => match completion.result {
                     Some(result) => ProbeObservation {
@@ -1065,6 +1073,40 @@ mod tests {
         assert_eq!(run.observations[0].reason_code, "PROBE_TIMEOUT");
         assert_eq!(handle.unregister_probe("slow"), Err(DiagnosticsError::ProbeStillRunning));
         runtime.shutdown();
+    }
+
+    #[test]
+    fn shutdown_during_health_check_prevents_later_probe_dispatch() {
+        let (handle, mut runtime) = ready_service();
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = sync_channel(1);
+        let release_rx = Mutex::new(release_rx);
+        handle.register_probe("a_blocking", Duration::from_secs(1), false, move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.lock().ok().and_then(|receiver| receiver.recv().ok());
+            ProbeResult::healthy()
+        }).unwrap();
+
+        let later_calls = Arc::new(AtomicUsize::new(0));
+        let observed_calls = Arc::clone(&later_calls);
+        handle.register_probe("b_later", Duration::from_secs(1), false, move || {
+            observed_calls.fetch_add(1, Ordering::SeqCst);
+            ProbeResult::healthy()
+        }).unwrap();
+
+        let checking = handle.clone();
+        let (result_tx, result_rx) = sync_channel(1);
+        let checker = thread::spawn(move || {
+            let _ = result_tx.send(checking.check_health(None));
+        });
+        started_rx.recv_timeout(Duration::from_secs(1)).expect("first probe started");
+
+        runtime.shutdown();
+        release_tx.send(()).expect("release first probe");
+        let result = result_rx.recv_timeout(Duration::from_secs(1)).expect("health result");
+        assert_eq!(result, Err(DiagnosticsError::NotReady));
+        assert_eq!(later_calls.load(Ordering::SeqCst), 0);
+        checker.join().expect("health checker thread");
     }
 
     #[test]
