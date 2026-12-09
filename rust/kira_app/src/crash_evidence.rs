@@ -829,10 +829,11 @@ mod tests {
 
         assert!(queue.try_record_worker_exit(r#"C:\Users\Alize\private\worker"#, Some(17)));
         assert!(queue.try_record_process_exit("KiraUpdater", Some(0)));
+        assert!(queue.try_record_process_exit(r#"C:\Users\Alize\private\worker.exe"#, Some(1)));
         assert_eq!(queue.shutdown(), CrashEvidenceShutdown::Stopped);
 
         let records = sink.records.lock().expect("records");
-        assert_eq!(records.len(), 2);
+        assert_eq!(records.len(), 3);
         assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
         assert_eq!(records[0].exit_code, Some(17));
         assert_eq!(records[0].thread_name, "worker");
@@ -841,6 +842,9 @@ mod tests {
         assert_eq!(records[1].exit_code, Some(0));
         assert_eq!(records[1].process_name.as_deref(), Some("KiraUpdater"));
         assert_ne!(records[1].thread_name, "KiraUpdater");
+        assert_eq!(records[2].kind, CrashEvidenceKind::ChildProcessExit);
+        assert_eq!(records[2].exit_code, Some(1));
+        assert_eq!(records[2].process_name.as_deref(), Some("worker"));
     }
 
     #[test]
