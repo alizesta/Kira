@@ -264,6 +264,11 @@ impl SettingsSchema {
                     && (spec.scope != SettingScope::Global
                         || spec.value_type != SettingValueType::String
                         || spec.default.as_str() != Some("")))
+                || (spec.key
+                    .rsplit('.')
+                    .next()
+                    .is_some_and(is_sensitive_setting_name)
+                    && !spec.sensitive)
                 || spec.validate(&spec.default).is_err()
             {
                 return Err(SettingsError::InvalidSchema);
@@ -1584,10 +1589,10 @@ fn is_sensitive_setting_name(key: &str) -> bool {
     let leaf = key.to_ascii_lowercase();
     matches!(
         leaf.as_str(),
-        "api_key" | "apikey" | "secret" | "client_secret" | "password"
-            | "passwd" | "access_token" | "refresh_token" | "credential"
-            | "credentials" | "private_key"
-    ) || leaf.ends_with("_api_key")
+        "key" | "api_key" | "apikey" | "secret" | "secret_key" | "client_secret"
+            | "password" | "passwd" | "token" | "access_token" | "refresh_token"
+            | "credential" | "credentials" | "private_key" | "signing_key" | "encryption_key"
+    ) || leaf.ends_with("_key")
         || leaf.ends_with("_token")
         || leaf.ends_with("_secret")
         || leaf.ends_with("_password")
@@ -2188,6 +2193,17 @@ mod tests {
             .default = Value::String("embedded-secret".into());
         assert_eq!(
             SettingsSchema::new(base.version, non_empty_defaults, non_empty_secret_specs).err(),
+            Some(SettingsError::InvalidSchema)
+        );
+
+        let mut unmarked_secret_specs = base.specs.clone();
+        unmarked_secret_specs
+            .iter_mut()
+            .find(|spec| spec.key == "tavily_api_key")
+            .expect("secret setting spec")
+            .sensitive = false;
+        assert_eq!(
+            SettingsSchema::new(base.version, base.defaults.clone(), unmarked_secret_specs).err(),
             Some(SettingsError::InvalidSchema)
         );
     }
