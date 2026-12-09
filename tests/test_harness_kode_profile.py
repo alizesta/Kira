@@ -73,6 +73,26 @@ def test_run_store_admission_failure_blocks_kode_execution():
 
     assert called == []
 
+def test_false_run_store_transition_blocks_kode_execution():
+    class RejectingStore:
+        def create(self, *args):
+            pass
+
+        def apply(self, *args):
+            return False
+
+    called = []
+
+    class SideEffectAgent:
+        def run(self):
+            called.append(True)
+            return {"stopped": False}
+
+    with pytest.raises(RuntimeError, match="Could not persist Harness Run transition"):
+        run_mission(SideEffectAgent(), RejectingStore())
+
+    assert called == []
+
 def test_terminal_store_failure_does_not_mask_original_kode_error():
     class StoreWithTerminalFailure:
         def __init__(self):
