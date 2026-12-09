@@ -534,15 +534,17 @@ mod tests {
     #[test]
     fn redacts_camel_case_api_and_private_keys() {
         let safe = safe_text(
-            r#"apiKey=provider-secret privateKey=signing-secret "clientApiKey":"json-secret""#,
+            r#"apiKey=provider-secret privateKey=signing-secret "clientApiKey":"json-secret" openrouterKey=router-secret APIKey=legacy-secret"#,
             1024,
         );
-        for secret in ["provider-secret", "signing-secret", "json-secret"] {
+        for secret in ["provider-secret", "signing-secret", "json-secret", "router-secret", "legacy-secret"] {
             assert!(!safe.contains(secret));
         }
         assert!(safe.contains("apiKey=[REDACTED]"));
         assert!(safe.contains("privateKey=[REDACTED]"));
         assert!(safe.contains("clientApiKey=[REDACTED]"));
+        assert!(safe.contains("openrouterKey=[REDACTED]"));
+        assert!(safe.contains("APIKey=[REDACTED]"));
     }
 
     #[test]
