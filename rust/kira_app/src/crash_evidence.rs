@@ -312,6 +312,30 @@ impl Drop for ProducerGuard<'_> {
     }
 }
 
+fn capture_panic_or_forward<F>(
+    payload: &(dyn Any + Send),
+    source_location_present: bool,
+    sender: &SyncSender<CrashMessage>,
+    accepting: &AtomicBool,
+    active_producers: &AtomicUsize,
+    dropped: &AtomicU64,
+    forward: F,
+)
+where
+    F: FnOnce(),
+{
+    let Some(_producer) = ProducerGuard::try_acquire(accepting, active_producers) else {
+        dropped.fetch_add(1, Ordering::Relaxed);
+        forward();
+        return;
+    };
+    let evidence = CrashEvidence::from_panic(payload, source_location_present);
+    if sender.try_send(CrashMessage::Evidence(evidence)).is_err() {
+        dropped.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+
 pub struct CrashEvidenceQueue {
     sender: SyncSender<CrashMessage>,
     accepting: Arc<AtomicBool>,
@@ -427,17 +451,17 @@ impl CrashEvidenceQueue {
         let accepting = Arc::clone(&self.accepting);
         let active_producers = Arc::clone(&self.active_producers);
         let dropped = Arc::clone(&self.dropped);
+        let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            let Some(_producer) =
-                ProducerGuard::try_acquire(&accepting, &active_producers)
-            else {
-                dropped.fetch_add(1, Ordering::Relaxed);
-                return;
-            };
-            let evidence = CrashEvidence::from_panic(info.payload(), info.location().is_some());
-            if sender.try_send(CrashMessage::Evidence(evidence)).is_err() {
-                dropped.fetch_add(1, Ordering::Relaxed);
-            }
+            capture_panic_or_forward(
+                info.payload(),
+                info.location().is_some(),
+                &sender,
+                &accepting,
+                &active_producers,
+                &dropped,
+                || previous_hook(info),
+            );
         }));
         Ok(())
     }
@@ -718,6 +742,32 @@ mod tests {
             source_location_present: true,
             exit_code: None,
         }
+    }
+
+    #[test]
+    fn panic_after_queue_shutdown_is_forwarded_to_previous_hook() {
+        let (sender, _receiver) = sync_channel(1);
+        let accepting = AtomicBool::new(false);
+        let active = AtomicUsize::new(0);
+        let dropped = AtomicU64::new(0);
+        let forwarded = AtomicUsize::new(0);
+        let payload = String::from("do-not-store");
+
+        capture_panic_or_forward(
+            &payload as &(dyn Any + Send),
+            true,
+            &sender,
+            &accepting,
+            &active,
+            &dropped,
+            || {
+                forwarded.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+
+        assert_eq!(forwarded.load(Ordering::SeqCst), 1);
+        assert_eq!(dropped.load(Ordering::Relaxed), 1);
+        assert_eq!(active.load(Ordering::SeqCst), 0);
     }
 
     #[test]
