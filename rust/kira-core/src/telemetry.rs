@@ -57,6 +57,7 @@ pub enum TelemetryFileSinkError {
     FileUnavailable,
     ExistingFileTooLarge,
     IncompleteLastRecord,
+    MalformedRecord,
     InstallFailed,
 }
 
@@ -67,6 +68,7 @@ impl std::fmt::Display for TelemetryFileSinkError {
             Self::FileUnavailable => "telemetry file is unavailable",
             Self::ExistingFileTooLarge => "existing telemetry file exceeds its size limit",
             Self::IncompleteLastRecord => "existing telemetry file ends with an incomplete JSONL record",
+            Self::MalformedRecord => "existing telemetry file contains a malformed JSONL record",
             Self::InstallFailed => "telemetry file sink could not be installed",
         })
     }
@@ -81,6 +83,7 @@ impl IntoEnvelope for TelemetryFileSinkError {
             Self::FileUnavailable => "diagnostics.telemetry.file_unavailable",
             Self::ExistingFileTooLarge => "diagnostics.telemetry.file_too_large",
             Self::IncompleteLastRecord => "diagnostics.telemetry.incomplete_last_record",
+            Self::MalformedRecord => "diagnostics.telemetry.malformed_record",
             Self::InstallFailed => "diagnostics.telemetry.install_failed",
         }
     }
@@ -91,6 +94,7 @@ impl IntoEnvelope for TelemetryFileSinkError {
             Self::FileUnavailable => "The telemetry file is unavailable.",
             Self::ExistingFileTooLarge => "The existing telemetry file exceeds its allowed size.",
             Self::IncompleteLastRecord => "The telemetry file ends with an incomplete record.",
+            Self::MalformedRecord => "The telemetry file contains a malformed record.",
             Self::InstallFailed => "The telemetry file sink could not be installed.",
         }
     }
@@ -109,13 +113,27 @@ impl JsonlTelemetryFileSink {
         }
         let mut file = file;
         if bytes_written > 0 {
-            file.seek(SeekFrom::Start(bytes_written - 1))
+            let mut contents = Vec::new();
+            (&mut file)
+                .take(max_bytes.saturating_add(1))
+                .read_to_end(&mut contents)
                 .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
-            let mut last_byte = [0u8; 1];
-            file.read_exact(&mut last_byte)
-                .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
-            if last_byte[0] != b'\n' {
+            if contents.len() as u64 > max_bytes {
+                return Err(TelemetryFileSinkError::ExistingFileTooLarge);
+            }
+            if contents.len() as u64 != bytes_written {
+                return Err(TelemetryFileSinkError::FileUnavailable);
+            }
+            if contents.last() != Some(&b'\n') {
                 return Err(TelemetryFileSinkError::IncompleteLastRecord);
+            }
+            for line in contents[..contents.len() - 1].split(|byte| *byte == b'\n') {
+                let valid_object = serde_json::from_slice::<serde_json::Value>(line)
+                    .ok()
+                    .is_some_and(|value| value.is_object());
+                if !valid_object {
+                    return Err(TelemetryFileSinkError::MalformedRecord);
+                }
             }
         }
         file.seek(SeekFrom::End(0))
@@ -665,6 +683,10 @@ mod tests {
                 "diagnostics.telemetry.incomplete_last_record",
             ),
             (
+                TelemetryFileSinkError::MalformedRecord,
+                "diagnostics.telemetry.malformed_record",
+            ),
+            (
                 TelemetryFileSinkError::InstallFailed,
                 "diagnostics.telemetry.install_failed",
             ),
@@ -676,6 +698,28 @@ mod tests {
             assert!(!envelope.message.contains("A:"));
             assert!(!envelope.message.contains("/"));
         }
+    }
+
+    #[test]
+    fn jsonl_telemetry_sink_rejects_malformed_existing_records() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-malformed-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{not-json}\n").expect("write malformed JSONL");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open malformed JSONL");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(path).expect("remove malformed JSONL");
     }
 
     #[test]
