@@ -152,20 +152,22 @@ Kode instrumentation is now scoped to exactly one Run. `_instrument` snapshots t
 
 ## TaskPlan ↔ Harness Run crash-window and character-isolation hardening — 2026-12-09
 
-The prior Plan wrapper bound `TaskPlan.run_id` only after `turn()` returned. A process crash after TaskStore had already saved a newly created or updated plan, but before the wrapper's final binding write, could leave the durable plan attached to no Run or an older Run. The adapter also relied on `_turn_plan_ids`, although some production creation paths do not populate that map.
+The previous Plan wrapper bound `TaskPlan.run_id` only after `turn()` returned. A process crash after TaskStore had already saved a newly created plan, but before the wrapper's final binding write, could leave the durable plan attached to no Run or an older Run. The adapter also relied on `_turn_plan_ids`, although the session-scoped TaskStore must remain the source of truth when that mapping is absent.
 
 Changes:
 - Added `harness_run_scope(run_id, session_id)` in `kira/tools/tasks.py`, backed by a `ContextVar`. `TaskStore.new()` stamps the active Run ID only when the new plan's session matches the current scope. This keeps concurrent Kira/Ren/Mika turns isolated and avoids patching shared TaskStore methods.
-- `run_planned_turn()` now binds and durably saves an already-active/resumed plan before entering `MODEL_TURN`.
+- `ToolAgent` now passes the actual `plan.resume` flag into `run_planned_turn()`. Only an explicit resume binds and saves an existing active TaskPlan before entering `MODEL_TURN`; a fresh request cannot steal the Run binding of an older paused plan.
 - Newly created plans inherit the Run ID during their owning turn, so any successful TaskStore save inside the turn already carries the correct binding.
-- Final binding now falls back to the authoritative session-scoped `TaskStore.latest()` when `_turn_plan_ids` is absent/stale and always persists the final binding; a failed save restores the in-memory previous Run ID and fails the Run closed.
+- `ToolAgent.begin_turn()` clears `_turn_plan_ids` before each request; PlanLoop repopulates the map only for the plan participating in that turn. When that map is absent, final binding falls back to `TaskStore.latest(session)` **only when its `run_id` exactly matches this Run**. Wall-clock timestamps are not used as identity.
+- Final binding is persisted even if TaskStore.new already set `run_id`; a failed save restores the previous in-memory Run ID and fails the Run closed.
 
-Added six Plan regressions in `tests/test_harness_plan_profile.py`:
+Added seven Plan regressions in `tests/test_harness_plan_profile.py`:
 - `test_new_task_plan_run_id_is_saved_during_the_turn`
 - `test_task_plan_is_bound_before_a_resumed_turn_starts`
 - `test_task_plan_run_binding_survives_a_mid_turn_failure`
 - `test_task_run_scope_only_binds_the_matching_character`
 - `test_task_run_scope_is_restored_after_an_exception`
-- `test_latest_plan_fallback_binds_without_mapping_after_clock_change`
+- `test_latest_plan_fallback_uses_run_id_not_plan_timestamp`
+- `test_fresh_turn_does_not_rebind_an_existing_paused_plan`
 
-The Plan test inventory is now **19 methods authored, 0 run here**; Kode remains **14 methods authored, 0 run here**. Source commits: `72239b893fdcbd5cb32e6e26d2f7cb9d25fb174b` (context-local TaskStore binding), `e6fdb32b1204b43509770bd5213f06ee56951dd9` (Plan wrapper integration), and `f6914a5bbe58cdfc30f84189c3ef0c6d1b4176dc` (three regressions), plus `434d4fe74eaceb9866ad1c484ec0e1fcc505096e` (character-scope and ContextVar cleanup regressions) and `1368b323f5d180d399e83e41b1444378191bff32` (clock-safe latest-plan fallback), plus `33bb86097d841193f2e313e8a9838173d1e87041` (fallback regression). No GitHub Actions were run. Cargo/rustc and a local checkout remain unavailable; no runtime acceptance is claimed.
+The Plan test inventory is now **20 methods authored, 0 run here**; Kode remains **14 methods authored, 0 run here**. Source commits: `72239b893fdcbd5cb32e6e26d2f7cb9d25fb174b` (context-local TaskStore binding), `e6fdb32b1204b43509770bd5213f06ee56951dd9` (Plan wrapper integration), `f3686fcbc3e36fa63df0ee5d6a4dda636ba6c112` (explicit-resume binding), `e89baa37fb682e8279a48299a83d243a23a09087` (ToolAgent resume propagation), `f6914a5bbe58cdfc30f84189c3ef0c6d1b4176dc` (initial three regressions), `434d4fe74eaceb9866ad1c484ec0e1fcc505096e` (character-scope and ContextVar cleanup regressions), `392bb2655005e3f378f502893a0574cfcb4254c3` (fresh-turn isolation regression), `00773de97a9029ca38389eb7fb587ab7b42ec879` (exact-Run-ID fallback), and `802394c7dc9eb711eae6b4df75ae75cc7edb8e21` (fallback regression naming). No GitHub Actions were run. Cargo/rustc and a local checkout remain unavailable; no runtime acceptance is claimed.
