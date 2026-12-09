@@ -260,6 +260,8 @@ impl SettingsSchema {
                 || ((spec.minimum.is_some() || spec.maximum.is_some())
                     && spec.default.as_f64().is_none())
                 || spec.choices.iter().any(|choice| !matches_type(choice, spec.value_type))
+                || (spec.sensitive
+                    && (spec.scope != SettingScope::Global || spec.value_type != SettingValueType::String))
                 || spec.validate(&spec.default).is_err()
             {
                 return Err(SettingsError::InvalidSchema);
@@ -2122,6 +2124,40 @@ mod tests {
         malformed_character_root["character_notes"] = Value::String("shared".into());
         assert_eq!(
             SettingsSchema::new(base.version, malformed_character_root, base.specs.clone()).err(),
+            Some(SettingsError::InvalidSchema)
+        );
+    }
+
+    #[test]
+    fn schema_rejects_sensitive_settings_outside_global_string_contract() {
+        let base = schema();
+
+        let mut character_secret_specs = base.specs.clone();
+        character_secret_specs
+            .iter_mut()
+            .find(|spec| spec.key == "character_notes")
+            .expect("character setting spec")
+            .sensitive = true;
+        assert_eq!(
+            SettingsSchema::new(
+                base.version,
+                base.defaults.clone(),
+                character_secret_specs,
+            ).err(),
+            Some(SettingsError::InvalidSchema)
+        );
+
+        let mut non_string_defaults = base.defaults.clone();
+        non_string_defaults["tavily_api_key"] = Value::Bool(false);
+        let mut non_string_secret_specs = base.specs.clone();
+        let secret = non_string_secret_specs
+            .iter_mut()
+            .find(|spec| spec.key == "tavily_api_key")
+            .expect("secret setting spec");
+        secret.value_type = SettingValueType::Boolean;
+        secret.default = Value::Bool(false);
+        assert_eq!(
+            SettingsSchema::new(base.version, non_string_defaults, non_string_secret_specs).err(),
             Some(SettingsError::InvalidSchema)
         );
     }
