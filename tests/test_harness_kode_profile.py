@@ -124,6 +124,68 @@ def test_failed_terminal_transition_marks_run_failed_before_reraising():
     ]
 
 
+def test_kode_instrumentation_is_restored_before_agent_reuse():
+    class TrackingStore:
+        def __init__(self, reject_failed=False):
+            self.transitions = []
+            self.reject_failed = reject_failed
+
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            self.transitions.append(target)
+            return not (self.reject_failed and target == "failed")
+
+    class ReusableAgent:
+        def __init__(self):
+            self.mission = object()
+            self.fail_first_run = True
+            self.exec_calls = 0
+
+        def _exec(self, command):
+            self.exec_calls += 1
+            return command
+
+        def approve(self, command):
+            return command == "owner-approved"
+
+        def run(self):
+            self.mission.turn()
+            self.mission.begin()
+            if self.fail_first_run:
+                self.fail_first_run = False
+                raise ValueError("first Run fails inside policy check")
+            self._exec("check")
+            self.mission.end()
+            self.mission.turn()
+            return {"stopped": False}
+
+    agent = ReusableAgent()
+    original_mission = agent.mission
+    first_store = TrackingStore(reject_failed=True)
+
+    with pytest.raises(ValueError, match="first Run fails inside policy check"):
+        run_mission(agent, first_store)
+
+    first_run_transitions = list(first_store.transitions)
+    assert agent.mission is original_mission
+    assert "_exec" not in agent.__dict__
+    assert "approve" not in agent.__dict__
+    assert agent.approve("owner-approved") is True
+    assert first_store.transitions == first_run_transitions
+
+    second_store = TrackingStore()
+    run_mission(agent, second_store)
+
+    assert second_store.transitions[-1] == "completed"
+    assert first_store.transitions == first_run_transitions
+    assert agent.exec_calls == 1
+    assert agent.mission is original_mission
+    assert "_exec" not in agent.__dict__
+    assert "approve" not in agent.__dict__
+
+
 def test_terminal_fallback_failure_does_not_mask_completed_write_error():
     transitions = []
 
