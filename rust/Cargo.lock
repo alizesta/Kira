@@ -1126,6 +1126,7 @@ dependencies = [
  "kira-app",
  "kira-chat",
  "kira-core",
+ "kira-emotional-engine",
  "kira-ipc",
  "kira-providers",
  "rusqlite",
