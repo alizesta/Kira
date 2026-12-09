@@ -72,7 +72,8 @@ def run_planned_turn(agent, turn, store=None, character_id: str | None = None) -
             plan = None
         if plan is not None:
             plan.run_id = run_id
-            agent.tasks.save()
+            if not agent.tasks.save():
+                raise RuntimeError("Could not persist planned TaskPlan binding")
     except BaseException:
         try:
             to(S.FAILED)
