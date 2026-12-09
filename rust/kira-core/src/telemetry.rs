@@ -100,6 +100,34 @@ impl IntoEnvelope for TelemetryFileSinkError {
     }
 }
 
+fn is_runtime_event_record(value: &serde_json::Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let valid_text = |field: &str| object.get(field).is_some_and(serde_json::Value::is_string);
+    let valid_optional_text = |field: &str| {
+        object.get(field).is_some_and(|value| value.is_null() || value.is_string())
+    };
+    let valid_duration = object.get("duration_ms")
+        .is_some_and(|value| value.is_null() || value.as_f64().is_some());
+    let valid_details = object.get("details")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|details| {
+            details.iter().all(|entry| {
+                entry.as_array().is_some_and(|pair| {
+                    pair.len() == 2 && pair[0].is_string() && pair[1].is_string()
+                })
+            })
+        });
+
+    valid_text("component")
+        && valid_text("operation")
+        && valid_text("status")
+        && valid_duration
+        && valid_optional_text("trace_id")
+        && valid_details
+}
+
 impl JsonlTelemetryFileSink {
     pub fn new(file: File, max_bytes: u64) -> Result<Self, TelemetryFileSinkError> {
         if max_bytes == 0 || max_bytes > MAX_TELEMETRY_FILE_BYTES {
@@ -128,10 +156,10 @@ impl JsonlTelemetryFileSink {
                 return Err(TelemetryFileSinkError::IncompleteLastRecord);
             }
             for line in contents[..contents.len() - 1].split(|byte| *byte == b'\n') {
-                let valid_object = serde_json::from_slice::<serde_json::Value>(line)
+                let valid_record = serde_json::from_slice::<serde_json::Value>(line)
                     .ok()
-                    .is_some_and(|value| value.is_object());
-                if !valid_object {
+                    .is_some_and(|value| is_runtime_event_record(&value));
+                if !valid_record {
                     return Err(TelemetryFileSinkError::MalformedRecord);
                 }
             }
@@ -719,7 +747,22 @@ mod tests {
             JsonlTelemetryFileSink::new(file, 1024),
             Err(TelemetryFileSinkError::MalformedRecord)
         ));
-        fs::remove_file(path).expect("remove malformed JSONL");
+        fs::remove_file(&path).expect("remove malformed JSONL");
+
+        fs::write(
+            &path,
+            b"{\"component\":[],\"operation\":\"request\",\"status\":\"ok\",\"duration_ms\":null,\"trace_id\":null,\"details\":[]}\n",
+        ).expect("write wrong-shaped telemetry event");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open wrong-shaped telemetry event");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(path).expect("remove wrong-shaped telemetry event");
     }
 
     #[test]
