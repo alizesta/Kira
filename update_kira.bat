@@ -123,17 +123,15 @@ if errorlevel 1 (
 
 echo.
 echo [2/4] Preserving local tracked and untracked edits...
-set "WORKTREE_DIRTY=0"
-for /f "delims=" %%S in ('git status --porcelain --untracked-files=normal') do set "WORKTREE_DIRTY=1"
-if "%WORKTREE_DIRTY%"=="1" (
+git status --porcelain --untracked-files=normal | findstr /R "." >nul
+if not errorlevel 1 (
   git stash push --include-untracked -m "kira-auto-update-backup"
   if errorlevel 1 goto :stash_fail
-  powershell -NoProfile -Command "$status=@(& git -C $env:KIRA_REPO_DIR status --porcelain --untracked-files=normal); if($LASTEXITCODE -ne 0 -or $status.Count -gt 0){exit 1}"
-  if errorlevel 1 goto :stash_fail
+  git status --porcelain --untracked-files=normal | findstr /R "." >nul
+  if not errorlevel 1 goto :stash_fail
   powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $stash=(git -C $env:KIRA_REPO_DIR rev-parse -q --verify refs/stash 2>$null); if($LASTEXITCODE -eq 0){[IO.File]::WriteAllText((Join-Path $snapshot 'PRE_UPDATE_STASH.txt'),$stash.Trim())} else { exit 1 }"
   if errorlevel 1 goto :stash_fail
 )
-
 echo [3/4] Downloading only changed project files...
 git show-ref --verify --quiet "refs/heads/%BRANCH%"
 if not errorlevel 1 (
