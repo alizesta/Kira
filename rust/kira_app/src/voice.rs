@@ -481,9 +481,19 @@ impl VoiceHandle {
     pub fn open_local(&self, config: LocalVoiceConfig) -> Result<(), VoiceError> {
         self.begin_open()?;
         let factory = self.tts_engine_factory.as_ref().map(Arc::clone);
-        let opened = catch_unwind(AssertUnwindSafe(|| match factory {
-            Some(factory) => LocalVoiceRuntime::open_with_tts_engine(config, move |spec| factory(spec)),
-            None => LocalVoiceRuntime::open(config),
+        let observer_factory = self
+            .tts_engine_factory_with_exit_observer
+            .as_ref()
+            .map(Arc::clone);
+        let exit_observer = self.piper_process_exit_observer();
+        let opened = catch_unwind(AssertUnwindSafe(|| match (factory, observer_factory) {
+            (Some(factory), _) => {
+                LocalVoiceRuntime::open_with_tts_engine(config, move |spec| factory(spec))
+            }
+            (None, Some(factory)) => LocalVoiceRuntime::open_with_tts_engine(config, move |spec| {
+                factory(spec, Arc::clone(&exit_observer))
+            }),
+            (None, None) => LocalVoiceRuntime::open(config),
         }));
         let opened = match opened {
             Ok(result) => result
