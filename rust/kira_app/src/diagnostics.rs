@@ -1188,7 +1188,7 @@ mod tests {
             ProbeResult::healthy,
         )
         .expect("probe");
-        let worker = ProbeWorker::new(probe).expect("worker");
+        let worker = ProbeWorker::new(probe, None).expect("worker");
         worker.busy.store(true, Ordering::Release);
         worker.alive.store(false, Ordering::Release);
         assert_eq!(worker.run(), Err("PROBE_WORKER_EXITED"));
