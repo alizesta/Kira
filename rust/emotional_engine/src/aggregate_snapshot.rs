@@ -248,21 +248,36 @@ impl AggregateSnapshot {
         expected_id: &CharacterId,
         now: f64,
     ) -> Result<DecodedAggregate, AggregateSnapshotError> {
+        if !now.is_finite() || now < 0.0 || now >= i64::MAX as f64 {
+            return Err(AggregateSnapshotError::InvalidTimestamp);
+        }
         let value: Value = serde_json::from_str(payload)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
+        let captured_at = value
+            .get("captured_at")
+            .or_else(|| value.get("snapshot").and_then(|snapshot| snapshot.get("captured_at")))
+            .and_then(Value::as_f64);
+        let decode_now = captured_at
+            .filter(|captured| {
+                captured.is_finite()
+                    && *captured > now
+                    && *captured - now
+                        <= crate::persistence::RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS
+            })
+            .unwrap_or(now);
         match value.get("schema_version").and_then(Value::as_u64) {
             Some(version) if version == u64::from(CHARACTER_SNAPSHOT_SCHEMA) => {
-                let snapshot = CharacterSnapshot::from_json(payload, expected_id, now)?;
+                let snapshot = CharacterSnapshot::from_json(payload, expected_id, decode_now)?;
                 Ok(DecodedAggregate {
                     snapshot,
                     learning_json: None,
                 })
             }
             Some(version) if version == u64::from(LEGACY_AGGREGATE_SNAPSHOT_SCHEMA) => {
-                Self::decode_legacy_v4(value, expected_id, now)
+                Self::decode_legacy_v4(value, expected_id, decode_now)
             }
             Some(version) if version == u64::from(AGGREGATE_SNAPSHOT_SCHEMA) => {
-                Self::decode_v5(value, expected_id, now)
+                Self::decode_v5(value, expected_id, decode_now)
             }
             _ => Err(AggregateSnapshotError::UnsupportedSchema),
         }
@@ -393,19 +408,23 @@ impl CharacterRegistry {
         now: f64,
     ) -> Result<(), AggregateSnapshotError> {
         let decoded = AggregateSnapshot::decode(payload, id, now)?;
+        // The decoder only preserves a future capture timestamp when it is within the
+        // explicit local clock-skew allowance. Carry that exact ceiling through the
+        // remainder of the restore transaction.
+        let restore_now = now.max(decoded.snapshot.captured_at);
         if self.get(id).is_some() {
             let state = self.get_mut(id).ok_or(AggregateSnapshotError::Snapshot(
                 SnapshotError::MissingCharacter,
             ))?;
-            return AggregateSnapshot::restore_into(state, id, decoded, now);
+            return AggregateSnapshot::restore_into(state, id, decoded, restore_now);
         }
         let DecodedAggregate {
             snapshot,
             learning_json,
         } = decoded;
-        let mut state = CharacterState::from_snapshot(id, snapshot, now)?;
+        let mut state = CharacterState::from_snapshot(id, snapshot, restore_now)?;
         if let Some(payload) = &learning_json {
-            state.restore_learning(id, payload, now)?;
+            state.restore_learning(id, payload, restore_now)?;
         }
         self.insert(state)?;
         Ok(())
@@ -499,6 +518,35 @@ mod tests {
         assert!(decoded.learning_json.is_some());
         assert_eq!(decoded.snapshot.character_id, id);
     }
+    #[test]
+    fn restore_preserves_only_bounded_sub_millisecond_clock_skew() {
+        let id = CharacterId::new("kira").unwrap();
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let mut state = CharacterState::new(profile).unwrap();
+        let mut aggregate = AggregateSnapshot::capture(&mut state, &id, 100.0).unwrap();
+        aggregate.captured_at = 100.0005;
+        aggregate.emotional_state["updated_at"] = Value::from(100.0005);
+
+        let payload = serde_json::to_string(&aggregate).unwrap();
+        let decoded = AggregateSnapshot::decode(&payload, &id, 100.0).unwrap();
+        assert_eq!(decoded.snapshot.captured_at, 100.0005);
+        let engine: Value = serde_json::from_str(&decoded.snapshot.emotional_engine_json).unwrap();
+        assert_eq!(engine["updated_at"].as_f64(), Some(100.0005));
+
+        aggregate.captured_at = 100.01;
+        aggregate.emotional_state["updated_at"] = Value::from(100.01);
+        let too_far = serde_json::to_string(&aggregate).unwrap();
+        let decoded = AggregateSnapshot::decode(&too_far, &id, 100.0).unwrap();
+        assert_eq!(decoded.snapshot.captured_at, 100.0);
+        let engine: Value = serde_json::from_str(&decoded.snapshot.emotional_engine_json).unwrap();
+        assert_eq!(engine["updated_at"].as_f64(), Some(100.0));
+    }
+
     #[test]
     fn future_snapshot_capture_and_engine_timestamps_are_repaired_on_decode() {
         let id = CharacterId::new("kira").unwrap();

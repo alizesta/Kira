@@ -11,6 +11,7 @@ pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
 const AGGREGATE_SCHEMA: u64 = 5;
 const LEGACY_AGGREGATE_SCHEMA: u64 = 4;
 const MAX_PERSISTED_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS: f64 = 1e-3;
 const TIMESTAMP_TOLERANCE: f64 = 1e-6;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -59,7 +60,7 @@ fn validate_envelope(value: &Value, id: &CharacterId, now: f64) -> Result<Stored
         }
         let captured_at = finite_timestamp(number(value, "captured_at"))
             .ok_or_else(|| "aggregate capture timestamp is invalid".to_owned())?;
-        if captured_at > now {
+        if captured_at - now > RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS {
             return Err("aggregate snapshot is from the future".to_owned());
         }
         // Normalize to the in-memory restore adapter shape. The wrapper is never written;
@@ -80,7 +81,7 @@ fn validate_envelope(value: &Value, id: &CharacterId, now: f64) -> Result<Stored
     }
     let captured_at = finite_timestamp(number(value, "captured_at"))
         .ok_or_else(|| "sidecar capture timestamp is invalid".to_owned())?;
-    if captured_at > now {
+    if captured_at - now > RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS {
         return Err("sidecar snapshot is from the future".to_owned());
     }
 
@@ -457,7 +458,7 @@ pub fn load_rollback_point(
     if value.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA) {
         let captured_at = finite_timestamp(number(&value, "captured_at"))
             .ok_or_else(|| "Rust rollback checkpoint timestamp is invalid".to_owned())?;
-        if captured_at > now || !aggregate_matches(&value, id, captured_at) {
+        if captured_at - now > RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS || !aggregate_matches(&value, id, captured_at) {
             return Err(
                 "canonical Rust rollback aggregate failed scope or timestamp validation".to_owned(),
             );
@@ -475,7 +476,7 @@ pub fn load_rollback_point(
     }
     let captured_at = finite_timestamp(number(&value, "captured_at"))
         .ok_or_else(|| "Rust rollback checkpoint timestamp is invalid".to_owned())?;
-    if captured_at > now {
+    if captured_at - now > RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS {
         return Err("Rust rollback checkpoint is from the future".to_owned());
     }
     let aggregate = value
@@ -556,6 +557,36 @@ mod tests {
         assert!(save_sidecar(&directory, &kira, 9.0, &aggregate(&kira, 9.0)).is_err());
 
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn sidecar_loader_accepts_small_clock_skew_but_rejects_larger_future_generations() {
+        let close_directory = directory();
+        let kira = character("kira");
+        save_sidecar(
+            &close_directory,
+            &kira,
+            10.0005,
+            &aggregate(&kira, 10.0005),
+        )
+        .unwrap();
+        let close = load_sidecar_candidates(&close_directory, &kira, 0.0, 10.0).unwrap();
+        assert_eq!(close.len(), 1);
+        assert_eq!(close[0].captured_at, 10.0005);
+        fs::remove_dir_all(close_directory).unwrap();
+
+        let future_directory = directory();
+        save_sidecar(
+            &future_directory,
+            &kira,
+            10.01,
+            &aggregate(&kira, 10.01),
+        )
+        .unwrap();
+        assert!(load_sidecar_candidates(&future_directory, &kira, 0.0, 10.0)
+            .unwrap()
+            .is_empty());
+        fs::remove_dir_all(future_directory).unwrap();
     }
 
     #[test]

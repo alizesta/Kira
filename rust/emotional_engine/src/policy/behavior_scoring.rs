@@ -108,7 +108,7 @@ pub fn behavior_base_score(name: &str, traits: &std::collections::BTreeMap<Strin
     let pa = value("patience");
     let ca = value("carefulness");
     match name {
-        "playful" => p * 20.0 + te * crate::policy::BEHAVIOR_PLAYFUL_TEASING_WEIGHT,
+        "playful" => p * 20.0 + te * te * crate::policy::BEHAVIOR_PLAYFUL_TEASING_WEIGHT,
         "teasing" => te * 20.0,
         "gentle" => e * 18.0,
         "protective" => e * 8.0 + w * 4.0,

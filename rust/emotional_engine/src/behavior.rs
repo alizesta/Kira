@@ -653,6 +653,24 @@ mod tests {
     }
 
     #[test]
+    fn mika_keeps_gentle_and_focused_compound_traits() {
+        let mika = serde_json::json!({
+            "personality_traits": {
+                "playfulness": 0.82, "warmth": 0.90, "curiosity": 0.72,
+                "confidence": 0.72, "assertiveness": 0.48, "teasing": 0.48,
+                "empathy": 0.94, "independence": 0.50, "patience": 0.78,
+                "carefulness": 0.92
+            },
+            "relationship": {"closeness": 28.0, "trust": 50.0, "tension": 0.0},
+            "energy": 76
+        });
+        let decision = decide("", &mika, "chat", "wait");
+        assert_eq!(decision.behaviour, "affectionate");
+        assert!(decision.secondary_behaviours.iter().any(|name| name == "gentle"));
+        assert!(decision.secondary_behaviours.iter().any(|name| name == "focused"));
+    }
+
+    #[test]
     fn built_in_character_baselines_select_distinct_neutral_behaviours() {
         let kira = serde_json::json!({
             "personality_traits": {
