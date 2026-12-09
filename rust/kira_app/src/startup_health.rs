@@ -289,7 +289,10 @@ impl IntoEnvelope for StartupHealthError {
 }
 
 fn required_parent_pid(parent_pid: Option<u32>) -> Result<u32, StartupHealthError> {
-    parent_pid.ok_or(StartupHealthError::ParentProcessUnavailable)
+    match parent_pid {
+        Some(pid) if pid > 0 => Ok(pid),
+        _ => Err(StartupHealthError::ParentProcessUnavailable),
+    }
 }
 
 fn is_hex(value: &str, expected_len: usize) -> bool {
@@ -528,6 +531,10 @@ mod tests {
     fn parent_process_lookup_failure_fails_closed() {
         assert_eq!(
             required_parent_pid(None),
+            Err(StartupHealthError::ParentProcessUnavailable)
+        );
+        assert_eq!(
+            required_parent_pid(Some(0)),
             Err(StartupHealthError::ParentProcessUnavailable)
         );
         assert_eq!(required_parent_pid(Some(42)), Ok(42));
