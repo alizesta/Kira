@@ -792,7 +792,8 @@ mod tests {
             JsonlTelemetryFileSink::new(file, 1024),
             Err(TelemetryFileSinkError::MalformedRecord)
         ));
-        fs::remove_file(path).expect("remove negative-duration event");    }
+        fs::remove_file(path).expect("remove negative-duration event");
+    }
 
     #[test]
     fn jsonl_telemetry_sink_rejects_incomplete_trailing_record() {
