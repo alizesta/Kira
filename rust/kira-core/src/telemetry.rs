@@ -680,6 +680,48 @@ mod tests {
     }
 
     #[test]
+    fn jsonl_telemetry_sink_fails_closed_when_file_changes_externally() {
+        use std::fs::{self, OpenOptions};
+        use std::io::Write;
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-external-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create telemetry file");
+        let sink = JsonlTelemetryFileSink::new(file, 1024).expect("file sink");
+
+        let mut external = OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open external writer");
+        external.write_all(b"external append\\n").expect("append externally");
+        drop(external);
+        let external_size = fs::metadata(&path).expect("metadata").len();
+
+        let event = RuntimeEvent {
+            component: "test".to_owned(),
+            operation: "test".to_owned(),
+            status: "info".to_owned(),
+            duration_ms: None,
+            trace_id: None,
+            details: Vec::new(),
+        };
+        assert!(sink.record(event.clone()).is_err());
+        assert!(sink.record(event).is_err()); // the mismatch latches the sink closed
+        drop(sink);
+        assert_eq!(fs::metadata(&path).expect("metadata").len(), external_size);
+        fs::remove_file(path).expect("remove telemetry file");
+    }
+
+    #[test]
+    fn redacts_sensitive_detail_keys_and_bearer_tokens() {    #[test]
     fn redacts_sensitive_detail_keys_and_bearer_tokens() {
         let event = sanitize_event(RuntimeEvent {
             component: "voice".to_owned(),
