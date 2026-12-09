@@ -158,3 +158,8 @@ Added two focused regressions:
 - `import_rejects_reordered_secret_arrays_without_stable_identity`: refuses an ambiguous array and verifies the live Settings document is unchanged.
 
 KRP-020 now has **35 focused regression tests authored, 0 run here**. Source/test commit: `d30967ebf26467702e61a406578017b8337732cc`. Cargo/rustc and a local checkout remain unavailable here; no GitHub Actions were run. The live user settings file and credentials were not accessed.
+
+
+### Partial-identity rejection follow-up — 2026-12-09
+
+Tightened the same array rule: when restoring credentials from a non-empty secret-bearing array, **every** imported record must carry the selected stable identity key and all values must be unique. A mixed array where only some records have IDs is rejected with `InvalidImport`; this prevents a partially identified record from silently losing its existing secret during import. Added `import_rejects_partially_identified_secret_arrays`. The final KRP-020 regression inventory is now **36 tests authored, 0 run here**. Follow-up source/test commits: `8b3210c7ef7d036cd9d7b36bc33f427be05a1eb6` and `cf0d6a938c1bb087d5ffef743d94790d15d44b51`. The identity-map key type was also made owned rather than borrowed in `ad5137b6877a0ed8ec55638fa8872e8a96e937e4`.
