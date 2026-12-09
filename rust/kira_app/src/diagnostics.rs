@@ -582,10 +582,19 @@ impl DiagnosticsHandle {
                             Some(code) => code,
                             None => "PROBE_NO_RESULT",
                         };
-                        unknown_observation(&worker.probe, reason)
+                        let mut observation = unknown_observation(&worker.probe, reason);
+                        observation.duration_ms = completion.duration_ms;
+                        observation
                     },
                 },
-                Err(reason) => unknown_observation(&worker.probe, reason),
+                Err(reason) => {
+                    let mut observation = unknown_observation(&worker.probe, reason);
+                    if reason == "PROBE_TIMEOUT" {
+                        observation.duration_ms = worker.probe.timeout.as_millis()
+                            .min(u128::from(u64::MAX)) as u64;
+                    }
+                    observation
+                },
             };
             observations.push(observation);
         }
@@ -1071,6 +1080,7 @@ mod tests {
         let run = handle.check_health(None).unwrap();
         assert_eq!(run.snapshot.overall, HealthStatus::Unknown);
         assert_eq!(run.observations[0].reason_code, "PROBE_TIMEOUT");
+        assert_eq!(run.observations[0].duration_ms, 50);
         assert_eq!(handle.unregister_probe("slow"), Err(DiagnosticsError::ProbeStillRunning));
         runtime.shutdown();
     }
