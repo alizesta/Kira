@@ -206,12 +206,12 @@ impl CrashEvidenceQueue {
         }
 
         self.accepting.store(false, Ordering::Release);
-        let deadline = Instant::now().checked_add(timeout).unwrap_or_else(Instant::now);
+        let started = Instant::now();
         loop {
             match self.sender.try_send(CrashMessage::Stop) {
                 Ok(()) | Err(TrySendError::Disconnected(_)) => break,
                 Err(TrySendError::Full(_)) => {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    let remaining = timeout.saturating_sub(started.elapsed());
                     if remaining.is_zero() {
                         self.stop_requested.store(true, Ordering::Release);
                         drop(self.worker.take()); // dropping JoinHandle detaches the unresponsive worker
@@ -222,16 +222,19 @@ impl CrashEvidenceQueue {
             }
         }
 
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        match self.done.recv_timeout(remaining) {
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                drop(self.worker.take()); // completion is signalled before the handle is discarded
-                CrashEvidenceShutdown::Stopped
-            }
-            Err(RecvTimeoutError::Timeout) => {
+        loop {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
                 self.stop_requested.store(true, Ordering::Release);
                 drop(self.worker.take()); // dropping JoinHandle detaches the unresponsive worker
-                CrashEvidenceShutdown::TimedOut
+                return CrashEvidenceShutdown::TimedOut;
+            }
+            match self.done.recv_timeout(remaining.min(Duration::from_millis(10))) {
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => {
+                    drop(self.worker.take()); // completion is signalled before the handle is discarded
+                    return CrashEvidenceShutdown::Stopped;
+                }
+                Err(RecvTimeoutError::Timeout) => {}
             }
         }
     }
@@ -440,6 +443,20 @@ mod tests {
             let _ = self.finished.send(());
             Ok(())
         }
+    }
+
+    #[test]
+    fn shutdown_timeout_accepts_maximum_duration_without_overflow() {
+        let sink = Arc::new(BlockingSink {
+            started: sync_channel(1).0,
+            release: Mutex::new(channel().1),
+            records: Mutex::new(Vec::new()),
+        });
+        let mut queue = CrashEvidenceQueue::new(1, sink).expect("queue");
+        assert_eq!(
+            queue.shutdown_timeout(Duration::MAX),
+            CrashEvidenceShutdown::Stopped
+        );
     }
 
     #[test]
