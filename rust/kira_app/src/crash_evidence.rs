@@ -80,6 +80,9 @@ enum CrashMessage {
     Stop,
 }
 
+// Sequentially consistent ordering gives shutdown a reliable admission barrier: a producer
+// either increments the in-flight count before shutdown checks it, or its second acceptance
+// check observes the closed gate and the producer never sends.
 struct ProducerGuard<'a> {
     active: &'a AtomicUsize,
 }
@@ -513,6 +516,11 @@ mod tests {
             let _ = shutdown_tx.send(outcome);
         });
 
+        let gate_deadline = Instant::now() + Duration::from_secs(1);
+        while accepting.load(Ordering::SeqCst) && Instant::now() < gate_deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!accepting.load(Ordering::SeqCst), "shutdown should close producer admission");
         assert!(matches!(
             shutdown_rx.recv_timeout(Duration::from_millis(50)),
             Err(RecvTimeoutError::Timeout)
