@@ -546,6 +546,17 @@ pub trait SettingsAuthorizer: Send + Sync {
     fn authorize(&self, key: &str, operation: SettingsOperation) -> Result<(), SettingsError>;
 }
 
+impl<A> SettingsAuthorizer for Arc<Mutex<A>>
+where
+    A: SettingsAuthorizer,
+{
+    fn authorize(&self, key: &str, operation: SettingsOperation) -> Result<(), SettingsError> {
+        self.lock()
+            .map_err(|_| SettingsError::LockPoisoned)?
+            .authorize(key, operation)
+    }
+}
+
 /// OS vault boundary. Secret bytes are provided only inside a provider-owned closure and are
 /// never returned by SettingsService or included in events, metadata, exports or error messages.
 pub trait SecretStore: Send + Sync {
@@ -784,14 +795,14 @@ pub struct SettingsChanged {
 /// injected by the capability layer; this adapter deliberately has no permissive default.
 pub struct SettingsRuntimeService<A> {
     path: PathBuf,
-    authorizer: Option<A>,
+    authorizer: Arc<Mutex<A>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
-    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>>>>,
+    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
 }
 
 #[derive(Clone)]
 pub struct SettingsHandle<A> {
-    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>>>>,
+    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
 }
 
 impl<A> SettingsHandle<A>
@@ -803,7 +814,7 @@ where
     pub fn with<T>(
         &self,
         operation: impl FnOnce(
-            &mut SettingsService<JsonFileSettingsRepository, DpapiSecretStore, A>,
+            &mut SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>,
         ) -> Result<T, SettingsError>,
     ) -> Result<T, SettingsError> {
         let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
@@ -819,7 +830,7 @@ where
     pub fn new(path: impl Into<PathBuf>, authorizer: A) -> Self {
         Self {
             path: path.into(),
-            authorizer: Some(authorizer),
+            authorizer: Arc::new(Mutex::new(authorizer)),
             events: None,
             shared: Arc::new(Mutex::new(None)),
         }
@@ -845,15 +856,19 @@ where
         if self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?.is_some() {
             return Ok(());
         }
-        let authorizer = self.authorizer.take()
-            .ok_or_else(|| "settings authorizer is unavailable".to_owned())?;
         let schema = SettingsSchema::from_json(include_str!(concat!(
             env!("OUT_DIR"), "/settings_schema_v11.json"
         )))
         .map_err(|error| error.to_string())?;
         let repository = JsonFileSettingsRepository::new(self.path.clone());
+        // Keep the injected authority owned by the Runtime service as well as the recovered
+        // Settings service. A failed recovery is retryable because Runtime remains Built.
         let service = SettingsService::open(
-            repository, DpapiSecretStore, authorizer, schema, self.events.clone(),
+            repository,
+            DpapiSecretStore,
+            Arc::clone(&self.authorizer),
+            schema,
+            self.events.clone(),
         ).map_err(|error| error.to_string())?;
         let mut guard = self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?;
         *guard = Some(service);
@@ -2267,6 +2282,59 @@ mod tests {
             "settings.json.backup-{first_revision:016x}"
         ));
         assert_eq!(fs::read(&backup).expect("backup"), serde_json::to_vec_pretty(&first).expect("serialize"));
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_runtime_service_can_retry_recovery_after_invalid_secret_is_repaired() {
+        use crate::RuntimeBuilder;
+
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-retry-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&directory).expect("settings directory");
+        let path = directory.join("settings.json");
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": "dpapi:%%%not-valid%%%"
+            })).expect("invalid secret fixture"),
+        ).expect("write invalid secret fixture");
+
+        let service = SettingsRuntimeService::new(&path, AllowAll);
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+
+        assert!(matches!(
+            runtime.start(),
+            Err(crate::AppError::Recovery { service: "settings", .. })
+        ));
+        assert_eq!(runtime.phase(), crate::Phase::Built);
+
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION
+            })).expect("repaired settings fixture"),
+        ).expect("repair settings fixture");
+
+        runtime.start().expect("recovery retry should retain its authorizer");
+        assert_eq!(runtime.phase(), crate::Phase::Ready);
+        assert_eq!(
+            handle.with(|settings| Ok(settings.schema_version())).expect("settings handle"),
+            CURRENT_SETTINGS_SCHEMA_VERSION
+        );
+        runtime.shutdown();
+        assert_eq!(
+            handle.with(|_| Ok(())).err(),
+            Some(SettingsError::NotReady)
+        );
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
