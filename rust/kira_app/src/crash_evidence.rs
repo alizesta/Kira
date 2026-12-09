@@ -24,6 +24,7 @@ static PANIC_HOOK_INSTALLED: OnceLock<()> = OnceLock::new();
 pub enum PanicPayloadKind {
     String,
     NonString,
+    None,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -105,7 +106,7 @@ impl CrashEvidence {
             } else {
                 None
             },
-            payload_kind: PanicPayloadKind::NonString,
+            payload_kind: PanicPayloadKind::None,
             source_location_present: false,
             exit_code,
         }
@@ -835,10 +836,12 @@ mod tests {
         let records = sink.records.lock().expect("records");
         assert_eq!(records.len(), 3);
         assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(records[0].payload_kind, PanicPayloadKind::None);
         assert_eq!(records[0].exit_code, Some(17));
         assert_eq!(records[0].thread_name, "worker");
         assert!(!records[0].source_location_present);
         assert_eq!(records[1].kind, CrashEvidenceKind::ChildProcessExit);
+        assert_eq!(records[1].payload_kind, PanicPayloadKind::None);
         assert_eq!(records[1].exit_code, Some(0));
         assert_eq!(records[1].process_name.as_deref(), Some("KiraUpdater"));
         assert_ne!(records[1].thread_name, "KiraUpdater");
