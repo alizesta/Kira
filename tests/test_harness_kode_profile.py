@@ -45,6 +45,26 @@ def test_crash_is_recorded_and_reraised():
         run_mission(Agent(KeyError("x")), store)
     assert store.seen[-1] == "failed"
 
+def test_terminal_store_failure_does_not_mask_original_kode_error():
+    class StoreWithTerminalFailure:
+        def __init__(self):
+            self.transitions = []
+
+        def create(self, *args):
+            pass
+
+        def apply(self, run_id, target, sequence, now):
+            self.transitions.append(target)
+            if target == "failed":
+                raise OSError("terminal persistence unavailable")
+
+    store = StoreWithTerminalFailure()
+
+    with pytest.raises(KeyError, match="original-kode-error"):
+        run_mission(Agent(KeyError("original-kode-error")), store)
+
+    assert store.transitions == ["admitted", "context_ready", "model_turn", "failed"]
+
 
 class Recorded(AgentBase):
     """The real Kode engine, driven by the Harness loop, with every state written to the Run store."""
