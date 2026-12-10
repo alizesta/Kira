@@ -6,23 +6,33 @@ use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use serde_json::{json, Map, Value};
 
-pub const VOICE_KEYS: [&str; 16] = [
+pub const VOICE_KEYS: [&str; 26] = [
     "voice_engine",
+    "gemini_live_provider",
+    "gemini_live_model",
+    "gemini_live_proactive_audio",
     "gemini_voice",
     "voice_local_fallback",
     "voice_native_components",
     "voice_rate",
     "voice_volume",
     "mic_device",
+    "output_device",
     "mic_gain",
+    "mic_sensitivity",
+    "wake_timeout",
+    "barge_in",
+    "speak_replies",
+    "stream_speech",
     "local_voice_asr",
     "local_voice_asr_backend",
+    "realtime_asr_enabled",
     "tts_engine",
+    "default_tts_backend",
     "local_voice_tts",
     "local_voice_asr_model",
     "local_voice_tts_model",
     "stt_language",
-    "mic_sensitivity",
 ];
 
 fn failed() -> IpcError {
