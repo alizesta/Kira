@@ -717,8 +717,10 @@ where
                         ))?;
                     Ok(json!({
                         "operation": operation,
+                        "started": true,
                         "accepted": true,
                         "opening": true,
+                        "route": requested.as_str(),
                         "requested_route": requested.as_str()
                     }))
                 }
