@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Least privilege for the Kira main window: the one Host dispatch command and event subscription only. No filesystem, shell, opener, dialog, clipboard or window-management permission.",
+  "description": "Main-window permissions for Host IPC, event subscriptions, native window chrome, selected-file reads, clipboard, dialogs, notifications and one global shortcut. No shell or arbitrary file-write access.",
   "windows": ["main"],
   "permissions": [
     "allow-kira-host-dispatch",
@@ -28,7 +28,6 @@
     "fs:allow-stat",
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
-    "global-shortcut:allow-is-registered",
     "notification:allow-notify",
     "notification:allow-is-permission-granted",
     "notification:allow-request-permission"
