@@ -924,10 +924,10 @@ export default function VoicePage() {
             placeholder="mini"
             onChange={event => setProfileDraft(previous => ({ ...previous, model: event.target.value }))} />
         </div>}
-        <div className="kira-domain-actions">
+        <div className="kira-voice-actions">
           <GlassButton tone="accent" disabled={globalBusy || profileBusy || !selectedCharacterId}
             onClick={() => void saveCharacterProfile(profileDraft)}>{t.saveProfile}</GlassButton>
-          <GlassButton tone="neutral" disabled={globalBusy || profileBusy || !selectedCharacterId}
+          <GlassButton tone="quiet" disabled={globalBusy || profileBusy || !selectedCharacterId}
             onClick={() => void saveCharacterProfile({})}>{t.useGlobal}</GlassButton>
         </div>
         {profileBusy && <small>{t.profileLoading}</small>}
