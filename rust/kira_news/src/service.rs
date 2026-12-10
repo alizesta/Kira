@@ -64,6 +64,41 @@ impl NewsService {
             .unwrap_or(false)
     }
 
+    /// Characters whose last refresh is older than `interval_secs` (never refreshed counts as due).
+    pub fn due(&self, now: f64, interval_secs: f64) -> Vec<&'static str> {
+        CHARACTERS
+            .iter()
+            .copied()
+            .filter(|c| {
+                self.store
+                    .status(c)
+                    .map(|(at, _, _)| now - at >= interval_secs)
+                    .unwrap_or(false)
+            })
+            .collect()
+    }
+
+    /// Background scheduler: every `tick` it starts refreshes for due characters. The thread holds only a
+    /// weak reference, so it ends by itself when the service is dropped.
+    pub fn spawn_scheduler(
+        self: &Arc<Self>,
+        interval_secs: f64,
+        tick: std::time::Duration,
+    ) -> bool {
+        let weak = Arc::downgrade(self);
+        std::thread::Builder::new()
+            .name("kira-news-scheduler".into())
+            .spawn(move || loop {
+                std::thread::sleep(tick);
+                let Some(me) = weak.upgrade() else { return };
+                let now = (me.clock)();
+                for c in me.due(now, interval_secs) {
+                    me.refresh_async(c);
+                }
+            })
+            .is_ok()
+    }
+
     /// Starts a background refresh; false when unknown, or one is already running.
     pub fn refresh_async(self: &Arc<Self>, character: &str) -> bool {
         if !CHARACTERS.contains(&character) {

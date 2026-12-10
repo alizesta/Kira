@@ -709,6 +709,10 @@ impl Host {
                 kira_news::fetch::Guard::strict()
             },
         )?;
+        if !cfg.news_offline {
+            // legacy default: refresh each character every 6 hours
+            news.spawn_scheduler(6.0 * 3600.0, std::time::Duration::from_secs(60));
+        }
         let chat = ChatService::new(
             sessions.clone(),
             registry.clone(),
