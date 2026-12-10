@@ -327,6 +327,7 @@ pub fn register<A>(
     console: std::sync::Arc<ConsoleLog>,
     voice: VoiceHandle,
     device_inventory: DeviceInventoryHandle,
+    data_dir: PathBuf,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
@@ -440,6 +441,7 @@ where
     }
     let command_voice = voice.clone();
     let command_settings = h.clone();
+    let command_inventory = device_inventory.clone();
     let command_data_dir = data_dir.clone();
     d.register(
         "voice.command",
@@ -447,8 +449,10 @@ where
             let operation = p(r, "operation").and_then(Value::as_str).unwrap_or_default();
             match operation {
                 "start" | "start_capture" => {
-                    let route = p(r, "route").and_then(Value::as_str).map(str::to_owned)
-                        .unwrap_or_else(|| setting_string(&command_settings, "voice_engine").unwrap_or_default());
+                    let route = match p(r, "route").and_then(Value::as_str) {
+                        Some(route) => route.to_owned(),
+                        None => setting_string(&command_settings, "voice_engine")?,
+                    };
                     if route != "local" {
                         return Err(unavailable("Gemini Live session configuration"));
                     }
@@ -480,7 +484,7 @@ where
                     Ok(json!({"operation": operation, "route": route}))
                 }
                 "select_devices" => {
-                    let snapshot = device_inventory.snapshot();
+                    let snapshot = command_inventory.snapshot();
                     let mut updates = Vec::new();
                     for (field, key, input) in [
                         ("input_device", "mic_device", true),
