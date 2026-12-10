@@ -2,72 +2,87 @@
 
 **Date:** 2026-12-10  
 **Branch:** `new-main`  
-**Status:** IN PROGRESS — first provider-independent Research state slice authored; not production-wired or accepted.  
-**Current source head at handoff:** `1564f84fe20b4930b5dab09c24dd42bda8245e18`
+**Status:** IN PROGRESS — provider-independent Research state and durable SQLite repository authored; not wired into Runtime or accepted for production.  
+**Latest source review:** 22 Rust test annotations (16 state-core + 6 SQLite integration tests). Tests were not executed.
 
-## Scope delivered in this slice
+## Scope delivered
 
-Added `rust/kira_app/src/research.rs` and exported it from `rust/kira_app/src/lib.rs` as `kira_app::research`.
+Added `rust/kira_app/src/research.rs` and exported it from `rust/kira_app/src/lib.rs` as `kira_app::research`. Added `rusqlite 0.32` to `rust/kira_app/Cargo.toml` and its existing lockfile package dependency.
 
-This is a provider-independent Research session/state core. It does not perform HTTP, DNS, HTML extraction, web search, model synthesis or MCP process execution.
+The module is provider-independent. It does not perform HTTP, DNS resolution, HTML extraction, web search, model synthesis, or MCP process execution.
 
-The new API contains:
+The Research state API provides:
 
-- Explicit `ResearchScope` keyed by validated `CharacterId` and `SessionId`; Kira/Ren/Mika or separate sessions cannot read one another's research state through this store.
-- Bounded settings/request budgets: defaults of 8 searches, 10 pages, 90 seconds and 9,000 characters, with hard caps of 20 searches, 25 pages, 300 seconds and 14,000 characters. Per-call limits can lower, never raise, the Settings ceiling.
-- Running/paused/done/cancelled/failed lifecycle, resumable pause, cancellation via the shared `CancelToken`, active-time accounting via the injected monotonic clock and a 24-hour persisted-session TTL.
-- Search/page cache freshness: 10-minute search TTL for time-sensitive content, 6-hour search TTL for stable content, 30-minute page TTL for time-sensitive content and 12-hour page TTL for stable pages. Freshness is retained on the stored record, so a later caller cannot extend a news result's life by passing a less strict flag.
-- Bounded result, page excerpt, link, finding and citation counts; stable one-based citation numbering; provider and source metadata; Persian/Arabic query normalization.
-- URL provenance gate: only URLs supplied by the user or already returned/recorded by the current research session can be opened. A fetched page's recorded links become eligible only after the parent page is accepted by the session store.
-- `ResearchRepository` atomic mutation port and an in-memory test adapter. The module explicitly requires a durable repository before production enablement.
-- 16 focused Rust regression tests authored for scope isolation, limits, pause/resume, cancellation, terminal-state preservation, elapsed-time accounting, expiry, cache freshness, provenance, stable citations, text bounds, unknown sources and URL shape validation.
+- Explicit `ResearchScope` keyed by validated `CharacterId` and `SessionId`; Kira/Ren/Mika and distinct sessions are isolated.
+- Settings/request budgets: defaults of 8 searches, 10 pages, 90 seconds and 9,000 characters; hard caps of 20 searches, 25 pages, 300 seconds and 14,000 characters. Request values can only reduce the Settings ceiling.
+- Running/paused/done/cancelled/failed lifecycle, pause/resume, shared `CancelToken` checks, monotonic active-time accounting and a 24-hour session TTL.
+- Freshness-aware search/page cache: 10-minute search TTL for time-sensitive content, 6-hour search TTL for stable content, 30-minute page TTL for time-sensitive content and 12-hour page TTL for stable pages. Freshness is persisted with each cached record; News searches are always treated as time-sensitive.
+- Bounded search results, pages, links, excerpts, findings, citations and serialized session size; stable one-based citation numbering; provider/source metadata; Persian/Arabic query normalization.
+- Source-provenance gate: only user-supplied URLs, URLs returned by this session's searches, and links recorded from an accepted page are eligible for opening.
+- `ResearchRepository` atomic mutation contract plus an in-memory adapter for deterministic tests/previews and a durable SQLite adapter for production composition.
+- Recovery semantics: SQLite commits a domain transition even when its API returns a domain error (for example, budget exhaustion pauses and persists the session). A persisted `Running` state with no process-local monotonic instant is recovered as `Paused` before further work.
+
+## SQLite repository
+
+`SqliteResearchRepository` owns a versioned `research_sessions` table with a composite `(character_id, session_id)` primary key and JSON session payload.
+
+- Database schema version 1; unknown/future versions and incompatible unversioned databases are refused.
+- Main database file is checked for regular-file/reparse status and opened with SQLite `SQLITE_OPEN_NOFOLLOW`.
+- Payload bound: 4 MiB; stored sessions capped at 256; process-active sessions capped at 16; in-memory session cache capped at 32.
+- Immediate SQLite transactions serialize mutations; payload schema and evidence bounds are revalidated on load/write.
+- Expired rows older than the 24-hour TTL are pruned when a new Research session starts.
+- `synchronous=FULL` and a bounded busy timeout are configured.
+
+The repository is **not yet constructed by the production Runtime/Tauri host**. The host must provide a resolved application-data path under an owner-only directory/DACL and must preserve the same file security for the database and its directory. The SQLite no-follow flag covers the database filename, not the trustworthiness or ACL of the parent directory. A secure app-data path and owner-only ACL creation remain host responsibilities.
 
 ## Security and ownership boundary
 
-`valid_http_url` checks URL shape only. It is **not** an SSRF defense and does not resolve DNS or reject private/link-local destinations. Before any production network connection, a shared adapter must enforce the existing netguard policy at connection time, including DNS/IP validation, redirects, proxy behavior, body/deadline bounds and safe error handling. URL provenance does not replace SSRF validation.
+`valid_http_url` checks URL shape and provenance only. It is **not an SSRF defense** and does not resolve DNS or reject private/link-local destinations. No network adapter is enabled by this slice. Before any connection, the shared network adapter must revalidate DNS/IP results, redirects, proxy behavior, response size, deadlines and connection targets at connect time.
 
-Raw HTML, scripts and untrusted page content are not fetched or parsed by this module. The existing extraction/prompt-injection defusing policy remains to be ported before remote excerpts are sent to the model. Model synthesis must use the single KRP-018 ModelGateway; no parallel model client is introduced here. Any MCP-discovered tool remains an untrusted descriptor and must pass the single KRP-019 authorization/taint/approval broker.
+Raw HTML, scripts and remote page content are not fetched or parsed here. The existing extraction and prompt-injection defusing policy must be ported before page excerpts can enter model context. Model synthesis must use the one KRP-018 ModelGateway; no parallel model client is introduced. MCP-discovered tools remain untrusted and must go through the single KRP-019 authorization/taint/approval broker.
 
-No Python Research caller was switched, no old Python implementation was deleted, no external service was contacted and no user settings/research data was read or modified.
+No Python Research caller was switched, no old Python implementation was deleted, no external service was contacted, and no user data was imported or modified. The existing Python WebIntel owner remains authoritative until parity and migration are proven.
 
 ## Changed paths and source commits
 
-- `rust/kira_app/src/research.rs` — created in `00e4d7a95fbda500062f5af4ae4f400a7e736ec9`; refined in `b4a90dbbf30d379771e7ca50590e707bb917ef4e`, `891fb20fde280eddd13656c13c7dbea614c1d848`, `84484edc07f87339d3e0bebb8354a4a693cf34ab` and `1564f84fe20b4930b5dab09c24dd42bda8245e18`.
+- `rust/kira_app/src/research.rs` — state core and SQLite repository; principal commits: `00e4d7a95fbda500062f5af4ae4f400a7e736ec9`, `b77491d0302c70b79ca01cba18289bd98d98738a`, `e72f1122ac56cc944dea9f275640fe80855dc4d8`, `7772c480ee0e70449d41b8260f9b2fcfac569d1c`, `adebfcffbe57600164d449496db117ca81029196`, `645ef2b4a4c9bfef94797cf7ee906f8b3a2091e2`, `c1e951330e3767e358d4697778853f8f7b49f816`, `1cfb9fcc8152c1f84e9704d52c41c5c234c656a4`, `e2e81eabec24f9dc827b8f20ae7530ce9e4df5d0`.
 - `rust/kira_app/src/lib.rs` — exports `pub mod research;` in `9dc96269ff1a7968e416785ffe91082b4df93943`.
-
-The follow-up Research call-site commit updated the test invocation signatures to pass explicit freshness flags. Final source review found 16 `#[test]` annotations and all visible `record_search`/`record_page` test calls include the updated argument list.
+- `rust/kira_app/Cargo.toml` — direct `rusqlite` dependency in `89c9a99c6831472966a563d444771ac680cb9571`.
+- `rust/Cargo.lock` — `kira-app` dependency graph in `7c256fd126239c0e11d35f0cc7568396fa74ae2a`.
+- `rust/kira_app/tests/research_sqlite.rs` — six SQLite persistence/recovery tests in `57a9d73b4b3c6dbe0b21ec09e7dc736c5672b155`, extended in `e275325ef17461c78955bc0629e6aac9bdbe6550`.
 
 ## Verification actually performed
 
-- GitHub branch and file reads confirmed the commits, module export and 16 test annotations.
-- Static source review checked Research call sites, cache tagging, scope keys, citation limits and the cancellation/terminal-state regression.
-- **No Rust tests, formatter, Clippy or Cargo build were executed.** This execution environment has no local Kira checkout and no `cargo`/`rustc` toolchain available. GitHub Actions were not dispatched; quota was preserved. Do not interpret tests-authored as tests-passed.
+- GitHub reads confirmed the current branch source, `kira-app` module export, manifest/lock dependency, database schema and 22 test annotations.
+- Source-level review checked test call signatures, serialized-state bounds, no-follow database open, TTL pruning, character/session keys, pause-on-domain-error persistence, restart recovery and active/cache/session caps.
+- **No Rust tests, formatter, Clippy or Cargo build were executed.** This execution environment has no local Kira checkout and no `cargo`/`rustc` toolchain. GitHub Actions were not dispatched; no test pass is claimed.
 
-Required commands when a Rust environment is available:
+Required verification when a Rust environment is available:
 ```sh
 cargo fmt --all --check
 cargo test --locked -p kira-app research::
+cargo test --locked -p kira-app --test research_sqlite
 cargo test --locked -p kira-app
 cargo clippy --locked -p kira-app --all-targets -- -D warnings
 ```
-Also run the workspace and Windows acceptance gates before production cutover.
+Also run workspace tests and Windows acceptance for app-data ACL/reparse handling and orderly pause/shutdown before production cutover.
 
-## Remaining work (KRP-024 is not complete)
+## Remaining work — KRP-024 is not complete
 
-1. Implement a durable, atomic `ResearchRepository` using the approved app-data/storage ownership and migration/backup contract. Validate persisted schema, size bounds and malformed/future versions on recovery.
-2. Port the shared netguard as the only production network boundary. Test IPv4/IPv6 loopback, private/link-local/reserved destinations, DNS rebinding, redirects to internal hosts, proxy bypass, oversized/slow/chunked responses and redirect loops.
-3. Port provider-independent extraction, HTML boilerplate removal, prompt-injection defusing, ranking, freshness and source-independence analysis. Remote page content remains untrusted.
-4. Implement typed search/read adapters behind the shared network ports, using the existing provider integrations and KRP-018 ModelGateway only for synthesis. Preserve cancellation and deadlines end to end.
-5. Migrate Research tools and UI/IPC operations; prove pause/resume, citation identity and character/session isolation with real durable storage. Only then remove the Python WebIntel owner.
+1. Wire `SqliteResearchRepository` into the single Runtime owner with the secure application-data path/DACL, lifecycle shutdown/pause, schema recovery and backup/restore policy. Reconcile/migrate legacy Python session JSON without deleting originals.
+2. Port the shared netguard as the only production network boundary. Test IPv4/IPv6 loopback, private/link-local/reserved targets, DNS rebinding, redirects to internal hosts, proxy bypass, oversized/slow/chunked responses and redirect loops.
+3. Port extraction, HTML boilerplate removal, prompt-injection defusing, ranking, freshness and source-independence analysis.
+4. Implement typed search/read adapters behind the shared network boundary, preserve cancellation/deadlines end-to-end and use only KRP-018 ModelGateway for synthesis.
+5. Migrate Research tools and UI/IPC operations; prove pause/resume, citation identity and character/session isolation with durable storage. Only then retire the Python WebIntel owner.
 6. Port News as a separate character-scoped domain: seven-day retention, 180-item cap, source records distinct from generated editorial posts, URL deduplication, source attribution and generation grounded only in known source records.
-7. Finish the already-started Skills slice: ZIP install with traversal/symlink/bomb limits, Runtime service registration, KRP-020 Settings binding, KRP-018 ContextBuilder injection and typed IPC; all installed Skills stay shared across Kira/Ren/Mika with per-character enablement.
-8. Finish MCP config-to-runtime integration: strict JSON-RPC client, stdio/HTTP process lifecycle, user-only server config, named environment-variable secret resolution at call time, SSRF-safe HTTP, bounded schema/output, rejection of sampling/roots/elicitation and KRP-019-only authorization. Registry metadata must never launch a server automatically.
-9. Add failure, timeout, cancellation, restart, shutdown, privacy/redaction, prompt-injection and cross-character tests; after behavior parity, delete the corresponding Python owners slice-by-slice in the same cutover task.
+7. Finish the started Skills slice: safe ZIP install with traversal/symlink/bomb limits, Runtime service registration, KRP-020 Settings binding, KRP-018 ContextBuilder injection and typed IPC; installed Skills remain shared across Kira/Ren/Mika with per-character enablement.
+8. Finish MCP config-to-runtime integration: strict JSON-RPC client, stdio/HTTP process lifecycle, user-only server config, named environment-variable secret resolution at call time, SSRF-safe HTTP, bounded schemas/output, rejection of sampling/roots/elicitation and KRP-019-only authorization. Registry metadata must never launch a server automatically.
+9. Add Windows/Unix failure, timeout, cancellation, restart, shutdown, privacy/redaction, prompt-injection and cross-character acceptance tests; remove corresponding Python owners only after behavior parity.
 
 ## Rollback
 
-No production caller or persisted user data was changed by this slice. Revert the Research source/export commits listed above to remove the isolated module. No destructive migration or legacy deletion has occurred.
+No production caller or persisted user data was changed by this slice. Revert the Research source, test and `kira-app` dependency commits listed above to remove the isolated module/repository. No destructive migration or legacy deletion has occurred.
 
 ## Next implementation step
 
-Build the durable Research repository and recovery validation around the existing store port; do not add HTTP or model ownership until the shared network/security and KRP-018 integration contracts are ready.
+Complete Runtime composition and shutdown ownership for the SQLite repository only after the Host app-data ACL/path contract is available; then continue with the shared SSRF-safe network adapter. Do not add provider HTTP or model ownership before those security/integration contracts are ready.
