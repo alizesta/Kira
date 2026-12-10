@@ -500,7 +500,7 @@ pub fn review_completed_turn_with_memory(
     mode_name: Option<&str>,
     tool_expected: bool,
     character_id: &CharacterId,
-    memory: &impl UserNameReader,
+    memory: &dyn UserNameReader,
     now: f64,
     state: &mut BrainStateDocument,
 ) -> Option<ReviewFinding> {
