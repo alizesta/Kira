@@ -210,7 +210,8 @@ export function installNativePlatform() {
 
   const globalShortcut = api.globalShortcut;
   if (typeof globalShortcut?.register === "function") {
-    Promise.resolve(globalShortcut.register(SHORTCUTS, async () => {
+    Promise.resolve(globalShortcut.register(SHORTCUTS, async event => {
+      if (event?.state !== "Pressed") return;
       try {
         if (await win.isVisible()) await win.hide();
         else {
