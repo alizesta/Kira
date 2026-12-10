@@ -950,7 +950,7 @@ where
                 .with(|st| st.get("mcp_mode", None))
                 .ok()
                 .unwrap_or(Value::Null);
-            Ok(json!({"mode": mode, "servers": []}))
+            Ok(json!({"available": false, "reason": "mcp_runtime_unavailable", "mode": mode, "servers": []}))
         }),
     )
 }
