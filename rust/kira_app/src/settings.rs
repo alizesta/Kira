@@ -2852,6 +2852,47 @@ mod tests {
         }
     }
 
+    struct CountingDenySettingsAuthorizer(Arc<Mutex<usize>>);
+
+    impl SettingsAuthorizer for CountingDenySettingsAuthorizer {
+        fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            *self.0.lock().map_err(|_| SettingsError::LockPoisoned)? += 1;
+            Err(SettingsError::Unauthorized)
+        }
+    }
+
+    #[test]
+    fn invalid_setting_write_is_rejected_before_authorization_is_consumed() {
+        let calls = Arc::new(Mutex::new(0));
+        let mut service = SettingsService::open(
+            MemoryRepository::default(),
+            TestSecrets,
+            CountingDenySettingsAuthorizer(calls.clone()),
+            schema(),
+            None,
+        )
+        .expect("test service should open");
+
+        assert!(service
+            .set(
+                "network_policy",
+                Value::String("not-a-policy".into()),
+                None,
+            )
+            .is_err());
+        assert_eq!(*calls.lock().expect("authorization count"), 0);
+
+        assert!(matches!(
+            service.set(
+                "network_policy",
+                Value::String("local_only".into()),
+                None,
+            ),
+            Err(SettingsError::Unauthorized)
+        ));
+        assert_eq!(*calls.lock().expect("authorization count"), 1);
+    }
+
     #[test]
     fn resetting_an_already_default_protected_setting_does_not_consume_authorization() {
         let mut service = SettingsService::open(
