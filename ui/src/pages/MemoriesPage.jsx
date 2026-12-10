@@ -25,6 +25,7 @@ export default function MemoriesPage({ lang }) {
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [displayLimit, setDisplayLimit] = useState(100);
   const [editingId, setEditingId] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [pendingDeleteId, setPendingDeleteId] = useState("");
@@ -76,7 +77,7 @@ export default function MemoriesPage({ lang }) {
 
   useEffect(() => { void loadItems(); }, [loadItems]);
 
-  const visibleItems = useMemo(() => {
+  const filteredItems = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     return items.filter(item => {
       if (!showArchived && item.archived === true) return false;
@@ -85,6 +86,8 @@ export default function MemoriesPage({ lang }) {
         .some(value => String(value || "").toLocaleLowerCase().includes(query));
     });
   }, [items, search, showArchived]);
+  const visibleItems = useMemo(() => filteredItems.slice(0, displayLimit), [filteredItems, displayLimit]);
+  useEffect(() => { setDisplayLimit(100); }, [characterId, search, showArchived]);
 
   const addNote = async event => {
     event.preventDefault();
@@ -223,6 +226,12 @@ export default function MemoriesPage({ lang }) {
         </GlassPanel>;
       })}
     </div>
+    {filteredItems.length > visibleItems.length && <div className="kira-memories-load-more">
+      <small>{fa ? "نمایش " + visibleItems.length + " از " + filteredItems.length : "Showing " + visibleItems.length + " of " + filteredItems.length}</small>
+      <GlassButton tone="neutral" onClick={() => setDisplayLimit(limit => Math.min(limit + 100, filteredItems.length))}>
+        {fa ? "بارگذاری موارد بیشتر" : "Load more"}
+      </GlassButton>
+    </div>}
     <GlassDialog open={confirmForgetConversation} title={fa ? "فراموش‌کردن حافظه‌های گفتگو؟" : "Forget conversation memories?"}
       onClose={() => setConfirmForgetConversation(false)} closeLabel={fa ? "بستن" : "Close"}>
       <p>{fa ? "حافظه‌های حاصل از گفتگو برای این شخصیت پاک می‌شوند." : "Conversation-derived memories for this character will be cleared."}</p>
