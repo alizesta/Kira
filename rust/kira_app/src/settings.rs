@@ -1050,13 +1050,13 @@ where
         }
         let scope = spec.scope;
         let apply_mode = spec.apply_mode;
-        self.authorizer.authorize(key, SettingsOperation::Write)?;
         spec.validate(&value)?;
         let character = if scope == SettingScope::Character {
             Some(validate_character_id(character_id)?.to_string())
         } else {
             None
         };
+        self.authorizer.authorize(key, SettingsOperation::Write)?;
         let mut next = self.settings.clone();
         if let Some(character) = character.as_deref() {
             write_character_value(&mut next, key, character, value.clone())?;
@@ -1084,7 +1084,6 @@ where
             return Err(SettingsError::SecretTooLong);
         }
         let (target, apply_mode) = self.resolve_secret_target(key, provider_id)?;
-        self.authorizer.authorize(&target, SettingsOperation::WriteSecret)?;
         let protected = if value.is_empty() {
             String::new()
         } else {
@@ -1094,6 +1093,7 @@ where
         if !value.is_empty() && !configured {
             return Err(SettingsError::SecretProtection);
         }
+        self.authorizer.authorize(&target, SettingsOperation::WriteSecret)?;
         let mut next = self.settings.clone();
         write_path(&mut next, &target, Value::String(protected))?;
         self.persist(next)?;
