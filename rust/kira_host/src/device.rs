@@ -141,7 +141,7 @@ where
             Ok(json!({"settings": values, "capture_available": false}))
         }),
     )?;
-    let (hh, s) = (h.clone(), set.clone());
+    let (hh, s) = (h.clone(), set);
     d.register(
         "vision.set_eye_enabled",
         Box::new(move |r| {
@@ -153,7 +153,7 @@ where
             Ok(json!({"enabled": p(r, "enabled")}))
         }),
     )?;
-    let (hh, s) = (h.clone(), set.clone());
+    let (hh, s) = (h.clone(), set);
     d.register(
         "vision.set_profile",
         Box::new(move |r| {
@@ -165,7 +165,7 @@ where
             Ok(json!({"profile": p(r, "profile")}))
         }),
     )?;
-    let (hh, s) = (h.clone(), set.clone());
+    let (hh, s) = (h.clone(), set);
     d.register(
         "vision.set_monitor",
         Box::new(move |r| {
@@ -177,7 +177,7 @@ where
             Ok(json!({"monitor_id": p(r, "monitor_id")}))
         }),
     )?;
-    let (hh, s) = (h.clone(), set.clone());
+    let (hh, s) = (h.clone(), set);
     d.register(
         "vision.set_budget",
         Box::new(move |r| {
