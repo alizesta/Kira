@@ -470,14 +470,23 @@ pub fn review_completed_turn_with_known_name(
 
 /// Narrow read-only port for the user's established name. Implementations must
 /// honor the supplied CharacterId; Brain never infers scope from active UI state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UserNameLookupUnavailable;
+
 pub trait UserNameReader {
-    fn current_user_name(&self, character_id: &CharacterId) -> Result<Option<String>, ()>;
+    fn current_user_name(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<Option<String>, UserNameLookupUnavailable>;
 }
 
 impl UserNameReader for MemoryHandle {
-    fn current_user_name(&self, character_id: &CharacterId) -> Result<Option<String>, ()> {
+    fn current_user_name(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<Option<String>, UserNameLookupUnavailable> {
         self.current_value(character_id, "user", "name")
-            .map_err(|_| ())
+            .map_err(|_| UserNameLookupUnavailable)
     }
 }
 
@@ -746,7 +755,7 @@ mod tests {
     fn disabled_reflection_does_not_query_the_memory_name_reader() {
         struct CountingReader(std::cell::Cell<u32>);
         impl UserNameReader for CountingReader {
-            fn current_user_name(&self, _character_id: &kira_core::CharacterId) -> Result<Option<String>, ()> {
+            fn current_user_name(&self, _character_id: &kira_core::CharacterId) -> Result<Option<String>, UserNameLookupUnavailable> {
                 self.0.set(self.0.get() + 1);
                 Ok(Some("Ali".into()))
             }
@@ -778,7 +787,7 @@ mod tests {
             value: Option<String>,
         }
         impl UserNameReader for Reader {
-            fn current_user_name(&self, character_id: &kira_core::CharacterId) -> Result<Option<String>, ()> {
+            fn current_user_name(&self, character_id: &kira_core::CharacterId) -> Result<Option<String>, UserNameLookupUnavailable> {
                 if character_id.as_str() != self.expected_character {
                     return Err(());
                 }
@@ -807,7 +816,7 @@ mod tests {
         struct BrokenReader;
         impl UserNameReader for BrokenReader {
             fn current_user_name(&self, _character_id: &kira_core::CharacterId) -> Result<Option<String>, ()> {
-                Err(())
+                Err(UserNameLookupUnavailable)
             }
         }
 
