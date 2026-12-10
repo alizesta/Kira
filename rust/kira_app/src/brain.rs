@@ -517,6 +517,9 @@ fn truncate_chars(value: &str, maximum: usize) -> String {
 /// Tolerate JSON fenced code blocks and surrounding explanatory text, but only
 /// accept a real JSON object with a boolean issue field.
 pub fn parse_model_reflection_response(raw: &str) -> Option<ModelReflectionResult> {
+    if raw.len() > 8_192 {
+        return None;
+    }
     let trimmed = raw.trim();
     let start = trimmed.find('{')?;
     let end = trimmed.rfind('}')?;
@@ -525,6 +528,9 @@ pub fn parse_model_reflection_response(raw: &str) -> Option<ModelReflectionResul
     }
     let value: Value = serde_json::from_str(&trimmed[start..=end]).ok()?;
     let object = value.as_object()?;
+    if object.keys().any(|key| key != "issue" && key != "hint") {
+        return None;
+    }
     let issue = object.get("issue")?.as_bool()?;
     let hint = match object.get("hint") {
         Some(Value::String(hint)) => hint.clone(),
@@ -841,6 +847,15 @@ mod tests {
         assert!(parse_model_reflection_response("not json").is_none());
         assert!(parse_model_reflection_response("{\"issue\":\"yes\"}").is_none());
         assert!(parse_model_reflection_response("{\"issue\":true}").is_none());
+    }
+
+
+    #[test]
+    fn model_reflection_parser_rejects_extra_fields_and_oversized_output() {
+        assert!(parse_model_reflection_response(
+            "{\"issue\":true,\"hint\":\"safe\",\"tool\":\"file_delete\"}"
+        ).is_none());
+        assert!(parse_model_reflection_response(&"x".repeat(8_193)).is_none());
     }
 
     #[test]
