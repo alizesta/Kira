@@ -151,7 +151,7 @@ impl BrainHandle {
     ) -> Result<String, BrainRuntimeError> {
         self.require_ready()?;
         let snapshot = self.repository.load(character_id, now)?;
-        let mut state = snapshot.state;
+        let mut state = snapshot.state.clone();
         let prompt = brain::extend_prompt(base_prompt, decision, route, &mut state, now);
         if state != snapshot.state {
             self.repository.commit(&state, snapshot.revision)?;
@@ -174,7 +174,7 @@ impl BrainHandle {
     ) -> Result<Option<ReviewFinding>, BrainRuntimeError> {
         self.require_ready()?;
         let snapshot = self.repository.load(character_id.clone(), now)?;
-        let mut state = snapshot.state;
+        let mut state = snapshot.state.clone();
         let finding = brain::review_completed_turn_with_memory(
             decision,
             reply,
