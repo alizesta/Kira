@@ -85,9 +85,9 @@ fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
     assert_eq!(stopped["ok"], true, "{stopped}");
     assert_eq!(stopped["payload"]["stopped"], true);
 
-    let unsupported_start = call(&h, "voice.command", json!({"operation":"start"}));
-    assert_eq!(unsupported_start["ok"], false);
-    assert_eq!(unsupported_start["error"]["code"], "adapter_unavailable");
+    let unavailable_live_start = call(&h, "voice.command", json!({"operation":"start"}));
+    assert_eq!(unavailable_live_start["ok"], false);
+    assert_eq!(unavailable_live_start["error"]["code"], "voice.backend");
 
     let selected_route = call(&h, "voice.command", json!({"operation":"set_route","route":"local"}));
     assert_eq!(selected_route["ok"], true, "{selected_route}");
