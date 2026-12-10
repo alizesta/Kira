@@ -1,5 +1,7 @@
 const SHORTCUTS = "CommandOrControl+Shift+K";
 const PAGE_SHORTCUTS = ["chat", "memories", "gallery", "settings", "voice"];
+import { readBooleanSetting } from "./native-settings.js";
+
 const MAX_CLIPBOARD_CHARS = 2_000_000;
 const MAX_ATTACHMENT_COUNT = 5;
 const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -52,19 +54,6 @@ function dispatchPageShortcut(pageId) {
   window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId } }));
 }
 
-async function readBooleanSetting(key) {
-  const invoke = tauriApi()?.core?.invoke;
-  if (typeof invoke !== "function") return false;
-  const request = JSON.stringify({
-    protocol_version: 1,
-    request_id: "native-minimize-policy",
-    command: "settings.get",
-    payload: { keys: [key] }
-  });
-  const raw = await invoke("kira_host_dispatch", { rawJson: request });
-  const response = typeof raw === "string" ? JSON.parse(raw) : raw;
-  return response?.ok === true && response.payload?.values?.[key] === true;
-}
 
 function fileNameFromPath(path) {
   return String(path).split(/[\\/]/).pop() || "dropped-file";
@@ -266,7 +255,7 @@ export function installNativePlatform() {
     hasSystemTray: async () => true,
     minimizeToTray: async () => {
       try {
-        if (await readBooleanSetting("minimize_to_tray")) await win.hide();
+        if (await readBooleanSetting(tauriApi()?.core?.invoke, "minimize_to_tray")) await win.hide();
         else await win.minimize();
       } catch {
         await win.minimize();
