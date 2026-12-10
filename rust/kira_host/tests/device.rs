@@ -86,8 +86,19 @@ fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
     assert_eq!(stopped["payload"]["stopped"], true);
 
     let unavailable_live_start = call(&h, "voice.command", json!({"operation":"start"}));
-    assert_eq!(unavailable_live_start["ok"], false);
-    assert_eq!(unavailable_live_start["error"]["code"], "voice.backend");
+    assert_eq!(unavailable_live_start["ok"], true, "{unavailable_live_start}");
+    assert_eq!(unavailable_live_start["payload"]["accepted"], true);
+    let mut failed_status = Value::Null;
+    for _ in 0..100 {
+        failed_status = call(&h, "voice.status", json!({}));
+        if failed_status["payload"]["opening"] == false
+            && !failed_status["payload"]["last_error_code"].is_null()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(failed_status["payload"]["last_error_code"], "voice.backend");
 
     let selected_route = call(&h, "voice.command", json!({"operation":"set_route","route":"local"}));
     assert_eq!(selected_route["ok"], true, "{selected_route}");
