@@ -88,6 +88,7 @@ fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
     let unavailable_live_start = call(&h, "voice.command", json!({"operation":"start"}));
     assert_eq!(unavailable_live_start["ok"], true, "{unavailable_live_start}");
     assert_eq!(unavailable_live_start["payload"]["accepted"], true);
+    assert_eq!(unavailable_live_start["payload"]["started"], true);
     let mut failed_status = Value::Null;
     for _ in 0..100 {
         failed_status = call(&h, "voice.status", json!({}));
