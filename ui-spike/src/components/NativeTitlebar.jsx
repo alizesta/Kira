@@ -35,6 +35,7 @@ export default function NativeTitlebar({ locale = "fa" }) {
   }, []);
 
   const win = getCurrentWindow();
+  if (!win) return null;
   const invoke = method => {
     if (typeof method === "function") void Promise.resolve(method()).catch(() => {});
   };
