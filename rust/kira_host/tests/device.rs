@@ -66,13 +66,16 @@ fn adapter_bound_actions_fail_closed_with_a_typed_error() {
     for (cmd, payload) in [
         ("vision.snapshot", json!({"session_id":"s"})),
         ("vision.set_mode", json!({"mode":"smart"})),
-        ("vision.capture_attachment", json!({})),
         ("news.refresh", json!({"character_id":"kira"})),
     ] {
         let r = call(&h, cmd, payload);
         assert_eq!(r["ok"], false, "{cmd}");
         assert_eq!(r["error"]["code"], "adapter_unavailable", "{cmd}");
     }
+    let no_consent = call(&h, "vision.capture_attachment", json!({"user_confirmed":false}));
+    assert_eq!(no_consent["ok"], false);
+    assert_eq!(no_consent["error"]["code"], "invalid_payload");
+
     h.close();
     rt.shutdown();
 }
