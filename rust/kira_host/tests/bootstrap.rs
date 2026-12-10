@@ -146,6 +146,9 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
         json!({"settings_version":11,"brain_reflection":"off"}).to_string(),
     )
     .unwrap();
+    let legacy_brain_path = dir.path().join("kira_brain_state.json");
+    let legacy_brain_bytes = br#"{"turn":0,"hint":null,"sigs":[],"reflect":{"last":0,"hour":[]},"writer":{"last_run":0,"next_try":0}}"#;
+    std::fs::write(&legacy_brain_path, legacy_brain_bytes).unwrap();
 
     let mut config = HostConfig::new(dir.path().to_path_buf());
     config.ollama_url = fake_ollama();
@@ -197,10 +200,22 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())
         .unwrap_or(0.0);
-    let state = kira_app::brain_state_store::BrainStateRepository::new_shadow(dir.path())
+    let shadow_repository = kira_app::brain_state_store::BrainStateRepository::new_shadow(dir.path());
+    let state = shadow_repository
         .load(kira_core::CharacterId::new("kira").unwrap(), now)
         .unwrap()
         .state;
+    assert_eq!(
+        std::fs::read(&legacy_brain_path).unwrap(),
+        legacy_brain_bytes,
+        "the active Python-owned canonical Brain file must remain byte-for-byte unchanged"
+    );
+    assert!(
+        shadow_repository
+            .storage_path_for(&kira_core::CharacterId::new("kira").unwrap())
+            .is_file(),
+        "Rust Host state must be persisted only in its separate shadow file"
+    );
     assert_eq!(state.turn, 1, "Reflection=off still advances completed-turn state");
     assert!(state.hint.is_none(), "Reflection=off must not create a prompt hint");
 
