@@ -8,7 +8,7 @@
 use crate::cancel::CancelToken;
 use kira_core::kernel::{Clock, MonotonicClock, SessionId};
 use kira_core::CharacterId;
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -493,8 +493,14 @@ impl SqliteResearchRepository {
             Err(_) => return Err(ResearchError::Repository("database path")),
         };
 
-        let mut connection = Connection::open(path)
-            .map_err(|_| ResearchError::Repository("database open"))?;
+        let mut connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|_| ResearchError::Repository("database open"))?;
         connection
             .busy_timeout(Duration::from_secs(5))
             .map_err(|_| ResearchError::Repository("database busy timeout"))?;
