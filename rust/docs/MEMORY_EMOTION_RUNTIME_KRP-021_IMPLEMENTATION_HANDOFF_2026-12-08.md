@@ -39,7 +39,7 @@ Each character has one existing `MemoryStore` handle. The registry lock is held 
 
 Chat history remains owned by Chat. The Memory API accepts explicitly scoped, bounded pages from Chat; it never opens or copies the Chat transcript itself. Backfill validates strictly increasing numeric message IDs, stores each processed message idempotently, and advances the Memory watermark only after that message transaction commits. A crash between observation and watermark update replays safely.
 
-One bounded Memory work queue owns committed observation, history-backfill, flush-barrier and vector-index work. The queue is bounded by both job count and aggregate payload bytes. Overflow is returned as a typed error; callers can recover by replaying the durable Chat history. Per-character vector requests are coalesced. The single worker yields between vector batches so queued observations/backfill for other characters can proceed. It is not a second Scheduler or RunStore.
+One bounded Memory work queue owns committed observation, history-backfill, flush-barrier and vector-index work. The queue is bounded by both job count and aggregate payload bytes. Overflow is returned as a typed error; callers can recover by replaying the durable Chat history. Per-character vector requests are coalesced. The single worker yields between vector batches so queued observations/backfill for other characters can proceed. It is not a second Scheduler or RunStore. Asynchronous observation now uses the committed Chat row's persisted timestamp, not the worker's later execution time; this preserves retention age and event chronology under queue delay.
 
 ### Embedding boundary
 
@@ -67,7 +67,7 @@ Unit tests were added in `memory_emotion.rs` and `memory_embedding.rs` for:
 - Emotion state/lock isolation across characters, model-signal de-duplication, feedback, emotional memory and snapshot round-trip;
 - legacy Emotion source-file and sidecar one-time restore, retaining the original sources, and failing closed on invalid legacy data;
 - Memory observation idempotency, CRUD, forget semantics, summary/backfill watermark, replay and character isolation;
-- observation-queue flush, coalescing, job-count and aggregate-byte backpressure, shutdown drain, timeout behavior and pending-vector replay;
+- observation-queue flush, coalescing, job-count and aggregate-byte backpressure, shutdown drain, timeout behavior, pending-vector replay and preservation of the original committed-message timestamp;
 - per-character vector indexing, provider result shape validation, hybrid retrieval, lexical fallback and deadline behavior.
 
 **Execution result:** not run. The current agent/container environment has no `cargo`, `rustc` or `rustfmt` executable and no local Kira checkout. GitHub Actions was not dispatched for this task. No compile, test, Clippy, formatting or Windows result is claimed.
@@ -78,7 +78,7 @@ Unit tests were added in `memory_emotion.rs` and `memory_embedding.rs` for:
 2. Run `cargo test -p kira-app --locked` and `cargo clippy -p kira-app --all-targets --locked`.
 3. Run focused `kira-emotional-engine` and `kira-memory-engine` tests plus `cargo test --workspace --locked`; triage pre-existing workspace failures separately.
 4. The host paths are now source-matched to the previous Python production adapters; still verify them against the actual installed user's data directory on Windows before production cutover.
-5. Wire the Settings owner’s per-character embedding bindings and the Chat owner's committed-message/backfill calls; keep both authorities outside Memory.
+5. Wire the Settings owner’s per-character embedding bindings and the Chat owner's committed-message/backfill calls; keep both authorities outside Memory. The worker-side timestamp handoff is now source-correct, but the production Chat caller still must submit the committed rows.
 6. Verify real SQLite backup/restore, repeated startup/shutdown, cancellation and injected failures on the supported Windows environment.
 7. Only then mark the tracker row `[x]`. Until these gates have actual results, the tracker stays `[~]`.
 
