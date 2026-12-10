@@ -40,6 +40,17 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+fn close_to_tray_enabled(response: &str) -> bool {
+    serde_json::from_str::<Value>(response)
+        .ok()
+        .and_then(|envelope| {
+            envelope
+                .pointer("/payload/values/close_to_tray")
+                .and_then(Value::as_bool)
+        })
+        .unwrap_or(false)
+}
+
 fn start_event_forwarder(
     app: tauri::AppHandle,
     host: Arc<Host>,
@@ -115,10 +126,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                         "payload": { "keys": ["close_to_tray"] }
                     }).to_string();
                     let response = host.handle(&request);
-                    let enabled = serde_json::from_str::<Value>(&response)
-                        .ok()
-                        .and_then(|envelope| envelope.pointer("/payload/values/close_to_tray").and_then(Value::as_bool))
-                        .unwrap_or(false);
+                    let enabled = close_to_tray_enabled(&response);
                     if enabled {
                         api.prevent_close();
                         let _ = window.hide();
@@ -282,5 +290,23 @@ mod tests {
     fn redacted_panic_fallback_returns_io_errors_without_panicking() {
         assert!(write_redacted_panic_notice(&mut FailingWriter).is_err());
         assert!(write_startup_failure_notice(&mut FailingWriter).is_err());
+    }
+
+    #[test]
+    fn close_policy_hides_only_when_host_explicitly_enables_close_to_tray() {
+        assert!(super::close_to_tray_enabled(
+            r#"{"ok":true,"payload":{"values":{"close_to_tray":true}}}"#
+        ));
+        assert!(!super::close_to_tray_enabled(
+            r#"{"ok":true,"payload":{"values":{"close_to_tray":false}}}"#
+        ));
+        assert!(!super::close_to_tray_enabled(
+            r#"{"ok":false,"payload":{"values":{"close_to_tray":true}}}"#
+        ));
+        assert!(!super::close_to_tray_enabled(
+            r#"{"ok":true,"payload":{"values":{"close_to_tray":"true"}}}"#
+        ));
+        assert!(!super::close_to_tray_enabled("not-json"));
+        assert!(!super::close_to_tray_enabled("{}"));
     }
 }
