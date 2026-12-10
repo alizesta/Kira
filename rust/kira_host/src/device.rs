@@ -638,7 +638,8 @@ where
             let blocklist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_blocklist")?);
             let profile = setting_string(&capture_settings, "eye_mode_profile")
                 .unwrap_or_else(|_| "economic".to_owned());
-            let captured = capture_handle.capture(profile, allowlist, blocklist).map_err(|error| {
+            let monitor_id = setting_string(&capture_settings, "desktop_vision_monitor_id")?;
+            let captured = capture_handle.capture(profile, monitor_id, allowlist, blocklist).map_err(|error| {
                 IpcError::new(error.code(), error.safe_message(), false)
             })?;
             let size = captured.jpeg.len();
