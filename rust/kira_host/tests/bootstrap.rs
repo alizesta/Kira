@@ -227,3 +227,29 @@ fn stdio_daemon_answers_requests_and_rejects_garbage() {
     assert_eq!(event_worker_exit["exit_code"], json!(0));
     assert_eq!(event_worker_exit["payload_kind"], json!("none"));
 }
+
+#[test]
+fn host_startup_health_handshake_follows_runtime_lifecycle() {
+    use kira_app::startup_health::StartupHealthPhase;
+
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let (host, mut runtime) =
+        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+    let health = host.startup_health_handle();
+
+    assert_eq!(health.phase().expect("startup health phase"), StartupHealthPhase::Ready);
+    assert!(!health.mark_healthy().expect("healthy acknowledgement without launcher guard"));
+    assert_eq!(health.phase().expect("healthy phase"), StartupHealthPhase::Healthy);
+    assert!(health.mark_healthy().is_err(), "healthy acknowledgement must be one-shot");
+
+    host.close();
+    runtime.shutdown();
+
+    assert_eq!(
+        health.phase().expect("runtime-stopped phase"),
+        StartupHealthPhase::HealthyRuntimeStopped
+    );
+    assert!(!health.mark_clean_shutdown().expect("clean shutdown without launcher guard"));
+    assert_eq!(health.phase().expect("closed phase"), StartupHealthPhase::Closed);
+    assert!(health.mark_clean_shutdown().is_err(), "clean shutdown acknowledgement must be one-shot");
+}
