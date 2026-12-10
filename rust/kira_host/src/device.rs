@@ -248,6 +248,62 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
     })
 }
 
+#[cfg(test)]
+mod voice_config_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn resolves_direct_model_file_and_sibling_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("custom.onnx");
+        let tokens = dir.path().join("tokens.txt");
+        fs::write(&model, b"model").unwrap();
+        fs::write(&tokens, b"tokens").unwrap();
+
+        let resolved = resolve_asr_model(dir.path(), model.to_str().unwrap()).unwrap();
+        assert_eq!(resolved.0, model.canonicalize().unwrap());
+        assert_eq!(resolved.1, tokens.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn resolves_known_huggingface_snapshot_from_the_app_data_cache() {
+        const REPO: &str = "SajjadMajdi/shenava-koochik-fa-int8";
+        let dir = tempfile::tempdir().unwrap();
+        let snapshot = dir.path()
+            .join("huggingface").join("hub")
+            .join("models--SajjadMajdi--shenava-koochik-fa-int8")
+            .join("snapshots").join("revision-a");
+        fs::create_dir_all(&snapshot).unwrap();
+        fs::write(snapshot.join("model.int8.onnx"), b"model").unwrap();
+        fs::write(snapshot.join("tokens.txt"), b"tokens").unwrap();
+
+        let resolved = resolve_asr_model(dir.path(), REPO).unwrap();
+        assert_eq!(resolved.0, snapshot.join("model.int8.onnx").canonicalize().unwrap());
+        assert_eq!(resolved.1, snapshot.join("tokens.txt").canonicalize().unwrap());
+    }
+
+    #[test]
+    fn rejects_unknown_model_repositories_and_incomplete_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            resolve_asr_model(dir.path(), "unknown/model"),
+            Err(voice_configuration_error())
+        );
+        let snapshot = dir.path()
+            .join("huggingface").join("hub")
+            .join("models--SajjadMajdi--shenava-koochik-fa-int8")
+            .join("snapshots").join("incomplete");
+        fs::create_dir_all(&snapshot).unwrap();
+        fs::write(snapshot.join("model.int8.onnx"), b"model").unwrap();
+        assert_eq!(
+            resolve_asr_model(dir.path(), "SajjadMajdi/shenava-koochik-fa-int8"),
+            Err(voice_configuration_error())
+        );
+    }
+}
+
+
 /// Bounded in-memory console of Host command failures (code + command only, never payloads).
 #[derive(Default)]
 pub struct ConsoleLog {
