@@ -973,3 +973,6 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 
 .kira-button-danger { border-color: color-mix(in oklab, var(--kira-danger) 65%, var(--kira-border)); color: var(--kira-danger); }
 .kira-button-danger:hover:not(:disabled) { background: color-mix(in oklab, var(--kira-danger) 10%, var(--kira-surface)); }
+
+.kira-gallery-dialog-content { display: grid; justify-items: center; gap: .75rem; }
+.kira-gallery-dialog-content img { display: block; max-width: 100%; max-height: 72vh; object-fit: contain; border-radius: var(--kira-radius-md); }
