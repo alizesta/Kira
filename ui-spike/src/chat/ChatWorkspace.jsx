@@ -5,6 +5,7 @@ import { MoodCard, Quote } from "./Extras.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
+import { formatNativeFileError } from "../platform/native-file-errors.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -337,25 +338,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [error, setError] = useState("");
   useEffect(() => {
     const onNativeFileError = event => {
-      const detail = event?.detail || {};
-      const name = String(detail.name || "");
-      const reason = String(detail.reason || "");
-      const messages = {
-        size_or_total_limit: fa
-          ? `حجم فایل یا مجموع پیوست‌ها از محدودیت مجاز بیشتر است${name ? `: ${name}` : "."}`
-          : `File exceeds the attachment size limit${name ? `: ${name}` : "."}`,
-        read_failed: fa
-          ? `خواندن فایل انجام نشد${name ? `: ${name}` : "."}`
-          : `Could not read file${name ? `: ${name}` : "."}`,
-        drop_read_failed: fa ? "خواندن فایل رهاشده انجام نشد." : "Could not read the dropped file.",
-        dialog_failed: fa ? "پنجره انتخاب فایل باز نشد." : "The native file picker could not be opened.",
-        file_count_limit: fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files."
-      };
-      setError(messages[reason] || (fa ? "خطا در دریافت فایل از سیستم." : "Could not receive the file from the operating system."));
+      setError(formatNativeFileError(event?.detail, locale));
     };
     window.addEventListener("kira-native-file-error", onNativeFileError);
     return () => window.removeEventListener("kira-native-file-error", onNativeFileError);
-  }, [fa]);
+  }, [locale]);
   const [characters, setCharacters] = useState([]);
   const [activeCharacterId, setActiveCharacterId] = useState("");
   const [sessionId, setSessionId] = useState("");
