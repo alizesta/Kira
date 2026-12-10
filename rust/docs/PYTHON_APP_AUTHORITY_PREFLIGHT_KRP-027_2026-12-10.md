@@ -119,3 +119,18 @@ Inspected `kira/brain.py`, `kira/app/brain_application.py`, `kira/app/reflection
 **Additional commits:** state model `37f84070cea7db2397ce63cfff9a597cd3067be1`; module export `4ee1b8779f9abe57d6323959e589a48101ad678c`; schema/clock fail-closed `7e8c5ce8598b577800d3db2e104fd9730081edc9`; scope/version regressions `428bec1eb8bc28e033a9664958f6a22ae6fbf6f7`; serialization/scope round-trip `4f4275db3194bcf55dd716821b4853102d404c68`; prompt projection `c15f9326c009cbc7a688dbd23ef4e9cc4973ba0c`.
 
 **Verification boundary:** GitHub readback confirms both modules are exported and contain 18 + 16 authored unit tests. No Rust build/test, Clippy, rustfmt, Python differential test or runtime test was executed. No data files were read/written. The new state model is not yet wired to a disk repository or production lifecycle; the old Python implementation remains the sole production writer/reader. The Tauri/Host IPC contract and React client remain unchanged.
+
+## Implemented slice 3 — durable per-character state repository
+
+**Implementation (2026-12-10):**
+- Added `rust/kira_app/src/brain_state_store.rs`, exported as `kira_app::brain_state_store`.
+- `BrainStateRepository` preserves the legacy file layout: Kira uses `DATA_DIR/kira_brain_state.json`; other character IDs use `DATA_DIR/brain/<first-24-hex-of-SHA256(lowercase-id)>/kira_brain_state.json`.
+- Legacy v0 JSON loads into the v1 typed state document, with explicit CharacterId binding. Non-canonical mixed-case caller IDs are normalized to the same lowercase namespace used by the old Python owner.
+- Reads reject symlink/non-regular data files, symlink/non-directory parent components, corrupt JSON and documents over 1 MiB. Failure does not replace, truncate or silently default a corrupt existing file.
+- Commits use an FNV-1a revision token for optimistic stale-write rejection, one repository-instance mutex, a verified immutable backup of prior bytes, create-new+fsync temporary files, atomic replacement (MoveFileExW with WRITE_THROUGH on Windows; rename on Unix), and parent-directory fsync on Unix.
+- The state document preserves the opaque memory-writer subdocument while migrating prompt-review and reflection-budget fields. The repository is **not registered in Runtime and is not invoked by production**; this avoids a dual-writer race with the currently active Python owner.
+- Added **7 repository tests** for legacy Kira-file migration/backup, old character hash layout, mixed-case ID canonicalization, stale revision rejection, symlinked file/directory refusal, oversized data and corrupt-data preservation.
+
+**Commits:** repository `9023da57e25ea436edff30cb9877dc394eeed400`; directory/backup hardening `f8f844ef01d2b55eea3eddc6752027e7728f448a`; SHA-256 dependency `b0b0e14d3b0c7718f7daa546ceb9298332a172e3`; lockfile `0d2aea319f336ec656fa8771062608d76d04d8e0`; module export `1f1c3347ea810c07c5e3f9d18b7e8075ad253181`; digest/import cleanup `d7ba17c7d9f10060d2b095cb818684d73e879ebd`; canonical character scope `c62e7cb2fcccf7849817555e997d48fe8c62d199`.
+
+**Verification:** branch readback confirms the repository module/export, direct `sha2 0.10.9` dependency and root lockfile entry; 7 repository tests are present. No Cargo check/test, Clippy, formatting or Windows/Linux filesystem test was run. The per-instance mutex does not claim cross-process locking; the target architecture requires one Runtime owner. Explicit single-writer production registration/cutover remains a separate acceptance gate.
