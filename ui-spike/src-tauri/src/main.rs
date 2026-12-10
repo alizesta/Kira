@@ -29,6 +29,10 @@ fn write_redacted_panic_notice(output: &mut impl Write) -> io::Result<()> {
     writeln!(output, "Kira desktop host: panic captured; details redacted")
 }
 
+fn write_startup_failure_notice(output: &mut impl Write) -> io::Result<()> {
+    writeln!(output, "Kira desktop host failed to start; details redacted")
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -229,8 +233,10 @@ fn main() -> ExitCode {
             Ok(code) => ExitCode::from(code),
             Err(_) => ExitCode::FAILURE,
         },
-        Err(error) => {
-            eprintln!("Kira desktop host failed to start: {error}");
+        Err(_) => {
+            let stderr = io::stderr();
+            let mut output = stderr.lock();
+            let _ = write_startup_failure_notice(&mut output);
             ExitCode::FAILURE
         }
     }
@@ -238,7 +244,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::write_redacted_panic_notice;
+    use super::{write_redacted_panic_notice, write_startup_failure_notice};
     use std::io::{self, Write};
 
     struct FailingWriter;
@@ -266,7 +272,18 @@ mod tests {
     }
 
     #[test]
+    fn startup_failure_notice_never_includes_error_details() {
+        let mut output = Vec::new();
+        write_startup_failure_notice(&mut output).expect("write fixed notice");
+        assert_eq!(
+            String::from_utf8(output).expect("UTF-8 notice"),
+            "Kira desktop host failed to start; details redacted\n"
+        );
+    }
+
+    #[test]
     fn redacted_panic_fallback_returns_io_errors_without_panicking() {
         assert!(write_redacted_panic_notice(&mut FailingWriter).is_err());
+        assert!(write_startup_failure_notice(&mut FailingWriter).is_err());
     }
 }
