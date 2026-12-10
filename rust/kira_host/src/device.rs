@@ -716,6 +716,11 @@ where
             Ok(json!({"profile": p(r, "profile")}))
         }),
     )?;
+    // Captures are one-shot and bounded (5 s), so no long-lived vision session exists to cancel.
+    d.register(
+        "vision.cancel_session",
+        Box::new(move |r| Ok(json!({"session_id": p(r, "session_id"), "cancelled": 0}))),
+    )?;
     let (hh, s) = (h.clone(), set);
     d.register(
         "vision.set_monitor",
@@ -772,8 +777,7 @@ where
     )?;
     for (n, w) in [
         ("vision.snapshot", "screen capture"),
-        ("vision.set_mode", "the vision mode"),
-        ("vision.cancel_session", "screen capture"),
+        ("vision.set_mode", "the vision mode (no vision_mode key in the Rust settings schema yet)"),
         ("voice.install_model", "voice model installation"),
         ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),

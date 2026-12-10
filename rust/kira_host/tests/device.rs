@@ -175,6 +175,10 @@ fn vision_settings_are_real_but_protected_keys_need_a_grant() {
         )["ok"],
         true
     );
+    assert_eq!(
+        call(&h, "vision.cancel_session", json!({"session_id":"s"}))["payload"]["cancelled"],
+        0
+    );
     let s = call(&h, "vision.get_state", json!({}));
     assert_eq!(s["payload"]["settings"]["eye_mode_profile"], "story");
     assert_eq!(
