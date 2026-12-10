@@ -390,7 +390,18 @@ impl ChatService {
                 ..Default::default()
             },
         );
-        let plan = (self.planner)(character);
+        let mut plan = (self.planner)(character);
+        if let Some(route_id) = brain_decision
+            .as_ref()
+            .map(|decision| decision.route_id.as_str())
+            .filter(|route_id| !route_id.is_empty())
+        {
+            // A Brain role preference may only reorder routes already admitted by
+            // the canonical planner; it cannot add or authorize a provider.
+            if let Some(index) = plan.iter().position(|route| route.id == route_id) {
+                plan.swap(0, index);
+            }
+        }
         let system_prompt = match (brain_config.as_ref(), brain_decision.as_ref()) {
             (Some(config), Some(decision)) => {
                 let route = plan.first().map(|route| PromptRouteInfo {
