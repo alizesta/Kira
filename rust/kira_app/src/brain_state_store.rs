@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub const MAX_BRAIN_STATE_BYTES: u64 = 1_048_576;
+const LEGACY_SOURCE_REVISION_KEY: &str = "_legacy_source_revision";
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -135,28 +136,46 @@ impl BrainStateRepository {
             });
         }
 
-        let (bytes, revision) = match self.read_current_file(&path)? {
+        let (bytes, revision, imported_legacy) = match self.read_current_file(&path)? {
             Some(bytes) => {
                 let revision = revision_of(&bytes);
-                (Some(bytes), revision)
+                (Some(bytes), revision, false)
             }
             None if self.mode == BrainStorageMode::Shadow => {
                 // First open imports the canonical Python-owned file read-only.
-                // Its revision is zero because no Rust shadow file exists yet.
-                (self.read_current_file(&self.path_for(&character_id))?, 0)
+                // Its source revision is recorded so the first Rust commit can
+                // detect a Python update that raced with this import.
+                (self.read_current_file(&self.path_for(&character_id))?, 0, true)
             }
-            None => (None, 0),
+            None => (None, 0, false),
         };
 
-        let Some(bytes) = bytes else {
-            return Ok(BrainStateSnapshot {
-                state: BrainStateDocument::empty(character_id),
-                revision: 0,
-            });
+        let mut state = if let Some(bytes) = bytes {
+            let value: Value =
+                serde_json::from_slice(&bytes).map_err(|_| BrainRepositoryError::CorruptDocument)?;
+            let mut state = BrainStateDocument::from_value(&value, character_id, now)?;
+            if imported_legacy {
+                state.extra_fields.insert(
+                    LEGACY_SOURCE_REVISION_KEY.into(),
+                    Value::from(revision_of(&bytes)),
+                );
+            }
+            state
+        } else {
+            let mut state = BrainStateDocument::empty(character_id);
+            if imported_legacy {
+                state.extra_fields.insert(
+                    LEGACY_SOURCE_REVISION_KEY.into(),
+                    Value::from(0_u64),
+                );
+            }
+            state
         };
-        let value: Value =
-            serde_json::from_slice(&bytes).map_err(|_| BrainRepositoryError::CorruptDocument)?;
-        let state = BrainStateDocument::from_value(&value, character_id, now)?;
+        if self.mode == BrainStorageMode::Shadow && !imported_legacy {
+            // The key is internal to staged migration and must not linger in a
+            // SharedLegacy document created through a future mode transition.
+            state.extra_fields.remove(LEGACY_SOURCE_REVISION_KEY);
+        }
         Ok(BrainStateSnapshot { state, revision })
     }
 
@@ -212,6 +231,21 @@ impl BrainStateRepository {
         let current_revision = current_bytes.as_deref().map(revision_of).unwrap_or(0);
         if current_revision != expected_revision {
             return Err(BrainRepositoryError::ConcurrentUpdate);
+        }
+        if self.mode == BrainStorageMode::Shadow && current_bytes.is_none() {
+            let current_legacy_revision = self
+                .read_current_file(&self.path_for(&state.character_id))?
+                .as_deref()
+                .map(revision_of)
+                .unwrap_or(0);
+            let expected_legacy_revision = state
+                .extra_fields
+                .get(LEGACY_SOURCE_REVISION_KEY)
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if current_legacy_revision != expected_legacy_revision {
+                return Err(BrainRepositoryError::ConcurrentUpdate);
+            }
         }
 
         if let Some(bytes) = current_bytes.as_deref() {
@@ -523,6 +557,34 @@ mod tests {
     }
 
 
+
+
+    #[test]
+    fn shadow_first_commit_rejects_a_legacy_source_changed_after_import() {
+        let temp = TempDirectory::new();
+        let shadow = BrainStateRepository::new_shadow(&temp.0);
+        let legacy_path = shadow.path_for(&character("kira"));
+        let original = legacy_state();
+        fs::write(&legacy_path, &original).unwrap();
+
+        let snapshot = shadow.load(character("kira"), 1_000.0).unwrap();
+        assert_eq!(snapshot.state.turn, 3);
+        assert_eq!(snapshot.revision, 0);
+
+        fs::write(&legacy_path, br#"{"turn":9}"#).unwrap();
+        let mut changed = snapshot.state;
+        changed.turn = 4;
+        assert_eq!(
+            shadow.commit(&changed, snapshot.revision),
+            Err(BrainRepositoryError::ConcurrentUpdate)
+        );
+        assert!(!shadow.storage_path_for(&character("kira")).exists());
+
+        let refreshed = shadow.load(character("kira"), 1_001.0).unwrap();
+        assert_eq!(refreshed.state.turn, 9);
+        shadow.commit(&refreshed.state, refreshed.revision).unwrap();
+        assert!(shadow.storage_path_for(&character("kira")).is_file());
+    }
 
     #[cfg(unix)]
     #[test]
