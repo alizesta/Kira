@@ -5,7 +5,7 @@
 //! registered in the production Runtime yet: Python remains the only active
 //! writer until an explicit single-writer cutover.
 
-use crate::brain_state::{BrainStateDocument, BrainStateError};
+use crate::brain_state::{BrainStateDocument, BrainStateError, BrainStateStatus};
 use kira_core::CharacterId;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -118,6 +118,34 @@ impl BrainStateRepository {
             state,
             revision: revision_of(&bytes),
         })
+    }
+
+
+    /// Persist the legacy reset semantics with optimistic revision protection.
+    /// Only turn/hint/signature fields are reset; reflection budget and writer
+    /// metadata survive. A concurrent update is refused rather than overwritten.
+    pub fn reset(
+        &self,
+        character_id: CharacterId,
+        now: f64,
+    ) -> Result<BrainStateSnapshot, BrainRepositoryError> {
+        let mut snapshot = self.load(character_id, now)?;
+        snapshot.state.reset_prompt_review();
+        let revision = self.commit(&snapshot.state, snapshot.revision)?;
+        Ok(BrainStateSnapshot {
+            state: snapshot.state,
+            revision,
+        })
+    }
+
+    pub fn status(
+        &self,
+        character_id: CharacterId,
+        now: f64,
+        background_running: &[String],
+    ) -> Result<BrainStateStatus, BrainRepositoryError> {
+        let snapshot = self.load(character_id, now)?;
+        Ok(snapshot.state.status(now, background_running))
     }
 
     /// Commit only if the exact file revision loaded by the caller is still current.
@@ -383,6 +411,44 @@ mod tests {
         assert_eq!(reloaded.state.character_id.as_str(), "kira");
         assert_eq!(reloaded.state.turn, 4);
         assert_eq!(reloaded.state.extra_fields["writer"]["last_run"], 700.0);
+    }
+
+
+    #[test]
+    fn reset_persists_only_prompt_state_and_retains_other_owners_data() {
+        let temp = TempDirectory::new();
+        let repository = BrainStateRepository::new(&temp.0);
+        let path = repository.path_for(&character("kira"));
+        fs::write(
+            &path,
+            br#"{"turn":5,"hint":{"text":"pending","created":900.0,"turn":5,"sig":"s"},"sigs":[["s",5]],"reflect":{"last":800.0,"hour":[790.0]},"writer":{"last_run":700.0,"next_try":0}}"#,
+        ).unwrap();
+        let reset = repository.reset(character("kira"), 1_000.0).unwrap();
+        assert_eq!(reset.state.turn, 0);
+        assert!(reset.state.hint.is_none());
+        assert!(reset.state.signatures.is_empty());
+        assert_eq!(reset.state.reflection.last, 800.0);
+        assert_eq!(reset.state.extra_fields["writer"]["last_run"], 700.0);
+        let loaded = repository.load(character("kira"), 1_001.0).unwrap();
+        assert_eq!(loaded.state.turn, 0);
+        assert_eq!(loaded.state.extra_fields["writer"]["last_run"], 700.0);
+    }
+
+    #[test]
+    fn status_uses_character_scoped_state_and_external_background_names() {
+        let temp = TempDirectory::new();
+        let repository = BrainStateRepository::new(&temp.0);
+        let mut loaded = repository.load(character("ren"), 1_000.0).unwrap();
+        loaded.state.store_hint("hint", "remember", 1_000.0);
+        repository.commit(&loaded.state, loaded.revision).unwrap();
+        let status = repository.status(
+            character("ren"),
+            1_001.0,
+            &["writer:ren".into(), "reflect".into()],
+        ).unwrap();
+        assert!(status.hint_pending);
+        assert_eq!(status.background_running, ["reflect", "writer:ren"]);
+        assert!(!repository.status(character("mika"), 1_001.0, &[]).unwrap().hint_pending);
     }
 
     #[test]
