@@ -29,6 +29,8 @@ pub struct VoiceRuntimeStatus {
     pub phase: VoicePhase,
     pub opening: bool,
     pub active_route: Option<VoiceRoute>,
+    pub last_error_code: Option<&'static str>,
+    pub last_error_message: Option<&'static str>,
 }
 
 #[derive(Clone, Debug)]
@@ -359,6 +361,9 @@ impl ActiveVoiceSession {
 struct VoiceState {
     phase: VoicePhase,
     opening: bool,
+    cancel_requested: bool,
+    last_error_code: Option<&'static str>,
+    last_error_message: Option<&'static str>,
     session: Option<ActiveVoiceSession>,
 }
 
@@ -416,7 +421,18 @@ impl VoiceHandle {
             return Err(VoiceError::AlreadyOpen);
         }
         state.opening = true;
+        state.cancel_requested = false;
+        state.last_error_code = None;
+        state.last_error_message = None;
         Ok(())
+    }
+
+    fn record_error(&self, error: &VoiceError) {
+        if let Ok(mut state) = self.shared.state.lock() {
+            state.last_error_code = Some(error.code());
+            state.last_error_message = Some(error.safe_message());
+            self.shared.changed.notify_all();
+        }
     }
 
     fn finish_open(&self, opened: Result<ActiveVoiceSession, VoiceError>) -> Result<(), VoiceError> {
@@ -435,15 +451,33 @@ impl VoiceHandle {
         let result = match opened {
             Ok(session) if state.phase == VoicePhase::Ready => {
                 state.session = Some(session);
+                state.cancel_requested = false;
+                state.last_error_code = None;
+                state.last_error_message = None;
                 Ok(())
             }
             Ok(session) => {
+                let cancelled = state.cancel_requested;
+                state.cancel_requested = false;
+                state.phase = if cancelled { VoicePhase::Ready } else { VoicePhase::Stopped };
+                state.last_error_code = Some("voice.not_ready");
+                state.last_error_message = Some("Voice start was cancelled.");
                 drop(state);
                 drop(session);
                 self.shared.changed.notify_all();
                 return Err(VoiceError::NotReady);
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                state.last_error_code = Some(error.code());
+                state.last_error_message = Some(error.safe_message());
+                if state.cancel_requested {
+                    state.cancel_requested = false;
+                    state.phase = VoicePhase::Ready;
+                } else if state.phase == VoicePhase::Stopping {
+                    state.phase = VoicePhase::Stopped;
+                }
+                Err(error)
+            }
         };
         self.shared.changed.notify_all();
         result
@@ -475,6 +509,8 @@ impl VoiceHandle {
             phase: state.phase,
             opening: state.opening,
             active_route: state.session.as_ref().map(ActiveVoiceSession::route),
+            last_error_code: state.last_error_code,
+            last_error_message: state.last_error_message,
         })
     }
 
@@ -505,7 +541,10 @@ impl VoiceHandle {
     }
 
     pub fn open_gemini_live(&self, config: GeminiLiveConfig) -> Result<(), VoiceError> {
-        config.validate()?;
+        if let Err(error) = config.validate() {
+            self.record_error(&error);
+            return Err(error);
+        }
         self.begin_open()?;
         let opened = catch_unwind(AssertUnwindSafe(|| {
             GeminiLiveTransport::start(
@@ -533,12 +572,18 @@ impl VoiceHandle {
         live_config: Option<GeminiLiveConfig>,
         allow_local_fallback: bool,
     ) -> Result<RouteDecision, VoiceError> {
-        let decision = plan_voice_route(
+        let decision = match plan_voice_route(
             requested,
             local_config.is_some(),
             live_config.is_some(),
             allow_local_fallback,
-        )?;
+        ) {
+            Ok(decision) => decision,
+            Err(error) => {
+                self.record_error(&error);
+                return Err(error);
+            }
+        };
         match decision.active {
             VoiceRoute::Local => {
                 let config = local_config.ok_or(VoiceError::InvalidConfiguration)?;
@@ -574,7 +619,10 @@ impl VoiceHandle {
                 return Err(VoiceError::NotReady);
             }
             if state.opening {
-                return Err(VoiceError::Opening);
+                state.phase = VoicePhase::Stopping;
+                state.cancel_requested = true;
+                self.shared.changed.notify_all();
+                return Ok(());
             }
             state.session.take()
         };
@@ -743,6 +791,9 @@ impl VoiceRuntimeService {
                 state: Mutex::new(VoiceState {
                     phase: VoicePhase::Built,
                     opening: false,
+                    cancel_requested: false,
+                    last_error_code: None,
+                    last_error_message: None,
                     session: None,
                 }),
                 changed: Condvar::new(),
@@ -858,21 +909,35 @@ impl crate::Service for VoiceRuntimeService {
     }
 
     fn stop(&mut self) {
+        const OPEN_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
         let mut state = match self.shared.state.lock() {
             Ok(state) => state,
             Err(poisoned) => poisoned.into_inner(),
         };
         state.phase = VoicePhase::Stopping;
+        state.cancel_requested = false;
 
-        while state.opening {
-            state = match self.shared.changed.wait(state) {
-                Ok(state) => state,
-                Err(poisoned) => poisoned.into_inner(),
-            };
+        let (next, _) = match self.shared.changed.wait_timeout_while(
+            state,
+            OPEN_STOP_TIMEOUT,
+            |state| state.opening,
+        ) {
+            Ok(result) => result,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        state = next;
+        if state.opening {
+            // The open worker cannot be force-killed safely. Mark the service stopped;
+            // finish_open will discard any late session rather than publishing it.
+            state.phase = VoicePhase::Stopped;
+            state.cancel_requested = false;
+            self.shared.changed.notify_all();
+            return;
         }
 
         let session = state.session.take();
         state.phase = VoicePhase::Stopped;
+        state.cancel_requested = false;
         self.shared.changed.notify_all();
         drop(state);
         drop(session);
