@@ -82,6 +82,15 @@ Unit tests were added in `memory_emotion.rs` and `memory_embedding.rs` for:
 6. Verify real SQLite backup/restore, repeated startup/shutdown, cancellation and injected failures on the supported Windows environment.
 7. Only then mark the tracker row `[x]`. Until these gates have actual results, the tracker stays `[~]`.
 
+## Continuation commits
+
+- `36fd2158cb8bd2c4267e33ac7a060f1b515e930b` — production Emotion/Memory data-path correction in the host.
+- `a23ee689da26231af97b6e834e3eb5c8474dc7ae`, `72e4de66b0dffd89581c34b5a35c6a71e33e9c8c` — host migration regression and current-time fixture.
+- `9bd2b51fca36003dd5cdced69997608e01bc7975` — preserve original Chat timestamps in asynchronous Memory ingestion and assert the persisted fact timestamp.
+- `e7e7622518ddce3dbfe6df98171b45d58cc7ccf7`, `dabe3e1bedc1cae8bf75653ad6f51eb3c65ca2c9`, `84b88851911521775447e06e37a3c18931c183aa`, `f9bbfc152dfd3f096a95c7a17b958e21dd706a55` — handoff/tracker evidence updates.
+
+These are source and regression-test commits only. The test commands above have not been executed.
+
 ## Rollback
 
 Revert the KRP-021-owned integration commits and the native legacy-restore extraction/re-export changes together. No user data or schema was changed by source edits; runtime migrations remain additive and preserve legacy inputs. Do not remove the original Python Memory/Emotion owners until the production callers have switched and parity has been verified.
