@@ -679,11 +679,11 @@ where
             ).map_err(|error| {
                 IpcError::new(error.code(), error.safe_message(), false)
             })?;
-            let size = captured.jpeg.len();
-            let b64 = base64::engine::general_purpose::STANDARD.encode(&captured.jpeg);
+            let size = captured.image.len();
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&captured.image);
             Ok(json!({
-                "name": "screen-capture.jpg",
-                "mime": "image/jpeg",
+                "name": "screen-capture.png",
+                "mime": "image/png",
                 "size": size,
                 "width": captured.width,
                 "height": captured.height,
