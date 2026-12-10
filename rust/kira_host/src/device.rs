@@ -581,7 +581,14 @@ where
     let capture_settings = h.clone();
     d.register(
         "vision.capture_attachment",
-        Box::new(move |_| {
+        Box::new(move |r| {
+            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
+                return Err(IpcError::new(
+                    "vision.consent_required",
+                    "Screen capture requires an explicit user action.",
+                    false,
+                ));
+            }
             let allowlist = setting_value(&capture_settings, "desktop_vision_allowlist")
                 .ok()
                 .and_then(|value| value.as_array().cloned())
