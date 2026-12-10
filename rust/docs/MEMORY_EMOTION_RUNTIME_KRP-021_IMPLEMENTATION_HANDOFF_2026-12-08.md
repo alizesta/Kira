@@ -10,7 +10,7 @@
 - `rust/kira_app/src/memory_emotion.rs` — typed domain errors, Runtime services, per-character Emotion and Memory handles, recovery, committed observation and history-backfill APIs, CRUD/forget/context/retrieval APIs, bounded queue and single Memory work worker, provider binding and shutdown.
 - `rust/kira_app/src/memory_embedding.rs` — deadline-aware embedding contract/port, vector validation and bounded off-caller provider requests.
 - `rust/kira_app/src/lib.rs` — exports the two application modules.
-- `rust/kira_host/src/bootstrap.rs` — wires the real legacy Emotion source files and exact prior storage roots into the one Runtime. Emotion uses `DATA_DIR/emotion_runtime`; legacy sidecars use `DATA_DIR/rust_feedback_shadow`; Kira uses `kira_emotional_state.json` / `kira_mood.json`; Ren and Mika use `characters/<id>/emotional_state.json` / `legacy_mood.json`; Memory receives `DATA_DIR` as its root so its existing engine continues to open `memory_v3/<id>/memory.sqlite3`.
+- `rust/kira_host/src/bootstrap.rs` — wires the real legacy Emotion source files and exact prior storage roots into the one Runtime. Emotion uses `DATA_DIR/emotion_runtime`; legacy sidecars use `DATA_DIR/rust_feedback_shadow`; Kira uses `kira_emotional_state.json` / `kira_mood.json`; Ren and Mika use `characters/<id>/emotional_state.json` / `legacy_mood.json`; Memory receives `DATA_DIR` as its root so its existing engine continues to open `memory_v3/<id>/memory.sqlite3`. It also resolves each built-in Emotion profile's display name and baseline traits from the Runtime-owned Character Profiles handle during recovery; Emotion declares a lifecycle dependency on `character_profiles`, so it cannot import learned traits against an empty or stale baseline.
 - `rust/kira_host/tests/memory.rs` — adds a host-level regression that seeds the previous Kira Emotion files, verifies the imported memory becomes visible, verifies original files remain, and asserts both native database paths.
 - `rust/kira_app/Cargo.toml`, `rust/Cargo.lock` — add the existing Emotion and Memory domain crates to `kira-app`; lockfile package dependencies reconciled with the current app manifest.
 - `rust/emotional_engine/src/legacy_restore.rs` — moves validated sidecar restore into a native, Python-independent module.
@@ -27,7 +27,7 @@ No Python production caller was switched or deleted in this task yet; caller cut
 
 ### Emotion
 
-Each registered character has its own `SelfAwarenessRuntime` behind its own mutex; there is no shared Emotion-state lock serializing Kira, Ren and Mika. User-message observations, assistant replies, model signals, typed feedback events, emotional-memory events, projection advance, view, baseline traits, memory recall, snapshot export and snapshot restore all use the existing Rust transition engine.
+Each registered character has its own `SelfAwarenessRuntime` behind its own mutex; there is no shared Emotion-state lock serializing Kira, Ren and Mika. The host resolves saved profile names and baseline traits from the existing Character Profiles service after that service has recovered and before Emotion imports any legacy learning state. User-message observations, assistant replies, model signals, typed feedback events, emotional-memory events, projection advance, view, baseline traits, memory recall, snapshot export and snapshot restore all use the existing Rust transition engine.
 
 State-changing calls stage a candidate generation, persist the candidate to the existing journaled SQLite checkpoint, and publish it only after persistence succeeds. Event IDs are explicit and validated by the domain engine. No active-tab or global-character inference is used.
 
@@ -64,6 +64,7 @@ Emotion and Memory close admission, drain active operations within a finite shut
 Unit tests were added in `memory_emotion.rs` and `memory_embedding.rs` for:
 
 - one Runtime recovering/starting/stopping both owners and re-opening persisted character data;
+- Emotion profile-provider dependency ordering and preservation of per-character baseline traits;
 - Emotion state/lock isolation across characters, model-signal de-duplication, feedback, emotional memory and snapshot round-trip;
 - legacy Emotion source-file and sidecar one-time restore, retaining the original sources, and failing closed on invalid legacy data;
 - Memory observation idempotency, CRUD, forget semantics, summary/backfill watermark, replay and character isolation;
@@ -78,11 +79,14 @@ Unit tests were added in `memory_emotion.rs` and `memory_embedding.rs` for:
 2. Run `cargo test -p kira-app --locked` and `cargo clippy -p kira-app --all-targets --locked`.
 3. Run focused `kira-emotional-engine` and `kira-memory-engine` tests plus `cargo test --workspace --locked`; triage pre-existing workspace failures separately.
 4. The host paths are now source-matched to the previous Python production adapters; still verify them against the actual installed user's data directory on Windows before production cutover.
-5. Wire the Settings owner’s per-character embedding bindings and the Chat owner's committed-message/backfill calls; keep both authorities outside Memory. The worker-side timestamp handoff is now source-correct, but the production Chat caller still must submit the committed rows.
+5. Wire the Settings owner’s per-character embedding bindings and the Chat owner's committed-message/backfill calls; keep both authorities outside Memory. The worker-side timestamp handoff is now source-correct, but the production Chat caller still must submit the committed rows. The host now reads saved profile baselines through the Runtime dependency; confirm the actual Windows profile registry values on the owner's installation.
 6. Verify real SQLite backup/restore, repeated startup/shutdown, cancellation and injected failures on the supported Windows environment.
 7. Only then mark the tracker row `[x]`. Until these gates have actual results, the tracker stays `[~]`.
 
 ## Continuation commits
+- `6f0da535ef488098843d9a70c100a8faf4de65a2` — resolve Emotion profiles from the Runtime-owned Character Profiles service with an explicit lifecycle dependency.
+- `956f603eabf1b7fb6aa3e40bb6c2a725496917f6` — host supplies saved per-character display names and baseline traits during Emotion recovery.
+
 
 - `36fd2158cb8bd2c4267e33ac7a060f1b515e930b` — production Emotion/Memory data-path correction in the host.
 - `a23ee689da26231af97b6e834e3eb5c8474dc7ae`, `72e4de66b0dffd89581c34b5a35c6a71e33e9c8c` — host migration regression and current-time fixture.
