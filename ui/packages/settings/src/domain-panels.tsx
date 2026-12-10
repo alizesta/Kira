@@ -588,17 +588,17 @@ function ConnectionsPanel({
           <GlassField aria-label={fa ? "نام Provider جدید" : "New provider name"}
             placeholder={fa ? "نام اتصال" : "Provider name"} value={providerCreate.label} disabled={busy}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, label: event.target.value }))} />
-          <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1"
+          <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1" dir="ltr"
             value={providerCreate.baseUrl} disabled={busy}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, baseUrl: event.target.value }))} />
         </div>
         <GlassField aria-label={fa ? "مدل اولیه (اختیاری)" : "Initial model (optional)"}
-          placeholder={fa ? "شناسه مدل" : "Model ID"} value={providerCreate.firstModel} disabled={busy}
+          placeholder={fa ? "شناسه مدل" : "Model ID"} dir="ltr" value={providerCreate.firstModel} disabled={busy}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, firstModel: event.target.value }))} />
         <GlassSwitch checked={providerCreate.local} disabled={busy}
           label={fa ? "Provider محلی (بدون API Key)" : "Local provider (no API key)"}
           onChange={local => setProviderCreate(current => ({ ...current, local, apiKey: local ? "" : current.apiKey }))} />
-        {!providerCreate.local && <GlassField type="password" autoComplete="new-password"
+        {!providerCreate.local && <GlassField type="password" autoComplete="new-password" dir="ltr"
           aria-label={fa ? "API Key اولیه" : "Initial API key"}
           placeholder={fa ? "کلید API (اختیاری؛ امن ذخیره می‌شود)" : "API key (optional; stored securely)"}
           value={providerCreate.apiKey} disabled={busy}
@@ -614,7 +614,7 @@ function ConnectionsPanel({
           <div className="kira-domain-route__top">
             <div>
               <strong>{provider.label}</strong>
-              <small>{provider.provider_id} · {provider.kind}{provider.is_builtin ? " · " + (fa ? "پیش‌فرض" : "Built-in") : ""}</small>
+              <small><bdi dir="ltr">{provider.provider_id}</bdi> · {provider.kind}{provider.is_builtin ? " · " + (fa ? "پیش‌فرض" : "Built-in") : ""}</small>
             </div>
             <GlassSwitch checked={provider.enabled} disabled={busy}
               label={fa ? "اتصال فعال" : "Enabled"}
@@ -625,13 +625,13 @@ function ConnectionsPanel({
             onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
               ...current, [provider.provider_id]: { ...draft, label: event.target.value }
             }))} />}
-          {provider.type !== "cloudflare" && <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1"
+          {provider.type !== "cloudflare" && <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1" dir="ltr"
             value={draft.baseUrl} disabled={busy}
             onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
               ...current, [provider.provider_id]: { ...draft, baseUrl: event.target.value }
             }))} />}
           {provider.kind !== "local" && <div className="kira-domain-provider__secret">
-            <GlassField type="password" autoComplete="new-password"
+            <GlassField type="password" autoComplete="new-password" dir="ltr"
               aria-label={fa ? "کلید API جدید" : "New API key"}
               placeholder={provider.has_api_key
                 ? (fa ? "کلید ذخیره‌شده موجود است؛ خالی = بدون تغییر" : "Key configured; blank keeps it unchanged")
@@ -662,11 +662,11 @@ function ConnectionsPanel({
     {routeOptions.length > 0 && <>
       <div className="kira-domain-two-col">
         <GlassSelect label={fa ? "Route پیش‌فرض" : "Default route"}
-          value={defaultId} options={routeOptions} disabled={busy}
+          value={defaultId} options={routeOptions} disabled={busy} dir="ltr"
           onChange={next => void setDefault(next)} />
         <GlassSelect label={fa ? "انتخاب دستی" : "Manual route"}
           value={manualId || "__auto"} options={[{ value: "__auto", label: fa ? "خودکار" : "Automatic" }, ...routeOptions]}
-          disabled={busy} onChange={next => void setManual(next === "__auto" ? "" : next)} />
+          disabled={busy} dir="ltr" onChange={next => void setManual(next === "__auto" ? "" : next)} />
       </div>
     </>}
     <GlassSwitch checked={failover} disabled={busy}
@@ -676,11 +676,11 @@ function ConnectionsPanel({
       <h4>{fa ? "افزودن مدل به Provider" : "Add model route"}</h4>
       <GlassSelect label="Provider"
         value={routeCreate.providerId || providers[0]?.provider_id || ""}
-        options={providers.map(provider => ({ value: provider.provider_id, label: provider.label + " · " + provider.provider_id }))}
+        options={providers.map(provider => ({ value: provider.provider_id, label: provider.label + " · " + provider.provider_id }))} dir="ltr"
         disabled={busy || providers.length === 0}
         onChange={providerId => setRouteCreate(current => ({ ...current, providerId }))} />
       <GlassField aria-label={fa ? "شناسه مدل جدید" : "New model ID"}
-        placeholder={fa ? "شناسه دقیق مدل" : "Exact model ID"}
+        placeholder={fa ? "شناسه دقیق مدل" : "Exact model ID"} dir="ltr"
         value={routeCreate.model} disabled={busy || providers.length === 0}
         onChange={(event: ChangeEvent<HTMLInputElement>) => setRouteCreate(current => ({ ...current, model: event.target.value }))} />
       <GlassButton disabled={busy || providers.length === 0 || !routeCreate.model.trim()}
@@ -689,12 +689,12 @@ function ConnectionsPanel({
     <div className="kira-domain-route-list">
       {routes.map(route => <article className="kira-domain-route" key={route.id}>
         <div className="kira-domain-route__top">
-          <div><strong>{route.provider}</strong><small>{route.id}</small></div>
+          <div><strong>{route.provider}</strong><small dir="ltr">{route.id}</small></div>
           <GlassSwitch checked={Boolean(route.enabled)} disabled={busy}
             label={fa ? "فعال" : "Enabled"}
             onChange={enabled => void update(route.id, { enabled })} />
         </div>
-        <GlassField aria-label={fa ? "شناسه مدل" : "Model ID"} value={draftModels[route.id] ?? route.model}
+        <GlassField aria-label={fa ? "شناسه مدل" : "Model ID"} dir="ltr" value={draftModels[route.id] ?? route.model}
           disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setDraftModels(current => ({ ...current, [route.id]: event.target.value }))} />
         <div className="kira-domain-two-col">
           <label className="kira-setting-row__label">
@@ -1068,7 +1068,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       </label>
       <label className="kira-domain-field">
         <span>{fa ? "مقدار قانون" : "Allow rule value"}</span>
-        <GlassField value={allowValue} disabled={busy} onChange={event => setAllowValue(event.target.value)}
+        <GlassField value={allowValue} disabled={busy} dir={allowKind === "path" || allowKind === "exe" ? "ltr" : "auto"} onChange={event => setAllowValue(event.target.value)}
           placeholder={fa ? "نام برنامه، عنوان یا مسیر دقیق" : "Executable, title or exact path"} />
       </label>
     </div>
@@ -1215,7 +1215,7 @@ function HelpDiagnosticsPanel({
       <div className="kira-domain-two-col">
         <label className="kira-domain-field">
           <span>{fa ? "جست‌وجوی لاگ" : "Search logs"}</span>
-          <GlassField value={consoleQuery} disabled={consoleBusy} onChange={event => setConsoleQuery(event.target.value)}
+          <GlassField value={consoleQuery} disabled={consoleBusy} dir="auto" onChange={event => setConsoleQuery(event.target.value)}
             placeholder={fa ? "متن یا کد خطا" : "Text or error code"} />
         </label>
         <label className="kira-domain-field">
