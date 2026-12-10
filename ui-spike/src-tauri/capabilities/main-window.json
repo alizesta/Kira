@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window",
+  "description": "Least privilege for the Kira main window: the one Host dispatch command and event subscription only. No filesystem, shell, opener, dialog, clipboard or window-management permission.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-kira-host-dispatch",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
