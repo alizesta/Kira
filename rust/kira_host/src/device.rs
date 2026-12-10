@@ -379,6 +379,42 @@ mod voice_config_tests {
     use std::fs;
 
     #[test]
+    fn builds_gemini_live_setup_with_the_same_audio_protocol_as_the_legacy_route() {
+        let mut instruction = "پاسخ طبیعی و فارسی".to_owned();
+        let payload = build_gemini_live_setup_payload(
+            "models/gemini-3.8-live",
+            "Zephyr",
+            Some("fa"),
+            &mut instruction,
+        );
+        let value: Value = serde_json::from_str(&payload).unwrap();
+        let setup = &value["setup"];
+        assert_eq!(setup["model"], "models/gemini-3.8-live");
+        assert_eq!(setup["responseModalities"][0], "AUDIO");
+        assert_eq!(setup["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Zephyr");
+        assert_eq!(setup["speechConfig"]["languageCode"], "fa");
+        assert_eq!(setup["inputAudioTranscription"]["languageCodes"][0], "fa");
+        assert_eq!(setup["realtimeInputConfig"]["automaticActivityDetection"]["silenceDurationMs"], 480);
+        assert_eq!(setup["systemInstruction"]["parts"][0]["text"], "پاسخ طبیعی و فارسی");
+    }
+
+    #[test]
+    fn gemini_live_setup_truncates_long_persian_prompts_at_utf8_boundaries() {
+        let mut instruction = "پ".repeat(40_000);
+        let payload = build_gemini_live_setup_payload(
+            "gemini-3.8-live",
+            "Zephyr",
+            None,
+            &mut instruction,
+        );
+        assert!(instruction.len() <= 48 * 1024);
+        assert!(instruction.is_char_boundary(instruction.len()));
+        let value: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(value["setup"]["model"], "models/gemini-3.8-live");
+        assert_eq!(value["setup"]["systemInstruction"]["parts"][0]["text"].as_str(), Some(instruction.as_str()));
+    }
+
+    #[test]
     fn resolves_direct_model_file_and_sibling_tokens() {
         let dir = tempfile::tempdir().unwrap();
         let model = dir.path().join("custom.onnx");
