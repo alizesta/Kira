@@ -186,6 +186,13 @@ impl Service for DeviceInventoryService {
             .spawn(move || {
                 loop {
                     let result = enumerator.enumerate();
+                    let stop_requested = match stop.0.lock() {
+                        Ok(state) => state.requested,
+                        Err(poisoned) => poisoned.into_inner().requested,
+                    };
+                    if stop_requested {
+                        break;
+                    }
                     let mut snapshot = match shared.snapshot.lock() {
                         Ok(snapshot) => snapshot,
                         Err(poisoned) => poisoned.into_inner(),
@@ -309,6 +316,43 @@ mod tests {
         assert_eq!(second.devices, vec![descriptor("Mic")]);
         assert_eq!(second.last_error, Some("device_enumeration_failed"));
         owner.stop();
+    }
+
+    struct BlockingEnumerator {
+        started: std::sync::mpsc::SyncSender<()>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl DeviceEnumerator for BlockingEnumerator {
+        fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()> {
+            let _ = self.started.send(());
+            self.release.lock().map_err(|_| ())?.recv().map_err(|_| ())?;
+            Ok(vec![descriptor("Late Mic")])
+        }
+    }
+
+    #[test]
+    fn shutdown_is_bounded_when_the_os_enumerator_stalls() {
+        let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
+        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+        let enumerator = Arc::new(BlockingEnumerator {
+            started: started_tx,
+            release: Mutex::new(release_rx),
+        });
+        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_secs(30));
+        let handle = owner.handle();
+        assert!(owner.start().is_ok());
+        assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+
+        let began = std::time::Instant::now();
+        owner.stop();
+        assert!(began.elapsed() < Duration::from_secs(2));
+        assert_eq!(
+            handle.snapshot().last_error,
+            Some("device_inventory_shutdown_timeout")
+        );
+
+        let _ = release_tx.send(());
     }
 
     #[test]
