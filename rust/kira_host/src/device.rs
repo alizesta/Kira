@@ -908,29 +908,9 @@ where
             let status = events_voice.status().map_err(|_| {
                 IpcError::new("internal_error", "voice events are unavailable", true)
             })?;
-            let mut events = match status.active_route {
-                Some(VoiceRoute::Local) => events_voice.poll_local()
-                    .map_err(|_| IpcError::new("internal_error", "local voice events are unavailable", true))?
-                    .into_iter()
-                    .map(|event| json!({
-                        "kind": event.kind,
-                        "turn_epoch": event.turn_epoch,
-                        "request_id": event.request_id,
-                        "text": event.text,
-                        "code": event.code,
-                        "message": event.message
-                    }))
-                    .collect::<Vec<_>>(),
-                Some(VoiceRoute::GeminiLive) => events_voice.drain_live_events()
-                    .map_err(|_| IpcError::new("internal_error", "live voice events are unavailable", true))?
-                    .into_iter()
-                    .map(|message| json!({"kind": "live", "message": message}))
-                    .collect::<Vec<_>>(),
-                None => Vec::new(),
-            };
-            if events.len() > limit {
-                events.drain(..events.len() - limit);
-            }
+            let events = events_voice.drain_events(limit).map_err(|_| {
+                IpcError::new("internal_error", "voice event queue is unavailable", true)
+            })?;
             Ok(json!({"available": status.phase == VoicePhase::Ready, "events": events}))
         }),
     )?;
