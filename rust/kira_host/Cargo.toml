@@ -9,6 +9,7 @@ license = "LicenseRef-Proprietary"
 [dependencies]
 kira-core = { path = "../kira-core" }
 kira-app = { path = "../kira_app" }
+kira-voice-runtime = { path = "../kira_voice_runtime" }
 kira-emotional-engine = { path = "../emotional_engine" }
 kira-ipc = { path = "../kira_ipc" }
 kira-chat = { path = "../kira_chat" }
