@@ -150,13 +150,20 @@ impl BrainHandle {
         now: f64,
     ) -> Result<String, BrainRuntimeError> {
         self.require_ready()?;
-        let snapshot = self.repository.load(character_id, now)?;
-        let mut state = snapshot.state.clone();
-        let prompt = brain::extend_prompt(base_prompt, decision, route, &mut state, now);
-        if state != snapshot.state {
-            self.repository.commit(&state, snapshot.revision)?;
+        for attempt in 0..3 {
+            let snapshot = self.repository.load(character_id.clone(), now)?;
+            let mut state = snapshot.state.clone();
+            let prompt = brain::extend_prompt(base_prompt, decision, route, &mut state, now);
+            if state == snapshot.state {
+                return Ok(prompt);
+            }
+            match self.repository.commit(&state, snapshot.revision) {
+                Ok(_) => return Ok(prompt),
+                Err(BrainRepositoryError::ConcurrentUpdate) if attempt < 2 => continue,
+                Err(error) => return Err(error.into()),
+            }
         }
-        Ok(prompt)
+        Err(BrainRepositoryError::ConcurrentUpdate.into())
     }
 
     /// Complete one review turn using the same KRP-021 MemoryHandle provided by
@@ -173,23 +180,30 @@ impl BrainHandle {
         now: f64,
     ) -> Result<Option<ReviewFinding>, BrainRuntimeError> {
         self.require_ready()?;
-        let snapshot = self.repository.load(character_id.clone(), now)?;
-        let mut state = snapshot.state.clone();
-        let finding = brain::review_completed_turn_with_memory(
-            decision,
-            reply,
-            tools,
-            mode_name,
-            tool_expected,
-            &character_id,
-            memory,
-            now,
-            &mut state,
-        );
-        if state != snapshot.state {
-            self.repository.commit(&state, snapshot.revision)?;
+        for attempt in 0..3 {
+            let snapshot = self.repository.load(character_id.clone(), now)?;
+            let mut state = snapshot.state.clone();
+            let finding = brain::review_completed_turn_with_memory(
+                decision,
+                reply,
+                tools,
+                mode_name,
+                tool_expected,
+                &character_id,
+                memory,
+                now,
+                &mut state,
+            );
+            if state == snapshot.state {
+                return Ok(finding);
+            }
+            match self.repository.commit(&state, snapshot.revision) {
+                Ok(_) => return Ok(finding),
+                Err(BrainRepositoryError::ConcurrentUpdate) if attempt < 2 => continue,
+                Err(error) => return Err(error.into()),
+            }
         }
-        Ok(finding)
+        Err(BrainRepositoryError::ConcurrentUpdate.into())
     }
 
     pub fn reset(
@@ -198,8 +212,14 @@ impl BrainHandle {
         now: f64,
     ) -> Result<(), BrainRuntimeError> {
         self.require_ready()?;
-        self.repository.reset(character_id, now)?;
-        Ok(())
+        for attempt in 0..3 {
+            match self.repository.reset(character_id.clone(), now) {
+                Ok(_) => return Ok(()),
+                Err(BrainRepositoryError::ConcurrentUpdate) if attempt < 2 => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(BrainRepositoryError::ConcurrentUpdate.into())
     }
 
     pub fn status(
