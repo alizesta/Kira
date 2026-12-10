@@ -9,6 +9,7 @@ pub mod brain_runtime;
 pub mod cancel;
 pub mod crash_evidence;
 pub mod diagnostics;
+pub mod device_inventory;
 pub mod character_profiles;
 pub mod events;
 pub mod mcp_config;
