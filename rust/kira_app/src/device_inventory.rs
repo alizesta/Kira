@@ -330,6 +330,37 @@ mod tests {
         owner.stop();
     }
 
+    #[test]
+    fn inventory_recovers_after_device_enumeration_failure() {
+        let enumerator = Arc::new(FakeEnumerator {
+            results: Mutex::new(VecDeque::from([
+                Ok(vec![descriptor("Mic")]),
+                Err(()),
+                Ok(vec![descriptor("USB Mic")]),
+            ])),
+        });
+        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_millis(50));
+        let handle = owner.handle();
+        assert!(owner.start().is_ok());
+
+        let first = wait_snapshot(&handle);
+        assert!(first.available);
+        let second = handle.wait_for_generation(first.generation, Duration::from_secs(1));
+        assert!(second.is_some());
+        let second = second.unwrap_or_default();
+        assert!(!second.available);
+        assert!(second.stale);
+
+        let third = handle.wait_for_generation(second.generation, Duration::from_secs(1));
+        assert!(third.is_some());
+        let third = third.unwrap_or_default();
+        assert!(third.available);
+        assert!(!third.stale);
+        assert_eq!(third.generation, first.generation + 2);
+        assert_eq!(third.devices, vec![descriptor("USB Mic")]);
+        owner.stop();
+    }
+
     struct BlockingEnumerator {
         started: std::sync::mpsc::SyncSender<()>,
         release: Mutex<std::sync::mpsc::Receiver<()>>,
