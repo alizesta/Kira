@@ -1,9 +1,9 @@
 # KRP-024 Slice 1 — Safe network policy (Rust) — Handoff
 
-Owner: Claude 4 · Date: 2026-12-09 · Branch: new-main
+Owner: Claude 4 · Date: 2026-12-10 · Branch: new-main (via PR #333)
 
 ## Changed
-- New crate `rust/kira_research` (depends only on `kira-core`, `url`, `regex`); registered in `rust/Cargo.toml`, `Cargo.lock` gains one package entry.
+- New crate `rust/kira_research` (depends only on `kira-core`, `url`, `regex`). **Not yet registered in the workspace**: `rust/Cargo.lock` is 82 KB and the GitHub tool rewrites whole files, so the registration was left out to avoid corrupting it. To activate (one commit, Windows/Linux dev box): append `, "kira_research"` to `members` in `rust/Cargo.toml`, then run `cd rust && cargo metadata` (adds the lock entry `kira-research 0.1.0` with deps `kira-core`, `regex`, `url` before `kira-vision`) and commit both files. Until then `cargo test -p kira-research` only works after this step.
 - Source of truth ported from `kira/webintel/netguard.py`, `engine.allowed_url`, `rank.canonical_url`, `tools/registry` secret patterns. Python is NOT touched or deleted yet.
 
 ## Contracts
