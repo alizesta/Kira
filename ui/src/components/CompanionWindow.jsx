@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AvatarSlot } from "./AvatarSlot.jsx";
 import { Icon } from "./Icon.jsx";
 import { getCurrentWindow } from "../platform/native-platform.js";
@@ -51,8 +51,11 @@ export default function CompanionWindow() {
   const [voice, setVoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const refreshInFlight = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     try {
       const [settingsResult, charactersResult, voiceResult] = await Promise.all([
         callHost("settings.get", { keys: ["active_character_id"] }),
@@ -74,6 +77,7 @@ export default function CompanionWindow() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      refreshInFlight.current = false;
       setLoading(false);
     }
   }, []);
