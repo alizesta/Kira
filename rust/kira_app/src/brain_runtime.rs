@@ -169,7 +169,7 @@ impl BrainHandle {
         tools: &[ToolResultStatus],
         mode_name: Option<&str>,
         tool_expected: bool,
-        memory: &impl UserNameReader,
+        memory: &dyn UserNameReader,
         now: f64,
     ) -> Result<Option<ReviewFinding>, BrainRuntimeError> {
         self.require_ready()?;
