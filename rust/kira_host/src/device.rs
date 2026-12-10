@@ -646,6 +646,19 @@ where
             Ok(json!({"settings": values, "capture_available": capture_state.available()}))
         }),
     )?;
+    // vision.snapshot is the read-only state snapshot (legacy adapter's `snapshot`), not a capture.
+    let (snap_settings, snap_capture) = (h.clone(), capture.clone());
+    d.register(
+        "vision.snapshot",
+        Box::new(move |_| {
+            let keys: Vec<String> = VISION_KEYS.iter().map(|k| (*k).to_owned()).collect();
+            let values = snap_settings.with(|st| st.get_many(&keys, None)).map_err(|_| {
+                IpcError::new("internal_error", "vision settings unavailable", true)
+            })?;
+            Ok(json!({"settings": values, "capture_available": snap_capture.available(),
+                      "eye_mode_enabled": values.get("desktop_vision_enabled").cloned().unwrap_or(json!(false))}))
+        }),
+    )?;
     let capture_handle = capture.clone();
     let capture_settings = h.clone();
     d.register(
@@ -776,7 +789,6 @@ where
         }),
     )?;
     for (n, w) in [
-        ("vision.snapshot", "screen capture"),
         ("vision.set_mode", "the vision mode (no vision_mode key in the Rust settings schema yet)"),
         ("voice.install_model", "voice model installation"),
         ("voice.cancel_model_install", "voice model installation"),

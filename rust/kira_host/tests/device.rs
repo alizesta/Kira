@@ -64,7 +64,6 @@ fn voice_runtime_is_registered_ready_and_does_not_claim_devices_at_startup() {
 fn adapter_bound_actions_fail_closed_with_a_typed_error() {
     let (_d, h, mut rt) = host();
     for (cmd, payload) in [
-        ("vision.snapshot", json!({"session_id":"s"})),
         ("vision.set_mode", json!({"mode":"smart"})),
     ] {
         let r = call(&h, cmd, payload);
@@ -158,6 +157,9 @@ fn vision_settings_are_real_but_protected_keys_need_a_grant() {
     let (_d, h, mut rt) = host();
     let s = call(&h, "vision.get_state", json!({}));
     assert_eq!(s["payload"]["capture_available"], false);
+    let snap = call(&h, "vision.snapshot", json!({"session_id":"s"}));
+    assert_eq!(snap["ok"], true, "{snap}");
+    assert_eq!(snap["payload"]["eye_mode_enabled"], false);
     // unprotected keys write through Settings
     assert_eq!(
         call(&h, "vision.set_profile", json!({"profile":"story"}))["ok"],
@@ -212,7 +214,7 @@ fn console_records_failures_filters_and_clears() {
         "providers.set_default_route",
         json!({"route_id":"nope"}),
     );
-    call(&h, "vision.snapshot", json!({"session_id":"s"}));
+    call(&h, "vision.set_mode", json!({"mode":"smart"}));
     let all = call(&h, "console.snapshot", json!({}));
     assert_eq!(
         all["payload"]["entries"].as_array().unwrap().len(),
