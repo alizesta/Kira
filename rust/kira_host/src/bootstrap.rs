@@ -39,7 +39,7 @@ use kira_ipc::schema::Registry;
 use kira_providers::gemini::{GeminiProvider, KeySource};
 use kira_providers::ollama::OllamaProvider;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -247,6 +247,24 @@ fn requested_active_character(data_dir: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn deleted_builtin_character_ids(data_dir: &Path) -> HashSet<String> {
+    let Ok(raw) = std::fs::read(data_dir.join("settings.json")) else {
+        return HashSet::new();
+    };
+    let Ok(settings) = serde_json::from_slice::<Value>(&raw) else {
+        return HashSet::new();
+    };
+    settings.get("deleted_character_ids")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 impl Host {
     /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
@@ -265,13 +283,21 @@ impl Host {
         let startup_health = startup_health_service.handle();
         let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
         let crash_evidence = crash_service.handle();
+        let deleted_builtins = deleted_builtin_character_ids(&cfg.data_dir);
+        let mut default_profiles = Vec::new();
+        if !deleted_builtins.contains("ren") {
+            default_profiles.push(default_ren());
+        }
+        if !deleted_builtins.contains("mika") {
+            default_profiles.push(default_mika());
+        }
         let pservice = CharacterProfileRuntimeService::new_with_builtins(
             JsonFileCharacterProfileRepository::new(
                 cfg.data_dir.join("characters").join("profiles.json"),
             ),
             FileSystemProfileDataCleaner::new(&cfg.data_dir),
             default_kira(),
-            vec![default_ren(), default_mika()],
+            default_profiles,
             requested_active_character(&cfg.data_dir),
         );
         let profiles = pservice.handle();
