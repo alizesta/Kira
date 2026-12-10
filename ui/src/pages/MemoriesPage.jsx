@@ -199,7 +199,7 @@ export default function MemoriesPage({ lang }) {
       {visibleItems.map(item => {
         const id = String(item.id || "");
         const text = String(item.text || item.content || item.summary || "");
-        return <GlassPanel key={id} className="kira-memory-item">
+        return <GlassPanel key={id} tier="flat" className="kira-memory-item">
           <div className="kira-memory-item__meta">
             <span>{[item.group, item.kind].filter(Boolean).map(String).join(" · ") || (fa ? "یادداشت" : "Note")}</span>
             <time>{formatTime(item.ts, fa)}</time>
