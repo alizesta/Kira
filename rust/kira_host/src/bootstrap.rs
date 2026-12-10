@@ -1,6 +1,8 @@
 //! Composition root for the desktop host: wires every Rust service and exposes exactly two
 //! seams to the shell — `handle(raw_json)` and `drain_events()`.
-use crate::chat::{ChatService, HostEvent, Planner, SharedPrompt};
+use crate::chat::{BrainChatConfig, ChatService, HostEvent, Planner, SharedPrompt};
+use kira_app::brain::BrainSettings;
+use kira_app::brain_runtime::BrainRuntimeService;
 use crate::settings::HostSettingsAuthorizer;
 use crate::sqlite_store::SqliteChatStore;
 use kira_app::cancel::RequestRegistry;
@@ -255,6 +257,8 @@ impl Host {
             HostSettingsAuthorizer::default(),
         );
         let settings_handle = setsvc.handle();
+        let brain_service = BrainRuntimeService::new(cfg.data_dir.clone());
+        let brain_handle = brain_service.handle();
         // Memory's store allowlist is fixed (kira/ren/mika); profiles are not loaded before start.
         let supported: Vec<kira_emotional_engine::CharacterProfile> = ["kira", "ren", "mika"]
             .into_iter()
@@ -356,7 +360,8 @@ impl Host {
                 .register(pservice)
                 .register(diagnostics_service)
                 .register(sservice)
-                .register(setsvc),
+                .register(setsvc)
+                .register(brain_service),
         );
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
@@ -467,6 +472,14 @@ impl Host {
             planner,
             cfg.max_pending,
         );
+        // Brain reads Memory through the same Runtime-owned handle. Its current
+        // Settings schema does not yet expose the legacy brain_mode/role_routes
+        // keys, so the first Host integration uses the canonical auto/rules defaults.
+        chat.attach_brain(BrainChatConfig {
+            handle: brain_handle,
+            settings_for_character: Arc::new(|_| BrainSettings::default()),
+            memory: Arc::new(memory.clone()),
+        })?;
 
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
