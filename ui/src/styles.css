@@ -969,3 +969,7 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
   .kira-memories-add, .kira-memories-toolbar { align-items: stretch; flex-direction: column; }
   .kira-memories-add > *, .kira-memories-toolbar > * { width: 100%; }
 }
+
+
+.kira-button-danger { border-color: color-mix(in oklab, var(--kira-danger) 65%, var(--kira-border)); color: var(--kira-danger); }
+.kira-button-danger:hover:not(:disabled) { background: color-mix(in oklab, var(--kira-danger) 10%, var(--kira-surface)); }
