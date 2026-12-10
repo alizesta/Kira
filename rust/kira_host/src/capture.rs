@@ -62,6 +62,7 @@ pub trait CaptureAdapter: Send + Sync + 'static {
         &self,
         profile: &str,
         allowlist: &[String],
+        blocklist: &[String],
     ) -> Result<CaptureResult, CaptureError>;
 }
 
@@ -76,14 +77,15 @@ impl CaptureAdapter for WindowsCaptureAdapter {
         &self,
         profile: &str,
         allowlist: &[String],
+        blocklist: &[String],
     ) -> Result<CaptureResult, CaptureError> {
         #[cfg(windows)]
         {
-            capture_approved_foreground_window(profile, allowlist)
+            capture_approved_foreground_window(profile, allowlist, blocklist)
         }
         #[cfg(not(windows))]
         {
-            let _ = (profile, allowlist);
+            let _ = (profile, allowlist, blocklist);
             Err(CaptureError::Unavailable)
         }
     }
@@ -92,6 +94,7 @@ impl CaptureAdapter for WindowsCaptureAdapter {
 struct CaptureRequest {
     profile: String,
     allowlist: Vec<String>,
+    blocklist: Vec<String>,
     response: SyncSender<Result<CaptureResult, CaptureError>>,
 }
 
@@ -121,6 +124,7 @@ impl CaptureHandle {
         &self,
         profile: impl Into<String>,
         allowlist: Vec<String>,
+        blocklist: Vec<String>,
     ) -> Result<CaptureResult, CaptureError> {
         if !self.available() {
             return Err(CaptureError::Unavailable);
@@ -133,6 +137,7 @@ impl CaptureHandle {
         let request = CaptureRequest {
             profile: profile.into(),
             allowlist,
+            blocklist,
             response: response_tx,
         };
         match sender.try_send(CaptureMessage::Request(request)) {
@@ -251,7 +256,7 @@ impl Service for CaptureWorkerService {
                                 const SESSION: &str = "explicit-one-shot-snapshot";
                                 consent.grant(SESSION, Purpose::Snapshot);
                                 let result = if consent.has(SESSION, Purpose::Snapshot) {
-                                    adapter.capture(&request.profile, &request.allowlist)
+                                    adapter.capture(&request.profile, &request.allowlist, &request.blocklist)
                                 } else {
                                     Err(CaptureError::PrivacyDenied)
                                 };
@@ -289,9 +294,21 @@ impl Service for CaptureWorkerService {
 fn capture_approved_foreground_window(
     profile: &str,
     allowlist: &[String],
+    blocklist: &[String],
 ) -> Result<CaptureResult, CaptureError> {
     let window = foreground_window_info()?;
-    let mut policy = WindowPolicy::new(&[]);
+    let mut extra_block = Vec::new();
+    for entry in blocklist {
+        let Some((kind, value)) = entry.split_once(':') else { continue; };
+        let kind = match kind {
+            "exe" => RuleKind::Exe,
+            "title" => RuleKind::Title,
+            "path" => RuleKind::Path,
+            _ => continue,
+        };
+        extra_block.push((kind, value.to_owned()));
+    }
+    let mut policy = WindowPolicy::new(&extra_block);
     for entry in allowlist {
         let Some((kind, value)) = entry.split_once(':') else { continue; };
         let kind = match kind {
@@ -485,6 +502,7 @@ fn capture_window_rect(
 fn capture_approved_foreground_window(
     _profile: &str,
     _allowlist: &[String],
+    _blocklist: &[String],
 ) -> Result<CaptureResult, CaptureError> {
     Err(CaptureError::Unavailable)
 }
@@ -500,7 +518,7 @@ mod tests {
 
     impl CaptureAdapter for FakeCaptureAdapter {
         fn available(&self) -> bool { true }
-        fn capture(&self, profile: &str, _allowlist: &[String]) -> Result<CaptureResult, CaptureError> {
+        fn capture(&self, profile: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             Ok(CaptureResult {
                 jpeg: vec![0xff, 0xd8, 0xff],
@@ -518,7 +536,7 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         assert!(handle.available());
-        let result = handle.capture("fast", vec![]).unwrap();
+        let result = handle.capture("fast", vec![], vec![]).unwrap();
         assert_eq!(result.width, 960);
         assert_eq!(result.jpeg, vec![0xff, 0xd8, 0xff]);
         assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
@@ -534,7 +552,7 @@ mod tests {
         }
         impl CaptureAdapter for BlockingAdapter {
             fn available(&self) -> bool { true }
-            fn capture(&self, _profile: &str, _allowlist: &[String]) -> Result<CaptureResult, CaptureError> {
+            fn capture(&self, _profile: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
                 let _ = self.started.send(());
                 self.release.lock().map_err(|_| CaptureError::CaptureFailed)?
                     .recv().map_err(|_| CaptureError::CaptureFailed)?;
@@ -552,7 +570,7 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         let capture_handle = handle.clone();
-        let request = thread::spawn(move || capture_handle.capture("economic", vec![]));
+        let request = thread::spawn(move || capture_handle.capture("economic", vec![], vec![]));
         assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
         let began = std::time::Instant::now();
         Service::stop(&mut service);
