@@ -610,7 +610,7 @@ impl SqliteResearchRepository {
         let is_process_active =
             session.status == ResearchStatus::Running && session.run_started_at.is_some();
         let was_cached = sessions.contains_key(scope);
-        if is_process_active && !was_cached {
+        if is_process_active {
             let active = sessions
                 .iter()
                 .filter(|(key, entry)| {
