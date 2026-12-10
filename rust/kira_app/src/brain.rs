@@ -315,15 +315,34 @@ pub struct ReviewFinding {
 }
 
 fn normalize_review_text(input: &str) -> String {
-    input
-        .chars()
-        .flat_map(|ch| match ch {
-            'ي' => vec!['ی'],
-            'ك' => vec!['ک'],
-            '\u{200c}' | '\u{200f}' => vec![' '],
-            other => other.to_lowercase().collect(),
-        })
-        .collect::<String>()
+    let mut normalized = String::with_capacity(input.len());
+    for lowered in input.chars().flat_map(char::to_lowercase) {
+        if lowered == '\u{200c}' {
+            normalized.push(' ');
+            continue;
+        }
+        let mapped = match lowered {
+            'ي' => 'ی',
+            'ك' => 'ک',
+            'ۀ' | 'ة' => 'ه',
+            'أ' | 'إ' | 'ٱ' => 'ا',
+            'ؤ' => 'و',
+            'ئ' => 'ی',
+            '۰'..='۹' => char::from_u32('0' as u32 + (lowered as u32 - '۰' as u32))
+                .unwrap_or(lowered),
+            '٠'..='٩' => char::from_u32('0' as u32 + (lowered as u32 - '٠' as u32))
+                .unwrap_or(lowered),
+            other => other,
+        };
+        let is_mark = matches!(
+            mapped,
+            '\u{0640}' | '\u{0670}' | '\u{200d}' | '\u{200e}' | '\u{200f}'
+        ) || ('\u{064b}'..='\u{065f}').contains(&mapped);
+        if !is_mark {
+            normalized.push(mapped);
+        }
+    }
+    normalized.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Deterministic post-reply checks that do not require cross-domain Memory.
@@ -476,10 +495,13 @@ pub fn review_completed_turn_with_memory(
     now: f64,
     state: &mut BrainStateDocument,
 ) -> Option<ReviewFinding> {
-    let known_name = memory
-        .current_user_name(character_id)
-        .ok()
-        .flatten();
+    let known_name = if decision.mode != BrainMode::Off
+        && decision.reflection != ReflectionMode::Off
+    {
+        memory.current_user_name(character_id).ok().flatten()
+    } else {
+        None
+    };
     review_completed_turn_with_known_name(
         decision,
         reply,
@@ -697,6 +719,57 @@ mod tests {
 
 
 
+
+
+    #[test]
+    fn name_matching_uses_memory_persian_arabic_normalization() {
+        let findings = check_reply_with_known_name(
+            "اسمت رضا است.",
+            &[],
+            Some("chat"),
+            false,
+            Some("رَضا"),
+        );
+        assert!(findings.is_empty());
+
+        let findings = check_reply_with_known_name(
+            "Your name is Ali.",
+            &[],
+            Some("chat"),
+            false,
+            Some("علي"),
+        );
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn disabled_reflection_does_not_query_the_memory_name_reader() {
+        struct CountingReader(std::cell::Cell<u32>);
+        impl UserNameReader for CountingReader {
+            fn current_user_name(&self, _character_id: &kira_core::CharacterId) -> Result<Option<String>, ()> {
+                self.0.set(self.0.get() + 1);
+                Ok(Some("Ali".into()))
+            }
+        }
+        let reader = CountingReader(std::cell::Cell::new(0));
+        let mut state = BrainStateDocument::empty(kira_core::CharacterId::new("ren").unwrap());
+        let decision = BrainDecision {
+            reflection: ReflectionMode::Off,
+            ..BrainDecision::default()
+        };
+        review_completed_turn_with_memory(
+            &decision,
+            "Your name is Alex.",
+            &[],
+            Some("chat"),
+            false,
+            &kira_core::CharacterId::new("ren").unwrap(),
+            &reader,
+            10_000.0,
+            &mut state,
+        );
+        assert_eq!(reader.0.get(), 0);
+    }
 
     #[test]
     fn memory_reader_uses_explicit_character_scope_and_flags_wrong_name() {
