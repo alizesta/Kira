@@ -911,11 +911,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
       }
       setAttachments(current => [...current, {
         id: "capture-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
-        name: String(captured.name || "screen-capture.jpg"),
+        name: String(captured.name || "screen-capture.png"),
         kind: "image",
         b64,
         size,
-        mime: "image/jpeg"
+        mime: String(captured.mime || "image/png")
       }]);
       setStatusMessage(text.captureScreenDone);
     } catch (cause) {
