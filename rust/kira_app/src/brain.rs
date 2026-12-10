@@ -742,7 +742,7 @@ mod tests {
         assert!(findings.is_empty());
 
         let findings = check_reply_with_known_name(
-            "Your name is Ali.",
+            "Your name is علی.",
             &[],
             Some("chat"),
             false,
