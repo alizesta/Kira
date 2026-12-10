@@ -8,4 +8,7 @@ import "@fontsource-variable/inter";
 import "./reference.css";
 import "./neon.css";
 import "./settings-neon.css";
+
+installTauriCompatibilityBridge();
+
 createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);
