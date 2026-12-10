@@ -15,6 +15,68 @@ const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const VoicePage = lazy(() => import("./pages/VoicePage.jsx"));
 
+function readStoredPage() {
+  try {
+    const stored = window.localStorage.getItem("kira.ui.activePage");
+    return resolvePage(stored)?.id ?? "chat";
+  } catch {
+    return "chat";
+  }
+}
+
+function readStoredFontScale() {
+  try {
+    const stored = Number(window.localStorage.getItem("kira.ui.fontScale"));
+    return [100, 110, 125, 150].includes(stored) ? stored : 100;
+  } catch {
+    return 100;
+  }
+}
+
+function publishShellFeedback(kind, message) {
+  window.dispatchEvent(new CustomEvent("kira-shell-feedback", { detail: { kind, message } }));
+}
+
+function ShellFeedbackRegion({ locale }) {
+  const [feedback, setFeedback] = useState(null);
+  const fa = locale === "fa";
+  useEffect(() => {
+    const receive = event => {
+      const detail = event.detail;
+      if (!detail || !["status", "success", "error"].includes(detail.kind)) return;
+      if (typeof detail.message !== "string" || !detail.message.trim()) return;
+      setFeedback({ kind: detail.kind, message: detail.message.slice(0, 320) });
+    };
+    window.addEventListener("kira-shell-feedback", receive);
+    return () => window.removeEventListener("kira-shell-feedback", receive);
+  }, []);
+  if (!feedback) return null;
+  return <div className={`kira-shell-feedback kira-shell-feedback--${feedback.kind}`}
+    role={feedback.kind === "error" ? "alert" : "status"} aria-live={feedback.kind === "error" ? "assertive" : "polite"}>
+    <span>{feedback.message}</span>
+    <button type="button" onClick={() => setFeedback(null)} aria-label={fa ? "بستن پیام" : "Dismiss message"}>×</button>
+  </div>;
+}
+
+class ShellErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    const fa = typeof document !== "undefined" && document.documentElement.lang === "fa";
+    return <main className="kira-shell-fatal" role="alert">
+      <h1>{fa ? "بخشی از رابط کاربری با خطا روبه‌رو شد" : "The interface encountered an error"}</h1>
+      <p>{fa ? "اطلاعات حساس خطا نمایش داده نمی‌شود. می‌توانی رابط را دوباره بارگذاری کنی." : "Sensitive error details are hidden. You can retry rendering the interface."}</p>
+      <button type="button" onClick={() => this.setState({ failed: false })}>{fa ? "تلاش دوباره" : "Try again"}</button>
+    </main>;
+  }
+}
+
 const fontScaleOptions = [
   { value: "100", label: "100%" },
   { value: "110", label: "110%" },
@@ -27,10 +89,17 @@ function AppContent() {
     locale, setLocale,
     fontScale, setFontScale
   } = useI18n();
-  const [activePage, setActivePage] = useState("chat");
+  const [activePage, setActivePage] = useState(readStoredPage);
   const [pendingChatCommand, setPendingChatCommand] = useState(null);
   const fa = locale === "fa";
   const activeNavigationPage = activePage === "home" ? "chat" : activePage;
+  useEffect(() => {
+    try { window.localStorage.setItem("kira.ui.activePage", activePage); } catch { /* Storage can be unavailable in restricted WebViews. */ }
+  }, [activePage]);
+
+  useEffect(() => {
+    try { window.localStorage.setItem("kira.ui.fontScale", String(fontScale)); } catch { /* Storage can be unavailable in restricted WebViews. */ }
+  }, [fontScale]);
 
   useEffect(() => {
     let active = true;
@@ -55,7 +124,9 @@ function AppContent() {
     let nativeLifecycleActive = false;
     const activateNativePage = () => {
       if (!window.kiraShell?.notifyPageLifecycle) return;
-      window.kiraShell.notifyPageLifecycle(activePage, true);
+      Promise.resolve(window.kiraShell.notifyPageLifecycle(activePage, true)).catch(() => {
+        publishShellFeedback("error", fa ? "وضعیت صفحه به میزبان دسکتاپ اعلام نشد." : "The desktop host did not accept the page lifecycle update.");
+      });
       nativeLifecycleActive = true;
     };
     const nativeNavigate = event => {
@@ -88,13 +159,14 @@ function AppContent() {
     setActivePage(pageId);
     const navigation = window.kiraShell?.navigate(pageId);
     if (navigation && typeof navigation.catch === "function") {
-      void navigation.catch(() => {});
+      void navigation.catch(() => publishShellFeedback("error", fa ? "باز کردن این صفحه ناموفق بود." : "The desktop host could not navigate to this page."));
     }
   };
 
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <NativeTitlebar locale={locale} />
+    <ShellFeedbackRegion locale={locale} />
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
         <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
@@ -138,5 +210,5 @@ function AppContent() {
 }
 
 export default function App() {
-  return <I18nProvider initialLocale="fa"><AppContent /></I18nProvider>;
+  return <I18nProvider initialLocale="fa" initialFontScale={readStoredFontScale()}><ShellErrorBoundary><AppContent /></ShellErrorBoundary></I18nProvider>;
 }
