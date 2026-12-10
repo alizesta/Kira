@@ -227,8 +227,11 @@ export function installNativePlatform() {
     Promise.resolve(globalShortcut.register(SHORTCUTS, async event => {
       if (event?.state !== "Pressed") return;
       try {
-        if (await win.isVisible()) await win.hide();
+        const visible = await win.isVisible();
+        const minimized = await win.isMinimized();
+        if (visible && !minimized) await win.hide();
         else {
+          await win.unminimize();
           await win.show();
           await win.setFocus();
         }
