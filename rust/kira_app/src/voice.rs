@@ -996,6 +996,12 @@ impl Default for VoiceRuntimeService {
     }
 }
 
+impl Drop for VoiceRuntimeService {
+    fn drop(&mut self) {
+        self.stop_poller();
+    }
+}
+
 impl crate::Service for VoiceRuntimeService {
     fn name(&self) -> &'static str {
         "voice"
