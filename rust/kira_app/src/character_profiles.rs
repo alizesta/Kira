@@ -1034,6 +1034,45 @@ mod tests {
     }
 
     #[test]
+    fn stock_ren_prompt_is_upgraded_without_touching_user_custom_prompts() {
+        let legacy_prompt = "You are Ren, an empathetic and thoughtful AI companion. Be calm, patient, emotionally perceptive, and grounded. Offer gentle reflection and practical encouragement without pretending to be human. Respect boundaries, avoid forced positivity, and reply in the user's language.";
+        let existing = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "Ren".into(),
+            notes: String::new(),
+            system_prompt: legacy_prompt.into(),
+            traits: BTreeMap::new(),
+            built_in: true,
+        };
+        let repository = MemoryRepository {
+            snapshot: Some(ProfileRegistrySnapshot {
+                profiles: vec![serde_json::to_value(existing).expect("serialize profile")],
+                active_id: "ren".into(),
+                revision: 1,
+            }),
+            revision: 1,
+        };
+        let ren_default = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "News analyst".into(),
+            notes: String::new(),
+            system_prompt: "Updated news-analysis specialty prompt".into(),
+            traits: BTreeMap::new(),
+            built_in: true,
+        };
+        let store = CharacterProfileStore::open_with_builtins(
+            repository,
+            MemoryCleaner::default(),
+            default_kira(),
+            vec![ren_default],
+            Some("ren"),
+        ).expect("profile store");
+        assert_eq!(store.profiles.get("ren").unwrap().system_prompt, "Updated news-analysis specialty prompt");
+    }
+
+    #[test]
     fn existing_builtin_customizations_are_preserved_when_seeding_defaults() {
         let existing = CharacterProfile {
             id: "ren".into(),
