@@ -113,13 +113,58 @@ function endpointPayload(value) {
   if (Number.isInteger(endpoint.index) && endpoint.index >= 0) payload.index = endpoint.index;
   return payload;
 }
+function normalizeVoiceStatus(value) {
+  const raw = record(value);
+  const activeRoute = String(raw.active_route || raw.route?.route || "");
+  const active = raw.phase === "ready" && Boolean(activeRoute);
+  return {
+    ...raw,
+    route: { ...record(raw.route), route: activeRoute, reason: String(raw.fallback_reason || raw.route?.reason || "") },
+    capture_active: raw.capture_active ?? (active && activeRoute === "local"),
+    voice_session_active: raw.voice_session_active ?? (active && activeRoute === "gemini_live"),
+    speaker_active: raw.speaker_active ?? (active && raw.device_open === true),
+    mic_test_active: raw.mic_test_active === true
+  };
+}
+function normalizeDeviceList(value, settings = {}) {
+  const snapshot = record(value);
+  const devices = Array.isArray(value) ? value : Array.isArray(snapshot.devices) ? snapshot.devices : [];
+  return devices.flatMap(deviceValue => {
+    const device = record(deviceValue);
+    if (device.direction && device.endpoint) return [device];
+    const id = String(device.id || "");
+    const name = String(device.name || id);
+    if (!id || !name) return [];
+    const endpoint = {
+      name,
+      host_api: String(device.host_api || ""),
+      ...(Number.isInteger(device.index) ? { index: device.index } : {}),
+      stable_key: id
+    };
+    const base = { endpoint, setting_value: id, label: name, available: true };
+    const rows = [];
+    if (device.supports_input === true) rows.push({
+      ...base, direction: "input",
+      selected: settings.mic_device ? settings.mic_device === id : device.is_default_input === true
+    });
+    if (device.supports_output === true) rows.push({
+      ...base, direction: "output",
+      selected: settings.output_device ? settings.output_device === id : device.is_default_output === true
+    });
+    return rows;
+  });
+}
+function normalizeVoiceEvents(value) {
+  const response = record(value);
+  return Array.isArray(value) ? value : Array.isArray(response.events) ? response.events : [];
+}
 function deviceLabel(device) {
   return String(device.label || device.endpoint?.name || device.setting_value || "Audio device");
 }
 function eventTitle(item) {
   const details = record(item.details);
   const engine = details.engine_id ? " · " + details.engine_id : "";
-  return String(item.type || "VoiceEvent") + engine;
+  return String(item.kind || item.type || "VoiceEvent") + engine;
 }
 function clampPercent(value) {
   const number = Number(value);
@@ -158,6 +203,8 @@ export default function VoicePage() {
   const [devices, setDevices] = useState([]);
   const [levels, setLevels] = useState({});
   const [catalog, setCatalog] = useState([]);
+  const [catalogAvailable, setCatalogAvailable] = useState(false);
+  const [deviceInventoryAvailable, setDeviceInventoryAvailable] = useState(null);
   const [events, setEvents] = useState([]);
   const [micTest, setMicTest] = useState(false);
   const [modelInstalling, setModelInstalling] = useState(false);
@@ -185,11 +232,15 @@ export default function VoicePage() {
         api.call("voice.model_catalog")
       ]);
       const values = record(record(snapshot).values);
-      setStatus(record(nextStatus));
+      setStatus(normalizeVoiceStatus(nextStatus));
       setSettings(values);
-      const list = Array.isArray(nextDevices) ? nextDevices : [];
+      const deviceSnapshot = record(nextDevices);
+      const list = normalizeDeviceList(nextDevices, values);
       setDevices(list);
-      setCatalog(Array.isArray(nextCatalog) ? nextCatalog : []);
+      setDeviceInventoryAvailable(deviceSnapshot.available === true);
+      const catalogSnapshot = record(nextCatalog);
+      setCatalog(Array.isArray(nextCatalog) ? nextCatalog : Array.isArray(catalogSnapshot.models) ? catalogSnapshot.models : []);
+      setCatalogAvailable(catalogSnapshot.available !== false);
       deviceFingerprintRef.current = list
         .map(item => String(item.direction) + "|" + String(item.endpoint?.stable_key || item.endpoint?.name || "") + "|" + String(item.setting_value || ""))
         .sort().join(";");
@@ -235,7 +286,9 @@ export default function VoicePage() {
 
   const refreshDevices = useCallback(async () => {
     const result = await call("voice.devices");
-    const list = Array.isArray(result) ? result : [];
+    const list = normalizeDeviceList(result, settings);
+    const snapshot = record(result);
+    setDeviceInventoryAvailable(snapshot.available === true);
     const fingerprint = list
       .map(item => String(item.direction) + "|" + String(item.endpoint?.stable_key || item.endpoint?.name || "") + "|" + String(item.setting_value || ""))
       .sort().join(";");
@@ -244,7 +297,7 @@ export default function VoicePage() {
     }
     deviceFingerprintRef.current = fingerprint;
     setDevices(list);
-  }, [call, t.hotplug]);
+  }, [call, settings, t.hotplug]);
 
   useEffect(() => {
     if (!clientReady) return undefined;
@@ -253,27 +306,28 @@ export default function VoicePage() {
       if (!active || document.visibilityState === "hidden") return;
       try {
         const result = await call("voice.events", { limit: 32 });
-        const batch = Array.isArray(result) ? result : [];
+        const batch = normalizeVoiceEvents(result);
         if (batch.length) {
           setEvents(previous => [...batch.slice().reverse(), ...previous].slice(0, 30));
           for (const item of batch) {
             const details = record(item.details);
-            if (item.type === "FileTranscriptionCompleted") {
+            const kind = String(item.kind || item.type || "");
+            if (kind === "FileTranscriptionCompleted") {
               setTranscribing(false);
-              setTranscript(String(details.transcript || ""));
+              setTranscript(String(item.text || details.transcript || ""));
               setError("");
-            } else if (item.type === "FileTranscriptionFailed") {
+            } else if (kind === "FileTranscriptionFailed") {
               setTranscribing(false);
-              setError(String(details.message || "WAV transcription failed."));
-            } else if (item.type === "ModelInstallStarted") {
+              setError(String(item.message || details.message || "WAV transcription failed."));
+            } else if (kind === "ModelInstallStarted") {
               setModelInstalling(true);
-            } else if (item.type === "ModelInstallCompleted") {
+            } else if (kind === "ModelInstallCompleted") {
               setModelInstalling(false);
               void load();
-            } else if (item.type === "ModelInstallFailed") {
+            } else if (kind === "ModelInstallFailed") {
               setModelInstalling(false);
-              setError(String(details.message || "Model installation failed."));
-            } else if (item.type === "Stopped" && details.source === "mic_test") {
+              setError(String(item.message || details.message || "Model installation failed."));
+            } else if (kind === "Stopped" && details.source === "mic_test") {
               setMicTest(false);
             }
           }
@@ -308,7 +362,8 @@ export default function VoicePage() {
       if (!running || inFlight || document.visibilityState === "hidden") return;
       inFlight = true;
       try {
-        setLevels(record(await call("voice.levels")));
+        const levelSnapshot = record(await call("voice.levels"));
+        setLevels({ ...levelSnapshot, input_rms: levelSnapshot.input, output_rms: levelSnapshot.output });
       } catch (_) {
         // Meter errors do not interrupt the audio session.
       } finally {
@@ -333,7 +388,7 @@ export default function VoicePage() {
       if (!running || inFlight || document.visibilityState === "hidden") return;
       inFlight = true;
       try {
-        setStatus(record(await call("voice.status")));
+        setStatus(normalizeVoiceStatus(await call("voice.status")));
       } catch (_) {
         // Keep the last authoritative snapshot; manual refresh remains available.
       } finally {
@@ -352,8 +407,8 @@ export default function VoicePage() {
     setError("");
     try {
       const result = record(await call("voice.update_settings", { values: { [key]: value } }));
-      const snapshot = record(result.snapshot);
-      if (snapshot.values) setSettings(record(snapshot.values));
+      const snapshot = record(result.values || record(result.snapshot).values);
+      if (Object.keys(snapshot).length) setSettings(snapshot);
       else setSettings(previous => ({ ...previous, [key]: value }));
       setLastSaved(key);
       return true;
@@ -370,8 +425,8 @@ export default function VoicePage() {
     setError("");
     try {
       const result = record(await call("voice.update_settings", { values }));
-      const snapshot = record(result.snapshot);
-      setSettings(snapshot.values ? record(snapshot.values) : previous => ({ ...previous, ...values }));
+      const snapshot = record(result.values || record(result.snapshot).values);
+      setSettings(Object.keys(snapshot).length ? snapshot : previous => ({ ...previous, ...values }));
       setLastSaved(Object.keys(values).join(", "));
       return true;
     } catch (cause) {
@@ -391,7 +446,8 @@ export default function VoicePage() {
     setBusy("route");
     setError("");
     try {
-      await call("voice.command", { operation: "set_route", route, reason: "selected from Voice page" });
+      await call("voice.update_settings", { values: { voice_engine: route } });
+      await call("voice.command", { operation: "start", route });
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Voice route failed.");
@@ -638,8 +694,8 @@ export default function VoicePage() {
   const micTestActive = Boolean(micTest || status?.mic_test_active);
   const metricRows = collectMetricRows(record(status?.diagnostics?.performance));
   const ezafeState = record(status?.diagnostics?.performance?.ezafe);
-  const inputLevel = clampPercent(Number(levels.input_rms || 0) * 100);
-  const outputLevel = clampPercent(Number(levels.output_rms || 0) * 100);
+  const inputLevel = clampPercent(Number(levels.input_rms ?? levels.input ?? 0) * 100);
+  const outputLevel = clampPercent(Number(levels.output_rms ?? levels.output ?? 0) * 100);
   const globalBusy = Boolean(busy);
 
   if (!connected) {
@@ -700,11 +756,10 @@ export default function VoicePage() {
             label={t.choose} disabled={globalBusy || !outputDevices.length}
             onChange={value => void selectDevice("output", value)} />
         </div>
-        {!inputDevices.length && !outputDevices.length && <small>{t.noDevices}</small>}
+        {!inputDevices.length && !outputDevices.length && <small>{deviceInventoryAvailable === false ? t.unavailable : t.noDevices}</small>}
         <h3>{t.micTest}</h3>
-        <GlassButton disabled={globalBusy || (routeActive && !micTestActive)} onClick={() => void toggleMicTest()}>
-          {micTest ? t.stopMicTest : t.startMicTest}
-        </GlassButton>
+        <GlassButton disabled>{t.startMicTest}</GlassButton>
+        <small>{t.micTestUnavailable}</small>
         <div className="kira-voice-level">
           <span>{t.inputLevel}</span><GlassProgress value={inputLevel} label={t.inputLevel} />
           <span>{t.outputLevel}</span><GlassProgress value={outputLevel} label={t.outputLevel} />
@@ -730,7 +785,8 @@ export default function VoicePage() {
           <small>{String(asrState.error_code || asrState.state || t.unknown)}</small>
         </div>
         <p className="kira-voice-note">{t.capabilities}: {(engineRows.find(item => item.engine_id === asrEngine)?.capabilities || []).join(", ") || "—"}</p>
-        <GlassButton disabled={globalBusy || modelInstalling || routeActive} onClick={() => void startInstall()}>{t.install}</GlassButton>
+        {!catalogAvailable && <small>{t.noCatalog}</small>}
+        <GlassButton disabled={globalBusy || modelInstalling || routeActive || !catalogAvailable || !modelOptions.length} onClick={() => void startInstall()}>{t.install}</GlassButton>
         {modelInstalling && <GlassButton tone="quiet" disabled={globalBusy} onClick={() => void cancelInstall()}>{t.cancelInstall}</GlassButton>}
       </GlassPanel>
 
@@ -790,9 +846,9 @@ export default function VoicePage() {
         <div className="kira-voice-backend">
           <span>{t.backend}: {backendState.selected === "rust" ? t.rust : t.python}</span>
           <small>{backendState.reason || (backendState.available ? t.available : t.unavailable)}</small>
-          <GlassSegmented label={t.switchBackend} value={backendState.selected || "python"}
-            options={[{value:"python",label:t.python},{value:"rust",label:t.rust}]}
-            onChange={value => void switchBackend(value)} />
+          <GlassSegmented label={t.switchBackend} value={backendState.selected || "rust"} disabled
+            options={[{value:"python",label:t.python},{value:"rust",label:t.rust}]} />
+          <small>{t.backendUnavailable}</small>
         </div>
         <h3>{fa ? "وضعیت موتورهای صوتی" : "Audio engine status"}</h3>
         {engineRows.map((item,index) => <div className="kira-voice-native-row" key={String(item.engine_id || item.name || index)}>
@@ -825,9 +881,8 @@ export default function VoicePage() {
           <input type="file" accept=".wav,audio/wav" disabled={globalBusy || transcribing}
             onChange={event => setWavFile(event.target.files?.[0] || null)} />
         </div>
-        <GlassButton disabled={globalBusy || !wavFile || transcribing} onClick={() => void transcribeWav()}>
-          {transcribing ? t.transcribing : t.transcribe}
-        </GlassButton>
+        <GlassButton disabled>{t.transcribe}</GlassButton>
+        <small>{t.transcribeUnavailable}</small>
         {transcript && <div className="kira-voice-transcript"><strong>{t.transcript}</strong><p>{transcript}</p></div>}
         {transcribing && <small>{t.transcriptPending}</small>}
       </GlassPanel>
