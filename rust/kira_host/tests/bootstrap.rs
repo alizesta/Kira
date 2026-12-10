@@ -452,3 +452,13 @@ fn coding_stop_is_scoped_to_a_real_session() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn activity_snapshot_lists_only_live_requests() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let idle = call(&h, "chat.activity_snapshot", json!({}));
+    assert_eq!(idle["payload"]["active"], json!([]), "{idle}");
+    h.close();
+    rt.shutdown();
+}

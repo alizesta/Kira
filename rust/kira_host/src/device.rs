@@ -272,7 +272,6 @@ where
             Ok(json!({"cleared": true}))
         }),
     )?;
-    fixed(d, "chat.activity_snapshot", json!({"active": []}))?;
     // fail closed: nothing is permitted until a Game Mode owner exists
     fixed(
         d,

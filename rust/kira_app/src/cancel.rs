@@ -126,6 +126,13 @@ impl RequestRegistry {
         Ok(*entry.outcome.get_or_insert(outcome))
     }
 
+    /// True only for a known request that has not reached a terminal outcome.
+    pub fn is_live(&self, id: &RequestId) -> bool {
+        lock(&self.entries)
+            .get(id)
+            .is_some_and(|e| e.outcome.is_none())
+    }
+
     pub fn outcome(&self, id: &RequestId) -> Option<Outcome> {
         lock(&self.entries).get(id).and_then(|e| e.outcome)
     }

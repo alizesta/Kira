@@ -320,6 +320,30 @@ where
             Ok(json!({"stopped": stopped}))
         }),
     )?;
+    let (sh3, reg3) = (sh.clone(), reg.clone());
+    d.register(
+        "chat.activity_snapshot",
+        Box::new(move |_| {
+            let active = sh3
+                .with(|m| {
+                    let mut out = Vec::new();
+                    for ctx in m.list() {
+                        for id in m.session_requests(&ctx.session) {
+                            if reg3.is_live(&id) {
+                                out.push(json!({
+                                    "character_id": ctx.character.as_str(),
+                                    "session_id": ctx.session.as_str(),
+                                    "request_id": id.as_str(),
+                                }));
+                            }
+                        }
+                    }
+                    Ok(out)
+                })
+                .map_err(identity)?;
+            Ok(json!({"active": active}))
+        }),
+    )?;
     d.register(
         "chat.cancel_request",
         Box::new(move |r| {
