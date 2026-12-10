@@ -428,7 +428,7 @@ function SettingEditor({
     const options = spec.choices.map(choice => ({ value: String(choice), label: String(choice) }));
     return <div className="kira-setting-row">
       <GlassSelect value={String(value ?? "")} options={options} disabled={disabled}
-        label={fieldLabel(spec, fa)}
+        label={fieldLabel(spec, fa)} dir={settingInputDirection(spec.key)}
         onChange={next => void onSave(parseValue(spec, next))} />
       <small>{applyLabel(spec.apply_mode, fa)}</small>
     </div>;
