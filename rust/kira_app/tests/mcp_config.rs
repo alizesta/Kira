@@ -124,9 +124,29 @@ fn load_handles_missing_oversized_and_non_utf8_files() {
     std::fs::write(&p, [0xff, 0xfe, 0x00]).unwrap();
     assert!(load(&dir).error.contains("UTF-8"));
     std::fs::remove_file(&p).unwrap();
-    std::fs::create_dir(&p).unwrap(); // a directory with that name is not a config
-    assert_eq!(load(&dir), McpConfig::default());
+    std::fs::create_dir(&p).unwrap(); // a directory with that name is not a regular config file
+    assert!(load(&dir).error.contains("not a regular file"));
+    std::fs::remove_dir(&p).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn load_rejects_symlinked_configuration_files() {
+    let dir = std::env::temp_dir().join(format!("kira-mcp-symlink-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let external = dir.join("outside.json");
+    let link = dir.join(FILE_NAME);
+    std::fs::write(&external, r#"{"servers":{"unexpected":{"command":"run"}}}"#).unwrap();
+    std::os::unix::fs::symlink(&external, &link).unwrap();
+
+    let config = load(&dir);
+    assert!(config.servers.is_empty());
+    assert!(config.error.contains("symbolic link"));
+
+    std::fs::remove_file(&link).unwrap();
+    std::fs::remove_file(&external).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
 }
 
 #[test]
