@@ -4,11 +4,13 @@
 //! snapshot and never calls CPAL from the WebView/main-thread request path.
 use crate::Service;
 use kira_voice_runtime::{enumerate_devices, DeviceDescriptor};
+use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const STOP_TIMEOUT: Duration = Duration::from_millis(500);
 
 pub trait DeviceEnumerator: Send + Sync + 'static {
     fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()>;
@@ -92,6 +94,7 @@ pub struct DeviceInventoryService {
     enumerator: Arc<dyn DeviceEnumerator>,
     stop: Arc<(Mutex<StopState>, Condvar)>,
     worker: Option<JoinHandle<()>>,
+    worker_done: Option<Receiver<()>>,
     poll_interval: Duration,
 }
 
@@ -109,6 +112,7 @@ impl DeviceInventoryService {
             enumerator,
             stop: Arc::new((Mutex::new(StopState::default()), Condvar::new())),
             worker: None,
+            worker_done: None,
             poll_interval: poll_interval.max(Duration::from_millis(50)),
         }
     }
@@ -131,7 +135,24 @@ impl DeviceInventoryService {
             }
         }
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            let finished = self.worker_done.take()
+                .is_some_and(|done| done.recv_timeout(STOP_TIMEOUT).is_ok());
+            if finished {
+                let _ = worker.join();
+            } else {
+                // CPAL enumeration is an OS call and cannot be forcibly interrupted.
+                // Detach only after the bounded stop deadline; the worker observes the
+                // stop flag immediately after the call returns and exits without repolling.
+                drop(worker);
+                let mut snapshot = match self.shared.snapshot.lock() {
+                    Ok(snapshot) => snapshot,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                snapshot.available = false;
+                snapshot.stale = !snapshot.devices.is_empty();
+                snapshot.last_error = Some("device_inventory_shutdown_timeout");
+                self.shared.changed.notify_all();
+            }
         }
     }
 }
@@ -159,6 +180,7 @@ impl Service for DeviceInventoryService {
         let enumerator = Arc::clone(&self.enumerator);
         let stop = Arc::clone(&self.stop);
         let interval = self.poll_interval;
+        let (done_tx, done_rx) = sync_channel(1);
         let worker = thread::Builder::new()
             .name("kira-audio-device-inventory".to_owned())
             .spawn(move || {
@@ -200,9 +222,11 @@ impl Service for DeviceInventoryService {
                         break;
                     }
                 }
+                let _ = done_tx.send(());
             })
             .map_err(|_| "audio device inventory worker could not start".to_owned())?;
         self.worker = Some(worker);
+        self.worker_done = Some(done_rx);
         Ok(())
     }
 
