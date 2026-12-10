@@ -235,3 +235,22 @@ fn console_records_failures_filters_and_clears() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn mcp_list_shows_configured_servers_without_secrets() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("kira_mcp.json"),
+        r#"{"servers":{"files":{"command":"npx","args":["x"],"env":{"TOKEN":"supersecret"}}}}"#,
+    )
+    .unwrap();
+    let (h, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let out = call(&h, "mcp.list", json!({}));
+    let servers = out["payload"]["servers"].as_array().unwrap();
+    assert_eq!(servers.len(), 1, "{out}");
+    assert_eq!(servers[0]["name"], "files");
+    assert_eq!(servers[0]["transport"], "stdio");
+    assert!(!out.to_string().contains("supersecret"));
+    h.close();
+    rt.shutdown();
+}

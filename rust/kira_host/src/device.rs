@@ -1059,6 +1059,7 @@ where
         json!({"allowed": false, "capture": false, "ocr": false, "commentary": false}),
     )?;
     let hh = h;
+    let mcp_dir = data_dir.clone();
     d.register(
         "mcp.list",
         Box::new(move |_| {
@@ -1066,7 +1067,33 @@ where
                 .with(|st| st.get("mcp_mode", None))
                 .ok()
                 .unwrap_or(Value::Null);
-            Ok(json!({"available": false, "reason": "mcp_runtime_unavailable", "mode": mode, "servers": []}))
+            let cfg = kira_app::mcp_config::load(&mcp_dir);
+            let lvl = |n: u8| match n {
+                kira_app::mcp_config::LEVEL_READ => "read",
+                kira_app::mcp_config::LEVEL_ACTION => "action",
+                _ => "sensitive",
+            };
+            let servers: Vec<Value> = cfg
+                .servers
+                .values()
+                .map(|s| {
+                    json!({
+                        "name": s.name,
+                        "transport": if s.url.is_empty() { "stdio" } else { "http" },
+                        "default_level": lvl(s.default_level),
+                        "max_tools": s.max_tools,
+                        "timeout_secs": s.timeout_secs,
+                        "keywords": s.keywords,
+                    })
+                })
+                .collect();
+            let agents: Vec<Value> = cfg
+                .agents
+                .values()
+                .map(|a| json!({"name": a.name, "keywords": a.keywords, "timeout_secs": a.timeout_secs}))
+                .collect();
+            let error = if cfg.error.is_empty() { Value::Null } else { json!(cfg.error) };
+            Ok(json!({"available": false, "reason": "mcp_runtime_unavailable", "mode": mode, "servers": servers, "agents": agents, "error": error}))
         }),
     )
 }
