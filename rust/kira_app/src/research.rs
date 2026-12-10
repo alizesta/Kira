@@ -596,39 +596,50 @@ impl SqliteResearchRepository {
         Ok(Some(session))
     }
 
-    fn cache_session(
-        state: &mut SqliteResearchState,
-        scope: ResearchScope,
-        session: ResearchSession,
-    ) -> Result<(), ResearchError> {
+    fn cache_eviction(
+        sessions: &HashMap<ResearchScope, ResearchSession>,
+        scope: &ResearchScope,
+        session: &ResearchSession,
+    ) -> Result<Option<ResearchScope>, ResearchError> {
         let is_process_active =
             session.status == ResearchStatus::Running && session.run_started_at.is_some();
-        let was_cached = state.sessions.contains_key(&scope);
+        let was_cached = sessions.contains_key(scope);
         if is_process_active && !was_cached {
-            let active = state
-                .sessions
-                .values()
-                .filter(|entry| {
-                    entry.status == ResearchStatus::Running && entry.run_started_at.is_some()
+            let active = sessions
+                .iter()
+                .filter(|(key, entry)| {
+                    *key != scope
+                        && entry.status == ResearchStatus::Running
+                        && entry.run_started_at.is_some()
                 })
                 .count();
             if active >= MAX_ACTIVE_RESEARCH_SESSIONS {
                 return Err(ResearchError::LimitExceeded("active research sessions"));
             }
         }
-        if !was_cached && state.sessions.len() >= MAX_CACHED_RESEARCH_SESSIONS {
-            let evict = state
-                .sessions
+        if !was_cached && sessions.len() >= MAX_CACHED_RESEARCH_SESSIONS {
+            let evict = sessions
                 .iter()
                 .find(|(_, entry)| {
                     entry.status != ResearchStatus::Running || entry.run_started_at.is_none()
                 })
-                .map(|(key, _)| key.clone());
-            if let Some(key) = evict {
-                state.sessions.remove(&key);
-            } else {
+                .map(|(key, _)| (*key).clone());
+            if evict.is_none() {
                 return Err(ResearchError::LimitExceeded("cached research sessions"));
             }
+            return Ok(evict);
+        }
+        Ok(None)
+    }
+
+    fn cache_session(
+        state: &mut SqliteResearchState,
+        scope: ResearchScope,
+        session: ResearchSession,
+    ) -> Result<(), ResearchError> {
+        let evict = Self::cache_eviction(&state.sessions, &scope, &session)?;
+        if let Some(key) = evict {
+            state.sessions.remove(&key);
         }
         state.sessions.insert(scope, session);
         Ok(())
@@ -667,6 +678,11 @@ impl ResearchRepository for SqliteResearchRepository {
         // The repository deliberately commits state transitions even when the domain operation
         // returns an error; budget exhaustion/cancellation must durably save the Paused state.
         let domain_result = update(&mut slot);
+        if let Some(session) = slot.as_ref() {
+            // Check capacity before the transaction commits; a persisted Running session must
+            // never be returned as active when its process-local clock cannot be retained.
+            Self::cache_eviction(&state.sessions, scope, session)?;
+        }
         match slot.as_ref() {
             Some(session) => {
                 if !session.valid_persisted_state() {
@@ -801,12 +817,16 @@ impl ResearchStore {
         scope: &ResearchScope,
     ) -> Result<Option<ResearchSession>, ResearchError> {
         let now = self.wall_clock.unix_seconds();
+        let mono = self.monotonic_clock.now();
         let mut result = None;
         self.repository.transact(scope, &mut |slot| {
             if slot.as_ref().is_some_and(|s| s.is_expired(now)) {
                 *slot = None;
-            } else {
-                result = slot.clone();
+            } else if let Some(session) = slot.as_mut() {
+                if session.status == ResearchStatus::Running && session.run_started_at.is_none() {
+                    session.pause_at(mono, now, "recovered_after_restart");
+                }
+                result = Some(session.clone());
             }
             Ok(())
         })?;
@@ -1253,6 +1273,9 @@ impl ResearchStore {
             if session.is_expired(wall) {
                 *slot = None;
                 return Err(ResearchError::Expired);
+            }
+            if session.status == ResearchStatus::Running && session.run_started_at.is_none() {
+                session.pause_at(mono, wall, "recovered_after_restart");
             }
             output = Some(update(session, wall, mono)?);
             session.checkpoint_elapsed(mono);
