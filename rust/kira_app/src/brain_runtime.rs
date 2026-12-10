@@ -464,12 +464,12 @@ mod tests {
             issue: true,
             hint: "Please mention the missing action.".into(),
         };
-        assert!(!handle.store_model_reflection_result(
-            character.clone(), &decision, &result, 10_000.0,
-        ).unwrap(), "a model result without a reserved budget slot is ignored");
         let mut decision = BrainDecision::default();
         decision.stage = BrainStage::Deep;
         decision.reflection = ReflectionMode::Model;
+        assert!(!handle.store_model_reflection_result(
+            character.clone(), &decision, &result, 10_000.0,
+        ).unwrap(), "a model result without a reserved budget slot is ignored");
         assert!(handle.reserve_model_reflection(
             character.clone(),
             &decision,
