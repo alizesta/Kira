@@ -932,10 +932,14 @@ mod legacy_profile_migration_tests {
         assert!(!seeds.iter().any(|profile| profile.id == "ren"));
         let mika = seeds.iter().find(|profile| profile.id == "mika").expect("Mika");
         assert_eq!(mika.name, "Mika Custom");
-        assert_eq!(mika.system_prompt, "Edited prompt");
+        assert!(mika.system_prompt.contains("SPECIALTY — MEDICAL INFORMATION"));
+        assert!(mika.system_prompt.contains("USER-EDITABLE CHARACTER PROMPT"));
+        assert!(mika.system_prompt.contains("Edited prompt"));
         assert!(mika.built_in);
         let custom = seeds.iter().find(|profile| profile.id == "custom_123").expect("custom profile");
         assert_eq!(custom.name, "Research Helper");
+        assert!(custom.system_prompt.contains("USER-EDITABLE CHARACTER PROMPT"));
+        assert!(custom.system_prompt.contains("Use citations."));
         assert_eq!(custom.notes, "Keep this note.");
         assert_eq!(custom.traits.get("warmth"), Some(&0.73));
         assert!(!custom.built_in);
