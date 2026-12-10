@@ -535,6 +535,7 @@ fn coding_stop_is_scoped_to_a_real_session() {
         json!({"session_id": sid, "character_id": "kira"}),
     );
     assert_eq!(ok["payload"]["stopped"], json!(0), "{ok}");
+    assert_eq!(ok["payload"]["result"], json!(false), "{ok}");
     h.close();
     rt.shutdown();
 }

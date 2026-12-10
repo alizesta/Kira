@@ -317,7 +317,8 @@ where
                 .iter()
                 .filter(|id| reg2.cancel(id).unwrap_or(false))
                 .count();
-            Ok(json!({"stopped": stopped}))
+            // the UI reads a boolean `result` (legacy contract); `stopped` keeps the count
+            Ok(json!({"stopped": stopped, "result": stopped > 0}))
         }),
     )?;
     let (sh3, reg3) = (sh.clone(), reg.clone());

@@ -10,7 +10,7 @@ export function call(command, payload = {}, characterId = payload?.character_id)
       try {
         const r = typeof raw === "string" ? JSON.parse(raw) : raw;
         if (r.ok === false) reject(new Error(r.error?.message || r.error?.code || "failed"));
-        else resolve(r.payload?.result);
+        else resolve(r.payload && Object.prototype.hasOwnProperty.call(r.payload, "result") ? r.payload.result : r.payload);
       } catch (e) { reject(e); }
     };
     const out = bridge.dispatch(request, finish);
