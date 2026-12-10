@@ -919,7 +919,16 @@ export default function ChatWorkspace({ locale = "fa" }) {
       }]);
       setStatusMessage(text.captureScreenDone);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const message = cause instanceof Error ? cause.message : String(cause);
+      const localized = fa ? ({
+        "The foreground window is blocked by the privacy policy.": "پنجره فعال طبق سیاست حریم خصوصی مجاز به تصویربرداری نیست.",
+        "Screen capture rate limit reached; wait before capturing another frame.": "به محدودیت دفعات تصویربرداری رسیدی؛ کمی صبر کن و دوباره تلاش کن.",
+        "Screen capture did not finish in time.": "تصویربرداری در زمان مجاز کامل نشد.",
+        "Screen capture is unavailable on this platform.": "قابلیت تصویربرداری در این محیط در دسترس نیست.",
+        "The approved foreground window could not be captured.": "گرفتن تصویر از پنجره فعال ممکن نشد.",
+        "A screen capture is already in progress.": "یک تصویربرداری دیگر در حال انجام است."
+      })[message] || message : message;
+      setError(localized);
     } finally {
       setAttachmentBusy(false);
     }
