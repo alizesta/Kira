@@ -996,14 +996,14 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   return <GlassPanel className="kira-domain-panel">
     <div className="kira-domain-heading">
       <div><h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
-        <p>{fa ? "تغییرات از طریق کنترلر واقعی Vision اعمال می‌شوند؛ Capture همچنان تابع مجوز و Privacy Policy است." : "Changes are applied through the production Vision controller. Capture remains subject to permissions and privacy policy."}</p>
+        <p>{fa ? "این بخش تنظیمات Vision و قوانین حریم خصوصی را ذخیره می‌کند؛ دریافت تصویر تا زمان آماده‌شدن سرویس و مجوز Host در دسترس نیست." : "This panel saves Vision preferences and privacy allow rules. Live capture remains unavailable until the Host provides the capture service and permission."}</p>
       </div>
       <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "بازخوانی وضعیت" : "Refresh status"}</GlassButton>
     </div>
     <div className="kira-domain-two-col">
       <div className="kira-domain-stat">
         <small>{fa ? "وضعیت Eye Mode" : "Eye Mode"}</small>
-        <strong>{state.eye_mode_enabled === true ? (fa ? "فعال" : "Enabled") : (fa ? "خاموش" : "Off")}</strong>
+        <strong>{state.eye_mode_enabled === true ? (state.capture_available === false ? (fa ? "تنظیم‌شده · Capture ناموجود" : "Configured · capture unavailable") : (fa ? "فعال" : "Enabled")) : (fa ? "خاموش" : "Off")}</strong>
       </div>
       <div className="kira-domain-stat">
         <small>{fa ? "مجوز Vision Capture" : "Vision capture permission"}</small>
@@ -1030,7 +1030,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       </label>
       <label className="kira-domain-field">
         <span>{fa ? "حالت پردازش Vision" : "Vision processing mode"}</span>
-        <GlassSelect label={fa ? "حالت پردازش Vision" : "Vision processing mode"} value={String(state.vision_mode || "smart")} options={modeOptions} disabled={busy}
+        <GlassSelect label={fa ? "حالت پردازش Vision" : "Vision processing mode"} value={String(state.vision_mode || "smart")} options={modeOptions} disabled={busy || state.capture_available !== true || permissions.vision_capture !== true}
           onChange={mode => void apply("vision.set_mode", { mode }, fa ? "حالت پردازش Vision ذخیره شد." : "Vision processing mode saved.")} />
       </label>
       <label className="kira-domain-field">
