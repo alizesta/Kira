@@ -12,7 +12,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, State};
+use serde_json::Value;
+use tauri::{Emitter, Manager, State, WindowEvent};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -104,6 +105,27 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![kira_host_dispatch])
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if let Some(host) = window.app_handle().try_state::<Arc<Host>>() {
+                    let request = serde_json::json!({
+                        "protocol_version": 1,
+                        "request_id": "native-close-policy",
+                        "command": "settings.get",
+                        "payload": { "keys": ["close_to_tray"] }
+                    }).to_string();
+                    let response = host.handle(&request);
+                    let enabled = serde_json::from_str::<Value>(&response)
+                        .ok()
+                        .and_then(|envelope| envelope.pointer("/payload/values/close_to_tray").and_then(Value::as_bool))
+                        .unwrap_or(false);
+                    if enabled {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
         .setup(|app| {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../../../assets/kira_icon.png"))?;
             let show_item = MenuItem::with_id(app, "show", "Show Kira", true, None::<&str>)?;
