@@ -50,6 +50,24 @@ export async function sendNativeNotification(title, body) {
   return true;
 }
 
+export async function toggleCompanionWindow() {
+  const invoke = tauriApi()?.core?.invoke;
+  if (typeof invoke !== "function") throw new Error("Native companion control is unavailable.");
+  return await invoke("kira_companion_toggle");
+}
+
+export async function hideCompanionWindow() {
+  const invoke = tauriApi()?.core?.invoke;
+  if (typeof invoke !== "function") throw new Error("Native companion control is unavailable.");
+  return await invoke("kira_companion_hide");
+}
+
+export async function focusMainWindow() {
+  const invoke = tauriApi()?.core?.invoke;
+  if (typeof invoke !== "function") throw new Error("Native main-window control is unavailable.");
+  return await invoke("kira_main_focus");
+}
+
 function dispatchPageShortcut(pageId) {
   window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId } }));
 }
@@ -268,7 +286,10 @@ export function installNativePlatform() {
     },
     openFiles: openNativeFiles,
     saveFile: saveNativeFile,
-    readClipboardText
+    readClipboardText,
+    toggleCompanion: toggleCompanionWindow,
+    hideCompanion: hideCompanionWindow,
+    focusMainWindow
   };
 
   return () => {
