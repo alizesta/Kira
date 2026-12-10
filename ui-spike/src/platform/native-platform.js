@@ -53,15 +53,15 @@ function dispatchPageShortcut(pageId) {
 }
 
 async function readBooleanSetting(key) {
-  const bridge = window.kiraBridge;
-  if (typeof bridge?.dispatch !== "function") return false;
+  const invoke = tauriApi()?.core?.invoke;
+  if (typeof invoke !== "function") return false;
   const request = JSON.stringify({
     protocol_version: 1,
     request_id: "native-minimize-policy",
     command: "settings.get",
     payload: { keys: [key] }
   });
-  const raw = await bridge.dispatch(request);
+  const raw = await invoke("kira_host_dispatch", { rawJson: request });
   const response = typeof raw === "string" ? JSON.parse(raw) : raw;
   return response?.ok === true && response.payload?.values?.[key] === true;
 }
