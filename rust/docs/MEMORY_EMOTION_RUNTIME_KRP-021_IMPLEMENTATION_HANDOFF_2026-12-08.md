@@ -11,7 +11,7 @@
 - `rust/kira_app/src/memory_embedding.rs` — deadline-aware embedding contract/port, vector validation and bounded off-caller provider requests.
 - `rust/kira_app/src/lib.rs` — exports the two application modules.
 - `rust/kira_host/src/bootstrap.rs` — wires the real legacy Emotion source files and exact prior storage roots into the one Runtime. Emotion uses `DATA_DIR/emotion_runtime`; legacy sidecars use `DATA_DIR/rust_feedback_shadow`; Kira uses `kira_emotional_state.json` / `kira_mood.json`; Ren and Mika use `characters/<id>/emotional_state.json` / `legacy_mood.json`; Memory receives `DATA_DIR` as its root so its existing engine continues to open `memory_v3/<id>/memory.sqlite3`. It also resolves each built-in Emotion profile's display name and baseline traits from the Runtime-owned Character Profiles handle during recovery; Emotion declares a lifecycle dependency on `character_profiles`, so it cannot import learned traits against an empty or stale baseline.
-- `rust/kira_host/tests/memory.rs` — adds a host-level regression that seeds the previous Kira Emotion files, verifies the imported memory becomes visible, verifies original files remain, and asserts both native database paths.
+- `rust/kira_host/tests/memory.rs` — adds a host-level regression that seeds the previous Kira Emotion files, verifies the imported memory becomes visible, verifies original files remain, asserts both native database paths, and restores Ren's canonical schema-v5 sidecar from the historical `rust_feedback_shadow` directory.
 - `rust/kira_app/Cargo.toml`, `rust/Cargo.lock` — add the existing Emotion and Memory domain crates to `kira-app`; lockfile package dependencies reconciled with the current app manifest.
 - `rust/emotional_engine/src/legacy_restore.rs` — moves validated sidecar restore into a native, Python-independent module.
 - `rust/emotional_engine/src/lib.rs` — exports the native legacy-restore API and already-existing persistence/import modules needed by the app owner.
@@ -89,7 +89,7 @@ Unit tests were added in `memory_emotion.rs` and `memory_embedding.rs` for:
 
 
 - `36fd2158cb8bd2c4267e33ac7a060f1b515e930b` — production Emotion/Memory data-path correction in the host.
-- `a23ee689da26231af97b6e834e3eb5c8474dc7ae`, `72e4de66b0dffd89581c34b5a35c6a71e33e9c8c` — host migration regression and current-time fixture.
+- `a23ee689da26231af97b6e834e3eb5c8474dc7ae`, `72e4de66b0dffd89581c34b5a35c6a71e33e9c8c`, `1b70b33365c34590cf8dad8c3c8279374be79e49` — host migration regression, current-time fixture and historical sidecar path.
 - `9bd2b51fca36003dd5cdced69997608e01bc7975` — preserve original Chat timestamps in asynchronous Memory ingestion and assert the persisted fact timestamp.
 - `e7e7622518ddce3dbfe6df98171b45d58cc7ccf7`, `dabe3e1bedc1cae8bf75653ad6f51eb3c65ca2c9`, `84b88851911521775447e06e37a3c18931c183aa`, `f9bbfc152dfd3f096a95c7a17b958e21dd706a55` — handoff/tracker evidence updates.
 
