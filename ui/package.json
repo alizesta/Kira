@@ -14,7 +14,8 @@
     "catalogue:dev": "npm run dev --workspace @kira/component-catalogue",
     "catalogue:build": "npm run build --workspace @kira/component-catalogue",
     "tauri:dev": "tauri dev --config ../ui-spike/src-tauri/tauri.conf.json",
-    "tauri:build": "tauri build --config ../ui-spike/src-tauri/tauri.conf.json"
+    "tauri:build": "tauri build --config ../ui-spike/src-tauri/tauri.conf.json",
+    "test": "node --test"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.1.0",
