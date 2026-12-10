@@ -1,0 +1,12 @@
+[package]
+name = "kira-research"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira Research/Search/News/Skills/MCP domain: safe network policy, outbound privacy and URL provenance (KRP-024)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+kira-core = { path = "../kira-core" }
+regex = "1"
+url = "2"
