@@ -189,7 +189,7 @@ export default function MemoriesPage({ lang }) {
       <label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> {fa ? "نمایش بایگانی‌شده‌ها" : "Show archived"}</label>
       <GlassButton tone="neutral" disabled={loading || busy} onClick={() => void loadItems()}><Icon name="refresh" size={16} /> {fa ? "بازخوانی" : "Reload"}</GlassButton>
       <GlassButton tone="neutral" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetConversation(true)}>{fa ? "فراموش‌کردن حافظه گفتگو" : "Forget conversation"}</GlassButton>
-      <GlassButton tone="danger" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetAll(true)}>{fa ? "فراموش‌کردن همه" : "Forget all"}</GlassButton>
+      <GlassButton tone="neutral" className="kira-button-danger" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetAll(true)}>{fa ? "فراموش‌کردن همه" : "Forget all"}</GlassButton>
     </div>
     {error && <p className="kira-home-error" role="alert">{error}</p>}
     {status && <p className="kira-home-status" role="status">{status}</p>}
@@ -210,7 +210,7 @@ export default function MemoriesPage({ lang }) {
             : <p dir="auto">{text}</p>}
           {pendingDeleteId === id
             ? <div className="kira-domain-actions">
-                <GlassButton tone="danger" disabled={busy} onClick={() => void deleteItem(id)}>{fa ? "تأیید حذف" : "Confirm delete"}</GlassButton>
+                <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void deleteItem(id)}>{fa ? "تأیید حذف" : "Confirm delete"}</GlassButton>
                 <GlassButton tone="neutral" disabled={busy} onClick={() => setPendingDeleteId("")}>{fa ? "انصراف" : "Cancel"}</GlassButton>
               </div>
             : <div className="kira-domain-actions">
@@ -228,7 +228,7 @@ export default function MemoriesPage({ lang }) {
         <h2 id="kira-forget-conversation-title">{fa ? "فراموش‌کردن حافظه‌های گفتگو؟" : "Forget conversation memories?"}</h2>
         <p>{fa ? "حافظه‌های مرتبط با گفتگوی جاری این شخصیت پاک می‌شوند." : "Memories associated with this character's current conversation will be cleared."}</p>
         <div className="kira-domain-actions">
-          <GlassButton tone="danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
+          <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
           <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetConversation(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
         </div>
       </section>
@@ -238,7 +238,7 @@ export default function MemoriesPage({ lang }) {
         <h2 id="kira-forget-title">{fa ? "پاک‌سازی همه حافظه‌ها؟" : "Forget all memories?"}</h2>
         <p>{fa ? "این کار حافظه‌های ذخیره‌شده این شخصیت را پاک می‌کند و قابل بازگشت نیست." : "This permanently clears the selected character's stored memories and cannot be undone."}</p>
         <div className="kira-domain-actions">
-          <GlassButton tone="danger" disabled={busy} onClick={() => void forgetAll()}>{fa ? "تأیید پاک‌سازی" : "Confirm purge"}</GlassButton>
+          <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetAll()}>{fa ? "تأیید پاک‌سازی" : "Confirm purge"}</GlassButton>
           <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetAll(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
         </div>
       </section>
