@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { AvatarSlot } from "./components/AvatarSlot.jsx";
-import { PAGE_REGISTRY, resolvePage } from "./navigation/pageRegistry.js";
+import { NAVIGATION_ITEMS, PAGE_REGISTRY, resolvePage } from "./navigation/pageRegistry.js";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
@@ -15,11 +15,6 @@ const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const VoicePage = lazy(() => import("./pages/VoicePage.jsx"));
 
-const words = {
-  fa: { title: "کیرا", subtitle: "همراه هوشمند تو", chat: "گفت‌وگو", memories: "حافظه", voice: "صدا", settings: "تنظیمات", language: "زبان", core: "هسته" },
-  en: { title: "Kira", subtitle: "Your intelligent companion", chat: "Chat", memories: "Memories", voice: "Voice", settings: "Settings", language: "Language", core: "Core" }
-};
-
 const fontScaleOptions = [
   { value: "100", label: "100%" },
   { value: "110", label: "110%" },
@@ -33,8 +28,8 @@ function AppContent() {
     fontScale, setFontScale
   } = useI18n();
   const [activePage, setActivePage] = useState("chat");
+  const [pendingChatCommand, setPendingChatCommand] = useState(null);
   const fa = locale === "fa";
-  const labels = words[locale];
 
   useEffect(() => {
     let active = true;
@@ -78,6 +73,14 @@ function AppContent() {
     };
   }, [activePage]);
 
+  useEffect(() => {
+    if (activePage !== "chat" || !pendingChatCommand) return;
+    window.dispatchEvent(new CustomEvent(pendingChatCommand.eventName, {
+      detail: pendingChatCommand.detail
+    }));
+    setPendingChatCommand(null);
+  }, [activePage, pendingChatCommand]);
+
   const navigate = pageId => {
     if (!resolvePage(pageId)) return;
     setActivePage(pageId);
@@ -93,16 +96,25 @@ function AppContent() {
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
         <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
-        {[["chat", "Chat", "گفت‌وگو"], ["aiwu", "AIWU", "AIWU"], ["memories", "Memories", "حافظه‌ها"], ["gallery", "Gallery", "گالری"], ["settings", "Settings", "تنظیمات"]].map(([id, en, faLabel]) =>
-          <button key={id} type="button" className={activePage === id ? "selected" : ""} aria-current={activePage === id ? "page" : undefined}
-            onClick={() => { if (id !== "aiwu") return navigate(id); navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-aiwu")), 60); }}>
-            <Icon name={id} /><small dir="auto">{fa ? faLabel : en}</small>
+        {NAVIGATION_ITEMS.map(item =>
+          <button key={item.id} type="button"
+            className={item.kind === "page" && activePage === item.id ? "selected" : ""}
+            aria-current={item.kind === "page" && activePage === item.id ? "page" : undefined}
+            onClick={() => {
+              if (item.kind === "chat-action") {
+                setActivePage("chat");
+                setPendingChatCommand({ eventName: item.eventName });
+              } else {
+                navigate(item.id);
+              }
+            }}>
+            <Icon name={item.icon} /><small dir="auto">{fa ? item.label.fa : item.label.en}</small>
           </button>)}
         <div id="kira-side-conversations" />
         <div className="kira-side-people">
           <h4>{fa ? "افراد" : "Quick People"}</h4>
           {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button" data-character={name.toLowerCase()}
-            onClick={() => { navigate("chat"); window.dispatchEvent(new CustomEvent("kira-select-character", { detail: { id: name.toLowerCase() } })); }}>
+            onClick={() => { setActivePage("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id: name.toLowerCase() } }); }}>
             <AvatarSlot size="small" label={name} /><small>{name}<em><Icon name={EMBLEM[name.toLowerCase()]} /> {fa ? "آنلاین" : "Online"}</em></small>
           </button>)}
         </div>
