@@ -230,7 +230,6 @@ where
         ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),
         ("news.refresh", "the news client"),
-        ("coding.stop", "the coding session"),
     ] {
         keyed(d, n, w)?;
     }

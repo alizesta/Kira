@@ -294,6 +294,32 @@ where
     )?;
 
     let (sh, reg) = (sessions, requests);
+    let (sh2, reg2) = (sh.clone(), reg.clone());
+    // Kode runs live inside chat turns, so stopping Kode means cancelling this session's requests.
+    d.register(
+        "coding.stop",
+        Box::new(move |r| {
+            let character = CharacterId::new(s(r, "character_id")?.to_string())
+                .map_err(|_| bad("Invalid character"))?;
+            let session = SessionId::new(s(r, "session_id")?.to_string())
+                .map_err(|_| bad("Invalid session"))?;
+            let scope = SessionContext {
+                character,
+                session: session.clone(),
+                conversation: None,
+            };
+            sh2.authorize(&scope)
+                .map_err(|_| bad("Unknown session or character"))?;
+            let ids = sh2
+                .with(|m| Ok(m.session_requests(&session)))
+                .map_err(identity)?;
+            let stopped = ids
+                .iter()
+                .filter(|id| reg2.cancel(id).unwrap_or(false))
+                .count();
+            Ok(json!({"stopped": stopped}))
+        }),
+    )?;
     d.register(
         "chat.cancel_request",
         Box::new(move |r| {

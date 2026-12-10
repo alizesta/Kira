@@ -428,3 +428,27 @@ fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn coding_stop_is_scoped_to_a_real_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let bad = call(
+        &h,
+        "coding.stop",
+        json!({"session_id": "nope", "character_id": "kira"}),
+    );
+    assert_eq!(bad["ok"], json!(false), "{bad}");
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ok = call(
+        &h,
+        "coding.stop",
+        json!({"session_id": sid, "character_id": "kira"}),
+    );
+    assert_eq!(ok["payload"]["stopped"], json!(0), "{ok}");
+    h.close();
+    rt.shutdown();
+}

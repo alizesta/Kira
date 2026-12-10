@@ -31,10 +31,6 @@ fn adapter_bound_actions_fail_closed_with_a_typed_error() {
         ("vision.capture_attachment", json!({})),
         ("voice.speak", json!({"character_id":"kira","text":"hi"})),
         ("news.refresh", json!({"character_id":"kira"})),
-        (
-            "coding.stop",
-            json!({"session_id":"s","character_id":"kira"}),
-        ),
     ] {
         let r = call(&h, cmd, payload);
         assert_eq!(r["ok"], false, "{cmd}");

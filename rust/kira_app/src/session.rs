@@ -242,6 +242,14 @@ impl SessionManager {
         self.sessions.values().find(|l| l.requests.contains(request)).map(|l| &l.ctx)
     }
 
+    /// Requests tracked for one session (live or not yet pruned).
+    pub fn session_requests(&self, session: &SessionId) -> Vec<RequestId> {
+        self.sessions
+            .get(session)
+            .map(|l| l.requests.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Drains all outstanding requests during Runtime shutdown.
     pub fn drain_all_requests(&mut self) -> Vec<RequestId> {
         let mut requests = Vec::new();
