@@ -52,6 +52,20 @@ function dispatchPageShortcut(pageId) {
   window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId } }));
 }
 
+async function readBooleanSetting(key) {
+  const bridge = window.kiraBridge;
+  if (typeof bridge?.dispatch !== "function") return false;
+  const request = JSON.stringify({
+    protocol_version: 1,
+    request_id: "native-minimize-policy",
+    command: "settings.get",
+    payload: { keys: [key] }
+  });
+  const raw = await bridge.dispatch(request);
+  const response = typeof raw === "string" ? JSON.parse(raw) : raw;
+  return response?.ok === true && response.payload?.values?.[key] === true;
+}
+
 function fileNameFromPath(path) {
   return String(path).split(/[\\/]/).pop() || "dropped-file";
 }
@@ -228,6 +242,14 @@ export function installNativePlatform() {
   window.kiraShell = {
     ...existingShell,
     hasSystemTray: async () => true,
+    minimizeToTray: async () => {
+      try {
+        if (await readBooleanSetting("minimize_to_tray")) await win.hide();
+        else await win.minimize();
+      } catch {
+        await win.minimize();
+      }
+    },
     showNotification: sendNativeNotification,
     copyText: async value => {
       try { return await writeClipboardText(value); }

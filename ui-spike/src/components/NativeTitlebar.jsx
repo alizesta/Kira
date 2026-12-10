@@ -50,7 +50,7 @@ export default function NativeTitlebar({ locale = "fa" }) {
       </div>
       <div className="kira-titlebar-drag" data-tauri-drag-region />
       <div className="kira-titlebar-actions">
-        <button type="button" onClick={() => invoke(() => win?.minimize())}
+        <button type="button" onClick={() => invoke(() => window.kiraShell?.minimizeToTray ? window.kiraShell.minimizeToTray() : win.minimize())}
           title={fa ? "کمینه" : "Minimize"} aria-label={fa ? "کمینه" : "Minimize"}>—</button>
         <button type="button" onClick={() => invoke(() => win?.toggleMaximize())}
           title={maximized ? (fa ? "بازگردانی" : "Restore") : (fa ? "بزرگ‌نمایی" : "Maximize")}
