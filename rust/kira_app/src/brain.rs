@@ -275,6 +275,12 @@ static ACTION_CLAIM_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     .expect("static Brain action-claim regex is valid")
 });
 
+
+static NAME_CLAIM_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:اسمت|اسم\s*تو|your\s+name\s+is)\s+([^\s.,!؟?،]{2,20})")
+        .expect("static Brain name-claim regex is valid")
+});
+
 static FAILURE_DISCLOSURE_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)خطا|نشد|نتونستم|نتوانستم|ناموفق|مشکل|اجازه|failed|couldn'?t|could\s+not|unable|error|denied|not\s+allowed")
         .expect("static Brain failure-disclosure regex is valid")
@@ -296,6 +302,7 @@ pub enum ToolResultStatus {
 pub enum ReviewFindingCode {
     ClaimWithoutTool,
     HiddenFailure,
+    WrongUserName,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -325,6 +332,20 @@ pub fn check_reply(
     mode_name: Option<&str>,
     tool_expected: bool,
 ) -> Vec<ReviewFinding> {
+    check_reply_with_known_name(reply, tools, mode_name, tool_expected, None)
+}
+
+/// Memory-backed identity check is supplied by the caller through the existing
+/// CharacterId-scoped MemoryHandle; this pure function never selects a character
+/// or opens a second Memory store.
+pub fn check_reply_with_known_name(
+    reply: &str,
+    tools: &[ToolResultStatus],
+    mode_name: Option<&str>,
+    tool_expected: bool,
+    known_name: Option<&str>,
+) -> Vec<ReviewFinding> {
+
     let text = normalize_review_text(reply);
     let has_success = tools.iter().any(|status| *status == ToolResultStatus::Ok);
     let has_failure = tools.iter().any(|status| {
@@ -355,6 +376,34 @@ pub fn check_reply(
             hint: "A tool failed in your previous turn and your reply did not say so. Be open about it if it comes up.".into(),
         });
     }
+    if !reply.contains('?') && !reply.contains('؟') {
+        if let Some(current_name) = known_name.filter(|name| !name.trim().is_empty()) {
+            if let Some(captures) = NAME_CLAIM_PATTERN.captures(&text) {
+                if let Some(claimed_name) = captures.get(1).map(|value| value.as_str()) {
+                    let valid = (2..=20).contains(&claimed_name.chars().count())
+                        && claimed_name.chars().any(char::is_alphabetic);
+                    let normalized_current = normalize_review_text(current_name);
+                    let normalized_claimed = normalize_review_text(claimed_name);
+                    if valid
+                        && !normalized_current.is_empty()
+                        && !text.contains(&normalized_current)
+                        && normalized_claimed != normalized_current
+                    {
+                        let current_prefix: String =
+                            normalized_current.chars().take(20).collect();
+                        let name_prefix: String = current_name.chars().take(40).collect();
+                        findings.push(ReviewFinding {
+                            code: ReviewFindingCode::WrongUserName,
+                            signature: format!("name:{current_prefix}"),
+                            hint: format!(
+                                "You used a wrong name for the user; what they told you is: {name_prefix}."
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
     findings
 }
 
@@ -370,6 +419,21 @@ pub fn review_completed_turn(
     now: f64,
     state: &mut BrainStateDocument,
 ) -> Option<ReviewFinding> {
+    review_completed_turn_with_known_name(
+        decision, reply, tools, mode_name, tool_expected, None, now, state,
+    )
+}
+
+pub fn review_completed_turn_with_known_name(
+    decision: &BrainDecision,
+    reply: &str,
+    tools: &[ToolResultStatus],
+    mode_name: Option<&str>,
+    tool_expected: bool,
+    known_name: Option<&str>,
+    now: f64,
+    state: &mut BrainStateDocument,
+) -> Option<ReviewFinding> {
     if decision.mode == BrainMode::Off {
         return None;
     }
@@ -377,7 +441,7 @@ pub fn review_completed_turn(
     if decision.reflection == ReflectionMode::Off {
         return None;
     }
-    check_reply(reply, tools, mode_name, tool_expected)
+    check_reply_with_known_name(reply, tools, mode_name, tool_expected, known_name)
         .into_iter()
         .find(|finding| state.store_hint(&finding.signature, &finding.hint, now))
 }
@@ -585,6 +649,62 @@ mod tests {
     }
 
 
+
+
+    #[test]
+    fn known_name_check_flags_a_wrong_claim_only_without_a_question() {
+        let findings = check_reply_with_known_name(
+            "Your name is Alex.",
+            &[],
+            Some("chat"),
+            false,
+            Some("Ali"),
+        );
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].code, ReviewFindingCode::WrongUserName);
+        assert_eq!(findings[0].signature, "name:ali");
+        assert!(findings[0].hint.contains("Ali"));
+    }
+
+    #[test]
+    fn known_name_check_accepts_matching_claim_and_skips_questions() {
+        assert!(check_reply_with_known_name(
+            "Your name is Ali.",
+            &[],
+            Some("chat"),
+            false,
+            Some("Ali"),
+        ).is_empty());
+        assert!(check_reply_with_known_name(
+            "Your name is Alex?",
+            &[],
+            Some("chat"),
+            false,
+            Some("Ali"),
+        ).is_empty());
+    }
+
+    #[test]
+    fn known_name_check_is_disabled_without_character_memory_value() {
+        assert!(check_reply_with_known_name(
+            "اسمت Alex است.",
+            &[],
+            Some("chat"),
+            false,
+            None,
+        ).is_empty());
+    }
+
+    #[test]
+    fn known_name_check_normalizes_persian_and_arabic_variants() {
+        assert!(check_reply_with_known_name(
+            "اسمت علی است.",
+            &[],
+            Some("chat"),
+            false,
+            Some("علي"),
+        ).is_empty());
+    }
 
     #[test]
     fn deterministic_review_flags_action_claim_without_successful_tool() {
