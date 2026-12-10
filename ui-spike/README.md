@@ -14,4 +14,4 @@ Run commands from the repository root:
 
 The Tauri configuration points Vite at `ui/` for both development and production assets. Do not add a second package manifest, lockfile, Vite root or React application under this directory.
 
-`qt_host.py` is retained only as historical migration material while the remaining Qt host responsibilities are retired by their owning tracker tasks. It is not the canonical desktop entry point.
+The standalone `qt_host.py` / FakeCore QWebChannel demo has been retired. This directory contains only the Tauri 2 native host; the separate legacy Python Qt WebShell remains until its production callers are cut over by KRP-063/064.
