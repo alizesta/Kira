@@ -300,7 +300,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     deleteConfirm: "انتقال به سطل", conversationRenamed: "نام گفتگو ذخیره شد.", conversationPinned: "گفتگو سنجاق شد.",
     conversationUnpinned: "سنجاق گفتگو برداشته شد.", conversationCopied: "متن گفتگو کپی شد.", conversationTrashed: "گفتگو به سطل منتقل شد.",
     shareFailed: "کپی متن گفتگو انجام نشد.",
-    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", captureUnavailable: "گرفتن تصویر تا زمان فعال‌شدن سرویس و مجوز Host در دسترس نیست.", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
     journalOpen: "بازکردن AIWU", journalTitle: "AIWU", journalRegion: "منطقه سلامت محلی میکا", journalRegionHint: "شهر و کشور را دستی وارد کن. هشدارهای محلی فقط پس از تأیید صریح فعال می‌شوند؛ مکان‌یابی خودکار در این پوسته فعال نیست.", journalCity: "شهر", journalCountry: "کشور", journalConfirmRegion: "این منطقه را برای هشدارهای محلی میکا تأیید می‌کنم", journalConfirmed: "تأیید شده", journalNotConfirmed: "تأیید نشده", journalSaveRegion: "ذخیره منطقه", journalRefresh: "به‌روزرسانی فید", journalRefreshed: "درخواست به‌روزرسانی فید ارسال شد.", journalRegionSaved: "منطقه سلامت میکا ذخیره شد.",
     gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioStarting: "در حال راه‌اندازی", gameAudioTranscribing: "در حال تبدیل صدا به متن", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
@@ -323,7 +323,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     deleteConfirm: "Move to trash", conversationRenamed: "Conversation renamed.", conversationPinned: "Conversation pinned.",
     conversationUnpinned: "Conversation unpinned.", conversationCopied: "Conversation transcript copied.", conversationTrashed: "Conversation moved to trash.",
     shareFailed: "Could not copy the conversation transcript.",
-    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", captureUnavailable: "Screen capture is unavailable until the Host capture service and permission are enabled.", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
     journalOpen: "Open AIWU", journalTitle: "AIWU", journalRegion: "Mika local health region", journalRegionHint: "Enter a city and country. Local alerts are used only after explicit confirmation; automatic location detection is not enabled in this shell.", journalCity: "City", journalCountry: "Country", journalConfirmRegion: "I confirm this region for Mika's local alerts", journalConfirmed: "Confirmed", journalNotConfirmed: "Not confirmed", journalSaveRegion: "Save region", journalRefresh: "Refresh feed", journalRefreshed: "Feed refresh requested.", journalRegionSaved: "Mika's local health region was saved.",
     gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioStarting: "Starting", gameAudioTranscribing: "Transcribing audio", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
@@ -389,6 +389,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [activitySheetOpen, setActivitySheetOpen] = useState(false);
   const [kodeOutputs, setKodeOutputs] = useState([]);
   const [localMessages, setLocalMessages] = useState([]);
+  const [captureAvailable, setCaptureAvailable] = useState(false);
   const [gameAudioActive, setGameAudioActive] = useState(false);
   const [gameAudioPermitted, setGameAudioPermitted] = useState(false);
   const [gameAudioStatus, setGameAudioStatus] = useState("inactive");
@@ -578,11 +579,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
       }
       try {
         const vision = await call("vision.get_state", {}, characterId);
+        setCaptureAvailable(vision?.capture_available === true);
         setGameAudioActive(vision?.game_audio_active === true);
         setGameAudioPermitted(vision?.game_audio_permitted === true);
         setGameAudioStatus(String(vision?.game_audio_status || "inactive"));
         setGameAudioError("");
       } catch {
+        setCaptureAvailable(false);
         setGameAudioActive(false);
         setGameAudioPermitted(false);
         setGameAudioStatus("inactive");
@@ -879,6 +882,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
   const captureScreen = async () => {
     if (isBusy || attachmentBusy || !activeCharacterRef.current) return;
+    if (!captureAvailable) { setError(text.captureUnavailable); return; }
     setAttachmentBusy(true);
     setError("");
     try {
@@ -1420,8 +1424,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
               title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}><Icon name="plus" /></button>
-            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || isBusy || attachmentBusy || !activeSessionRef.current}
-              title={text.captureScreen} aria-label={text.captureScreen} onClick={() => void captureScreen()}><Icon name="eye" /></button>
+            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || isBusy || attachmentBusy || !activeSessionRef.current || !captureAvailable}
+              title={captureAvailable ? text.captureScreen : text.captureUnavailable} aria-label={captureAvailable ? text.captureScreen : text.captureUnavailable} onClick={() => void captureScreen()}><Icon name="eye" /></button>
             <textarea aria-label={text.composer} value={draft} rows={1} disabled={!bridgeReady || loading || isBusy}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
