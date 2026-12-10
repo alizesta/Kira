@@ -88,3 +88,19 @@ Inspected `kira/brain.py`, `kira/app/brain_application.py`, `kira/app/reflection
 5. Optional model reflection and memory-writer work depends on KRP-018 provider routing, KRP-019 capability/authorization, KRP-020 Settings and KRP-021 Memory ownership.
 
 **Decision:** Brain/Reflection remains the first candidate slice, but it is not yet safe to cut over. The next implementation step is to design the Rust-owned typed contract and versioned per-character state repository after confirming the exact crate/Runtime ownership; until then, keep the existing Python path intact. No code path or persisted file was changed by this follow-up.
+
+## Implemented slice 1 — deterministic Brain decision core
+
+**Implementation (2026-12-10):**
+- Added `rust/kira_app/src/brain.rs` and exported it as `kira_app::brain`.
+- Added typed `BrainStage`, `BrainMode`, `ReflectionMode`, `BrainReason`, `BrainSettings` and serializable `BrainDecision`.
+- Ported the deterministic decision path: complex-plan/unfinished-task signals, analysis-intent patterns, code-intent patterns, local-only override, long non-chat request threshold, attachment handling, safe setting defaults and stage-specific role route lookup.
+- Ported the Persian/Arabic text normalization relevant to Brain classification: lowercasing, Arabic Yeh/Kaf folding, ZWNJ/RLM normalization and truncation before the three legacy attachment trailer markers. The standalone Persian hacking token retains explicit Unicode word-boundary checking.
+- Added the already-locked `regex 1.13.2` as a direct `kira-app` dependency and updated the root lockfile dependency list.
+- Added **14 unit tests** in the new module for ordinary chat, English/Persian analysis, local-only override, hacking word boundaries, long chat/task, attachment payload exclusion, complex plan/task reasons, surface-only, invalid setting fallbacks, disabled Brain and role route selection.
+
+**Commits:** source `8d87e8bdca2390205622fe16ff098edc0aaeec3d`; manifest `cae833940c545914ab23e556e39ec75c10767ff2`; module export `2d6995de586c29e6953d4e4ea0a0a8af3a02a64b`; lockfile `3eee5cb912320de5aef07653e9bd7775ac04925d`.
+
+**Boundary:** this is a Rust-owned pure policy module, not yet a production cutover. No Python Brain caller was redirected or deleted; no Reflection state, model reflection, memory writer, prompt assembly or route execution was ported. The Tauri/Host IPC command and canonical generated TypeScript contract have not been added. The current Python implementation remains authoritative until parity, state migration/recovery and caller cutover are complete.
+
+**Verification:** source and manifest/lockfile readback confirmed the module export, decision API and 14 authored tests. Cargo check/test, Clippy, formatting, Python parity and runtime integration were not run. GitHub Actions were not triggered.
