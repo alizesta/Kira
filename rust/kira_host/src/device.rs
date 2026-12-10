@@ -7,11 +7,12 @@ use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
 use kira_app::voice::{GeminiLiveConfig, VoiceHandle, VoicePhase, VoiceSpeakRequest};
+use crate::capture::CaptureHandle;
+use base64::Engine;
 use kira_app::device_inventory::DeviceInventoryHandle;
 use kira_app::character_profiles::{CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
-use kira_voice_runtime::VoiceRoute;
 use serde_json::{json, Value};
-use kira_voice_runtime::{LocalVoiceConfig, VoiceRoute};
+use kira_voice_runtime::LocalVoiceConfig;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -551,6 +552,7 @@ pub fn register<A, R, C>(
     device_inventory: DeviceInventoryHandle,
     profiles: CharacterProfileHandle<R, C>,
     data_dir: PathBuf,
+    capture: CaptureHandle,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
@@ -564,6 +566,7 @@ where
             .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))
     };
     let hh = h.clone();
+    let capture_state = capture.clone();
     d.register(
         "vision.get_state",
         Box::new(move |_| {
@@ -571,7 +574,36 @@ where
             let values = hh.with(|st| st.get_many(&keys, None)).map_err(|_| {
                 IpcError::new("internal_error", "vision settings unavailable", true)
             })?;
-            Ok(json!({"settings": values, "capture_available": false}))
+            Ok(json!({"settings": values, "capture_available": capture_state.available()}))
+        }),
+    )?;
+    let capture_handle = capture.clone();
+    let capture_settings = h.clone();
+    d.register(
+        "vision.capture_attachment",
+        Box::new(move |_| {
+            let allowlist = setting_value(&capture_settings, "desktop_vision_allowlist")
+                .ok()
+                .and_then(|value| value.as_array().cloned())
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|value| value.as_str().map(str::to_owned))
+                .collect::<Vec<_>>();
+            let profile = setting_string(&capture_settings, "eye_mode_profile")
+                .unwrap_or_else(|_| "economic".to_owned());
+            let captured = capture_handle.capture(profile, allowlist).map_err(|error| {
+                IpcError::new(error.code(), error.safe_message(), false)
+            })?;
+            let size = captured.jpeg.len();
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&captured.jpeg);
+            Ok(json!({
+                "name": "screen-capture.jpg",
+                "mime": "image/jpeg",
+                "size": size,
+                "width": captured.width,
+                "height": captured.height,
+                "b64": b64
+            }))
         }),
     )?;
     let (hh, s) = (h.clone(), set);
@@ -656,7 +688,6 @@ where
         ("vision.snapshot", "screen capture"),
         ("vision.set_mode", "the vision mode"),
         ("vision.cancel_session", "screen capture"),
-        ("vision.capture_attachment", "screen capture"),
         ("voice.install_model", "voice model installation"),
         ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),
