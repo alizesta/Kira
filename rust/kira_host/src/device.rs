@@ -16,6 +16,29 @@ use kira_voice_runtime::LocalVoiceConfig;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+mod vision_rule_tests {
+    use super::*;
+
+    #[test]
+    fn parses_explicit_allowlist_and_custom_blocklist_shapes() {
+        let allow = parse_vision_rules(json!([
+            "exe:game.exe",
+            {"kind":"title","value":"*private*"}
+        ]));
+        assert!(allow.contains(&"exe:game.exe".to_owned()));
+        assert!(allow.contains(&"title:*private*".to_owned()));
+
+        let block = parse_vision_rules(json!({
+            "exe": ["unsafe.exe", "password.exe"],
+            "path": "*\\\\secure\\\\*"
+        }));
+        assert!(block.contains(&"exe:unsafe.exe".to_owned()));
+        assert!(block.contains(&"exe:password.exe".to_owned()));
+        assert!(block.contains(&"path:*\\\\secure\\\\*".to_owned()));
+    }
+}
+
 fn unavailable(what: &str) -> IpcError {
     IpcError::new(
         "adapter_unavailable",
