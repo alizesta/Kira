@@ -141,9 +141,11 @@ function AppContent() {
       window.removeEventListener("kira-shell-navigate", nativeNavigate);
       window.removeEventListener("kira-qt-bridge-ready", activateNativePage);
       window.dispatchEvent(new CustomEvent("kira-page-deactivated", { detail: { pageId: activePage } }));
-      if (nativeLifecycleActive) window.kiraShell?.notifyPageLifecycle(activePage, false);
+      if (nativeLifecycleActive) {
+        try { window.kiraShell?.notifyPageLifecycle?.(activePage, false); } catch { /* Ignore host teardown races. */ }
+      }
     };
-  }, [activePage]);
+  }, [activePage, fa]);
 
   useEffect(() => {
     if (activePage !== "chat" || !pendingChatCommand) return;
@@ -157,9 +159,15 @@ function AppContent() {
     if (!resolvePage(pageId)) return;
     if (pageId !== "chat") setPendingChatCommand(null);
     setActivePage(pageId);
-    const navigation = window.kiraShell?.navigate(pageId);
-    if (navigation && typeof navigation.catch === "function") {
-      void navigation.catch(() => publishShellFeedback("error", fa ? "باز کردن این صفحه ناموفق بود." : "The desktop host could not navigate to this page."));
+    const nativeNavigate = window.kiraShell?.navigate;
+    if (typeof nativeNavigate !== "function") return;
+    try {
+      const navigation = nativeNavigate(pageId);
+      if (navigation && typeof navigation.catch === "function") {
+        void navigation.catch(() => publishShellFeedback("error", fa ? "باز کردن این صفحه ناموفق بود." : "The desktop host could not navigate to this page."));
+      }
+    } catch {
+      publishShellFeedback("error", fa ? "باز کردن این صفحه ناموفق بود." : "The desktop host could not navigate to this page.");
     }
   };
 
