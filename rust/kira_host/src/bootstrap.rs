@@ -135,8 +135,19 @@ impl ModelProvider for Switch {
                         provider: other.to_owned(),
                         secret: self.secret.clone(),
                     });
-                    kira_providers::openai::OpenAiProvider::new(&url, keys, !local)
-                        .stream(route, q, cancel, emit)
+                    // the Anthropic API host speaks its own protocol; everything else is OpenAI-compatible
+                    let anthropic = url
+                        .split("://")
+                        .nth(1)
+                        .and_then(|r| r.split(['/', ':']).next())
+                        .is_some_and(|h| h.eq_ignore_ascii_case("api.anthropic.com"));
+                    if anthropic {
+                        kira_providers::anthropic::AnthropicProvider::new(&url, keys)
+                            .stream(route, q, cancel, emit)
+                    } else {
+                        kira_providers::openai::OpenAiProvider::new(&url, keys, !local)
+                            .stream(route, q, cancel, emit)
+                    }
                 }
                 None => Err(ProviderError::new("no_route", "unknown provider", false)),
             },
