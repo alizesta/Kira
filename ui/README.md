@@ -21,6 +21,7 @@ Run from this directory:
 - `npm run dev` — start the canonical Vite app on 127.0.0.1:5173.
 - `npm run build` — build the production frontend into `dist/`.
 - `npm run typecheck` — type-check shared packages and application TypeScript contracts.
+- `npm test` — run the Node built-in frontend regression suite.
 - `npm run tauri:dev` — start the Tauri desktop host against this Vite app.
 - `npm run tauri:build` — package the Tauri desktop host.
 - `npm run catalogue:dev` / `npm run catalogue:build` — run the separate developer-only component review surface.
