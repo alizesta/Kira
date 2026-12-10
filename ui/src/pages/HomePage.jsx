@@ -126,7 +126,7 @@ export default function HomePage({ onSelectCharacter }) {
     }
   };
 
-  return <section className="kira-home-page" aria-labelledby="kira-home-title">
+  return <section className="kira-home-page" dir={fa ? "rtl" : "ltr"} aria-labelledby="kira-home-title">
     <header className="kira-home-header">
       <div>
         <p className="kira-home-eyebrow">{fa ? "وضعیت زنده هسته" : "LIVE CORE OVERVIEW"}</p>
