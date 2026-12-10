@@ -226,7 +226,7 @@ export default function MemoriesPage({ lang }) {
     {confirmForgetConversation && <div className="kira-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmForgetConversation(false); }}>
       <section className="kira-dialog" role="alertdialog" aria-modal="true" aria-labelledby="kira-forget-conversation-title">
         <h2 id="kira-forget-conversation-title">{fa ? "فراموش‌کردن حافظه‌های گفتگو؟" : "Forget conversation memories?"}</h2>
-        <p>{fa ? "حافظه‌های مرتبط با گفتگوی جاری این شخصیت پاک می‌شوند." : "Memories associated with this character's current conversation will be cleared."}</p>
+        <p>{fa ? "حافظه‌های حاصل از گفتگو برای این شخصیت پاک می‌شوند." : "Conversation-derived memories for this character will be cleared."}</p>
         <div className="kira-domain-actions">
           <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
           <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetConversation(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
