@@ -1,7 +1,7 @@
-//! Commands that depend on OS adapters (audio, capture), network clients (news) or models not
-//! yet ported. Each is bound to a Rust handler that reports its real state and fails closed:
-//! reads return an empty/"unavailable" view, actions return a typed `adapter_unavailable`.
-//! Settings-backed vision configuration is real and goes through the Settings owner.
+//! Host adapters for OS audio/capture, network clients and model-backed features.
+//! Voice lifecycle, status, levels, events and cached device inventory are Rust-owned;
+//! unported capture/model actions remain typed and fail closed. Settings-backed vision
+//! configuration goes through the single Settings owner.
 use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
