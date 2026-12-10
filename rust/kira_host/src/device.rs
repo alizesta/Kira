@@ -12,6 +12,7 @@ use base64::Engine;
 use kira_app::device_inventory::DeviceInventoryHandle;
 use kira_app::character_profiles::{CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
 use serde_json::{json, Value};
+use kira_voice_runtime::routing::VoiceRoute;
 use kira_voice_runtime::LocalVoiceConfig;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -776,7 +777,6 @@ where
         ("voice.install_model", "voice model installation"),
         ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),
-        ("news.refresh", "the news client"),
     ] {
         keyed(d, n, w)?;
     }

@@ -1,27 +1,79 @@
-use kira_host::news::list_posts;
-use rusqlite::Connection;
+use kira_host::bootstrap::{Host, HostConfig};
+use kira_news::store::{NewItem, NewsStore};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::time::{Duration, Instant};
+
+/// An Ollama look-alike whose whole reply is `content`.
+fn fake_model(content: &str) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    let line = json!({"message": {"content": content}, "done": true}).to_string();
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let mut c = c;
+            c.set_read_timeout(Some(Duration::from_millis(200))).ok();
+            let mut b = [0u8; 16384];
+            let _ = c.read(&mut b);
+            let _ = c.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{line}\n").as_bytes(),
+            );
+        }
+    });
+    url
+}
+
+fn call(h: &Host, cmd: &str, payload: Value) -> Value {
+    serde_json::from_str(&h.handle(
+        &json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
+    ))
+    .unwrap()
+}
 
 #[test]
-fn lists_only_live_posts_for_the_character() {
+fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("news.sqlite3");
-    let db = Connection::open(&path).unwrap();
-    db.execute_batch(
-        "CREATE TABLE news_items (id INTEGER PRIMARY KEY, character_id TEXT, category TEXT, title TEXT,
-         summary TEXT, source TEXT, url TEXT, image_url TEXT DEFAULT '', url_key TEXT, published_at TEXT DEFAULT '',
-         first_seen_at REAL, expires_at REAL, region TEXT DEFAULT '', is_post INTEGER DEFAULT 0, processed INTEGER DEFAULT 0);
-         INSERT INTO news_items (character_id,category,title,summary,source,url,url_key,first_seen_at,expires_at,is_post) VALUES
-         ('kira','gaming_industry','live','s','src','https://a','a',10,1000,1),
-         ('kira','gaming_industry','raw','s','src','https://b','b',11,1000,0),
-         ('kira','gaming_industry','old','s','src','https://c','c',12,50,1),
-         ('ren','crypto','other','s','src','https://d','d',13,1000,1);",
-    )
-    .unwrap();
-    let posts = list_posts(&path, "kira", 20, 100.0).unwrap();
-    assert_eq!(posts.len(), 1);
-    assert_eq!(posts[0]["title"], "live");
-    assert!(list_posts(&path, "nobody", 20, 100.0).unwrap().is_empty());
-    assert!(list_posts(&dir.path().join("none.db"), "kira", 20, 100.0)
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .is_empty());
+        .as_secs_f64();
+    let raw = NewItem {
+        title: "Raw".into(),
+        url: "https://a.example/1".into(),
+        category: "gaming_news".into(),
+        source_label: "IGN".into(),
+        ..Default::default()
+    };
+    NewsStore::open(dir.path())
+        .unwrap()
+        .upsert_items("kira", &[raw], "", now)
+        .unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.ollama_url = fake_model(
+        r#"{"posts":[{"source_ids":[0],"title":"سلام","body":"خبر","confidence":"reported"}]}"#,
+    );
+    cfg.news_offline = true;
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    assert_eq!(
+        call(&h, "news.list", json!({"character_id": "kira"}))["payload"]["posts"],
+        json!([])
+    );
+    let bad = call(&h, "news.refresh", json!({"character_id": "nobody"}));
+    assert_eq!(bad["ok"], json!(false), "{bad}");
+    let started = call(&h, "news.refresh", json!({"character_id": "kira"}));
+    assert_eq!(started["payload"]["started"], json!(true), "{started}");
+    let t = Instant::now();
+    let mut posts = json!([]);
+    while t.elapsed() < Duration::from_secs(20) {
+        posts = call(&h, "news.list", json!({"character_id": "kira"}))["payload"]["posts"].clone();
+        if posts.as_array().is_some_and(|p| !p.is_empty()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(posts[0]["title"], "سلام", "{posts}");
+    assert_eq!(posts[0]["url"], "https://a.example/1");
+    h.close();
+    rt.shutdown();
 }

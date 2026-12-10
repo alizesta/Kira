@@ -241,7 +241,7 @@ impl BrainStateDocument {
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect::<Map<_, _>>();
         extra_fields
-            .entry("writer".into())
+            .entry(String::from("writer"))
             .or_insert_with(|| serde_json::json!({"last_run": 0, "next_try": 0}));
 
         Ok(Self {

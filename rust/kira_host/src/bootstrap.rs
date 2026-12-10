@@ -71,6 +71,8 @@ pub struct HostConfig {
     /// Test/CLI override; normally the `network_policy` setting decides (fail-closed parser).
     pub network_policy: Option<String>,
     pub max_pending: usize,
+    /// Never download news feeds (tests); posts can still be written from stored evidence.
+    pub news_offline: bool,
 }
 
 impl HostConfig {
@@ -83,6 +85,7 @@ impl HostConfig {
             gemini_model: "gemini-flash-lite-latest".into(),
             network_policy: None,
             max_pending: 4,
+            news_offline: false,
         }
     }
 }
@@ -685,6 +688,16 @@ impl Host {
         let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt {
             profiles: profiles.clone(),
         });
+        let news = crate::news::open_service(
+            &cfg.data_dir,
+            gateway.clone(),
+            planner.clone(),
+            if cfg.news_offline {
+                kira_news::fetch::Guard::offline()
+            } else {
+                kira_news::fetch::Guard::strict()
+            },
+        )?;
         let chat = ChatService::new(
             sessions.clone(),
             registry.clone(),
@@ -739,7 +752,7 @@ impl Host {
         })?;
 
         let mut dispatcher = Dispatcher::new(Registry::load()?);
-        crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
+        crate::identity::register(&mut dispatcher, profiles.clone(), sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
         let console = Arc::new(crate::device::ConsoleLog::default());
         crate::device::register(
@@ -753,7 +766,7 @@ impl Host {
             capture.clone(),
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
-        crate::news::register(&mut dispatcher, cfg.data_dir.clone())?;
+        crate::news::register(&mut dispatcher, news)?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
         crate::emotion::register(&mut dispatcher, emotion)?;

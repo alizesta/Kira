@@ -1136,6 +1136,7 @@ dependencies = [
  "kira-core",
  "kira-emotional-engine",
  "kira-ipc",
+ "kira-news",
  "kira-providers",
  "kira-vision",
  "kira-voice-runtime",

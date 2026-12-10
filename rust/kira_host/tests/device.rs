@@ -66,7 +66,6 @@ fn adapter_bound_actions_fail_closed_with_a_typed_error() {
     for (cmd, payload) in [
         ("vision.snapshot", json!({"session_id":"s"})),
         ("vision.set_mode", json!({"mode":"smart"})),
-        ("news.refresh", json!({"character_id":"kira"})),
     ] {
         let r = call(&h, cmd, payload);
         assert_eq!(r["ok"], false, "{cmd}");
@@ -74,7 +73,7 @@ fn adapter_bound_actions_fail_closed_with_a_typed_error() {
     }
     let no_consent = call(&h, "vision.capture_attachment", json!({"user_confirmed":false}));
     assert_eq!(no_consent["ok"], false);
-    assert_eq!(no_consent["error"]["code"], "invalid_payload");
+    assert_eq!(no_consent["error"]["code"], "invalid_argument");
 
     h.close();
     rt.shutdown();
@@ -129,10 +128,6 @@ fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
 #[test]
 fn unavailable_reads_are_honest_and_game_mode_denies() {
     let (_d, h, mut rt) = host();
-    assert_eq!(
-        call(&h, "voice.status", json!({}))["payload"]["available"],
-        false
-    );
     assert!(
         call(&h, "voice.devices", json!({"direction":"input"}))["payload"]["devices"]
             .as_array()

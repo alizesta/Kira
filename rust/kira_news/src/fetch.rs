@@ -10,12 +10,22 @@ pub const MAX_FEED_FETCH_BYTES: usize = 1_000_000;
 #[derive(Clone, Copy, Debug)]
 pub struct Guard {
     allow_private: bool,
+    offline: bool,
 }
 
 impl Guard {
     pub fn strict() -> Self {
         Self {
             allow_private: false,
+            offline: false,
+        }
+    }
+
+    /// Never touches the network (every download fails with `offline`).
+    pub fn offline() -> Self {
+        Self {
+            allow_private: false,
+            offline: true,
         }
     }
 
@@ -23,6 +33,7 @@ impl Guard {
     pub fn permissive_for_tests() -> Self {
         Self {
             allow_private: true,
+            offline: false,
         }
     }
 }
@@ -112,6 +123,9 @@ pub fn fetch(
     max_bytes: usize,
     timeout: Duration,
 ) -> Result<Vec<u8>, String> {
+    if guard.offline {
+        return Err("offline".into());
+    }
     let agent = ureq::AgentBuilder::new()
         .resolver(FilteredResolver(guard))
         .redirects(0)
