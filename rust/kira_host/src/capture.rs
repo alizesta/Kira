@@ -314,7 +314,8 @@ fn capture_approved_foreground_window(
 fn foreground_window_info() -> Result<WindowInfo, CaptureError> {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND};
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
@@ -335,7 +336,8 @@ fn foreground_window_info() -> Result<WindowInfo, CaptureError> {
             return Err(CaptureError::PrivacyDenied);
         }
         let mut pid = 0u32;
-        if GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid == 0 {
+        if GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid == 0 || pid == GetCurrentProcessId() {
+            // Kira hides its own window before capture. Never fall back to capturing its chat UI.
             return Err(CaptureError::PrivacyDenied);
         }
         let mut title_buffer = vec![0u16; 1024];
