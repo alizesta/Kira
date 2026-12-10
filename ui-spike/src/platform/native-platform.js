@@ -149,7 +149,6 @@ export function installNativePlatform() {
     },
     openFiles: openNativeFiles,
     saveFile: saveNativeFile,
-    readClipboardText,
     readClipboardText
   };
 
