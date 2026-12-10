@@ -18,9 +18,8 @@ const copy = {
   }
 };
 
-// Tabs shown to the user. Assistant, News and Preferences were removed: their useful switches are regrouped below,
-// the rest are backend defaults that do not need a screen.
-const VISIBLE_GROUPS = ["appearance", "characters", "connections", "eye", "skills", "help"];
+// Every schema group is visible; dedicated pages may provide shortcuts but must not hide settings.
+const VISIBLE_GROUPS = ["appearance", "assistant", "characters", "connections", "eye", "news", "preferences", "skills", "voice", "help"];
 // Language and text size live in the slim bar above the settings, so they are not repeated in the list.
 const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang"]);
 const REGROUP = {
