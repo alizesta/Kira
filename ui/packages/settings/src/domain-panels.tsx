@@ -1139,6 +1139,37 @@ function HelpDiagnosticsPanel({
   const consoleIssues = Array.isArray(consoleData.issues) ? consoleData.issues : [];
   const consoleIssuesTotal = Number(consoleData.issues_total ?? consoleIssues.length);
 
+  const exportDiagnostics = async () => {
+    const dialog = window.__TAURI__?.dialog?.save;
+    const writeTextFile = window.__TAURI__?.fs?.writeTextFile;
+    if (typeof dialog !== "function" || typeof writeTextFile !== "function") {
+      setStatus(fa ? "خروجی فایل در میزبان فعلی در دسترس نیست." : "File export is unavailable in this Host.");
+      return;
+    }
+    if (snapshot === null) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const filePath = await dialog({
+        defaultPath: "kira-diagnostics.json",
+        filters: [{ name: "JSON", extensions: ["json"] }]
+      });
+      if (!filePath) return;
+      const snapshotValue = asRecord(snapshot).snapshot ?? snapshot;
+      const document = {
+        format: "kira-redacted-diagnostics-v1",
+        exported_at: new Date().toISOString(),
+        diagnostics: snapshotValue
+      };
+      await writeTextFile(filePath, JSON.stringify(document, null, 2));
+      setStatus(fa ? "گزارش عیب‌یابی پاک‌سازی‌شده ذخیره شد." : "Redacted diagnostics report exported.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const clearConsole = async () => {
     setConsoleBusy(true);
     setStatus("");
@@ -1159,6 +1190,7 @@ function HelpDiagnosticsPanel({
         <p>{fa ? "وضعیت Runtime، رجیستری MCP و لاگ‌های ازپیش‌پاک‌سازی‌شده فقط با درخواست صریح از Core خوانده می‌شوند." : "Runtime metadata, the MCP registry and pre-redacted console logs are read from Core only on explicit request."}</p>
       </div>
       <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "دریافت همه اطلاعات" : "Load all diagnostics"}</GlassButton>
+      <GlassButton disabled={busy || snapshot === null} onClick={() => void exportDiagnostics()}>{fa ? "خروجی گزارش پاک‌سازی‌شده" : "Export redacted report"}</GlassButton>
     </div>
     {snapshot !== null && <>
       <h4>{fa ? "وضعیت Runtime" : "Runtime diagnostics"}</h4>
@@ -1166,7 +1198,9 @@ function HelpDiagnosticsPanel({
     </>}
     {mcpSnapshot !== null && <>
       <h4>{fa ? "رجیستری MCP" : "MCP registry"}</h4>
-      <pre className="kira-domain-json">{JSON.stringify(mcpSnapshot, null, 2)}</pre>
+      {asRecord(mcpSnapshot).available === false
+        ? <p className="kira-domain-empty">{fa ? "Runtime مربوط به MCP در Host فعلی پیاده‌سازی نشده است؛ فهرست خالی به معنی نبود سرورهای پیکربندی‌شده نیست." : "The MCP runtime is not implemented in this Host; an empty list does not mean no servers are configured."}</p>
+        : <pre className="kira-domain-json">{JSON.stringify(mcpSnapshot, null, 2)}</pre>}
     </>}
     <div className="kira-domain-console">
       <div className="kira-domain-heading">
