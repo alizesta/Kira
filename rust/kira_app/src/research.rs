@@ -345,7 +345,7 @@ impl ResearchSession {
                 !topic.is_empty()
                     && topic.chars().count() <= 200
                     && entries.iter().all(|finding| {
-                        finding.topic == *topic
+                        finding.topic.as_str() == topic.as_str()
                             && !finding.text.is_empty()
                             && finding.text.chars().count() <= 4_000
                             && finding.sources.len() <= 24
