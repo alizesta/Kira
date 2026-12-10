@@ -147,6 +147,8 @@ pub struct SearchCacheEntry {
     pub kind: SearchKind,
     pub provider: String,
     pub saved_at: i64,
+    #[serde(default)]
+    pub time_sensitive: bool,
     pub results: Vec<SearchHit>,
 }
 
@@ -157,6 +159,8 @@ pub struct PageEvidence {
     pub publisher: String,
     pub published_at: String,
     pub fetched_at: i64,
+    #[serde(default)]
+    pub time_sensitive: bool,
     /// Bounded extracted text only; raw HTML and scripts never enter this state object.
     pub excerpt: String,
     pub links: Vec<String>,
@@ -257,6 +261,7 @@ impl ResearchSession {
 
     fn known_urls(&self) -> BTreeSet<String> {
         let mut known = self.user_urls.clone();
+        known.extend(self.citation_order.iter().cloned());
         for search in self.searches.values() {
             known.extend(search.results.iter().map(|hit| hit.url.clone()));
         }
@@ -596,6 +601,7 @@ impl ResearchStore {
         query: &str,
         kind: SearchKind,
         provider: &str,
+        time_sensitive: bool,
         results: &[SearchHit],
     ) -> Result<(), ResearchError> {
         let query = normalize_query(query);
@@ -635,6 +641,7 @@ impl ResearchStore {
                 kind,
                 provider: provider.clone(),
                 saved_at: wall,
+                time_sensitive: time_sensitive || kind == SearchKind::News,
                 results: safe_results.clone(),
             };
             session.searches.insert(key, entry);
@@ -661,7 +668,7 @@ impl ResearchStore {
         let Some(entry) = session.searches.get(&search_key(&query, kind)).cloned() else {
             return Ok(None);
         };
-        let ttl = if time_sensitive {
+        let ttl = if time_sensitive || entry.time_sensitive {
             SEARCH_FRESH_TTL_SECONDS
         } else {
             SEARCH_STABLE_TTL_SECONDS
@@ -681,6 +688,7 @@ impl ResearchStore {
         publisher: &str,
         published_at: &str,
         excerpt: &str,
+        time_sensitive: bool,
         links: &[String],
     ) -> Result<PageEvidence, ResearchError> {
         if !valid_http_url(url) {
@@ -720,6 +728,7 @@ impl ResearchStore {
                 publisher: bounded_text(publisher, 160),
                 published_at: bounded_text(published_at, 80),
                 fetched_at: wall,
+                time_sensitive,
                 excerpt: safe_excerpt,
                 links: safe_links,
             };
@@ -747,7 +756,7 @@ impl ResearchStore {
         let Some(page) = session.pages.get(url).cloned() else {
             return Ok(None);
         };
-        let ttl = if time_sensitive {
+        let ttl = if time_sensitive || page.time_sensitive {
             PAGE_FRESH_TTL_SECONDS
         } else {
             PAGE_STABLE_TTL_SECONDS
@@ -969,16 +978,17 @@ mod tests {
     use kira_core::kernel::ManualClock;
 
     fn setup() -> (ResearchStore, ManualClock, ResearchScope) {
-        let wall = Arc::new(ManualClock::new(1_000));
-        let mono = Arc::new(ManualClock::new(1_000));
+        let clock = ManualClock::new(1_000);
+        let wall: Arc<dyn Clock> = Arc::new(clock.clone());
+        let mono: Arc<dyn MonotonicClock> = Arc::new(clock.clone());
         let repository = Arc::new(InMemoryResearchRepository::default());
         let scope = ResearchScope::new(
             CharacterId::new("kira").unwrap(),
             SessionId::new("session-1").unwrap(),
         );
         (
-            ResearchStore::new(repository, wall, mono.clone()),
-            (*mono).clone(),
+            ResearchStore::new(repository, wall, mono),
+            clock,
             scope,
         )
     }
@@ -1034,7 +1044,7 @@ mod tests {
         let (store, _clock, kira) = setup();
         start(&store, &kira);
         store
-            .record_search(&kira, "Kira topic", SearchKind::Web, "Tavily", &[hit("https://example.com/a")])
+            .record_search(&kira, "Kira topic", SearchKind::Web, "Tavily", true, &[hit("https://example.com/a")])
             .unwrap();
         let ren = ResearchScope::new(
             CharacterId::new("ren").unwrap(),
@@ -1126,7 +1136,7 @@ mod tests {
         let (store, _clock, scope) = setup();
         start(&store, &scope);
         store
-            .record_search(&scope, "  اخبار امروز  ", SearchKind::News, "Provider", &[hit("https://example.com/a"), hit("https://example.com/b")])
+            .record_search(&scope, "  اخبار امروز  ", SearchKind::News, "Provider", false, &[hit("https://example.com/a"), hit("https://example.com/b")])
             .unwrap();
         assert_eq!(store.citation_number(&scope, "https://example.com/a"), Ok(1));
         assert_eq!(store.citation_number(&scope, "https://example.com/b"), Ok(2));
@@ -1159,7 +1169,7 @@ mod tests {
             .unwrap();
         let child = "https://example.com/child".to_owned();
         store
-            .record_page(&scope, url, "Root", "Publisher", "", "A factual excerpt", &[child.clone()])
+            .record_page(&scope, url, "Root", "Publisher", "", "A factual excerpt", false, &[child.clone()])
             .unwrap();
         assert!(store.can_open_url(&scope, &child).unwrap());
         assert_eq!(store.cached_page(&scope, url, false).unwrap().unwrap().excerpt, "A factual excerpt");
@@ -1181,7 +1191,7 @@ mod tests {
             .unwrap();
         store.begin_page(&scope, None).unwrap();
         let page = store
-            .record_page(&scope, url, "Title", "Publisher", "", &"ع".repeat(3_000), &[])
+            .record_page(&scope, url, "Title", "Publisher", "", &"ع".repeat(3_000), false, &[])
             .unwrap();
         assert_eq!(page.excerpt.chars().count(), 2_500);
         assert_eq!(store.remaining(&scope).unwrap().chars, 0);
