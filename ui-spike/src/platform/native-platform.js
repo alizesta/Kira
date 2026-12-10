@@ -135,6 +135,12 @@ function dispatchFilesToComposer(files) {
 
 async function attachNativePaths(paths) {
   if (!Array.isArray(paths) || !paths.length || !document.querySelector(".kira-composer")) return [];
+  if (paths.length > MAX_ATTACHMENT_COUNT) {
+    window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+      detail: { reason: "file_count_limit" }
+    }));
+    return [];
+  }
   const files = await filesFromNativePaths(paths);
   dispatchFilesToComposer(files);
   return files;
