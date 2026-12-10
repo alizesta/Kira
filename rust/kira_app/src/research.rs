@@ -904,16 +904,16 @@ fn ensure_running(
     mono: Duration,
     cancellation: Option<&CancelToken>,
 ) -> Result<(), ResearchError> {
-    if cancellation.is_some_and(CancelToken::is_cancelled) {
-        session.pause_at(mono, wall, "cancelled");
-        return Err(ResearchError::Cancelled);
-    }
     if session.status != ResearchStatus::Running {
         return if session.status.is_terminal() {
             Err(ResearchError::Finished)
         } else {
             Err(ResearchError::NotRunning)
         };
+    }
+    if cancellation.is_some_and(CancelToken::is_cancelled) {
+        session.pause_at(mono, wall, "cancelled");
+        return Err(ResearchError::Cancelled);
     }
     if session.elapsed_seconds(mono) >= u64::from(session.limits.max_seconds) {
         session.pause_at(mono, wall, "time_budget");
@@ -1136,6 +1136,23 @@ mod tests {
     }
 
     #[test]
+    fn cancellation_cannot_reopen_a_finished_research_session() {
+        let (store, _clock, scope) = setup();
+        start(&store, &scope);
+        store.complete(&scope).unwrap();
+        let token = CancelToken::new();
+        token.cancel();
+        assert_eq!(
+            store.begin_search(&scope, Some(&token)),
+            Err(ResearchError::Finished)
+        );
+        assert_eq!(
+            store.snapshot(&scope).unwrap().unwrap().status,
+            ResearchStatus::Done
+        );
+    }
+
+    #[test]
     fn elapsed_budget_uses_monotonic_time_and_pause_resume_accumulates() {
         let (store, clock, scope) = setup();
         let limits = ResearchLimits {
@@ -1204,7 +1221,7 @@ mod tests {
         let (store, _clock, scope) = setup();
         start(&store, &scope);
         let url = "https://example.com/from-user";
-        assert!(store.can_open_url(&scope, url).unwrap() == false);
+        assert!(!store.can_open_url(&scope, url).unwrap());
         store.register_user_url(&scope, url).unwrap();
         assert!(store.can_open_url(&scope, url).unwrap());
         store
