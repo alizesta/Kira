@@ -22,6 +22,7 @@ use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
 use kira_app::settings::SettingsRuntimeService;
 use kira_app::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
+use kira_app::voice::{VoiceHandle, VoiceRuntimeService};
 use kira_app::{Runtime, RuntimeBuilder};
 use kira_chat::context::{ContextRequest, PromptPort};
 use kira_chat::gateway::{GatewayConfig, ModelGateway, ModelProvider, ModelRequest};
@@ -176,6 +177,7 @@ pub struct Host {
     diagnostics: DiagnosticsHandle,
     startup_health: StartupHealthHandle,
     console: Arc<crate::device::ConsoleLog>,
+    voice: VoiceHandle,
 }
 
 /// The canonical baseline trait set Emotion requires for every character.
@@ -257,6 +259,12 @@ impl Host {
             HostSettingsAuthorizer::default(),
         );
         let settings_handle = setsvc.handle();
+        // Voice service lifecycle is part of the one Rust Runtime. It does not claim
+        // audio devices during startup; a session opens only after an explicit request.
+        let voice_service = VoiceRuntimeService::new()
+            .with_settings(settings_handle.clone())
+            .with_crash_evidence(crash_evidence.clone());
+        let voice = voice_service.handle();
         let brain_service = BrainRuntimeService::new(cfg.data_dir.clone());
         let brain_handle = brain_service.handle();
         // Memory's store allowlist is fixed (kira/ren/mika); profiles are not loaded before start.
@@ -361,6 +369,7 @@ impl Host {
                 .register(diagnostics_service)
                 .register(sservice)
                 .register(setsvc)
+                .register(voice_service)
                 .register(brain_service),
         );
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
@@ -519,7 +528,7 @@ impl Host {
         crate::identity::register(&mut dispatcher, profiles, sessions, registry)?;
         crate::chat::register(&mut dispatcher, chat)?;
         let console = Arc::new(crate::device::ConsoleLog::default());
-        crate::device::register(&mut dispatcher, settings_handle.clone(), console.clone())?;
+        crate::device::register(&mut dispatcher, settings_handle.clone(), console.clone(), voice.clone())?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, cfg.data_dir.clone())?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
@@ -542,6 +551,7 @@ impl Host {
                 diagnostics,
                 startup_health,
                 console,
+                voice,
             },
             runtime,
         ))
