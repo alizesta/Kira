@@ -10,6 +10,8 @@
 - `rust/kira_app/src/memory_emotion.rs` — typed domain errors, Runtime services, per-character Emotion and Memory handles, recovery, committed observation and history-backfill APIs, CRUD/forget/context/retrieval APIs, bounded queue and single Memory work worker, provider binding and shutdown.
 - `rust/kira_app/src/memory_embedding.rs` — deadline-aware embedding contract/port, vector validation and bounded off-caller provider requests.
 - `rust/kira_app/src/lib.rs` — exports the two application modules.
+- `rust/kira_host/src/bootstrap.rs` — wires the real legacy Emotion source files and exact prior storage roots into the one Runtime. Emotion uses `DATA_DIR/emotion_runtime`; legacy sidecars use `DATA_DIR/rust_feedback_shadow`; Kira uses `kira_emotional_state.json` / `kira_mood.json`; Ren and Mika use `characters/<id>/emotional_state.json` / `legacy_mood.json`; Memory receives `DATA_DIR` as its root so its existing engine continues to open `memory_v3/<id>/memory.sqlite3`.
+- `rust/kira_host/tests/memory.rs` — adds a host-level regression that seeds the previous Kira Emotion files, verifies the imported memory becomes visible, verifies original files remain, and asserts both native database paths.
 - `rust/kira_app/Cargo.toml`, `rust/Cargo.lock` — add the existing Emotion and Memory domain crates to `kira-app`; lockfile package dependencies reconciled with the current app manifest.
 - `rust/emotional_engine/src/legacy_restore.rs` — moves validated sidecar restore into a native, Python-independent module.
 - `rust/emotional_engine/src/lib.rs` — exports the native legacy-restore API and already-existing persistence/import modules needed by the app owner.
@@ -50,7 +52,8 @@ Emotion and Memory close admission, drain active operations within a finite shut
 ## Data and compatibility
 
 - Existing Emotion checkpoint schema and existing Memory store/schema remain owned by their current Rust engines; this integration does not create a replacement database.
-- Legacy Emotion sidecars and runtime/mood files are read through the existing verified import/restore paths. Source files are not deleted or rewritten.
+- Legacy Emotion sidecars and runtime/mood files are read through the existing verified import/restore paths. The host composition root now passes the exact paths used by `kira/emotion/rust_runtime_integration.py` and `kira/mood.py`; source files are not deleted or rewritten.
+- The host now passes the original `DATA_DIR` to `MemoryStore::open` rather than a new `DATA_DIR/memory` subdirectory, preserving the established `memory_v3/<character>/memory.sqlite3` layout.
 - Chat transcript storage is unchanged and remains Chat-owned. Memory receives explicit committed rows, IDs, timestamps and host-local observation flags.
 - Character scope is explicit on every application operation. Kira, Ren and Mika have independent Emotion state and Memory stores.
 - Unsupported custom character IDs are rejected by this integration because the existing Memory store itself only supports its current Kira/Ren/Mika identity contract. This is intentionally not a widening of the underlying storage contract.
@@ -74,7 +77,7 @@ Unit tests were added in `memory_emotion.rs` and `memory_embedding.rs` for:
 1. Run `cargo fmt --all --check` and fix only formatting in the KRP-021-owned files.
 2. Run `cargo test -p kira-app --locked` and `cargo clippy -p kira-app --all-targets --locked`.
 3. Run focused `kira-emotional-engine` and `kira-memory-engine` tests plus `cargo test --workspace --locked`; triage pre-existing workspace failures separately.
-4. Verify the per-character legacy paths supplied by the production composition root match the existing installed user's actual Emotion data locations.
+4. The host paths are now source-matched to the previous Python production adapters; still verify them against the actual installed user's data directory on Windows before production cutover.
 5. Wire the Settings owner’s per-character embedding bindings and the Chat owner's committed-message/backfill calls; keep both authorities outside Memory.
 6. Verify real SQLite backup/restore, repeated startup/shutdown, cancellation and injected failures on the supported Windows environment.
 7. Only then mark the tracker row `[x]`. Until these gates have actual results, the tracker stays `[~]`.
