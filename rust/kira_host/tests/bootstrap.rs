@@ -548,3 +548,37 @@ fn activity_snapshot_lists_only_live_requests() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn turn_attachments_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || {
+        let mut cfg = HostConfig::new(dir.path().to_path_buf());
+        cfg.ollama_url = fake_ollama();
+        Host::start(cfg).unwrap()
+    };
+    let (h, mut rt) = start();
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str().unwrap().to_string();
+    let conv = call(&h, "chat.create_conversation", json!({"character_id": "kira"}))["payload"]["conversation_id"]
+        .as_str().unwrap().to_string();
+    call(&h, "session.activate", json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}));
+    let sub = call(&h, "chat.submit_message", json!({"session_id": sid, "character_id": "kira", "text": "look",
+        "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}));
+    let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    h.close();
+    rt.shutdown();
+    drop(h);
+
+    let (h, mut rt) = start();
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str().unwrap().to_string();
+    let got = call(&h, "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": turn}));
+    assert_eq!(got["payload"]["attachments"][0]["name"], "a.txt", "{got}");
+    let other = call(&h, "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "ren", "conversation_id": conv, "turn_id": turn}));
+    assert_eq!(other["payload"]["attachments"], json!([]));
+    h.close();
+    rt.shutdown();
+}

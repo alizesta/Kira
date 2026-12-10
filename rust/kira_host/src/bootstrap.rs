@@ -723,6 +723,7 @@ impl Host {
             planner,
             cfg.max_pending,
         );
+        chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
         // Brain reads Memory through the same Runtime-owned handle. Its current
         // Settings schema does not yet expose the legacy brain_mode/role_routes
         // keys, so the first Host integration uses the canonical auto/rules defaults.

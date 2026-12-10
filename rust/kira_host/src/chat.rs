@@ -92,6 +92,8 @@ pub struct ChatService {
     jobs: Mutex<HashMap<String, Job>>,
     /// (turn id, character, session, raw attachments); in memory only, newest last.
     turn_attachments: Mutex<VecDeque<TurnAttachments>>,
+    /// Optional durable copy of `turn_attachments` (bounded, atomically replaced).
+    attachments_file: Mutex<Option<std::path::PathBuf>>,
     counter: AtomicU64,
     timeout: Duration,
 }
@@ -137,6 +139,7 @@ impl ChatService {
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
             turn_attachments: Mutex::new(VecDeque::new()),
+            attachments_file: Mutex::new(None),
             counter: AtomicU64::new(0),
             timeout: Duration::from_secs(120),
         })
@@ -253,9 +256,10 @@ impl ChatService {
                 scope.session.as_str().into(),
                 raw,
             ));
-            while keep.len() > 8 {
+            while keep.len() > MAX_KEPT_TURNS {
                 keep.pop_front();
             }
+            self.persist_attachments(&mut keep);
         }
         let job = Job {
             scope: scope.clone(),
@@ -522,7 +526,52 @@ impl ChatService {
     }
 }
 
+const MAX_KEPT_TURNS: usize = 64;
+const MAX_KEPT_BYTES: usize = 8 * 1024 * 1024;
+
 impl ChatService {
+    /// Keep turn attachments in `path` across restarts. Loads what is there; a damaged file is ignored.
+    pub fn with_attachment_file(&self, path: std::path::PathBuf) {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text) {
+                let mut keep = lock(&self.turn_attachments);
+                for r in rows.iter().take(MAX_KEPT_TURNS) {
+                    let f = |i: &str| r.get(i).and_then(Value::as_str).map(str::to_owned);
+                    if let (Some(t), Some(c), Some(s), Some(Value::Array(a))) =
+                        (f("turn_id"), f("character_id"), f("session_id"), r.get("attachments"))
+                    {
+                        let _ = s; // sessions do not survive a restart: reloaded turns match any session of the character
+                        keep.push_back((t, c, String::new(), a.clone()));
+                    }
+                }
+            }
+        }
+        *lock(&self.attachments_file) = Some(path);
+    }
+
+    fn persist_attachments(&self, keep: &mut VecDeque<TurnAttachments>) {
+        let Some(path) = lock(&self.attachments_file).clone() else { return };
+        let render = |k: &VecDeque<TurnAttachments>| {
+            Value::Array(
+                k.iter()
+                    .map(|(t, c, s, a)| {
+                        json!({"turn_id": t, "character_id": c, "session_id": s, "attachments": a})
+                    })
+                    .collect(),
+            )
+            .to_string()
+        };
+        let mut text = render(keep);
+        while text.len() > MAX_KEPT_BYTES && keep.len() > 1 {
+            keep.pop_front();
+            text = render(keep);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
     /// Attachments of one turn of this session, or empty when none were kept.
     pub fn turn_attachments(&self, r: &CommandRequest) -> Result<Value, IpcError> {
         let get = |k: &str| r.payload.get(k).and_then(Value::as_str).unwrap_or_default();
@@ -530,7 +579,7 @@ impl ChatService {
         let found = lock(&self.turn_attachments)
             .iter()
             .rev()
-            .find(|(t, c, s, _)| t == turn && c == character && s == session)
+            .find(|(t, c, s, _)| t == turn && c == character && (s == session || s.is_empty()))
             .map(|(_, _, _, a)| a.clone())
             .unwrap_or_default();
         Ok(json!({"attachments": found}))
