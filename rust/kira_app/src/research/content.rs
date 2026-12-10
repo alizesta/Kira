@@ -83,6 +83,162 @@ pub fn scrub_injection(input: &str) -> SanitizedText {
     }
 }
 
+
+const STOP_WORDS: &[&str] = &[
+    "و", "در", "به", "از", "که", "این", "آن", "با", "برای", "را", "است", "هست", "بود",
+    "شد", "می", "یک", "تا", "هم", "یا", "اما", "اگر", "هر", "چه", "چی", "کی", "کجا",
+    "چرا", "چطور", "چگونه", "درباره", "the", "a", "an", "of", "to", "in", "on", "for",
+    "and", "or", "is", "are", "was", "were", "be", "by", "with", "at", "as", "from",
+    "that", "this", "it", "its", "about", "what", "who", "how", "why", "when", "where",
+];
+
+fn query_tokens(query: &str) -> std::collections::BTreeSet<String> {
+    let normalized = query
+        .replace('ي', "ی")
+        .replace('ى', "ی")
+        .replace('ك', "ک")
+        .replace('\u{200c}', " ")
+        .to_lowercase();
+    normalized
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|token| !token.is_empty() && !STOP_WORDS.contains(token))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn split_sentences(line: &str) -> Vec<String> {
+    let mut output = Vec::new();
+    let mut start = 0usize;
+    for (index, character) in line.char_indices() {
+        if matches!(character, '.' | '!' | '?' | '؟' | '۔') {
+            let end = index + character.len_utf8();
+            let sentence = line[start..end].trim();
+            if !sentence.is_empty() {
+                output.push(sentence.to_owned());
+            }
+            start = end;
+        }
+    }
+    let tail = line[start..].trim();
+    if !tail.is_empty() {
+        output.push(tail.to_owned());
+    }
+    output
+}
+
+fn build_passages(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(80);
+    let mut output = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line_chars = line.chars().count();
+        if line_chars < 40 {
+            continue;
+        }
+        if line_chars <= width.saturating_mul(3) / 2 {
+            output.push(line);
+            continue;
+        }
+
+        let mut current = String::new();
+        for sentence in split_sentences(&line) {
+            let sentence_len = sentence.chars().count();
+            if !current.is_empty() && current.chars().count() + sentence_len + 1 > width {
+                output.push(std::mem::take(&mut current));
+            }
+            if sentence_len > width {
+                let mut chunk = String::new();
+                for word in sentence.split_whitespace() {
+                    let word_len = word.chars().count();
+                    if !chunk.is_empty() && chunk.chars().count() + word_len + 1 > width {
+                        if !current.is_empty() {
+                            output.push(std::mem::take(&mut current));
+                        }
+                        output.push(std::mem::take(&mut chunk));
+                    }
+                    if !chunk.is_empty() {
+                        chunk.push(' ');
+                    }
+                    chunk.push_str(word);
+                }
+                if !chunk.is_empty() {
+                    if !current.is_empty() {
+                        output.push(std::mem::take(&mut current));
+                    }
+                    current = chunk;
+                }
+                continue;
+            }
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(&sentence);
+        }
+        if !current.is_empty() {
+            output.push(current);
+        }
+    }
+    output
+}
+
+/// Selects the most query-relevant passages from already-fetched text. The input is sanitized
+/// before ranking; returned passages retain source order and never exceed width + 60 characters.
+pub fn compress_passages(
+    text: &str,
+    query: &str,
+    max_passages: usize,
+    width: usize,
+) -> Vec<String> {
+    if max_passages == 0 {
+        return Vec::new();
+    }
+    let sanitized = scrub_injection(text);
+    let passages = build_passages(&sanitized.text, width);
+    let query = query_tokens(query);
+    let mut ranked = Vec::new();
+
+    for (index, passage) in passages.iter().enumerate() {
+        let tokens = query_tokens(passage);
+        let relevance = if query.is_empty() {
+            0.0
+        } else {
+            query.intersection(&tokens).count() as f64 / query.len() as f64
+        };
+        let number_bonus = if passage.chars().any(char::is_numeric) {
+            0.05
+        } else {
+            0.0
+        };
+        let score = relevance + number_bonus - index as f64 * 0.002;
+        ranked.push((score, index, passage));
+    }
+
+    ranked.sort_by(|left, right| {
+        right
+            .0
+            .total_cmp(&left.0)
+            .then_with(|| left.1.cmp(&right.1))
+    });
+    let mut selected = ranked.into_iter().take(max_passages).collect::<Vec<_>>();
+    selected.sort_by_key(|(_, index, _)| *index);
+
+    selected
+        .into_iter()
+        .filter_map(|(score, _, passage)| {
+            if score <= 0.0 {
+                return None;
+            }
+            let max_chars = width.saturating_add(60);
+            let clipped = passage.chars().take(max_chars).collect::<String>();
+            if passage.chars().count() > max_chars {
+                Some(format!("{}…", clipped.trim_end()))
+            } else {
+                Some(clipped)
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
