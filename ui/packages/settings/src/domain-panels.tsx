@@ -1007,7 +1007,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       </div>
       <div className="kira-domain-stat">
         <small>{fa ? "مجوز Vision Capture" : "Vision capture permission"}</small>
-        <strong>{permissions.vision_capture === true ? (fa ? "مجاز" : "Allowed") : (fa ? "محدود" : "Restricted")}</strong>
+        <strong>{permissions.vision_capture === true ? (fa ? "مجاز" : "Allowed") : permissions.vision_capture === false ? (fa ? "محدود" : "Restricted") : (fa ? "نامشخص" : "Unavailable")}</strong>
       </div>
       <div className="kira-domain-stat">
         <small>{fa ? "Game Audio" : "Game Audio"}</small>
@@ -1016,6 +1016,10 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       <div className="kira-domain-stat">
         <small>{fa ? "دریافت تصویر دسکتاپ" : "Desktop capture"}</small>
         <strong>{state.capture_available === false ? (fa ? "در دسترس نیست" : "Unavailable") : state.capture_enabled === true ? (fa ? "فعال" : "Enabled") : (fa ? "غیرفعال" : "Disabled")}</strong>
+      </div>
+      <div className="kira-domain-stat">
+        <small>Game Mode</small>
+        <strong>{state.game_mode_available === true ? (fa ? "در دسترس" : "Available") : (fa ? "در دسترس نیست" : "Unavailable")}</strong>
       </div>
     </div>
     <GlassSwitch checked={state.eye_mode_enabled === true} disabled={busy}
