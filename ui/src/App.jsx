@@ -9,6 +9,7 @@ import { Icon, EMBLEM } from "./components/Icon.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 
+const HomePage = lazy(() => import("./pages/HomePage.jsx"));
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
 const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
@@ -92,7 +93,7 @@ function AppContent() {
   const [activePage, setActivePage] = useState(readStoredPage);
   const [pendingChatCommand, setPendingChatCommand] = useState(null);
   const fa = locale === "fa";
-  const activeNavigationPage = activePage === "home" ? "chat" : activePage;
+  const activeNavigationPage = activePage;
   useEffect(() => {
     try { window.localStorage.setItem("kira.ui.activePage", activePage); } catch { /* Storage can be unavailable in restricted WebViews. */ }
   }, [activePage]);
@@ -202,7 +203,8 @@ function AppContent() {
         </div>
       </GlassSurface>
 
-      {activePage === "chat" || activePage === "home" ? <ChatWorkspace locale={locale} /> :
+      {activePage === "home" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
+        activePage === "chat" ? <ChatWorkspace locale={locale} /> :
         activePage === "memories" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><MemoriesPage lang={locale} /></Suspense> :
         activePage === "gallery" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><GalleryPage lang={locale} /></Suspense> :
         activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><div className="kira-settings-wrap">
