@@ -1,8 +1,8 @@
 # Emotional-engine backward-time test failures: source-only triage
 
 **Agent:** Claude 3 · **Branch:** new-main · **Date:** 2026-12-09 · **Scope:** analysis only, no source or test edited.
-**Inputs:** `docs/REGRESSION_BASELINE_LINUX_SUPPLEMENT_2026-12-08.md` (11 failures: `aggregate_snapshot.rs` 3, `contracts.rs` 4, `self_awareness.rs` 4), `rust/emotional_engine/src/aggregate_snapshot.rs`, `rust/emotional_engine/tests/aggregate_snapshot.rs`.
-**Not verified:** nothing was compiled or run (no Cargo on this runner). `contracts.rs` and `self_awareness.rs` were NOT read; their 8 failures are only presumed to share the cause below.
+**Inputs:** `docs/REGRESSION_BASELINE_LINUX_SUPPLEMENT_2026-12-08.md` (11 failures: `aggregate_snapshot.rs` 3, `contracts.rs` 4, `self_awareness.rs` 4), `src/aggregate_snapshot.rs`, `src/runtime/character_state/{core,events,snapshot,introspection}.rs`, `tests/aggregate_snapshot.rs`, `tests/contracts.rs`.
+**Not verified:** nothing was compiled or run (no Cargo on this runner). `tests/self_awareness.rs`, `src/snapshot.rs` and the engine's `validate_advance_time` were NOT read. Which exact 11 tests fail is not known from names; the list below is inferred.
 
 ## Root cause (confirmed by reading the code for `aggregate_snapshot.rs`)
 
@@ -18,17 +18,27 @@ Tests that still expect rejection (`tests/aggregate_snapshot.rs`), and why each 
 2. `capture_rejects_a_time_earlier_than_recorded_learning_before_mutating`: capture at `T0+100` after feedback at `T0+500` now runs with `effective_now = T0+500` and returns `Ok`, test expects `Err(InvalidTimestamp)`. (The `f64::NAN` assertion in the same test still holds.)
 3. `aggregate_decode_rejects_bad_schema_unknown_fields_and_wrong_scope`: most likely the `skewed_time` case (`captured_at = T0+11` decoded at `T0+20`), which `repair_future_timestamps` now accepts, while the test asserts `is_err()`. Not confirmed which assertion fails without a run.
 
+## Refinement for `contracts.rs` (read, still unrun)
+
+`CharacterState::advance` is still strict (finite, non-negative, then `validate_advance_time`), and in-crate tests still reject stale events (`occurred_at` earlier than the last). So these `contracts.rs` tests are probably NOT affected: `character_state_progression_rejects_wrong_scope_and_backwards_time`, `rejected_backwards_progression_does_not_expire_self_model_state`.
+
+The likely conflict is in the character-snapshot path, where `restore_snapshot` / `from_snapshot` call `snapshot.repair_invalid_self_model(expected_id)` before `validate_for`:
+- `character_snapshot_rejects_future_self_model_evidence_and_reflection` expects `from_json` to fail for future evidence / future hint; a repair step may now drop them instead.
+- `character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated` asserts `restore_snapshot_json` fails for `captured_at = 500.25` restored at `300.75`; fails if `validate_for` now repairs instead of rejecting.
+- `character_snapshot_rejects_engine_state_older_than_capture_time` is a third candidate.
+Confirm by reading `src/snapshot.rs` (`validate_for`, `repair_invalid_self_model`) and `tests/self_awareness.rs`.
+
 ## Decision needed (owner / emotional-engine task owner)
 
 Choose the authoritative contract, then make source and tests agree:
-- **A. Keep clamp/repair (current source).** Safer for restoring a user's saved state after a clock change (a rejected restore could leave a character unrestorable). Then rewrite the 11 tests to assert the clamped semantics: call returns `Ok`, resulting timestamps are `>=` the progression reference, nothing regresses, and non-finite/negative input still errors.
-- **B. Restore strict rejection.** Make `capture`/`restore_into` return `InvalidTimestamp` when `now < progression_reference` and stop repairing skewed `captured_at` in `decode_v5`; then update the in-crate repair tests instead.
-- Check `PARITY_MATRIX.md` / the Python behaviour to see which contract the Python side had; parity should break the tie.
+- **A. Keep clamp/repair (current source).** Safer for restoring a user's saved state after a clock change. Then rewrite the failing tests to assert the repaired semantics (call returns `Ok`, timestamps are `>=` the reference, nothing regresses; non-finite/negative input and wrong scope still error).
+- **B. Restore strict rejection.** Make `capture`/`restore_into` return `InvalidTimestamp` when `now < progression_reference`, stop repairing skewed/future data on decode and restore, and update the in-crate repair tests.
+- Check `PARITY_MATRIX.md` / the Python behaviour; parity should break the tie.
 
-My recommendation: **A**, because the source and its own unit tests already agree on it and it avoids bricking saved characters, but only if the owner confirms the Python parity.
+My recommendation: **A**, but only after Python parity is confirmed.
 
 ## Next steps
 
 1. Owner picks A or B (one writer on `rust/emotional_engine`, per tracker rule 1).
-2. Read `tests/contracts.rs` and `tests/self_awareness.rs` to list the 8 remaining failing tests and confirm they share this cause.
-3. Run `cargo test -p kira-emotional-engine` (Windows/Linux) after the change; record counts in KRP-082.
+2. Run `cargo test -p kira-emotional-engine --tests 2>&1 | grep -E "FAILED|failed"` and record the 11 exact names here; then edit only those assertions.
+3. Record the post-change counts in KRP-082.
