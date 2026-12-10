@@ -1,5 +1,7 @@
 //! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
+use kira_app::brain::{BrainSettings, PromptRouteInfo, PromptRouteKind, UserNameReader};
+use kira_app::brain_runtime::BrainHandle;
 use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
 use kira_app::events::EventHub;
 use kira_app::session::{SessionContext, SessionHandle};
@@ -52,6 +54,14 @@ pub trait ChatStore: Send + Sync {
     ) -> Result<Vec<Message>, String>;
 }
 
+
+#[derive(Clone)]
+pub struct BrainChatConfig {
+    pub handle: BrainHandle,
+    pub settings_for_character: Arc<dyn Fn(&str) -> BrainSettings + Send + Sync>,
+    pub memory: Arc<dyn UserNameReader>,
+}
+
 pub type Planner = dyn Fn(&str) -> Vec<Route> + Send + Sync;
 pub type SharedPrompt = dyn PromptPort + Send + Sync;
 
@@ -76,6 +86,7 @@ pub struct ChatService {
     prompt: Arc<SharedPrompt>,
     gateway: Arc<ModelGateway>,
     planner: Arc<Planner>,
+    brain: Mutex<Option<BrainChatConfig>>,
     queues: Mutex<ChatQueues>,
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
@@ -87,6 +98,14 @@ pub struct ChatService {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+
+fn unix_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 fn bad(msg: &str) -> IpcError {
@@ -113,6 +132,7 @@ impl ChatService {
             prompt,
             gateway,
             planner,
+            brain: Mutex::new(None),
             queues: Mutex::new(ChatQueues::new(max_pending)),
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
@@ -120,6 +140,16 @@ impl ChatService {
             counter: AtomicU64::new(0),
             timeout: Duration::from_secs(120),
         })
+    }
+
+    /// Install the Runtime-owned Brain facade before the host begins dispatching requests.
+    pub fn attach_brain(&self, config: BrainChatConfig) -> Result<(), &'static str> {
+        let mut current = lock(&self.brain);
+        if current.is_some() {
+            return Err("Brain is already attached to this ChatService");
+        }
+        *current = Some(config);
+        Ok(())
     }
 
     fn emit(&self, kind: &'static str, job: &Job, payload: Value) {
@@ -336,6 +366,15 @@ impl ChatService {
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             history.push(Message::new("user", &job.text));
         }
+        let brain_config = lock(&self.brain).clone();
+        let brain_decision = brain_config.as_ref().and_then(|config| {
+            let settings = (config.settings_for_character)(character);
+            let has_attachment = !job.files.is_empty() || !job.images.is_empty();
+            config
+                .handle
+                .decide(&job.text, Some("chat"), false, false, has_attachment, &settings)
+                .ok()
+        });
         let ctx = build(
             &*self.prompt,
             &ContextRequest {
@@ -352,9 +391,35 @@ impl ChatService {
             },
         );
         let plan = (self.planner)(character);
+        let system_prompt = match (brain_config.as_ref(), brain_decision.as_ref()) {
+            (Some(config), Some(decision)) => {
+                let route = plan.first().map(|route| PromptRouteInfo {
+                    kind: match route.kind {
+                        kira_chat::route::Kind::Local => PromptRouteKind::Local,
+                        kira_chat::route::Kind::Cloud => PromptRouteKind::Remote,
+                    },
+                    // The current route contract does not expose model context capacity.
+                    // Local capacity therefore remains unknown and Deep prompt injection
+                    // is suppressed conservatively by the Brain policy.
+                    context_size: None,
+                });
+                let now = unix_now();
+                config
+                    .handle
+                    .extend_prompt(
+                        job.scope.character.clone(),
+                        &ctx.system_prompt,
+                        decision,
+                        route.as_ref(),
+                        now,
+                    )
+                    .unwrap_or_else(|_| ctx.system_prompt.clone())
+            }
+            _ => ctx.system_prompt.clone(),
+        };
         self.emit("request_started", job, json!({"request_id": rid}));
         let model = ModelRequest {
-            system_prompt: ctx.system_prompt,
+            system_prompt,
             messages: ctx.messages,
             repeatable: false,
             timeout: self.timeout,
@@ -375,7 +440,7 @@ impl ChatService {
             .run(&plan, &model, &job.token.flag(), &mut emit_chunk);
         match outcome {
             Run::Completed { text, route_id } => {
-                if let Ok(id) =
+                let reply_saved = if let Ok(id) =
                     self.store
                         .append_turn(character, &job.conversation, "assistant", &text, &rid)
                 {
@@ -384,6 +449,28 @@ impl ChatService {
                         job,
                         json!({"request_id": rid, "role": "assistant", "message_id": id}),
                     );
+                    true
+                } else {
+                    false
+                };
+                if reply_saved {
+                    if let (Some(config), Some(decision)) =
+                        (brain_config.as_ref(), brain_decision.as_ref())
+                    {
+                        // The current Rust Chat path has no tool-call outcomes yet. The
+                        // review still checks character identity; tool failures are added
+                        // when the KRP-018 native-tool turn contract is wired.
+                        let _ = config.handle.review_completed_turn(
+                            job.scope.character.clone(),
+                            decision,
+                            &text,
+                            &[],
+                            Some("chat"),
+                            false,
+                            config.memory.as_ref(),
+                            unix_now(),
+                        );
+                    }
                 }
                 finish(
                     Status::Completed,
