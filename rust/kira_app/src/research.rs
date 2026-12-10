@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+pub const SESSION_SCHEMA_VERSION: u32 = 1;
 pub const SESSION_TTL_SECONDS: i64 = 24 * 60 * 60;
 pub const SEARCH_FRESH_TTL_SECONDS: i64 = 10 * 60;
 pub const SEARCH_STABLE_TTL_SECONDS: i64 = 6 * 60 * 60;
@@ -205,7 +206,7 @@ pub struct ResearchSession {
 impl ResearchSession {
     fn new(topic: String, limits: ResearchLimits, wall_now: i64, mono_now: Duration) -> Self {
         Self {
-            schema_version: 1,
+            schema_version: SESSION_SCHEMA_VERSION,
             topic,
             status: ResearchStatus::Running,
             created_at: wall_now,
@@ -287,6 +288,72 @@ impl ResearchSession {
 
     fn remaining_chars(&self) -> usize {
         self.limits.max_chars.saturating_sub(self.usage.chars)
+    }
+
+    fn valid_persisted_state(&self) -> bool {
+        let finding_count = self.findings.values().map(Vec::len).sum::<usize>();
+        let citation_set = self.citation_order.iter().collect::<BTreeSet<_>>();
+        self.schema_version == SESSION_SCHEMA_VERSION
+            && !self.topic.trim().is_empty()
+            && self.topic.chars().count() <= 500
+            && !self.topic.chars().any(char::is_control)
+            && self.limits == self.limits.clamped()
+            && self.usage.searches <= self.limits.max_searches
+            && self.usage.pages <= self.limits.max_pages
+            && self.usage.chars <= self.limits.max_chars
+            && self.subtopics.len() <= 64
+            && self.done_subtopics.len() <= 64
+            && self.searches.len() <= 64
+            && self.pages.len() <= 64
+            && self.user_urls.len() <= 24
+            && self.citation_order.len() <= MAX_CITATIONS
+            && citation_set.len() == self.citation_order.len()
+            && self.citation_order.iter().all(|url| valid_http_url(url))
+            && self.user_urls.iter().all(|url| valid_http_url(url))
+            && self.errors.len() <= 64
+            && self.engine_note.chars().count() <= 500
+            && self.stop_reason.chars().count() <= 120
+            && self.rounds <= 256
+            && finding_count <= MAX_FINDINGS
+            && self.searches.iter().all(|(key, entry)| {
+                key == &search_key(&entry.query, entry.kind)
+                    && !entry.query.is_empty()
+                    && entry.query.chars().count() <= MAX_QUERY_CHARS
+                    && entry.provider.chars().count() <= 80
+                    && entry.results.len() <= MAX_SEARCH_RESULTS
+                    && entry.results.iter().all(|hit| {
+                        valid_http_url(&hit.url)
+                            && hit.title.chars().count() <= 300
+                            && hit.snippet.chars().count() <= 1_000
+                            && hit.publisher.chars().count() <= 160
+                            && hit.published_at.chars().count() <= 80
+                            && hit.source_kind.chars().count() <= 40
+                            && hit.credibility.is_none_or(|value| value <= 100)
+                    })
+            })
+            && self.pages.iter().all(|(key, page)| {
+                key == &page.url
+                    && valid_http_url(&page.url)
+                    && page.title.chars().count() <= 300
+                    && page.publisher.chars().count() <= 160
+                    && page.published_at.chars().count() <= 80
+                    && page.excerpt.chars().count() <= MAX_PAGE_EXCERPT_CHARS
+                    && page.links.len() <= MAX_PAGE_LINKS
+                    && page.links.iter().all(|url| valid_http_url(url))
+            })
+            && self.findings.iter().all(|(topic, entries)| {
+                !topic.is_empty()
+                    && topic.chars().count() <= 200
+                    && entries.iter().all(|finding| {
+                        finding.topic == *topic
+                            && !finding.text.is_empty()
+                            && finding.text.chars().count() <= 4_000
+                            && finding.sources.len() <= 24
+                            && finding.sources.iter().all(|source| {
+                                *source > 0 && (*source as usize) <= self.citation_order.len()
+                            })
+                    })
+            })
     }
 }
 
