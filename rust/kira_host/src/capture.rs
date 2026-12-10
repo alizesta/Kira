@@ -12,6 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CAPTURE_PIXELS: usize = 16_777_216;
 const WORKER_STOP_TIMEOUT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug)]
@@ -384,11 +385,11 @@ fn capture_window_rect(
     if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
         return Err(CaptureError::InvalidFrame);
     }
-    let byte_len = (width as usize)
+    let pixel_count = (width as usize)
         .checked_mul(height as usize)
-        .and_then(|pixels| pixels.checked_mul(4))
-        .filter(|bytes| *bytes <= 8192 * 8192 * 4)
+        .filter(|pixels| *pixels <= MAX_CAPTURE_PIXELS)
         .ok_or(CaptureError::InvalidFrame)?;
+    let byte_len = pixel_count.checked_mul(4).ok_or(CaptureError::InvalidFrame)?;
     unsafe {
         let screen_dc = GetDC(std::ptr::null_mut());
         if screen_dc.is_null() {
@@ -406,7 +407,7 @@ fn capture_window_rect(
             return Err(CaptureError::CaptureFailed);
         }
         let old = SelectObject(memory_dc, bitmap);
-        if old.is_null() {
+        if old.is_null() || old as isize == -1 {
             let _ = DeleteObject(bitmap);
             let _ = DeleteDC(memory_dc);
             let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
