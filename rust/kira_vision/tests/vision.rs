@@ -158,6 +158,36 @@ fn newest_frame_wins_and_decision_is_idempotent() {
 }
 
 #[test]
+fn runtime_budget_updates_apply_to_subsequent_frames() {
+    let mut orchestrator = Orchestrator::new(
+        1,
+        Duration::from_secs(2),
+        Budget::default(),
+    );
+    orchestrator.set_budget(Budget {
+        per_minute: 1,
+        min_interval: Duration::ZERO,
+    });
+    let first = orchestrator.context("kira", Duration::from_secs(1));
+    assert_eq!(
+        orchestrator.decide(&first, false, true, Duration::from_secs(1)),
+        Route::Analysis
+    );
+    assert!(orchestrator.enqueue(FrameJob {
+        context: first.clone(),
+        payload: vec![1, 2, 3],
+    }));
+    let job = orchestrator.take().unwrap();
+    orchestrator.finish(&job.context.frame_id);
+
+    let second = orchestrator.context("kira", Duration::from_secs(2));
+    assert_eq!(
+        orchestrator.decide(&second, false, true, Duration::from_secs(2)),
+        Route::Drop("frame_budget_exhausted")
+    );
+}
+
+#[test]
 fn budget_and_freshness_drop_frames() {
     let mut o = orch();
     job(&mut o, "s1", s(0));
