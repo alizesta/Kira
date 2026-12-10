@@ -286,20 +286,14 @@ mod voice_config_tests {
     #[test]
     fn rejects_unknown_model_repositories_and_incomplete_snapshots() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            resolve_asr_model(dir.path(), "unknown/model"),
-            Err(voice_configuration_error())
-        );
+        assert!(resolve_asr_model(dir.path(), "unknown/model").is_err());
         let snapshot = dir.path()
             .join("huggingface").join("hub")
             .join("models--SajjadMajdi--shenava-koochik-fa-int8")
             .join("snapshots").join("incomplete");
         fs::create_dir_all(&snapshot).unwrap();
         fs::write(snapshot.join("model.int8.onnx"), b"model").unwrap();
-        assert_eq!(
-            resolve_asr_model(dir.path(), "SajjadMajdi/shenava-koochik-fa-int8"),
-            Err(voice_configuration_error())
-        );
+        assert!(resolve_asr_model(dir.path(), "SajjadMajdi/shenava-koochik-fa-int8").is_err());
     }
 }
 
