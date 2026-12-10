@@ -6,7 +6,6 @@
   --kira-surface: oklch(20% 0.035 285 / 76%);
   --kira-surface-raised: oklch(24% 0.04 285 / 88%);
   --kira-surface-opaque: oklch(22% 0.035 285);
-  --kira-surface-opaque: oklch(22% 0.035 285);
   --kira-contrast-accent-bg: var(--kira-accent-strong);
   --kira-contrast-accent-text: var(--kira-text);
   --kira-text: oklch(96% 0.012 285);
