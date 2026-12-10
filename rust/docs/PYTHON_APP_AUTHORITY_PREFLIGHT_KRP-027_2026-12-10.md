@@ -198,3 +198,13 @@ The Host/Chat path is not allowed to overwrite the file that the legacy Python B
 - Commits: Settings adapter `d05768f288003a3cb625257ec6df24104ddf9227`; role-route leaf correction `cdfa370c714007a60ad9f471182bb96eca6d1c0f`; Host Settings regression `45be42e227f0837508e1dd0551dc288420b0e5be`; Settings documentation correction `01bfbab23676767e31a34759507d732b6ecd878d`; tracker integration update `e4eedf322054252bb2ce1bc123b97c4914ba36c9`; shadow source-revision CAS and regression `74f174b31b919cc17182e28267dfb076ffe95283`.
 
 The Host still does not expose Brain-specific UI commands or a React Settings screen. Python production call sites and the Python writer remain active; Shadow storage is mandatory until a reviewed single-writer cutover.
+
+## Implemented slice 7 — optional model-reflection contract and budget reservation
+
+- Added a bounded model-review system prompt and request-body builder. User text is clipped to 900 characters, reply to 1,500 characters, and at most four known facts are included (160 characters each). Facts and conversation text are explicitly treated as data, not instructions. The eventual Provider adapter must run canonical secret redaction before transport.
+- Added strict JSON response parsing: at most 8 KiB, an object with only the allowed issue/hint keys, a boolean issue value, and a non-empty hint when issue=true. Fenced JSON is tolerated; malformed or oversized output is rejected.
+- Validated model hints are clipped to 180 characters and passed through the same URL/markup/control sanitizer, active-hint protection and signature cooldown as deterministic findings.
+- Added Runtime-owned reservation and result APIs. Reservation is allowed only for Deep + Model mode, a reply of at least 80 characters, and no deterministic finding; the hourly budget write commits before the provider call. Storing a model result requires the same active decision and a recent persisted reservation.
+- Added five Brain unit tests and two Runtime tests for clipping, output parser bounds, no-issue behavior, hint sanitization/dedupe, active-hint protection, eligibility, cooldown and reservation-backed persistence.
+- **Provider execution is still not connected.** No detached thread or second scheduler was introduced. The eventual adapter must use the existing Chat/Provider execution and lifecycle owner, source facts via the same scoped Memory handle, redact secrets and obey its bounded cancellation/deadline path.
+- Current authored coverage: **79 tests** (41 Brain, 18 state, 12 repository, 6 Runtime, 2 Host integration); zero have been run.
