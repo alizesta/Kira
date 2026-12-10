@@ -14,6 +14,11 @@ fn write_redacted_panic_notice(output: &mut impl Write) -> std::io::Result<()> {
     writeln!(output, "kira-hostd: panic captured; details redacted")
 }
 
+fn write_line(output: &mut impl Write, line: &str) -> std::io::Result<()> {
+    writeln!(output, "{line}")?;
+    output.flush()
+}
+
 fn drain_events_until_stopped(
     host: Arc<Host>,
     output: Arc<Mutex<std::io::Stdout>>,
@@ -22,8 +27,7 @@ fn drain_events_until_stopped(
     while !stop.load(Ordering::Acquire) {
         for line in host.drain_events(&iso_now()) {
             let mut writer = output.lock().map_err(|_| ())?;
-            writeln!(writer, "{line}").map_err(|_| ())?;
-            writer.flush().map_err(|_| ())?;
+            write_line(&mut *writer, &line).map_err(|_| ())?;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -101,14 +105,26 @@ fn main() -> ExitCode {
         }
     };
 
-    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+    let mut io_succeeded = true;
+    for input in std::io::stdin().lock().lines() {
+        let line = match input {
+            Ok(line) => line,
+            Err(_) => {
+                io_succeeded = false;
+                break;
+            }
+        };
         if line.trim().is_empty() {
             continue;
         }
         let response = host.handle(&line);
-        if let Ok(mut writer) = out.lock() {
-            let _ = writeln!(writer, "{response}");
-            let _ = writer.flush();
+        let output_succeeded = out
+            .lock()
+            .map(|mut writer| write_line(&mut *writer, &response).is_ok())
+            .unwrap_or(false);
+        if !output_succeeded {
+            io_succeeded = false;
+            break;
         }
     }
 
@@ -126,7 +142,7 @@ fn main() -> ExitCode {
     };
     host.close();
     runtime.shutdown();
-    if !event_worker_stopped || startup_health.mark_clean_shutdown().is_err() {
+    if !io_succeeded || !event_worker_stopped || startup_health.mark_clean_shutdown().is_err() {
         eprintln!("kira-hostd: clean-shutdown acknowledgement failed");
         return ExitCode::from(5);
     }
@@ -135,7 +151,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::write_redacted_panic_notice;
+    use super::{write_line, write_redacted_panic_notice};
     use std::io::{self, Write};
 
     struct FailingWriter;
@@ -148,6 +164,11 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed"))
         }
+    }
+
+    #[test]
+    fn response_line_writer_propagates_broken_pipe_errors() {
+        assert!(write_line(&mut FailingWriter, "response").is_err());
     }
 
     #[test]
