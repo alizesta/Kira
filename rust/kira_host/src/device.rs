@@ -699,20 +699,27 @@ where
                     } else {
                         None
                     };
-                    let decision = command_voice.open_route(
-                        requested,
-                        local_config,
-                        live_config,
-                        allow_local_fallback,
-                    ).map_err(|error| {
-                        IpcError::new(error.code(), error.safe_message(), false)
-                    })?;
+                    let worker_voice = command_voice.clone();
+                    std::thread::Builder::new()
+                        .name("kira-voice-route-open".to_owned())
+                        .spawn(move || {
+                            let _ = worker_voice.open_route(
+                                requested,
+                                local_config,
+                                live_config,
+                                allow_local_fallback,
+                            );
+                        })
+                        .map_err(|_| IpcError::new(
+                            "voice.worker_unavailable",
+                            "Voice startup worker could not be created.",
+                            true,
+                        ))?;
                     Ok(json!({
                         "operation": operation,
-                        "started": true,
-                        "requested_route": decision.requested.as_str(),
-                        "route": decision.active.as_str(),
-                        "fallback_reason": decision.fallback_reason
+                        "accepted": true,
+                        "opening": true,
+                        "requested_route": requested.as_str()
                     }))
                 }
                 "stop" | "stop_primary" | "stop_capture" | "release_output_for_live_route" => {
@@ -818,7 +825,9 @@ where
                 "phase": phase,
                 "opening": status.opening,
                 "active_route": route,
-                "device_open": route.is_some()
+                "device_open": route.is_some(),
+                "last_error_code": status.last_error_code,
+                "last_error_message": status.last_error_message
             }))
         }),
     )?;
