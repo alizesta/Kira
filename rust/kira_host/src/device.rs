@@ -607,6 +607,7 @@ where
     let command_voice = voice.clone();
     let command_settings = h.clone();
     let command_inventory = device_inventory.clone();
+    let command_profiles = profiles.clone();
     let command_data_dir = data_dir.clone();
     d.register(
         "voice.command",
@@ -619,14 +620,40 @@ where
                         None if operation == "start_capture" => "local".to_owned(),
                         None => setting_string(&command_settings, "voice_engine")?,
                     };
-                    if route != "local" {
-                        return Err(unavailable("Gemini Live session configuration"));
-                    }
-                    let config = local_voice_config(&command_settings, &command_data_dir)?;
-                    command_voice.open_local(config).map_err(|error| {
+                    let requested = match route.as_str() {
+                        "local" => VoiceRoute::Local,
+                        "gemini_live" => VoiceRoute::GeminiLive,
+                        _ => return Err(invalid("unsupported voice route")),
+                    };
+                    let allow_local_fallback = setting_value(&command_settings, "voice_local_fallback")
+                        .ok().and_then(|value| value.as_bool()).unwrap_or(false);
+                    let local_config = if requested == VoiceRoute::Local {
+                        Some(local_voice_config(&command_settings, &command_data_dir)?)
+                    } else if allow_local_fallback {
+                        local_voice_config(&command_settings, &command_data_dir).ok()
+                    } else {
+                        None
+                    };
+                    let live_config = if requested == VoiceRoute::GeminiLive {
+                        gemini_live_config(&command_settings, &command_profiles)
+                    } else {
+                        None
+                    };
+                    let decision = command_voice.open_route(
+                        requested,
+                        local_config,
+                        live_config,
+                        allow_local_fallback,
+                    ).map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
                     })?;
-                    Ok(json!({"operation": operation, "started": true, "route": "local"}))
+                    Ok(json!({
+                        "operation": operation,
+                        "started": true,
+                        "requested_route": decision.requested.as_str(),
+                        "route": decision.active.as_str(),
+                        "fallback_reason": decision.fallback_reason
+                    }))
                 }
                 "stop" | "stop_primary" | "stop_capture" | "release_output_for_live_route" => {
                     command_voice.close_active().map_err(|error| {
