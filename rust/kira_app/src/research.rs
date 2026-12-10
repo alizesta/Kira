@@ -248,6 +248,16 @@ impl ResearchSession {
         self.updated_at = wall_now;
     }
 
+    fn checkpoint_elapsed(&mut self, mono_now: Duration) {
+        if let Some(started) = self.run_started_at {
+            self.usage.elapsed_seconds = self
+                .usage
+                .elapsed_seconds
+                .saturating_add(mono_now.saturating_sub(started).as_secs());
+            self.run_started_at = Some(mono_now);
+        }
+    }
+
     fn add_citation(&mut self, url: &str) -> Result<u32, ResearchError> {
         if let Some(index) = self.citation_order.iter().position(|known| known == url) {
             return Ok(index as u32 + 1);
@@ -564,6 +574,11 @@ impl ResearchStore {
             if session.status != ResearchStatus::Running {
                 return Err(ResearchError::NotRunning);
             }
+            if !session.citation_order.iter().any(|known| known == url)
+                && session.citation_order.len() >= MAX_CITATIONS
+            {
+                return Err(ResearchError::LimitExceeded("citations"));
+            }
             if session.user_urls.len() >= 24 && !session.user_urls.contains(url) {
                 return Err(ResearchError::LimitExceeded("user URLs"));
             }
@@ -635,7 +650,23 @@ impl ResearchStore {
             if session.status != ResearchStatus::Running {
                 return Err(ResearchError::NotRunning);
             }
+            let new_urls = safe_results
+                .iter()
+                .map(|hit| hit.url.clone())
+                .collect::<BTreeSet<_>>();
+            let new_citations = new_urls
+                .iter()
+                .filter(|url| !session.citation_order.contains(*url))
+                .count();
+            if session.citation_order.len().saturating_add(new_citations) > MAX_CITATIONS {
+                return Err(ResearchError::LimitExceeded("citations"));
+            }
             let key = search_key(&query, kind);
+            if safe_results.is_empty() {
+                session.searches.remove(&key);
+                session.updated_at = wall;
+                return Ok(());
+            }
             let entry = SearchCacheEntry {
                 query: query.clone(),
                 kind,
@@ -694,7 +725,7 @@ impl ResearchStore {
         if !valid_http_url(url) {
             return Err(ResearchError::InvalidInput("page URL"));
         }
-        if links.len() > MAX_PAGE_LINKS * 4 {
+        if links.len() > MAX_PAGE_LINKS {
             return Err(ResearchError::LimitExceeded("page links"));
         }
         self.mutate(scope, |session, wall, mono| {
@@ -703,6 +734,11 @@ impl ResearchStore {
             }
             if !session.known_urls().contains(url) {
                 return Err(ResearchError::UnknownSource);
+            }
+            if !session.citation_order.iter().any(|known| known == url)
+                && session.citation_order.len() >= MAX_CITATIONS
+            {
+                return Err(ResearchError::LimitExceeded("citations"));
             }
             let remaining = session.remaining_chars();
             if remaining == 0 {
@@ -787,6 +823,14 @@ impl ResearchStore {
             if session.status != ResearchStatus::Running {
                 return Err(ResearchError::NotRunning);
             }
+            let unique_sources = source_urls.iter().cloned().collect::<BTreeSet<_>>();
+            let new_citations = unique_sources
+                .iter()
+                .filter(|url| !session.citation_order.contains(*url))
+                .count();
+            if session.citation_order.len().saturating_add(new_citations) > MAX_CITATIONS {
+                return Err(ResearchError::LimitExceeded("citations"));
+            }
             let mut sources = Vec::new();
             for url in source_urls {
                 if !session.known_urls().contains(url) {
@@ -847,6 +891,7 @@ impl ResearchStore {
                 return Err(ResearchError::Expired);
             }
             output = Some(update(session, wall, mono)?);
+            session.checkpoint_elapsed(mono);
             Ok(())
         })?;
         output.ok_or(ResearchError::Repository("research operation returned no value"))
@@ -1123,12 +1168,23 @@ mod tests {
         let (store, clock, scope) = setup();
         start(&store, &scope);
         store
-            .record_search(&scope, "today in news", SearchKind::News, "Tavily", &[hit("https://example.com/news")])
+            .record_search(&scope, "today in news", SearchKind::News, "Tavily", true, &[hit("https://example.com/news")])
             .unwrap();
         assert!(store.cached_search(&scope, "TODAY in news", SearchKind::News, true).unwrap().is_some());
         clock.advance(Duration::from_secs((SEARCH_FRESH_TTL_SECONDS + 1) as u64));
         assert!(store.cached_search(&scope, "today in news", SearchKind::News, true).unwrap().is_none());
-        assert!(store.cached_search(&scope, "today in news", SearchKind::News, false).unwrap().is_some());
+        assert!(store.cached_search(&scope, "today in news", SearchKind::News, false).unwrap().is_none());
+    }
+
+    #[test]
+    fn stable_search_cache_keeps_its_longer_ttl() {
+        let (store, clock, scope) = setup();
+        start(&store, &scope);
+        store
+            .record_search(&scope, "stable docs", SearchKind::Docs, "Provider", false, &[hit("https://example.com/docs")])
+            .unwrap();
+        clock.advance(Duration::from_secs((SEARCH_FRESH_TTL_SECONDS + 1) as u64));
+        assert!(store.cached_search(&scope, "stable docs", SearchKind::Docs, false).unwrap().is_some());
     }
 
     #[test]
@@ -1152,7 +1208,7 @@ mod tests {
         store.register_user_url(&scope, url).unwrap();
         assert!(store.can_open_url(&scope, url).unwrap());
         store
-            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit("https://example.com/from-search")])
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", false, &[hit("https://example.com/from-search")])
             .unwrap();
         assert!(store.can_open_url(&scope, "https://example.com/from-search").unwrap());
         assert!(!store.can_open_url(&scope, "https://attacker.invalid/redirect-target").unwrap());
