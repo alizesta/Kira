@@ -9,4 +9,5 @@ license = "LicenseRef-Proprietary"
 [dependencies]
 kira-core = { path = "../kira-core" }
 regex = "1"
+serde_json = "1"
 url = "2"

@@ -5,11 +5,13 @@
 //! * `resolver`    — DNS and peer validation behind a `HostResolver` port;
 //! * `fetch`       — the bounded manual-redirect fetch algorithm behind an `HttpTransport` port;
 //! * `privacy`     — outbound query / address secret and private-data refusal;
-//! * `provenance`  — only user-written or same-research addresses may be opened.
+//! * `provenance`  — only user-written or same-research addresses may be opened;
+//! * `mcp`         — `kira_mcp.json` reader and JSON-RPC/MCP message rules (no process, no socket).
 //!
 //! No socket is opened here. Real network access is an adapter that implements the ports.
 pub mod error;
 pub mod fetch;
+pub mod mcp;
 pub mod privacy;
 pub mod provenance;
 pub mod resolver;
