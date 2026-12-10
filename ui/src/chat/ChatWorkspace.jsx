@@ -665,6 +665,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const event = envelope.event || {};
       const eventCharacter = event.character_id || event.payload?.character_id;
       if (eventCharacter && activeCharacterRef.current && eventCharacter !== activeCharacterRef.current) return;
+      const eventSession = event.session_id || event.payload?.session_id;
+      if (eventSession && activeSessionRef.current && eventSession !== activeSessionRef.current) return;
       const type = event.event_type;
       if (type === "chat.activity") {
         const payload = event.payload || {};
