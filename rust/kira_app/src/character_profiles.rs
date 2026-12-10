@@ -293,7 +293,7 @@ where
         seed_profiles: Vec<CharacterProfile>,
         requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
-        Self::open_with_seed_profiles(repository, cleaner, default_kira, default_builtins, requested_active)
+        Self::open_with_seed_profiles(repository, cleaner, default_kira, seed_profiles, requested_active)
     }
 
     pub fn open_with_seed_profiles(
