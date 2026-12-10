@@ -105,10 +105,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![kira_host_dispatch])
         .setup(|app| {
-            let icon = app
-                .default_window_icon()
-                .cloned()
-                .ok_or_else(|| io::Error::other("Kira application icon is missing"))?;
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../../../assets/kira_icon.png"))?;
             let show_item = MenuItem::with_id(app, "show", "Show Kira", true, None::<&str>)?;
             let hide_item = MenuItem::with_id(app, "hide", "Hide Kira", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Kira", true, None::<&str>)?;
