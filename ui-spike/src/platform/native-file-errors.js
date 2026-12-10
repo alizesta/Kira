@@ -19,7 +19,8 @@ export function formatNativeFileError(detail, locale = "fa") {
   const messages = locale === "fa" ? MESSAGES.fa : MESSAGES.en;
   const reason = String(detail?.reason || "");
   const name = String(detail?.name || "");
-  return messages[reason]?.(name) || (locale === "fa"
+  const formatter = Object.prototype.hasOwnProperty.call(messages, reason) ? messages[reason] : null;
+  return (typeof formatter === "function" ? formatter(name) : "") || (locale === "fa"
     ? "خطا در دریافت فایل از سیستم."
     : "Could not receive the file from the operating system.");
 }
