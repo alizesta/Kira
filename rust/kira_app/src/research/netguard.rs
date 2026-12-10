@@ -55,7 +55,7 @@ pub trait ResearchResolver: Send + Sync {
 pub struct SystemResearchResolver;
 impl ResearchResolver for SystemResearchResolver {
     fn resolve(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
-        (host, port).to_socket_addrs().map(Iterator::collect)
+        (host, port).to_socket_addrs().map(|addresses| addresses.collect())
     }
 }
 
@@ -200,7 +200,10 @@ fn has_sensitive_query_parameter(url: &Url) -> bool {
         "passwd", "pwd", "auth", "authorization", "session", "sid", "signature",
         "sig", "credential",
     ];
-    url.query_pairs().any(|(key, _)| SENSITIVE.contains(&key.to_ascii_lowercase().as_str()))
+    url.query_pairs().any(|(key, _)| {
+        let normalized = key.to_ascii_lowercase();
+        SENSITIVE.iter().any(|candidate| *candidate == normalized)
+    })
 }
 
 fn ipv4_in_subnet(address: Ipv4Addr, network: Ipv4Addr, prefix: u8) -> bool {
