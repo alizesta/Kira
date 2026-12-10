@@ -951,6 +951,54 @@ mod tests {
 
 
     #[test]
+    fn close_active_cancels_an_in_flight_voice_open_and_restores_ready_state() {
+        let mut service = VoiceRuntimeService::new();
+        crate::Service::recover(&mut service).unwrap();
+        crate::Service::start(&mut service).unwrap();
+        let handle = service.handle();
+        {
+            let mut state = handle.lock().unwrap();
+            state.opening = true;
+        }
+
+        assert_eq!(handle.close_active(), Ok(()));
+        let stopping = handle.status().unwrap();
+        assert_eq!(stopping.phase, VoicePhase::Stopping);
+        assert!(stopping.opening);
+
+        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::OpenPanicked));
+        let cancelled = handle.status().unwrap();
+        assert_eq!(cancelled.phase, VoicePhase::Ready);
+        assert!(!cancelled.opening);
+        assert_eq!(cancelled.last_error_code, Some("voice.initialization_failed"));
+        crate::Service::stop(&mut service);
+    }
+
+    #[test]
+    fn runtime_shutdown_is_bounded_while_a_voice_route_is_opening() {
+        let mut service = VoiceRuntimeService::new();
+        crate::Service::recover(&mut service).unwrap();
+        crate::Service::start(&mut service).unwrap();
+        let handle = service.handle();
+        {
+            let mut state = handle.lock().unwrap();
+            state.opening = true;
+        }
+
+        let started = std::time::Instant::now();
+        crate::Service::stop(&mut service);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let stopped = handle.status().unwrap();
+        assert_eq!(stopped.phase, VoicePhase::Stopped);
+        assert!(stopped.opening);
+
+        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::OpenPanicked));
+        let settled = handle.status().unwrap();
+        assert_eq!(settled.phase, VoicePhase::Stopped);
+        assert!(!settled.opening);
+    }
+
+    #[test]
     fn kitten_profile_uses_piper_for_persian_and_keeps_its_local_fallback_model() {
         let profile = ResolvedVoiceProfile::from_settings(
             "ren",
