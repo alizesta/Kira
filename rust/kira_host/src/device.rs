@@ -510,6 +510,7 @@ where
                 "start" | "start_capture" => {
                     let route = match p(r, "route").and_then(Value::as_str) {
                         Some(route) => route.to_owned(),
+                        None if operation == "start_capture" => "local".to_owned(),
                         None => setting_string(&command_settings, "voice_engine")?,
                     };
                     if route != "local" {
@@ -537,6 +538,11 @@ where
                     let route = p(r, "route").and_then(Value::as_str).unwrap_or_default();
                     if !["local", "gemini_live"].contains(&route) {
                         return Err(invalid("unsupported voice route"));
+                    }
+                    if command_voice.status().ok().and_then(|status| status.active_route).is_some() {
+                        command_voice.close_active().map_err(|error| {
+                            IpcError::new(error.code(), error.safe_message(), false)
+                        })?;
                     }
                     command_settings.with(|store| store.set("voice_engine", json!(route), None))
                         .map_err(|_| IpcError::new("voice.settings", "Voice route could not be saved.", false))?;
