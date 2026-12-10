@@ -51,6 +51,8 @@ function normalizeEvent(rawValue) {
       kind: "stream",
       stream: {
         request_id: typeof payload.request_id === "string" ? payload.request_id : undefined,
+        character_id: typeof envelope.character_id === "string" ? envelope.character_id : undefined,
+        session_id: typeof envelope.session_id === "string" ? envelope.session_id : undefined,
         sequence,
         chunk: typeof payload.chunk === "string" ? payload.chunk : "",
         done: false
