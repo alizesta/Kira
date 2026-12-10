@@ -11,7 +11,11 @@ use kira_voice_runtime::{
     LocalVoiceRuntime, RouteCapabilities, RouteDecision, TtsEngine, TtsEngineKind,
     TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::sync::mpsc::{sync_channel, Receiver};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -389,6 +393,7 @@ pub struct VoiceHandle {
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
     tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
     crash_evidence: Option<CrashEvidenceHandle>,
+    events: Arc<Mutex<VecDeque<Value>>>,
 }
 
 pub fn plan_voice_route(
@@ -405,6 +410,12 @@ pub fn plan_voice_route(
 }
 
 impl VoiceHandle {
+    pub fn drain_events(&self, limit: usize) -> Result<Vec<Value>, VoiceError> {
+        let mut events = self.events.lock().map_err(|_| VoiceError::LockPoisoned)?;
+        let count = limit.clamp(1, 128).min(events.len());
+        Ok(events.drain(..count).collect())
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, VoiceState>, VoiceError> {
         self.shared.state.lock().map_err(|_| VoiceError::LockPoisoned)
     }
@@ -782,6 +793,10 @@ pub struct VoiceRuntimeService {
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
     tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
     crash_evidence: Option<CrashEvidenceHandle>,
+    events: Arc<Mutex<VecDeque<Value>>>,
+    poller_stop: Arc<(Mutex<bool>, Condvar)>,
+    poller: Option<JoinHandle<()>>,
+    poller_done: Option<Receiver<()>>,
 }
 
 impl VoiceRuntimeService {
@@ -802,6 +817,10 @@ impl VoiceRuntimeService {
             tts_engine_factory: None,
             tts_engine_factory_with_exit_observer: None,
             crash_evidence: None,
+            events: Arc::new(Mutex::new(VecDeque::new())),
+            poller_stop: Arc::new((Mutex::new(false), Condvar::new())),
+            poller: None,
+            poller_done: None,
         }
     }
 
@@ -858,6 +877,115 @@ impl VoiceRuntimeService {
                 .as_ref()
                 .map(Arc::clone),
             crash_evidence: self.crash_evidence.clone(),
+            events: Arc::clone(&self.events),
+        }
+    }
+
+    fn start_poller(&mut self) -> Result<(), String> {
+        if self.poller.is_some() {
+            return Ok(());
+        }
+        if let Ok(mut stop) = self.poller_stop.0.lock() {
+            *stop = false;
+        }
+        let handle = self.handle();
+        let events = Arc::clone(&self.events);
+        let stop = Arc::clone(&self.poller_stop);
+        let (done_tx, done_rx) = sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("kira-voice-event-poller".to_owned())
+            .spawn(move || {
+                loop {
+                    let stopped = match stop.0.lock() {
+                        Ok(stopped) => *stopped,
+                        Err(poisoned) => *poisoned.into_inner(),
+                    };
+                    if stopped {
+                        break;
+                    }
+                    if let Ok(status) = handle.status() {
+                        if status.phase == VoicePhase::Ready {
+                            match status.active_route {
+                                Some(VoiceRoute::Local) => match handle.poll_local() {
+                                    Ok(items) => {
+                                        for event in items {
+                                            enqueue_voice_event(&events, json!({
+                                                "kind": event.kind,
+                                                "turn_epoch": event.turn_epoch,
+                                                "request_id": event.request_id,
+                                                "text": event.text,
+                                                "code": event.code,
+                                                "message": event.message
+                                            }));
+                                        }
+                                    }
+                                    Err(error) => {
+                                        handle.record_error(&error);
+                                    }
+                                },
+                                Some(VoiceRoute::GeminiLive) => match handle.drain_live_events() {
+                                    Ok(items) => {
+                                        for message in items {
+                                            enqueue_voice_event(&events, json!({
+                                                "kind": "live",
+                                                "message": message
+                                            }));
+                                        }
+                                    }
+                                    Err(error) => {
+                                        handle.record_error(&error);
+                                    }
+                                },
+                                None => {}
+                            }
+                        }
+                    }
+                    let (lock, wake) = &*stop;
+                    let state = match lock.lock() {
+                        Ok(state) => state,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    let (state, _) = match wake.wait_timeout_while(
+                        state,
+                        Duration::from_millis(20),
+                        |state| !*state,
+                    ) {
+                        Ok(result) => result,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    if *state {
+                        break;
+                    }
+                }
+                let _ = done_tx.send(());
+            })
+            .map_err(|_| "Voice event poller could not start".to_owned())?;
+        self.poller = Some(worker);
+        self.poller_done = Some(done_rx);
+        Ok(())
+    }
+
+    fn stop_poller(&mut self) {
+        const POLLER_STOP_TIMEOUT: Duration = Duration::from_millis(500);
+        match self.poller_stop.0.lock() {
+            Ok(mut stop) => {
+                *stop = true;
+                self.poller_stop.1.notify_all();
+            }
+            Err(poisoned) => {
+                let mut stop = poisoned.into_inner();
+                *stop = true;
+                self.poller_stop.1.notify_all();
+            }
+        }
+        if let Some(worker) = self.poller.take() {
+            let finished = self.poller_done.take()
+                .is_some_and(|done| done.recv_timeout(POLLER_STOP_TIMEOUT).is_ok());
+            if finished {
+                let _ = worker.join();
+            } else {
+                drop(worker);
+            }
         }
     }
 }
@@ -896,19 +1024,23 @@ impl crate::Service for VoiceRuntimeService {
     }
 
     fn start(&mut self) -> Result<(), String> {
-        let mut state = self.shared.state.lock()
-            .map_err(|_| "Voice state lock is poisoned".to_owned())?;
-        match state.phase {
-            VoicePhase::Recovered => {
-                state.phase = VoicePhase::Ready;
-                Ok(())
+        {
+            let mut state = self.shared.state.lock()
+                .map_err(|_| "Voice state lock is poisoned".to_owned())?;
+            match state.phase {
+                VoicePhase::Recovered => {
+                    state.phase = VoicePhase::Ready;
+                }
+                VoicePhase::Ready => {}
+                _ => return Err("Voice service must recover before start".to_owned()),
             }
-            VoicePhase::Ready => Ok(()),
-            _ => Err("Voice service must recover before start".to_owned()),
         }
+        self.start_poller()?;
+        Ok(())
     }
 
     fn stop(&mut self) {
+        self.stop_poller();
         const OPEN_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
         let mut state = match self.shared.state.lock() {
             Ok(state) => state,
@@ -941,6 +1073,16 @@ impl crate::Service for VoiceRuntimeService {
         self.shared.changed.notify_all();
         drop(state);
         drop(session);
+    }
+}
+
+fn enqueue_voice_event(events: &Arc<Mutex<VecDeque<Value>>>, event: Value) {
+    const MAX_QUEUED_VOICE_EVENTS: usize = 256;
+    if let Ok(mut events) = events.lock() {
+        if events.len() >= MAX_QUEUED_VOICE_EVENTS {
+            events.pop_front();
+        }
+        events.push_back(event);
     }
 }
 
