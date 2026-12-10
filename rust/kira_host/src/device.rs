@@ -60,6 +60,15 @@ fn fixed(d: &mut Dispatcher, name: &str, v: Value) -> Result<(), String> {
     d.register(name, Box::new(move |_| Ok(v.clone())))
 }
 
+/// The cadence mode lives in a Host-owned file (the shared settings schema has no `vision_mode` key).
+fn read_vision_mode(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("vision_mode.txt"))
+        .ok()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| matches!(t.as_str(), "economic" | "smart" | "fast"))
+        .unwrap_or_else(|| "smart".to_owned())
+}
+
 const VISION_KEYS: [&str; 9] = [
     "desktop_vision_enabled",
     "eye_mode_profile",
@@ -636,6 +645,7 @@ where
     };
     let hh = h.clone();
     let capture_state = capture.clone();
+    let state_dir = data_dir.clone();
     d.register(
         "vision.get_state",
         Box::new(move |_| {
@@ -643,11 +653,13 @@ where
             let values = hh.with(|st| st.get_many(&keys, None)).map_err(|_| {
                 IpcError::new("internal_error", "vision settings unavailable", true)
             })?;
-            Ok(json!({"settings": values, "capture_available": capture_state.available()}))
+            Ok(json!({"settings": values, "capture_available": capture_state.available(),
+                      "vision_mode": read_vision_mode(&state_dir)}))
         }),
     )?;
     // vision.snapshot is the read-only state snapshot (legacy adapter's `snapshot`), not a capture.
     let (snap_settings, snap_capture) = (h.clone(), capture.clone());
+    let snap_dir = data_dir.clone();
     d.register(
         "vision.snapshot",
         Box::new(move |_| {
@@ -656,6 +668,7 @@ where
                 IpcError::new("internal_error", "vision settings unavailable", true)
             })?;
             Ok(json!({"settings": values, "capture_available": snap_capture.available(),
+                      "vision_mode": read_vision_mode(&snap_dir),
                       "eye_mode_enabled": values.get("desktop_vision_enabled").cloned().unwrap_or(json!(false))}))
         }),
     )?;
@@ -729,6 +742,21 @@ where
             Ok(json!({"profile": p(r, "profile")}))
         }),
     )?;
+    let mode_dir = data_dir.clone();
+    d.register(
+        "vision.set_mode",
+        Box::new(move |r| {
+            let mode = p(r, "mode").and_then(Value::as_str).unwrap_or_default();
+            if !matches!(mode, "economic" | "smart" | "fast") {
+                return Err(invalid("mode must be economic, smart or fast"));
+            }
+            let tmp = mode_dir.join("vision_mode.txt.tmp");
+            std::fs::write(&tmp, mode)
+                .and_then(|_| std::fs::rename(&tmp, mode_dir.join("vision_mode.txt")))
+                .map_err(|_| IpcError::new("internal_error", "vision mode could not be saved", true))?;
+            Ok(json!({"mode": mode}))
+        }),
+    )?;
     // Captures are one-shot and bounded (5 s), so no long-lived vision session exists to cancel.
     d.register(
         "vision.cancel_session",
@@ -789,7 +817,6 @@ where
         }),
     )?;
     for (n, w) in [
-        ("vision.set_mode", "the vision mode (no vision_mode key in the Rust settings schema yet)"),
         ("voice.install_model", "voice model installation"),
         ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),
