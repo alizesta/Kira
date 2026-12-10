@@ -87,9 +87,12 @@ function CharacterProfilesPanel({
 
   const load = useCallback(async () => {
     const payload = await client.call("character.list");
+    const snapshot = asRecord(payload);
     const source = Array.isArray(payload)
       ? payload
-      : Object.entries(asRecord(payload)).map(([id, value]) => ({ id, ...asRecord(value) }));
+      : Array.isArray(snapshot.characters)
+        ? snapshot.characters
+        : Object.entries(snapshot).map(([id, value]) => ({ id, ...asRecord(value) }));
     const normalized = source.flatMap(item => {
       const row = asRecord(item);
       const id = text(row.id);
@@ -757,12 +760,13 @@ function SkillsPanel({
 
   const load = useCallback(async () => {
     const payload = await client.call("skills.list");
-    const source = Array.isArray(payload) ? payload : [];
+    const snapshot = asRecord(payload);
+    const source = Array.isArray(payload) ? payload : Array.isArray(snapshot.skills) ? snapshot.skills : [];
     const normalized = source.map(asRecord).filter(item => Boolean(text(item.skill_id) || text(item.id)));
     const flags = await Promise.all(normalized.map(async item => {
       const id = text(item.skill_id, text(item.id));
       const result = await client.call("skills.is_enabled", { skill_id: id, character_id: currentCharacter });
-      return [id, result === true] as const;
+      return [id, result === true || asRecord(result).enabled === true] as const;
     }));
     setSkills(normalized);
     setEnabled(Object.fromEntries(flags));
@@ -781,7 +785,7 @@ function SkillsPanel({
       const result = await client.call("skills.set_enabled", {
         skill_id: skillId, enabled: value, character_id: currentCharacter
       });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core تغییر وضعیت مهارت را نپذیرفت." : "Core rejected the skill state change.");
+      if (!(result === true || asRecord(result).enabled === value)) throw new Error(fa ? "Core تغییر وضعیت مهارت را تأیید نکرد." : "Core did not confirm the skill state change.");
       setEnabled(current => ({ ...current, [skillId]: value }));
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
@@ -792,7 +796,7 @@ function SkillsPanel({
     setStatus("");
     try {
       const result = await client.call("skills.uninstall", { skill_id: skillId });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core حذف مهارت را تأیید نکرد." : "Core did not confirm skill removal.");
+      if (!(result === true || asRecord(result).removed === true)) throw new Error(fa ? "Core حذف مهارت را تأیید نکرد." : "Core did not confirm skill removal.");
       setPendingRemoval("");
       await load();
       setStatus(fa ? "مهارت حذف شد." : "Skill uninstalled.");
