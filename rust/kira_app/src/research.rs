@@ -403,7 +403,89 @@ pub trait ResearchRepository: Send + Sync {
         &self,
         scope: &ResearchScope,
         update: &mut dyn FnMut(&mut Option<ResearchSession>) -> Result<(), ResearchError>,
-    ) -> Result<(), ResearchError>;
+    ) -> Result<(), ResearchError> {
+        let mut state = self.state();
+        let SqliteResearchState {
+            connection,
+            sessions,
+        } = &mut *state;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| ResearchError::Repository("database transaction"))?;
+        let cached = sessions.get(scope).cloned();
+        let current = match cached {
+            Some(session) => Some(session),
+            None => Self::read_session(&transaction, scope)?,
+        };
+        let was_missing = current.is_none();
+        let mut slot = current;
+        // The repository deliberately commits state transitions even when the domain operation
+        // returns an error; budget exhaustion/cancellation must durably save the Paused state.
+        let domain_result = update(&mut slot);
+        if was_missing && slot.is_some() {
+            let stored: i64 = transaction
+                .query_row("SELECT COUNT(*) FROM research_sessions", [], |row| row.get(0))
+                .map_err(|_| ResearchError::Repository("database count"))?;
+            if stored >= MAX_STORED_RESEARCH_SESSIONS {
+                return Err(ResearchError::LimitExceeded("stored research sessions"));
+            }
+        }
+        if let Some(session) = slot.as_ref() {
+            // Check capacity before the transaction commits; a persisted Running session must
+            // never be returned as active when its process-local clock cannot be retained.
+            Self::cache_eviction(sessions, scope, session)?;
+        }
+        match slot.as_ref() {
+            Some(session) => {
+                if !session.valid_persisted_state() {
+                    return Err(ResearchError::Repository("invalid research session state"));
+                }
+                let payload = serde_json::to_string(session)
+                    .map_err(|_| ResearchError::Repository("research serialization"))?;
+                if payload.len() > MAX_PERSISTED_RESEARCH_BYTES {
+                    return Err(ResearchError::LimitExceeded("persisted research size"));
+                }
+                transaction
+                    .execute(
+                        "INSERT INTO research_sessions
+                            (character_id, session_id, schema_version, updated_at, payload)
+                         VALUES (?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT(character_id, session_id) DO UPDATE SET
+                            schema_version=excluded.schema_version,
+                            updated_at=excluded.updated_at,
+                            payload=excluded.payload",
+                        params![
+                            scope.character.as_str(),
+                            scope.session.as_str(),
+                            i64::from(SESSION_SCHEMA_VERSION),
+                            session.updated_at,
+                            payload
+                        ],
+                    )
+                    .map_err(|_| ResearchError::Repository("database write"))?;
+            }
+            None => {
+                transaction
+                    .execute(
+                        "DELETE FROM research_sessions
+                         WHERE character_id = ?1 AND session_id = ?2",
+                        params![scope.character.as_str(), scope.session.as_str()],
+                    )
+                    .map_err(|_| ResearchError::Repository("database delete"))?;
+            }
+        }
+        transaction
+            .commit()
+            .map_err(|_| ResearchError::Repository("database commit"))?;
+
+        match slot {
+            Some(session) => Self::cache_session(sessions, scope.clone(), session)?,
+            None => {
+                sessions.remove(scope);
+            }
+        }
+        domain_result
+    }
     fn clear(&self, scope: &ResearchScope) -> Result<(), ResearchError>;
     fn prune_expired(&self, older_than: i64) -> Result<usize, ResearchError>;
 }
@@ -648,15 +730,15 @@ impl SqliteResearchRepository {
     }
 
     fn cache_session(
-        state: &mut SqliteResearchState,
+        sessions: &mut HashMap<ResearchScope, ResearchSession>,
         scope: ResearchScope,
         session: ResearchSession,
     ) -> Result<(), ResearchError> {
-        let evict = Self::cache_eviction(&state.sessions, &scope, &session)?;
+        let evict = Self::cache_eviction(sessions, &scope, &session)?;
         if let Some(key) = evict {
-            state.sessions.remove(&key);
+            sessions.remove(&key);
         }
-        state.sessions.insert(scope, session);
+        sessions.insert(scope, session);
         Ok(())
     }
 }
@@ -670,7 +752,7 @@ impl ResearchRepository for SqliteResearchRepository {
         let Some(session) = Self::read_session(&state.connection, scope)? else {
             return Ok(None);
         };
-        Self::cache_session(&mut state, scope.clone(), session.clone())?;
+        Self::cache_session(&mut state.sessions, scope.clone(), session.clone())?
         Ok(Some(session))
     }
 
