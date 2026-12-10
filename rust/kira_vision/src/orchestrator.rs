@@ -211,6 +211,12 @@ impl Orchestrator {
         self.in_flight.remove(frame_id);
     }
 
+    /// Release a reservation when capture or downstream processing fails.
+    pub fn abandon(&mut self, frame_id: &str) {
+        self.release(frame_id);
+        self.decisions.remove(frame_id);
+    }
+
     /// Cancel one session: bump its generation and drop its queued frames. Others are untouched.
     pub fn cancel_session(&mut self, session: &str) -> u64 {
         let g = self.generations.entry(session.into()).or_insert(0);
