@@ -268,6 +268,30 @@ impl SkillRegistry {
 }
 
 
+
+/// Prevent Windows device-name and path-normalization aliases even when installing on Unix.
+fn unsafe_windows_component(component: &str) -> bool {
+    if component.is_empty()
+        || component.len() > 240
+        || component.ends_with('.')
+        || component.ends_with(' ')
+    {
+        return true;
+    }
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$" | "CONIN$" | "CONOUT$"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+            | "COM¹" | "COM²" | "COM³" | "LPT¹" | "LPT²" | "LPT³"
+    )
+}
+
 /// Extract an instruction-only Skill ZIP into a private staging directory. The archive is
 /// validated entry-by-entry; never use ZipArchive::extract because Skills have stricter bounds
 /// and symlink policy than generic archive extraction.
@@ -317,7 +341,13 @@ fn extract_zip(source: &Path, destination: &Path) -> Result<(), SkillError> {
         if trimmed_name.is_empty()
             || trimmed_name
                 .split('/')
-                .any(|part| part.is_empty() || part == "." || part == "..")
+                .any(|part| {
+                    part.is_empty()
+                        || part == "."
+                        || part == ".."
+                        || unsafe_windows_component(part)
+                })
+            || raw_name.chars().count() > 1_024
         {
             return invalid("Skill ZIP contains an unsafe path");
         }
