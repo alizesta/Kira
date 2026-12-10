@@ -15,7 +15,7 @@ mod data_dir;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use serde_json::Value;
-use tauri::{Emitter, Manager, State, WindowEvent};
+use tauri::{Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -24,6 +24,88 @@ const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
 #[tauri::command]
 fn kira_host_dispatch(host: State<'_, Arc<Host>>, raw_json: String) -> String {
     host.handle(&raw_json)
+}
+
+#[tauri::command]
+fn kira_companion_toggle(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Only the main window may toggle the companion.".to_owned());
+    }
+    let companion = app
+        .get_webview_window("companion")
+        .ok_or_else(|| "The companion window is unavailable.".to_owned())?;
+    if companion.is_visible().unwrap_or(false) {
+        companion.hide().map_err(|_| "The companion could not be hidden.".to_owned())?;
+        Ok(false)
+    } else {
+        let _ = companion.unminimize();
+        companion.show().map_err(|_| "The companion could not be shown.".to_owned())?;
+        companion.set_focus().map_err(|_| "The companion could not receive focus.".to_owned())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn kira_companion_hide(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "companion" {
+        return Err("Only the companion window may hide itself.".to_owned());
+    }
+    window.hide().map_err(|_| "The companion could not be hidden.".to_owned())
+}
+
+#[tauri::command]
+fn kira_main_focus(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    if window.label() != "companion" {
+        return Err("Only the companion window may focus the main window.".to_owned());
+    }
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "The main window is unavailable.".to_owned())?;
+    let _ = main.unminimize();
+    main.show().map_err(|_| "The main window could not be shown.".to_owned())?;
+    main.set_focus().map_err(|_| "The main window could not receive focus.".to_owned())
+}
+
+fn snap_companion_window(window: &tauri::WebviewWindow, position: PhysicalPosition<i32>) {
+    let Ok(Some(monitor)) = window.current_monitor() else { return; };
+    let Ok(size) = window.outer_size() else { return; };
+    let origin = monitor.position();
+    let bounds = monitor.size();
+    let min_x = origin.x;
+    let min_y = origin.y;
+    let max_x = origin.x
+        .saturating_add(bounds.width as i32)
+        .saturating_sub(size.width as i32)
+        .max(min_x);
+    let max_y = origin.y
+        .saturating_add(bounds.height as i32)
+        .saturating_sub(size.height as i32)
+        .max(min_y);
+    let mut x = position.x;
+    let mut y = position.y;
+    const SNAP_DISTANCE: i32 = 24;
+    const EDGE_INSET: i32 = 8;
+    if (x - min_x).abs() <= SNAP_DISTANCE {
+        x = min_x + EDGE_INSET;
+    } else if (max_x - x).abs() <= SNAP_DISTANCE {
+        x = max_x - EDGE_INSET;
+    }
+    if (y - min_y).abs() <= SNAP_DISTANCE {
+        y = min_y + EDGE_INSET;
+    } else if (max_y - y).abs() <= SNAP_DISTANCE {
+        y = max_y - EDGE_INSET;
+    }
+    x = x.clamp(min_x, max_x);
+    y = y.clamp(min_y, max_y);
+    if x != position.x || y != position.y {
+        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
 }
 
 fn write_redacted_panic_notice(output: &mut impl Write) -> io::Result<()> {
@@ -118,8 +200,19 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![kira_host_dispatch])
+        .invoke_handler(tauri::generate_handler![kira_host_dispatch, kira_companion_toggle, kira_companion_hide, kira_main_focus])
         .on_window_event(|window, event| {
+            if window.label() == "companion" {
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    WindowEvent::Moved(position) => snap_companion_window(window, *position),
+                    _ => {}
+                }
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if let Some(host) = window.app_handle().try_state::<Arc<Host>>() {
                     let request = serde_json::json!({
