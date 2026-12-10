@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "companion-window",
+  "description": "Least-privilege permissions for the floating Kira companion: Host IPC, event subscriptions, native dragging and safe hide/show/focus controls.",
+  "windows": [
+    "companion"
+  ],
+  "permissions": [
+    "allow-kira-host-dispatch",
+    "allow-kira-companion-hide",
+    "allow-kira-main-focus",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-visible",
+    "core:window:allow-is-minimized",
+    "core:window:allow-unminimize"
+  ]
+}
