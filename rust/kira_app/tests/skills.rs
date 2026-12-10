@@ -111,6 +111,10 @@ fn zip_slip_absolute_windows_and_backslash_paths_are_rejected() {
         "/absolute.txt",
         "C:/Windows/escape.txt",
         r"folder\\escape.txt",
+        "NUL.txt",
+        "folder./file.txt",
+        "folder /file.txt",
+        "COM¹.log",
     ];
     for (index, name) in names.iter().enumerate() {
         let archive = t.0.join(format!("unsafe-{index}.zip"));
@@ -166,6 +170,32 @@ fn zip_archive_entry_and_total_file_limits_are_enforced() {
         .collect();
     zip_file(&archive, &borrowed);
     assert!(s.install(&archive).is_err());
+
+    let total_archive = t.0.join("expanded-total.zip");
+    let oversized = vec![b'x'; MAX_FILE_BYTES as usize];
+    let total_entries: Vec<(String, Vec<u8>)> = (0..5)
+        .map(|index| (format!("part-{index}.bin"), oversized.clone()))
+        .collect();
+    let total_borrowed: Vec<(&str, &[u8])> = total_entries
+        .iter()
+        .map(|(name, contents)| (name.as_str(), contents.as_slice()))
+        .collect();
+    zip_file(&total_archive, &total_borrowed);
+    assert!(s.install(&total_archive).is_err());
+
+    let too_many_entries = t.0.join("too-many-entries.zip");
+    let file = File::create(&too_many_entries).unwrap();
+    let mut archive = zip::ZipWriter::new(file);
+    for index in 0..=MAX_ARCHIVE_ENTRIES {
+        archive
+            .add_directory(
+                format!("dir-{index}/"),
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+    }
+    archive.finish().unwrap();
+    assert!(s.install(&too_many_entries).is_err());
     assert!(s.list_installed().is_empty());
 }
 
