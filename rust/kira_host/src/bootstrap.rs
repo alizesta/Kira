@@ -19,6 +19,7 @@ use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
 use kira_app::settings::SettingsRuntimeService;
+use kira_app::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::{Runtime, RuntimeBuilder};
 use kira_chat::context::{ContextRequest, PromptPort};
 use kira_chat::gateway::{GatewayConfig, ModelGateway, ModelProvider, ModelRequest};
@@ -145,7 +146,8 @@ pub struct Host {
     events: Subscription<HostEvent>,
     crash_evidence: CrashEvidenceHandle,
     diagnostics: DiagnosticsHandle,
-    console: Arc<crate::device::ConsoleLog>,
+    startup_health: StartupHealthHandle,
+    console: Arc<crate::device::ConsoleLog>, 
 }
 
 pub fn default_kira() -> CharacterProfile {
@@ -167,6 +169,8 @@ impl Host {
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| e.to_string())?;
         let registry = Arc::new(RequestRegistry::new(32));
+        let startup_health_service = StartupHealthRuntimeService::new();
+        let startup_health = startup_health_service.handle();
         let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(
             128,
             Arc::new(HostCrashEvidenceStderrSink),
@@ -269,6 +273,7 @@ impl Host {
         .with_crash_evidence(crash_evidence.clone());
         let (builder, emotion, memory) = domain.register_into(
             RuntimeBuilder::new()
+                .register(startup_health_service)
                 .register(crash_service)
                 .register(pservice)
                 .register(diagnostics_service)
@@ -377,6 +382,7 @@ impl Host {
                 events,
                 crash_evidence,
                 diagnostics,
+                startup_health,
                 console,
             },
             runtime,
@@ -453,6 +459,11 @@ impl Host {
     /// Clone the Runtime-owned read-only health and fault diagnostics handle.
     pub fn diagnostics_handle(&self) -> DiagnosticsHandle {
         self.diagnostics.clone()
+    }
+
+    /// Startup-health handshake owned by the same Runtime as Diagnostics.
+    pub fn startup_health_handle(&self) -> StartupHealthHandle {
+        self.startup_health.clone()
     }
 
     /// After this no command runs. Call `runtime.shutdown()` right after.
