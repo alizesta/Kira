@@ -10,6 +10,9 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use std::io::Write;
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CAPTURE_PIXELS: usize = 16_777_216;
@@ -17,7 +20,7 @@ const WORKER_STOP_TIMEOUT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug)]
 pub struct CaptureResult {
-    pub jpeg: Vec<u8>,
+    pub image: Vec<u8>,
     pub width: u32,
     pub height: u32,
 }
@@ -102,7 +105,7 @@ fn capture_and_route(
             let height = frame.height;
             if !orchestrator.enqueue(FrameJob {
                 context: context.clone(),
-                payload: frame.jpeg,
+                payload: frame.image,
             }) {
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Busy);
@@ -116,7 +119,7 @@ fn capture_and_route(
             };
             orchestrator.finish(&job.context.frame_id);
             Ok(CaptureResult {
-                jpeg: job.payload,
+                image: job.payload,
                 width,
                 height,
             })
@@ -521,6 +524,87 @@ fn monitor_device_name(
     }
 }
 
+fn append_png_chunk(
+    output: &mut Vec<u8>,
+    kind: &[u8; 4],
+    data: &[u8],
+) -> Result<(), CaptureError> {
+    let length = u32::try_from(data.len()).map_err(|_| CaptureError::InvalidFrame)?;
+    output.extend_from_slice(&length.to_be_bytes());
+    output.extend_from_slice(kind);
+    output.extend_from_slice(data);
+    let mut crc_data = Vec::with_capacity(4 + data.len());
+    crc_data.extend_from_slice(kind);
+    crc_data.extend_from_slice(data);
+    output.extend_from_slice(&crc32fast::hash(&crc_data).to_be_bytes());
+    Ok(())
+}
+
+fn encode_png_bgra(
+    source_width: u32,
+    source_height: u32,
+    bgra: &[u8],
+    max_width: u32,
+    max_height: u32,
+) -> Result<CaptureResult, CaptureError> {
+    if source_width == 0 || source_height == 0 || max_width == 0 || max_height == 0 {
+        return Err(CaptureError::InvalidFrame);
+    }
+    let expected = (source_width as usize)
+        .checked_mul(source_height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(CaptureError::InvalidFrame)?;
+    if bgra.len() != expected {
+        return Err(CaptureError::InvalidFrame);
+    }
+    let scale = (max_width as f64 / source_width as f64)
+        .min(max_height as f64 / source_height as f64)
+        .min(1.0);
+    let width = ((source_width as f64 * scale).round() as u32).max(1);
+    let height = ((source_height as f64 * scale).round() as u32).max(1);
+    let mut compressor = ZlibEncoder::new(Vec::new(), Compression::fast());
+    let mut row = Vec::with_capacity(1 + width as usize * 3);
+    for y in 0..height {
+        row.clear();
+        row.push(0); // PNG filter: None
+        let source_y = ((y as f64 + 0.5) * source_height as f64 / height as f64 - 0.5)
+            .clamp(0.0, source_height.saturating_sub(1) as f64);
+        let y0 = source_y.floor() as usize;
+        let y1 = (y0 + 1).min(source_height as usize - 1);
+        let fy = source_y - y0 as f64;
+        for x in 0..width {
+            let source_x = ((x as f64 + 0.5) * source_width as f64 / width as f64 - 0.5)
+                .clamp(0.0, source_width.saturating_sub(1) as f64);
+            let x0 = source_x.floor() as usize;
+            let x1 = (x0 + 1).min(source_width as usize - 1);
+            let fx = source_x - x0 as f64;
+            for channel in [2usize, 1, 0] { // BGRA source -> RGB output
+                let sample = |sx: usize, sy: usize| -> f64 {
+                    bgra[(sy * source_width as usize + sx) * 4 + channel] as f64
+                };
+                let top = sample(x0, y0) * (1.0 - fx) + sample(x1, y0) * fx;
+                let bottom = sample(x0, y1) * (1.0 - fx) + sample(x1, y1) * fx;
+                row.push((top * (1.0 - fy) + bottom * fy).round().clamp(0.0, 255.0) as u8);
+            }
+        }
+        compressor.write_all(&row).map_err(|_| CaptureError::CaptureFailed)?;
+    }
+    let compressed = compressor.finish().map_err(|_| CaptureError::CaptureFailed)?;
+    let mut png = Vec::with_capacity(57 + compressed.len());
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 2, 0, 0, 0]); // 8-bit RGB, standard compression/filter, no interlace
+    append_png_chunk(&mut png, b"IHDR", &header)?;
+    append_png_chunk(&mut png, b"IDAT", &compressed)?;
+    append_png_chunk(&mut png, b"IEND", &[])?;
+    if png.is_empty() || png.len() > MAX_PAYLOAD_BYTES {
+        return Err(CaptureError::InvalidFrame);
+    }
+    Ok(CaptureResult { image: png, width, height })
+}
+
 #[cfg(windows)]
 fn capture_window_rect(
     rect: (i32, i32, i32, i32),
@@ -610,24 +694,14 @@ fn capture_window_rect(
         if lines != height {
             return Err(CaptureError::CaptureFailed);
         }
-        for pixel in pixels.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
-            pixel[3] = 255;
-        }
-        let image = image::RgbaImage::from_raw(width as u32, height as u32, pixels)
-            .ok_or(CaptureError::InvalidFrame)?;
         let policy = policy_for(profile);
-        let resized = image::DynamicImage::ImageRgba8(image)
-            .resize(policy.max_width, policy.max_height, image::imageops::FilterType::Triangle);
-        let (out_width, out_height) = (resized.width(), resized.height());
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, policy.jpeg_quality)
-            .encode_image(&resized)
-            .map_err(|_| CaptureError::CaptureFailed)?;
-        if jpeg.is_empty() || jpeg.len() > MAX_PAYLOAD_BYTES {
-            return Err(CaptureError::InvalidFrame);
-        }
-        Ok(CaptureResult { jpeg, width: out_width, height: out_height })
+        encode_png_bgra(
+            width as u32,
+            height as u32,
+            &pixels,
+            policy.max_width,
+            policy.max_height,
+        )
     }
 }
 
@@ -655,7 +729,7 @@ mod tests {
         fn capture(&self, profile: &str, _monitor_id: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             Ok(CaptureResult {
-                jpeg: vec![0xff, 0xd8, 0xff],
+                image: b"\x89PNG\r\n\x1a\n".to_vec(),
                 width: if profile == "fast" { 960 } else { 768 },
                 height: 432,
             })
@@ -672,7 +746,7 @@ mod tests {
         assert!(handle.available());
         let result = handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)).unwrap();
         assert_eq!(result.width, 960);
-        assert_eq!(result.jpeg, vec![0xff, 0xd8, 0xff]);
+        assert_eq!(result.image, b"\x89PNG\r\n\x1a\n".to_vec());
         assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
         assert!(matches!(
             handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)),
@@ -695,7 +769,7 @@ mod tests {
                 let _ = self.started.send(());
                 self.release.lock().map_err(|_| CaptureError::CaptureFailed)?
                     .recv().map_err(|_| CaptureError::CaptureFailed)?;
-                Ok(CaptureResult { jpeg: vec![1], width: 1, height: 1 })
+                Ok(CaptureResult { image: b"\x89PNG\r\n\x1a\n".to_vec(), width: 1, height: 1 })
             }
         }
         let (started_tx, started_rx) = sync_channel(1);
