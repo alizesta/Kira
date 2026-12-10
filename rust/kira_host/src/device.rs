@@ -258,6 +258,108 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
     })
 }
 
+fn gemini_live_config<A, R, C>(
+    settings: &SettingsHandle<A>,
+    profiles: &CharacterProfileHandle<R, C>,
+) -> Option<GeminiLiveConfig>
+where
+    A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    let provider = setting_string(settings, "gemini_live_provider").ok()?;
+    if provider.is_empty() {
+        return None;
+    }
+    let secret_key = format!("providers.{provider}.api_key");
+    let api_key = settings
+        .with(|store| store.with_secret_for_provider(&secret_key, |bytes| {
+            String::from_utf8(bytes.to_vec()).ok()
+        }))
+        .ok()
+        .flatten()?;
+    if api_key.trim().is_empty() {
+        return None;
+    }
+
+    let model = setting_string(settings, "gemini_live_model").ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "gemini-3.8-live".to_owned());
+    let model = model.strip_prefix("models/").unwrap_or(&model);
+    let voice_name = setting_string(settings, "gemini_voice").ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "Zephyr".to_owned());
+    let language = setting_string(settings, "stt_language").ok().unwrap_or_default();
+    let language = match language.trim().to_ascii_lowercase().as_str() {
+        "fa" => Some("fa"),
+        "en" => Some("en-US"),
+        _ => None,
+    };
+
+    let profile = profiles.with(|store| Ok::<_, kira_app::character_profiles::ProfileError>(
+        store.active_profile()
+    )).ok().flatten().unwrap_or_else(|| CharacterProfile {
+        id: "kira".to_owned(),
+        name: "Kira".to_owned(),
+        description: "Kira, the user's personal AI companion.".to_owned(),
+        system_prompt: String::new(),
+        ..CharacterProfile::default()
+    });
+    let mut instruction = format!(
+        "You are {} (character id: {}). {}\n\n{}\n\n         This is Kira's direct real-time voice conversation. Preserve the active character identity,          relationship, temperament and speaking style. Do not present yourself as a generic assistant.          Respond in natural conversational Persian when the user speaks Persian; otherwise match the          language the user is speaking. Never claim to see a screen or hear content that was not sent.",
+        profile.name, profile.id, profile.description, profile.system_prompt
+    );
+    if instruction.len() > 48 * 1024 {
+        instruction.truncate(48 * 1024);
+    }
+
+    let mut speech_config = json!({
+        "voiceConfig": {
+            "prebuiltVoiceConfig": { "voiceName": voice_name }
+        }
+    });
+    let mut input_transcription = json!({});
+    if let Some(language) = language {
+        speech_config["languageCode"] = json!(language);
+        input_transcription["languageCodes"] = json!([language]);
+    }
+    let setup = json!({
+        "setup": {
+            "model": format!("models/{model}"),
+            "responseModalities": ["AUDIO"],
+            "speechConfig": speech_config,
+            "inputAudioTranscription": input_transcription,
+            "outputAudioTranscription": {},
+            "realtimeInputConfig": {
+                "automaticActivityDetection": {
+                    "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+                    "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
+                    "prefixPaddingMs": 40,
+                    "silenceDurationMs": 480
+                },
+                "activityHandling": "START_OF_ACTIVITY_INTERRUPTS",
+                "turnCoverage": "TURN_INCLUDES_ONLY_ACTIVITY"
+            },
+            "systemInstruction": {
+                "parts": [{ "text": instruction }]
+            }
+        }
+    });
+    let mic_gain = (setting_value(settings, "mic_gain").ok()
+        .and_then(|value| value.as_f64()).unwrap_or(100.0) / 100.0).clamp(0.5, 3.0) as f32;
+    let output_gain = setting_value(settings, "voice_volume").ok()
+        .and_then(|value| value.as_f64()).unwrap_or(0.9).clamp(0.0, 1.0) as f32;
+
+    Some(GeminiLiveConfig {
+        api_key,
+        setup_payload: setup.to_string(),
+        input_device: setting_string(settings, "mic_device").ok()?,
+        output_device: setting_string(settings, "output_device").ok()?,
+        mic_gain,
+        output_gain,
+    })
+}
+
 #[cfg(test)]
 mod voice_config_tests {
     use super::*;
