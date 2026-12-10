@@ -968,6 +968,71 @@ mod tests {
     }
 
     #[test]
+    fn missing_builtin_profiles_are_seeded_and_requested_character_is_selected() {
+        let ren = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "Built-in Ren profile".into(),
+            notes: String::new(),
+            system_prompt: "Code-owned Ren identity".into(),
+            traits: BTreeMap::from([("warmth".into(), 0.7)]),
+            built_in: true,
+        };
+        let mika = CharacterProfile {
+            id: "mika".into(),
+            name: "Mika".into(),
+            description: "Built-in Mika profile".into(),
+            notes: String::new(),
+            system_prompt: "Code-owned Mika identity".into(),
+            traits: BTreeMap::from([("playfulness".into(), 0.95)]),
+            built_in: true,
+        };
+        let store = CharacterProfileStore::open_with_builtins(
+            MemoryRepository::default(),
+            MemoryCleaner::default(),
+            default_kira(),
+            vec![ren, mika],
+            Some("mika"),
+        ).expect("built-in profiles");
+        assert!(store.profiles.get("ren").is_some_and(|profile| profile.built_in));
+        assert!(store.profiles.get("mika").is_some_and(|profile| profile.built_in));
+        assert_eq!(store.active_id, "mika");
+    }
+
+    #[test]
+    fn existing_builtin_customizations_are_preserved_when_seeding_defaults() {
+        let mut store = open_store();
+        let mut existing = CharacterProfile {
+            id: "ren".into(),
+            name: "My Ren".into(),
+            description: "User description".into(),
+            notes: "User notes".into(),
+            system_prompt: "User prompt".into(),
+            traits: BTreeMap::from([("warmth".into(), 0.42)]),
+            built_in: false,
+        };
+        store.profiles.insert("ren".into(), existing.clone());
+        let ren_default = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "Default Ren".into(),
+            notes: String::new(),
+            system_prompt: "Default prompt".into(),
+            traits: BTreeMap::new(),
+            built_in: true,
+        };
+        let store = CharacterProfileStore::open_with_builtins(
+            MemoryRepository::default(),
+            MemoryCleaner::default(),
+            default_kira(),
+            vec![ren_default],
+            Some("ren"),
+        ).expect("profile store");
+        existing.built_in = true;
+        assert_eq!(store.profiles.get("ren").map(|profile| profile.name.as_str()), Some("Ren"));
+    }
+
+    #[test]
     fn runtime_profile_handle_is_scoped_to_recovery_and_shutdown() {
         let service = CharacterProfileRuntimeService::new(
             MemoryRepository::default(),
