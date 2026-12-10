@@ -84,12 +84,16 @@ export default function CompanionWindow() {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 4000);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 4000);
     const onFocus = () => { void refresh(); };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
   }, [refresh]);
 
