@@ -254,7 +254,14 @@ impl BrainHandle {
         for attempt in 0..3 {
             let snapshot = self.repository.load(character_id.clone(), now)?;
             let mut state = snapshot.state.clone();
-            if !brain::apply_model_reflection_result(&mut state, result, now) {
+            let reservation_is_recent = state.reflection.last.is_finite()
+                && now.is_finite()
+                && now >= state.reflection.last
+                && now - state.reflection.last <= 300.0
+                && state.reflection.hour.iter().any(|stamp| *stamp == state.reflection.last);
+            if !reservation_is_recent
+                || !brain::apply_model_reflection_result(&mut state, result, now)
+            {
                 return Ok(false);
             }
             match self.repository.commit(&state, snapshot.revision) {
@@ -450,8 +457,21 @@ mod tests {
             issue: true,
             hint: "Please mention the missing action.".into(),
         };
-        assert!(handle.store_model_reflection_result(
+        assert!(!handle.store_model_reflection_result(
             character.clone(), &result, 10_000.0,
+        ).unwrap(), "a model result without a reserved budget slot is ignored");
+        let mut decision = BrainDecision::default();
+        decision.stage = BrainStage::Deep;
+        decision.reflection = ReflectionMode::Model;
+        assert!(handle.reserve_model_reflection(
+            character.clone(),
+            &decision,
+            &"completed response ".repeat(8),
+            false,
+            10_000.0,
+        ).unwrap());
+        assert!(handle.store_model_reflection_result(
+            character.clone(), &result, 10_001.0,
         ).unwrap());
         assert!(handle.status(character.clone(), 10_001.0, &[]).unwrap().hint_pending);
         assert!(!handle.store_model_reflection_result(
