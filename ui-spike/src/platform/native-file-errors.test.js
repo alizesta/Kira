@@ -35,3 +35,8 @@ test("uses a safe localized fallback for unknown native errors", () => {
   assert.equal(formatNativeFileError({ reason: "unexpected" }, "en"), "Could not receive the file from the operating system.");
   assert.equal(formatNativeFileError({ reason: "unexpected" }, "fa"), "خطا در دریافت فایل از سیستم.");
 });
+
+test("does not treat inherited object keys as native error formatters", () => {
+  assert.equal(formatNativeFileError({ reason: "__proto__" }, "en"), "Could not receive the file from the operating system.");
+  assert.equal(formatNativeFileError({ reason: "constructor" }, "fa"), "خطا در دریافت فایل از سیستم.");
+});
