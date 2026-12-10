@@ -140,10 +140,16 @@ impl BrainStateRepository {
             let backup = path.with_file_name(format!(
                 "kira_brain_state.json.backup-{current_revision:016x}"
             ));
-            match write_new_synced(&backup, bytes) {
-                Ok(()) => {}
-                Err(BrainRepositoryError::Persistence) if backup.exists() => {}
-                Err(error) => return Err(error),
+            match fs::symlink_metadata(&backup) {
+                Ok(metadata) => {
+                    if metadata.file_type().is_symlink() || !metadata.is_file() {
+                        return Err(BrainRepositoryError::UnsafePath);
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    write_new_synced(&backup, bytes)?;
+                }
+                Err(_) => return Err(BrainRepositoryError::Persistence),
             }
             let verified = fs::read(&backup).map_err(|_| BrainRepositoryError::Persistence)?;
             if verified != bytes {
@@ -236,7 +242,7 @@ fn directory_exists_or_create(
             if !create {
                 return Ok(false);
             }
-            fs::create_dir(path).map_err(|_| BrainRepositoryError::Persistence)?;
+            fs::create_dir_all(path).map_err(|_| BrainRepositoryError::Persistence)?;
             let metadata = fs::symlink_metadata(path).map_err(|_| BrainRepositoryError::Persistence)?;
             if metadata.file_type().is_symlink() || !metadata.is_dir() {
                 return Err(BrainRepositoryError::UnsafePath);
