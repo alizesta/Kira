@@ -325,11 +325,12 @@ where
     let events_voice = voice.clone();
     d.register(
         "voice.events",
-        Box::new(move |_| {
+        Box::new(move |r| {
+            let limit = p(r, "limit").and_then(Value::as_u64).unwrap_or(64).clamp(1, 128) as usize;
             let status = events_voice.status().map_err(|_| {
                 IpcError::new("internal_error", "voice events are unavailable", true)
             })?;
-            let events = match status.active_route {
+            let mut events = match status.active_route {
                 Some(VoiceRoute::Local) => events_voice.poll_local()
                     .map_err(|_| IpcError::new("internal_error", "local voice events are unavailable", true))?
                     .into_iter()
@@ -349,6 +350,9 @@ where
                     .collect::<Vec<_>>(),
                 None => Vec::new(),
             };
+            if events.len() > limit {
+                events.drain(..events.len() - limit);
+            }
             Ok(json!({"available": status.phase == VoicePhase::Ready, "events": events}))
         }),
     )?;
