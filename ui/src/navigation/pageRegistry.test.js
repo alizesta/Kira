@@ -13,13 +13,12 @@ test("resolves only own registered page identifiers", () => {
 
 test("navigation contains every user-facing page exactly once", () => {
   const pageIds = NAVIGATION_ITEMS.filter(item => item.kind === "page").map(item => item.id);
-  assert.deepEqual(pageIds, ["home", "chat", "memories", "gallery", "voice", "settings"]);
+  assert.deepEqual(pageIds, ["home", "aiwu", "chat", "memories", "gallery", "voice", "settings"]);
   assert.equal(new Set(pageIds).size, pageIds.length);
 });
 
-test("AIWU is an explicit chat action rather than an unregistered route", () => {
+test("AIWU is a registered first-class page", () => {
   const item = NAVIGATION_ITEMS.find(entry => entry.id === "aiwu");
-  assert.equal(item.kind, "chat-action");
-  assert.equal(item.eventName, "kira-open-aiwu");
-  assert.equal(resolvePage("aiwu"), null);
+  assert.equal(item.kind, "page");
+  assert.equal(resolvePage("aiwu"), PAGE_REGISTRY.aiwu);
 });
