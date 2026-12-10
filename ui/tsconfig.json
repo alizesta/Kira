@@ -21,6 +21,8 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
     "packages/**/*.ts",
     "packages/**/*.tsx",
     "catalogue/src"
