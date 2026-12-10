@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AvatarSlot } from "../components/AvatarSlot.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { call } from "../bridge/call.js";
@@ -22,10 +22,12 @@ function moodSummary(value) {
   const state = value?.state && typeof value.state === "object" ? value.state : value || {};
   const label = state.label || state.mood || state.current_state || state.state;
   const focus = state.focus ?? state.focus_score ?? state.intensity;
+  const bond = state.bond ?? state.bond_level ?? value?.bond ?? value?.bond_level;
   return {
     label: typeof label === "string" && label.trim() ? label : "—",
     focus: Number.isFinite(Number(focus)) ? Number(focus) : null,
-    memoryCount: Number.isFinite(Number(value?.memory_count)) ? Number(value.memory_count) : null
+    memoryCount: value?.memory_count != null && Number.isFinite(Number(value.memory_count)) ? Number(value.memory_count) : null,
+    bond: bond != null && Number.isFinite(Number(bond)) ? Number(bond) : null
   };
 }
 
@@ -34,6 +36,12 @@ export default function HomePage({ onSelectCharacter }) {
   const fa = locale === "fa";
   const [state, setState] = useState({ loading: true, error: "", characters: [], refreshedAt: null });
   const [actionMessage, setActionMessage] = useState("");
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const load = useCallback(async () => {
     setState(current => ({ ...current, loading: true, error: "" }));
@@ -62,6 +70,7 @@ export default function HomePage({ onSelectCharacter }) {
           hasSession: sessions.some(session => characterIdOf(session) === id)
         };
       }));
+      if (!mountedRef.current) return;
       setState({
         loading: false,
         error: "",
@@ -69,6 +78,7 @@ export default function HomePage({ onSelectCharacter }) {
         refreshedAt: Date.now()
       });
     } catch (cause) {
+      if (!mountedRef.current) return;
       setState(current => ({
         ...current,
         loading: false,
@@ -148,6 +158,8 @@ export default function HomePage({ onSelectCharacter }) {
           <div><dt>{fa ? "حال‌وهوا" : "Mood"}</dt><dd>{character.mood?.label || "—"}</dd></div>
           <div><dt>{fa ? "تعداد گفتگو" : "Conversations"}</dt><dd>{character.conversationCount ?? "—"}</dd></div>
           <div><dt>{fa ? "حافظه‌ها" : "Memories"}</dt><dd>{character.mood?.memoryCount ?? "—"}</dd></div>
+          {character.mood?.bond !== null && character.mood?.bond !== undefined &&
+            <div><dt>{fa ? "پیوند" : "Bond"}</dt><dd>{character.mood.bond}</dd></div>}
           {character.mood?.focus !== null && character.mood?.focus !== undefined &&
             <div><dt>{fa ? "تمرکز" : "Focus"}</dt><dd>{character.mood.focus}</dd></div>}
         </dl>
