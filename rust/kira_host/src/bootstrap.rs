@@ -475,9 +475,45 @@ impl Host {
         // Brain reads Memory through the same Runtime-owned handle. Its current
         // Settings schema does not yet expose the legacy brain_mode/role_routes
         // keys, so the first Host integration uses the canonical auto/rules defaults.
+        let brain_settings_handle = settings_handle.clone();
+        let settings_for_brain: Arc<dyn Fn(&str) -> BrainSettings + Send + Sync> =
+            Arc::new(move |_character_id| {
+                brain_settings_handle
+                    .with(|settings| {
+                        let brain_mode = settings
+                            .get("brain_mode", None)
+                            .ok()
+                            .and_then(|value| value.as_str().map(String::from));
+                        let brain_reflection = settings
+                            .get("brain_reflection", None)
+                            .ok()
+                            .and_then(|value| value.as_str().map(String::from));
+                        let role_routes = settings
+                            .get("role_routes", None)
+                            .ok()
+                            .and_then(|value| {
+                                value.as_object().map(|object| {
+                                    object
+                                        .iter()
+                                        .filter_map(|(role, route)| {
+                                            route
+                                                .as_str()
+                                                .map(|route| (role.clone(), route.to_owned()))
+                                        })
+                                        .collect::<BTreeMap<String, String>>()
+                                })
+                            });
+                        Ok(BrainSettings::from_values(
+                            brain_mode.as_deref(),
+                            brain_reflection.as_deref(),
+                            role_routes.as_ref(),
+                        ))
+                    })
+                    .unwrap_or_default()
+            });
         chat.attach_brain(BrainChatConfig {
             handle: brain_handle,
-            settings_for_character: Arc::new(|_| BrainSettings::default()),
+            settings_for_character: settings_for_brain,
             memory: Arc::new(memory.clone()),
         })?;
 
