@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use kira_app::diagnostics::HealthStatus;
 use kira_host::bootstrap::{iso_now, Host, HostConfig};
 use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -106,11 +107,30 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             }
         };
 
-    let exit_code = app.run_return(|_, _| {});
+    let startup_health = host.startup_health_handle();
+    let startup_health_for_events = startup_health.clone();
+    let diagnostics = host.diagnostics_handle();
+    let mut startup_ack_attempted = false;
+    let exit_code = app.run_return(move |app_handle, event| {
+        if matches!(event, tauri::RunEvent::Ready) && !startup_ack_attempted {
+            startup_ack_attempted = true;
+            let healthy = diagnostics
+                .check_health(Some("tauri-startup"))
+                .is_ok_and(|run| {
+                    run.snapshot.complete && run.snapshot.overall == HealthStatus::Healthy
+                });
+            if !healthy || startup_health_for_events.mark_healthy().is_err() {
+                app_handle.exit(1);
+            }
+        }
+    });
 
     stop_event_forwarder(&stop, event_worker, &event_done);
     host.close();
     runtime.shutdown();
+    if startup_health.mark_clean_shutdown().is_err() && exit_code == 0 {
+        return Ok(1);
+    }
 
     Ok(exit_code)
 }
