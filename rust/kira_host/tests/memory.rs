@@ -341,11 +341,48 @@ fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
     .unwrap();
     std::fs::write(&legacy_mood, r#"{"scores":{"happy":55},"energy":72}"#).unwrap();
 
+    // Ren's previous native sidecar lived in rust_feedback_shadow, not in the new
+    // journal directory. Seed a valid schema-v5 aggregate to exercise that exact path.
+    let ren = kira_core::CharacterId::new("ren").unwrap();
+    let ren_profile = kira_emotional_engine::CharacterProfile {
+        id: ren.clone(),
+        display_name: "Ren".to_owned(),
+        identity_version: 1,
+        baseline_traits: std::collections::BTreeMap::new(),
+    };
+    let mut ren_runtime = kira_emotional_engine::SelfAwarenessRuntime::new();
+    ren_runtime.register(ren_profile, now - 2.0).unwrap();
+    assert!(ren_runtime
+        .observe_memory_event(
+            &ren,
+            "interaction",
+            "legacy Ren sidecar sentinel",
+            12.0,
+            now - 1.0,
+            Some("down"),
+            "ren-legacy-sidecar",
+        )
+        .unwrap());
+    let sidecar_directory = data.join("rust_feedback_shadow");
+    std::fs::create_dir_all(&sidecar_directory).unwrap();
+    let ren_sidecar = sidecar_directory.join("ren.emotion.json");
+    std::fs::write(
+        &ren_sidecar,
+        ren_runtime
+            .aggregate_snapshot_json(&ren, now - 1.0)
+            .unwrap(),
+    )
+    .unwrap();
+
     let (host, mut runtime) = Host::start(HostConfig::new(data.to_path_buf())).unwrap();
 
     let current = call(&host, "emotion.current", json!({"character_id":"kira"}));
     assert_eq!(current["ok"], true, "{current}");
     assert_eq!(current["payload"]["memory_count"], 1, "{current}");
+    let ren_current = call(&host, "emotion.current", json!({"character_id":"ren"}));
+    assert_eq!(ren_current["ok"], true, "{ren_current}");
+    assert_eq!(ren_current["payload"]["memory_count"], 1, "{ren_current}");
+    assert!(ren_sidecar.is_file(), "legacy Emotion sidecar source must be retained");
     assert!(legacy_runtime.is_file(), "legacy runtime source must be retained");
     assert!(legacy_mood.is_file(), "legacy mood source must be retained");
     assert!(
