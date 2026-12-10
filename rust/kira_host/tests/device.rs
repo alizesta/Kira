@@ -89,6 +89,17 @@ fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
     assert_eq!(unsupported_start["ok"], false);
     assert_eq!(unsupported_start["error"]["code"], "adapter_unavailable");
 
+    let selected_route = call(&h, "voice.command", json!({"operation":"set_route","route":"local"}));
+    assert_eq!(selected_route["ok"], true, "{selected_route}");
+    let settings = call(&h, "voice.settings_snapshot", json!({}));
+    assert_eq!(settings["payload"]["values"]["voice_engine"], "local");
+
+    // Local startup must fail closed when the ASR host/model/Python assets are absent.
+    let unavailable_local = call(&h, "voice.command", json!({"operation":"start","route":"local"}));
+    assert_eq!(unavailable_local["ok"], false);
+    assert_eq!(unavailable_local["error"]["code"], "voice.configuration");
+    assert_eq!(call(&h, "voice.status", json!({}))["payload"]["device_open"], false);
+
     let speak_without_session = call(
         &h,
         "voice.speak",
