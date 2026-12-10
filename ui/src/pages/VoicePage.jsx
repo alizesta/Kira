@@ -22,6 +22,7 @@ const WORDS = {
     routeReason:"علت انتخاب مسیر", devices:"دستگاه‌های صوتی", input:"میکروفن",
     output:"بلندگو", choose:"انتخاب دستگاه", noDevices:"دستگاهی شناسایی نشد",
     micTest:"تست میکروفن", startMicTest:"شروع تست", stopMicTest:"توقف تست",
+    micTestUnavailable:"آزمون میکروفن هنوز در Host فعلی پیاده‌سازی نشده است.",
     inputLevel:"سطح ورودی", outputLevel:"سطح خروجی", recognition:"تشخیص گفتار (STT)",
     asrEngine:"موتور تشخیص", asrModel:"مدل تشخیص", capabilities:"قابلیت‌ها",
     install:"دانلود و نصب مدل", cancelInstall:"لغو نصب", ready:"آماده",
@@ -35,9 +36,10 @@ const WORDS = {
     geminiVoice:"صدای Gemini", proactive:"پاسخ صوتی پیش‌دستانه",
     wav:"آزمایش فایل WAV", chooseWav:"انتخاب فایل WAV (حداکثر ۱۰ مگابایت)",
     transcribe:"تبدیل گفتار به متن", transcribing:"در حال پردازش فایل…",
+    transcribeUnavailable:"پردازش فایل تا زمان تکمیل مجوز و سرویس STT در دسترس نیست.",
     transcript:"متن تشخیص داده‌شده", transcriptPending:"نتیجه پس از پایان پردازش نمایش داده می‌شود.",
     diagnostics:"وضعیت Runtime و Diagnostics", backend:"Backend", python:"Python",
-    rust:"Rust", switchBackend:"تغییر Backend", copy:"کپی Diagnostics",
+    rust:"Rust", switchBackend:"تغییر Backend", backendUnavailable:"تغییر Backend در Host فعلی پشتیبانی نمی‌شود.", copy:"کپی Diagnostics",
     native:"کامپوننت‌های Native", events:"رویدادهای Voice",
     ezafe:"پردازش تلفظ و اضافه‌ی فارسی", loaded:"بارگذاری‌شده", notLoaded:"بارگذاری‌نشده",
     noEvents:"رویداد تازه‌ای وجود ندارد", error:"خطا", saved:"ذخیره شد",
@@ -62,6 +64,7 @@ const WORDS = {
     routeReason:"Route reason", devices:"Audio devices", input:"Microphone",
     output:"Speaker", choose:"Select device", noDevices:"No device was detected",
     micTest:"Microphone test", startMicTest:"Start test", stopMicTest:"Stop test",
+    micTestUnavailable:"Microphone loopback testing is not implemented by the current Host.",
     inputLevel:"Input level", outputLevel:"Output level", recognition:"Speech recognition (STT)",
     asrEngine:"Recognition engine", asrModel:"Recognition model", capabilities:"Capabilities",
     install:"Download and install model", cancelInstall:"Cancel installation", ready:"Ready",
@@ -75,9 +78,10 @@ const WORDS = {
     geminiVoice:"Gemini voice", proactive:"Proactive audio responses",
     wav:"WAV file test", chooseWav:"Choose WAV file (maximum 10 MB)",
     transcribe:"Transcribe file", transcribing:"Processing file…",
+    transcribeUnavailable:"File transcription is unavailable until the STT service and approval flow are implemented.",
     transcript:"Recognized text", transcriptPending:"The result will appear when processing finishes.",
     diagnostics:"Runtime status and diagnostics", backend:"Backend", python:"Python",
-    rust:"Rust", switchBackend:"Switch backend", copy:"Copy diagnostics",
+    rust:"Rust", switchBackend:"Switch backend", backendUnavailable:"Backend switching is not supported by the current Host.", copy:"Copy diagnostics",
     ezafe:"Persian pronunciation / ezafe", loaded:"Loaded", notLoaded:"Not loaded",
     native:"Native components", events:"Voice events",
     noEvents:"No recent events", error:"Error", saved:"Saved",
@@ -844,7 +848,7 @@ export default function VoicePage() {
       <GlassPanel tier="frost" className="kira-voice-card">
         <h2>{t.diagnostics}</h2>
         <div className="kira-voice-backend">
-          <span>{t.backend}: {backendState.selected === "rust" ? t.rust : t.python}</span>
+          <span>{t.backend}: {backendState.selected === "rust" ? t.rust : backendState.selected === "python" ? t.python : t.unavailable}</span>
           <small>{backendState.reason || (backendState.available ? t.available : t.unavailable)}</small>
           <GlassSegmented label={t.switchBackend} value={backendState.selected || "rust"} disabled
             options={[{value:"python",label:t.python},{value:"rust",label:t.rust}]} />
