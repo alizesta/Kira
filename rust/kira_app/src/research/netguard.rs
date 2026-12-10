@@ -252,8 +252,13 @@ fn is_public_ipv6(ip: Ipv6Addr) -> bool {
     if octets[0] & 0xe0 != 0x20 { return false; } // Global unicast 2000::/3 only.
     if octets[0] == 0x20 && octets[1] == 0x01
         && ((octets[2] == 0x0d && octets[3] == 0xb8)
-            || (octets[2] == 0x00 && octets[3] & 0xf0 == 0x10))
-    { return false; } // Documentation and ORCHID special-purpose ranges.
+            || (octets[2] == 0x00
+                && (octets[3] <= 0x02
+                    || octets[3] & 0xf0 == 0x10
+                    || octets[3] & 0xf0 == 0x20)))
+    {
+        return false;
+    } // Documentation, protocol assignments, benchmarking and ORCHID ranges.
     true
 }
 pub fn is_public_ip(ip: IpAddr) -> bool {
@@ -312,7 +317,7 @@ mod tests {
     #[test]
     fn refuses_local_and_non_global_ipv6_literals() {
         for ip in ["::", "::1", "::ffff:127.0.0.1", "fc00::1", "fe80::1",
-            "ff02::1", "2001:db8::1", "2001:10::1"]
+            "ff02::1", "2001:db8::1", "2001:0::1", "2001:2::1", "2001:10::1", "2001:20::1"]
         {
             assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
         }
