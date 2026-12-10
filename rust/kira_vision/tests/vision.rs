@@ -188,6 +188,30 @@ fn runtime_budget_updates_apply_to_subsequent_frames() {
 }
 
 #[test]
+fn abandoning_failed_capture_releases_its_frame_budget_reservation() {
+    let mut orchestrator = Orchestrator::new(
+        1,
+        Duration::from_secs(2),
+        Budget {
+            per_minute: 1,
+            min_interval: Duration::from_secs(60),
+        },
+    );
+    let first = orchestrator.context("kira", Duration::from_secs(1));
+    assert_eq!(
+        orchestrator.decide(&first, false, true, Duration::from_secs(1)),
+        Route::Analysis
+    );
+    orchestrator.abandon(&first.frame_id);
+
+    let retry = orchestrator.context("kira", Duration::from_secs(2));
+    assert_eq!(
+        orchestrator.decide(&retry, false, true, Duration::from_secs(2)),
+        Route::Analysis
+    );
+}
+
+#[test]
 fn budget_and_freshness_drop_frames() {
     let mut o = orch();
     job(&mut o, "s1", s(0));
