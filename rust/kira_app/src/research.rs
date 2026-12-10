@@ -405,6 +405,7 @@ pub trait ResearchRepository: Send + Sync {
         update: &mut dyn FnMut(&mut Option<ResearchSession>) -> Result<(), ResearchError>,
     ) -> Result<(), ResearchError>;
     fn clear(&self, scope: &ResearchScope) -> Result<(), ResearchError>;
+    fn prune_expired(&self, older_than: i64) -> Result<usize, ResearchError>;
 }
 
 /// In-memory adapter for deterministic tests and non-persistent previews. Production composition
@@ -443,12 +444,20 @@ impl ResearchRepository for InMemoryResearchRepository {
         mutex_lock(&self.sessions).remove(scope);
         Ok(())
     }
+
+    fn prune_expired(&self, older_than: i64) -> Result<usize, ResearchError> {
+        let mut sessions = mutex_lock(&self.sessions);
+        let before = sessions.len();
+        sessions.retain(|_, session| session.updated_at >= older_than);
+        Ok(before - sessions.len())
+    }
 }
 
 
 pub const RESEARCH_DATABASE_SCHEMA_VERSION: i64 = 1;
 pub const MAX_PERSISTED_RESEARCH_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ACTIVE_RESEARCH_SESSIONS: usize = 16;
+pub const MAX_STORED_RESEARCH_SESSIONS: i64 = 256;
 const MAX_CACHED_RESEARCH_SESSIONS: usize = 32;
 
 struct SqliteResearchState {
@@ -680,10 +689,19 @@ impl ResearchRepository for SqliteResearchRepository {
             Some(session) => Some(session),
             None => Self::read_session(&transaction, scope)?,
         };
+        let was_missing = current.is_none();
         let mut slot = current;
         // The repository deliberately commits state transitions even when the domain operation
         // returns an error; budget exhaustion/cancellation must durably save the Paused state.
         let domain_result = update(&mut slot);
+        if was_missing && slot.is_some() {
+            let stored: i64 = transaction
+                .query_row("SELECT COUNT(*) FROM research_sessions", [], |row| row.get(0))
+                .map_err(|_| ResearchError::Repository("database count"))?;
+            if stored >= MAX_STORED_RESEARCH_SESSIONS {
+                return Err(ResearchError::LimitExceeded("stored research sessions"));
+            }
+        }
         if let Some(session) = slot.as_ref() {
             // Check capacity before the transaction commits; a persisted Running session must
             // never be returned as active when its process-local clock cannot be retained.
@@ -759,6 +777,25 @@ impl ResearchRepository for SqliteResearchRepository {
         state.sessions.remove(scope);
         Ok(())
     }
+
+    fn prune_expired(&self, older_than: i64) -> Result<usize, ResearchError> {
+        let mut state = self.state();
+        let transaction = state
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| ResearchError::Repository("database transaction"))?;
+        let removed = transaction
+            .execute(
+                "DELETE FROM research_sessions WHERE updated_at < ?1",
+                params![older_than],
+            )
+            .map_err(|_| ResearchError::Repository("database prune"))?;
+        transaction
+            .commit()
+            .map_err(|_| ResearchError::Repository("database commit"))?;
+        state.sessions.retain(|_, session| session.updated_at >= older_than);
+        Ok(removed)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -801,6 +838,7 @@ impl ResearchStore {
             return Err(ResearchError::InvalidInput("topic"));
         }
         let now = self.wall_clock.unix_seconds();
+        self.repository.prune_expired(now.saturating_sub(SESSION_TTL_SECONDS))?;
         let mono = self.monotonic_clock.now();
         let limits = ResearchLimits::bounded(settings, requested);
         let replacement = ResearchSession::new(topic, limits, now, mono);
