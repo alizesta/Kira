@@ -278,9 +278,19 @@ where
     C: ProfileDataCleaner,
 {
     pub fn open(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        requested_active: Option<&str>,
+    ) -> Result<Self, ProfileError> {
+        Self::open_with_builtins(repository, cleaner, default_kira, Vec::new(), requested_active)
+    }
+
+    pub fn open_with_builtins(
         mut repository: R,
         cleaner: C,
         default_kira: CharacterProfile,
+        default_builtins: Vec<CharacterProfile>,
         requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
         let default_kira = normalize_profile(default_kira)?;
@@ -351,6 +361,26 @@ where
             None => {
                 profiles.insert(DEFAULT_CHARACTER_ID.to_owned(), default_kira.clone());
                 changed = true;
+            }
+        }
+
+        for raw_builtin in default_builtins {
+            let mut builtin = normalize_profile(raw_builtin)?;
+            if !builtin.built_in || builtin.id == DEFAULT_CHARACTER_ID {
+                return Err(ProfileError::InvalidDefaultProfile);
+            }
+            match profiles.get_mut(&builtin.id) {
+                Some(existing) => {
+                    if !existing.built_in {
+                        existing.built_in = true;
+                        changed = true;
+                    }
+                }
+                None => {
+                    builtin.built_in = true;
+                    profiles.insert(builtin.id.clone(), builtin);
+                    changed = true;
+                }
             }
         }
 
@@ -554,6 +584,7 @@ pub struct CharacterProfileRuntimeService<R, C> {
     repository: Option<R>,
     cleaner: Option<C>,
     default_kira: CharacterProfile,
+    default_builtins: Vec<CharacterProfile>,
     requested_active: Option<String>,
     shared: Arc<Mutex<Option<CharacterProfileStore<R, C>>>>,
 }
@@ -594,10 +625,21 @@ where
         default_kira: CharacterProfile,
         requested_active: Option<String>,
     ) -> Self {
+        Self::new_with_builtins(repository, cleaner, default_kira, Vec::new(), requested_active)
+    }
+
+    pub fn new_with_builtins(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        default_builtins: Vec<CharacterProfile>,
+        requested_active: Option<String>,
+    ) -> Self {
         Self {
             repository: Some(repository),
             cleaner: Some(cleaner),
             default_kira,
+            default_builtins,
             requested_active,
             shared: Arc::new(Mutex::new(None)),
         }
@@ -625,10 +667,11 @@ where
             .ok_or_else(|| "character profile repository is unavailable".to_owned())?;
         let cleaner = self.cleaner.take()
             .ok_or_else(|| "character profile cleaner is unavailable".to_owned())?;
-        let store = CharacterProfileStore::open(
+        let store = CharacterProfileStore::open_with_builtins(
             repository,
             cleaner,
             self.default_kira.clone(),
+            self.default_builtins.clone(),
             self.requested_active.as_deref(),
         )
         .map_err(|error| error.to_string())?;
