@@ -26,8 +26,9 @@ function safeExternalUrl(value) {
 }
 
 function formatDate(value, locale) {
-  if (!value) return "";
-  const date = new Date(value);
+  if (value === undefined || value === null || value === "") return "";
+  const numeric = typeof value === "number" ? value : Number.NaN;
+  const date = new Date(Number.isFinite(numeric) ? (numeric < 1e12 ? numeric * 1000 : numeric) : value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(locale === "fa" ? "fa-IR" : "en-US");
 }
 
@@ -199,6 +200,7 @@ export default function AIWUPage() {
           <div className="kira-aiwu-article__meta">
             <span>{String(post.category || (fa ? "خبر" : "News"))}</span>
             {post.published_at && <time>{formatDate(post.published_at, locale)}</time>}
+            {post.expires_at && <small>{(fa ? "انقضا: " : "Expires: ") + formatDate(post.expires_at, locale)}</small>}
           </div>
           <h2>{title}</h2>
           {summary && <p>{summary}</p>}
