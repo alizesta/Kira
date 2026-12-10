@@ -781,6 +781,7 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 .kira-voice-alert{padding:12px 14px;border:1px solid var(--status-danger-border,rgba(255,115,145,.35))}
 .kira-voice-alert p{margin:5px 0 0;font-size:12px;overflow-wrap:anywhere}
 .kira-voice-note{margin:0;padding:8px 10px;border-radius:10px;background:var(--glass-surface-soft,rgba(108,95,158,.12));font-size:11px}
+.kira-voice-error{color:var(--danger,#ff8b8b)!important}
 .kira-voice-transcript{max-height:190px;overflow:auto;padding:10px;border-radius:10px;background:var(--glass-surface-soft,rgba(28,23,54,.42));border:1px solid var(--glass-border,rgba(166,142,255,.18))}
 .kira-voice-transcript p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0}
 .kira-voice-events{padding:15px}
