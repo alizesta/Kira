@@ -473,7 +473,7 @@ pub fn review_completed_turn_with_known_name(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UserNameLookupUnavailable;
 
-pub trait UserNameReader {
+pub trait UserNameReader: Send + Sync {
     fn current_user_name(
         &self,
         character_id: &CharacterId,
