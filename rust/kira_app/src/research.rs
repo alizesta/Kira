@@ -1221,7 +1221,7 @@ mod tests {
         start(&store, &scope);
         let url = "https://example.com/root";
         store
-            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit(url)])
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", false, &[hit(url)])
             .unwrap();
         let child = "https://example.com/child".to_owned();
         store
@@ -1243,7 +1243,7 @@ mod tests {
         store.start(&scope, "Chars", Some(limits), None).unwrap();
         let url = "https://example.com/page";
         store
-            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit(url)])
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", false, &[hit(url)])
             .unwrap();
         store.begin_page(&scope, None).unwrap();
         let page = store
@@ -1262,7 +1262,7 @@ mod tests {
             Err(ResearchError::UnknownSource)
         );
         store
-            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit("https://example.com/source")])
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", false, &[hit("https://example.com/source")])
             .unwrap();
         let finding = store
             .add_finding(&scope, "Topic", "Finding", &["https://example.com/source".to_owned()])
