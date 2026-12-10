@@ -256,7 +256,6 @@ where
         "voice.model_catalog",
         json!({"available": false, "models": []}),
     )?;
-    fixed(d, "news.list", json!({"posts": []}))?;
     let c = console.clone();
     d.register(
         "console.snapshot",

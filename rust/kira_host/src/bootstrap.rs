@@ -406,6 +406,7 @@ impl Host {
         let console = Arc::new(crate::device::ConsoleLog::default());
         crate::device::register(&mut dispatcher, settings_handle.clone(), console.clone())?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
+        crate::news::register(&mut dispatcher, cfg.data_dir.clone())?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
         crate::emotion::register(&mut dispatcher, emotion)?;
