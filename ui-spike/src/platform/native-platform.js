@@ -4,7 +4,7 @@ const MAX_CLIPBOARD_CHARS = 2_000_000;
 const MAX_ATTACHMENT_COUNT = 5;
 const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"]);
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
 
 function tauriApi() {
   return typeof window === "undefined" ? null : window.__TAURI__ || null;
@@ -70,6 +70,15 @@ function fileNameFromPath(path) {
   return String(path).split(/[\\/]/).pop() || "dropped-file";
 }
 
+function isSupportedAttachment(name) {
+  const input = document.querySelector("input.kira-file-input");
+  const accepted = String(input?.accept || "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
+  if (!accepted.length) return true;
+  const dot = name.lastIndexOf(".");
+  const extension = dot >= 0 ? name.slice(dot).toLowerCase() : "";
+  return accepted.includes(extension) || (accepted.includes("image/*") && IMAGE_EXTENSIONS.has(extension));
+}
+
 async function filesFromNativePaths(paths) {
   const fs = tauriApi()?.fs;
   if (typeof fs?.stat !== "function" || typeof fs?.readFile !== "function") {
@@ -81,6 +90,10 @@ async function filesFromNativePaths(paths) {
     const metadata = await fs.stat(path);
     if (metadata?.isFile !== true) continue;
     const name = fileNameFromPath(path);
+    if (!isSupportedAttachment(name)) {
+      files.push(new File([], name));
+      continue;
+    }
     const dot = name.lastIndexOf(".");
     const extension = dot >= 0 ? name.slice(dot).toLowerCase() : "";
     const size = Number(metadata.size);
@@ -121,7 +134,7 @@ function dispatchFilesToComposer(files) {
 }
 
 async function attachNativePaths(paths) {
-  if (!Array.isArray(paths) || !paths.length) return [];
+  if (!Array.isArray(paths) || !paths.length || !document.querySelector(".kira-composer")) return [];
   const files = await filesFromNativePaths(paths);
   dispatchFilesToComposer(files);
   return files;
