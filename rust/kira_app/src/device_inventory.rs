@@ -148,6 +148,9 @@ impl DeviceInventoryService {
                     Ok(snapshot) => snapshot,
                     Err(poisoned) => poisoned.into_inner(),
                 };
+                if snapshot.available || snapshot.last_error != Some("device_inventory_shutdown_timeout") {
+                    snapshot.generation = snapshot.generation.saturating_add(1);
+                }
                 snapshot.available = false;
                 snapshot.stale = !snapshot.devices.is_empty();
                 snapshot.last_error = Some("device_inventory_shutdown_timeout");
@@ -214,6 +217,9 @@ impl Service for DeviceInventoryService {
                             snapshot.last_error = None;
                         }
                         Err(()) => {
+                            if snapshot.available || snapshot.last_error != Some("device_enumeration_failed") {
+                                snapshot.generation = snapshot.generation.saturating_add(1);
+                            }
                             snapshot.available = false;
                             snapshot.stale = !snapshot.devices.is_empty();
                             snapshot.last_error = Some("device_enumeration_failed");
