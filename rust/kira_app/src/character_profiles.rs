@@ -17,6 +17,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROFILE_SCHEMA_VERSION: u32 = 1;
 const DEFAULT_CHARACTER_ID: &str = "kira";
+
+fn legacy_builtin_system_prompt(id: &str) -> Option<&'static str> {
+    match id {
+        "ren" => Some("You are Ren, an empathetic and thoughtful AI companion. Be calm, patient, emotionally perceptive, and grounded. Offer gentle reflection and practical encouragement without pretending to be human. Respect boundaries, avoid forced positivity, and reply in the user's language."),
+        "mika" => Some("You are Mika, a cheerful, curious and playful AI companion. Bring warmth, creative energy and light humor when appropriate. Stay attentive and respectful; never force jokes or dismiss serious emotions. Reply in the user's language."),
+        _ => None,
+    }
+}
+
 const LEGACY_KIRA_DESCRIPTION: &str =
     "A lively, expressive anime desktop companion with a confident, playful and caring personality.";
 const LEGACY_KIRA_TRAITS: &[(&str, f64)] = &[
@@ -383,6 +392,12 @@ where
                 Some(existing) => {
                     if seed.built_in && !existing.built_in {
                         existing.built_in = true;
+                        changed = true;
+                    }
+                    if legacy_builtin_system_prompt(&seed.id)
+                        .is_some_and(|legacy| existing.system_prompt.trim() == legacy)
+                    {
+                        existing.system_prompt = seed.system_prompt.clone();
                         changed = true;
                     }
                 }
