@@ -232,6 +232,9 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                     if enabled {
                         api.prevent_close();
                         let _ = window.hide();
+                    } else if let Some(companion) = window.app_handle().get_webview_window("companion") {
+                        // The companion must not keep the process alive after the main window exits.
+                        let _ = companion.destroy();
                     }
                 }
             }
