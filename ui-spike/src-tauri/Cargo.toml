@@ -11,3 +11,4 @@ tauri-build = { version = "=2.13.0", features = [] }
 [dependencies]
 tauri = { version = "=2.8.0", features = [] }
 kira-host = { path = "../../rust/kira_host" }
+kira-app = { path = "../../rust/kira_app" }
