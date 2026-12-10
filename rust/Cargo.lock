@@ -1069,6 +1069,7 @@ dependencies = [
  "kira-voice-runtime",
  "serde",
  "serde_json",
+ "regex",
  "rusqlite",
 ]
 
