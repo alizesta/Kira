@@ -983,3 +983,167 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
   contain-intrinsic-size: auto 180px;
 }
 .kira-memories-load-more { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; color: var(--kira-text-muted); }
+
+
+/* Floating companion window (Tauri secondary WebView). */
+html[data-kira-companion="true"],
+html[data-kira-companion="true"] body,
+html[data-kira-companion="true"] #root {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  background: transparent !important;
+}
+.kira-companion-window {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  background: transparent;
+}
+.kira-companion-card {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(177, 147, 255, .48);
+  border-radius: 25px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(113, 72, 191, .28), transparent 46%),
+    linear-gradient(155deg, rgba(29, 21, 49, .96), rgba(10, 11, 25, .95));
+  box-shadow: 0 12px 44px rgba(0, 0, 0, .42), 0 0 28px rgba(151, 104, 255, .2);
+  backdrop-filter: blur(22px);
+  color: #f3edff;
+}
+.kira-companion-header {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 13px;
+  border-bottom: 1px solid rgba(178, 151, 255, .17);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.kira-companion-header:active { cursor: grabbing; }
+.kira-companion-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #dfd0ff;
+  font-size: .72rem;
+  font-weight: 900;
+  letter-spacing: .16em;
+}
+.kira-companion-brand > svg { color: #c6a5ff; filter: drop-shadow(0 0 8px rgba(178, 128, 255, .8)); }
+.kira-companion-brand small { color: #9d8dbd; font-size: .55rem; letter-spacing: .1em; }
+.kira-companion-window-actions { display: flex; align-items: center; gap: 5px; }
+.kira-companion-window-actions button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid rgba(179, 151, 255, .2);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .035);
+  color: #d8c9f7;
+  cursor: pointer;
+}
+.kira-companion-window-actions button:hover { border-color: rgba(188, 150, 255, .65); background: rgba(151, 104, 255, .16); }
+.kira-companion-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 14px 12px;
+  text-align: center;
+}
+.kira-companion-content .avatar-slot {
+  width: 126px;
+  height: 126px;
+  margin-bottom: 5px;
+  border: 1px solid rgba(188, 153, 255, .52);
+  border-radius: 28px;
+  box-shadow: 0 0 25px rgba(157, 105, 255, .28);
+}
+.kira-companion-content h1 { margin: 0; color: #f0e8ff; font-size: 1.25rem; font-weight: 850; }
+.kira-companion-mood { max-width: 100%; margin: 0; color: #b9a8d8; font-size: .78rem; }
+.kira-companion-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  padding: 6px 11px;
+  border: 1px solid rgba(108, 220, 186, .22);
+  border-radius: 999px;
+  background: rgba(54, 163, 132, .08);
+  color: #a8e7d4;
+  font-size: .67rem;
+}
+.kira-companion-presence-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #71e2b9;
+  box-shadow: 0 0 9px rgba(113, 226, 185, .85);
+}
+.kira-companion-error { max-width: 100%; margin: 6px 0 0; color: #ffb4c0; font-size: .65rem; overflow-wrap: anywhere; }
+.kira-companion-footer {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-top: 1px solid rgba(178, 151, 255, .17);
+}
+.kira-companion-open {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 1px solid rgba(179, 151, 255, .46);
+  border-radius: 12px;
+  background: linear-gradient(110deg, rgba(124, 80, 204, .38), rgba(64, 143, 174, .2));
+  color: #f2eaff;
+  font-size: .72rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.kira-companion-open:hover { border-color: rgba(203, 174, 255, .85); box-shadow: 0 0 18px rgba(156, 111, 255, .22); }
+.kira-companion-drag-hint { color: #897ca5; font-size: .58rem; }
+.kira-chat-header { justify-content: space-between; gap: 14px; }
+.kira-chat-header-actions { display: flex; align-items: center; flex: 0 0 auto; }
+.kira-chat-companion-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid rgba(163, 130, 255, .32);
+  border-radius: 12px;
+  background: rgba(110, 76, 174, .12);
+  color: #d9c8ff;
+  font-size: .72rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.kira-chat-companion-button:hover:not(:disabled) { border-color: rgba(188, 150, 255, .72); background: rgba(110, 76, 174, .24); }
+.kira-chat-companion-button:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 520px) {
+  .kira-chat-companion-button span { display: none; }
+  .kira-chat-companion-button { width: 38px; padding: 0; }
+}
