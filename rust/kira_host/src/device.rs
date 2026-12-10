@@ -6,7 +6,7 @@ use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
-use kira_app::voice::{VoiceHandle, VoicePhase};
+use kira_app::voice::{VoiceHandle, VoicePhase, VoiceSpeakRequest};
 use kira_app::device_inventory::DeviceInventoryHandle;
 use kira_voice_runtime::VoiceRoute;
 use serde_json::{json, Value};
@@ -229,8 +229,6 @@ where
         ("vision.set_mode", "the vision mode"),
         ("vision.cancel_session", "screen capture"),
         ("vision.capture_attachment", "screen capture"),
-        ("voice.command", "the audio engine"),
-        ("voice.speak", "speech output"),
         ("voice.install_model", "voice model installation"),
         ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),
@@ -238,6 +236,41 @@ where
     ] {
         keyed(d, n, w)?;
     }
+    let command_voice = voice.clone();
+    d.register(
+        "voice.command",
+        Box::new(move |r| {
+            let operation = p(r, "operation").and_then(Value::as_str).unwrap_or_default();
+            match operation {
+                "stop" | "stop_primary" | "stop_capture" | "release_output_for_live_route" => {
+                    command_voice.close_active().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    Ok(json!({"operation": operation, "stopped": true}))
+                }
+                "interrupt" => {
+                    let epoch = command_voice.interrupt().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    Ok(json!({"operation": operation, "turn_epoch": epoch}))
+                }
+                _ => Err(unavailable("voice start, route selection or microphone test")),
+            }
+        }),
+    )?;
+    let speak_voice = voice.clone();
+    d.register(
+        "voice.speak",
+        Box::new(move |r| {
+            let text = p(r, "text").and_then(Value::as_str).unwrap_or_default();
+            let character_id = p(r, "character_id").and_then(Value::as_str).unwrap_or_default();
+            let request = VoiceSpeakRequest::new(text, character_id);
+            let request_id = speak_voice.speak(request).map_err(|error| {
+                IpcError::new(error.code(), error.safe_message(), false)
+            })?;
+            Ok(json!({"request_id": request_id}))
+        }),
+    )?;
     // ---- reads that report an honest empty/unavailable state
     let status_voice = voice.clone();
     d.register(
