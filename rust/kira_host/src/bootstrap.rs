@@ -16,7 +16,7 @@ use kira_app::diagnostics::{
     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
 };
 use kira_app::events::{Delivery, EventHub, Subscription};
-use kira_app::memory_emotion::MemoryEmotionServices;
+use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
 use kira_app::settings::SettingsRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
@@ -33,7 +33,7 @@ use kira_ipc::schema::Registry;
 use kira_providers::gemini::{GeminiProvider, KeySource};
 use kira_providers::ollama::OllamaProvider;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -223,10 +223,46 @@ impl Host {
                 })
             })
             .collect();
-        let domain = MemoryEmotionServices::new(
-            cfg.data_dir.join("emotion"),
-            cfg.data_dir.join("memory"),
+        // Match the exact locations used by the previous production RustEmotionRuntime
+        // and MemoryEngine adapters. Passing no legacy files is only valid for a verified
+        // fresh install; this host may be opening an existing user's data directory.
+        let sidecar_directory = cfg.data_dir.join("rust_feedback_shadow");
+        let legacy_files = [
+            (
+                "kira",
+                cfg.data_dir.join("kira_emotional_state.json"),
+                cfg.data_dir.join("kira_mood.json"),
+            ),
+            (
+                "ren",
+                cfg.data_dir.join("characters").join("ren").join("emotional_state.json"),
+                cfg.data_dir.join("characters").join("ren").join("legacy_mood.json"),
+            ),
+            (
+                "mika",
+                cfg.data_dir.join("characters").join("mika").join("emotional_state.json"),
+                cfg.data_dir.join("characters").join("mika").join("legacy_mood.json"),
+            ),
+        ]
+        .into_iter()
+        .map(|(id, runtime_state_path, legacy_mood_path)| {
+            let character_id = kira_core::CharacterId::new(id)
+                .map_err(|error| format!("invalid built-in character id: {error}"))?;
+            Ok((
+                character_id,
+                LegacyEmotionFiles::new(
+                    runtime_state_path,
+                    legacy_mood_path,
+                    sidecar_directory.clone(),
+                ),
+            ))
+        })
+        .collect::<Result<HashMap<_, _>, String>>()?;
+        let domain = MemoryEmotionServices::new_with_legacy_files(
+            cfg.data_dir.join("emotion_runtime"),
+            cfg.data_dir.clone(),
             supported,
+            legacy_files,
             Arc::new(SystemClock),
         )
         .map_err(|e| format!("{e:?}"))?
