@@ -23,6 +23,40 @@ fn every_contract_command_has_a_handler() {
 }
 
 #[test]
+fn voice_runtime_is_registered_ready_and_does_not_claim_devices_at_startup() {
+    let (_d, h, mut rt) = host();
+    let status = call(&h, "voice.status", json!({}));
+    assert_eq!(status["ok"], true, "{status}");
+    assert_eq!(status["payload"]["available"], true);
+    assert_eq!(status["payload"]["phase"], "ready");
+    assert_eq!(status["payload"]["active_route"], Value::Null);
+    assert_eq!(status["payload"]["device_open"], false);
+
+    let levels = call(&h, "voice.levels", json!({}));
+    assert_eq!(levels["ok"], true, "{levels}");
+    assert_eq!(levels["payload"]["available"], true);
+    assert_eq!(levels["payload"]["input"], 0.0);
+    assert_eq!(levels["payload"]["output"], 0.0);
+
+    let events = call(&h, "voice.events", json!({}));
+    assert_eq!(events["ok"], true, "{events}");
+    assert_eq!(events["payload"]["available"], true);
+    assert!(events["payload"]["events"].as_array().is_some_and(|items| items.is_empty()));
+
+    // Startup must not open CPAL streams or claim the single process-wide device owner.
+    let devices = call(&h, "voice.devices", json!({"direction":"input"}));
+    assert_eq!(devices["ok"], true, "{devices}");
+    assert_eq!(devices["payload"]["available"], false);
+
+    rt.shutdown();
+    let stopped = call(&h, "voice.status", json!({}));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["payload"]["available"], false);
+    assert_eq!(stopped["payload"]["phase"], "stopped");
+    h.close();
+}
+
+#[test]
 fn adapter_bound_actions_fail_closed_with_a_typed_error() {
     let (_d, h, mut rt) = host();
     for (cmd, payload) in [
