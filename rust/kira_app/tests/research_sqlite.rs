@@ -158,6 +158,27 @@ fn sqlite_repository_keeps_character_and_session_rows_isolated() {
 }
 
 #[test]
+fn sqlite_repository_prunes_expired_sessions_when_a_new_session_starts() {
+    let db = TempDb::new();
+    let clock = ManualClock::new(4_000);
+    let old_scope = scope("mika", "old-session");
+    let new_scope = scope("mika", "new-session");
+    let store = store(&db.path, &clock);
+    store.start(&old_scope, "Old research", None, None).unwrap();
+
+    clock.advance(std::time::Duration::from_secs(
+        kira_app::research::SESSION_TTL_SECONDS as u64 + 1,
+    ));
+    store.start(&new_scope, "New research", None, None).unwrap();
+
+    assert_eq!(store.snapshot(&old_scope).unwrap(), None);
+    assert_eq!(
+        store.snapshot(&new_scope).unwrap().unwrap().topic,
+        "New research"
+    );
+}
+
+#[test]
 fn sqlite_repository_rejects_a_future_database_schema() {
     let db = TempDb::new();
     let connection = Connection::open(&db.path).unwrap();
