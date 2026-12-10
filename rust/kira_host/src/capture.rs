@@ -737,6 +737,45 @@ mod tests {
     }
 
     #[test]
+    fn png_encoder_writes_valid_rgb_scanlines_and_chunk_crc() {
+        use flate2::read::ZlibDecoder;
+        use std::io::Read;
+
+        let bgra = [
+            0, 0, 255, 255, // red
+            0, 255, 0, 255, // green
+        ];
+        let result = encode_png_bgra(2, 1, &bgra, 2, 1).unwrap();
+        assert_eq!(&result.image[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(result.width, 2);
+        assert_eq!(result.height, 1);
+
+        let mut offset = 8usize;
+        let ihdr_len = u32::from_be_bytes(result.image[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4;
+        assert_eq!(&result.image[offset..offset + 4], b"IHDR");
+        let ihdr = &result.image[offset + 4..offset + 4 + ihdr_len];
+        assert_eq!(u32::from_be_bytes(ihdr[0..4].try_into().unwrap()), 2);
+        assert_eq!(u32::from_be_bytes(ihdr[4..8].try_into().unwrap()), 1);
+        assert_eq!(ihdr[9], 2); // RGB color type
+        let ihdr_crc = crc32fast::hash(&result.image[offset..offset + 4 + ihdr_len]);
+        assert_eq!(
+            u32::from_be_bytes(result.image[offset + 4 + ihdr_len..offset + 8 + ihdr_len].try_into().unwrap()),
+            ihdr_crc
+        );
+        offset += 8 + ihdr_len;
+
+        let idat_len = u32::from_be_bytes(result.image[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4;
+        assert_eq!(&result.image[offset..offset + 4], b"IDAT");
+        let compressed = &result.image[offset + 4..offset + 4 + idat_len];
+        let mut decoder = ZlibDecoder::new(compressed);
+        let mut scanlines = Vec::new();
+        decoder.read_to_end(&mut scanlines).unwrap();
+        assert_eq!(scanlines, vec![0, 255, 0, 0, 0, 255, 0]);
+    }
+
+    #[test]
     fn capture_requests_run_on_the_owned_worker_and_return_bounded_results() {
         let adapter = Arc::new(FakeCaptureAdapter { calls: AtomicUsize::new(0) });
         let mut service = CaptureWorkerService::with_adapter(adapter.clone());
