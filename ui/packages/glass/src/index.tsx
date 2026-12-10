@@ -68,8 +68,8 @@ export function GlassSelect({ value, options, onChange, label, disabled = false 
   return <label className="kira-glass-select"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
 }
 
-export function GlassSegmented({ value, options, onChange, label }: { value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; label: string }) {
-  return <div className="kira-glass-segmented" role="group" aria-label={label}>{options.map(option => <button type="button" key={option.value} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</div>;
+export function GlassSegmented({ value, options, onChange, label, disabled = false }: { value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; label: string; disabled?: boolean }) {
+  return <div className="kira-glass-segmented" role="group" aria-label={label} aria-disabled={disabled}>{options.map(option => <button type="button" key={option.value} disabled={disabled} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</div>;
 }
 
 function GlassModal({ open, title, onClose, closeLabel = "Close", children, variant }: { open: boolean; title: string; onClose: () => void; closeLabel?: string; children: ReactNode; variant: "dialog" | "sheet" }) {
