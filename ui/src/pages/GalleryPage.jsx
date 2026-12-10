@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { GlassDialog } from "@kira/glass";
 import { Icon } from "../components/Icon.jsx";
 
 const PORTRAITS = [
@@ -10,13 +11,6 @@ const PORTRAITS = [
 export default function GalleryPage({ lang }) {
   const fa = lang === "fa";
   const [selected, setSelected] = useState(null);
-
-  useEffect(() => {
-    if (!selected) return undefined;
-    const onKeyDown = event => { if (event.key === "Escape") setSelected(null); };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selected]);
 
   return <section className="kira-page kira-gallery-page" dir={fa ? "rtl" : "ltr"}>
     <header className="kira-gallery-header">
@@ -36,16 +30,12 @@ export default function GalleryPage({ lang }) {
         <small>{fa ? "نمایش بزرگ" : "View full size"}</small>
       </button>)}
     </div>
-    {selected && <div className="kira-gallery-lightbox" role="presentation" onMouseDown={event => {
-      if (event.target === event.currentTarget) setSelected(null);
-    }}>
-      <section className="kira-gallery-lightbox__dialog" role="dialog" aria-modal="true"
-        aria-label={(fa ? "پرتره " : "Portrait of ") + selected.name}>
-        <button type="button" className="kira-gallery-lightbox__close" onClick={() => setSelected(null)}
-          aria-label={fa ? "بستن تصویر" : "Close image"}><Icon name="x" /></button>
+    <GlassDialog open={Boolean(selected)} title={selected ? (fa ? "پرتره " : "Portrait of ") + selected.name : ""} onClose={() => setSelected(null)}
+      closeLabel={fa ? "بستن تصویر" : "Close image"}>
+      {selected && <div className="kira-gallery-dialog-content">
         <img src={selected.src} alt={selected.description} />
         <strong>{selected.name}</strong>
-      </section>
-    </div>}
+      </div>}
+    </GlassDialog>
   </section>;
 }
