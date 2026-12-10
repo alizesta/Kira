@@ -2,7 +2,7 @@
 import pytest
 
 from kira.harness.plan_profile import run_planned_turn, step_executor
-from kira.tools.tasks import P_DONE, P_PAUSED, TaskStore
+from kira.tools.tasks import P_DONE, P_PAUSED, TaskStore, harness_run_scope
 
 core = pytest.importorskip("kira_harness_core")
 
@@ -55,6 +55,157 @@ def test_crash_is_recorded(tmp_path):
     with pytest.raises(KeyError):
         run_planned_turn(Agent(tmp_path), lambda: {}["x"], store)
     assert store.seen[-1] == "failed"
+
+
+def test_new_task_plan_run_id_is_saved_during_the_turn(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    observed = {}
+
+    def turn():
+        plan = agent.tasks.new("new goal", session_id="kira")
+        plan.status = P_PAUSED
+        plan.updated += 1
+        agent._turn_plan_ids["kira"] = plan.id
+        assert agent.tasks.save()
+
+        reloaded = TaskStore(tmp_path)
+        reloaded.load()
+        saved = reloaded.latest("kira")
+        assert saved is not None
+        observed["plan_id"] = saved.id
+        observed["run_id"] = saved.run_id
+        assert saved.run_id
+        return {}
+
+    run_planned_turn(agent, turn, store)
+
+    assert observed["plan_id"]
+    assert observed["run_id"]
+    assert store.seen[-1] == "safe_stop"
+
+
+def test_latest_plan_fallback_uses_run_id_not_plan_timestamp(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    observed = {}
+
+    def turn():
+        plan = agent.tasks.new("unmapped goal", session_id="kira")
+        plan.status = P_PAUSED
+        plan.updated = -1e20
+        agent._turn_plan_ids.pop("kira", None)
+        assert agent.tasks.save()
+        observed["run_id"] = plan.run_id
+        assert plan.run_id
+        return {}
+
+    run_planned_turn(agent, turn, store)
+
+    reloaded = TaskStore(tmp_path)
+    reloaded.load()
+    saved = reloaded.latest("kira")
+    assert saved is not None
+    assert saved.run_id == observed["run_id"]
+    assert saved.run_id
+    assert store.seen[-1] == "safe_stop"
+
+
+def test_fresh_turn_does_not_rebind_an_existing_paused_plan(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    old_plan = agent.tasks.new("older paused goal", session_id="kira")
+    old_plan.status = P_PAUSED
+    old_plan.run_id = "previous-run"
+    old_plan.updated = -1e20
+    assert agent.tasks.save()
+    agent._turn_plan_ids.pop("kira", None)
+
+    def turn():
+        reloaded = TaskStore(tmp_path)
+        reloaded.load()
+        saved = reloaded.latest("kira")
+        assert saved is not None
+        assert saved.run_id == "previous-run"
+        return {}
+
+    run_planned_turn(agent, turn, store, resume_plan=False)
+
+    reloaded = TaskStore(tmp_path)
+    reloaded.load()
+    saved = reloaded.latest("kira")
+    assert saved is not None
+    assert saved.run_id == "previous-run"
+    assert store.seen[-1] == "completed"
+
+
+def test_task_plan_is_bound_before_a_resumed_turn_starts(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    plan = agent.tasks.new("resume goal", session_id="kira")
+    plan.status = P_PAUSED
+    plan.updated += 1
+    assert agent.tasks.save()
+    observed = {}
+
+    def turn():
+        reloaded = TaskStore(tmp_path)
+        reloaded.load()
+        saved = reloaded.latest("kira")
+        assert saved is not None
+        observed["run_id_before_turn"] = saved.run_id
+        assert saved.run_id
+        return {}
+
+    run_planned_turn(agent, turn, store, resume_plan=True)
+
+    assert observed["run_id_before_turn"] == plan.run_id
+    assert store.seen[-1] == "safe_stop"
+
+
+def test_task_plan_run_binding_survives_a_mid_turn_failure(tmp_path):
+    agent, store = Agent(tmp_path), Store()
+    observed = {}
+
+    def turn():
+        plan = agent.tasks.new("crash-safe goal", session_id="kira")
+        plan.status = P_PAUSED
+        plan.updated += 1
+        agent._turn_plan_ids["kira"] = plan.id
+        assert agent.tasks.save()
+        observed["run_id"] = plan.run_id
+        raise RuntimeError("failure after durable plan save")
+
+    with pytest.raises(RuntimeError, match="failure after durable plan save"):
+        run_planned_turn(agent, turn, store)
+
+    reloaded = TaskStore(tmp_path)
+    reloaded.load()
+    saved = reloaded.latest("kira")
+    assert saved is not None
+    assert saved.run_id == observed["run_id"]
+    assert saved.run_id
+    assert store.seen[-1] == "failed"
+
+def test_task_run_scope_only_binds_the_matching_character(tmp_path):
+    tasks = TaskStore(tmp_path)
+
+    with harness_run_scope("run-kira", "kira"):
+        kira = tasks.new("Kira plan", session_id="kira")
+        ren = tasks.new("Ren plan", session_id="ren")
+
+    assert kira.run_id == "run-kira"
+    assert ren.run_id == ""
+
+
+def test_task_run_scope_is_restored_after_an_exception(tmp_path):
+    tasks = TaskStore(tmp_path)
+
+    with pytest.raises(RuntimeError, match="interrupt scoped turn"):
+        with harness_run_scope("run-mika", "mika"):
+            scoped = tasks.new("Mika plan", session_id="mika")
+            assert scoped.run_id == "run-mika"
+            raise RuntimeError("interrupt scoped turn")
+
+    outside = tasks.new("outside plan", session_id="mika")
+    assert outside.run_id == ""
+
 
 def test_invalid_turn_result_is_recorded_as_failed(tmp_path):
     store = Store()

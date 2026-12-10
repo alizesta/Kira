@@ -6,7 +6,7 @@ use kira_core::boundary::IntoEnvelope;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::fs::File;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{
@@ -150,6 +150,27 @@ fn sanitize_crash_evidence(mut evidence: CrashEvidence) -> CrashEvidence {
     evidence.thread_name = sanitize_thread_name(&evidence.thread_name);
     evidence.process_name = evidence.process_name.map(|name| sanitize_thread_name(&name));
     evidence.worker_name = evidence.worker_name.map(|name| sanitize_thread_name(&name));
+
+    match evidence.kind {
+        CrashEvidenceKind::Panic => {
+            evidence.process_name = None;
+            evidence.worker_name = None;
+            evidence.exit_code = None;
+            if evidence.payload_kind == PanicPayloadKind::None {
+                evidence.payload_kind = PanicPayloadKind::NonString;
+            }
+        }
+        CrashEvidenceKind::NativeWorkerExit => {
+            evidence.process_name = None;
+            evidence.payload_kind = PanicPayloadKind::None;
+            evidence.source_location_present = false;
+        }
+        CrashEvidenceKind::ChildProcessExit => {
+            evidence.worker_name = None;
+            evidence.payload_kind = PanicPayloadKind::None;
+            evidence.source_location_present = false;
+        }
+    }
     evidence
 }
 
@@ -169,8 +190,9 @@ struct CrashEvidenceFileState {
 
 /// Durable, bounded JSONL persistence for metadata-only crash evidence.
 ///
-/// The caller must open the file inside the application's ACL-restricted data
-/// directory and transfer exclusive ownership of the handle to this sink.
+/// The caller must open the file for read/append inside the application's ACL-restricted
+/// data directory and transfer exclusive ownership of the handle to this sink. Existing
+/// non-empty JSONL files must end at a complete newline boundary.
 pub struct JsonlCrashEvidenceFileSink {
     state: Mutex<CrashEvidenceFileState>,
     max_bytes: u64,
@@ -181,6 +203,8 @@ pub enum CrashEvidenceFileSinkError {
     InvalidLimit,
     FileUnavailable,
     ExistingFileTooLarge,
+    IncompleteLastRecord,
+    MalformedRecord,
 }
 
 impl std::fmt::Display for CrashEvidenceFileSinkError {
@@ -189,6 +213,8 @@ impl std::fmt::Display for CrashEvidenceFileSinkError {
             Self::InvalidLimit => "crash evidence file size limit is invalid",
             Self::FileUnavailable => "crash evidence file is unavailable",
             Self::ExistingFileTooLarge => "existing crash evidence file exceeds its size limit",
+            Self::IncompleteLastRecord => "existing crash evidence file ends with an incomplete JSONL record",
+            Self::MalformedRecord => "existing crash evidence file contains a malformed JSONL record",
         })
     }
 }
@@ -201,6 +227,8 @@ impl IntoEnvelope for CrashEvidenceFileSinkError {
             Self::InvalidLimit => "diagnostics.crash_evidence.invalid_limit",
             Self::FileUnavailable => "diagnostics.crash_evidence.file_unavailable",
             Self::ExistingFileTooLarge => "diagnostics.crash_evidence.file_too_large",
+            Self::IncompleteLastRecord => "diagnostics.crash_evidence.incomplete_last_record",
+            Self::MalformedRecord => "diagnostics.crash_evidence.malformed_record",
         }
     }
 
@@ -209,6 +237,8 @@ impl IntoEnvelope for CrashEvidenceFileSinkError {
             Self::InvalidLimit => "The crash evidence file limit is invalid.",
             Self::FileUnavailable => "The crash evidence file is unavailable.",
             Self::ExistingFileTooLarge => "The existing crash evidence file exceeds its allowed size.",
+            Self::IncompleteLastRecord => "The crash evidence file ends with an incomplete record.",
+            Self::MalformedRecord => "The crash evidence file contains a malformed record.",
         }
     }
 }
@@ -225,6 +255,29 @@ impl JsonlCrashEvidenceFileSink {
             return Err(CrashEvidenceFileSinkError::ExistingFileTooLarge);
         }
         let mut file = file;
+        if bytes_written > 0 {
+            file.seek(SeekFrom::Start(0))
+                .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
+            let mut contents = Vec::new();
+            (&mut file)
+                .take(max_bytes.saturating_add(1))
+                .read_to_end(&mut contents)
+                .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
+            if contents.len() as u64 > max_bytes {
+                return Err(CrashEvidenceFileSinkError::ExistingFileTooLarge);
+            }
+            if contents.len() as u64 != bytes_written {
+                return Err(CrashEvidenceFileSinkError::FileUnavailable);
+            }
+            if contents.last() != Some(&b'\n') {
+                return Err(CrashEvidenceFileSinkError::IncompleteLastRecord);
+            }
+            for line in contents[..contents.len() - 1].split(|byte| *byte == b'\n') {
+                if line.is_empty() || serde_json::from_slice::<CrashEvidence>(line).is_err() {
+                    return Err(CrashEvidenceFileSinkError::MalformedRecord);
+                }
+            }
+        }
         file.seek(SeekFrom::End(0))
             .map_err(|_| CrashEvidenceFileSinkError::FileUnavailable)?;
         Ok(Self {
@@ -537,6 +590,14 @@ pub struct CrashEvidenceHandle {
 }
 
 impl CrashEvidenceHandle {
+    /// Installs the process-wide panic hook after the owning Runtime has started.
+    /// Hosts may set a redacting fallback hook before calling this method.
+    pub fn install_panic_hook(&self) -> Result<(), CrashEvidenceError> {
+        let guard = self.queue.lock().map_err(|_| CrashEvidenceError::LockPoisoned)?;
+        let queue = guard.as_ref().ok_or(CrashEvidenceError::NotReady)?;
+        queue.install_panic_hook()
+    }
+
     pub fn try_record(&self, evidence: CrashEvidence) -> Result<bool, CrashEvidenceError> {
         let guard = match self.queue.try_lock() {
             Ok(guard) => guard,
@@ -887,6 +948,14 @@ mod tests {
     }
 
     #[test]
+    fn crash_evidence_handle_cannot_install_panic_hook_before_runtime_start() {
+        let handle = CrashEvidenceHandle {
+            queue: Arc::new(Mutex::new(None)),
+        };
+        assert_eq!(handle.install_panic_hook(), Err(CrashEvidenceError::NotReady));
+    }
+
+    #[test]
     fn crash_evidence_handle_producers_do_not_wait_for_runtime_state_lock() {
         let queue = Arc::new(Mutex::new(None));
         let handle = CrashEvidenceHandle { queue: Arc::clone(&queue) };
@@ -911,6 +980,35 @@ mod tests {
         );
 
         drop(guard);
+    }
+
+    #[test]
+    fn caller_supplied_crash_evidence_is_canonicalized_to_its_kind() {
+        let mut panic = evidence(55);
+        panic.process_name = Some("unexpected-process".to_owned());
+        panic.worker_name = Some("unexpected-worker".to_owned());
+        panic.exit_code = Some(9);
+        let panic = sanitize_crash_evidence(panic);
+        assert_eq!(panic.kind, CrashEvidenceKind::Panic);
+        assert_eq!(panic.process_name, None);
+        assert_eq!(panic.worker_name, None);
+        assert_eq!(panic.exit_code, None);
+        assert_eq!(panic.payload_kind, PanicPayloadKind::String);
+        assert!(panic.source_location_present);
+
+        let mut child = evidence(56);
+        child.kind = CrashEvidenceKind::ChildProcessExit;
+        child.process_name = Some("KiraUpdater".to_owned());
+        child.worker_name = Some("not-a-process-worker".to_owned());
+        child.exit_code = Some(17);
+        child.payload_kind = PanicPayloadKind::String;
+        child.source_location_present = true;
+        let child = sanitize_crash_evidence(child);
+        assert_eq!(child.process_name.as_deref(), Some("KiraUpdater"));
+        assert_eq!(child.worker_name, None);
+        assert_eq!(child.exit_code, Some(17));
+        assert_eq!(child.payload_kind, PanicPayloadKind::None);
+        assert!(!child.source_location_present);
     }
 
     #[test]
@@ -1031,6 +1129,14 @@ mod tests {
                 CrashEvidenceFileSinkError::ExistingFileTooLarge,
                 "diagnostics.crash_evidence.file_too_large",
             ),
+            (
+                CrashEvidenceFileSinkError::IncompleteLastRecord,
+                "diagnostics.crash_evidence.incomplete_last_record",
+            ),
+            (
+                CrashEvidenceFileSinkError::MalformedRecord,
+                "diagnostics.crash_evidence.malformed_record",
+            ),
         ];
 
         for (error, expected_code) in cases {
@@ -1082,6 +1188,50 @@ mod tests {
         ));
 
         fs::remove_file(path).expect("remove oversized fixture");
+    }
+
+    #[test]
+    fn jsonl_crash_evidence_sink_rejects_malformed_existing_records() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-malformed-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{not-json}\n").expect("write malformed JSONL");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open malformed JSONL");
+        assert!(matches!(
+            JsonlCrashEvidenceFileSink::new(file, 1024),
+            Err(CrashEvidenceFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(path).expect("remove malformed JSONL");
+    }
+
+    #[test]
+    fn jsonl_crash_evidence_sink_rejects_incomplete_trailing_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-incomplete-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{\"sequence\":42").expect("write incomplete JSONL tail");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open incomplete JSONL file");
+        assert!(matches!(
+            JsonlCrashEvidenceFileSink::new(file, 1024),
+            Err(CrashEvidenceFileSinkError::IncompleteLastRecord)
+        ));
+        fs::remove_file(path).expect("remove incomplete JSONL file");
     }
 
     #[test]
@@ -1148,6 +1298,45 @@ mod tests {
         assert_eq!(restored_worker.payload_kind, PanicPayloadKind::None);
         assert_eq!(restored_worker.exit_code, Some(0));
         fs::remove_file(path).expect("remove test evidence file");
+    }
+
+    #[test]
+    fn crash_evidence_jsonl_sink_reopens_valid_file_and_appends_next_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-evidence-reopen-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_CRASH_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create crash evidence file");
+        let sink = JsonlCrashEvidenceFileSink::new(file, 4096).expect("initial sink");
+        assert!(sink.record(&evidence(41)).is_ok());
+        drop(sink);
+
+        let mut file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("reopen crash evidence file");
+        file.seek(SeekFrom::End(0)).expect("position crash evidence handle at EOF");
+        let reopened = JsonlCrashEvidenceFileSink::new(file, 4096).expect("reopened sink");
+        assert!(reopened.record(&evidence(42)).is_ok());
+        drop(reopened);
+
+        let contents = fs::read_to_string(&path).expect("read JSONL");
+        let records = contents.lines()
+            .map(|line| serde_json::from_str::<CrashEvidence>(line).expect("valid JSONL record"))
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].sequence, 41);
+        assert_eq!(records[1].sequence, 42);
+        fs::remove_file(path).expect("remove JSONL");
     }
 
     #[test]

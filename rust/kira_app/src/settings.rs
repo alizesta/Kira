@@ -805,9 +805,14 @@ pub struct SettingsRuntimeService<A> {
     shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
 }
 
-#[derive(Clone)]
 pub struct SettingsHandle<A> {
     shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
+}
+
+impl<A> Clone for SettingsHandle<A> {
+    fn clone(&self) -> Self {
+        Self { shared: Arc::clone(&self.shared) }
+    }
 }
 
 impl<A> SettingsHandle<A>
@@ -1045,13 +1050,13 @@ where
         }
         let scope = spec.scope;
         let apply_mode = spec.apply_mode;
-        self.authorizer.authorize(key, SettingsOperation::Write)?;
         spec.validate(&value)?;
         let character = if scope == SettingScope::Character {
             Some(validate_character_id(character_id)?.to_string())
         } else {
             None
         };
+        self.authorizer.authorize(key, SettingsOperation::Write)?;
         let mut next = self.settings.clone();
         if let Some(character) = character.as_deref() {
             write_character_value(&mut next, key, character, value.clone())?;
@@ -1079,7 +1084,6 @@ where
             return Err(SettingsError::SecretTooLong);
         }
         let (target, apply_mode) = self.resolve_secret_target(key, provider_id)?;
-        self.authorizer.authorize(&target, SettingsOperation::WriteSecret)?;
         let protected = if value.is_empty() {
             String::new()
         } else {
@@ -1089,6 +1093,7 @@ where
         if !value.is_empty() && !configured {
             return Err(SettingsError::SecretProtection);
         }
+        self.authorizer.authorize(&target, SettingsOperation::WriteSecret)?;
         let mut next = self.settings.clone();
         write_path(&mut next, &target, Value::String(protected))?;
         self.persist(next)?;
@@ -1100,8 +1105,22 @@ where
         })
     }
 
-    /// Provider-only access: this method is crate-visible and must never be exposed as a Tauri command.
-    pub(crate) fn with_secret_for_provider<T>(
+    /// Registers a runtime (user-added) provider so its secret can be stored. Idempotent.
+    pub fn register_provider(&mut self, provider_id: &str) -> Result<(), SettingsError> {
+        if !valid_provider_id(provider_id) {
+            return Err(SettingsError::InvalidProvider);
+        }
+        let path = format!("providers.{provider_id}");
+        if read_path(&self.settings, &path).is_some_and(Value::is_object) {
+            return Ok(());
+        }
+        let mut next = self.settings.clone();
+        write_path(&mut next, &path, serde_json::json!({}))?;
+        self.persist(next)
+    }
+
+    /// Provider-only access: for provider drivers in the host; never expose it as an IPC/Tauri command.
+    pub fn with_secret_for_provider<T>(
         &self,
         key: &str,
         consume: impl FnOnce(&[u8]) -> T,
@@ -1148,13 +1167,14 @@ where
             if spec.sensitive {
                 continue;
             }
-            self.authorizer.authorize(&spec.key, SettingsOperation::Reset)?;
             if spec.scope == SettingScope::Character {
                 let character = validate_character_id(character_id)?;
                 if remove_character_value(&mut next, &spec.key, character.as_str())? {
+                    self.authorizer.authorize(&spec.key, SettingsOperation::Reset)?;
                     changed.push((spec.key.clone(), Some(character.to_string()), spec.apply_mode));
                 }
             } else if read_path(&next, &spec.key).is_some_and(|value| value != &spec.default) {
+                self.authorizer.authorize(&spec.key, SettingsOperation::Reset)?;
                 write_path(&mut next, &spec.key, spec.default.clone())?;
                 changed.push((spec.key.clone(), None, spec.apply_mode));
             }
@@ -1211,7 +1231,7 @@ where
         migrate_settings(&mut imported, source_version, &self.schema, &mut warnings)?;
         merge_defaults(&mut imported, &self.schema.defaults);
         strip_imported_secrets(&mut imported, "", &self.schema);
-        restore_existing_secrets(&self.settings, &mut imported, "", &self.schema);
+        restore_existing_secrets(&self.settings, &mut imported, "", &self.schema)?;
         // Re-merge after restoring secrets because a malformed imported parent object may
         // have been replaced with a safe object while preserving existing credentials.
         merge_defaults(&mut imported, &self.schema.defaults);
@@ -1512,6 +1532,11 @@ fn merge_defaults(target: &mut Value, defaults: &Value) {
             Some(existing) if existing.is_object() && default_value.is_object() => {
                 merge_defaults(existing, default_value);
             }
+            Some(existing) if default_value.is_object() => {
+                // A malformed parent blocks every nested schema path. Replace only that
+                // subtree with its canonical object defaults; keep unrelated sibling keys.
+                *existing = default_value.clone();
+            }
             Some(_) => {}
             None => {
                 target_map.insert(key.clone(), default_value.clone());
@@ -1625,24 +1650,10 @@ fn protect_legacy_secrets<S: SecretStore>(
                     } else {
                         format!("{prefix}.{key}")
                     };
-                    let sensitive = is_sensitive_setting_name(&key)
-                        || schema.resolve(&path).is_some_and(|spec| spec.sensitive);
-                    if sensitive {
-                        if let Some(Value::String(current)) = object.get(&key) {
-                            if current.starts_with("dpapi:") && !secret_store.is_configured(current) {
-                                // Never reinterpret a malformed legacy ciphertext as plaintext.
-                                return Err(SettingsError::SecretUnavailable);
-                            }
-                            if !current.is_empty() && !secret_store.is_configured(current) {
-                                let protected = secret_store.protect(current.as_bytes())?;
-                                if !secret_store.is_configured(&protected) {
-                                    return Err(SettingsError::SecretProtection);
-                                }
-                                object.insert(key, Value::String(protected));
-                                *changed = true;
-                            }
-                        }
-                    } else if let Some(child) = object.get_mut(&key) {
+                    // Always descend through containers. Sensitivity is evaluated against
+                    // the complete dotted path at string leaves, so a parent such as
+                    // "credentials" cannot hide plaintext descendants from migration.
+                    if let Some(child) = object.get_mut(&key) {
                         visit(child, &path, schema, secret_store, changed)?;
                     }
                 }
@@ -1650,6 +1661,24 @@ fn protect_legacy_secrets<S: SecretStore>(
             Value::Array(items) => {
                 for item in items {
                     visit(item, prefix, schema, secret_store, changed)?;
+                }
+            }
+            Value::String(current) => {
+                let sensitive = is_sensitive_setting_name(prefix)
+                    || schema.resolve(prefix).is_some_and(|spec| spec.sensitive);
+                if sensitive {
+                    if current.starts_with("dpapi:") && !secret_store.is_configured(current) {
+                        // Never reinterpret a malformed legacy ciphertext as plaintext.
+                        return Err(SettingsError::SecretUnavailable);
+                    }
+                    if !current.is_empty() && !secret_store.is_configured(current) {
+                        let protected = secret_store.protect(current.as_bytes())?;
+                        if !secret_store.is_configured(&protected) {
+                            return Err(SettingsError::SecretProtection);
+                        }
+                        *current = protected;
+                        *changed = true;
+                    }
                 }
             }
             _ => {}
@@ -1962,12 +1991,47 @@ fn strip_imported_secrets(settings: &mut Value, prefix: &str, schema: &SettingsS
     }
 }
 
+fn contains_sensitive_data(value: &Value, prefix: &str, schema: &SettingsSchema) -> bool {
+    match value {
+        Value::Object(object) => object.iter().any(|(key, child)| {
+            let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+            is_sensitive_setting_name(key)
+                || schema.resolve(&path).is_some_and(|spec| spec.sensitive)
+                || contains_sensitive_data(child, &path, schema)
+        }),
+        Value::Array(items) => items
+            .iter()
+            .any(|item| contains_sensitive_data(item, prefix, schema)),
+        _ => false,
+    }
+}
+
+fn unique_array_identities<'a>(
+    items: &'a [Value],
+    identity_key: &str,
+) -> Option<BTreeMap<String, &'a Value>> {
+    let mut identities = BTreeMap::new();
+    for item in items {
+        let identity = item
+            .as_object()
+            .and_then(|object| object.get(identity_key))
+            .and_then(Value::as_str)?;
+        if identity.is_empty() || identity.trim() != identity {
+            return None;
+        }
+        if identities.insert(identity.to_owned(), item).is_some() {
+            return None;
+        }
+    }
+    Some(identities)
+}
+
 fn restore_existing_secrets(
     current: &Value,
     imported: &mut Value,
     prefix: &str,
     schema: &SettingsSchema,
-) {
+) -> Result<(), SettingsError> {
     match (current, imported) {
         (Value::Object(current), Value::Object(imported)) => {
             for (key, current_value) in current {
@@ -1982,19 +2046,52 @@ fn restore_existing_secrets(
                     if !imported_value.is_object() {
                         *imported_value = Value::Object(Map::new());
                     }
-                    restore_existing_secrets(current_value, imported_value, &path, schema);
+                    restore_existing_secrets(current_value, imported_value, &path, schema)?;
                 } else if let Some(imported_value) = imported.get_mut(key) {
-                    restore_existing_secrets(current_value, imported_value, &path, schema);
+                    restore_existing_secrets(current_value, imported_value, &path, schema)?;
+                } else if contains_sensitive_data(current_value, &path, schema) {
+                    // Do not silently discard credentials nested below an omitted container.
+                    return Err(SettingsError::InvalidImport);
                 }
             }
         }
         (Value::Array(current), Value::Array(imported)) => {
-            for (current_value, imported_value) in current.iter().zip(imported.iter_mut()) {
-                restore_existing_secrets(current_value, imported_value, prefix, schema);
+            let contains_secrets = current
+                .iter()
+                .any(|item| contains_sensitive_data(item, prefix, schema));
+            if contains_secrets && !current.is_empty() && !imported.is_empty() {
+                // Array position is not identity: imports may reorder entries. Restore secrets
+                // only through a unique, stable record ID; never attach one record's key to
+                // another record merely because both occupy the same index.
+                let identity_keys = ["id", "provider_id", "server_id", "uuid"];
+                let (identity_key, current_by_id) = identity_keys
+                    .iter()
+                    .find_map(|identity_key| {
+                        let current_ids = unique_array_identities(current, identity_key)?;
+                        let imported_ids = unique_array_identities(imported, identity_key)?;
+                        (!imported_ids.is_empty()).then_some((*identity_key, current_ids))
+                    })
+                    .ok_or(SettingsError::InvalidImport)?;
+
+                for imported_item in imported.iter_mut() {
+                    let identity = imported_item
+                        .get(identity_key)
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty() && value.trim() == *value);
+                    if let Some(existing) = identity.and_then(|id| current_by_id.get(id)) {
+                        restore_existing_secrets(existing, imported_item, prefix, schema)?;
+                    }
+                }
             }
+        }
+        _ if contains_sensitive_data(current, prefix, schema) => {
+            // A type change around secret-bearing data is ambiguous. Refuse it rather than
+            // silently dropping credentials or restoring them into a different structure.
+            return Err(SettingsError::InvalidImport);
         }
         _ => {}
     }
+    Ok(())
 }
 
 fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
@@ -2680,6 +2777,28 @@ mod tests {
     }
 
     #[test]
+    fn malformed_object_parent_is_replaced_without_deleting_sibling_settings() {
+        let schema = schema();
+        let expected_providers = schema.defaults["providers"].clone();
+        let mut service = open_service(
+            MemoryRepository {
+                settings: Some(serde_json::json!({
+                    "settings_version": 11,
+                    "providers": "malformed",
+                    "custom_key": "preserve"
+                })),
+                revision: 1,
+                ..MemoryRepository::default()
+            },
+            None,
+        );
+
+        assert_eq!(service.settings["providers"], expected_providers);
+        assert_eq!(service.settings["custom_key"], "preserve");
+        assert!(service.revision() > 1);
+    }
+
+    #[test]
     fn settings_event_sink_publishes_through_the_shared_runtime_event_hub() {
         let hub = Arc::new(crate::events::EventHub::new(4));
         let subscription = hub.subscribe();
@@ -2736,6 +2855,79 @@ mod tests {
         assert_eq!(
             service.get("tavily_api_key", None).expect("secret status"),
             serde_json::json!({"configured": true})
+        );
+    }
+
+    struct DenyAllSettingsAuthorizer;
+
+    impl SettingsAuthorizer for DenyAllSettingsAuthorizer {
+        fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            Err(SettingsError::Unauthorized)
+        }
+    }
+
+    struct CountingDenySettingsAuthorizer(Arc<Mutex<usize>>);
+
+    impl SettingsAuthorizer for CountingDenySettingsAuthorizer {
+        fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            *self.0.lock().map_err(|_| SettingsError::LockPoisoned)? += 1;
+            Err(SettingsError::Unauthorized)
+        }
+    }
+
+    #[test]
+    fn invalid_setting_write_is_rejected_before_authorization_is_consumed() {
+        let calls = Arc::new(Mutex::new(0));
+        let mut service = SettingsService::open(
+            MemoryRepository::default(),
+            TestSecrets,
+            CountingDenySettingsAuthorizer(calls.clone()),
+            schema(),
+            None,
+        )
+        .expect("test service should open");
+
+        assert!(service
+            .set(
+                "network_policy",
+                Value::String("not-a-policy".into()),
+                None,
+            )
+            .is_err());
+        assert_eq!(*calls.lock().expect("authorization count"), 0);
+
+        assert!(matches!(
+            service.set(
+                "network_policy",
+                Value::String("local_only".into()),
+                None,
+            ),
+            Err(SettingsError::Unauthorized)
+        ));
+        assert_eq!(*calls.lock().expect("authorization count"), 1);
+    }
+
+    #[test]
+    fn resetting_an_already_default_protected_setting_does_not_consume_authorization() {
+        let mut service = SettingsService::open(
+            MemoryRepository::default(),
+            TestSecrets,
+            DenyAllSettingsAuthorizer,
+            schema(),
+            None,
+        )
+        .expect("test service should open");
+        let revision = service.revision();
+
+        let result = service
+            .reset(Some("network_policy"), None, None)
+            .expect("a no-op reset must not require a protected-setting grant");
+
+        assert!(result.reset.is_empty());
+        assert_eq!(service.revision(), revision);
+        assert_eq!(
+            service.get("network_policy", None).expect("unchanged policy"),
+            Value::String("local_only".into())
         );
     }
 
@@ -2971,6 +3163,139 @@ mod tests {
             b"keep-provider-secret"
         );
         assert!(!service.export().to_string().contains("attacker-secret"));
+    }
+
+    #[test]
+    fn import_restores_array_secrets_by_stable_id_after_reordering() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
+        let beta_secret = TestSecrets.protect(b"beta-secret").expect("protect Beta secret");
+        service.settings["connected_services"] = serde_json::json!([
+            {"id": "alpha", "endpoint": "https://alpha.example", "api_key": alpha_secret},
+            {"id": "beta", "endpoint": "https://beta.example", "api_key": beta_secret}
+        ]);
+
+        let mut document = service.export();
+        let services = document["settings"]["connected_services"]
+            .as_array_mut()
+            .expect("exported service array");
+        services.reverse();
+        services[0]["api_key"] = Value::String("attacker-controlled-secret".into());
+
+        service.import(&document).expect("reordered import");
+
+        let services = service.settings["connected_services"]
+            .as_array()
+            .expect("imported service array");
+        assert_eq!(services[0]["id"], "beta");
+        assert_eq!(services[0]["api_key"], beta_secret);
+        assert_eq!(services[1]["id"], "alpha");
+        assert_eq!(services[1]["api_key"], alpha_secret);
+        assert!(!service.settings.to_string().contains("attacker-controlled-secret"));
+    }
+
+    #[test]
+    fn import_rejects_reordered_secret_arrays_without_stable_identity() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
+        let beta_secret = TestSecrets.protect(b"beta-secret").expect("protect Beta secret");
+        service.settings["opaque_services"] = serde_json::json!([
+            {"endpoint": "https://alpha.example", "api_key": alpha_secret},
+            {"endpoint": "https://beta.example", "api_key": beta_secret}
+        ]);
+        let before = service.settings.clone();
+
+        let mut document = service.export();
+        document["settings"]["opaque_services"]
+            .as_array_mut()
+            .expect("exported opaque service array")
+            .reverse();
+
+        assert_eq!(service.import(&document).err(), Some(SettingsError::InvalidImport));
+        assert_eq!(service.settings, before);
+    }
+
+    #[test]
+    fn nested_legacy_credentials_are_protected_recursively() {
+        let mut settings = serde_json::json!({
+            "credentials": {
+                "provider": {
+                    "endpoint": "https://private-provider.example",
+                    "password": "nested-password"
+                },
+                "tokens": ["first-token", "second-token"]
+            }
+        });
+
+        assert!(protect_legacy_secrets(&mut settings, &schema(), &TestSecrets)
+            .expect("nested legacy credentials should migrate"));
+
+        for path in [
+            "credentials.provider.endpoint",
+            "credentials.provider.password",
+        ] {
+            let stored = read_path(&settings, path)
+                .and_then(Value::as_str)
+                .expect("protected nested string");
+            assert!(stored.starts_with("test:"));
+        }
+        let stored_password = read_path(&settings, "credentials.provider.password")
+            .and_then(Value::as_str)
+            .expect("password");
+        assert_eq!(
+            TestSecrets.with_secret(stored_password, |bytes| bytes.to_vec())
+                .expect("unprotect nested password"),
+            b"nested-password"
+        );
+        assert!(!settings.to_string().contains("nested-password"));
+        for index in 0..2 {
+            let stored = settings["credentials"]["tokens"][index]
+                .as_str()
+                .expect("protected token");
+            assert!(stored.starts_with("test:"));
+        }
+    }
+
+    #[test]
+    fn import_rejects_duplicate_ids_in_secret_arrays() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
+        let beta_secret = TestSecrets.protect(b"beta-secret").expect("protect Beta secret");
+        service.settings["opaque_services"] = serde_json::json!([
+            {"id": "alpha", "endpoint": "https://alpha.example", "api_key": alpha_secret},
+            {"id": "beta", "endpoint": "https://beta.example", "api_key": beta_secret}
+        ]);
+        let before = service.settings.clone();
+
+        let mut document = service.export();
+        let services = document["settings"]["opaque_services"]
+            .as_array_mut()
+            .expect("exported services");
+        services[1]["id"] = Value::String("alpha".into());
+
+        assert_eq!(service.import(&document).err(), Some(SettingsError::InvalidImport));
+        assert_eq!(service.settings, before);
+    }
+
+    #[test]
+    fn import_rejects_partially_identified_secret_arrays() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
+        let beta_secret = TestSecrets.protect(b"beta-secret").expect("protect Beta secret");
+        service.settings["opaque_services"] = serde_json::json!([
+            {"id": "alpha", "endpoint": "https://alpha.example", "api_key": alpha_secret},
+            {"id": "beta", "endpoint": "https://beta.example", "api_key": beta_secret}
+        ]);
+        let before = service.settings.clone();
+
+        let mut document = service.export();
+        let services = document["settings"]["opaque_services"]
+            .as_array_mut()
+            .expect("exported services");
+        services[1].as_object_mut().expect("second service").remove("id");
+
+        assert_eq!(service.import(&document).err(), Some(SettingsError::InvalidImport));
+        assert_eq!(service.settings, before);
     }
 
     #[test]

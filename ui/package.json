@@ -2,17 +2,42 @@
   "name": "@kira/ui-workspace",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["packages/*", "catalogue"],
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "catalogue"
+  ],
   "scripts": {
-    "dev": "npm run dev --workspace @kira/component-catalogue",
-    "build": "npm run build --workspace @kira/component-catalogue",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "catalogue:dev": "npm run dev --workspace @kira/component-catalogue",
+    "catalogue:build": "npm run build --workspace @kira/component-catalogue",
+    "tauri:dev": "tauri dev --config ../ui-spike/src-tauri/tauri.conf.json",
+    "tauri:build": "tauri build --config ../ui-spike/src-tauri/tauri.conf.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.1.0",
+    "@kira/glass": "0.1.0",
+    "@kira/i18n": "0.1.0",
+    "@kira/settings": "0.1.0",
+    "glisse": "1.0.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "@kira/neon-icons": "0.1.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.3.1",
     "typescript": "5.9.3",
-    "vite": "8.4.1",
-    "@vitejs/plugin-react": "6.3.1"
+    "vite": "8.4.1"
+  },
+  "packageManager": "npm@10.9.2",
+  "engines": {
+    "node": ">=22.12.0 <23",
+    "npm": ">=10.9.0 <11"
   }
 }

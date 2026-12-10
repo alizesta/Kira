@@ -1,0 +1,242 @@
+use kira_host::bootstrap::{Host, HostConfig};
+use serde_json::{json, Value};
+
+fn call(h: &Host, cmd: &str, payload: Value) -> Value {
+    serde_json::from_str(&h.handle(
+        &json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
+    ))
+    .unwrap()
+}
+
+fn host() -> (tempfile::TempDir, Host, kira_app::Runtime) {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    (dir, h, rt)
+}
+
+#[test]
+fn every_contract_command_has_a_handler() {
+    let (_d, h, mut rt) = host();
+    assert!(h.unimplemented().is_empty(), "{:?}", h.unimplemented());
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn voice_runtime_is_registered_ready_and_does_not_claim_devices_at_startup() {
+    let (_d, h, mut rt) = host();
+    let status = call(&h, "voice.status", json!({}));
+    assert_eq!(status["ok"], true, "{status}");
+    assert_eq!(status["payload"]["available"], true);
+    assert_eq!(status["payload"]["phase"], "ready");
+    assert_eq!(status["payload"]["active_route"], Value::Null);
+    assert_eq!(status["payload"]["device_open"], false);
+
+    let levels = call(&h, "voice.levels", json!({}));
+    assert_eq!(levels["ok"], true, "{levels}");
+    assert_eq!(levels["payload"]["available"], true);
+    assert_eq!(levels["payload"]["input"], 0.0);
+    assert_eq!(levels["payload"]["output"], 0.0);
+
+    let events = call(&h, "voice.events", json!({}));
+    assert_eq!(events["ok"], true, "{events}");
+    assert_eq!(events["payload"]["available"], true);
+    assert!(events["payload"]["events"].as_array().is_some_and(|items| items.is_empty()));
+
+    // Startup must not open CPAL streams or claim the single process-wide device owner.
+    let devices = call(&h, "voice.devices", json!({"direction":"input"}));
+    assert_eq!(devices["ok"], true, "{devices}");
+    assert!(devices["payload"]["available"].is_boolean());
+    assert!(devices["payload"]["stale"].is_boolean());
+    assert!(devices["payload"]["generation"].is_number());
+    let device_rows = devices["payload"]["devices"].as_array().expect("device rows");
+    assert!(device_rows.iter().all(|device| device["supports_input"] == true));
+
+    rt.shutdown();
+    let stopped = call(&h, "voice.status", json!({}));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["payload"]["available"], false);
+    assert_eq!(stopped["payload"]["phase"], "stopped");
+    h.close();
+}
+
+#[test]
+fn adapter_bound_actions_fail_closed_with_a_typed_error() {
+    let (_d, h, mut rt) = host();
+    for (cmd, payload) in [
+        ("vision.snapshot", json!({"session_id":"s"})),
+        ("vision.set_mode", json!({"mode":"smart"})),
+        ("news.refresh", json!({"character_id":"kira"})),
+    ] {
+        let r = call(&h, cmd, payload);
+        assert_eq!(r["ok"], false, "{cmd}");
+        assert_eq!(r["error"]["code"], "adapter_unavailable", "{cmd}");
+    }
+    let no_consent = call(&h, "vision.capture_attachment", json!({"user_confirmed":false}));
+    assert_eq!(no_consent["ok"], false);
+    assert_eq!(no_consent["error"]["code"], "invalid_payload");
+
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
+    let (_d, h, mut rt) = host();
+
+    let stopped = call(&h, "voice.command", json!({"operation":"stop"}));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["payload"]["stopped"], true);
+
+    let unavailable_live_start = call(&h, "voice.command", json!({"operation":"start"}));
+    assert_eq!(unavailable_live_start["ok"], true, "{unavailable_live_start}");
+    assert_eq!(unavailable_live_start["payload"]["accepted"], true);
+    assert_eq!(unavailable_live_start["payload"]["started"], true);
+    let mut failed_status = Value::Null;
+    for _ in 0..100 {
+        failed_status = call(&h, "voice.status", json!({}));
+        if failed_status["payload"]["opening"] == false
+            && !failed_status["payload"]["last_error_code"].is_null()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(failed_status["payload"]["last_error_code"], "voice.backend");
+    let voice_events = call(&h, "voice.events", json!({"limit":10}));
+    assert_eq!(voice_events["ok"], true, "{voice_events}");
+    assert!(voice_events["payload"]["events"].as_array().is_some_and(|items| {
+        items.iter().any(|event| event["kind"] == "error" && event["code"] == "voice.backend")
+    }));
+
+    let selected_route = call(&h, "voice.command", json!({"operation":"set_route","route":"local"}));
+    assert_eq!(selected_route["ok"], true, "{selected_route}");
+    let settings = call(&h, "voice.settings_snapshot", json!({}));
+    assert_eq!(settings["payload"]["values"]["voice_engine"], "local");
+
+    let speak_without_session = call(
+        &h,
+        "voice.speak",
+        json!({"character_id":"kira","text":"hello"}),
+    );
+    assert_eq!(speak_without_session["ok"], false);
+    assert_eq!(speak_without_session["error"]["code"], "voice.not_open");
+
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn unavailable_reads_are_honest_and_game_mode_denies() {
+    let (_d, h, mut rt) = host();
+    assert_eq!(
+        call(&h, "voice.status", json!({}))["payload"]["available"],
+        false
+    );
+    assert!(
+        call(&h, "voice.devices", json!({"direction":"input"}))["payload"]["devices"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        call(&h, "news.list", json!({"character_id":"kira"}))["payload"]["posts"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        call(&h, "game_mode.permissions", json!({"profile":""}))["payload"]["allowed"],
+        false
+    );
+    assert!(call(&h, "mcp.list", json!({}))["payload"]["servers"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert_eq!(call(&h, "console.clear", json!({}))["ok"], true);
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn vision_settings_are_real_but_protected_keys_need_a_grant() {
+    let (_d, h, mut rt) = host();
+    let s = call(&h, "vision.get_state", json!({}));
+    assert_eq!(s["payload"]["capture_available"], false);
+    // unprotected keys write through Settings
+    assert_eq!(
+        call(&h, "vision.set_profile", json!({"profile":"story"}))["ok"],
+        true
+    );
+    assert_eq!(
+        call(&h, "vision.set_monitor", json!({"monitor_id":"m1"}))["ok"],
+        true
+    );
+    assert_eq!(
+        call(
+            &h,
+            "vision.set_budget",
+            json!({"interval_seconds":5,"frames_per_minute":6})
+        )["ok"],
+        true
+    );
+    let s = call(&h, "vision.get_state", json!({}));
+    assert_eq!(s["payload"]["settings"]["eye_mode_profile"], "story");
+    assert_eq!(
+        s["payload"]["settings"]["eye_live_max_frames_per_minute"],
+        6
+    );
+    // enabling capture and widening the allowlist are protected: refused without a grant
+    assert_eq!(
+        call(&h, "vision.set_eye_enabled", json!({"enabled":true}))["ok"],
+        false
+    );
+    assert_eq!(
+        call(
+            &h,
+            "vision.allow_window",
+            json!({"kind":"exe","value":"game.exe"})
+        )["ok"],
+        false
+    );
+    let s = call(&h, "vision.get_state", json!({}));
+    assert_eq!(s["payload"]["settings"]["desktop_vision_enabled"], false);
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn console_records_failures_filters_and_clears() {
+    let (_d, h, mut rt) = host();
+    call(
+        &h,
+        "providers.set_default_route",
+        json!({"route_id":"nope"}),
+    );
+    call(&h, "vision.snapshot", json!({"session_id":"s"}));
+    let all = call(&h, "console.snapshot", json!({}));
+    assert_eq!(
+        all["payload"]["entries"].as_array().unwrap().len(),
+        2,
+        "{all}"
+    );
+    let q = call(
+        &h,
+        "console.snapshot",
+        json!({"query":"adapter_unavailable"}),
+    );
+    assert_eq!(q["payload"]["entries"].as_array().unwrap().len(), 1);
+    let e = call(&h, "console.snapshot", json!({"level":"error"}));
+    assert!(e["payload"]["entries"].as_array().unwrap().is_empty());
+    let l = call(&h, "console.snapshot", json!({"limit":1}));
+    assert_eq!(l["payload"]["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(call(&h, "console.clear", json!({}))["ok"], true);
+    assert!(
+        call(&h, "console.snapshot", json!({}))["payload"]["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    h.close();
+    rt.shutdown();
+}

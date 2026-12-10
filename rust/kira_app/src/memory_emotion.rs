@@ -6,6 +6,7 @@
 //! and explicitly submits committed messages and history pages through typed, character-scoped APIs.
 
 use crate::{
+    crash_evidence::CrashEvidenceHandle,
     memory_embedding::{
         EmbeddingPurpose, MemoryEmbeddingBinding, MemoryEmbeddingContract, MemoryEmbeddingPort,
     },
@@ -546,10 +547,14 @@ impl LegacyEmotionFiles {
     }
 }
 
+type EmotionProfileProvider =
+    Arc<dyn Fn(&[CharacterProfile]) -> Result<Vec<CharacterProfile>, String> + Send + Sync>;
+
 pub struct EmotionService {
     handle: EmotionHandle,
     profiles: Vec<CharacterProfile>,
     legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
+    profile_provider: Option<EmotionProfileProvider>,
 }
 
 impl EmotionService {
@@ -573,6 +578,7 @@ impl EmotionService {
             },
             profiles,
             legacy_files,
+            profile_provider: None,
         }
     }
 
@@ -677,12 +683,42 @@ impl EmotionService {
     }
 }
 
+const EMOTION_PROFILE_DEPENDENCIES: &[&str] = &["character_profiles"];
+
 impl Service for EmotionService {
     fn name(&self) -> &'static str {
         "emotion"
     }
 
+    fn depends_on(&self) -> &'static [&'static str] {
+        if self.profile_provider.is_some() {
+            EMOTION_PROFILE_DEPENDENCIES
+        } else {
+            &[]
+        }
+    }
+
     fn recover(&mut self) -> Result<(), String> {
+        if let Some(provider) = &self.profile_provider {
+            let resolved = provider(&self.profiles)?;
+            let expected = self
+                .profiles
+                .iter()
+                .map(|profile| profile.id.clone())
+                .collect::<HashSet<_>>();
+            let mut seen = HashSet::new();
+            if resolved.len() != expected.len()
+                || resolved.iter().any(|profile| {
+                    profile.validate().is_err()
+                        || !expected.contains(&profile.id)
+                        || !seen.insert(profile.id.clone())
+                })
+                || seen != expected
+            {
+                return Err("Emotion profile provider returned an invalid or mismatched character set".to_owned());
+            }
+            self.profiles = resolved;
+        }
         let now = self.handle.clock.unix_seconds();
         if now < 0 {
             return Err("Emotion recovery received a negative clock value".to_owned());
@@ -1230,15 +1266,38 @@ impl MemoryHandle {
         content: &str,
         flags: &ObservationFlags,
     ) -> Result<Option<ObservationReport>, MemoryEmotionError> {
+        self.observe_committed_message_at(
+            character_id,
+            message_id,
+            role,
+            content,
+            self.timestamp()?,
+            flags,
+        )
+    }
+
+    /// Observe a committed Chat row using its persisted Unix timestamp. This is used by the
+    /// asynchronous worker so delayed queue execution never rewrites message age as "now".
+    fn observe_committed_message_at(
+        &self,
+        character_id: &CharacterId,
+        message_id: &str,
+        role: &str,
+        content: &str,
+        timestamp: i64,
+        flags: &ObservationFlags,
+    ) -> Result<Option<ObservationReport>, MemoryEmotionError> {
+        if timestamp < 0 {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
         let store = self.store_for(character_id)?;
-        let now = self.timestamp()?;
         let report = ingest::observe_message(
             &store,
             character_id,
             message_id,
             role,
             content,
-            now,
+            timestamp,
             flags,
         )
         .map_err(MemoryEmotionError::from)?;
@@ -1784,6 +1843,22 @@ pub struct MemoryService {
     profiles: Vec<CharacterProfile>,
     vector_worker: Option<JoinHandle<()>>,
     worker_done: Option<Receiver<()>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
+}
+
+const MEMORY_CRASH_EVIDENCE_DEPENDENCIES: &[&str] = &["crash_evidence"];
+
+fn record_memory_worker_join(
+    result: std::thread::Result<()>,
+    crash_evidence: Option<&CrashEvidenceHandle>,
+) -> bool {
+    if result.is_ok() {
+        return false;
+    }
+    if let Some(handle) = crash_evidence {
+        let _ = handle.try_record_worker_exit("memory_worker", None);
+    }
+    true
 }
 
 impl MemoryService {
@@ -1813,6 +1888,7 @@ impl MemoryService {
             profiles,
             vector_worker: None,
             worker_done: None,
+            crash_evidence: None,
         }
     }
 
@@ -1824,6 +1900,14 @@ impl MemoryService {
 impl Service for MemoryService {
     fn name(&self) -> &'static str {
         "memory"
+    }
+
+    fn depends_on(&self) -> &'static [&'static str] {
+        if self.crash_evidence.is_some() {
+            MEMORY_CRASH_EVIDENCE_DEPENDENCIES
+        } else {
+            &[]
+        }
     }
 
     fn recover(&mut self) -> Result<(), String> {
@@ -1884,11 +1968,12 @@ impl Service for MemoryService {
                 while let Some(job) = queue.next_job() {
                     match job {
                         MemoryWorkerJob::Item(MemoryWorkItem::Observe(row)) => {
-                            if let Err(error) = handle.observe_committed_message(
+                            if let Err(error) = handle.observe_committed_message_at(
                                 &row.character_id,
                                 &row.message_id,
                                 &row.role,
                                 &row.content,
+                                row.timestamp,
                                 &row.flags,
                             ) {
                                 queue.record_diagnostic(format!(
@@ -1993,7 +2078,7 @@ impl Service for MemoryService {
         }
 
         if let Some(worker) = self.vector_worker.take() {
-            if worker.join().is_err() {
+            if record_memory_worker_join(worker.join(), self.crash_evidence.as_ref()) {
                 failures.push("Memory worker panicked during shutdown".to_owned());
             }
         }
@@ -2073,6 +2158,26 @@ pub struct MemoryEmotionServices {
 }
 
 impl MemoryEmotionServices {
+    /// Resolve Emotion's baseline traits from the already-recovered Character Profiles owner.
+    /// Runtime dependency ordering guarantees the profile handle is ready before Emotion recovery.
+    pub fn with_emotion_profile_provider<F>(mut self, provider: F) -> Self
+    where
+        F: Fn(&[CharacterProfile]) -> Result<Vec<CharacterProfile>, String>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.emotion_service.profile_provider = Some(Arc::new(provider));
+        self
+    }
+
+    /// Attach the Runtime-owned Crash Evidence queue to the native Memory worker.
+    /// Memory then declares its lifecycle dependency so its worker joins before evidence shutdown.
+    pub fn with_crash_evidence(mut self, handle: CrashEvidenceHandle) -> Self {
+        self.memory_service.crash_evidence = Some(handle);
+        self
+    }
+
     /// Build the two domain services that share one injected clock and explicit profile set.
     /// Register these service instances into exactly one application Runtime.
     /// Fresh-install constructor. Existing installations must supply explicit legacy file
@@ -2279,6 +2384,105 @@ mod tests {
             }
             Ok(Some(texts.iter().map(|_| vec![0.1, 0.3, 0.7]).collect()))
         }
+    }
+
+    struct MemoryExitEvidenceCollector {
+        records: std::sync::Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
+    }
+
+    impl crate::crash_evidence::CrashEvidenceSink for MemoryExitEvidenceCollector {
+        fn record(&self, evidence: &crate::crash_evidence::CrashEvidence) -> Result<(), ()> {
+            self.records.lock().map_err(|_| ())?.push(evidence.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn disconnected_memory_worker_join_records_typed_exit_before_runtime_shutdown() {
+        use crate::{
+            crash_evidence::{
+                CrashEvidenceKind, CrashEvidenceRuntimeService, PanicPayloadKind,
+            },
+            RuntimeBuilder,
+        };
+
+        let sink = Arc::new(MemoryExitEvidenceCollector {
+            records: std::sync::Mutex::new(Vec::new()),
+        });
+        let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(4, sink.clone());
+        let crash_handle = crash_service.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(crash_service)
+            .build()
+            .expect("Runtime");
+        runtime.start().expect("Runtime start");
+
+        let root = test_root("memory-worker-exit");
+        let services = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .expect("Memory and Emotion services")
+        .with_crash_evidence(crash_handle.clone());
+        assert_eq!(services.memory_service.depends_on(), &["crash_evidence"][..]);
+
+        let simulated_panic: std::thread::Result<()> = Err(Box::new("private memory worker panic"));
+        assert!(record_memory_worker_join(simulated_panic, Some(&crash_handle)));
+
+        runtime.shutdown();
+        let records = sink.records.lock().expect("memory worker evidence");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(records[0].worker_name.as_deref(), Some("memory_worker"));
+        assert_eq!(records[0].payload_kind, PanicPayloadKind::None);
+        assert_eq!(records[0].exit_code, None);
+    }
+
+    struct CharacterProfilesReady;
+
+    impl Service for CharacterProfilesReady {
+        fn name(&self) -> &'static str {
+            "character_profiles"
+        }
+        fn start(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn emotion_profile_provider_runs_after_profile_service_and_preserves_character_baselines() {
+        let root = test_root("emotion-profile-provider");
+        let mut resolved = profiles();
+        resolved[0]
+            .baseline_traits
+            .insert("warmth".to_owned(), 0.76);
+        let provider_profiles = resolved.clone();
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap()
+        .with_emotion_profile_provider(move |defaults| {
+            assert_eq!(defaults.len(), provider_profiles.len());
+            Ok(provider_profiles.clone())
+        });
+        let (builder, emotion, _) =
+            domains.register_into(RuntimeBuilder::new().register(CharacterProfilesReady));
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        assert_eq!(
+            emotion.baseline_traits(&kira).unwrap().get("warmth"),
+            Some(&0.76)
+        );
+        runtime.shutdown();
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -2651,6 +2855,11 @@ mod tests {
             .unwrap();
         assert!(memory.flush_observations().unwrap().is_empty());
         assert_eq!(memory.stats(&kira).unwrap().habits_messages, 1);
+        assert!(memory
+            .list_items(&kira, false, 32)
+            .unwrap()
+            .iter()
+            .any(|item| item.text.contains("guitar") && item.ts == 1_799_999_900));
 
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());

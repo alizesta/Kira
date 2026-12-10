@@ -25,8 +25,16 @@ fn serve(response: &'static str) -> (String, Arc<Mutex<String>>) {
                     break;
                 }
                 buf.extend_from_slice(&tmp[..n]);
-                if String::from_utf8_lossy(&buf).contains("\r\n\r\n") && buf.len() > 200 {
-                    break;
+                let text = String::from_utf8_lossy(&buf);
+                if let Some(head_end) = text.find("\r\n\r\n") {
+                    let want = text[..head_end]
+                        .to_lowercase()
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if buf.len() >= head_end + 4 + want {
+                        break;
+                    }
                 }
             }
             *s2.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();
@@ -163,4 +171,76 @@ fn cancelled_stream_stops_without_error() {
             got.push(c.to_string())
         });
     assert!(r.is_ok() && got.is_empty());
+}
+
+const OAI: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"Sa\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"lam\"}}]}\n\ndata: [DONE]\n\n";
+
+#[test]
+fn openai_streams_sse_with_bearer_header_and_v1_path() {
+    let (url, seen) = serve(OAI);
+    let (r, chunks) = run(&kira_providers::openai::OpenAiProvider::new(
+        &url,
+        Arc::new(Key(Some("SECRET-KEY"))),
+        true,
+    ));
+    assert_eq!(r.unwrap(), "Salam");
+    assert_eq!(chunks, ["Sa", "lam"]);
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.starts_with("POST /v1/chat/completions"));
+    assert!(raw
+        .to_lowercase()
+        .contains("authorization: bearer secret-key"));
+    assert!(raw.contains("\"role\":\"assistant\"") && raw.contains("SYS"));
+}
+
+#[test]
+fn openai_keyless_local_server_works_but_cloud_requires_a_key() {
+    let (url, seen) = serve(OAI);
+    let (r, _) = run(&kira_providers::openai::OpenAiProvider::new(
+        &format!("{url}/v1"),
+        Arc::new(Key(None)),
+        false,
+    ));
+    assert_eq!(r.unwrap(), "Salam");
+    assert!(seen
+        .lock()
+        .unwrap()
+        .starts_with("POST /v1/chat/completions"));
+    let (r, _) = run(&kira_providers::openai::OpenAiProvider::new(
+        "http://127.0.0.1:1",
+        Arc::new(Key(None)),
+        true,
+    ));
+    assert_eq!(r.unwrap_err().kind.as_str(), "auth");
+}
+
+const CLAUDE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Sa\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"lam\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n";
+
+#[test]
+fn anthropic_streams_sse_with_key_header_and_system_field() {
+    let (url, seen) = serve(CLAUDE);
+    let (r, chunks) = run(&kira_providers::anthropic::AnthropicProvider::new(
+        &url,
+        Arc::new(Key(Some("SECRET-KEY"))),
+    ));
+    assert_eq!(r.unwrap(), "Salam");
+    assert_eq!(chunks, ["Sa", "lam"]);
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.starts_with("POST /v1/messages"));
+    let low = raw.to_lowercase();
+    assert!(low.contains("x-api-key: secret-key") && low.contains("anthropic-version: 2023-06-01"));
+    assert!(raw.contains("\"system\":\"SYS\""));
+}
+
+#[test]
+fn anthropic_stream_errors_map_to_typed_errors() {
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"SECRET\"}}\n\n";
+    let (url, _) = serve(resp);
+    let (r, _) = run(&kira_providers::anthropic::AnthropicProvider::new(
+        &url,
+        Arc::new(Key(Some("k"))),
+    ));
+    let e = r.unwrap_err();
+    assert_eq!((e.kind.as_str(), e.retryable), ("quota", true));
+    assert!(!e.message.contains("SECRET"));
 }

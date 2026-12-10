@@ -17,6 +17,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROFILE_SCHEMA_VERSION: u32 = 1;
 const DEFAULT_CHARACTER_ID: &str = "kira";
+
+fn legacy_builtin_system_prompt(id: &str) -> Option<&'static str> {
+    match id {
+        "ren" => Some("You are Ren, an empathetic and thoughtful AI companion. Be calm, patient, emotionally perceptive, and grounded. Offer gentle reflection and practical encouragement without pretending to be human. Respect boundaries, avoid forced positivity, and reply in the user's language."),
+        "mika" => Some("You are Mika, a cheerful, curious and playful AI companion. Bring warmth, creative energy and light humor when appropriate. Stay attentive and respectful; never force jokes or dismiss serious emotions. Reply in the user's language."),
+        _ => None,
+    }
+}
+
 const LEGACY_KIRA_DESCRIPTION: &str =
     "A lively, expressive anime desktop companion with a confident, playful and caring personality.";
 const LEGACY_KIRA_TRAITS: &[(&str, f64)] = &[
@@ -278,9 +287,29 @@ where
     C: ProfileDataCleaner,
 {
     pub fn open(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        requested_active: Option<&str>,
+    ) -> Result<Self, ProfileError> {
+        Self::open_with_builtins(repository, cleaner, default_kira, Vec::new(), requested_active)
+    }
+
+    pub fn open_with_builtins(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        seed_profiles: Vec<CharacterProfile>,
+        requested_active: Option<&str>,
+    ) -> Result<Self, ProfileError> {
+        Self::open_with_seed_profiles(repository, cleaner, default_kira, seed_profiles, requested_active)
+    }
+
+    pub fn open_with_seed_profiles(
         mut repository: R,
         cleaner: C,
         default_kira: CharacterProfile,
+        seed_profiles: Vec<CharacterProfile>,
         requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
         let default_kira = normalize_profile(default_kira)?;
@@ -351,6 +380,31 @@ where
             None => {
                 profiles.insert(DEFAULT_CHARACTER_ID.to_owned(), default_kira.clone());
                 changed = true;
+            }
+        }
+
+        for raw_seed in seed_profiles {
+            let seed = normalize_profile(raw_seed)?;
+            if seed.id == DEFAULT_CHARACTER_ID {
+                continue;
+            }
+            match profiles.get_mut(&seed.id) {
+                Some(existing) => {
+                    if seed.built_in && !existing.built_in {
+                        existing.built_in = true;
+                        changed = true;
+                    }
+                    if legacy_builtin_system_prompt(&seed.id)
+                        .is_some_and(|legacy| existing.system_prompt.trim() == legacy)
+                    {
+                        existing.system_prompt = seed.system_prompt.clone();
+                        changed = true;
+                    }
+                }
+                None => {
+                    profiles.insert(seed.id.clone(), seed);
+                    changed = true;
+                }
             }
         }
 
@@ -554,6 +608,7 @@ pub struct CharacterProfileRuntimeService<R, C> {
     repository: Option<R>,
     cleaner: Option<C>,
     default_kira: CharacterProfile,
+    seed_profiles: Vec<CharacterProfile>,
     requested_active: Option<String>,
     shared: Arc<Mutex<Option<CharacterProfileStore<R, C>>>>,
 }
@@ -594,10 +649,31 @@ where
         default_kira: CharacterProfile,
         requested_active: Option<String>,
     ) -> Self {
+        Self::new_with_builtins(repository, cleaner, default_kira, Vec::new(), requested_active)
+    }
+
+    pub fn new_with_builtins(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        default_builtins: Vec<CharacterProfile>,
+        requested_active: Option<String>,
+    ) -> Self {
+        Self::new_with_seed_profiles(repository, cleaner, default_kira, default_builtins, requested_active)
+    }
+
+    pub fn new_with_seed_profiles(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        seed_profiles: Vec<CharacterProfile>,
+        requested_active: Option<String>,
+    ) -> Self {
         Self {
             repository: Some(repository),
             cleaner: Some(cleaner),
             default_kira,
+            seed_profiles,
             requested_active,
             shared: Arc::new(Mutex::new(None)),
         }
@@ -625,10 +701,11 @@ where
             .ok_or_else(|| "character profile repository is unavailable".to_owned())?;
         let cleaner = self.cleaner.take()
             .ok_or_else(|| "character profile cleaner is unavailable".to_owned())?;
-        let store = CharacterProfileStore::open(
+        let store = CharacterProfileStore::open_with_seed_profiles(
             repository,
             cleaner,
             self.default_kira.clone(),
+            self.seed_profiles.clone(),
             self.requested_active.as_deref(),
         )
         .map_err(|error| error.to_string())?;
@@ -922,6 +999,119 @@ mod tests {
             default_kira(),
             None,
         ).expect("profile store")
+    }
+
+    #[test]
+    fn missing_builtin_profiles_are_seeded_and_requested_character_is_selected() {
+        let ren = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "Built-in Ren profile".into(),
+            notes: String::new(),
+            system_prompt: "Code-owned Ren identity".into(),
+            traits: BTreeMap::from([("warmth".into(), 0.7)]),
+            built_in: true,
+        };
+        let mika = CharacterProfile {
+            id: "mika".into(),
+            name: "Mika".into(),
+            description: "Built-in Mika profile".into(),
+            notes: String::new(),
+            system_prompt: "Code-owned Mika identity".into(),
+            traits: BTreeMap::from([("playfulness".into(), 0.95)]),
+            built_in: true,
+        };
+        let store = CharacterProfileStore::open_with_builtins(
+            MemoryRepository::default(),
+            MemoryCleaner::default(),
+            default_kira(),
+            vec![ren, mika],
+            Some("mika"),
+        ).expect("built-in profiles");
+        assert!(store.profiles.get("ren").is_some_and(|profile| profile.built_in));
+        assert!(store.profiles.get("mika").is_some_and(|profile| profile.built_in));
+        assert_eq!(store.active_id, "mika");
+    }
+
+    #[test]
+    fn stock_ren_prompt_is_upgraded_without_touching_user_custom_prompts() {
+        let legacy_prompt = "You are Ren, an empathetic and thoughtful AI companion. Be calm, patient, emotionally perceptive, and grounded. Offer gentle reflection and practical encouragement without pretending to be human. Respect boundaries, avoid forced positivity, and reply in the user's language.";
+        let existing = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "Ren".into(),
+            notes: String::new(),
+            system_prompt: legacy_prompt.into(),
+            traits: BTreeMap::new(),
+            built_in: true,
+        };
+        let repository = MemoryRepository {
+            snapshot: Some(ProfileRegistrySnapshot {
+                profiles: vec![serde_json::to_value(existing).expect("serialize profile")],
+                active_id: "ren".into(),
+                revision: 1,
+            }),
+            revision: 1,
+        };
+        let ren_default = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "News analyst".into(),
+            notes: String::new(),
+            system_prompt: "Updated news-analysis specialty prompt".into(),
+            traits: BTreeMap::new(),
+            built_in: true,
+        };
+        let store = CharacterProfileStore::open_with_builtins(
+            repository,
+            MemoryCleaner::default(),
+            default_kira(),
+            vec![ren_default],
+            Some("ren"),
+        ).expect("profile store");
+        assert_eq!(store.profiles.get("ren").unwrap().system_prompt, "Updated news-analysis specialty prompt");
+    }
+
+    #[test]
+    fn existing_builtin_customizations_are_preserved_when_seeding_defaults() {
+        let existing = CharacterProfile {
+            id: "ren".into(),
+            name: "My Ren".into(),
+            description: "User description".into(),
+            notes: "User notes".into(),
+            system_prompt: "User prompt".into(),
+            traits: BTreeMap::from([("warmth".into(), 0.42)]),
+            built_in: false,
+        };
+        let repository = MemoryRepository {
+            snapshot: Some(ProfileRegistrySnapshot {
+                profiles: vec![serde_json::to_value(existing).expect("serialize profile")],
+                active_id: "ren".into(),
+                revision: 1,
+            }),
+            revision: 1,
+        };
+        let ren_default = CharacterProfile {
+            id: "ren".into(),
+            name: "Ren".into(),
+            description: "Default Ren".into(),
+            notes: String::new(),
+            system_prompt: "Default prompt".into(),
+            traits: BTreeMap::new(),
+            built_in: true,
+        };
+        let store = CharacterProfileStore::open_with_builtins(
+            repository,
+            MemoryCleaner::default(),
+            default_kira(),
+            vec![ren_default],
+            Some("ren"),
+        ).expect("profile store");
+        let profile = store.profiles.get("ren").expect("preserved Ren profile");
+        assert_eq!(profile.name, "My Ren");
+        assert_eq!(profile.system_prompt, "User prompt");
+        assert!(profile.built_in);
+        assert_eq!(store.active_id, "ren");
     }
 
     #[test]

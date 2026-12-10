@@ -1,5 +1,7 @@
 //! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
+use kira_app::brain::{BrainSettings, PromptRouteInfo, PromptRouteKind, UserNameReader};
+use kira_app::brain_runtime::BrainHandle;
 use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
 use kira_app::events::EventHub;
 use kira_app::session::{SessionContext, SessionHandle};
@@ -12,7 +14,7 @@ use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -33,12 +35,31 @@ pub trait ChatStore: Send + Sync {
         role: &str,
         text: &str,
     ) -> Result<u64, String>;
+    /// Append tagged with the turn it belongs to (default: untagged).
+    fn append_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        role: &str,
+        text: &str,
+        _turn: &str,
+    ) -> Result<u64, String> {
+        self.append(character, conversation, role, text)
+    }
     fn recent(
         &self,
         character: &str,
         conversation: &str,
         limit: usize,
     ) -> Result<Vec<Message>, String>;
+}
+
+
+#[derive(Clone)]
+pub struct BrainChatConfig {
+    pub handle: BrainHandle,
+    pub settings_for_character: Arc<dyn Fn(&str) -> BrainSettings + Send + Sync>,
+    pub memory: Arc<dyn UserNameReader>,
 }
 
 pub type Planner = dyn Fn(&str) -> Vec<Route> + Send + Sync;
@@ -54,6 +75,9 @@ struct Job {
     request_id: RequestId,
 }
 
+/// (turn id, character, session, raw attachments)
+type TurnAttachments = (String, String, String, Vec<Value>);
+
 pub struct ChatService {
     sessions: SessionHandle,
     registry: Arc<RequestRegistry>,
@@ -62,15 +86,26 @@ pub struct ChatService {
     prompt: Arc<SharedPrompt>,
     gateway: Arc<ModelGateway>,
     planner: Arc<Planner>,
+    brain: Mutex<Option<BrainChatConfig>>,
     queues: Mutex<ChatQueues>,
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
+    /// (turn id, character, session, raw attachments); in memory only, newest last.
+    turn_attachments: Mutex<VecDeque<TurnAttachments>>,
     counter: AtomicU64,
     timeout: Duration,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+
+fn unix_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 fn bad(msg: &str) -> IpcError {
@@ -97,12 +132,24 @@ impl ChatService {
             prompt,
             gateway,
             planner,
+            brain: Mutex::new(None),
             queues: Mutex::new(ChatQueues::new(max_pending)),
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
+            turn_attachments: Mutex::new(VecDeque::new()),
             counter: AtomicU64::new(0),
             timeout: Duration::from_secs(120),
         })
+    }
+
+    /// Install the Runtime-owned Brain facade before the host begins dispatching requests.
+    pub fn attach_brain(&self, config: BrainChatConfig) -> Result<(), &'static str> {
+        let mut current = lock(&self.brain);
+        if current.is_some() {
+            return Err("Brain is already attached to this ChatService");
+        }
+        *current = Some(config);
+        Ok(())
     }
 
     fn emit(&self, kind: &'static str, job: &Job, payload: Value) {
@@ -192,6 +239,24 @@ impl ChatService {
             let _ = self.registry.finish(&request_id, Outcome::Failed);
             return Err(bad("Unknown session or character"));
         }
+        let raw: Vec<Value> = r
+            .payload
+            .get("attachments")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if !raw.is_empty() {
+            let mut keep = lock(&self.turn_attachments);
+            keep.push_back((
+                rid_text.clone(),
+                scope.character.as_str().into(),
+                scope.session.as_str().into(),
+                raw,
+            ));
+            while keep.len() > 8 {
+                keep.pop_front();
+            }
+        }
         let job = Job {
             scope: scope.clone(),
             conversation: conversation.clone(),
@@ -277,7 +342,7 @@ impl ChatService {
         }
         let saved = self
             .store
-            .append(character, &job.conversation, "user", &job.text);
+            .append_turn(character, &job.conversation, "user", &job.text, &rid);
         match saved {
             Ok(id) => self.emit(
                 "message_saved",
@@ -301,6 +366,15 @@ impl ChatService {
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             history.push(Message::new("user", &job.text));
         }
+        let brain_config = lock(&self.brain).clone();
+        let brain_decision = brain_config.as_ref().and_then(|config| {
+            let settings = (config.settings_for_character)(character);
+            let has_attachment = !job.files.is_empty() || !job.images.is_empty();
+            config
+                .handle
+                .decide(&job.text, Some("chat"), false, false, has_attachment, &settings)
+                .ok()
+        });
         let ctx = build(
             &*self.prompt,
             &ContextRequest {
@@ -316,10 +390,47 @@ impl ChatService {
                 ..Default::default()
             },
         );
-        let plan = (self.planner)(character);
+        let mut plan = (self.planner)(character);
+        if let Some(route_id) = brain_decision
+            .as_ref()
+            .map(|decision| decision.route_id.as_str())
+            .filter(|route_id| !route_id.is_empty())
+        {
+            // A Brain role preference may only reorder routes already admitted by
+            // the canonical planner; it cannot add or authorize a provider.
+            if let Some(index) = plan.iter().position(|route| route.id == route_id) {
+                plan.swap(0, index);
+            }
+        }
+        let system_prompt = match (brain_config.as_ref(), brain_decision.as_ref()) {
+            (Some(config), Some(decision)) => {
+                let route = plan.first().map(|route| PromptRouteInfo {
+                    kind: match route.kind {
+                        kira_chat::route::Kind::Local => PromptRouteKind::Local,
+                        kira_chat::route::Kind::Cloud => PromptRouteKind::Remote,
+                    },
+                    // The current route contract does not expose model context capacity.
+                    // Local capacity therefore remains unknown and Deep prompt injection
+                    // is suppressed conservatively by the Brain policy.
+                    context_size: None,
+                });
+                let now = unix_now();
+                config
+                    .handle
+                    .extend_prompt(
+                        job.scope.character.clone(),
+                        &ctx.system_prompt,
+                        decision,
+                        route.as_ref(),
+                        now,
+                    )
+                    .unwrap_or_else(|_| ctx.system_prompt.clone())
+            }
+            _ => ctx.system_prompt.clone(),
+        };
         self.emit("request_started", job, json!({"request_id": rid}));
         let model = ModelRequest {
-            system_prompt: ctx.system_prompt,
+            system_prompt,
             messages: ctx.messages,
             repeatable: false,
             timeout: self.timeout,
@@ -340,15 +451,37 @@ impl ChatService {
             .run(&plan, &model, &job.token.flag(), &mut emit_chunk);
         match outcome {
             Run::Completed { text, route_id } => {
-                if let Ok(id) = self
-                    .store
-                    .append(character, &job.conversation, "assistant", &text)
+                let reply_saved = if let Ok(id) =
+                    self.store
+                        .append_turn(character, &job.conversation, "assistant", &text, &rid)
                 {
                     self.emit(
                         "message_saved",
                         job,
                         json!({"request_id": rid, "role": "assistant", "message_id": id}),
                     );
+                    true
+                } else {
+                    false
+                };
+                if reply_saved {
+                    if let (Some(config), Some(decision)) =
+                        (brain_config.as_ref(), brain_decision.as_ref())
+                    {
+                        // The current Rust Chat path has no tool-call outcomes yet. The
+                        // review still checks character identity; tool failures are added
+                        // when the KRP-018 native-tool turn contract is wired.
+                        let _ = config.handle.review_completed_turn(
+                            job.scope.character.clone(),
+                            decision,
+                            &text,
+                            &[],
+                            Some("chat"),
+                            false,
+                            config.memory.as_ref(),
+                            unix_now(),
+                        );
+                    }
                 }
                 finish(
                     Status::Completed,
@@ -360,9 +493,13 @@ impl ChatService {
             }
             Run::Cancelled { partial } => {
                 if !partial.is_empty() {
-                    let _ = self
-                        .store
-                        .append(character, &job.conversation, "assistant", &partial);
+                    let _ = self.store.append_turn(
+                        character,
+                        &job.conversation,
+                        "assistant",
+                        &partial,
+                        &rid,
+                    );
                 }
                 finish(
                     Status::Cancelled,
@@ -385,6 +522,26 @@ impl ChatService {
     }
 }
 
+impl ChatService {
+    /// Attachments of one turn of this session, or empty when none were kept.
+    pub fn turn_attachments(&self, r: &CommandRequest) -> Result<Value, IpcError> {
+        let get = |k: &str| r.payload.get(k).and_then(Value::as_str).unwrap_or_default();
+        let (character, session, turn) = (get("character_id"), get("session_id"), get("turn_id"));
+        let found = lock(&self.turn_attachments)
+            .iter()
+            .rev()
+            .find(|(t, c, s, _)| t == turn && c == character && s == session)
+            .map(|(_, _, _, a)| a.clone())
+            .unwrap_or_default();
+        Ok(json!({"attachments": found}))
+    }
+}
+
 pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String> {
+    let s2 = Arc::clone(&svc);
+    d.register(
+        "chat.get_turn_attachments",
+        Box::new(move |r| s2.turn_attachments(r)),
+    )?;
     d.register("chat.submit_message", Box::new(move |r| svc.submit(r)))
 }

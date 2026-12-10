@@ -84,6 +84,23 @@
   outline-offset: 3px;
 }
 .kira-glass-button:hover:not(:disabled), .kira-glass-segmented button:hover:not(:disabled) { border-color: var(--kira-accent); }
+.kira-glass-button:disabled,
+.kira-glass-field:disabled,
+.kira-glass-select select:disabled,
+.kira-glass-segmented button:disabled {
+  opacity: .52;
+  cursor: not-allowed;
+  filter: saturate(.55);
+}
+.kira-glass-button:active:not(:disabled),
+.kira-glass-segmented button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.kira-glass-field:disabled {
+  background: var(--kira-surface);
+  color: var(--kira-text-muted);
+}
+
 .kira-glass-switch input:disabled + .kira-glass-switch__track { opacity: .48; cursor: not-allowed; }
 .kira-glass-slider input:disabled, .kira-glass-select select:disabled { opacity: .55; cursor: not-allowed; }
 .kira-glass-progress { display: flex; align-items: center; gap: .75rem; color: var(--kira-text-muted); }
@@ -92,6 +109,14 @@
 .kira-glass-progress__value { min-width: 3ch; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   .kira-glass *, .kira-glass *::before, .kira-glass *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+[data-kira-reduce-motion="true"] *,
+[data-kira-reduce-motion="true"] *::before,
+[data-kira-reduce-motion="true"] *::after {
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: .01ms !important;
 }
 
 .kira-glass__lens { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
@@ -153,3 +178,6 @@
 .kira-glass-switch input:focus-visible + .kira-glass-switch__track { outline-width: 3px; }
 [data-kira-contrast="high"] .kira-glass-menu summary:focus-visible,
 [data-kira-contrast="high"] .kira-glass-slider input:focus-visible { outline-width: 3px; }
+
+
+.kira-glass-segmented button:disabled { opacity: .5; cursor: not-allowed; filter: saturate(.5); }

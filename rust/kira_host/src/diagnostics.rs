@@ -1,0 +1,20 @@
+//! `diagnostics.snapshot`: a fresh read-only health run; the envelope is redacted downstream.
+use kira_app::diagnostics::DiagnosticsHandle;
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::IpcError;
+use serde_json::json;
+
+pub fn register(d: &mut Dispatcher, h: DiagnosticsHandle) -> Result<(), String> {
+    d.register(
+        "diagnostics.snapshot",
+        Box::new(move |r| {
+            let run = h.check_health(Some(&r.request_id)).map_err(|_| {
+                IpcError::new("diagnostics_unavailable", "diagnostics are not ready", true)
+            })?;
+            let snapshot = serde_json::to_value(&run.snapshot).map_err(|_| {
+                IpcError::new("internal_error", "snapshot could not be encoded", false)
+            })?;
+            Ok(json!({"snapshot": snapshot}))
+        }),
+    )
+}

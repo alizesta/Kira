@@ -74,6 +74,10 @@ impl Orchestrator {
         }
     }
 
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.default_budget = budget;
+    }
+
     pub fn is_current(&self, c: &FrameContext) -> bool {
         c.generation == self.generations.get(&c.session_id).copied().unwrap_or(0)
     }
@@ -205,6 +209,12 @@ impl Orchestrator {
 
     pub fn finish(&mut self, frame_id: &str) {
         self.in_flight.remove(frame_id);
+    }
+
+    /// Release a reservation when capture or downstream processing fails.
+    pub fn abandon(&mut self, frame_id: &str) {
+        self.release(frame_id);
+        self.decisions.remove(frame_id);
     }
 
     /// Cancel one session: bump its generation and drop its queued frames. Others are untouched.

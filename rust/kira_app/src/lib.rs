@@ -2,13 +2,20 @@
 //! (no duplicates, no missing or cyclic dependencies), recovered, started in dependency order and
 //! stopped in reverse order. Nothing here is global; the UI/Tauri host only holds a `Runtime`.
 
+pub mod brain;
+pub mod brain_state;
+pub mod brain_state_store;
+pub mod brain_runtime;
 pub mod cancel;
 pub mod crash_evidence;
 pub mod diagnostics;
+pub mod device_inventory;
 pub mod character_profiles;
 pub mod events;
+pub mod mcp_config;
 pub mod memory_embedding;
 pub mod memory_emotion;
+pub mod research;
 pub mod session;
 pub mod settings;
 pub mod skills;

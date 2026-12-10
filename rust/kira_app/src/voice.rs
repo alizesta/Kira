@@ -2,6 +2,7 @@
 //!
 //! Exactly one session can own the microphone and speaker. Hardware is opened only
 //! on an explicit request; application startup/recovery never claims an audio device.
+use crate::crash_evidence::CrashEvidenceHandle;
 use crate::settings::{SettingsAuthorizer, SettingsError, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_voice_live_bridge::GeminiLiveTransport;
@@ -10,7 +11,11 @@ use kira_voice_runtime::{
     LocalVoiceRuntime, RouteCapabilities, RouteDecision, TtsEngine, TtsEngineKind,
     TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::sync::mpsc::{sync_channel, Receiver};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -28,6 +33,8 @@ pub struct VoiceRuntimeStatus {
     pub phase: VoicePhase,
     pub opening: bool,
     pub active_route: Option<VoiceRoute>,
+    pub last_error_code: Option<&'static str>,
+    pub last_error_message: Option<&'static str>,
 }
 
 #[derive(Clone, Debug)]
@@ -358,6 +365,9 @@ impl ActiveVoiceSession {
 struct VoiceState {
     phase: VoicePhase,
     opening: bool,
+    cancel_requested: bool,
+    last_error_code: Option<&'static str>,
+    last_error_message: Option<&'static str>,
     session: Option<ActiveVoiceSession>,
 }
 
@@ -369,11 +379,21 @@ struct SharedVoiceState {
 pub type VoiceTtsEngineFactory =
     dyn Fn(AudioSpec) -> Result<Box<dyn TtsEngine>, AudioError> + Send + Sync;
 
+/// Non-blocking child-process exit callback passed to an observer-aware TTS factory.
+pub type VoiceProcessExitObserver = Arc<dyn Fn(Option<i32>) + Send + Sync>;
+pub type VoiceTtsEngineFactoryWithExitObserver =
+    dyn Fn(AudioSpec, VoiceProcessExitObserver) -> Result<Box<dyn TtsEngine>, AudioError>
+        + Send
+        + Sync;
+
 #[derive(Clone)]
 pub struct VoiceHandle {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
+    tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
+    events: Arc<Mutex<VecDeque<Value>>>,
 }
 
 pub fn plan_voice_route(
@@ -390,6 +410,12 @@ pub fn plan_voice_route(
 }
 
 impl VoiceHandle {
+    pub fn drain_events(&self, limit: usize) -> Result<Vec<Value>, VoiceError> {
+        let mut events = self.events.lock().map_err(|_| VoiceError::LockPoisoned)?;
+        let count = limit.clamp(1, 128).min(events.len());
+        Ok(events.drain(..count).collect())
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, VoiceState>, VoiceError> {
         self.shared.state.lock().map_err(|_| VoiceError::LockPoisoned)
     }
@@ -406,7 +432,23 @@ impl VoiceHandle {
             return Err(VoiceError::AlreadyOpen);
         }
         state.opening = true;
+        state.cancel_requested = false;
+        state.last_error_code = None;
+        state.last_error_message = None;
         Ok(())
+    }
+
+    fn record_error(&self, error: &VoiceError) {
+        if let Ok(mut state) = self.shared.state.lock() {
+            state.last_error_code = Some(error.code());
+            state.last_error_message = Some(error.safe_message());
+            self.shared.changed.notify_all();
+        }
+        enqueue_voice_event(&self.events, json!({
+            "kind": "error",
+            "code": error.code(),
+            "message": error.safe_message()
+        }));
     }
 
     fn finish_open(&self, opened: Result<ActiveVoiceSession, VoiceError>) -> Result<(), VoiceError> {
@@ -424,16 +466,48 @@ impl VoiceHandle {
         state.opening = false;
         let result = match opened {
             Ok(session) if state.phase == VoicePhase::Ready => {
+                enqueue_voice_event(&self.events, json!({
+                    "kind": "started",
+                    "route": session.route().as_str()
+                }));
                 state.session = Some(session);
+                state.cancel_requested = false;
+                state.last_error_code = None;
+                state.last_error_message = None;
                 Ok(())
             }
             Ok(session) => {
+                let cancelled = state.cancel_requested;
+                state.cancel_requested = false;
+                state.phase = if cancelled { VoicePhase::Ready } else { VoicePhase::Stopped };
+                state.last_error_code = Some("voice.not_ready");
+                state.last_error_message = Some("Voice start was cancelled.");
+                enqueue_voice_event(&self.events, json!({
+                    "kind": "cancelled",
+                    "code": "voice.not_ready",
+                    "message": "Voice start was cancelled."
+                }));
                 drop(state);
                 drop(session);
                 self.shared.changed.notify_all();
                 return Err(VoiceError::NotReady);
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                state.last_error_code = Some(error.code());
+                state.last_error_message = Some(error.safe_message());
+                enqueue_voice_event(&self.events, json!({
+                    "kind": "error",
+                    "code": error.code(),
+                    "message": error.safe_message()
+                }));
+                if state.cancel_requested {
+                    state.cancel_requested = false;
+                    state.phase = VoicePhase::Ready;
+                } else if state.phase == VoicePhase::Stopping {
+                    state.phase = VoicePhase::Stopped;
+                }
+                Err(error)
+            }
         };
         self.shared.changed.notify_all();
         result
@@ -465,15 +539,27 @@ impl VoiceHandle {
             phase: state.phase,
             opening: state.opening,
             active_route: state.session.as_ref().map(ActiveVoiceSession::route),
+            last_error_code: state.last_error_code,
+            last_error_message: state.last_error_message,
         })
     }
 
     pub fn open_local(&self, config: LocalVoiceConfig) -> Result<(), VoiceError> {
         self.begin_open()?;
         let factory = self.tts_engine_factory.as_ref().map(Arc::clone);
-        let opened = catch_unwind(AssertUnwindSafe(|| match factory {
-            Some(factory) => LocalVoiceRuntime::open_with_tts_engine(config, move |spec| factory(spec)),
-            None => LocalVoiceRuntime::open(config),
+        let observer_factory = self
+            .tts_engine_factory_with_exit_observer
+            .as_ref()
+            .map(Arc::clone);
+        let exit_observer = self.piper_process_exit_observer();
+        let opened = catch_unwind(AssertUnwindSafe(|| match (factory, observer_factory) {
+            (Some(factory), _) => {
+                LocalVoiceRuntime::open_with_tts_engine(config, move |spec| factory(spec))
+            }
+            (None, Some(factory)) => LocalVoiceRuntime::open_with_tts_engine(config, move |spec| {
+                factory(spec, Arc::clone(&exit_observer))
+            }),
+            (None, None) => LocalVoiceRuntime::open(config),
         }));
         let opened = match opened {
             Ok(result) => result
@@ -485,7 +571,10 @@ impl VoiceHandle {
     }
 
     pub fn open_gemini_live(&self, config: GeminiLiveConfig) -> Result<(), VoiceError> {
-        config.validate()?;
+        if let Err(error) = config.validate() {
+            self.record_error(&error);
+            return Err(error);
+        }
         self.begin_open()?;
         let opened = catch_unwind(AssertUnwindSafe(|| {
             GeminiLiveTransport::start(
@@ -513,12 +602,18 @@ impl VoiceHandle {
         live_config: Option<GeminiLiveConfig>,
         allow_local_fallback: bool,
     ) -> Result<RouteDecision, VoiceError> {
-        let decision = plan_voice_route(
+        let decision = match plan_voice_route(
             requested,
             local_config.is_some(),
             live_config.is_some(),
             allow_local_fallback,
-        )?;
+        ) {
+            Ok(decision) => decision,
+            Err(error) => {
+                self.record_error(&error);
+                return Err(error);
+            }
+        };
         match decision.active {
             VoiceRoute::Local => {
                 let config = local_config.ok_or(VoiceError::InvalidConfiguration)?;
@@ -554,7 +649,10 @@ impl VoiceHandle {
                 return Err(VoiceError::NotReady);
             }
             if state.opening {
-                return Err(VoiceError::Opening);
+                state.phase = VoicePhase::Stopping;
+                state.cancel_requested = true;
+                self.shared.changed.notify_all();
+                return Ok(());
             }
             state.session.take()
         };
@@ -697,12 +795,27 @@ impl VoiceHandle {
         let state = self.lock()?;
         Ok(Self::live(&state)?.is_stopped())
     }
+
+    fn piper_process_exit_observer(&self) -> VoiceProcessExitObserver {
+        match self.crash_evidence.clone() {
+            Some(evidence) => Arc::new(move |exit_code| {
+                let _ = evidence.try_record_process_exit("piper_python_host", exit_code);
+            }),
+            None => Arc::new(|_| {}),
+        }
+    }
 }
 
 pub struct VoiceRuntimeService {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
+    tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
+    events: Arc<Mutex<VecDeque<Value>>>,
+    poller_stop: Arc<(Mutex<bool>, Condvar)>,
+    poller: Option<JoinHandle<()>>,
+    poller_done: Option<Receiver<()>>,
 }
 
 impl VoiceRuntimeService {
@@ -712,12 +825,21 @@ impl VoiceRuntimeService {
                 state: Mutex::new(VoiceState {
                     phase: VoicePhase::Built,
                     opening: false,
+                    cancel_requested: false,
+                    last_error_code: None,
+                    last_error_message: None,
                     session: None,
                 }),
                 changed: Condvar::new(),
             }),
             profile_provider: None,
             tts_engine_factory: None,
+            tts_engine_factory_with_exit_observer: None,
+            crash_evidence: None,
+            events: Arc::new(Mutex::new(VecDeque::new())),
+            poller_stop: Arc::new((Mutex::new(false), Condvar::new())),
+            poller: None,
+            poller_done: None,
         }
     }
 
@@ -736,6 +858,24 @@ impl VoiceRuntimeService {
         factory: Arc<VoiceTtsEngineFactory>,
     ) -> Self {
         self.tts_engine_factory = Some(factory);
+        self.tts_engine_factory_with_exit_observer = None;
+        self
+    }
+
+    /// Installs a TTS factory that receives a non-blocking child-process exit observer.
+    /// Piper adapters can pass the callback to PiperProcessBackend::with_exit_observer.
+    pub fn with_tts_engine_factory_with_exit_observer(
+        mut self,
+        factory: Arc<VoiceTtsEngineFactoryWithExitObserver>,
+    ) -> Self {
+        self.tts_engine_factory = None;
+        self.tts_engine_factory_with_exit_observer = Some(factory);
+        self
+    }
+
+    /// Make Voice depend on Crash Evidence so child processes are torn down before its queue.
+    pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
+        self.crash_evidence = Some(evidence);
         self
     }
 
@@ -751,6 +891,129 @@ impl VoiceRuntimeService {
             shared: Arc::clone(&self.shared),
             profile_provider: self.profile_provider.as_ref().map(Arc::clone),
             tts_engine_factory: self.tts_engine_factory.as_ref().map(Arc::clone),
+            tts_engine_factory_with_exit_observer: self
+                .tts_engine_factory_with_exit_observer
+                .as_ref()
+                .map(Arc::clone),
+            crash_evidence: self.crash_evidence.clone(),
+            events: Arc::clone(&self.events),
+        }
+    }
+
+    fn start_poller(&mut self) -> Result<(), String> {
+        if self.poller.is_some() {
+            return Ok(());
+        }
+        if let Ok(mut stop) = self.poller_stop.0.lock() {
+            *stop = false;
+        }
+        let handle = self.handle();
+        let events = Arc::clone(&self.events);
+        let stop = Arc::clone(&self.poller_stop);
+        let (done_tx, done_rx) = sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("kira-voice-event-poller".to_owned())
+            .spawn(move || {
+                loop {
+                    let stopped = match stop.0.lock() {
+                        Ok(stopped) => *stopped,
+                        Err(poisoned) => *poisoned.into_inner(),
+                    };
+                    if stopped {
+                        break;
+                    }
+                    let mut poll_interval = Duration::from_millis(250);
+                    if let Ok(status) = handle.status() {
+                        if status.phase == VoicePhase::Ready {
+                            match status.active_route {
+                                Some(VoiceRoute::Local) => {
+                                    poll_interval = Duration::from_millis(20);
+                                    match handle.poll_local() {
+                                    Ok(items) => {
+                                        for event in items {
+                                            enqueue_voice_event(&events, json!({
+                                                "kind": event.kind,
+                                                "turn_epoch": event.turn_epoch,
+                                                "request_id": event.request_id,
+                                                "text": event.text,
+                                                "code": event.code,
+                                                "message": event.message
+                                            }));
+                                        }
+                                    }
+                                    Err(error) => {
+                                        handle.record_error(&error);
+                                        let _ = handle.close_active();
+                                    }
+                                    }
+                                }
+                                Some(VoiceRoute::GeminiLive) => {
+                                    poll_interval = Duration::from_millis(20);
+                                    match handle.drain_live_events() {
+                                    Ok(items) => {
+                                        for message in items {
+                                            enqueue_voice_event(&events, json!({
+                                                "kind": "live",
+                                                "message": message
+                                            }));
+                                        }
+                                    }
+                                    Err(error) => {
+                                        handle.record_error(&error);
+                                        let _ = handle.close_active();
+                                    }
+                                    }
+                                }
+                                None => {}
+                            }
+                        }
+                    }
+                    let (lock, wake) = &*stop;
+                    let state = match lock.lock() {
+                        Ok(state) => state,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    let (state, _) = match wake.wait_timeout_while(
+                        state,
+                        poll_interval,
+                        |state| !*state,
+                    ) {
+                        Ok(result) => result,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    if *state {
+                        break;
+                    }
+                }
+                let _ = done_tx.send(());
+            })
+            .map_err(|_| "Voice event poller could not start".to_owned())?;
+        self.poller = Some(worker);
+        self.poller_done = Some(done_rx);
+        Ok(())
+    }
+
+    fn stop_poller(&mut self) {
+        const POLLER_STOP_TIMEOUT: Duration = Duration::from_millis(500);
+        match self.poller_stop.0.lock() {
+            Ok(mut stop) => {
+                *stop = true;
+                self.poller_stop.1.notify_all();
+            }
+            Err(poisoned) => {
+                let mut stop = poisoned.into_inner();
+                *stop = true;
+                self.poller_stop.1.notify_all();
+            }
+        }
+        if let Some(worker) = self.poller.take() {
+            let finished = self.poller_done.take()
+                .is_some_and(|done| done.recv_timeout(POLLER_STOP_TIMEOUT).is_ok());
+            if finished {
+                let _ = worker.join();
+            } else {
+                drop(worker);
+            }
         }
     }
 }
@@ -761,16 +1024,23 @@ impl Default for VoiceRuntimeService {
     }
 }
 
+impl Drop for VoiceRuntimeService {
+    fn drop(&mut self) {
+        self.stop_poller();
+    }
+}
+
 impl crate::Service for VoiceRuntimeService {
     fn name(&self) -> &'static str {
         "voice"
     }
 
     fn depends_on(&self) -> &'static [&'static str] {
-        if self.profile_provider.is_some() {
-            &["settings"]
-        } else {
-            &[]
+        match (self.profile_provider.is_some(), self.crash_evidence.is_some()) {
+            (false, false) => &[],
+            (true, false) => &["settings"],
+            (false, true) => &["crash_evidence"],
+            (true, true) => &["settings", "crash_evidence"],
         }
     }
 
@@ -788,37 +1058,65 @@ impl crate::Service for VoiceRuntimeService {
     }
 
     fn start(&mut self) -> Result<(), String> {
-        let mut state = self.shared.state.lock()
-            .map_err(|_| "Voice state lock is poisoned".to_owned())?;
-        match state.phase {
-            VoicePhase::Recovered => {
-                state.phase = VoicePhase::Ready;
-                Ok(())
+        {
+            let mut state = self.shared.state.lock()
+                .map_err(|_| "Voice state lock is poisoned".to_owned())?;
+            match state.phase {
+                VoicePhase::Recovered => {
+                    state.phase = VoicePhase::Ready;
+                }
+                VoicePhase::Ready => {}
+                _ => return Err("Voice service must recover before start".to_owned()),
             }
-            VoicePhase::Ready => Ok(()),
-            _ => Err("Voice service must recover before start".to_owned()),
         }
+        self.start_poller()?;
+        Ok(())
     }
 
     fn stop(&mut self) {
+        self.stop_poller();
+        const OPEN_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
         let mut state = match self.shared.state.lock() {
             Ok(state) => state,
             Err(poisoned) => poisoned.into_inner(),
         };
         state.phase = VoicePhase::Stopping;
+        state.cancel_requested = false;
 
-        while state.opening {
-            state = match self.shared.changed.wait(state) {
-                Ok(state) => state,
-                Err(poisoned) => poisoned.into_inner(),
-            };
+        let (next, _) = match self.shared.changed.wait_timeout_while(
+            state,
+            OPEN_STOP_TIMEOUT,
+            |state| state.opening,
+        ) {
+            Ok(result) => result,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        state = next;
+        if state.opening {
+            // The open worker cannot be force-killed safely. Mark the service stopped;
+            // finish_open will discard any late session rather than publishing it.
+            state.phase = VoicePhase::Stopped;
+            state.cancel_requested = false;
+            self.shared.changed.notify_all();
+            return;
         }
 
         let session = state.session.take();
         state.phase = VoicePhase::Stopped;
+        state.cancel_requested = false;
         self.shared.changed.notify_all();
         drop(state);
         drop(session);
+    }
+}
+
+fn enqueue_voice_event(events: &Arc<Mutex<VecDeque<Value>>>, event: Value) {
+    const MAX_QUEUED_VOICE_EVENTS: usize = 256;
+    if let Ok(mut events) = events.lock() {
+        if events.len() >= MAX_QUEUED_VOICE_EVENTS {
+            events.pop_front();
+        }
+        events.push_back(event);
     }
 }
 
@@ -827,6 +1125,86 @@ mod tests {
     use super::*;
     use crate::{Phase, RuntimeBuilder};
 
+
+    #[test]
+    fn voice_event_queue_is_bounded_and_drained_in_fifo_order() {
+        let service = VoiceRuntimeService::new();
+        let handle = service.handle();
+        for id in 0..260 {
+            enqueue_voice_event(&service.events, json!({"id": id}));
+        }
+
+        let first = handle.drain_events(0).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0]["id"], 4);
+        let next = handle.drain_events(500).unwrap();
+        assert_eq!(next.len(), 128);
+        assert_eq!(next[0]["id"], 5);
+        assert_eq!(next[127]["id"], 132);
+        let last = handle.drain_events(128).unwrap();
+        assert_eq!(last.len(), 127);
+        assert_eq!(last[0]["id"], 133);
+        assert_eq!(last[126]["id"], 259);
+    }
+
+    #[test]
+    fn voice_event_poller_starts_and_stops_with_runtime_lifecycle() {
+        let mut service = VoiceRuntimeService::new();
+        crate::Service::recover(&mut service).unwrap();
+        crate::Service::start(&mut service).unwrap();
+        assert!(service.poller.is_some());
+        crate::Service::stop(&mut service);
+        assert!(service.poller.is_none());
+        assert!(service.poller_done.is_none());
+    }
+
+    #[test]
+    fn close_active_cancels_an_in_flight_voice_open_and_restores_ready_state() {
+        let mut service = VoiceRuntimeService::new();
+        crate::Service::recover(&mut service).unwrap();
+        crate::Service::start(&mut service).unwrap();
+        let handle = service.handle();
+        {
+            let mut state = handle.lock().unwrap();
+            state.opening = true;
+        }
+
+        assert_eq!(handle.close_active(), Ok(()));
+        let stopping = handle.status().unwrap();
+        assert_eq!(stopping.phase, VoicePhase::Stopping);
+        assert!(stopping.opening);
+
+        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::OpenPanicked));
+        let cancelled = handle.status().unwrap();
+        assert_eq!(cancelled.phase, VoicePhase::Ready);
+        assert!(!cancelled.opening);
+        assert_eq!(cancelled.last_error_code, Some("voice.initialization_failed"));
+        crate::Service::stop(&mut service);
+    }
+
+    #[test]
+    fn runtime_shutdown_is_bounded_while_a_voice_route_is_opening() {
+        let mut service = VoiceRuntimeService::new();
+        crate::Service::recover(&mut service).unwrap();
+        crate::Service::start(&mut service).unwrap();
+        let handle = service.handle();
+        {
+            let mut state = handle.lock().unwrap();
+            state.opening = true;
+        }
+
+        let started = std::time::Instant::now();
+        crate::Service::stop(&mut service);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let stopped = handle.status().unwrap();
+        assert_eq!(stopped.phase, VoicePhase::Stopped);
+        assert!(stopped.opening);
+
+        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::OpenPanicked));
+        let settled = handle.status().unwrap();
+        assert_eq!(settled.phase, VoicePhase::Stopped);
+        assert!(!settled.opening);
+    }
 
     #[test]
     fn kitten_profile_uses_piper_for_persian_and_keeps_its_local_fallback_model() {
@@ -922,6 +1300,56 @@ mod tests {
             &serde_json::json!(0.9), &serde_json::json!(""), &Value::Null,
         );
         assert_eq!(result, Err(VoiceError::InvalidConfiguration));
+    }
+
+    struct PiperExitEvidenceCollector {
+        records: std::sync::Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
+    }
+
+    impl crate::crash_evidence::CrashEvidenceSink for PiperExitEvidenceCollector {
+        fn record(
+            &self,
+            evidence: &crate::crash_evidence::CrashEvidence,
+        ) -> Result<(), ()> {
+            self.records.lock().map_err(|_| ())?.push(evidence.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn voice_piper_exit_observer_records_before_crash_evidence_runtime_stops() {
+        let sink = Arc::new(PiperExitEvidenceCollector {
+            records: std::sync::Mutex::new(Vec::new()),
+        });
+        let crash_service =
+            crate::crash_evidence::CrashEvidenceRuntimeService::new_without_panic_hook(
+                4,
+                sink.clone(),
+            );
+        let crash_handle = crash_service.handle();
+        let voice_service = VoiceRuntimeService::new().with_crash_evidence(crash_handle);
+        let voice_handle = voice_service.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(voice_service)
+            .register(crash_service)
+            .build()
+            .expect("Runtime dependency ordering");
+        assert_eq!(runtime.start_order().as_slice(), &["crash_evidence", "voice"][..]);
+        runtime.start().expect("Runtime start");
+
+        let observer = voice_handle.piper_process_exit_observer();
+        observer(Some(23));
+        runtime.shutdown();
+
+        let records = sink.records.lock().expect("Crash Evidence records");
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].kind,
+            crate::crash_evidence::CrashEvidenceKind::ChildProcessExit
+        );
+        assert_eq!(records[0].process_name.as_deref(), Some("piper_python_host"));
+        assert_eq!(records[0].exit_code, Some(23));
+        assert_eq!(records[0].payload_kind, crate::crash_evidence::PanicPayloadKind::None);
     }
 
     #[test]

@@ -1,0 +1,1072 @@
+//! Host adapters for OS audio/capture, network clients and model-backed features.
+//! Voice lifecycle, status, levels, events and cached device inventory are Rust-owned;
+//! unported capture/model actions remain typed and fail closed. Settings-backed vision
+//! configuration goes through the single Settings owner.
+use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
+use kira_core::boundary::IntoEnvelope;
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::{CommandRequest, IpcError};
+use kira_app::voice::{GeminiLiveConfig, VoiceHandle, VoicePhase, VoiceSpeakRequest};
+use crate::capture::CaptureHandle;
+use base64::Engine;
+use kira_app::device_inventory::DeviceInventoryHandle;
+use kira_app::character_profiles::{CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
+use serde_json::{json, Value};
+use kira_voice_runtime::LocalVoiceConfig;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[cfg(test)]
+mod vision_rule_tests {
+    use super::*;
+
+    #[test]
+    fn parses_explicit_allowlist_and_custom_blocklist_shapes() {
+        let allow = parse_vision_rules(json!([
+            "exe:game.exe",
+            {"kind":"title","value":"*private*"}
+        ]));
+        assert!(allow.contains(&"exe:game.exe".to_owned()));
+        assert!(allow.contains(&"title:*private*".to_owned()));
+
+        let block = parse_vision_rules(json!({
+            "exe": ["unsafe.exe", "password.exe"],
+            "path": "*\\\\secure\\\\*"
+        }));
+        assert!(block.contains(&"exe:unsafe.exe".to_owned()));
+        assert!(block.contains(&"exe:password.exe".to_owned()));
+        assert!(block.contains(&"path:*\\\\secure\\\\*".to_owned()));
+    }
+}
+
+fn unavailable(what: &str) -> IpcError {
+    IpcError::new(
+        "adapter_unavailable",
+        &format!("{what} is not available in this build"),
+        false,
+    )
+}
+
+fn invalid(m: &str) -> IpcError {
+    IpcError::new("invalid_payload", m, false)
+}
+
+fn keyed(d: &mut Dispatcher, name: &str, what: &'static str) -> Result<(), String> {
+    d.register(name, Box::new(move |_| Err(unavailable(what))))
+}
+
+fn fixed(d: &mut Dispatcher, name: &str, v: Value) -> Result<(), String> {
+    d.register(name, Box::new(move |_| Ok(v.clone())))
+}
+
+const VISION_KEYS: [&str; 9] = [
+    "desktop_vision_enabled",
+    "eye_mode_profile",
+    "eye_live_min_interval_seconds",
+    "eye_live_max_frames_per_minute",
+    "desktop_vision_monitor_id",
+    "desktop_vision_allowlist",
+    "desktop_vision_blocklist",
+    "desktop_vision_ocr_enabled",
+    "vision_ocr_in_game_mode",
+];
+
+fn p<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a Value> {
+    r.payload.get(k)
+}
+
+fn parse_vision_rules(value: Value) -> Vec<String> {
+    fn add_entry(entry: Value, output: &mut Vec<String>) {
+        match entry {
+            Value::String(value) if !value.trim().is_empty() => output.push(value),
+            Value::Object(fields) => {
+                let kind = fields.get("kind").or_else(|| fields.get("type"))
+                    .and_then(Value::as_str);
+                let value = fields.get("value").or_else(|| fields.get("pattern"))
+                    .and_then(Value::as_str);
+                if let (Some(kind), Some(value)) = (kind, value) {
+                    if ["exe", "title", "path"].contains(&kind) && !value.trim().is_empty() {
+                        output.push(format!("{kind}:{value}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut output = Vec::new();
+    match value {
+        Value::Array(entries) => {
+            for entry in entries { add_entry(entry, &mut output); }
+        }
+        Value::Object(entries) => {
+            for (kind, rules) in entries {
+                if !["exe", "title", "path"].contains(&kind.as_str()) { continue; }
+                match rules {
+                    Value::String(value) => add_entry(json!({"kind":kind,"value":value}), &mut output),
+                    Value::Array(values) => {
+                        for value in values {
+                            if let Some(value) = value.as_str() {
+                                add_entry(json!({"kind":kind,"value":value}), &mut output);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    output
+}
+
+fn voice_configuration_error() -> IpcError {
+    IpcError::new(
+        "voice.configuration",
+        "Local Voice runtime files are not installed or configured.",
+        false,
+    )
+}
+
+fn setting_value<A: SettingsAuthorizer + 'static>(
+    settings: &SettingsHandle<A>,
+    key: &str,
+) -> Result<Value, IpcError> {
+    settings
+        .with(|store| store.get(key, None))
+        .map_err(|_| IpcError::new("voice.settings", "Voice settings are unavailable.", false))
+}
+
+fn setting_string<A: SettingsAuthorizer + 'static>(
+    settings: &SettingsHandle<A>,
+    key: &str,
+) -> Result<String, IpcError> {
+    Ok(setting_value(settings, key)?
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_owned())
+}
+
+fn project_root() -> Result<PathBuf, IpcError> {
+    if let Some(value) = std::env::var_os("KIRA_PROJECT_ROOT") {
+        let path = PathBuf::from(value);
+        if path.join("kira").join("piper_tts_host.py").is_file() {
+            return path.canonicalize().map_err(|_| voice_configuration_error());
+        }
+        return Err(voice_configuration_error());
+    }
+    let executable = std::env::current_exe().map_err(|_| voice_configuration_error())?;
+    for ancestor in executable.ancestors() {
+        if ancestor.join("kira").join("piper_tts_host.py").is_file() {
+            return ancestor.canonicalize().map_err(|_| voice_configuration_error());
+        }
+    }
+    Err(voice_configuration_error())
+}
+
+fn python_runtime(root: &Path) -> Result<PathBuf, IpcError> {
+    if let Some(value) = std::env::var_os("KIRA_PYTHON") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return path.canonicalize().map_err(|_| voice_configuration_error());
+        }
+        return Err(voice_configuration_error());
+    }
+    #[cfg(windows)]
+    let candidates = [
+        root.join(".venv").join("Scripts").join("python.exe"),
+        root.join("venv").join("Scripts").join("python.exe"),
+    ];
+    #[cfg(not(windows))]
+    let candidates = [
+        root.join(".venv").join("bin").join("python"),
+        root.join("venv").join("bin").join("python"),
+    ];
+    for candidate in candidates {
+        if candidate.is_file() {
+            return candidate.canonicalize().map_err(|_| voice_configuration_error());
+        }
+    }
+    for directory in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        #[cfg(windows)]
+        let names = ["python.exe", "python3.exe"];
+        #[cfg(not(windows))]
+        let names = ["python3", "python"];
+        for name in names {
+            let candidate = directory.join(name);
+            if candidate.is_file() {
+                return candidate.canonicalize().map_err(|_| voice_configuration_error());
+            }
+        }
+    }
+    Err(voice_configuration_error())
+}
+
+fn asr_host(root: &Path) -> Result<PathBuf, IpcError> {
+    if let Some(value) = std::env::var_os("KIRA_VOICE_ASR_HOST") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return path.canonicalize().map_err(|_| voice_configuration_error());
+        }
+        return Err(voice_configuration_error());
+    }
+    #[cfg(windows)]
+    let name = "kira_voice_asr_host.exe";
+    #[cfg(not(windows))]
+    let name = "kira_voice_asr_host";
+    for profile in ["release", "debug"] {
+        let candidate = root.join("rust").join("target").join(profile).join(name);
+        if candidate.is_file() {
+            return candidate.canonicalize().map_err(|_| voice_configuration_error());
+        }
+    }
+    Err(voice_configuration_error())
+}
+
+fn resolve_asr_model(
+    data_dir: &Path,
+    selected: &str,
+) -> Result<(PathBuf, PathBuf), IpcError> {
+    let hf_cache = std::env::var_os("HF_HUB_CACHE").map(PathBuf::from);
+    resolve_asr_model_with_cache(data_dir, selected, hf_cache.as_deref())
+}
+
+fn resolve_asr_model_with_cache(
+    data_dir: &Path,
+    selected: &str,
+    hf_cache: Option<&Path>,
+) -> Result<(PathBuf, PathBuf), IpcError> {
+    const INT8_REPO: &str = "SajjadMajdi/shenava-koochik-fa-int8";
+    const FP32_REPO: &str = "Reza2kn/Shenava-Koochik-v1.0-sherpa-onnx";
+    let selected = selected.trim();
+    let candidate = PathBuf::from(selected);
+    let expected = match selected {
+        INT8_REPO => Some("model.int8.onnx"),
+        FP32_REPO => Some("model.onnx"),
+        _ => None,
+    };
+    let (model, snapshot) = if candidate.is_file() {
+        (candidate.clone(), candidate.parent().unwrap_or(Path::new(".")).to_path_buf())
+    } else if candidate.is_dir() {
+        let names = [expected.unwrap_or(""), "model.int8.onnx", "model.onnx"];
+        let model = names.iter().filter(|name| !name.is_empty())
+            .map(|name| candidate.join(name))
+            .find(|path| path.is_file())
+            .ok_or_else(voice_configuration_error)?;
+        (model, candidate.clone())
+    } else if let Some(filename) = expected {
+        let repo = selected.replace('/', "--");
+        let cache = hf_cache
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| data_dir.join("huggingface").join("hub"));
+        let snapshots = cache.join(format!("models--{repo}")).join("snapshots");
+        let mut choices = fs::read_dir(snapshots)
+            .map_err(|_| voice_configuration_error())?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .filter(|path| path.join(filename).is_file() && path.join("tokens.txt").is_file())
+            .collect::<Vec<_>>();
+        choices.sort_by_key(|path| {
+            path.metadata().and_then(|metadata| metadata.modified())
+                .unwrap_or(std::time::UNIX_EPOCH)
+        });
+        let snapshot = choices.pop().ok_or_else(voice_configuration_error)?;
+        (snapshot.join(filename), snapshot)
+    } else {
+        return Err(voice_configuration_error());
+    };
+    let tokens = snapshot.join("tokens.txt");
+    if !model.is_file() || !tokens.is_file() {
+        return Err(voice_configuration_error());
+    }
+    Ok((
+        model.canonicalize().map_err(|_| voice_configuration_error())?,
+        tokens.canonicalize().map_err(|_| voice_configuration_error())?,
+    ))
+}
+
+fn local_voice_config<A: SettingsAuthorizer + 'static>(
+    settings: &SettingsHandle<A>,
+    data_dir: &Path,
+) -> Result<LocalVoiceConfig, IpcError> {
+    let local_asr_enabled = setting_value(settings, "local_voice_asr")?
+        .as_bool().unwrap_or(false);
+    let realtime_enabled = setting_value(settings, "realtime_asr_enabled")?
+        .as_bool().unwrap_or(false);
+    let local_tts_enabled = setting_value(settings, "local_voice_tts")?
+        .as_bool().unwrap_or(false);
+    if !local_asr_enabled || !realtime_enabled || !local_tts_enabled
+        || setting_string(settings, "local_voice_asr_backend")? != "shenava"
+    {
+        return Err(voice_configuration_error());
+    }
+    let root = project_root()?;
+    let python = python_runtime(&root)?;
+    let host = asr_host(&root)?;
+    let model_id = setting_string(settings, "local_voice_asr_model")?;
+    let (model, tokens) = resolve_asr_model(data_dir, &model_id)?;
+    let number = |name: &str, fallback: i64| {
+        setting_value(settings, name).ok().and_then(|value| value.as_i64()).unwrap_or(fallback)
+    };
+    let float = |name: &str, fallback: f64| {
+        setting_value(settings, name).ok().and_then(|value| value.as_f64()).filter(|v| v.is_finite()).unwrap_or(fallback)
+    };
+    let boolean = |name: &str, fallback: bool| {
+        setting_value(settings, name).ok().and_then(|value| value.as_bool()).unwrap_or(fallback)
+    };
+    let env_number = |name: &str, fallback: u64, low: u64, high: u64| {
+        std::env::var(name).ok().and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(fallback).clamp(low, high)
+    };
+    Ok(LocalVoiceConfig {
+        asr_host_path: host,
+        asr_model_path: model,
+        asr_tokens_path: tokens,
+        python_path: python,
+        project_root: root,
+        temp_dir: std::env::temp_dir().join("kira_local_voice_native"),
+        input_device: setting_string(settings, "mic_device")?,
+        output_device: setting_string(settings, "output_device")?,
+        sensitivity: number("mic_sensitivity", 100).clamp(50, 200) as u16,
+        barge_in_enabled: boolean("barge_in", true),
+        mic_gain: (float("mic_gain", 100.0) / 100.0).clamp(0.5, 3.0) as f32,
+        asr_threads: env_number("KIRA_ASR_THREADS", 4, 1, 8) as u8,
+        asr_timeout_seconds: env_number("KIRA_ASR_TIMEOUT_SECONDS", 30, 5, 120),
+        tts_timeout_seconds: env_number("KIRA_TTS_TIMEOUT_SECONDS", 120, 5, 120),
+        initial_turn_epoch: 1,
+    })
+}
+
+fn build_gemini_live_setup_payload(
+    model: &str,
+    voice_name: &str,
+    language: Option<&str>,
+    instruction: &mut String,
+) -> String {
+    let max_bytes = 48 * 1024;
+    if instruction.len() > max_bytes {
+        let mut boundary = max_bytes;
+        while !instruction.is_char_boundary(boundary) {
+            boundary -= 1;
+        }
+        instruction.truncate(boundary);
+    }
+    let mut speech_config = json!({
+        "voiceConfig": {
+            "prebuiltVoiceConfig": { "voiceName": voice_name }
+        }
+    });
+    let mut input_transcription = json!({});
+    if let Some(language) = language {
+        speech_config["languageCode"] = json!(language);
+        input_transcription["languageCodes"] = json!([language]);
+    }
+    json!({
+        "setup": {
+            "model": format!("models/{}", model.trim_start_matches("models/")),
+            "responseModalities": ["AUDIO"],
+            "speechConfig": speech_config,
+            "inputAudioTranscription": input_transcription,
+            "outputAudioTranscription": {},
+            "realtimeInputConfig": {
+                "automaticActivityDetection": {
+                    "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+                    "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
+                    "prefixPaddingMs": 40,
+                    "silenceDurationMs": 480
+                },
+                "activityHandling": "START_OF_ACTIVITY_INTERRUPTS",
+                "turnCoverage": "TURN_INCLUDES_ONLY_ACTIVITY"
+            },
+            "systemInstruction": {
+                "parts": [{ "text": instruction }]
+            }
+        }
+    }).to_string()
+}
+
+fn gemini_live_config<A, R, C>(
+    settings: &SettingsHandle<A>,
+    profiles: &CharacterProfileHandle<R, C>,
+) -> Option<GeminiLiveConfig>
+where
+    A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    let provider = setting_string(settings, "gemini_live_provider").ok()?;
+    if provider.is_empty() {
+        return None;
+    }
+    let secret_key = format!("providers.{provider}.api_key");
+    let api_key = settings
+        .with(|store| store.with_secret_for_provider(&secret_key, |bytes| {
+            String::from_utf8(bytes.to_vec()).ok()
+        }))
+        .ok()
+        .flatten()?;
+    if api_key.trim().is_empty() {
+        return None;
+    }
+
+    let model = setting_string(settings, "gemini_live_model").ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "gemini-3.8-live".to_owned());
+    let model = model.strip_prefix("models/").unwrap_or(&model);
+    let voice_name = setting_string(settings, "gemini_voice").ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "Zephyr".to_owned());
+    let language = setting_string(settings, "stt_language").ok().unwrap_or_default();
+    let language = match language.trim().to_ascii_lowercase().as_str() {
+        "fa" => Some("fa"),
+        "en" => Some("en-US"),
+        _ => None,
+    };
+
+    let profile = profiles.with(|store| Ok::<_, kira_app::character_profiles::ProfileError>(
+        store.active_profile()
+    )).ok().flatten().unwrap_or_else(|| CharacterProfile {
+        id: "kira".to_owned(),
+        name: "Kira".to_owned(),
+        description: "Kira, the user's personal AI companion.".to_owned(),
+        system_prompt: String::new(),
+        ..CharacterProfile::default()
+    });
+    let mut instruction = format!(
+        "You are {} (character id: {}). {}\n\n{}\n\n         This is Kira's direct real-time voice conversation. Preserve the active character identity,          relationship, temperament and speaking style. Do not present yourself as a generic assistant.          Respond in natural conversational Persian when the user speaks Persian; otherwise match the          language the user is speaking. Never claim to see a screen or hear content that was not sent.",
+        profile.name, profile.id, profile.description, profile.system_prompt
+    );
+    let setup_payload = build_gemini_live_setup_payload(&model, &voice_name, language, &mut instruction);
+    let mic_gain = (setting_value(settings, "mic_gain").ok()
+        .and_then(|value| value.as_f64()).unwrap_or(100.0) / 100.0).clamp(0.5, 3.0) as f32;
+    let output_gain = setting_value(settings, "voice_volume").ok()
+        .and_then(|value| value.as_f64()).unwrap_or(0.9).clamp(0.0, 1.0) as f32;
+
+    Some(GeminiLiveConfig {
+        api_key,
+        setup_payload,
+        input_device: setting_string(settings, "mic_device").ok()?,
+        output_device: setting_string(settings, "output_device").ok()?,
+        mic_gain,
+        output_gain,
+    })
+}
+
+#[cfg(test)]
+mod voice_config_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn builds_gemini_live_setup_with_the_same_audio_protocol_as_the_legacy_route() {
+        let mut instruction = "پاسخ طبیعی و فارسی".to_owned();
+        let payload = build_gemini_live_setup_payload(
+            "models/gemini-3.8-live",
+            "Zephyr",
+            Some("fa"),
+            &mut instruction,
+        );
+        let value: Value = serde_json::from_str(&payload).unwrap();
+        let setup = &value["setup"];
+        assert_eq!(setup["model"], "models/gemini-3.8-live");
+        assert_eq!(setup["responseModalities"][0], "AUDIO");
+        assert_eq!(setup["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Zephyr");
+        assert_eq!(setup["speechConfig"]["languageCode"], "fa");
+        assert_eq!(setup["inputAudioTranscription"]["languageCodes"][0], "fa");
+        assert_eq!(setup["realtimeInputConfig"]["automaticActivityDetection"]["silenceDurationMs"], 480);
+        assert_eq!(setup["systemInstruction"]["parts"][0]["text"], "پاسخ طبیعی و فارسی");
+    }
+
+    #[test]
+    fn gemini_live_setup_truncates_long_persian_prompts_at_utf8_boundaries() {
+        let mut instruction = "پ".repeat(40_000);
+        let payload = build_gemini_live_setup_payload(
+            "gemini-3.8-live",
+            "Zephyr",
+            None,
+            &mut instruction,
+        );
+        assert!(instruction.len() <= 48 * 1024);
+        assert!(instruction.is_char_boundary(instruction.len()));
+        let value: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(value["setup"]["model"], "models/gemini-3.8-live");
+        assert_eq!(value["setup"]["systemInstruction"]["parts"][0]["text"].as_str(), Some(instruction.as_str()));
+    }
+
+    #[test]
+    fn resolves_direct_model_file_and_sibling_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("custom.onnx");
+        let tokens = dir.path().join("tokens.txt");
+        fs::write(&model, b"model").unwrap();
+        fs::write(&tokens, b"tokens").unwrap();
+
+        let resolved = resolve_asr_model(dir.path(), model.to_str().unwrap()).unwrap();
+        assert_eq!(resolved.0, model.canonicalize().unwrap());
+        assert_eq!(resolved.1, tokens.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn resolves_known_huggingface_snapshot_from_the_app_data_cache() {
+        const REPO: &str = "SajjadMajdi/shenava-koochik-fa-int8";
+        let dir = tempfile::tempdir().unwrap();
+        let snapshot = dir.path()
+            .join("huggingface").join("hub")
+            .join("models--SajjadMajdi--shenava-koochik-fa-int8")
+            .join("snapshots").join("revision-a");
+        fs::create_dir_all(&snapshot).unwrap();
+        fs::write(snapshot.join("model.int8.onnx"), b"model").unwrap();
+        fs::write(snapshot.join("tokens.txt"), b"tokens").unwrap();
+
+        let resolved = resolve_asr_model_with_cache(dir.path(), REPO, None).unwrap();
+        assert_eq!(resolved.0, snapshot.join("model.int8.onnx").canonicalize().unwrap());
+        assert_eq!(resolved.1, snapshot.join("tokens.txt").canonicalize().unwrap());
+    }
+
+    #[test]
+    fn rejects_unknown_model_repositories_and_incomplete_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(resolve_asr_model(dir.path(), "unknown/model").is_err());
+        let snapshot = dir.path()
+            .join("huggingface").join("hub")
+            .join("models--SajjadMajdi--shenava-koochik-fa-int8")
+            .join("snapshots").join("incomplete");
+        fs::create_dir_all(&snapshot).unwrap();
+        fs::write(snapshot.join("model.int8.onnx"), b"model").unwrap();
+        assert!(resolve_asr_model(dir.path(), "SajjadMajdi/shenava-koochik-fa-int8").is_err());
+    }
+}
+
+
+/// Bounded in-memory console of Host command failures (code + command only, never payloads).
+#[derive(Default)]
+pub struct ConsoleLog {
+    entries: std::sync::Mutex<std::collections::VecDeque<Value>>,
+}
+
+const CONSOLE_CAP: usize = 1000;
+
+impl ConsoleLog {
+    pub fn record(&self, level: &str, message: &str) {
+        if let Ok(mut g) = self.entries.lock() {
+            if g.len() >= CONSOLE_CAP {
+                g.pop_front();
+            }
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            g.push_back(json!({"ts_ms": ts, "level": level, "message": message}));
+        }
+    }
+
+    /// Record a failed command response; successful ones are ignored.
+    pub fn observe(&self, command: &str, response: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(response) else {
+            return;
+        };
+        if v["ok"] == true {
+            return;
+        }
+        let code = v["error"]["code"].as_str().unwrap_or("unknown");
+        let level = if matches!(code, "internal_error" | "bridge_closed") {
+            "error"
+        } else {
+            "warning"
+        };
+        self.record(level, &format!("{command} failed: {code}"));
+    }
+
+    fn snapshot(&self, limit: usize, query: &str, level: &str) -> Vec<Value> {
+        let rank = |l: &str| {
+            ["debug", "info", "warning", "error", "critical", "fatal"]
+                .iter()
+                .position(|x| *x == l)
+                .unwrap_or(0)
+        };
+        let q = query.to_lowercase();
+        let g = match self.entries.lock() {
+            Ok(g) => g,
+            Err(_) => return vec![],
+        };
+        let mut out: Vec<Value> = g
+            .iter()
+            .filter(|e| level == "all" || rank(e["level"].as_str().unwrap_or("")) >= rank(level))
+            .filter(|e| {
+                q.is_empty()
+                    || e["message"]
+                        .as_str()
+                        .is_some_and(|m| m.to_lowercase().contains(&q))
+            })
+            .cloned()
+            .collect();
+        let skip = out.len().saturating_sub(limit);
+        out.drain(..skip);
+        out
+    }
+
+    fn clear(&self) {
+        if let Ok(mut g) = self.entries.lock() {
+            g.clear();
+        }
+    }
+}
+
+pub fn register<A, R, C>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    console: std::sync::Arc<ConsoleLog>,
+    voice: VoiceHandle,
+    device_inventory: DeviceInventoryHandle,
+    profiles: CharacterProfileHandle<R, C>,
+    data_dir: PathBuf,
+    capture: CaptureHandle,
+) -> Result<(), String>
+where
+    A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    // ---- vision configuration (real, via Settings; protected keys need a one-shot grant)
+    let set = move |h: &SettingsHandle<A>, key: &str, v: Value| -> Result<(), IpcError> {
+        h.with(|st| st.set(key, v, None))
+            .map(|_| ())
+            .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))
+    };
+    let hh = h.clone();
+    let capture_state = capture.clone();
+    d.register(
+        "vision.get_state",
+        Box::new(move |_| {
+            let keys: Vec<String> = VISION_KEYS.iter().map(|k| (*k).to_owned()).collect();
+            let values = hh.with(|st| st.get_many(&keys, None)).map_err(|_| {
+                IpcError::new("internal_error", "vision settings unavailable", true)
+            })?;
+            Ok(json!({"settings": values, "capture_available": capture_state.available()}))
+        }),
+    )?;
+    let capture_handle = capture.clone();
+    let capture_settings = h.clone();
+    d.register(
+        "vision.capture_attachment",
+        Box::new(move |r| {
+            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
+                return Err(IpcError::new(
+                    "vision.consent_required",
+                    "Screen capture requires an explicit user action.",
+                    false,
+                ));
+            }
+            let allowlist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_allowlist")?);
+            let blocklist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_blocklist")?);
+            let profile = setting_string(&capture_settings, "eye_mode_profile")
+                .unwrap_or_else(|_| "economic".to_owned());
+            let monitor_id = setting_string(&capture_settings, "desktop_vision_monitor_id")?;
+            let session_id = r.character_id.clone().unwrap_or_else(|| "kira".to_owned());
+            let max_frames = setting_value(&capture_settings, "eye_live_max_frames_per_minute")
+                .ok().and_then(|value| value.as_u64()).unwrap_or(10).min(120) as usize;
+            let min_interval_seconds = setting_value(&capture_settings, "eye_live_min_interval_seconds")
+                .ok().and_then(|value| value.as_f64()).unwrap_or(1.0).clamp(0.0, 60.0);
+            let min_interval = std::time::Duration::from_secs_f64(min_interval_seconds);
+            let captured = capture_handle.capture(
+                session_id,
+                profile,
+                monitor_id,
+                allowlist,
+                blocklist,
+                max_frames,
+                min_interval,
+            ).map_err(|error| {
+                IpcError::new(error.code(), error.safe_message(), false)
+            })?;
+            let size = captured.image.len();
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&captured.image);
+            Ok(json!({
+                "name": "screen-capture.png",
+                "mime": "image/png",
+                "size": size,
+                "width": captured.width,
+                "height": captured.height,
+                "b64": b64
+            }))
+        }),
+    )?;
+    let (hh, s) = (h.clone(), set);
+    d.register(
+        "vision.set_eye_enabled",
+        Box::new(move |r| {
+            s(
+                &hh,
+                "desktop_vision_enabled",
+                p(r, "enabled").cloned().unwrap_or(json!(false)),
+            )?;
+            Ok(json!({"enabled": p(r, "enabled")}))
+        }),
+    )?;
+    let (hh, s) = (h.clone(), set);
+    d.register(
+        "vision.set_profile",
+        Box::new(move |r| {
+            s(
+                &hh,
+                "eye_mode_profile",
+                p(r, "profile").cloned().unwrap_or(Value::Null),
+            )?;
+            Ok(json!({"profile": p(r, "profile")}))
+        }),
+    )?;
+    let (hh, s) = (h.clone(), set);
+    d.register(
+        "vision.set_monitor",
+        Box::new(move |r| {
+            s(
+                &hh,
+                "desktop_vision_monitor_id",
+                p(r, "monitor_id").cloned().unwrap_or(json!("")),
+            )?;
+            Ok(json!({"monitor_id": p(r, "monitor_id")}))
+        }),
+    )?;
+    let (hh, s) = (h.clone(), set);
+    d.register(
+        "vision.set_budget",
+        Box::new(move |r| {
+            let secs = p(r, "interval_seconds")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0)
+                .ceil() as i64;
+            s(&hh, "eye_live_min_interval_seconds", json!(secs))?;
+            s(
+                &hh,
+                "eye_live_max_frames_per_minute",
+                p(r, "frames_per_minute").cloned().unwrap_or(json!(1)),
+            )?;
+            Ok(json!({"interval_seconds": secs, "frames_per_minute": p(r, "frames_per_minute")}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "vision.allow_window",
+        Box::new(move |r| {
+            let kind = p(r, "kind").and_then(Value::as_str).unwrap_or_default();
+            let value = p(r, "value")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            if value.is_empty() || !["exe", "title", "path"].contains(&kind) {
+                return Err(invalid("invalid window rule"));
+            }
+            let entry = format!("{kind}:{value}");
+            let mut list: Vec<Value> = hh
+                .with(|st| st.get("desktop_vision_allowlist", None))
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default();
+            if !list.iter().any(|x| x.as_str() == Some(entry.as_str())) {
+                list.push(json!(entry));
+            }
+            set(&hh, "desktop_vision_allowlist", Value::Array(list))?;
+            Ok(json!({"allowed": entry}))
+        }),
+    )?;
+    for (n, w) in [
+        ("vision.snapshot", "screen capture"),
+        ("vision.set_mode", "the vision mode"),
+        ("vision.cancel_session", "screen capture"),
+        ("voice.install_model", "voice model installation"),
+        ("voice.cancel_model_install", "voice model installation"),
+        ("voice.transcribe_file", "speech recognition"),
+        ("news.refresh", "the news client"),
+    ] {
+        keyed(d, n, w)?;
+    }
+    let command_voice = voice.clone();
+    let command_settings = h.clone();
+    let command_inventory = device_inventory.clone();
+    let command_profiles = profiles.clone();
+    let command_data_dir = data_dir.clone();
+    d.register(
+        "voice.command",
+        Box::new(move |r| {
+            let operation = p(r, "operation").and_then(Value::as_str).unwrap_or_default();
+            match operation {
+                "start" | "start_capture" => {
+                    let route = match p(r, "route").and_then(Value::as_str) {
+                        Some(route) => route.to_owned(),
+                        None if operation == "start_capture" => "local".to_owned(),
+                        None => setting_string(&command_settings, "voice_engine")?,
+                    };
+                    let requested = match route.as_str() {
+                        "local" => VoiceRoute::Local,
+                        "gemini_live" => VoiceRoute::GeminiLive,
+                        _ => return Err(invalid("unsupported voice route")),
+                    };
+                    let allow_local_fallback = setting_value(&command_settings, "voice_local_fallback")
+                        .ok().and_then(|value| value.as_bool()).unwrap_or(false);
+                    let local_config = if requested == VoiceRoute::Local {
+                        Some(local_voice_config(&command_settings, &command_data_dir)?)
+                    } else if allow_local_fallback {
+                        local_voice_config(&command_settings, &command_data_dir).ok()
+                    } else {
+                        None
+                    };
+                    let live_config = if requested == VoiceRoute::GeminiLive {
+                        gemini_live_config(&command_settings, &command_profiles)
+                    } else {
+                        None
+                    };
+                    let worker_voice = command_voice.clone();
+                    std::thread::Builder::new()
+                        .name("kira-voice-route-open".to_owned())
+                        .spawn(move || {
+                            let _ = worker_voice.open_route(
+                                requested,
+                                local_config,
+                                live_config,
+                                allow_local_fallback,
+                            );
+                        })
+                        .map_err(|_| IpcError::new(
+                            "voice.worker_unavailable",
+                            "Voice startup worker could not be created.",
+                            true,
+                        ))?;
+                    Ok(json!({
+                        "operation": operation,
+                        "started": true,
+                        "accepted": true,
+                        "opening": true,
+                        "route": requested.as_str(),
+                        "requested_route": requested.as_str()
+                    }))
+                }
+                "stop" | "stop_primary" | "stop_capture" | "release_output_for_live_route" => {
+                    command_voice.close_active().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    Ok(json!({"operation": operation, "stopped": true}))
+                }
+                "interrupt" => {
+                    let epoch = command_voice.interrupt().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    Ok(json!({"operation": operation, "turn_epoch": epoch}))
+                }
+                "set_route" => {
+                    let route = p(r, "route").and_then(Value::as_str).unwrap_or_default();
+                    if !["local", "gemini_live"].contains(&route) {
+                        return Err(invalid("unsupported voice route"));
+                    }
+                    let current = command_voice.status().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    if current.active_route.is_some() || current.opening {
+                        command_voice.close_active().map_err(|error| {
+                            IpcError::new(error.code(), error.safe_message(), false)
+                        })?;
+                    }
+                    command_settings.with(|store| store.set("voice_engine", json!(route), None))
+                        .map_err(|_| IpcError::new("voice.settings", "Voice route could not be saved.", false))?;
+                    Ok(json!({"operation": operation, "route": route}))
+                }
+                "select_devices" => {
+                    let snapshot = command_inventory.snapshot();
+                    if !snapshot.available || snapshot.stale {
+                        return Err(unavailable("a fresh audio device inventory"));
+                    }
+                    let mut updates = Vec::new();
+                    for (field, key, input) in [
+                        ("input_device", "mic_device", true),
+                        ("output_device", "output_device", false),
+                    ] {
+                        let Some(selection) = p(r, field).and_then(Value::as_object) else { continue; };
+                        let name = selection.get("name").and_then(Value::as_str).unwrap_or_default();
+                        let host_api = selection.get("host_api").and_then(Value::as_str).unwrap_or_default();
+                        let index = selection.get("index").and_then(Value::as_u64)
+                            .and_then(|value| usize::try_from(value).ok())
+                            .ok_or_else(|| invalid("selected audio device is missing its stable index"))?;
+                        if name.is_empty() || host_api.is_empty() {
+                            return Err(invalid("selected audio device is missing its stable identity"));
+                        }
+                        let found = snapshot.devices.iter().find(|device| {
+                            (if input { device.supports_input } else { device.supports_output })
+                                && device.id.name == name
+                                && device.id.host_api == host_api
+                                && device.id.index == Some(index)
+                        }).ok_or_else(|| invalid("selected audio device is not in the current inventory"))?;
+                        updates.push((key, found.id.stable_key()));
+                    }
+                    if updates.is_empty() {
+                        return Err(invalid("no audio devices were selected"));
+                    }
+                    let current = command_voice.status().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    if current.active_route.is_some() {
+                        command_voice.close_active().map_err(|error| {
+                            IpcError::new(error.code(), error.safe_message(), false)
+                        })?;
+                    }
+                    for (key, value) in &updates {
+                        command_settings.with(|store| store.set(key, json!(value), None))
+                            .map_err(|_| IpcError::new("voice.settings", "Audio device selection could not be saved.", false))?;
+                    }
+                    Ok(json!({"operation": operation, "updated": updates.iter().map(|(key, _)| *key).collect::<Vec<_>>()}))
+                }
+                _ => Err(unavailable("microphone tests or the requested voice operation")),
+            }
+        }),
+    )?;
+    let speak_voice = voice.clone();
+    d.register(
+        "voice.speak",
+        Box::new(move |r| {
+            let text = p(r, "text").and_then(Value::as_str).unwrap_or_default();
+            let character_id = p(r, "character_id").and_then(Value::as_str).unwrap_or_default();
+            let request = VoiceSpeakRequest::new(text, character_id);
+            let request_id = speak_voice.speak(request).map_err(|error| {
+                IpcError::new(error.code(), error.safe_message(), false)
+            })?;
+            Ok(json!({"request_id": request_id}))
+        }),
+    )?;
+    // ---- reads that report an honest empty/unavailable state
+    let status_voice = voice.clone();
+    d.register(
+        "voice.status",
+        Box::new(move |_| {
+            let status = status_voice.status().map_err(|_| {
+                IpcError::new("internal_error", "voice status is unavailable", true)
+            })?;
+            let phase = match status.phase {
+                VoicePhase::Built => "built",
+                VoicePhase::Recovered => "recovered",
+                VoicePhase::Ready => "ready",
+                VoicePhase::Stopping => "stopping",
+                VoicePhase::Stopped => "stopped",
+            };
+            let route = status.active_route.map(VoiceRoute::as_str);
+            Ok(json!({
+                "available": status.phase == VoicePhase::Ready,
+                "phase": phase,
+                "opening": status.opening,
+                "active_route": route,
+                "device_open": route.is_some(),
+                "last_error_code": status.last_error_code,
+                "last_error_message": status.last_error_message
+            }))
+        }),
+    )?;
+    d.register(
+        "voice.devices",
+        Box::new(move |r| {
+            let direction = p(r, "direction").and_then(Value::as_str).unwrap_or("");
+            if !direction.is_empty() && !["input", "output"].contains(&direction) {
+                return Err(invalid("unsupported audio device direction"));
+            }
+            let snapshot = device_inventory.snapshot();
+            let devices = snapshot.devices.into_iter()
+                .filter(|device| match direction {
+                    "input" => device.supports_input,
+                    "output" => device.supports_output,
+                    _ => device.supports_input || device.supports_output,
+                })
+                .map(|device| json!({
+                    "id": device.id.stable_key(),
+                    "host_api": device.id.host_api,
+                    "name": device.id.name,
+                    "index": device.id.index,
+                    "is_default_input": device.is_default_input,
+                    "is_default_output": device.is_default_output,
+                    "supports_input": device.supports_input,
+                    "supports_output": device.supports_output
+                }))
+                .collect::<Vec<_>>();
+            Ok(json!({
+                "available": snapshot.available,
+                "stale": snapshot.stale,
+                "generation": snapshot.generation,
+                "last_error": snapshot.last_error,
+                "devices": devices
+            }))
+        }),
+    )?;
+    let levels_voice = voice.clone();
+    d.register(
+        "voice.levels",
+        Box::new(move |_| {
+            let status = levels_voice.status().map_err(|_| {
+                IpcError::new("internal_error", "voice levels are unavailable", true)
+            })?;
+            let (available, input, output) = match status.active_route {
+                Some(VoiceRoute::Local) => {
+                    let metrics = levels_voice.local_metrics().map_err(|_| {
+                        IpcError::new("internal_error", "local audio levels are unavailable", true)
+                    })?;
+                    (true, metrics.input_level, metrics.output_level)
+                }
+                Some(VoiceRoute::GeminiLive) => {
+                    let output = levels_voice.live_output_level().map_err(|_| {
+                        IpcError::new("internal_error", "live audio levels are unavailable", true)
+                    })?;
+                    (true, 0.0, output)
+                }
+                None => (status.phase == VoicePhase::Ready, 0.0, 0.0),
+            };
+            Ok(json!({"available": available, "input": input, "output": output}))
+        }),
+    )?;
+    let events_voice = voice.clone();
+    d.register(
+        "voice.events",
+        Box::new(move |r| {
+            let limit = p(r, "limit").and_then(Value::as_u64).unwrap_or(64).clamp(1, 128) as usize;
+            let status = events_voice.status().map_err(|_| {
+                IpcError::new("internal_error", "voice events are unavailable", true)
+            })?;
+            let events = events_voice.drain_events(limit).map_err(|_| {
+                IpcError::new("internal_error", "voice event queue is unavailable", true)
+            })?;
+            Ok(json!({"available": status.phase == VoicePhase::Ready, "events": events}))
+        }),
+    )?;
+    fixed(
+        d,
+        "voice.model_catalog",
+        json!({"available": false, "models": []}),
+    )?;
+    let c = console.clone();
+    d.register(
+        "console.snapshot",
+        Box::new(move |r| {
+            let limit = p(r, "limit").and_then(Value::as_u64).unwrap_or(200) as usize;
+            let query = p(r, "query").and_then(Value::as_str).unwrap_or("");
+            let level = p(r, "level").and_then(Value::as_str).unwrap_or("all");
+            Ok(json!({"entries": c.snapshot(limit, query, level)}))
+        }),
+    )?;
+    d.register(
+        "console.clear",
+        Box::new(move |_| {
+            console.clear();
+            Ok(json!({"cleared": true}))
+        }),
+    )?;
+    // fail closed: nothing is permitted until a Game Mode owner exists
+    fixed(
+        d,
+        "game_mode.permissions",
+        json!({"allowed": false, "capture": false, "ocr": false, "commentary": false}),
+    )?;
+    let hh = h;
+    d.register(
+        "mcp.list",
+        Box::new(move |_| {
+            let mode = hh
+                .with(|st| st.get("mcp_mode", None))
+                .ok()
+                .unwrap_or(Value::Null);
+            Ok(json!({"available": false, "reason": "mcp_runtime_unavailable", "mode": mode, "servers": []}))
+        }),
+    )
+}

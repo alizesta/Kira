@@ -147,3 +147,35 @@ Aligned secret-name path handling with the canonical dotted-key contract: `is_se
 ### Current rollback and data-safety boundary
 
 Revert the KRP-020 implementation commits to remove the Rust Settings slice; do not delete or rewrite the existing Python settings/profile files as rollback. No live owner settings file was touched. The repository-level backup and import protections are source-implemented but await execution on Windows. The current work does not certify production cutover or owner-data migration.
+
+
+## Import secret binding across reordered arrays — 2026-12-09
+
+The previous import restoration walked arrays with `zip`, pairing existing secret material by array position. Reordering two provider/server entries could therefore attach one record's saved credential to another entry. The restoration path now requires unique stable identity when a non-empty array contains secret-bearing data: `id`, `provider_id`, `server_id` or `uuid`. Existing secret values are restored only to an imported object with the same identity. If the array has no unique stable identity, or its type changes around secret-bearing data, import returns `InvalidImport` before committing; it does not guess by index. Deleting an entire secret-bearing array remains an explicit empty-array operation.
+
+Added two focused regressions:
+- `import_restores_array_secrets_by_stable_id_after_reordering`: reverses two service entries and verifies both DPAPI-like test secrets remain attached to their original IDs; an imported attacker-supplied credential is stripped.
+- `import_rejects_reordered_secret_arrays_without_stable_identity`: refuses an ambiguous array and verifies the live Settings document is unchanged.
+
+KRP-020 now has **35 focused regression tests authored, 0 run here**. Source/test commit: `d30967ebf26467702e61a406578017b8337732cc`. Cargo/rustc and a local checkout remain unavailable here; no GitHub Actions were run. The live user settings file and credentials were not accessed.
+
+
+### Partial-identity rejection follow-up — 2026-12-09
+
+Tightened the same array rule: when restoring credentials from a non-empty secret-bearing array, **every** imported record must carry the selected stable identity key and all values must be unique. A mixed array where only some records have IDs is rejected with `InvalidImport`; this prevents a partially identified record from silently losing its existing secret during import. Added `import_rejects_partially_identified_secret_arrays`. The final KRP-020 regression inventory is now **36 tests authored, 0 run here**. Follow-up source/test commits: `8b3210c7ef7d036cd9d7b36bc33f427be05a1eb6` and `cf0d6a938c1bb087d5ffef743d94790d15d44b51`. The identity-map key type was also made owned rather than borrowed in `ad5137b6877a0ed8ec55638fa8872e8a96e937e4`.
+
+
+The strict-identity implementation was simplified to one validation pass: every record in both the stored and imported non-empty secret-bearing arrays must have a non-empty, trimmed, unique ID under the same identity field. Removed the obsolete optional-identity parameter and duplicate validation call. Follow-up source commit: `0a0534ae7fc477652d9e7c1adbefedb5453239e2`.
+
+
+### Nested legacy credential container migration — 2026-12-09
+
+A parent key classified as sensitive (for example `credentials`) previously stopped the migration walk when its value was an object or array. That left string descendants unprotected at rest even though canonical Python v11 `_is_sensitive()` classifies every descendant path as sensitive. The visitor now descends through all objects/arrays and evaluates the **full dotted path at each string leaf**; it protects nested object values and string-array entries while continuing to reject malformed DPAPI ciphertext. Added `nested_legacy_credentials_are_protected_recursively`, covering a nested provider endpoint/password and an array of token strings. KRP-020 now has **37 regression tests authored, 0 run here**. Source/test commit: `71feff1fd618baccfd338c1dc5b4baeba9eddf13`. This matches the canonical classifier in `kira/settings_catalog.py`; no live settings file was read or modified.
+
+
+Stable-ID uniqueness is now explicitly covered as well: `import_rejects_duplicate_ids_in_secret_arrays` rejects duplicated record IDs and verifies the live Settings tree remains unchanged. KRP-020 now has **38 regression tests authored, 0 run here**. Source/test commit: `caf7c373b5cf6c915a84dbeb32a0a98d40db5138`.
+
+
+### Malformed object-parent recovery — 2026-12-09
+
+`merge_defaults()` previously ignored an existing non-object value when the canonical default at that path was an object. A malformed parent such as `providers: "malformed"` therefore blocked all nested schema defaults; `validate_known_settings()` could not see those child paths to repair them. It now replaces only that malformed parent subtree with the canonical object defaults and retains unrelated sibling settings. Added `malformed_object_parent_is_replaced_without_deleting_sibling_settings`. KRP-020 now has **39 regression tests authored, 0 run here**. Source/test commit: `c7f056d690e21fa5124aff95b6c0bb74001055a1`.

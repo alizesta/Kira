@@ -4,12 +4,14 @@
 //! supplies an immutable model contract and an embedding port; requests carry the parent
 //! Deadline and shared monotonic clock so providers cannot extend Chat's latency budget.
 
+use crate::crash_evidence::CrashEvidenceHandle;
 use kira_core::kernel::{Deadline, MonotonicClock};
 use std::{
     sync::{
         atomic::{AtomicUsize, Ordering},
         mpsc, Arc,
     },
+    panic::{catch_unwind, AssertUnwindSafe},
     thread,
     time::Duration,
 };
@@ -72,6 +74,7 @@ pub struct MemoryEmbeddingBinding {
     pub provider: Arc<dyn MemoryEmbeddingPort>,
     pub monotonic_clock: Arc<dyn MonotonicClock>,
     in_flight: Arc<AtomicUsize>,
+    crash_evidence: Option<CrashEvidenceHandle>,
 }
 
 struct EmbeddingPermit {
@@ -81,6 +84,21 @@ struct EmbeddingPermit {
 impl Drop for EmbeddingPermit {
     fn drop(&mut self) {
         self.in_flight.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn resolve_provider_outcome(
+    outcome: std::thread::Result<Result<Option<Vec<Vec<f32>>>, String>>,
+    crash_evidence: Option<&CrashEvidenceHandle>,
+) -> Result<Option<Vec<Vec<f32>>>, String> {
+    match outcome {
+        Ok(result) => result,
+        Err(_) => {
+            if let Some(handle) = crash_evidence {
+                let _ = handle.try_record_worker_exit("memory_embedding", None);
+            }
+            Err("Memory embedding provider terminated unexpectedly".to_owned())
+        }
     }
 }
 
@@ -97,7 +115,14 @@ impl MemoryEmbeddingBinding {
             provider,
             monotonic_clock,
             in_flight: Arc::new(AtomicUsize::new(0)),
+            crash_evidence: None,
         }
+    }
+
+    /// Attach the Runtime-owned evidence queue without changing the provider contract.
+    pub fn with_crash_evidence(mut self, handle: CrashEvidenceHandle) -> Self {
+        self.crash_evidence = Some(handle);
+        self
     }
 
     /// Run a provider request away from the calling Chat/Memory thread, bounded by the
@@ -131,18 +156,22 @@ impl MemoryEmbeddingBinding {
         let clock = Arc::clone(&self.monotonic_clock);
         let request_deadline = *deadline;
         let payload = texts.to_vec();
+        let crash_evidence = self.crash_evidence.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
 
         let spawn = thread::Builder::new()
             .name("kira-memory-embedding".to_owned())
             .spawn(move || {
                 let _permit = permit;
-                let result = provider.embed(
-                    &payload,
-                    purpose,
-                    &request_deadline,
-                    clock.as_ref(),
-                );
+                let outcome = catch_unwind(AssertUnwindSafe(|| {
+                    provider.embed(
+                        &payload,
+                        purpose,
+                        &request_deadline,
+                        clock.as_ref(),
+                    )
+                }));
+                let result = resolve_provider_outcome(outcome, crash_evidence.as_ref());
                 let _ = sender.send(result);
             });
         if let Err(error) = spawn {
@@ -213,6 +242,59 @@ mod tests {
         assert!(MemoryEmbeddingContract::new("provider/model", 0, 16, 10_000).is_err());
         assert!(MemoryEmbeddingContract::new("provider/model", 1, 0, 10_000).is_err());
         assert!(MemoryEmbeddingContract::new("provider/model", 1, 16, 0).is_err());
+    }
+
+    struct EvidenceCollector {
+        records: std::sync::Mutex<Vec<crate::crash_evidence::CrashEvidence>>,
+    }
+
+    impl crate::crash_evidence::CrashEvidenceSink for EvidenceCollector {
+        fn record(&self, evidence: &crate::crash_evidence::CrashEvidence) -> Result<(), ()> {
+            self.records.lock().map_err(|_| ())?.push(evidence.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn provider_worker_panic_outcome_is_safe_and_records_typed_exit() {
+        use crate::{
+            crash_evidence::{
+                CrashEvidenceKind, CrashEvidenceRuntimeService, PanicPayloadKind,
+            },
+            RuntimeBuilder,
+        };
+
+        let sink = Arc::new(EvidenceCollector { records: std::sync::Mutex::new(Vec::new()) });
+        let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(4, sink.clone());
+        let crash_handle = crash_service.handle();
+        let mut runtime = RuntimeBuilder::new()
+            .register(crash_service)
+            .build()
+            .expect("Runtime");
+        runtime.start().expect("Runtime start");
+
+        let clock = Arc::new(ManualClock::new(100));
+        let binding = MemoryEmbeddingBinding::new(
+            MemoryEmbeddingContract::new("provider/panics", 1, 4, 64).unwrap(),
+            Arc::new(FixedEmbedder),
+            clock.clone(),
+        )
+        .with_crash_evidence(crash_handle);
+        let simulated_panic: std::thread::Result<Result<Option<Vec<Vec<f32>>>, String>> =
+            Err(Box::new("provider-secret-panic-payload"));
+        let result = resolve_provider_outcome(simulated_panic, binding.crash_evidence.as_ref());
+
+        assert!(matches!(
+            result,
+            Err(message) if message == "Memory embedding provider terminated unexpectedly"
+        ));
+        runtime.shutdown();
+        let records = sink.records.lock().expect("evidence records");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(records[0].worker_name.as_deref(), Some("memory_embedding"));
+        assert_eq!(records[0].payload_kind, PanicPayloadKind::None);
+        assert_eq!(records[0].exit_code, None);
     }
 
     struct SlowEmbedder;

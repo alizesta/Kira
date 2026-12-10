@@ -1,0 +1,833 @@
+//! Rust-owned, consent-gated one-shot screen capture worker.
+//! Windows captures only the foreground window after the shared privacy policy approves it.
+use kira_app::Service;
+use kira_vision::consent::{Consent, Purpose};
+use kira_vision::gate::policy_for;
+use kira_vision::orchestrator::{Budget, FrameJob, Orchestrator, Route, MAX_PAYLOAD_BYTES};
+use kira_vision::privacy::{RuleKind, Verdict, WindowInfo, WindowPolicy};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+use std::io::Write;
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
+
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CAPTURE_PIXELS: usize = 16_777_216;
+const WORKER_STOP_TIMEOUT: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Debug)]
+pub struct CaptureResult {
+    pub image: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CaptureError {
+    Unavailable,
+    Busy,
+    Timeout,
+    PrivacyDenied,
+    CaptureFailed,
+    InvalidFrame,
+    FrameBudget,
+}
+
+impl CaptureError {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unavailable => "vision.capture_unavailable",
+            Self::Busy => "vision.capture_busy",
+            Self::Timeout => "vision.capture_timeout",
+            Self::PrivacyDenied => "vision.privacy_denied",
+            Self::CaptureFailed => "vision.capture_failed",
+            Self::InvalidFrame => "vision.invalid_frame",
+            Self::FrameBudget => "vision.frame_budget_exhausted",
+        }
+    }
+
+    pub fn safe_message(self) -> &'static str {
+        match self {
+            Self::Unavailable => "Screen capture is unavailable on this platform.",
+            Self::Busy => "A screen capture is already in progress.",
+            Self::Timeout => "Screen capture did not finish in time.",
+            Self::PrivacyDenied => "The foreground window is blocked by the privacy policy.",
+            Self::CaptureFailed => "The approved foreground window could not be captured.",
+            Self::InvalidFrame => "The captured frame is invalid or exceeds the size limit.",
+            Self::FrameBudget => "Screen capture rate limit reached; wait before capturing another frame.",
+        }
+    }
+}
+
+fn capture_and_route(
+    orchestrator: &mut Orchestrator,
+    request: &CaptureRequest,
+    adapter: &dyn CaptureAdapter,
+    shared: &SharedCapture,
+    clock: &std::time::Instant,
+) -> Result<CaptureResult, CaptureError> {
+    orchestrator.set_budget(Budget {
+        per_minute: request.max_frames_per_minute,
+        min_interval: request.min_interval,
+    });
+    let captured_at = clock.elapsed();
+    let context = orchestrator.context(&request.session_id, captured_at);
+    match orchestrator.decide(&context, false, true, captured_at) {
+        Route::Analysis => {
+            if shared.stopped.load(Ordering::Acquire) {
+                orchestrator.abandon(&context.frame_id);
+                return Err(CaptureError::Unavailable);
+            }
+            let frame = match adapter.capture(
+                &request.profile,
+                &request.monitor_id,
+                &request.allowlist,
+                &request.blocklist,
+            ) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    orchestrator.abandon(&context.frame_id);
+                    return Err(error);
+                }
+            };
+            if shared.stopped.load(Ordering::Acquire) {
+                orchestrator.abandon(&context.frame_id);
+                return Err(CaptureError::Unavailable);
+            }
+            if !orchestrator.is_fresh(&context, clock.elapsed()) {
+                orchestrator.abandon(&context.frame_id);
+                return Err(CaptureError::Timeout);
+            }
+            let width = frame.width;
+            let height = frame.height;
+            if !orchestrator.enqueue(FrameJob {
+                context: context.clone(),
+                payload: frame.image,
+            }) {
+                orchestrator.abandon(&context.frame_id);
+                return Err(CaptureError::Busy);
+            }
+            let job = match orchestrator.take() {
+                Some(job) => job,
+                None => {
+                    orchestrator.abandon(&context.frame_id);
+                    return Err(CaptureError::Busy);
+                }
+            };
+            orchestrator.finish(&job.context.frame_id);
+            Ok(CaptureResult {
+                image: job.payload,
+                width,
+                height,
+            })
+        }
+        Route::Drop("frame_budget_exhausted") => Err(CaptureError::FrameBudget),
+        Route::Drop("stale_frame") => Err(CaptureError::Timeout),
+        Route::Drop(_) | Route::Live => Err(CaptureError::Busy),
+    }
+}
+
+pub trait CaptureAdapter: Send + Sync + 'static {
+    fn available(&self) -> bool;
+    fn capture(
+        &self,
+        profile: &str,
+        monitor_id: &str,
+        allowlist: &[String],
+        blocklist: &[String],
+    ) -> Result<CaptureResult, CaptureError>;
+}
+
+struct WindowsCaptureAdapter;
+
+impl CaptureAdapter for WindowsCaptureAdapter {
+    fn available(&self) -> bool {
+        cfg!(windows)
+    }
+
+    fn capture(
+        &self,
+        profile: &str,
+        monitor_id: &str,
+        allowlist: &[String],
+        blocklist: &[String],
+    ) -> Result<CaptureResult, CaptureError> {
+        #[cfg(windows)]
+        {
+            capture_approved_foreground_window(profile, monitor_id, allowlist, blocklist)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (profile, monitor_id, allowlist, blocklist);
+            Err(CaptureError::Unavailable)
+        }
+    }
+}
+
+struct CaptureRequest {
+    session_id: String,
+    profile: String,
+    monitor_id: String,
+    allowlist: Vec<String>,
+    blocklist: Vec<String>,
+    max_frames_per_minute: usize,
+    min_interval: Duration,
+    response: SyncSender<Result<CaptureResult, CaptureError>>,
+}
+
+enum CaptureMessage {
+    Request(CaptureRequest),
+    Shutdown,
+}
+
+struct SharedCapture {
+    sender: Mutex<Option<SyncSender<CaptureMessage>>>,
+    available: AtomicBool,
+    stopped: AtomicBool,
+}
+
+#[derive(Clone)]
+pub struct CaptureHandle {
+    shared: Arc<SharedCapture>,
+}
+
+impl CaptureHandle {
+    pub fn available(&self) -> bool {
+        self.shared.available.load(Ordering::Acquire)
+            && !self.shared.stopped.load(Ordering::Acquire)
+    }
+
+    pub fn capture(
+        &self,
+        session_id: impl Into<String>,
+        profile: impl Into<String>,
+        monitor_id: impl Into<String>,
+        allowlist: Vec<String>,
+        blocklist: Vec<String>,
+        max_frames_per_minute: usize,
+        min_interval: Duration,
+    ) -> Result<CaptureResult, CaptureError> {
+        if !self.available() {
+            return Err(CaptureError::Unavailable);
+        }
+        let sender = self.shared.sender.lock()
+            .map_err(|_| CaptureError::Unavailable)?
+            .clone()
+            .ok_or(CaptureError::Unavailable)?;
+        let (response_tx, response_rx) = sync_channel(1);
+        let request = CaptureRequest {
+            session_id: session_id.into(),
+            profile: profile.into(),
+            monitor_id: monitor_id.into(),
+            allowlist,
+            blocklist,
+            max_frames_per_minute: max_frames_per_minute.min(120),
+            min_interval: min_interval.min(Duration::from_secs(60)),
+            response: response_tx,
+        };
+        match sender.try_send(CaptureMessage::Request(request)) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => return Err(CaptureError::Busy),
+            Err(TrySendError::Disconnected(_)) => return Err(CaptureError::Unavailable),
+        }
+        response_rx.recv_timeout(CAPTURE_TIMEOUT).map_err(|error| match error {
+            std::sync::mpsc::RecvTimeoutError::Timeout => CaptureError::Timeout,
+            std::sync::mpsc::RecvTimeoutError::Disconnected => CaptureError::Unavailable,
+        })?
+    }
+}
+
+pub struct CaptureWorkerService {
+    shared: Arc<SharedCapture>,
+    adapter: Arc<dyn CaptureAdapter>,
+    worker: Option<JoinHandle<()>>,
+    worker_done: Option<Receiver<()>>,
+}
+
+impl CaptureWorkerService {
+    pub fn new() -> Self {
+        Self::with_adapter(Arc::new(WindowsCaptureAdapter))
+    }
+
+    pub fn with_adapter(adapter: Arc<dyn CaptureAdapter>) -> Self {
+        Self {
+            shared: Arc::new(SharedCapture {
+                sender: Mutex::new(None),
+                available: AtomicBool::new(false),
+                stopped: AtomicBool::new(false),
+            }),
+            adapter,
+            worker: None,
+            worker_done: None,
+        }
+    }
+
+    pub fn handle(&self) -> CaptureHandle {
+        CaptureHandle { shared: Arc::clone(&self.shared) }
+    }
+
+    fn stop_worker(&mut self) {
+        self.shared.stopped.store(true, Ordering::Release);
+        self.shared.available.store(false, Ordering::Release);
+        let sender = match self.shared.sender.lock() {
+            Ok(mut sender) => sender.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        if let Some(sender) = sender {
+            let _ = sender.try_send(CaptureMessage::Shutdown);
+        }
+        if let Some(worker) = self.worker.take() {
+            let finished = self.worker_done.take()
+                .is_some_and(|done| done.recv_timeout(WORKER_STOP_TIMEOUT).is_ok());
+            if finished {
+                let _ = worker.join();
+            } else {
+                // Native GDI calls cannot be safely force-cancelled. The worker sees the
+                // stop flag as soon as the OS call returns and exits without another request.
+                drop(worker);
+            }
+        }
+    }
+}
+
+impl Default for CaptureWorkerService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for CaptureWorkerService {
+    fn drop(&mut self) {
+        self.stop_worker();
+    }
+}
+
+impl Service for CaptureWorkerService {
+    fn name(&self) -> &'static str {
+        "screen_capture_worker"
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        if self.worker.is_some() {
+            return Ok(());
+        }
+        if !self.adapter.available() {
+            self.shared.available.store(false, Ordering::Release);
+            return Ok(());
+        }
+        self.shared.stopped.store(false, Ordering::Release);
+        let (sender, receiver) = sync_channel::<CaptureMessage>(1);
+        let adapter = Arc::clone(&self.adapter);
+        let shared = Arc::clone(&self.shared);
+        let (done_tx, done_rx) = sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("kira-screen-capture".to_owned())
+            .spawn(move || {
+                let mut orchestrator = Orchestrator::new(
+                    1,
+                    Duration::from_secs(4),
+                    Budget { per_minute: 10, min_interval: Duration::from_secs(1) },
+                );
+                let clock = std::time::Instant::now();
+                loop {
+                    if shared.stopped.load(Ordering::Acquire) {
+                        break;
+                    }
+                    match receiver.recv_timeout(Duration::from_millis(100)) {
+                        Ok(CaptureMessage::Shutdown) => break,
+                        Ok(CaptureMessage::Request(request)) => {
+                            let result = if shared.stopped.load(Ordering::Acquire) {
+                                Err(CaptureError::Unavailable)
+                            } else {
+                                let mut consent = Consent::default();
+                                const SESSION: &str = "explicit-one-shot-snapshot";
+                                consent.grant(SESSION, Purpose::Snapshot);
+                                let captured = if consent.has(SESSION, Purpose::Snapshot) {
+                                    capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &shared, &clock)
+                                } else {
+                                    Err(CaptureError::PrivacyDenied)
+                                };
+                                consent.revoke_all(SESSION);
+                                captured
+                            };
+                            let _ = request.response.send(result);
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+                let _ = done_tx.send(());
+            })
+            .map_err(|_| "screen capture worker could not start".to_owned())?;
+        match self.shared.sender.lock() {
+            Ok(mut slot) => *slot = Some(sender),
+            Err(_) => {
+                self.shared.stopped.store(true, Ordering::Release);
+                return Err("screen capture sender lock is poisoned".to_owned());
+            }
+        }
+        self.shared.available.store(true, Ordering::Release);
+        self.worker = Some(worker);
+        self.worker_done = Some(done_rx);
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        self.stop_worker();
+    }
+}
+
+#[cfg(windows)]
+fn capture_approved_foreground_window(
+    profile: &str,
+    monitor_id: &str,
+    allowlist: &[String],
+    blocklist: &[String],
+) -> Result<CaptureResult, CaptureError> {
+    let (window, hwnd) = foreground_window_info()?;
+    if !monitor_id.trim().is_empty() {
+        let actual = monitor_device_name(hwnd)?;
+        let normalize = |value: &str| {
+            value.trim().trim_start_matches(r"\\.\").to_ascii_lowercase()
+        };
+        if normalize(&actual) != normalize(monitor_id) {
+            return Err(CaptureError::PrivacyDenied);
+        }
+    }
+    let mut extra_block = Vec::new();
+    for entry in blocklist {
+        let Some((kind, value)) = entry.split_once(':') else { continue; };
+        let kind = match kind {
+            "exe" => RuleKind::Exe,
+            "title" => RuleKind::Title,
+            "path" => RuleKind::Path,
+            _ => continue,
+        };
+        extra_block.push((kind, value.to_owned()));
+    }
+    let mut policy = WindowPolicy::new(&extra_block);
+    for entry in allowlist {
+        let Some((kind, value)) = entry.split_once(':') else { continue; };
+        let kind = match kind {
+            "exe" => RuleKind::Exe,
+            "title" => RuleKind::Title,
+            "path" => RuleKind::Path,
+            _ => continue,
+        };
+        let _ = policy.allow(kind, value);
+    }
+    match policy.evaluate(Some(&window)) {
+        Verdict::Allowed | Verdict::AllowedByException => {}
+        Verdict::Denied(_) => return Err(CaptureError::PrivacyDenied),
+    }
+    let rect = window.rect.ok_or(CaptureError::PrivacyDenied)?;
+    let captured = capture_window_rect(rect, profile)?;
+    // Abort if focus changed while the frame was being copied from the desktop DC.
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    if unsafe { GetForegroundWindow() } != hwnd {
+        return Err(CaptureError::PrivacyDenied);
+    }
+    Ok(captured)
+}
+
+#[cfg(windows)]
+fn foreground_window_info() -> Result<(WindowInfo, windows_sys::Win32::Foundation::HWND), CaptureError> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible,
+    };
+
+    unsafe {
+        let hwnd: HWND = GetForegroundWindow();
+        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut rect = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let width = rect.right.saturating_sub(rect.left);
+        let height = rect.bottom.saturating_sub(rect.top);
+        if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut pid = 0u32;
+        if GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid == 0 || pid == GetCurrentProcessId() {
+            // Kira hides its own window before capture. Never fall back to capturing its chat UI.
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut title_buffer = vec![0u16; 1024];
+        let title_len = GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32);
+        let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut path_buffer = vec![0u16; 32768];
+        let mut path_len = path_buffer.len() as u32;
+        let path_ok = QueryFullProcessImageNameW(
+            process,
+            0,
+            path_buffer.as_mut_ptr(),
+            &mut path_len,
+        ) != 0;
+        let _ = CloseHandle(process);
+        if !path_ok || path_len == 0 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let path = String::from_utf16_lossy(&path_buffer[..path_len as usize]);
+        Ok((WindowInfo {
+            hwnd: hwnd as usize as u64,
+            pid,
+            rect: Some((rect.left, rect.top, rect.right, rect.bottom)),
+            exe: path.clone(),
+            title,
+            path,
+        }, hwnd))
+    }
+}
+
+#[cfg(windows)]
+fn monitor_device_name(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Result<String, CaptureError> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITORINFOEXW,
+        MONITOR_DEFAULTTONEAREST,
+    };
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let mut info: MONITORINFOEXW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast::<MONITORINFO>()) == 0 {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let length = info.szDevice.iter().position(|value| *value == 0)
+            .unwrap_or(info.szDevice.len());
+        let name = String::from_utf16_lossy(&info.szDevice[..length]);
+        if name.is_empty() { Err(CaptureError::CaptureFailed) } else { Ok(name) }
+    }
+}
+
+fn append_png_chunk(
+    output: &mut Vec<u8>,
+    kind: &[u8; 4],
+    data: &[u8],
+) -> Result<(), CaptureError> {
+    let length = u32::try_from(data.len()).map_err(|_| CaptureError::InvalidFrame)?;
+    output.extend_from_slice(&length.to_be_bytes());
+    output.extend_from_slice(kind);
+    output.extend_from_slice(data);
+    let mut crc_data = Vec::with_capacity(4 + data.len());
+    crc_data.extend_from_slice(kind);
+    crc_data.extend_from_slice(data);
+    output.extend_from_slice(&crc32fast::hash(&crc_data).to_be_bytes());
+    Ok(())
+}
+
+fn encode_png_bgra(
+    source_width: u32,
+    source_height: u32,
+    bgra: &[u8],
+    max_width: u32,
+    max_height: u32,
+) -> Result<CaptureResult, CaptureError> {
+    if source_width == 0 || source_height == 0 || max_width == 0 || max_height == 0 {
+        return Err(CaptureError::InvalidFrame);
+    }
+    let expected = (source_width as usize)
+        .checked_mul(source_height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(CaptureError::InvalidFrame)?;
+    if bgra.len() != expected {
+        return Err(CaptureError::InvalidFrame);
+    }
+    let scale = (max_width as f64 / source_width as f64)
+        .min(max_height as f64 / source_height as f64)
+        .min(1.0);
+    let width = ((source_width as f64 * scale).round() as u32).max(1);
+    let height = ((source_height as f64 * scale).round() as u32).max(1);
+    let mut compressor = ZlibEncoder::new(Vec::new(), Compression::fast());
+    let mut row = Vec::with_capacity(1 + width as usize * 3);
+    for y in 0..height {
+        row.clear();
+        row.push(0); // PNG filter: None
+        let source_y = ((y as f64 + 0.5) * source_height as f64 / height as f64 - 0.5)
+            .clamp(0.0, source_height.saturating_sub(1) as f64);
+        let y0 = source_y.floor() as usize;
+        let y1 = (y0 + 1).min(source_height as usize - 1);
+        let fy = source_y - y0 as f64;
+        for x in 0..width {
+            let source_x = ((x as f64 + 0.5) * source_width as f64 / width as f64 - 0.5)
+                .clamp(0.0, source_width.saturating_sub(1) as f64);
+            let x0 = source_x.floor() as usize;
+            let x1 = (x0 + 1).min(source_width as usize - 1);
+            let fx = source_x - x0 as f64;
+            for channel in [2usize, 1, 0] { // BGRA source -> RGB output
+                let sample = |sx: usize, sy: usize| -> f64 {
+                    bgra[(sy * source_width as usize + sx) * 4 + channel] as f64
+                };
+                let top = sample(x0, y0) * (1.0 - fx) + sample(x1, y0) * fx;
+                let bottom = sample(x0, y1) * (1.0 - fx) + sample(x1, y1) * fx;
+                row.push((top * (1.0 - fy) + bottom * fy).round().clamp(0.0, 255.0) as u8);
+            }
+        }
+        compressor.write_all(&row).map_err(|_| CaptureError::CaptureFailed)?;
+    }
+    let compressed = compressor.finish().map_err(|_| CaptureError::CaptureFailed)?;
+    let mut png = Vec::with_capacity(57 + compressed.len());
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 2, 0, 0, 0]); // 8-bit RGB, standard compression/filter, no interlace
+    append_png_chunk(&mut png, b"IHDR", &header)?;
+    append_png_chunk(&mut png, b"IDAT", &compressed)?;
+    append_png_chunk(&mut png, b"IEND", &[])?;
+    if png.is_empty() || png.len() > MAX_PAYLOAD_BYTES {
+        return Err(CaptureError::InvalidFrame);
+    }
+    Ok(CaptureResult { image: png, width, height })
+}
+
+#[cfg(windows)]
+fn capture_window_rect(
+    rect: (i32, i32, i32, i32),
+    profile: &str,
+) -> Result<CaptureResult, CaptureError> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits,
+        GetDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, RGBQUAD, SRCCOPY,
+    };
+
+    let (left, top, right, bottom) = rect;
+    let width = right.saturating_sub(left);
+    let height = bottom.saturating_sub(top);
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return Err(CaptureError::InvalidFrame);
+    }
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .filter(|pixels| *pixels <= MAX_CAPTURE_PIXELS)
+        .ok_or(CaptureError::InvalidFrame)?;
+    let byte_len = pixel_count.checked_mul(4).ok_or(CaptureError::InvalidFrame)?;
+    unsafe {
+        let screen_dc = GetDC(std::ptr::null_mut());
+        if screen_dc.is_null() {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let memory_dc = CreateCompatibleDC(screen_dc);
+        if memory_dc.is_null() {
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let bitmap = CreateCompatibleBitmap(screen_dc, width, height);
+        if bitmap.is_null() {
+            let _ = DeleteDC(memory_dc);
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let old = SelectObject(memory_dc, bitmap);
+        if old.is_null() || old as isize == -1 {
+            let _ = DeleteObject(bitmap);
+            let _ = DeleteDC(memory_dc);
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let copied = BitBlt(memory_dc, 0, 0, width, height, screen_dc, left, top, SRCCOPY) != 0;
+        let _ = SelectObject(memory_dc, old);
+        if !copied {
+            let _ = DeleteObject(bitmap);
+            let _ = DeleteDC(memory_dc);
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let mut pixels = vec![0u8; byte_len];
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: byte_len as u32,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [RGBQUAD {
+                rgbBlue: 0,
+                rgbGreen: 0,
+                rgbRed: 0,
+                rgbReserved: 0,
+            }],
+        };
+        let lines = GetDIBits(
+            screen_dc,
+            bitmap,
+            0,
+            height as u32,
+            pixels.as_mut_ptr().cast(),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteObject(bitmap);
+        let _ = DeleteDC(memory_dc);
+        let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+        if lines != height {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let policy = policy_for(profile);
+        encode_png_bgra(
+            width as u32,
+            height as u32,
+            &pixels,
+            policy.max_width,
+            policy.max_height,
+        )
+    }
+}
+
+#[cfg(not(windows))]
+fn capture_approved_foreground_window(
+    _profile: &str,
+    _monitor_id: &str,
+    _allowlist: &[String],
+    _blocklist: &[String],
+) -> Result<CaptureResult, CaptureError> {
+    Err(CaptureError::Unavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    struct FakeCaptureAdapter {
+        calls: AtomicUsize,
+    }
+
+    impl CaptureAdapter for FakeCaptureAdapter {
+        fn available(&self) -> bool { true }
+        fn capture(&self, profile: &str, _monitor_id: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            Ok(CaptureResult {
+                image: b"\x89PNG\r\n\x1a\n".to_vec(),
+                width: if profile == "fast" { 960 } else { 768 },
+                height: 432,
+            })
+        }
+    }
+
+    #[test]
+    fn png_encoder_writes_valid_rgb_scanlines_and_chunk_crc() {
+        use flate2::read::ZlibDecoder;
+        use std::io::Read;
+
+        let bgra = [
+            0, 0, 255, 255, // red
+            0, 255, 0, 255, // green
+        ];
+        let result = encode_png_bgra(2, 1, &bgra, 2, 1).unwrap();
+        assert_eq!(&result.image[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(result.width, 2);
+        assert_eq!(result.height, 1);
+
+        let mut offset = 8usize;
+        let ihdr_len = u32::from_be_bytes(result.image[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4;
+        assert_eq!(&result.image[offset..offset + 4], b"IHDR");
+        let ihdr = &result.image[offset + 4..offset + 4 + ihdr_len];
+        assert_eq!(u32::from_be_bytes(ihdr[0..4].try_into().unwrap()), 2);
+        assert_eq!(u32::from_be_bytes(ihdr[4..8].try_into().unwrap()), 1);
+        assert_eq!(ihdr[9], 2); // RGB color type
+        let ihdr_crc = crc32fast::hash(&result.image[offset..offset + 4 + ihdr_len]);
+        assert_eq!(
+            u32::from_be_bytes(result.image[offset + 4 + ihdr_len..offset + 8 + ihdr_len].try_into().unwrap()),
+            ihdr_crc
+        );
+        offset += 8 + ihdr_len;
+
+        let idat_len = u32::from_be_bytes(result.image[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4;
+        assert_eq!(&result.image[offset..offset + 4], b"IDAT");
+        let compressed = &result.image[offset + 4..offset + 4 + idat_len];
+        let mut decoder = ZlibDecoder::new(compressed);
+        let mut scanlines = Vec::new();
+        decoder.read_to_end(&mut scanlines).unwrap();
+        assert_eq!(scanlines, vec![0, 255, 0, 0, 0, 255, 0]);
+    }
+
+    #[test]
+    fn capture_requests_run_on_the_owned_worker_and_return_bounded_results() {
+        let adapter = Arc::new(FakeCaptureAdapter { calls: AtomicUsize::new(0) });
+        let mut service = CaptureWorkerService::with_adapter(adapter.clone());
+        let handle = service.handle();
+        assert!(Service::recover(&mut service).is_ok());
+        assert!(Service::start(&mut service).is_ok());
+        assert!(handle.available());
+        let result = handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)).unwrap();
+        assert_eq!(result.width, 960);
+        assert_eq!(result.image, b"\x89PNG\r\n\x1a\n".to_vec());
+        assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
+        assert!(matches!(
+            handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)),
+            Err(CaptureError::FrameBudget)
+        ));
+        assert_eq!(adapter.calls.load(Ordering::Relaxed), 1, "budget rejection must happen before OS capture");
+        Service::stop(&mut service);
+        assert!(!handle.available());
+    }
+
+    #[test]
+    fn capture_worker_stop_is_bounded_when_an_adapter_stalls() {
+        struct BlockingAdapter {
+            started: SyncSender<()>,
+            release: Mutex<Receiver<()>>,
+        }
+        impl CaptureAdapter for BlockingAdapter {
+            fn available(&self) -> bool { true }
+            fn capture(&self, _profile: &str, _monitor_id: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
+                let _ = self.started.send(());
+                self.release.lock().map_err(|_| CaptureError::CaptureFailed)?
+                    .recv().map_err(|_| CaptureError::CaptureFailed)?;
+                Ok(CaptureResult { image: b"\x89PNG\r\n\x1a\n".to_vec(), width: 1, height: 1 })
+            }
+        }
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = sync_channel(1);
+        let adapter = Arc::new(BlockingAdapter {
+            started: started_tx,
+            release: Mutex::new(release_rx),
+        });
+        let mut service = CaptureWorkerService::with_adapter(adapter);
+        let handle = service.handle();
+        assert!(Service::recover(&mut service).is_ok());
+        assert!(Service::start(&mut service).is_ok());
+        let capture_handle = handle.clone();
+        let request = thread::spawn(move || capture_handle.capture("kira", "economic", "", vec![], vec![], 10, Duration::from_secs(1)));
+        assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+        let began = std::time::Instant::now();
+        Service::stop(&mut service);
+        assert!(began.elapsed() < Duration::from_secs(2));
+        let _ = release_tx.send(());
+        let _ = request.join();
+    }
+}

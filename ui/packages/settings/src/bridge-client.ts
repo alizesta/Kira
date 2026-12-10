@@ -21,6 +21,15 @@ export type SettingsBridgeInvoker = (
   characterId?: string
 ) => Promise<unknown>;
 
+function listResult<T>(response: unknown, key: string): T[] {
+  if (Array.isArray(response)) return response as T[];
+  if (response && typeof response === "object") {
+    const value = (response as Record<string, unknown>)[key];
+    if (Array.isArray(value)) return value as T[];
+  }
+  return [];
+}
+
 function unwrap<T>(response: unknown): T {
   if (typeof response === "string") {
     try {
@@ -58,11 +67,20 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
   ): Promise<T> => unwrap<T>(await invoke(command, payload, characterId));
 
   return {
-    catalog: () => call<SettingSpec[]>("settings.catalog"),
-    search: (query, limit = 50) => call<SettingSpec[]>("settings.search", { query, limit }),
-    get: (keys, characterId) => call<Record<string, unknown>>(
-      "settings.get", { keys }, characterId
-    ),
+    catalog: async () => listResult<SettingSpec>(await call<unknown>("settings.catalog"), "catalog"),
+    search: async (query, limit = 50) => listResult<SettingSpec>(await call<unknown>("settings.search", { query, limit }), "results"),
+    get: async (keys, characterId) => {
+      const snapshot = await call<unknown>("settings.get", { keys }, characterId);
+      if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)) {
+        const values = (snapshot as Record<string, unknown>).values;
+        if (values && typeof values === "object" && !Array.isArray(values)) {
+          return values as Record<string, unknown>;
+        }
+      }
+      return snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
+        ? snapshot as Record<string, unknown>
+        : {};
+    },
     set: (key, value, characterId) => call<SettingsWriteResult>(
       "settings.set", { key, value }, characterId
     ),
@@ -82,7 +100,14 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
       },
       characterId
     ),
-    export: () => call<unknown>("settings.export")
+    export: async () => {
+      const response = await call<unknown>("settings.export");
+      if (response && typeof response === "object" && !Array.isArray(response)) {
+        const document = (response as Record<string, unknown>).document;
+        if (document !== undefined) return document;
+      }
+      return response;
+    }
   };
 }
 

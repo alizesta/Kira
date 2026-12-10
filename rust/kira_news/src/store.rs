@@ -1,0 +1,437 @@
+//! The per-character news store. The SQLite file and schema are shared with the previous
+//! implementation (`news_feed/news.sqlite3`), so existing data keeps working unchanged.
+use rusqlite::{params, Connection};
+use std::path::{Path, PathBuf};
+
+pub const RETENTION_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
+pub const MAX_ITEMS_PER_CHARACTER: i64 = 180;
+pub const CHARACTERS: [&str; 3] = ["kira", "ren", "mika"];
+const PROTECTED: &str =
+    "'gaming_rumor', 'gaming_community', 'gaming_report', 'gaming_social', 'iran_health'";
+
+#[derive(Clone, Debug, Default)]
+pub struct NewItem {
+    pub title: String,
+    pub summary: String,
+    pub url: String,
+    pub image_url: String,
+    pub published_at: String,
+    pub category: String,
+    pub source_label: String,
+    pub is_post: bool,
+    pub processed: bool,
+}
+
+pub struct NewsStore {
+    path: PathBuf,
+}
+
+fn clean(v: &str, limit: usize) -> String {
+    v.replace('\0', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(limit)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// (canonical url, lowercase host); empty when the URL is not a plain http(s) URL.
+pub fn canonical_url(raw: &str) -> (String, String) {
+    let raw = raw.trim();
+    let head: String = raw.chars().take(8).collect::<String>().to_lowercase();
+    let (scheme, rest) = if head.starts_with("https://") {
+        ("https", &raw[8..])
+    } else if head.starts_with("http://") {
+        ("http", &raw[7..])
+    } else {
+        return (String::new(), String::new());
+    };
+    let rest = rest.split('#').next().unwrap_or("");
+    let (authority, tail) = match rest.find(['/', '?']) {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    if authority.contains('@') || authority.is_empty() {
+        return (String::new(), String::new());
+    }
+    let authority = authority.to_lowercase();
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => (h.to_owned(), p.to_owned()),
+        _ => (authority.clone(), String::new()),
+    };
+    if host.is_empty() {
+        return (String::new(), String::new());
+    }
+    let netloc = if port.is_empty() || port == "80" || port == "443" {
+        host.clone()
+    } else {
+        format!("{host}:{port}")
+    };
+    let (path, query) = match tail.split_once('?') {
+        Some((p, q)) => (p, q),
+        None => (tail, ""),
+    };
+    let path = path.trim_end_matches('/');
+    let path = if path.is_empty() { "/" } else { path };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|kv| !kv.is_empty())
+        .filter(|kv| {
+            let k = kv.split('=').next().unwrap_or("").to_lowercase();
+            !k.starts_with("utm_")
+                && !matches!(
+                    k.as_str(),
+                    "fbclid" | "gclid" | "mc_cid" | "mc_eid" | "ref" | "source"
+                )
+        })
+        .collect();
+    let q = if kept.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", kept.join("&"))
+    };
+    (format!("{scheme}://{netloc}{path}{q}"), host)
+}
+
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn offset_seconds(tz: &str) -> Option<i64> {
+    let tz = tz.trim();
+    match tz {
+        "" | "Z" | "z" | "GMT" | "UT" | "UTC" => Some(0),
+        _ => {
+            let (sign, digits) = match tz.as_bytes().first()? {
+                b'+' => (1, &tz[1..]),
+                b'-' => (-1, &tz[1..]),
+                _ => return None,
+            };
+            let digits: String = digits.chars().filter(|c| c.is_ascii_digit()).collect();
+            if digits.len() != 4 && digits.len() != 2 {
+                return None;
+            }
+            let h: i64 = digits[..2].parse().ok()?;
+            let m: i64 = if digits.len() == 4 {
+                digits[2..].parse().ok()?
+            } else {
+                0
+            };
+            Some(sign * (h * 3600 + m * 60))
+        }
+    }
+}
+
+/// Seconds since the Unix epoch for ISO-8601 or RFC-2822 timestamps; None when unreadable.
+pub fn published_epoch(value: &str) -> Option<f64> {
+    let v = clean(value, 100);
+    if v.is_empty() {
+        return None;
+    }
+    // ISO 8601: YYYY-MM-DD[T ]HH:MM[:SS[.fff]][Z|±HH[:MM]]
+    let b = v.as_bytes();
+    if b.len() >= 10 && b[4] == b'-' && b[7] == b'-' {
+        let y: i64 = v[0..4].parse().ok()?;
+        let mo: i64 = v[5..7].parse().ok()?;
+        let d: i64 = v[8..10].parse().ok()?;
+        let (mut hh, mut mi, mut ss, mut tz) = (0i64, 0i64, 0i64, "");
+        if v.len() > 10 {
+            let t = &v[11..];
+            hh = t.get(0..2)?.parse().ok()?;
+            mi = t.get(3..5)?.parse().ok()?;
+            let mut rest = &t[5..];
+            if let Some(r) = rest.strip_prefix(':') {
+                ss = r.get(0..2)?.parse().ok()?;
+                rest = &r[2..];
+            }
+            if let Some(r) = rest.strip_prefix('.') {
+                rest = r.trim_start_matches(|c: char| c.is_ascii_digit());
+            }
+            tz = rest;
+        }
+        let off = offset_seconds(tz)?;
+        return Some((days_from_civil(y, mo, d) * 86_400 + hh * 3600 + mi * 60 + ss - off) as f64);
+    }
+    // RFC 2822: [Www, ]DD Mon YYYY HH:MM[:SS] TZ
+    let s = v.split_once(',').map(|(_, r)| r.trim()).unwrap_or(&v);
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    let d: i64 = parts[0].parse().ok()?;
+    let mo = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ]
+    .iter()
+    .position(|m| parts[1].to_lowercase().starts_with(m))? as i64
+        + 1;
+    let y: i64 = parts[2].parse().ok()?;
+    let mut t = parts[3].split(':');
+    let hh: i64 = t.next()?.parse().ok()?;
+    let mi: i64 = t.next()?.parse().ok()?;
+    let ss: i64 = t.next().map_or(Some(0), |x| x.parse().ok())?;
+    let off = offset_seconds(parts.get(4).copied().unwrap_or(""))?;
+    Some((days_from_civil(y, mo, d) * 86_400 + hh * 3600 + mi * 60 + ss - off) as f64)
+}
+
+impl NewsStore {
+    pub fn open(data_dir: &Path) -> Result<Self, String> {
+        let root = data_dir.join("news_feed");
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        let s = Self {
+            path: root.join("news.sqlite3"),
+        };
+        s.ensure_schema()?;
+        Ok(s)
+    }
+
+    fn db(&self) -> Result<Connection, String> {
+        let c = Connection::open(&self.path).map_err(|e| e.to_string())?;
+        c.busy_timeout(std::time::Duration::from_secs(20))
+            .map_err(|e| e.to_string())?;
+        Ok(c)
+    }
+
+    fn ensure_schema(&self) -> Result<(), String> {
+        let db = self.db()?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS news_items (
+                id INTEGER PRIMARY KEY, character_id TEXT NOT NULL, category TEXT NOT NULL,
+                title TEXT NOT NULL, summary TEXT NOT NULL, source TEXT NOT NULL, url TEXT NOT NULL,
+                image_url TEXT NOT NULL DEFAULT '', url_key TEXT NOT NULL,
+                published_at TEXT NOT NULL DEFAULT '', first_seen_at REAL NOT NULL,
+                expires_at REAL NOT NULL, region TEXT NOT NULL DEFAULT '',
+                is_post INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0);
+             CREATE UNIQUE INDEX IF NOT EXISTS ux_news_character_url ON news_items(character_id, url_key);
+             CREATE TABLE IF NOT EXISTS news_feed_runs (
+                character_id TEXT PRIMARY KEY, refreshed_at REAL NOT NULL,
+                item_count INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '');",
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn purge_expired(&self, now: f64) -> Result<usize, String> {
+        self.db()?
+            .execute(
+                "DELETE FROM news_items WHERE expires_at <= ?1",
+                params![now],
+            )
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn upsert_items(
+        &self,
+        character: &str,
+        items: &[NewItem],
+        region: &str,
+        now: f64,
+    ) -> Result<usize, String> {
+        if !CHARACTERS.contains(&character) {
+            return Ok(0);
+        }
+        let mut rows = Vec::new();
+        for it in items {
+            let title = clean(&it.title, 240);
+            let (url, host) = canonical_url(&it.url);
+            if title.is_empty() || url.is_empty() {
+                continue;
+            }
+            let mut published_at = clean(&it.published_at, 80);
+            let mut epoch = published_epoch(&published_at);
+            if epoch.is_some_and(|e| e < now - RETENTION_SECONDS) {
+                continue;
+            }
+            if epoch.is_some_and(|e| e > now + 86_400.0) {
+                published_at.clear();
+                epoch = None;
+            }
+            let category = Some(clean(&it.category, 48))
+                .filter(|c| !c.is_empty())
+                .unwrap_or_else(|| "general".into());
+            let mut expires = now + RETENTION_SECONDS;
+            if let Some(e) = epoch {
+                expires = expires.min(e + RETENTION_SECONDS);
+            }
+            let image =
+                if it.image_url.starts_with("http://") || it.image_url.starts_with("https://") {
+                    clean(&it.image_url, 1500)
+                } else {
+                    String::new()
+                };
+            let source = Some(clean(&it.source_label, 100))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| clean(&host, 100));
+            rows.push((
+                category,
+                title,
+                clean(&it.summary, 900),
+                source,
+                url,
+                image,
+                published_at,
+                expires,
+                it.is_post as i64,
+                (it.is_post || it.processed) as i64,
+            ));
+        }
+        self.purge_expired(now)?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let mut db = self.db()?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let sql = format!(
+            "INSERT INTO news_items(character_id, category, title, summary, source, url, image_url, url_key,
+                published_at, first_seen_at, expires_at, region, is_post, processed)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8,?9,?10,?11,?12,?13)
+             ON CONFLICT(character_id, url_key) DO UPDATE SET
+                category=CASE
+                    WHEN news_items.is_post=1 AND excluded.is_post=0 THEN news_items.category
+                    WHEN excluded.category IN ({p}) THEN excluded.category
+                    WHEN news_items.category IN ({p}) THEN news_items.category
+                    ELSE excluded.category END,
+                title=CASE WHEN news_items.is_post=1 AND excluded.is_post=0 THEN news_items.title ELSE excluded.title END,
+                summary=CASE WHEN news_items.is_post=1 AND excluded.is_post=0 THEN news_items.summary ELSE excluded.summary END,
+                source=CASE
+                    WHEN news_items.is_post=1 AND excluded.is_post=0 THEN news_items.source
+                    WHEN excluded.category IN ({p}) THEN excluded.source
+                    WHEN news_items.category IN ({p}) THEN news_items.source
+                    ELSE excluded.source END,
+                url=excluded.url,
+                image_url=CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE news_items.image_url END,
+                published_at=CASE WHEN excluded.published_at != '' THEN excluded.published_at ELSE news_items.published_at END,
+                expires_at=MIN(news_items.expires_at, excluded.expires_at),
+                region=excluded.region,
+                is_post=MAX(news_items.is_post, excluded.is_post),
+                processed=CASE
+                    WHEN news_items.is_post=0 AND excluded.is_post=0
+                         AND (news_items.title != excluded.title OR news_items.summary != excluded.summary) THEN 0
+                    ELSE MAX(news_items.processed, excluded.processed) END",
+            p = PROTECTED
+        );
+        let n = rows.len();
+        for r in &rows {
+            tx.execute(
+                &sql,
+                params![
+                    character,
+                    r.0,
+                    r.1,
+                    r.2,
+                    r.3,
+                    r.4,
+                    r.5,
+                    r.6,
+                    now,
+                    r.7,
+                    clean(region, 220),
+                    r.8,
+                    r.9
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.execute(
+            "DELETE FROM news_items WHERE character_id = ?1 AND id NOT IN (
+                SELECT id FROM news_items WHERE character_id = ?1 ORDER BY first_seen_at DESC, id DESC LIMIT ?2)",
+            params![character, MAX_ITEMS_PER_CHARACTER],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(n)
+    }
+
+    /// Raw (not yet turned into posts) items, newest first.
+    pub fn unprocessed(&self, character: &str, limit: usize) -> Result<Vec<NewItem>, String> {
+        if !CHARACTERS.contains(&character) {
+            return Ok(vec![]);
+        }
+        let db = self.db()?;
+        let mut st = db
+            .prepare(
+                "SELECT category, title, summary, source, url, image_url, published_at FROM news_items
+                 WHERE character_id=?1 AND is_post=0 AND processed=0
+                 ORDER BY first_seen_at DESC, id DESC LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map(params![character, limit.clamp(1, 50) as i64], |r| {
+                Ok(NewItem {
+                    category: r.get(0)?,
+                    title: r.get(1)?,
+                    summary: r.get(2)?,
+                    source_label: r.get(3)?,
+                    url: r.get(4)?,
+                    image_url: r.get(5)?,
+                    published_at: r.get(6)?,
+                    ..Default::default()
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn mark_processed(&self, character: &str, urls: &[String]) -> Result<usize, String> {
+        let db = self.db()?;
+        let mut n = 0;
+        for u in urls {
+            let (key, _) = canonical_url(u);
+            if key.is_empty() {
+                continue;
+            }
+            n += db
+                .execute(
+                    "UPDATE news_items SET processed=1 WHERE character_id=?1 AND url_key=?2",
+                    params![character, key],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(n)
+    }
+
+    pub fn record_refresh(
+        &self,
+        character: &str,
+        item_count: usize,
+        error: &str,
+        now: f64,
+    ) -> Result<(), String> {
+        if !CHARACTERS.contains(&character) {
+            return Ok(());
+        }
+        self.db()?
+            .execute(
+                "INSERT INTO news_feed_runs(character_id, refreshed_at, item_count, last_error) VALUES (?1,?2,?3,?4)
+                 ON CONFLICT(character_id) DO UPDATE SET refreshed_at=excluded.refreshed_at,
+                 item_count=excluded.item_count, last_error=excluded.last_error",
+                params![character, now, item_count as i64, clean(error, 600)],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// (refreshed_at, item_count, last_error); zeros when never refreshed.
+    pub fn status(&self, character: &str) -> Result<(f64, i64, String), String> {
+        let db = self.db()?;
+        let row = db.query_row(
+            "SELECT refreshed_at, item_count, last_error FROM news_feed_runs WHERE character_id=?1",
+            params![character],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        );
+        match row {
+            Ok(v) => Ok(v),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok((0.0, 0, String::new())),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}

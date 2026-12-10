@@ -1,0 +1,222 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { call } from "../bridge/call.js";
+import { Icon } from "../components/Icon.jsx";
+import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
+import { useI18n } from "@kira/i18n";
+
+function listOf(value, key) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== "object") return [];
+  if (key && Array.isArray(value[key])) return value[key];
+  for (const name of ["characters", "posts", "items"]) if (Array.isArray(value[name])) return value[name];
+  return [];
+}
+
+function asRecord(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function safeExternalUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function formatDate(value, locale) {
+  if (value === undefined || value === null || value === "") return "";
+  const numeric = typeof value === "number" ? value : Number.NaN;
+  const date = new Date(Number.isFinite(numeric) ? (numeric < 1e12 ? numeric * 1000 : numeric) : value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(locale === "fa" ? "fa-IR" : "en-US");
+}
+
+export default function AIWUPage() {
+  const { locale } = useI18n();
+  const fa = locale === "fa";
+  const [characters, setCharacters] = useState([]);
+  const [characterId, setCharacterId] = useState("kira");
+  const [posts, setPosts] = useState([]);
+  const [region, setRegion] = useState({ city: "", country: "", confirmed: false, source: "manual", confirmed_at: "" });
+  const [cityDraft, setCityDraft] = useState("");
+  const [countryDraft, setCountryDraft] = useState("");
+  const [regionConfirmed, setRegionConfirmed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [savingRegion, setSavingRegion] = useState(false);
+  const [readingId, setReadingId] = useState("");
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+
+  const loadInitial = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [characterResult, settingsResult] = await Promise.all([
+        call("character.list", {}),
+        call("settings.get", { keys: ["active_character_id", "news_health_region"] })
+      ]);
+      const found = listOf(characterResult, "characters").map(item => ({
+        id: String(item.character_id || item.id || item.cid || ""),
+        name: String(item.name || item.display_name || item.character_id || item.id || "")
+      })).filter(item => item.id);
+      setCharacters(found);
+      const values = asRecord(asRecord(settingsResult).values || settingsResult);
+      const savedId = String(values.active_character_id || "kira");
+      const nextId = found.some(item => item.id === savedId) ? savedId : found[0]?.id || "kira";
+      setCharacterId(nextId);
+      const savedRegion = asRecord(values.news_health_region);
+      const nextRegion = {
+        city: String(savedRegion.city || ""),
+        country: String(savedRegion.country || ""),
+        confirmed: savedRegion.confirmed === true,
+        source: String(savedRegion.source || "manual"),
+        confirmed_at: String(savedRegion.confirmed_at || "")
+      };
+      setRegion(nextRegion);
+      setCityDraft(nextRegion.city);
+      setCountryDraft(nextRegion.country);
+      setRegionConfirmed(nextRegion.confirmed);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "بارگذاری AIWU ناموفق بود." : "AIWU could not be loaded."));
+    } finally {
+      setLoading(false);
+    }
+  }, [fa]);
+
+  useEffect(() => { void loadInitial(); }, [loadInitial]);
+
+  useEffect(() => {
+    if (!characterId) return;
+    let active = true;
+    setLoading(true);
+    setError("");
+    call("news.list", { character_id: characterId, limit: 50 }, characterId)
+      .then(result => { if (active) setPosts(listOf(result, "posts")); })
+      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : (fa ? "فید خبر بارگذاری نشد." : "News feed could not be loaded.")); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [characterId, fa]);
+
+  const reloadSavedFeed = async () => {
+    if (!characterId || loading) return;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await call("news.list", { character_id: characterId, limit: 50 }, characterId);
+      setPosts(listOf(result, "posts"));
+      setStatus(fa ? "فید ذخیره‌شده دوباره خوانده شد." : "Saved feed reloaded from Core.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "خواندن فید ناموفق بود." : "Feed reload failed."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const saveRegion = async () => {
+    const city = cityDraft.trim().replace(/\s+/g, " ");
+    const country = countryDraft.trim().replace(/\s+/g, " ");
+    if (!city || !country || savingRegion) return;
+    setSavingRegion(true);
+    setError("");
+    setStatus("");
+    const next = {
+      city, country, confirmed: Boolean(regionConfirmed), source: "manual",
+      confirmed_at: regionConfirmed ? new Date().toISOString() : ""
+    };
+    try {
+      await call("settings.set", { key: "news_health_region", value: next });
+      setRegion(next);
+      setStatus(fa ? "منطقه سلامت میکا ذخیره شد." : "Mika's health region was saved.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "ذخیره منطقه ناموفق بود." : "Region could not be saved."));
+    } finally {
+      setSavingRegion(false);
+    }
+  };
+
+  const readAloud = async post => {
+    const id = String(post.id || post.url || post.title || "");
+    const text = [post.title, post.summary].map(value => String(value || "").trim()).filter(Boolean).join(". ");
+    if (!text || readingId) return;
+    setReadingId(id);
+    setStatus("");
+    try {
+      await call("voice.speak", { character_id: characterId, text, test: false }, characterId);
+      setStatus(fa ? "خواندن خبر شروع شد." : "Read-aloud started.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "خواندن خبر ناموفق بود." : "Could not read this article aloud."));
+    } finally {
+      setReadingId("");
+    }
+  };
+
+  const characterOptions = characters.map(character => ({ value: character.id, label: character.name }));
+  return <section className="kira-aiwu-page" dir={fa ? "rtl" : "ltr"} aria-labelledby="kira-aiwu-title">
+    <header className="kira-aiwu-header">
+      <div>
+        <p className="kira-home-eyebrow">AIWU · JOURNAL</p>
+        <h1 id="kira-aiwu-title">{fa ? "خبرها و ژورنال" : "News & Journal"}</h1>
+        <p>{fa ? "فید ذخیره‌شده و مستقل هر شخصیت؛ بدون محتوای ساختگی یا مکان‌یابی خودکار." : "A separate saved feed for each character, with no fabricated content or automatic geolocation."}</p>
+      </div>
+      <div className="kira-aiwu-toolbar">
+        <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={characterOptions} disabled={loading || !characterOptions.length} onChange={setCharacterId} />
+        <GlassButton tone="neutral" disabled={loading || !characterId} onClick={() => void reloadSavedFeed()}>
+          <Icon name="refresh" size={16} /> {fa ? "بازخوانی ذخیره‌ها" : "Reload saved feed"}
+        </GlassButton>
+      </div>
+    </header>
+
+    {error && <div className="kira-home-error" role="alert">{error}</div>}
+    {status && <div className="kira-home-status" role="status">{status}</div>}
+    {loading && <p className="kira-home-loading" role="status">{fa ? "در حال دریافت خبرهای ذخیره‌شده…" : "Loading saved articles…"}</p>}
+
+    {characterId === "mika" && <GlassPanel className="kira-aiwu-region">
+      <div>
+        <h2>{fa ? "منطقه سلامت محلی میکا" : "Mika's local health region"}</h2>
+        <p>{fa ? "شهر و کشور را دستی وارد کن. هشدار محلی فقط با تأیید صریح ثبت می‌شود." : "Enter a city and country manually. Local alerts are recorded only after explicit confirmation."}</p>
+      </div>
+      <div className="kira-aiwu-region__fields">
+        <label><span>{fa ? "شهر" : "City"}</span><GlassField value={cityDraft} maxLength={100} disabled={savingRegion} onChange={event => setCityDraft(event.target.value)} /></label>
+        <label><span>{fa ? "کشور" : "Country"}</span><GlassField value={countryDraft} maxLength={100} disabled={savingRegion} onChange={event => setCountryDraft(event.target.value)} /></label>
+      </div>
+      <label className="kira-aiwu-confirm">
+        <input type="checkbox" checked={regionConfirmed} disabled={savingRegion || !cityDraft.trim() || !countryDraft.trim()} onChange={event => setRegionConfirmed(event.target.checked)} />
+        <span>{fa ? "این منطقه را برای هشدارهای محلی میکا تأیید می‌کنم" : "I confirm this region for Mika's local alerts"}</span>
+      </label>
+      <div className="kira-aiwu-region__footer">
+        <small>{region.city && region.country ? (fa ? "منطقه ذخیره‌شده: " : "Saved region: ") + region.city + ", " + region.country + " · " + (region.confirmed ? (fa ? "تأیید شده" : "Confirmed") : (fa ? "تأیید نشده" : "Not confirmed")) : (fa ? "هنوز منطقه‌ای ذخیره نشده است." : "No region saved yet.")}</small>
+        <GlassButton tone="accent" disabled={savingRegion || !cityDraft.trim() || !countryDraft.trim()} onClick={() => void saveRegion()}>{fa ? "ذخیره منطقه" : "Save region"}</GlassButton>
+      </div>
+    </GlassPanel>}
+
+    {!loading && !error && <div className="kira-aiwu-feed">
+      {posts.map((post, index) => {
+        const url = safeExternalUrl(post.url);
+        const title = String(post.title || (fa ? "بدون عنوان" : "Untitled"));
+        const summary = String(post.summary || "");
+        const id = String(post.id || post.url || title + "-" + index);
+        return <GlassPanel key={id} tier="flat" className="kira-aiwu-article">
+          <div className="kira-aiwu-article__meta">
+            <span>{String(post.category || (fa ? "خبر" : "News"))}</span>
+            {post.published_at && <time>{formatDate(post.published_at, locale)}</time>}
+            {post.expires_at && <small>{(fa ? "انقضا: " : "Expires: ") + formatDate(post.expires_at, locale)}</small>}
+          </div>
+          <h2>{title}</h2>
+          {summary && <p>{summary}</p>}
+          <div className="kira-aiwu-article__footer">
+            <small>{[post.source, post.region].filter(Boolean).map(String).join(" · ")}</small>
+            <div>
+              <GlassButton tone="quiet" disabled={readingId === id || !summary && !title} onClick={() => void readAloud(post)}>
+                <Icon name="speaker" size={15} /> {readingId === id ? (fa ? "در حال خواندن…" : "Reading…") : (fa ? "خواندن" : "Read aloud")}
+              </GlassButton>
+              {url && <a href={url} target="_blank" rel="noopener noreferrer">{fa ? "منبع" : "Open source"}</a>}
+            </div>
+          </div>
+        </GlassPanel>;
+      })}
+      {!posts.length && <p className="kira-home-empty">{fa ? "برای این شخصیت خبر ذخیره‌شده‌ای وجود ندارد." : "No saved articles for this character."}</p>}
+    </div>}
+    <p className="kira-aiwu-note">{fa ? "به‌روزرسانی زنده هنوز در Host فعال نیست؛ این صفحه فقط محتوای ذخیره‌شده را می‌خواند." : "Live refresh is not enabled in the Host yet; this page reads saved content only."}</p>
+  </section>;
+}

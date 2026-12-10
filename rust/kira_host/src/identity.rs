@@ -1,8 +1,8 @@
 //! `session.*`, `character.*` and `chat.cancel_request` handlers.
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::{
-    CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner,
-    ProfileError,
+    CharacterProfile, CharacterProfileHandle, CharacterProfilePatch, CharacterProfileRepository,
+    ProfileDataCleaner, ProfileError,
 };
 use kira_app::session::{IdentityError, SessionContext, SessionHandle};
 use kira_core::kernel::{ConversationId, RequestId, SessionId};
@@ -192,6 +192,96 @@ where
         }),
     )?;
 
+    let pr2 = profiles.clone();
+    d.register(
+        "character.create",
+        Box::new(move |r| {
+            let name = s(r, "name")?.to_string();
+            let desc = r
+                .payload
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let prompt = r
+                .payload
+                .get("prompt")
+                .and_then(Value::as_str)
+                .map(String::from);
+            let created = pr2
+                .with(|st| {
+                    let c = st.create(&name, &desc)?;
+                    match prompt {
+                        Some(p) => st.update(
+                            &c.id,
+                            CharacterProfilePatch {
+                                system_prompt: Some(p),
+                                ..Default::default()
+                            },
+                        ),
+                        None => Ok(c),
+                    }
+                })
+                .map_err(profile)?;
+            Ok(profile_json(&created, false))
+        }),
+    )?;
+    let pr2 = profiles.clone();
+    d.register(
+        "character.update",
+        Box::new(move |r| {
+            let id = s(r, "character_id")?.to_string();
+            let get = |k: &str| r.payload.get(k).and_then(Value::as_str).map(String::from);
+            let patch = CharacterProfilePatch {
+                name: get("name"),
+                description: get("description"),
+                system_prompt: get("prompt"),
+                ..Default::default()
+            };
+            let (c, active) = pr2
+                .with(|st| Ok((st.update(&id, patch)?, st.active_id().to_string())))
+                .map_err(profile)?;
+            Ok(profile_json(&c, c.id == active))
+        }),
+    )?;
+    let pr2 = profiles.clone();
+    d.register(
+        "emotion.set_traits",
+        Box::new(move |r| {
+            let id = s(r, "character_id")?.to_string();
+            let raw = r
+                .payload
+                .get("traits")
+                .and_then(Value::as_object)
+                .ok_or_else(|| bad("traits must be an object"))?;
+            let mut traits = std::collections::BTreeMap::new();
+            for (k, v) in raw {
+                let n = v
+                    .as_f64()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| bad("trait values must be finite numbers"))?;
+                traits.insert(k.clone(), n);
+            }
+            let patch = CharacterProfilePatch {
+                traits: Some(traits),
+                ..Default::default()
+            };
+            let (c, active) = pr2
+                .with(|st| Ok((st.update(&id, patch)?, st.active_id().to_string())))
+                .map_err(profile)?;
+            Ok(profile_json(&c, c.id == active))
+        }),
+    )?;
+    let pr2 = profiles.clone();
+    d.register(
+        "character.delete",
+        Box::new(move |r| {
+            let id = s(r, "character_id")?.to_string();
+            let res = pr2.with(|st| st.delete(&id)).map_err(profile)?;
+            Ok(json!({"deleted": res.deleted, "active_id": res.active_id, "cleanup_pending": res.cleanup_pending}))
+        }),
+    )?;
+
     // Presentation preference only: it grants nothing and cancels nothing.
     let pr = profiles;
     d.register(
@@ -204,6 +294,56 @@ where
     )?;
 
     let (sh, reg) = (sessions, requests);
+    let (sh2, reg2) = (sh.clone(), reg.clone());
+    // Kode runs live inside chat turns, so stopping Kode means cancelling this session's requests.
+    d.register(
+        "coding.stop",
+        Box::new(move |r| {
+            let character = CharacterId::new(s(r, "character_id")?.to_string())
+                .map_err(|_| bad("Invalid character"))?;
+            let session = SessionId::new(s(r, "session_id")?.to_string())
+                .map_err(|_| bad("Invalid session"))?;
+            let scope = SessionContext {
+                character,
+                session: session.clone(),
+                conversation: None,
+            };
+            sh2.authorize(&scope)
+                .map_err(|_| bad("Unknown session or character"))?;
+            let ids = sh2
+                .with(|m| Ok(m.session_requests(&session)))
+                .map_err(identity)?;
+            let stopped = ids
+                .iter()
+                .filter(|id| reg2.cancel(id).unwrap_or(false))
+                .count();
+            Ok(json!({"stopped": stopped}))
+        }),
+    )?;
+    let (sh3, reg3) = (sh.clone(), reg.clone());
+    d.register(
+        "chat.activity_snapshot",
+        Box::new(move |_| {
+            let active = sh3
+                .with(|m| {
+                    let mut out = Vec::new();
+                    for ctx in m.list() {
+                        for id in m.session_requests(&ctx.session) {
+                            if reg3.is_live(&id) {
+                                out.push(json!({
+                                    "character_id": ctx.character.as_str(),
+                                    "session_id": ctx.session.as_str(),
+                                    "request_id": id.as_str(),
+                                }));
+                            }
+                        }
+                    }
+                    Ok(out)
+                })
+                .map_err(identity)?;
+            Ok(json!({"active": active}))
+        }),
+    )?;
     d.register(
         "chat.cancel_request",
         Box::new(move |r| {

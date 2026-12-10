@@ -1,3 +1,6 @@
+use kira_app::brain::{BrainSettings, UserNameLookupUnavailable, UserNameReader};
+use kira_app::brain_runtime::BrainRuntimeService;
+use kira_app::brain_state_store::BrainStateRepository;
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::*;
 use kira_app::events::{Delivery, EventHub, Subscription};
@@ -64,6 +67,10 @@ impl ModelProvider for Echo {
         if last.starts_with("fail") {
             return Err(ProviderError::new("auth", "x", false));
         }
+        if last.starts_with("claim-name") {
+            emit("Your name is Alex.");
+            return Ok("Your name is Alex.".into());
+        }
         emit("echo:");
         if last.starts_with("block") {
             let t = Instant::now();
@@ -92,6 +99,21 @@ impl SessionRequestCanceller for NoCancel {
     fn cancel_requests(&self, _: &[RequestId]) {}
 }
 
+struct KnownNameMemory;
+impl UserNameReader for KnownNameMemory {
+    fn current_user_name(
+        &self,
+        character_id: &kira_core::CharacterId,
+    ) -> Result<Option<String>, UserNameLookupUnavailable> {
+        if character_id.as_str() == "kira" {
+            Ok(Some("Ali".into()))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+
 fn rig(max_pending: usize) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let svc = CharacterProfileRuntimeService::new(
@@ -113,9 +135,12 @@ fn rig(max_pending: usize) -> Rig {
     let profiles = svc.handle();
     let ssvc = SessionRuntimeService::new(profiles.clone(), Arc::new(NoCancel));
     let sessions = ssvc.handle();
+    let brain_service = BrainRuntimeService::new(dir.path());
+    let brain_handle = brain_service.handle();
     let mut rt = kira_app::RuntimeBuilder::new()
         .register(ssvc)
         .register(svc)
+        .register(brain_service)
         .build()
         .unwrap();
     rt.start().unwrap();
@@ -150,6 +175,12 @@ fn rig(max_pending: usize) -> Rig {
         planner,
         max_pending,
     );
+    chat.attach_brain(BrainChatConfig {
+        handle: brain_handle,
+        settings_for_character: Arc::new(|_| BrainSettings::default()),
+        memory: Arc::new(KnownNameMemory),
+    })
+    .unwrap();
     let mut d = Dispatcher::new(Registry::load().unwrap());
     kira_host::identity::register(&mut d, profiles, sessions.clone(), reg.clone()).unwrap();
     register(&mut d, chat).unwrap();
@@ -252,6 +283,33 @@ fn a_turn_streams_persists_and_ends_exactly_once() {
     );
     std::thread::sleep(Duration::from_millis(50));
     assert!(r.sub.try_next().is_none(), "no event after the terminal");
+}
+
+
+#[test]
+fn rust_chat_persists_character_scoped_brain_review_after_assistant_message() {
+    let r = rig(2);
+    let sid = open(&r);
+    let response = submit(&r, &sid, "claim-name please");
+    assert_eq!(response["payload"]["status"], json!("dispatched"), "{response}");
+    let events = events_until(&r, 1);
+    assert_eq!(events.last().unwrap().0, "request_completed");
+    assert_eq!(events.last().unwrap().1["content"], json!("Your name is Alex."));
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0);
+    let state = BrainStateRepository::new_shadow(r._dir.path())
+        .load(kira_core::CharacterId::new("kira".to_string()).unwrap(), now)
+        .unwrap()
+        .state;
+    assert_eq!(
+        state.hint.as_ref().map(|hint| hint.signature.as_str()),
+        Some("name:ali")
+    );
+    let saved = r.store.0.lock().unwrap().clone();
+    assert_eq!(saved.last().unwrap().3, "Your name is Alex.");
 }
 
 #[test]

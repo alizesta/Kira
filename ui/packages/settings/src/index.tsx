@@ -87,6 +87,12 @@ function fieldLabel(spec: SettingSpec, fa: boolean): string {
   return known ? known[fa ? 0 : 1] : spec.key.split(".").map(part => part.replaceAll("_", " ")).join(" · ");
 }
 
+function settingInputDirection(key: string): "ltr" | "auto" {
+  return /(?:^|[._])(?:id|key|url|uri|path|dir|model|provider|engine|backend|device|voice|token|endpoint|command|file|folder|host|port)(?:$|[._])/i.test(key)
+    ? "ltr"
+    : "auto";
+}
+
 function groupLabel(group: string, fa: boolean): string {
   const match = GROUPS.find(item => item.id === group);
   return match ? (fa ? match.fa : match.en) : group;
@@ -152,12 +158,12 @@ function CharacterVoiceEditor({
     <div className="kira-domain-two-col">
       <label className="kira-setting-row__label">
         <span>{fa ? "سرعت گفتار" : "Speech rate"} ({rate})</span>
-        <GlassField type="number" min={-30} max={30} step={1} value={rate} disabled={disabled}
+        <GlassField type="number" min={-30} max={30} step={1} value={rate} disabled={disabled} dir="ltr"
           onChange={event => setRate(event.target.value)} />
       </label>
       <label className="kira-setting-row__label">
         <span>{fa ? "بلندی صدا" : "Voice volume"} ({volume})</span>
-        <GlassField type="number" min={0} max={1} step={0.05} value={volume} disabled={disabled}
+        <GlassField type="number" min={0} max={1} step={0.05} value={volume} disabled={disabled} dir="ltr"
           onChange={event => setVolume(event.target.value)} />
       </label>
     </div>
@@ -197,15 +203,15 @@ function CharacterResourcesEditor({
     <strong>{fa ? "منابع اختصاصی شخصیت" : "Character-specific resources"}</strong>
     <label className="kira-setting-row__label">
       <span>{fa ? "مهارت‌ها (هر مورد در یک خط)" : "Skills (one item per line)"}</span>
-      <textarea rows={3} value={skills} disabled={disabled} onChange={event => setSkills(event.target.value)} />
+      <textarea rows={3} value={skills} disabled={disabled} dir="ltr" onChange={event => setSkills(event.target.value)} />
     </label>
     <label className="kira-setting-row__label">
       <span>MCP</span>
-      <textarea rows={3} value={mcp} disabled={disabled} onChange={event => setMcp(event.target.value)} />
+      <textarea rows={3} value={mcp} disabled={disabled} dir="ltr" onChange={event => setMcp(event.target.value)} />
     </label>
     <label className="kira-setting-row__label">
       <span>{fa ? "اتصال‌ها" : "Connectors"}</span>
-      <textarea rows={3} value={connectors} disabled={disabled} onChange={event => setConnectors(event.target.value)} />
+      <textarea rows={3} value={connectors} disabled={disabled} dir="ltr" onChange={event => setConnectors(event.target.value)} />
     </label>
     <div className="kira-setting-row__actions">
       <small>{fa ? "حداکثر ۳۰ مورد برای هر دسته، هر مورد حداکثر ۱۲۰ نویسه" : "Up to 30 entries per group; 120 characters per entry"}</small>
@@ -251,13 +257,13 @@ function NewsRegionEditor({
     <div className="kira-domain-two-col">
       <label className="kira-setting-row__label">
         <span>{fa ? "شهر" : "City"}</span>
-        <GlassField value={city} disabled={disabled} onChange={event => {
+        <GlassField value={city} disabled={disabled} dir="auto" onChange={event => {
           setCity(event.target.value); setConfirmed(false);
         }} />
       </label>
       <label className="kira-setting-row__label">
         <span>{fa ? "کشور" : "Country"}</span>
-        <GlassField value={country} disabled={disabled} onChange={event => {
+        <GlassField value={country} disabled={disabled} dir="auto" onChange={event => {
           setCountry(event.target.value); setConfirmed(false);
         }} />
       </label>
@@ -357,7 +363,7 @@ function StructuredValueEditor({
   };
   return <div className="kira-setting-structure">
     <strong>{fieldLabel(spec, fa)}</strong>
-    <textarea value={draft} disabled={disabled} rows={7} spellCheck={false}
+    <textarea value={draft} disabled={disabled} rows={7} spellCheck={false} dir="ltr"
       aria-label={fieldLabel(spec, fa)}
       onChange={event => setDraft(event.target.value)} />
     <div className="kira-setting-row__actions">
@@ -422,7 +428,7 @@ function SettingEditor({
     const options = spec.choices.map(choice => ({ value: String(choice), label: String(choice) }));
     return <div className="kira-setting-row">
       <GlassSelect value={String(value ?? "")} options={options} disabled={disabled}
-        label={fieldLabel(spec, fa)}
+        label={fieldLabel(spec, fa)} dir={settingInputDirection(spec.key)}
         onChange={next => void onSave(parseValue(spec, next))} />
       <small>{applyLabel(spec.apply_mode, fa)}</small>
     </div>;
@@ -449,7 +455,7 @@ function SettingEditor({
         <strong>{fieldLabel(spec, fa)}</strong>
         <GlassField type="number" step={spec.type === "integer" ? 1 : "any"}
           min={spec.min ?? undefined} max={spec.max ?? undefined}
-          value={draft} disabled={disabled} aria-label={fieldLabel(spec, fa)}
+          value={draft} disabled={disabled} aria-label={fieldLabel(spec, fa)} dir="ltr" dir={settingInputDirection(spec.key)}
           onChange={event => setDraft(event.target.value)}
           onBlur={() => {
             const parsed = parseValue(spec, draft);
@@ -674,7 +680,7 @@ export function SettingsWorkspace({
         <h1>{fa ? "تنظیمات کیرا" : "Kira settings"}</h1>
       </div>
       <div className="kira-settings__toolbar">
-        <GlassField value={query} aria-label={fa ? "جست‌وجوی تنظیمات" : "Search settings"}
+        <GlassField value={query} aria-label={fa ? "جست‌وجوی تنظیمات" : "Search settings"} dir="auto"
           placeholder={fa ? "جست‌وجو..." : "Search settings..."}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
         <GlassButton disabled={busy} onClick={() => void exportSettings()}>{fa ? "خروجی" : "Export"}</GlassButton>

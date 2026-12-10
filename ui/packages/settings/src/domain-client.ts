@@ -1,3 +1,5 @@
+import { createDomainRequest } from "./domain-request.js";
+
 export type DomainCommand =
   | "character.list" | "character.get" | "character.create" | "character.update"
   | "character.delete" | "character.set_active"
@@ -5,7 +7,7 @@ export type DomainCommand =
   | "providers.set_failover" | "providers.update_route" | "providers.update_provider"
   | "providers.add_provider" | "providers.remove_provider"
   | "providers.add_route" | "providers.remove_route"
-  | "settings.set_secret"
+  | "settings.get" | "settings.set" | "settings.set_secret"
   | "vision.set_mode" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile"
   | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "game_mode.permissions"
   | "console.snapshot" | "console.clear" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
@@ -58,12 +60,11 @@ export function createQWebChannelDomainClient(
   return {
     call: (command, payload = {}) => new Promise<unknown>((resolve, reject) => {
       sequence += 1;
-      const request = {
-        protocol_version: 1,
-        request_id: "settings-domain-" + Date.now().toString(36) + "-" + sequence.toString(36),
+      const request = createDomainRequest(
         command,
-        payload
-      };
+        payload,
+        "settings-domain-" + Date.now().toString(36) + "-" + sequence.toString(36)
+      );
       let rawRequest: string;
       try {
         rawRequest = JSON.stringify(request);

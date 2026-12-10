@@ -9,9 +9,10 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, BufRead, Write},
+    panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver, RecvTimeoutError},
+    sync::{mpsc::{self, Receiver, RecvTimeoutError}, Arc},
     thread,
     time::{Duration, Instant},
 };
@@ -35,6 +36,7 @@ pub struct PiperProcessBackend {
     synthesis_timeout: Duration,
     next_file_id: u64,
     host: Option<PiperHost>,
+    exit_observer: Option<Arc<dyn Fn(Option<i32>) + Send + Sync + 'static>>,
 }
 
 impl PiperProcessBackend {
@@ -61,7 +63,7 @@ impl PiperProcessBackend {
         }
         Ok(Self {
             python_path, project_root, temp_dir, startup_timeout, synthesis_timeout,
-            next_file_id: 1, host: None,
+            next_file_id: 1, host: None, exit_observer: None,
         })
     }
 
@@ -76,17 +78,32 @@ impl PiperProcessBackend {
         )
     }
 
+    /// Observe Piper child exits without coupling this crate to the application Runtime.
+    /// The callback runs during child teardown and must be fast and non-blocking.
+    pub fn with_exit_observer<F>(mut self, observer: F) -> Self
+    where
+        F: Fn(Option<i32>) + Send + Sync + 'static,
+    {
+        self.exit_observer = Some(Arc::new(observer));
+        self
+    }
+
     fn ensure_host(&mut self, cancellation: &TtsCancellationToken, turn_epoch: u64) -> AudioResult<()> {
-        let stale = match self.host.as_mut() {
+        let previous_exit = match self.host.as_mut() {
             Some(host) => match host.child.try_wait() {
-                Ok(Some(_)) => true,
-                Ok(None) => false,
-                Err(_) => true,
+                Ok(Some(status)) => Some(Ok(status.code())),
+                Ok(None) => None,
+                Err(_) => Some(Err(())),
             },
-            None => false,
+            None => None,
         };
-        if stale {
-            self.terminate_host();
+        match previous_exit {
+            Some(Ok(exit_code)) => {
+                self.host.take();
+                self.report_child_exit(exit_code);
+            }
+            Some(Err(())) => self.terminate_host(),
+            None => {}
         }
         if self.host.is_some() {
             return Ok(());
@@ -112,13 +129,11 @@ impl PiperProcessBackend {
         let mut child = command.spawn()
             .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not start Piper host: {error}")))?;
         let Some(stdin) = child.stdin.take() else {
-            let _ = child.kill();
-            let _ = child.wait();
+            self.kill_and_wait_child(&mut child);
             return Err(AudioError::EngineFailure("runtime_incompatible: Piper host stdin is unavailable".to_owned()));
         };
         let Some(stdout) = child.stdout.take() else {
-            let _ = child.kill();
-            let _ = child.wait();
+            self.kill_and_wait_child(&mut child);
             return Err(AudioError::EngineFailure("runtime_incompatible: Piper host stdout is unavailable".to_owned()));
         };
         let (response_tx, response_rx) = mpsc::channel();
@@ -143,33 +158,28 @@ impl PiperProcessBackend {
                 }
             })
         {
-            let _ = child.kill();
-            let _ = child.wait();
+            self.kill_and_wait_child(&mut child);
             return Err(AudioError::EngineFailure(format!("runtime_missing: could not start Piper IPC reader: {error}")));
         }
         let mut host = PiperHost { child, stdin, responses: response_rx };
         let startup_deadline = Instant::now() + self.startup_timeout;
         let ready_line = loop {
             if cancellation.is_cancelled() {
-                let _ = host.child.kill();
-                let _ = host.child.wait();
+                self.kill_and_wait_child(&mut host.child);
                 return Err(AudioError::Cancelled { turn_epoch });
             }
             match host.responses.recv_timeout(Duration::from_millis(10)) {
                 Ok(Ok(line)) => break line,
                 Ok(Err(error)) => {
-                    let _ = host.child.kill();
-                    let _ = host.child.wait();
+                    self.kill_and_wait_child(&mut host.child);
                     return Err(AudioError::EngineFailure(format!("runtime_incompatible: {error}")));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    let _ = host.child.kill();
-                    let _ = host.child.wait();
+                    self.kill_and_wait_child(&mut host.child);
                     return Err(AudioError::EngineFailure("runtime_incompatible: Piper readiness channel disconnected".to_owned()));
                 }
                 Err(RecvTimeoutError::Timeout) if Instant::now() >= startup_deadline => {
-                    let _ = host.child.kill();
-                    let _ = host.child.wait();
+                    self.kill_and_wait_child(&mut host.child);
                     return Err(AudioError::EngineFailure("initialization_failed: Piper readiness timed out".to_owned()));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -178,8 +188,7 @@ impl PiperProcessBackend {
         let ready: Value = match serde_json::from_str(&ready_line) {
             Ok(value) => value,
             Err(error) => {
-                let _ = host.child.kill();
-                let _ = host.child.wait();
+                self.kill_and_wait_child(&mut host.child);
                 return Err(AudioError::EngineFailure(format!("protocol_error: invalid Piper readiness response: {error}")));
             }
         };
@@ -188,18 +197,30 @@ impl PiperProcessBackend {
         {
             let code = ready.get("error_code").and_then(Value::as_str).unwrap_or("initialization_failed");
             let message = ready.get("error").and_then(Value::as_str).unwrap_or("Piper host initialization failed");
-            let _ = host.child.kill();
-            let _ = host.child.wait();
+            self.kill_and_wait_child(&mut host.child);
             return Err(AudioError::EngineFailure(format!("{code}: {message}")));
         }
         self.host = Some(host);
         Ok(())
     }
 
+    fn report_child_exit(&self, exit_code: Option<i32>) {
+        if let Some(observer) = &self.exit_observer {
+            let observer = Arc::clone(observer);
+            let _ = catch_unwind(AssertUnwindSafe(|| observer(exit_code)));
+        }
+    }
+
+    fn kill_and_wait_child(&self, child: &mut Child) {
+        let _ = child.kill();
+        if let Ok(status) = child.wait() {
+            self.report_child_exit(status.code());
+        }
+    }
+
     fn terminate_host(&mut self) {
         if let Some(mut host) = self.host.take() {
-            let _ = host.child.kill();
-            let _ = host.child.wait();
+            self.kill_and_wait_child(&mut host.child);
         }
     }
 
@@ -405,6 +426,42 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn backend_with_observer<F>(observer: F) -> PiperProcessBackend
+    where
+        F: Fn(Option<i32>) + Send + Sync + 'static,
+    {
+        PiperProcessBackend {
+            python_path: PathBuf::new(),
+            project_root: PathBuf::new(),
+            temp_dir: PathBuf::new(),
+            startup_timeout: DEFAULT_STARTUP_TIMEOUT,
+            synthesis_timeout: DEFAULT_SYNTHESIS_TIMEOUT,
+            next_file_id: 1,
+            host: None,
+            exit_observer: Some(Arc::new(observer)),
+        }
+    }
+
+    #[test]
+    fn piper_child_exit_observer_receives_exit_code() {
+        let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let captured = Arc::clone(&observed);
+        let backend = backend_with_observer(move |exit_code| {
+            captured.lock().expect("observer lock").push(exit_code);
+        });
+
+        backend.report_child_exit(Some(23));
+        backend.report_child_exit(None);
+
+        assert_eq!(observed.lock().expect("observed exits").as_slice(), &[Some(23), None]);
+    }
+
+    #[test]
+    fn piper_child_exit_observer_panics_are_isolated() {
+        let backend = backend_with_observer(|_| panic!("observer must not escape"));
+        backend.report_child_exit(Some(1));
+    }
 
     #[test]
     fn wav_response_requires_size_riff_and_matching_sha256() {

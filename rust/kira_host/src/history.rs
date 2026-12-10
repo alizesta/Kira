@@ -60,6 +60,86 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
             Ok(json!({"conversations": list}))
         }),
     )?;
+    for (cmd, status) in [
+        ("chat.archive_conversation", "archived"),
+        ("chat.restore_conversation", "active"),
+        ("chat.trash_conversation", "trashed"),
+    ] {
+        let s = store.clone();
+        d.register(
+            cmd,
+            Box::new(move |r| {
+                s.set_status(
+                    text(r, "character_id")?,
+                    text(r, "conversation_id")?,
+                    status,
+                )
+                .map_err(|_| bad("Unknown conversation"))?;
+                Ok(json!({"conversation_id": text(r, "conversation_id")?, "status": status}))
+            }),
+        )?;
+    }
+    let s = store.clone();
+    d.register(
+        "chat.update_conversation",
+        Box::new(move |r| {
+            let title = r.payload.get("title").and_then(Value::as_str);
+            let pinned = r.payload.get("pinned").and_then(Value::as_bool);
+            s.update_conversation(
+                text(r, "character_id")?,
+                text(r, "conversation_id")?,
+                title,
+                pinned,
+            )
+            .map_err(|_| bad("Unknown conversation"))?;
+            Ok(json!({"conversation_id": text(r, "conversation_id")?}))
+        }),
+    )?;
+    let s = store.clone();
+    d.register(
+        "chat.export_transcript",
+        Box::new(move |r| {
+            let msgs = s
+                .messages(text(r, "character_id")?, text(r, "conversation_id")?, 100_000, 0)
+                .map_err(|_| bad("Unknown conversation"))?;
+            let transcript: String = msgs
+                .iter()
+                .map(|m| {
+                    format!(
+                        "{}: {}\n",
+                        m["role"].as_str().unwrap_or(""),
+                        m["content"].as_str().unwrap_or("")
+                    )
+                })
+                .collect();
+            Ok(json!({"conversation_id": text(r, "conversation_id")?, "message_count": msgs.len(), "transcript": transcript}))
+        }),
+    )?;
+    let s = store.clone();
+    d.register(
+        "chat.delete_turn_messages",
+        Box::new(move |r| {
+            let roles: Vec<String> = r
+                .payload
+                .get("roles")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let n = s
+                .delete_turn(
+                    text(r, "character_id")?,
+                    text(r, "conversation_id")?,
+                    text(r, "turn_id")?,
+                    &roles,
+                )
+                .map_err(|_| bad("Unknown conversation"))?;
+            Ok(json!({"deleted": n}))
+        }),
+    )?;
     d.register(
         "chat.get_messages",
         Box::new(move |r| {

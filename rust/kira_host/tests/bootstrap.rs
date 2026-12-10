@@ -31,6 +31,40 @@ fn call(h: &Host, cmd: &str, payload: Value) -> Value {
 }
 
 #[test]
+fn host_exposes_runtime_diagnostics_with_a_live_character_profile_probe() {
+    use kira_app::diagnostics::{DiagnosticsPhase, HealthStatus};
+
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let (host, mut runtime) =
+        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+    let diagnostics = host.diagnostics_handle();
+
+    let status = diagnostics.status().expect("Diagnostics status");
+    assert_eq!(status.phase, DiagnosticsPhase::Ready);
+    assert_eq!(status.registered_probes, 1);
+
+    let health = diagnostics.check_health(None).expect("health snapshot");
+    assert_eq!(health.snapshot.overall, HealthStatus::Healthy);
+    let profile = health
+        .observations
+        .iter()
+        .find(|observation| observation.component_id == "character_profiles")
+        .expect("character profile probe");
+    assert_eq!(profile.status, HealthStatus::Healthy);
+    assert_eq!(profile.reason_code, "OK");
+
+    host.close();
+    runtime.shutdown();
+    assert_eq!(
+        diagnostics
+            .status()
+            .expect("stopped Diagnostics status")
+            .phase,
+        DiagnosticsPhase::Stopped
+    );
+}
+
+#[test]
 fn full_turn_through_the_composition_root() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
@@ -103,10 +137,97 @@ fn full_turn_through_the_composition_root() {
     rt.shutdown();
 }
 
+
+#[test]
+fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        json!({"settings_version":11,"brain_reflection":"off"}).to_string(),
+    )
+    .unwrap();
+    let legacy_brain_path = dir.path().join("kira_brain_state.json");
+    let legacy_brain_bytes = br#"{"turn":0,"hint":null,"sigs":[],"reflect":{"last":0,"hour":[]},"writer":{"last_run":0,"next_try":0}}"#;
+    std::fs::write(&legacy_brain_path, legacy_brain_bytes).unwrap();
+
+    let mut config = HostConfig::new(dir.path().to_path_buf());
+    config.ollama_url = fake_ollama();
+    let (host, mut runtime) = Host::start(config).unwrap();
+    let session = call(&host, "session.create", json!({"character_id":"kira"}))
+        ["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let conversation = call(
+        &host,
+        "chat.create_conversation",
+        json!({"character_id":"kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let activated = call(
+        &host,
+        "session.activate",
+        json!({
+            "session_id":session,
+            "character_id":"kira",
+            "conversation_id":conversation
+        }),
+    );
+    assert_eq!(activated["ok"], json!(true), "{activated}");
+
+    let submitted = call(
+        &host,
+        "chat.submit_message",
+        json!({"session_id":session,"character_id":"kira","text":"سلام"}),
+    );
+    assert_eq!(submitted["ok"], json!(true), "{submitted}");
+
+    let started = Instant::now();
+    let mut completed = false;
+    while started.elapsed() < Duration::from_secs(10) && !completed {
+        completed = host
+            .drain_events("test")
+            .iter()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .any(|event| event["event_type"] == "request_completed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(completed, "Chat turn should complete through the Host");
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0);
+    let shadow_repository = kira_app::brain_state_store::BrainStateRepository::new_shadow(dir.path());
+    let state = shadow_repository
+        .load(kira_core::CharacterId::new("kira").unwrap(), now)
+        .unwrap()
+        .state;
+    assert_eq!(
+        std::fs::read(&legacy_brain_path).unwrap(),
+        legacy_brain_bytes,
+        "the active Python-owned canonical Brain file must remain byte-for-byte unchanged"
+    );
+    assert!(
+        shadow_repository
+            .storage_path_for(&kira_core::CharacterId::new("kira").unwrap())
+            .is_file(),
+        "Rust Host state must be persisted only in its separate shadow file"
+    );
+    assert_eq!(state.turn, 1, "Reflection=off still advances completed-turn state");
+    assert!(state.hint.is_none(), "Reflection=off must not create a prompt hint");
+
+    host.close();
+    runtime.shutdown();
+}
+
 #[test]
 fn cloud_route_is_not_used_under_local_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.network_policy = Some("local_only".into());
     cfg.ollama_url = "http://127.0.0.1:1".into();
     cfg.gemini_url = "http://127.0.0.1:1".into();
     let (h, mut rt) = Host::start(cfg).unwrap();
@@ -157,6 +278,7 @@ fn stdio_daemon_answers_requests_and_rejects_garbage() {
         .arg(dir.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
@@ -176,4 +298,253 @@ fn stdio_daemon_answers_requests_and_rejects_garbage() {
     assert!(child.wait().unwrap().success());
     assert_eq!(lines[0]["payload"]["characters"][0]["id"], json!("kira"));
     assert_eq!(lines[1]["error"]["code"], json!("invalid_request"));
+
+    let crash_records: Vec<Value> = BufReader::new(child.stderr.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str(&line).ok())
+        .collect();
+    let event_worker_exit = crash_records
+        .iter()
+        .find(|record| {
+            record["kind"] == "native_worker_exit" && record["worker_name"] == "host_event_drainer"
+        })
+        .expect("event-drain worker exit evidence");
+    assert_eq!(event_worker_exit["exit_code"], json!(0));
+    assert_eq!(event_worker_exit["payload_kind"], json!("none"));
+}
+
+#[test]
+fn host_startup_health_handshake_follows_runtime_lifecycle() {
+    use kira_app::startup_health::StartupHealthPhase;
+
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let (host, mut runtime) =
+        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+    let health = host.startup_health_handle();
+
+    assert_eq!(
+        health.phase().expect("startup health phase"),
+        StartupHealthPhase::Ready
+    );
+    assert!(!health
+        .mark_healthy()
+        .expect("healthy acknowledgement without launcher guard"));
+    assert_eq!(
+        health.phase().expect("healthy phase"),
+        StartupHealthPhase::Healthy
+    );
+    assert!(
+        health.mark_healthy().is_err(),
+        "healthy acknowledgement must be one-shot"
+    );
+
+    host.close();
+    runtime.shutdown();
+
+    assert_eq!(
+        health.phase().expect("runtime-stopped phase"),
+        StartupHealthPhase::HealthyRuntimeStopped
+    );
+    assert!(!health
+        .mark_clean_shutdown()
+        .expect("clean shutdown without launcher guard"));
+    assert_eq!(
+        health.phase().expect("closed phase"),
+        StartupHealthPhase::Closed
+    );
+    assert!(
+        health.mark_clean_shutdown().is_err(),
+        "clean shutdown acknowledgement must be one-shot"
+    );
+}
+
+#[test]
+fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let evidence_path = directory.path().join("crash-evidence.jsonl");
+    let file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .append(true)
+        .open(&evidence_path)
+        .expect("create test evidence file");
+    let sink = std::sync::Arc::new(
+        kira_app::crash_evidence::JsonlCrashEvidenceFileSink::new(file, 1024 * 1024)
+            .expect("bounded JSONL sink"),
+    );
+    let (host, mut runtime) =
+        Host::start_with_crash_evidence_sink(HostConfig::new(directory.path().to_path_buf()), sink)
+            .expect("Host start with file sink");
+
+    assert_eq!(
+        host.crash_evidence_handle()
+            .try_record_worker_exit("test_native_worker", Some(0))
+            .expect("record worker exit"),
+        true
+    );
+    host.close();
+    runtime.shutdown();
+
+    let contents = std::fs::read_to_string(&evidence_path).expect("read evidence");
+    let record: Value = serde_json::from_str(contents.lines().next().expect("one record"))
+        .expect("valid JSONL record");
+    assert_eq!(record["kind"], "native_worker_exit");
+    assert_eq!(record["worker_name"], "test_native_worker");
+    assert_eq!(record["exit_code"], 0);
+    assert_eq!(record["payload_kind"], "none");
+}
+
+#[test]
+fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.ollama_url = fake_ollama();
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let conv = call(
+        &h,
+        "chat.create_conversation",
+        json!({"character_id": "kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    call(
+        &h,
+        "session.activate",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
+    );
+    let sub = call(
+        &h,
+        "chat.submit_message",
+        json!({"session_id": sid, "character_id": "kira", "text": "look",
+               "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}),
+    );
+    let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    let got = call(
+        &h,
+        "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": turn}),
+    );
+    assert_eq!(got["payload"]["attachments"][0]["name"], "a.txt", "{got}");
+    let other = call(
+        &h,
+        "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": "nope"}),
+    );
+    assert_eq!(other["payload"]["attachments"], json!([]));
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
+    // fake OpenAI-compatible server
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let mut c = c;
+            c.set_read_timeout(Some(Duration::from_millis(200))).ok();
+            let mut b = [0u8; 8192];
+            let _ = c.read(&mut b);
+            let body = "data: {\"choices\":[{\"delta\":{\"content\":\"Cu\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"stom\"}}]}\n\ndata: [DONE]\n\n";
+            let _ = c.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.ollama_url = "http://127.0.0.1:1".into(); // the built-in local route is unreachable
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let added = call(
+        &h,
+        "providers.add_provider",
+        json!({"label": "Mine", "base_url": url, "local": true, "first_model": "m1"}),
+    );
+    assert_eq!(added["ok"], json!(true), "{added}");
+    let pid = added["payload"]["provider_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let set = call(
+        &h,
+        "providers.set_manual_route",
+        json!({"route_id": format!("{pid}/m1")}),
+    );
+    assert_eq!(set["ok"], json!(true), "{set}");
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let conv = call(
+        &h,
+        "chat.create_conversation",
+        json!({"character_id": "kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    call(
+        &h,
+        "session.activate",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
+    );
+    call(
+        &h,
+        "chat.submit_message",
+        json!({"session_id": sid, "character_id": "kira", "text": "salam"}),
+    );
+    let mut text = String::new();
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(10) && !text.contains("Custom") {
+        for e in h.drain_events("2026-12-09T00:00:00Z") {
+            if e.contains("Custom") {
+                text.push_str("Custom");
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(text.contains("Custom"), "the custom route did not answer");
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn coding_stop_is_scoped_to_a_real_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let bad = call(
+        &h,
+        "coding.stop",
+        json!({"session_id": "nope", "character_id": "kira"}),
+    );
+    assert_eq!(bad["ok"], json!(false), "{bad}");
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ok = call(
+        &h,
+        "coding.stop",
+        json!({"session_id": sid, "character_id": "kira"}),
+    );
+    assert_eq!(ok["payload"]["stopped"], json!(0), "{ok}");
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn activity_snapshot_lists_only_live_requests() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let idle = call(&h, "chat.activity_snapshot", json!({}));
+    assert_eq!(idle["payload"]["active"], json!([]), "{idle}");
+    h.close();
+    rt.shutdown();
 }

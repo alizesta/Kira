@@ -5,7 +5,7 @@
 use crate::boundary::IntoEnvelope;
 use serde::Serialize;
 use std::fs::File;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -43,8 +43,9 @@ struct TelemetryFileState {
 
 /// Durable bounded JSONL persistence for already-redacted RuntimeEvent records.
 ///
-/// The caller must create/open the file in the ACL-restricted application data
-/// directory and transfer exclusive ownership of its handle to this sink.
+/// The caller must open the file for read/append in the ACL-restricted application data
+/// directory and transfer exclusive ownership of its handle to this sink. Existing non-empty
+/// JSONL files must end at a complete newline boundary.
 pub struct JsonlTelemetryFileSink {
     state: Mutex<TelemetryFileState>,
     max_bytes: u64,
@@ -55,6 +56,8 @@ pub enum TelemetryFileSinkError {
     InvalidLimit,
     FileUnavailable,
     ExistingFileTooLarge,
+    IncompleteLastRecord,
+    MalformedRecord,
     InstallFailed,
 }
 
@@ -64,6 +67,8 @@ impl std::fmt::Display for TelemetryFileSinkError {
             Self::InvalidLimit => "telemetry file size limit is invalid",
             Self::FileUnavailable => "telemetry file is unavailable",
             Self::ExistingFileTooLarge => "existing telemetry file exceeds its size limit",
+            Self::IncompleteLastRecord => "existing telemetry file ends with an incomplete JSONL record",
+            Self::MalformedRecord => "existing telemetry file contains a malformed JSONL record",
             Self::InstallFailed => "telemetry file sink could not be installed",
         })
     }
@@ -77,6 +82,8 @@ impl IntoEnvelope for TelemetryFileSinkError {
             Self::InvalidLimit => "diagnostics.telemetry.invalid_limit",
             Self::FileUnavailable => "diagnostics.telemetry.file_unavailable",
             Self::ExistingFileTooLarge => "diagnostics.telemetry.file_too_large",
+            Self::IncompleteLastRecord => "diagnostics.telemetry.incomplete_last_record",
+            Self::MalformedRecord => "diagnostics.telemetry.malformed_record",
             Self::InstallFailed => "diagnostics.telemetry.install_failed",
         }
     }
@@ -86,9 +93,50 @@ impl IntoEnvelope for TelemetryFileSinkError {
             Self::InvalidLimit => "The telemetry file limit is invalid.",
             Self::FileUnavailable => "The telemetry file is unavailable.",
             Self::ExistingFileTooLarge => "The existing telemetry file exceeds its allowed size.",
+            Self::IncompleteLastRecord => "The telemetry file ends with an incomplete record.",
+            Self::MalformedRecord => "The telemetry file contains a malformed record.",
             Self::InstallFailed => "The telemetry file sink could not be installed.",
         }
     }
+}
+
+fn is_runtime_event_record(value: &serde_json::Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let valid_text = |field: &str, max_bytes: usize| {
+        object.get(field).and_then(serde_json::Value::as_str)
+            .is_some_and(|value| value.len() <= max_bytes)
+    };
+    let valid_optional_text = |field: &str, max_bytes: usize| {
+        object.get(field).is_some_and(|value| {
+            value.is_null()
+                || value.as_str().is_some_and(|text| text.len() <= max_bytes)
+        })
+    };
+    let valid_duration = object.get("duration_ms")
+        .is_some_and(|value| {
+            value.is_null()
+                || value.as_f64().is_some_and(|duration| duration.is_finite() && duration >= 0.0)
+        });
+    let valid_details = object.get("details")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|details| {
+            details.len() <= 32 && details.iter().all(|entry| {
+                entry.as_array().is_some_and(|pair| {
+                    pair.len() == 2
+                        && pair[0].as_str().is_some_and(|key| key.len() <= 128)
+                        && pair[1].as_str().is_some_and(|value| value.len() <= 1024)
+                })
+            })
+        });
+
+    valid_text("component", 128)
+        && valid_text("operation", 128)
+        && valid_text("status", 32)
+        && valid_duration
+        && valid_optional_text("trace_id", 256)
+        && valid_details
 }
 
 impl JsonlTelemetryFileSink {
@@ -103,6 +151,32 @@ impl JsonlTelemetryFileSink {
             return Err(TelemetryFileSinkError::ExistingFileTooLarge);
         }
         let mut file = file;
+        if bytes_written > 0 {
+            file.seek(SeekFrom::Start(0))
+                .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
+            let mut contents = Vec::new();
+            (&mut file)
+                .take(max_bytes.saturating_add(1))
+                .read_to_end(&mut contents)
+                .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
+            if contents.len() as u64 > max_bytes {
+                return Err(TelemetryFileSinkError::ExistingFileTooLarge);
+            }
+            if contents.len() as u64 != bytes_written {
+                return Err(TelemetryFileSinkError::FileUnavailable);
+            }
+            if contents.last() != Some(&b'\n') {
+                return Err(TelemetryFileSinkError::IncompleteLastRecord);
+            }
+            for line in contents[..contents.len() - 1].split(|byte| *byte == b'\n') {
+                let valid_record = serde_json::from_slice::<serde_json::Value>(line)
+                    .ok()
+                    .is_some_and(|value| is_runtime_event_record(&value));
+                if !valid_record {
+                    return Err(TelemetryFileSinkError::MalformedRecord);
+                }
+            }
+        }
         file.seek(SeekFrom::End(0))
             .map_err(|_| TelemetryFileSinkError::FileUnavailable)?;
         Ok(Self {
@@ -349,6 +423,19 @@ fn is_compact_jwt(value: &str) -> bool {
         })
 }
 
+fn quoted_path_remainder(value: &str) -> Option<(char, &str)> {
+    let candidate = value
+        .split_once('=')
+        .map(|(_, remainder)| remainder)
+        .unwrap_or(value);
+    let quote = candidate.chars().next()?;
+    if !matches!(quote, '"' | '\'') {
+        return None;
+    }
+    let remainder = candidate.get(quote.len_utf8()..)?;
+    is_private_path_token(remainder).then_some((quote, remainder))
+}
+
 fn safe_text(value: &str, limit: usize) -> String {
     // Bound the input before tokenization so sanitizing hostile fields cannot
     // allocate an unbounded temporary buffer.
@@ -411,6 +498,15 @@ fn safe_text(value: &str, limit: usize) -> String {
             output.push_str("[REDACTED]");
         } else if is_private_path_token(word) {
             output.push_str("[PATH_REDACTED]");
+            if let Some((quote, remainder)) = quoted_path_remainder(word) {
+                if !has_closing_quote(remainder, quote) {
+                    while let Some(part) = words.next() {
+                        if has_closing_quote(part, quote) {
+                            break;
+                        }
+                    }
+                }
+            }
         } else {
             output.push_str(word);
         }
@@ -624,6 +720,14 @@ mod tests {
                 "diagnostics.telemetry.file_too_large",
             ),
             (
+                TelemetryFileSinkError::IncompleteLastRecord,
+                "diagnostics.telemetry.incomplete_last_record",
+            ),
+            (
+                TelemetryFileSinkError::MalformedRecord,
+                "diagnostics.telemetry.malformed_record",
+            ),
+            (
                 TelemetryFileSinkError::InstallFailed,
                 "diagnostics.telemetry.install_failed",
             ),
@@ -635,6 +739,84 @@ mod tests {
             assert!(!envelope.message.contains("A:"));
             assert!(!envelope.message.contains("/"));
         }
+    }
+
+    #[test]
+    fn jsonl_telemetry_sink_rejects_malformed_existing_records() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-malformed-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{not-json}\n").expect("write malformed JSONL");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open malformed JSONL");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(&path).expect("remove malformed JSONL");
+
+        fs::write(
+            &path,
+            b"{\"component\":[],\"operation\":\"request\",\"status\":\"ok\",\"duration_ms\":null,\"trace_id\":null,\"details\":[]}\n",
+        ).expect("write wrong-shaped telemetry event");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open wrong-shaped telemetry event");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(path).expect("remove wrong-shaped telemetry event");
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-negative-duration-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(
+            &path,
+            b"{\"component\":\"provider\",\"operation\":\"request\",\"status\":\"error\",\"duration_ms\":-1,\"trace_id\":null,\"details\":[]}\n",
+        ).expect("write negative-duration event");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open negative-duration event");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::MalformedRecord)
+        ));
+        fs::remove_file(path).expect("remove negative-duration event");
+    }
+
+    #[test]
+    fn jsonl_telemetry_sink_rejects_incomplete_trailing_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-incomplete-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"{\"component\":\"partial").expect("write incomplete JSONL tail");
+        let file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("open incomplete JSONL file");
+        assert!(matches!(
+            JsonlTelemetryFileSink::new(file, 1024),
+            Err(TelemetryFileSinkError::IncompleteLastRecord)
+        ));
+        fs::remove_file(path).expect("remove incomplete JSONL file");
     }
 
     #[test]
@@ -726,6 +908,54 @@ mod tests {
     }
 
     #[test]
+    fn telemetry_jsonl_sink_reopens_valid_file_and_appends_next_record() {
+        use std::fs::{self, OpenOptions};
+
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-reopen-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_TEST_FILE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let event = |operation: &str| RuntimeEvent {
+            component: "recovery".to_owned(),
+            operation: operation.to_owned(),
+            status: "ok".to_owned(),
+            duration_ms: Some(1.0),
+            trace_id: None,
+            details: Vec::new(),
+        };
+
+        let file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("create telemetry file");
+        let sink = JsonlTelemetryFileSink::new(file, 4096).expect("initial sink");
+        assert!(sink.record(event("first")).is_ok());
+        drop(sink);
+
+        let mut file = OpenOptions::new()
+            .append(true)
+            .read(true)
+            .open(&path)
+            .expect("reopen telemetry file");
+        file.seek(SeekFrom::End(0)).expect("position telemetry handle at EOF");
+        let reopened = JsonlTelemetryFileSink::new(file, 4096).expect("reopened sink");
+        assert!(reopened.record(event("second")).is_ok());
+        drop(reopened);
+
+        let contents = fs::read_to_string(&path).expect("read JSONL");
+        let records = contents.lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("valid JSONL record"))
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["operation"].as_str(), Some("first"));
+        assert_eq!(records[1]["operation"].as_str(), Some("second"));
+        fs::remove_file(path).expect("remove JSONL");
+    }
+
+    #[test]
     fn jsonl_telemetry_sink_fails_closed_when_file_changes_externally() {
         use std::fs::{self, OpenOptions};
         use std::io::Write;
@@ -812,6 +1042,30 @@ mod tests {
         assert!(!safe.contains(r#"C:\Users"#));
         assert!(!safe.contains("AppData"));
         assert!(safe.contains("[PATH_REDACTED]"));
+    }
+
+    #[test]
+    fn redacts_complete_quoted_paths_with_spaces() {
+        let unix = safe_text(
+            r#"failed to open "/home/alize/My Documents/Kira/private/settings.json" denied"#,
+            1024,
+        );
+        assert!(!unix.contains("/home"));
+        assert!(!unix.contains("My"));
+        assert!(!unix.contains("Documents"));
+        assert!(!unix.contains("settings.json"));
+        assert!(unix.contains("[PATH_REDACTED]"));
+        assert!(unix.contains("denied"));
+
+        let windows = safe_text(
+            r#"failed to open file="C:\Users\Alize\Project Kira\private\config.json" denied"#,
+            1024,
+        );
+        assert!(!windows.contains("Users"));
+        assert!(!windows.contains("Project Kira"));
+        assert!(!windows.contains("config.json"));
+        assert!(windows.contains("[PATH_REDACTED]"));
+        assert!(windows.contains("denied"));
     }
 
     #[test]
