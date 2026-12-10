@@ -1001,8 +1001,7 @@ mod tests {
 
     #[test]
     fn existing_builtin_customizations_are_preserved_when_seeding_defaults() {
-        let mut store = open_store();
-        let mut existing = CharacterProfile {
+        let existing = CharacterProfile {
             id: "ren".into(),
             name: "My Ren".into(),
             description: "User description".into(),
@@ -1011,7 +1010,14 @@ mod tests {
             traits: BTreeMap::from([("warmth".into(), 0.42)]),
             built_in: false,
         };
-        store.profiles.insert("ren".into(), existing.clone());
+        let repository = MemoryRepository {
+            snapshot: Some(ProfileRegistrySnapshot {
+                profiles: vec![serde_json::to_value(existing).expect("serialize profile")],
+                active_id: "ren".into(),
+                revision: 1,
+            }),
+            revision: 1,
+        };
         let ren_default = CharacterProfile {
             id: "ren".into(),
             name: "Ren".into(),
@@ -1022,14 +1028,17 @@ mod tests {
             built_in: true,
         };
         let store = CharacterProfileStore::open_with_builtins(
-            MemoryRepository::default(),
+            repository,
             MemoryCleaner::default(),
             default_kira(),
             vec![ren_default],
             Some("ren"),
         ).expect("profile store");
-        existing.built_in = true;
-        assert_eq!(store.profiles.get("ren").map(|profile| profile.name.as_str()), Some("Ren"));
+        let profile = store.profiles.get("ren").expect("preserved Ren profile");
+        assert_eq!(profile.name, "My Ren");
+        assert_eq!(profile.system_prompt, "User prompt");
+        assert!(profile.built_in);
+        assert_eq!(store.active_id, "ren");
     }
 
     #[test]
