@@ -14,7 +14,7 @@ use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
     CrashEvidenceSink, JsonlCrashEvidenceFileSink,
 };
-use kira_app::device_inventory::{DeviceInventoryHandle, DeviceInventoryService};
+use kira_app::device_inventory::DeviceInventoryService;
 use kira_app::diagnostics::{
     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
 };
@@ -23,7 +23,7 @@ use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
 use kira_app::settings::SettingsRuntimeService;
 use kira_app::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
-use kira_app::voice::{VoiceHandle, VoiceRuntimeService};
+use kira_app::voice::VoiceRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
 use kira_chat::context::{ContextRequest, PromptPort};
 use kira_chat::gateway::{GatewayConfig, ModelGateway, ModelProvider, ModelRequest};
