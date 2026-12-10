@@ -732,7 +732,10 @@ where
                     if !["local", "gemini_live"].contains(&route) {
                         return Err(invalid("unsupported voice route"));
                     }
-                    if command_voice.status().ok().and_then(|status| status.active_route).is_some() {
+                    let current = command_voice.status().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    if current.active_route.is_some() {
                         command_voice.close_active().map_err(|error| {
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
@@ -763,7 +766,10 @@ where
                     if updates.is_empty() {
                         return Err(invalid("no audio devices were selected"));
                     }
-                    if command_voice.status().ok().and_then(|status| status.active_route).is_some() {
+                    let current = command_voice.status().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    if current.active_route.is_some() {
                         command_voice.close_active().map_err(|error| {
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
