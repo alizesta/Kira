@@ -300,3 +300,70 @@ fn provider_registry_crud_persists_and_protects_built_ins() {
     host.close();
     rt.shutdown();
 }
+
+
+#[test]
+fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let legacy_runtime = data.join("kira_emotional_state.json");
+    let legacy_mood = data.join("kira_mood.json");
+    std::fs::write(
+        &legacy_runtime,
+        serde_json::json!({
+            "updated": 100.0,
+            "last_interaction": 100.0,
+            "energy": 81.0,
+            "emotions": {"happy": 84.0},
+            "behaviors": {},
+            "relationship": {
+                "trust": 66.0,
+                "closeness": 40.0,
+                "familiarity": 25.0,
+                "comfort": 55.0,
+                "tension": 0.0
+            },
+            "memories": [{
+                "kind": "interaction",
+                "text": "legacy migration sentinel",
+                "impact": 12.0,
+                "created": 90.0,
+                "reinforced_at": 95.0,
+                "signal": "praise"
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(&legacy_mood, r#"{"scores":{"happy":55},"energy":72}"#).unwrap();
+
+    let (host, mut runtime) = Host::start(HostConfig::new(data.to_path_buf())).unwrap();
+
+    let current = call(&host, "emotion.current", json!({"character_id":"kira"}));
+    assert_eq!(current["ok"], true, "{current}");
+    assert_eq!(current["payload"]["memory_count"], 1, "{current}");
+    assert_eq!(current["payload"]["state"]["energy"], 81.0, "{current}");
+    assert!(legacy_runtime.is_file(), "legacy runtime source must be retained");
+    assert!(legacy_mood.is_file(), "legacy mood source must be retained");
+    assert!(
+        data.join("emotion_runtime").join("kira.emotion.sqlite3").is_file(),
+        "the existing RustEmotionRuntime database location must be reused"
+    );
+
+    let note = call(
+        &host,
+        "memory.add_note",
+        json!({"character_id":"kira","text":"memory root sentinel"}),
+    );
+    assert_eq!(note["ok"], true, "{note}");
+    assert!(
+        data.join("memory_v3")
+            .join("kira")
+            .join("memory.sqlite3")
+            .is_file(),
+        "the existing MemoryEngine database location must be reused"
+    );
+
+    host.close();
+    runtime.shutdown();
+}
