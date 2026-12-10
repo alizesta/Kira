@@ -262,6 +262,7 @@ impl Host {
             ))
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
+        let emotion_profiles = profiles.clone();
         let domain = MemoryEmotionServices::new_with_legacy_files(
             cfg.data_dir.join("emotion_runtime"),
             cfg.data_dir.clone(),
@@ -270,6 +271,27 @@ impl Host {
             Arc::new(SystemClock),
         )
         .map_err(|e| format!("{e:?}"))?
+        .with_emotion_profile_provider(move |defaults| {
+            defaults
+                .iter()
+                .map(|base| {
+                    let saved = emotion_profiles
+                        .with(|store| Ok(store.get(base.id.as_str())))
+                        .map_err(|error| {
+                            format!("character profile owner is unavailable for Emotion recovery: {error}")
+                        })?;
+                    Ok(match saved {
+                        Some(profile) => kira_emotional_engine::CharacterProfile {
+                            id: base.id.clone(),
+                            display_name: profile.name,
+                            identity_version: base.identity_version,
+                            baseline_traits: profile.traits,
+                        },
+                        None => base.clone(),
+                    })
+                })
+                .collect()
+        })
         .with_crash_evidence(crash_evidence.clone());
         let (builder, emotion, memory) = domain.register_into(
             RuntimeBuilder::new()
