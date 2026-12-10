@@ -335,6 +335,27 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [bridgeReady, setBridgeReady] = useState(Boolean(window.kiraBridge?.dispatch));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    const onNativeFileError = event => {
+      const detail = event?.detail || {};
+      const name = String(detail.name || "");
+      const reason = String(detail.reason || "");
+      const messages = {
+        size_or_total_limit: fa
+          ? `حجم فایل یا مجموع پیوست‌ها از محدودیت مجاز بیشتر است${name ? `: ${name}` : "."}`
+          : `File exceeds the attachment size limit${name ? `: ${name}` : "."}`,
+        read_failed: fa
+          ? `خواندن فایل انجام نشد${name ? `: ${name}` : "."}`
+          : `Could not read file${name ? `: ${name}` : "."}`,
+        drop_read_failed: fa ? "خواندن فایل رهاشده انجام نشد." : "Could not read the dropped file.",
+        dialog_failed: fa ? "پنجره انتخاب فایل باز نشد." : "The native file picker could not be opened.",
+        file_count_limit: fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files."
+      };
+      setError(messages[reason] || (fa ? "خطا در دریافت فایل از سیستم." : "Could not receive the file from the operating system."));
+    };
+    window.addEventListener("kira-native-file-error", onNativeFileError);
+    return () => window.removeEventListener("kira-native-file-error", onNativeFileError);
+  }, [fa]);
   const [characters, setCharacters] = useState([]);
   const [activeCharacterId, setActiveCharacterId] = useState("");
   const [sessionId, setSessionId] = useState("");
