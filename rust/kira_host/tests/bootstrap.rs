@@ -137,6 +137,77 @@ fn full_turn_through_the_composition_root() {
     rt.shutdown();
 }
 
+
+#[test]
+fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        json!({"settings_version":11,"brain_reflection":"off"}).to_string(),
+    )
+    .unwrap();
+
+    let mut config = HostConfig::new(dir.path().to_path_buf());
+    config.ollama_url = fake_ollama();
+    let (host, mut runtime) = Host::start(config).unwrap();
+    let session = call(&host, "session.create", json!({"character_id":"kira"}))
+        ["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let conversation = call(
+        &host,
+        "chat.create_conversation",
+        json!({"character_id":"kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let activated = call(
+        &host,
+        "session.activate",
+        json!({
+            "session_id":session,
+            "character_id":"kira",
+            "conversation_id":conversation
+        }),
+    );
+    assert_eq!(activated["ok"], json!(true), "{activated}");
+
+    let submitted = call(
+        &host,
+        "chat.submit_message",
+        json!({"session_id":session,"character_id":"kira","text":"سلام"}),
+    );
+    assert_eq!(submitted["ok"], json!(true), "{submitted}");
+
+    let started = Instant::now();
+    let mut completed = false;
+    while started.elapsed() < Duration::from_secs(10) && !completed {
+        completed = host
+            .drain_events("test")
+            .iter()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .any(|event| event["event_type"] == "request_completed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(completed, "Chat turn should complete through the Host");
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0);
+    let state = kira_app::brain_state_store::BrainStateRepository::new_shadow(dir.path())
+        .load(kira_core::CharacterId::new("kira").unwrap(), now)
+        .unwrap()
+        .state;
+    assert_eq!(state.turn, 1, "Reflection=off still advances completed-turn state");
+    assert!(state.hint.is_none(), "Reflection=off must not create a prompt hint");
+
+    host.close();
+    runtime.shutdown();
+}
+
 #[test]
 fn cloud_route_is_not_used_under_local_only() {
     let dir = tempfile::tempdir().unwrap();
