@@ -6,6 +6,7 @@
 //! adapters must still apply the shared SSRF-safe netguard before opening any URL.
 
 pub mod content;
+pub mod netguard;
 
 use crate::cancel::CancelToken;
 use kira_core::kernel::{Clock, MonotonicClock, SessionId};
