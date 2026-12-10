@@ -5,6 +5,8 @@ use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
+pub const MAX_FEED_FETCH_BYTES: usize = 1_000_000;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Guard {
     allow_private: bool,
