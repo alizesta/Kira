@@ -21,6 +21,15 @@ export type SettingsBridgeInvoker = (
   characterId?: string
 ) => Promise<unknown>;
 
+function listResult<T>(response: unknown, key: string): T[] {
+  if (Array.isArray(response)) return response as T[];
+  if (response && typeof response === "object") {
+    const value = (response as Record<string, unknown>)[key];
+    if (Array.isArray(value)) return value as T[];
+  }
+  return [];
+}
+
 function unwrap<T>(response: unknown): T {
   if (typeof response === "string") {
     try {
@@ -58,8 +67,8 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
   ): Promise<T> => unwrap<T>(await invoke(command, payload, characterId));
 
   return {
-    catalog: () => call<SettingSpec[]>("settings.catalog"),
-    search: (query, limit = 50) => call<SettingSpec[]>("settings.search", { query, limit }),
+    catalog: async () => listResult<SettingSpec>(await call<unknown>("settings.catalog"), "catalog"),
+    search: async (query, limit = 50) => listResult<SettingSpec>(await call<unknown>("settings.search", { query, limit }), "results"),
     get: async (keys, characterId) => {
       const snapshot = await call<unknown>("settings.get", { keys }, characterId);
       if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)) {
