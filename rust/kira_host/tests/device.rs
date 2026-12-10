@@ -100,6 +100,11 @@ fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(failed_status["payload"]["last_error_code"], "voice.backend");
+    let voice_events = call(&h, "voice.events", json!({"limit":10}));
+    assert_eq!(voice_events["ok"], true, "{voice_events}");
+    assert!(voice_events["payload"]["events"].as_array().is_some_and(|items| {
+        items.iter().any(|event| event["kind"] == "error" && event["code"] == "voice.backend")
+    }));
 
     let selected_route = call(&h, "voice.command", json!({"operation":"set_route","route":"local"}));
     assert_eq!(selected_route["ok"], true, "{selected_route}");
