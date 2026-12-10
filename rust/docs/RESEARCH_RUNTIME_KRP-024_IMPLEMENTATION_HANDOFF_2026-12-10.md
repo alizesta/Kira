@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10  
 **Branch:** `new-main`  
-**Status:** IN PROGRESS — provider-independent Research state and durable SQLite repository authored; not wired into Runtime or accepted for production.  
+**Status:** IN PROGRESS — provider-independent Research state, durable SQLite repository and bounded ZIP Skill installation authored; neither Research storage nor Skills is wired into Runtime or accepted for production.  
 **Latest source review:** 22 Rust test annotations (16 state-core + 6 SQLite integration tests). Tests were not executed.
 
 ## Scope delivered
@@ -20,7 +20,16 @@ The Research state API provides:
 - Bounded search results, pages, links, excerpts, findings, citations and serialized session size; stable one-based citation numbering; provider/source metadata; Persian/Arabic query normalization.
 - Source-provenance gate: only user-supplied URLs, URLs returned by this session's searches, and links recorded from an accepted page are eligible for opening.
 - `ResearchRepository` atomic mutation contract plus an in-memory adapter for deterministic tests/previews and a durable SQLite adapter for production composition.
+- Skills can now be installed from either a directory or ZIP archive in the existing private staging/atomic-publish flow. ZIP extraction is entry-by-entry (never generic `extract`), rejects symlinks, encrypted entries, absolute/parent/traversal/backslash/drive paths, duplicate paths, Windows device-name/trailing-dot/trailing-space aliases and non-regular entry types. Archive bounds are 8 MiB compressed, 128 entries, 64 files, 256 KiB per file, 1 MiB expanded total and eight nested directory levels. Extracted content is still instruction-only and is never executed.
 - Recovery semantics: SQLite commits a domain transition even when its API returns a domain error (for example, budget exhaustion pauses and persists the session). A persisted `Running` state with no process-local monotonic instant is recovered as `Paused` before further work.
+
+## Skills ZIP installation
+
+`SharedSkillService::install` now accepts an external ZIP source in addition to a directory. It extracts into the same temporary staging directory as directory installs, discovers exactly one Skill root, validates the manifest and instruction file, enforces the existing 200-Skill library limit, and publishes the final Skill directory only after validation. Failed extraction/validation leaves no final Skill and staging is cleaned up.
+
+The ZIP reader is pinned to the version already present in the workspace lockfile (`zip 9.9.0`) with only the DEFLATE reader feature enabled. Paths are checked both lexically and with `ZipFile::enclosed_name`; generic archive extraction is intentionally not used because its semantics permit internal symlinks and do not enforce this package's aggregate limits. The archive is read incrementally and each entry is independently capped before it is written. The ZIP writer API used in tests provides deterministic archives and explicit symlink entries for rejection coverage.
+
+New ZIP tests cover a valid wrapped Skill, Zip Slip/absolute/Windows/backslash/device-name paths, symlink entries, over-sized individual files, aggregate expanded-size limits and excessive archive entry counts. Existing directory install and symlink behavior remain covered.
 
 ## SQLite repository
 
@@ -50,10 +59,13 @@ No Python Research caller was switched, no old Python implementation was deleted
 - `rust/kira_app/Cargo.toml` — direct `rusqlite` dependency in `89c9a99c6831472966a563d444771ac680cb9571`.
 - `rust/Cargo.lock` — `kira-app` dependency graph in `7c256fd126239c0e11d35f0cc7568396fa74ae2a`.
 - `rust/kira_app/tests/research_sqlite.rs` — six SQLite persistence/recovery tests in `57a9d73b4b3c6dbe0b21ec09e7dc736c5672b155`, extended in `e275325ef17461c78955bc0629e6aac9bdbe6550`.
+- `rust/kira_app/src/skills.rs` — bounded ZIP extraction, path/symlink/device-name checks in `20732a6d8154dd1008ab442756269af40ae9a5df`, `31e1b1eeefe1af09af6e399f78a23672f0aad381` and `caeca49911a96306dbd26418184abc42fd8af7cd`.
+- `rust/kira_app/tests/skills.rs` — four ZIP installation/security regressions added in `697688dd352d03db3b0b531581076541e06f0c70` and `e2be984da49814abcdf3964bdc5d8ba5bd432e46` (15 test annotations in the complete Skills integration test file).
+- `rust/kira_app/Cargo.toml` and `rust/Cargo.lock` — direct ZIP reader dependency and lock resolution in `9aa1e4bacaeb7252a11411cdb0f330bd7c197b96` and `f017e00e2c20940cac17a2e96a8074b37c48b02f`.
 
 ## Verification actually performed
 
-- GitHub reads confirmed the current branch source, `kira-app` module export, manifest/lock dependency, database schema and 22 test annotations.
+- GitHub reads confirmed the current branch source, `kira-app` module export, manifest/lock dependency, database schema, 22 Research test annotations and 15 Skills test annotations (four ZIP-specific tests added in this slice).
 - Source-level review checked test call signatures, serialized-state bounds, no-follow database open, TTL pruning, character/session keys, pause-on-domain-error persistence, restart recovery and active/cache/session caps.
 - **No Rust tests, formatter, Clippy or Cargo build were executed.** This execution environment has no local Kira checkout and no `cargo`/`rustc` toolchain. GitHub Actions were not dispatched; no test pass is claimed.
 
@@ -75,13 +87,13 @@ Also run workspace tests and Windows acceptance for app-data ACL/reparse handlin
 4. Implement typed search/read adapters behind the shared network boundary, preserve cancellation/deadlines end-to-end and use only KRP-018 ModelGateway for synthesis.
 5. Migrate Research tools and UI/IPC operations; prove pause/resume, citation identity and character/session isolation with durable storage. Only then retire the Python WebIntel owner.
 6. Port News as a separate character-scoped domain: seven-day retention, 180-item cap, source records distinct from generated editorial posts, URL deduplication, source attribution and generation grounded only in known source records.
-7. Finish the started Skills slice: safe ZIP install with traversal/symlink/bomb limits, Runtime service registration, KRP-020 Settings binding, KRP-018 ContextBuilder injection and typed IPC; installed Skills remain shared across Kira/Ren/Mika with per-character enablement.
+7. Finish the started Skills slice: wire the shared registry/ZIP installer into the Runtime lifecycle, bind per-character enablement through KRP-020 Settings, inject enabled instructions through KRP-018 ContextBuilder and expose typed IPC; installed Skills remain shared across Kira/Ren/Mika with per-character enablement.
 8. Finish MCP config-to-runtime integration: strict JSON-RPC client, stdio/HTTP process lifecycle, user-only server config, named environment-variable secret resolution at call time, SSRF-safe HTTP, bounded schemas/output, rejection of sampling/roots/elicitation and KRP-019-only authorization. Registry metadata must never launch a server automatically.
 9. Add Windows/Unix failure, timeout, cancellation, restart, shutdown, privacy/redaction, prompt-injection and cross-character acceptance tests; remove corresponding Python owners only after behavior parity.
 
 ## Rollback
 
-No production caller or persisted user data was changed by this slice. Revert the Research source, test and `kira-app` dependency commits listed above to remove the isolated module/repository. No destructive migration or legacy deletion has occurred.
+No production caller or persisted user data was changed by this slice. Revert the Research/Skills source and test commits and the `kira-app` dependency commits listed above to remove these isolated slices. No destructive migration, Python deletion or legacy data migration has occurred.
 
 ## Next implementation step
 
