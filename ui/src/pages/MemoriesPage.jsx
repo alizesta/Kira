@@ -181,11 +181,11 @@ export default function MemoriesPage({ lang }) {
       <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={options} disabled={busy || loading || !options.length} onChange={setCharacterId} />
     </header>
     <form className="kira-memories-add" onSubmit={event => void addNote(event)}>
-      <GlassField value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} placeholder={fa ? "یادداشت تازه…" : "New note…"} />
+      <GlassField aria-label={fa ? "یادداشت تازه" : "New memory note"} value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} placeholder={fa ? "یادداشت تازه…" : "New note…"} />
       <GlassButton tone="accent" type="submit" disabled={busy || !draft.trim()}><Icon name="plus" size={16} /> {fa ? "افزودن" : "Add note"}</GlassButton>
     </form>
     <div className="kira-memories-toolbar">
-      <GlassField value={search} disabled={loading} onChange={event => setSearch(event.target.value)} placeholder={fa ? "جست‌وجو در حافظه‌ها…" : "Search memories…"} />
+      <GlassField aria-label={fa ? "جست‌وجو در حافظه‌ها" : "Search memories"} value={search} disabled={loading} onChange={event => setSearch(event.target.value)} placeholder={fa ? "جست‌وجو در حافظه‌ها…" : "Search memories…"} />
       <label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> {fa ? "نمایش بایگانی‌شده‌ها" : "Show archived"}</label>
       <GlassButton tone="neutral" disabled={loading || busy} onClick={() => void loadItems()}><Icon name="refresh" size={16} /> {fa ? "بازخوانی" : "Reload"}</GlassButton>
       <GlassButton tone="neutral" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetConversation(true)}>{fa ? "فراموش‌کردن حافظه گفتگو" : "Forget conversation"}</GlassButton>
