@@ -221,6 +221,17 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
     settings: &SettingsHandle<A>,
     data_dir: &Path,
 ) -> Result<LocalVoiceConfig, IpcError> {
+    let local_asr_enabled = setting_value(settings, "local_voice_asr")?
+        .as_bool().unwrap_or(false);
+    let realtime_enabled = setting_value(settings, "realtime_asr_enabled")?
+        .as_bool().unwrap_or(false);
+    let local_tts_enabled = setting_value(settings, "local_voice_tts")?
+        .as_bool().unwrap_or(false);
+    if !local_asr_enabled || !realtime_enabled || !local_tts_enabled
+        || setting_string(settings, "local_voice_asr_backend")? != "shenava"
+    {
+        return Err(voice_configuration_error());
+    }
     let root = project_root()?;
     let python = python_runtime(&root)?;
     let host = asr_host(&root)?;
