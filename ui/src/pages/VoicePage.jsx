@@ -822,14 +822,14 @@ export default function VoicePage() {
           <span>{t.input}</span>
           <GlassSelect value={String(settings.mic_device || inputDevices.find(item => item.selected)?.setting_value || "")}
             options={inputDevices.map(item => ({value:String(item.setting_value),label:deviceLabel(item)}))}
-            label={t.choose} disabled={globalBusy || !inputDevices.length}
+            label={t.choose} dir="auto" disabled={globalBusy || !inputDevices.length}
             onChange={value => void selectDevice("input", value)} />
         </div>
         <div className="kira-voice-field">
           <span>{t.output}</span>
           <GlassSelect value={String(settings.output_device || outputDevices.find(item => item.selected)?.setting_value || "")}
             options={outputDevices.map(item => ({value:String(item.setting_value),label:deviceLabel(item)}))}
-            label={t.choose} disabled={globalBusy || !outputDevices.length}
+            label={t.choose} dir="auto" disabled={globalBusy || !outputDevices.length}
             onChange={value => void selectDevice("output", value)} />
         </div>
         {!inputDevices.length && !outputDevices.length && <small>{deviceInventoryAvailable === false ? t.unavailable : t.noDevices}</small>}
@@ -846,7 +846,7 @@ export default function VoicePage() {
         <h2>{t.recognition}</h2>
         <GlassSelect value={asrEngine}
           options={catalog.map(item => ({value:String(item.id),label:String(item.label || item.id)}))}
-          label={t.asrEngine} disabled={globalBusy || !catalog.length}
+          label={t.asrEngine} dir="ltr" disabled={globalBusy || !catalog.length}
           onChange={value => {
             const engine = catalog.find(item => item.id === value);
             const values = { local_voice_asr_backend: value };
@@ -854,7 +854,7 @@ export default function VoicePage() {
             void saveMany(values);
           }} />
         <GlassSelect value={String(settings.local_voice_asr_model || selectedEngine?.default_model || "")}
-          options={modelOptions} label={t.asrModel} disabled={globalBusy || !modelOptions.length}
+          options={modelOptions} label={t.asrModel} dir="ltr" disabled={globalBusy || !modelOptions.length}
           onChange={value => void save("local_voice_asr_model", value)} />
         <div className="kira-voice-status-line">
           <span className={asrState.ready ? "is-ready" : "is-warning"}>{asrState.ready ? t.ready : t.notReady}</span>
@@ -870,7 +870,7 @@ export default function VoicePage() {
         <h2>{t.speech}</h2>
         <GlassSelect value={String(settings.default_tts_backend || "piper")}
           options={[{value:"piper",label:"Piper"},{value:"kitten",label:"Kitten"},{value:"gemini_cloud",label:"Gemini Cloud"}]}
-          label={t.ttsEngine} disabled={globalBusy}
+          label={t.ttsEngine} dir="ltr" disabled={globalBusy}
           onChange={value => {
             const values = { default_tts_backend: value };
             if (value === "piper" || value === "kitten") values.tts_engine = value;
@@ -901,7 +901,7 @@ export default function VoicePage() {
         <p className="kira-voice-note">{t.profileNote}</p>
         <GlassSelect value={selectedCharacterId}
           options={characters.map(character => ({ value: character.id, label: String(character.name || character.id) }))}
-          label={t.character} disabled={globalBusy || profileBusy || !characters.length}
+          label={t.character} dir="auto" disabled={globalBusy || profileBusy || !characters.length}
           onChange={value => setSelectedCharacterId(value)} />
         <GlassSelect value={profileDraft.engine || "__global__"}
           options={[
@@ -910,7 +910,7 @@ export default function VoicePage() {
             { value: "kitten", label: "Kitten" },
             { value: "gemini_cloud", label: "Gemini Cloud" }
           ]}
-          label={t.engine} disabled={globalBusy || profileBusy || !selectedCharacterId}
+          label={t.engine} dir="ltr" disabled={globalBusy || profileBusy || !selectedCharacterId}
           onChange={value => setProfileDraft(previous => ({ ...previous, engine: value === "__global__" ? "" : value }))} />
         <div className="kira-voice-field">
           <span>{t.voiceId}</span>
@@ -951,7 +951,7 @@ export default function VoicePage() {
         </div>
         <GlassSelect value={String(settings.gemini_voice || "Zephyr")}
           options={GEMINI_VOICES.map(value => ({value,label:value}))}
-          label={t.geminiVoice} disabled={globalBusy} onChange={value => void save("gemini_voice", value)} />
+          label={t.geminiVoice} dir="ltr" disabled={globalBusy} onChange={value => void save("gemini_voice", value)} />
         {settingSwitch("voice_local_fallback", t.fallback)}
         {settingSwitch("gemini_live_proactive_audio", t.proactive)}
       </GlassPanel>
