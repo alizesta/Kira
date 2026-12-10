@@ -1128,15 +1128,21 @@ dependencies = [
 name = "kira-host"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "crc32fast",
+ "flate2",
  "kira-app",
  "kira-chat",
  "kira-core",
  "kira-emotional-engine",
  "kira-ipc",
  "kira-providers",
+ "kira-vision",
+ "kira-voice-runtime",
  "rusqlite",
  "serde_json",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
