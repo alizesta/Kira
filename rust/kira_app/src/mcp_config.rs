@@ -296,11 +296,20 @@ pub fn parse(text: &str) -> McpConfig {
 /// Load `<data_dir>/kira_mcp.json`. A missing file is normal; an unreadable or oversized one is an error.
 pub fn load(data_dir: &Path) -> McpConfig {
     let path = data_dir.join(FILE_NAME);
-    let Ok(meta) = fs::metadata(&path) else {
-        return McpConfig::default();
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return McpConfig::default();
+        }
+        Err(error) => return fail_closed(error.kind().to_string()),
     };
+    // The configuration is user-authored inside the app-data directory. Do not follow a
+    // symlink to an arbitrary external file, even when its target is otherwise readable.
+    if meta.file_type().is_symlink() {
+        return fail_closed("configuration path must not be a symbolic link".into());
+    }
     if !meta.is_file() {
-        return McpConfig::default();
+        return fail_closed("configuration path is not a regular file".into());
     }
     if meta.len() > MAX_FILE_BYTES {
         return fail_closed("file is larger than 1 MiB".into());
