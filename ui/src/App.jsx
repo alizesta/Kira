@@ -10,6 +10,7 @@ import NativeTitlebar from "./components/NativeTitlebar.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 
 const HomePage = lazy(() => import("./pages/HomePage.jsx"));
+const AIWUPage = lazy(() => import("./pages/AIWUPage.jsx"));
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
 const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
@@ -203,7 +204,8 @@ function AppContent() {
         </div>
       </GlassSurface>
 
-      {activePage === "home" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
+      {activePage === "aiwu" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><AIWUPage /></Suspense> :
+        activePage === "home" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
         activePage === "chat" ? <ChatWorkspace locale={locale} /> :
         activePage === "memories" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><MemoriesPage lang={locale} /></Suspense> :
         activePage === "gallery" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><GalleryPage lang={locale} /></Suspense> :
