@@ -789,7 +789,7 @@ mod tests {
         impl UserNameReader for Reader {
             fn current_user_name(&self, character_id: &kira_core::CharacterId) -> Result<Option<String>, UserNameLookupUnavailable> {
                 if character_id.as_str() != self.expected_character {
-                    return Err(());
+                    return Err(UserNameLookupUnavailable);
                 }
                 Ok(self.value.clone())
             }
@@ -815,7 +815,7 @@ mod tests {
     fn memory_reader_failure_does_not_block_independent_tool_review() {
         struct BrokenReader;
         impl UserNameReader for BrokenReader {
-            fn current_user_name(&self, _character_id: &kira_core::CharacterId) -> Result<Option<String>, ()> {
+            fn current_user_name(&self, _character_id: &kira_core::CharacterId) -> Result<Option<String>, UserNameLookupUnavailable> {
                 Err(UserNameLookupUnavailable)
             }
         }
@@ -839,7 +839,7 @@ mod tests {
     fn memory_reader_never_reuses_another_character_name() {
         struct ScopedReader;
         impl UserNameReader for ScopedReader {
-            fn current_user_name(&self, character_id: &kira_core::CharacterId) -> Result<Option<String>, ()> {
+            fn current_user_name(&self, character_id: &kira_core::CharacterId) -> Result<Option<String>, UserNameLookupUnavailable> {
                 if character_id.as_str() == "kira" { Ok(Some("Ali".into())) } else { Ok(None) }
             }
         }
