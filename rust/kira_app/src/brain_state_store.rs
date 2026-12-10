@@ -1,9 +1,9 @@
 //! Durable, character-scoped Brain state repository (KRP-027).
 //!
-//! The repository can import the legacy Python file layout and commit the
-//! versioned v1 document with optimistic revisions. It is intentionally not
-//! registered in the production Runtime yet: Python remains the only active
-//! writer until an explicit single-writer cutover.
+//! SharedLegacy mode targets the original Python state paths and is reserved
+//! for post-cutover single-writer operation. Shadow mode imports those paths
+//! read-only and persists to distinct Rust-owned files while Python remains
+//! active. Both modes use versioned documents and optimistic revision checks.
 
 use crate::brain_state::{BrainStateDocument, BrainStateError, BrainStateStatus};
 use kira_core::CharacterId;
@@ -522,6 +522,24 @@ mod tests {
         );
     }
 
+
+
+    #[cfg(unix)]
+    #[test]
+    fn shadow_mode_rejects_symlinked_legacy_import_source() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDirectory::new();
+        let shadow = BrainStateRepository::new_shadow(&temp.0);
+        let canonical = shadow.path_for(&character("kira"));
+        let outside = temp.0.join("outside.json");
+        fs::write(&outside, legacy_state()).unwrap();
+        symlink(&outside, &canonical).unwrap();
+
+        assert_eq!(
+            shadow.load(character("kira"), 1_000.0),
+            Err(BrainRepositoryError::UnsafePath)
+        );
+    }
 
     #[test]
     fn shadow_mode_imports_legacy_read_only_and_writes_separate_file() {
