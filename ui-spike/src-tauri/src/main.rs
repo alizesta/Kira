@@ -62,7 +62,10 @@ fn stop_event_forwarder(
 ) -> bool {
     stop.store(true, Ordering::Release);
     match done.recv_timeout(EVENT_STOP_GRACE) {
-        Ok(worker_succeeded) => worker_succeeded && worker.join().is_ok(),
+        Ok(worker_succeeded) => {
+            let joined = worker.join().is_ok();
+            worker_succeeded && joined
+        },
         Err(_) => {
             // A blocked event sink must not keep Runtime shutdown waiting indefinitely.
             drop(worker);
