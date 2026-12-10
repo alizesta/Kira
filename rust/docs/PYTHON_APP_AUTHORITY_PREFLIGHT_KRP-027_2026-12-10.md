@@ -57,3 +57,34 @@ The current Python application graph is registered in `kira/app/feature_modules.
 ## Initial result
 
 KRP-027 is now claimed and its ownership inventory is recorded. It is not blocked as a whole, but most domain slices are intentionally sequenced behind their active owner tasks. The first safe implementation slice will be selected from the unclaimed Brain/Reflection authority only after its persisted-state and caller contracts are fully mapped.
+
+## Brain/Reflection contract map (follow-up inspection)
+
+Inspected `kira/brain.py`, `kira/app/brain_application.py`, `kira/app/reflection_application.py`, `tests/test_brain_quality.py` and `tests/test_brain_reflection_ownership.py`.
+
+### Public application contract
+
+- `BrainApplicationService`: `decide`, `default_decision`, `extend_prompt`, `reset_state`, `status`.
+- `ReflectionApplicationService`: `after_turn`; it also performs a best-effort shadow observation into the Rust self-model, which must not become an authoritative dependency or alter an already-delivered reply.
+- `Decision` carries stage, reasons, role route, reflection mode and brain mode. Stage selection is deterministic and must remain model-call-free.
+- Explicit local-only intent overrides deep routing. The decision path normalizes Persian/Arabic text (including ZWNJ) through `kira.modes`; this normalization and the safety keyword corpus are part of the behavior contract, not incidental implementation details.
+- Deep prompt contribution is conditional on route metadata. Unknown, failed or context-constrained route inspection must not inject the deep prompt.
+- Reflection findings include hidden tool failures and contradictions; hints are low-priority untrusted input, bounded by TTL, turn count, size and repeat-signature cooldown. Reflection never rewrites or re-asks the completed response.
+- Optional model reflection and memory writing are budget-gated and rate-limited. Budget-hook failures fail closed. Memory-writer cursor advancement is allowed only after verified ingestion; invalid model output or storage failure must leave the cursor unchanged and back off.
+- Character state is isolated by character ID. Kira retains the legacy root file `kira_brain_state.json`; non-Kira IDs use a SHA-256-derived directory under `brain/<digest>/`. State normalization rejects malformed/future timestamps, fractional/boolean counters and malformed nested structures.
+
+### Existing regression surface
+
+`tests/test_brain_quality.py` covers deterministic routing, Persian normalization/local-only precedence, code/deep detection, mode fallbacks, constrained-route prompt suppression, malformed/future hint rejection, state recovery, writer cursor safety, budget failure, per-character memory access, hidden partial tool failure and duplicate-hint handling.
+
+`tests/test_brain_reflection_ownership.py` covers service delegation, exactly-once reflection delegation, UI-to-legacy import direction and Runtime registration/injection.
+
+### Cutover blockers
+
+1. The current Rust reflection module is introspection-domain logic, not a demonstrated implementation of this complete Brain application contract.
+2. No verified Rust owner or typed IPC contract for the Brain decision/role-routing/prompt contribution surface was found in the inspected files.
+3. The Brain state JSON has no Rust-owned versioned migration/backup/recovery path recorded here. Do not redirect writes or delete the Python state owner until a loss-aware migration and restart test exists.
+4. The decision's Persian normalization and local-only keyword policy must be ported from frozen fixtures; a simplified English-only Rust matcher would be a security/behavior regression.
+5. Optional model reflection and memory-writer work depends on KRP-018 provider routing, KRP-019 capability/authorization, KRP-020 Settings and KRP-021 Memory ownership.
+
+**Decision:** Brain/Reflection remains the first candidate slice, but it is not yet safe to cut over. The next implementation step is to design the Rust-owned typed contract and versioned per-character state repository after confirming the exact crate/Runtime ownership; until then, keep the existing Python path intact. No code path or persisted file was changed by this follow-up.
