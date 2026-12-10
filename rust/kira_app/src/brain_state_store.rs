@@ -64,15 +64,34 @@ pub struct BrainStateSnapshot {
     pub revision: u64,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BrainStorageMode {
+    SharedLegacy,
+    Shadow,
+}
+
 pub struct BrainStateRepository {
     root: PathBuf,
+    mode: BrainStorageMode,
     gate: Mutex<()>,
 }
 
 impl BrainStateRepository {
+    /// Canonical legacy path. Use only after the Python writer has stopped.
     pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self::with_mode(root, BrainStorageMode::SharedLegacy)
+    }
+
+    /// Staged repository used while Python still owns the canonical state files.
+    /// Imports legacy bytes read-only and writes only the separate Rust shadow file.
+    pub fn new_shadow(root: impl Into<PathBuf>) -> Self {
+        Self::with_mode(root, BrainStorageMode::Shadow)
+    }
+
+    fn with_mode(root: impl Into<PathBuf>, mode: BrainStorageMode) -> Self {
         Self {
             root: root.into(),
+            mode,
             gate: Mutex::new(()),
         }
     }
@@ -91,6 +110,16 @@ impl BrainStateRepository {
         self.root.join("brain").join(directory).join("kira_brain_state.json")
     }
 
+    /// Effective Rust write path. Shadow mode never aliases the canonical
+    /// Python-owned Brain state file.
+    pub fn storage_path_for(&self, character_id: &CharacterId) -> PathBuf {
+        let legacy = self.path_for(character_id);
+        match self.mode {
+            BrainStorageMode::SharedLegacy => legacy,
+            BrainStorageMode::Shadow => legacy.with_file_name("kira_brain_state.rust-v1.json"),
+        }
+    }
+
     pub fn load(
         &self,
         character_id: CharacterId,
@@ -98,14 +127,28 @@ impl BrainStateRepository {
     ) -> Result<BrainStateSnapshot, BrainRepositoryError> {
         let _guard = self.gate.lock().map_err(|_| BrainRepositoryError::Persistence)?;
         let character_id = canonical_character_id(&character_id)?;
-        let path = self.path_for(&character_id);
+        let path = self.storage_path_for(&character_id);
         if !self.ensure_parent_directories(&path, false)? {
             return Ok(BrainStateSnapshot {
                 state: BrainStateDocument::empty(character_id),
                 revision: 0,
             });
         }
-        let Some(bytes) = self.read_current_file(&path)? else {
+
+        let (bytes, revision) = match self.read_current_file(&path)? {
+            Some(bytes) => {
+                let revision = revision_of(&bytes);
+                (Some(bytes), revision)
+            }
+            None if self.mode == BrainStorageMode::Shadow => {
+                // First open imports the canonical Python-owned file read-only.
+                // Its revision is zero because no Rust shadow file exists yet.
+                (self.read_current_file(&self.path_for(&character_id))?, 0)
+            }
+            None => (None, 0),
+        };
+
+        let Some(bytes) = bytes else {
             return Ok(BrainStateSnapshot {
                 state: BrainStateDocument::empty(character_id),
                 revision: 0,
@@ -114,10 +157,7 @@ impl BrainStateRepository {
         let value: Value =
             serde_json::from_slice(&bytes).map_err(|_| BrainRepositoryError::CorruptDocument)?;
         let state = BrainStateDocument::from_value(&value, character_id, now)?;
-        Ok(BrainStateSnapshot {
-            state,
-            revision: revision_of(&bytes),
-        })
+        Ok(BrainStateSnapshot { state, revision })
     }
 
 
@@ -163,7 +203,7 @@ impl BrainStateRepository {
         if canonical != state.character_id {
             return Err(BrainRepositoryError::State(BrainStateError::InvalidCharacterScope));
         }
-        let path = self.path_for(&state.character_id);
+        let path = self.storage_path_for(&state.character_id);
         if !self.ensure_parent_directories(&path, true)? {
             return Err(BrainRepositoryError::Persistence);
         }
@@ -175,8 +215,12 @@ impl BrainStateRepository {
         }
 
         if let Some(bytes) = current_bytes.as_deref() {
+            let file_name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or(BrainRepositoryError::UnsafePath)?;
             let backup = path.with_file_name(format!(
-                "kira_brain_state.json.backup-{current_revision:016x}"
+                "{file_name}.backup-{current_revision:016x}"
             ));
             match fs::symlink_metadata(&backup) {
                 Ok(metadata) => {
@@ -476,6 +520,36 @@ mod tests {
             repository.path_for(&character("REN")),
             repository.path_for(&character("ren"))
         );
+    }
+
+
+    #[test]
+    fn shadow_mode_imports_legacy_read_only_and_writes_separate_file() {
+        let temp = TempDirectory::new();
+        let shared = BrainStateRepository::new(&temp.0);
+        let shadow = BrainStateRepository::new_shadow(&temp.0);
+        let legacy_path = shared.path_for(&character("kira"));
+        let legacy_bytes = legacy_state();
+        fs::write(&legacy_path, &legacy_bytes).unwrap();
+
+        let loaded = shadow.load(character("kira"), 1_000.0).unwrap();
+        assert_eq!(loaded.state.turn, 3);
+        assert_eq!(loaded.revision, 0);
+
+        let mut next = loaded.state;
+        next.turn = 4;
+        let revision = shadow.commit(&next, loaded.revision).unwrap();
+        let shadow_path = shadow.storage_path_for(&character("kira"));
+
+        assert_ne!(shadow_path, legacy_path);
+        assert_eq!(fs::read(&legacy_path).unwrap(), legacy_bytes);
+        assert!(shadow_path.is_file());
+        assert_eq!(revision, revision_of(&fs::read(&shadow_path).unwrap()));
+
+        // Once a shadow exists, a later legacy write is not silently merged over it.
+        fs::write(&legacy_path, br#"{"turn":99}"#).unwrap();
+        let reloaded = shadow.load(character("kira"), 1_001.0).unwrap();
+        assert_eq!(reloaded.state.turn, 4);
     }
 
     #[test]
