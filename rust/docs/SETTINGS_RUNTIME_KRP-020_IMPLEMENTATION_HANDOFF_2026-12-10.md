@@ -1,0 +1,48 @@
+# KRP-020 — Rust Settings and Secret Ownership Handoff
+
+**Status:** implementation in progress; executable verification and production authorization wiring remain open.  
+**Branch:** `new-main`  
+**Owner:** `@ChatGPT`
+
+## Scope and ownership
+
+`rust/kira_app/src/settings.rs` is the single Settings owner behind the existing `kira_app::Runtime`. It owns the canonical generated v11 schema, typed validation and scope, versioned migration, atomic revision-checked persistence, corrupt-file preservation, secret protection, redacted export/import and metadata-only SettingsChanged publication. The installed runtime consumes generated schema data; it does not execute Python.
+
+The owner is exposed through a lifecycle-bound `SettingsHandle`. UI/host callers receive typed reads/writes and safe configured-secret metadata; provider credentials are available only through the crate-visible provider callback and never through ordinary settings reads or IPC responses.
+
+## Data and security guarantees implemented
+
+- Preserves the historical `settings.json` root shape and keys while migrating schema versions 0–11.
+- Validates global and explicit-character scopes, canonical IDs, value types, choices, ranges, defaults-tree consistency and sensitive-key classification.
+- Uses optimistic revision checks, verified pre-write backups, synced temporary files and atomic replacement (Windows `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`).
+- Preserves corrupt source bytes before recovery; malformed ciphertext is not silently rewritten or exposed.
+- Protects legacy plaintext credentials through the platform secret store, supports explicit clearing, and exposes only `{configured: true|false}` metadata.
+- Imports versioned exports in one transaction, strips imported credentials/runtime observations, restores existing secrets only through unambiguous stable array identities, repairs malformed default parents and authorizes every changed path.
+- Re-importing the current export and resetting already-default or absent character overrides are no-ops: no revision bump and no duplicate event.
+- Validates write payloads before consuming one-shot authorization. No-op protected resets do not request or consume an authorization grant.
+
+## Recent hardening commits
+
+- `a3abad62df144e375b7828b54099f752f676f2a3` — protected no-op reset does not require a grant; regression added.
+- `1566085db17f4c4a7aa673dc8e300f9ca96ecd89` — validate setting and secret writes before consuming one-shot authorization.
+- `6ef974be4bf5a6b00110cc3f53fb9b129a1d166a` — invalid write does not consume a grant; regression added.
+
+## Verification status
+
+**41 focused Settings regression tests are authored; 0 have been executed in this environment.** No Cargo build, Rust test, Clippy, formatting, generated-schema clean build, DPAPI or Windows acceptance result is claimed. The local runner has no Rust toolchain or repository checkout; GitHub Actions has not been dispatched for this task.
+
+The suite covers schema/scope/type validation, DPAPI and corrupt-secret handling, legacy plaintext migration/clear, redaction/import, schema-version migrations, corrupt backup/recovery, atomic replacement/backup, revision conflicts, Runtime handle lifecycle, reset idempotency and EventHub publication.
+
+## Remaining acceptance gates
+
+1. KRP-019 must provide the production capability-backed Settings authorizer. The current host-local grant adapter is transitional; it does not bind grants to the full session/run/policy/exact-argument digest required by the capability authority.
+2. Wire the Settings handle and metadata-only change events through the production Tauri/host composition and replace the transitional authorizer without introducing another Settings writer.
+3. Run `cargo fmt --all --check`, `cargo test -p kira-app --locked`, `cargo clippy -p kira-app --all-targets --locked`, the focused secret/schema suites and then the workspace suite.
+4. Verify generated schema output from a clean build and execute Windows DPAPI, migration, atomic replacement, backup/restore and corrupt-ciphertext acceptance on the supported Windows host.
+5. Migrate callers and remove Python Settings ownership only after the Rust owner is the sole production writer and parity/data recovery are accepted.
+
+Do not mark KRP-020 complete until these gates have actual evidence. No Python Settings implementation has been deleted.
+
+## Rollback
+
+Revert only the KRP-020-owned Settings implementation, schema projection and tests together. The source work has not modified the user's installed settings or credential files. Never roll back or overwrite concurrent KRP-019 capability work.
