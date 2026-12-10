@@ -662,7 +662,21 @@ where
             let profile = setting_string(&capture_settings, "eye_mode_profile")
                 .unwrap_or_else(|_| "economic".to_owned());
             let monitor_id = setting_string(&capture_settings, "desktop_vision_monitor_id")?;
-            let captured = capture_handle.capture(profile, monitor_id, allowlist, blocklist).map_err(|error| {
+            let session_id = r.character_id.clone().unwrap_or_else(|| "kira".to_owned());
+            let max_frames = setting_value(&capture_settings, "eye_live_max_frames_per_minute")
+                .ok().and_then(|value| value.as_u64()).unwrap_or(10).min(120) as usize;
+            let min_interval_seconds = setting_value(&capture_settings, "eye_live_min_interval_seconds")
+                .ok().and_then(|value| value.as_f64()).unwrap_or(1.0).clamp(0.0, 60.0);
+            let min_interval = std::time::Duration::from_secs_f64(min_interval_seconds);
+            let captured = capture_handle.capture(
+                session_id,
+                profile,
+                monitor_id,
+                allowlist,
+                blocklist,
+                max_frames,
+                min_interval,
+            ).map_err(|error| {
                 IpcError::new(error.code(), error.safe_message(), false)
             })?;
             let size = captured.jpeg.len();
