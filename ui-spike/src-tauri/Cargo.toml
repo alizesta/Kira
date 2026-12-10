@@ -3,7 +3,7 @@ name = "kira-ui-platform-spike"
 version = "0.1.0"
 description = "Isolated Tauri/WebView2 host for Kira UI platform spike"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.85"
 
 [build-dependencies]
 tauri-build = { version = "=2.13.0", features = [] }
