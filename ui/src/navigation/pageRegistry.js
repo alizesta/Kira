@@ -9,6 +9,7 @@ export const PAGE_REGISTRY = Object.freeze({
 });
 
 export const NAVIGATION_ITEMS = Object.freeze([
+  Object.freeze({ id: "home", kind: "page", icon: "home", label: PAGE_REGISTRY.home.label }),
   Object.freeze({ id: "chat", kind: "page", icon: "chat", label: PAGE_REGISTRY.chat.label }),
   Object.freeze({ id: "aiwu", kind: "chat-action", icon: "aiwu", eventName: "kira-open-aiwu", label: { fa: "AIWU", en: "AIWU" } }),
   Object.freeze({ id: "memories", kind: "page", icon: "memories", label: PAGE_REGISTRY.memories.label }),
