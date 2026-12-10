@@ -1,6 +1,7 @@
 //! Composition root for the desktop host: wires every Rust service and exposes exactly two
 //! seams to the shell — `handle(raw_json)` and `drain_events()`.
 use crate::chat::{BrainChatConfig, ChatService, HostEvent, Planner, SharedPrompt};
+use crate::capture::CaptureWorkerService;
 use kira_app::brain::BrainSettings;
 use kira_app::brain_runtime::BrainRuntimeService;
 use crate::settings::HostSettingsAuthorizer;
@@ -267,6 +268,8 @@ impl Host {
         let voice = voice_service.handle();
         let device_inventory_service = DeviceInventoryService::new();
         let device_inventory = device_inventory_service.handle();
+        let capture_service = CaptureWorkerService::new();
+        let capture = capture_service.handle();
         let brain_service = BrainRuntimeService::new(cfg.data_dir.clone());
         let brain_handle = brain_service.handle();
         // Memory's store allowlist is fixed (kira/ren/mika); profiles are not loaded before start.
@@ -373,6 +376,7 @@ impl Host {
                 .register(setsvc)
                 .register(voice_service)
                 .register(device_inventory_service)
+                .register(capture_service)
                 .register(brain_service),
         );
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
@@ -539,6 +543,7 @@ impl Host {
             device_inventory.clone(),
             profiles.clone(),
             cfg.data_dir.clone(),
+            capture.clone(),
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, cfg.data_dir.clone())?;
