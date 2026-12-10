@@ -67,13 +67,36 @@ fn adapter_bound_actions_fail_closed_with_a_typed_error() {
         ("vision.snapshot", json!({"session_id":"s"})),
         ("vision.set_mode", json!({"mode":"smart"})),
         ("vision.capture_attachment", json!({})),
-        ("voice.speak", json!({"character_id":"kira","text":"hi"})),
         ("news.refresh", json!({"character_id":"kira"})),
     ] {
         let r = call(&h, cmd, payload);
         assert_eq!(r["ok"], false, "{cmd}");
         assert_eq!(r["error"]["code"], "adapter_unavailable", "{cmd}");
     }
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
+    let (_d, h, mut rt) = host();
+
+    let stopped = call(&h, "voice.command", json!({"operation":"stop"}));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["payload"]["stopped"], true);
+
+    let unsupported_start = call(&h, "voice.command", json!({"operation":"start"}));
+    assert_eq!(unsupported_start["ok"], false);
+    assert_eq!(unsupported_start["error"]["code"], "adapter_unavailable");
+
+    let speak_without_session = call(
+        &h,
+        "voice.speak",
+        json!({"character_id":"kira","text":"hello"}),
+    );
+    assert_eq!(speak_without_session["ok"], false);
+    assert_eq!(speak_without_session["error"]["code"], "voice.not_open");
+
     h.close();
     rt.shutdown();
 }
