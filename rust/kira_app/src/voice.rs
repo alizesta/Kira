@@ -923,7 +923,13 @@ impl VoiceRuntimeService {
                                         }
                                     }
                                     Err(error) => {
+                                        enqueue_voice_event(&events, json!({
+                                            "kind": "error",
+                                            "code": error.code(),
+                                            "message": error.safe_message()
+                                        }));
                                         handle.record_error(&error);
+                                        let _ = handle.close_active();
                                     }
                                     }
                                 }
@@ -939,7 +945,13 @@ impl VoiceRuntimeService {
                                         }
                                     }
                                     Err(error) => {
+                                        enqueue_voice_event(&events, json!({
+                                            "kind": "error",
+                                            "code": error.code(),
+                                            "message": error.safe_message()
+                                        }));
                                         handle.record_error(&error);
+                                        let _ = handle.close_active();
                                     }
                                     }
                                 }
