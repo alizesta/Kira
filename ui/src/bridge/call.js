@@ -1,7 +1,7 @@
-export function call(command, payload = {}) {
+export function call(command, payload = {}, characterId = payload?.character_id) {
   const bridge = window.kiraBridge;
   if (!bridge?.dispatch) return Promise.reject(new Error("Kira Core is not connected."));
-  const request = JSON.stringify({ protocol_version: 1, request_id: "p-" + Date.now() + "-" + Math.random().toString(16).slice(2), command, payload, character_id: payload.character_id });
+  const request = JSON.stringify({ protocol_version: 1, request_id: "p-" + Date.now() + "-" + Math.random().toString(16).slice(2), command, payload, character_id: characterId });
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = raw => {
