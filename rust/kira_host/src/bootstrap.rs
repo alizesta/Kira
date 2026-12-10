@@ -488,25 +488,23 @@ impl Host {
                             .get("brain_reflection", None)
                             .ok()
                             .and_then(|value| value.as_str().map(String::from));
-                        let role_routes = settings
-                            .get("role_routes", None)
-                            .ok()
-                            .and_then(|value| {
-                                value.as_object().map(|object| {
-                                    object
-                                        .iter()
-                                        .filter_map(|(role, route)| {
-                                            route
-                                                .as_str()
-                                                .map(|route| (role.clone(), route.to_owned()))
-                                        })
-                                        .collect::<BTreeMap<String, String>>()
-                                })
-                            });
+                        let role_routes = ["surface", "deep", "reflection", "memory"]
+                            .into_iter()
+                            .filter_map(|role| {
+                                settings
+                                    .get(&format!("role_routes.{role}"), None)
+                                    .ok()
+                                    .and_then(|value| {
+                                        value
+                                            .as_str()
+                                            .map(|route| (role.to_owned(), route.to_owned()))
+                                    })
+                            })
+                            .collect::<BTreeMap<String, String>>();
                         Ok(BrainSettings::from_values(
                             brain_mode.as_deref(),
                             brain_reflection.as_deref(),
-                            role_routes.as_ref(),
+                            Some(&role_routes),
                         ))
                     })
                     .unwrap_or_default()
