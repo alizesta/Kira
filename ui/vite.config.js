@@ -3,8 +3,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-const spikeRoot = path.dirname(fileURLToPath(import.meta.url));
-const uiRoot = path.resolve(spikeRoot, "../ui");
+const uiRoot = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
@@ -22,12 +21,7 @@ export default defineConfig({
       "@kira/tokens": path.join(uiRoot, "packages/tokens/src/index.ts")
     }
   },
-  server: {
-    host: "127.0.0.1",
-    strictPort: true,
-    port: 5173,
-    fs: { allow: [spikeRoot, uiRoot] }
-  },
+  server: { host: "127.0.0.1", strictPort: true, port: 5173, fs: { allow: [uiRoot] } },
   preview: { host: "127.0.0.1", strictPort: true, port: 4173 },
   build: { target: "chrome120", sourcemap: false }
 });
