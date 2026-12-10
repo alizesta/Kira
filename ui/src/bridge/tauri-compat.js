@@ -27,7 +27,7 @@ function responseText(value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-function normalizeEvent(rawValue) {
+export function normalizeEvent(rawValue) {
   let envelope = rawValue;
   if (typeof envelope === "string") {
     try {
