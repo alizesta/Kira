@@ -7,7 +7,7 @@ Status: **Skills library + service, `kira_mcp.json` reader and the SSRF/outbound
 |---|---|
 | `src/skills.rs`, `tests/skills.rs` | `4a96dd8`, `6bf71a2` (ZIP install was later added to `skills.rs` by another agent, using the `zip` crate) |
 | `src/mcp_config.rs`, `tests/mcp_config.rs` | `b29300b`, `0f37deb` (hardened afterwards by another agent) |
-| `src/skills_service.rs`, `tests/skills_service.rs` | `skills_service` commit of 2026-12-10, tests `f4d2d8a` |
+| `src/skills_service.rs`, `tests/skills_service.rs` | service commit of 2026-12-10, tests `f4d2d8a` |
 | `src/netguard.rs`, `tests/netguard.rs` | `c26b2f9`, `c24fca0` |
 | `src/lib.rs` (`pub mod` lines) | `c4a570d`, `a78b04c`, `5ab78e2` |
 
@@ -29,7 +29,7 @@ Pure policy, no sockets. The HTTP/DNS adapter must call, in order: `clean_url`/`
 - Privacy: `contains_secret` (sk-/AIza/gsk_/ghp_/xox*/AKIA/JWT/private-key/`api_key=` shapes plus the app's own configured keys ≥12 chars), `safe_query` (secrets refused; file paths, UNC paths, e-mails and LAN IPs removed), `safe_url` (secret query parameters, secrets, paths and e-mails refused). Same limitation as Python: `/Users/...` and `/home/...` are treated as local paths wherever they appear.
 
 ## Evidence
-`cargo test --locked -p kira-app --test skills --test skills_service --test mcp_config --test netguard` on a fresh checkout of `new-main` after the last push (Linux, rustc 1.91.1): **15 + 10 (Skills service/ZIP/persistence) + 10 (MCP config) + 14 (netguard)... see below** — counts as run: skills 15, skills_service 14, mcp_config 10, netguard 10 = **49 passed, 0 failed**. `cargo fmt`/`clippy` were not available on the runner. Not tested: Windows path/ACL behavior of rename/remove, real DNS/HTTP.
+`cargo test --locked -p kira-app --test skills --test skills_service --test mcp_config --test netguard` on a fresh checkout of `new-main` after the last push (Linux, rustc 1.91.1): skills 15, skills_service 14, mcp_config 10, netguard 10 = **49 passed, 0 failed**. `cargo fmt`/`clippy` were not available on the runner. Not tested: Windows path/ACL behavior of rename/remove, real DNS/HTTP.
 
 ## Not done (remaining for KRP-024)
 1. Settings-backed enablement (schema key, see above); inject `prompt_for` through the KRP-018 ContextBuilder; typed Tauri/IPC commands for install/uninstall/enable; delete `kira/skills/*` once the Rust service is the only caller (tracker rule 10).
