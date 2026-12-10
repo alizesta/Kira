@@ -15,3 +15,4 @@ kira-voice-live-bridge = { path = "../kira_voice_live_bridge" }
 base64 = "0.22.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
