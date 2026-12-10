@@ -3,6 +3,7 @@
 //! stopped in reverse order. Nothing here is global; the UI/Tauri host only holds a `Runtime`.
 
 pub mod brain;
+pub mod brain_state;
 pub mod cancel;
 pub mod crash_evidence;
 pub mod diagnostics;
