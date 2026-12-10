@@ -92,7 +92,7 @@ pub fn resolve_data_dir(app_data_fallback: PathBuf) -> io::Result<PathBuf> {
         .filter(|path| !path.as_os_str().is_empty());
     let local_app_data = env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let installer_path = installer_data_dir(local_app_data.as_deref());
-    let a_drive_available = cfg!(windows) && Path::new("A:/").exists();
+    let a_drive_available = cfg!(windows) && Path::new("A:/Project KIRA/Kira Attachments").is_dir();
 
     for candidate in candidate_data_dirs(
         explicit,
@@ -141,6 +141,18 @@ mod tests {
             PathBuf::from("C:/Users/Test/AppData/Roaming/Kira"),
         );
         assert_eq!(paths[0], PathBuf::from("E:/ChosenData"));
+    }
+
+    #[test]
+    fn missing_preferred_drive_folder_falls_back_to_local_app_data() {
+        let paths = candidate_data_dirs(
+            None,
+            None,
+            false,
+            Some(PathBuf::from("C:/Users/Test/AppData/Local")),
+            PathBuf::from("C:/Users/Test/AppData/Roaming/Kira"),
+        );
+        assert_eq!(paths[0], PathBuf::from("C:/Users/Test/AppData/Local/Kira"));
     }
 
     #[test]
