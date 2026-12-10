@@ -265,6 +265,73 @@ fn deleted_builtin_character_ids(data_dir: &Path) -> HashSet<String> {
         .collect()
 }
 
+fn legacy_profile_seeds(
+    data_dir: &Path,
+    deleted_ids: &HashSet<String>,
+    seed_profiles: &mut Vec<CharacterProfile>,
+) {
+    let Ok(raw) = std::fs::read(data_dir.join("settings.json")) else {
+        return;
+    };
+    let Ok(settings) = serde_json::from_slice::<Value>(&raw) else {
+        return;
+    };
+    let notes = settings.get("character_notes").and_then(Value::as_object);
+    let traits = settings.get("character_traits").and_then(Value::as_object);
+    let Some(characters) = settings.get("characters").and_then(Value::as_array) else {
+        return;
+    };
+
+    for raw_profile in characters {
+        let Some(object) = raw_profile.as_object() else { continue; };
+        let Some(id) = object.get("id").and_then(Value::as_str).map(str::trim) else { continue; };
+        if id.is_empty() || id == "kira" || deleted_ids.contains(id) {
+            continue;
+        }
+        let name = object.get("name").and_then(Value::as_str)
+            .or_else(|| object.get("name_fa").and_then(Value::as_str))
+            .unwrap_or(id).trim();
+        if name.is_empty() { continue; }
+        let description = object.get("description").and_then(Value::as_str).unwrap_or("").trim();
+        let prompt = object.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
+        let is_builtin = matches!(id, "ren" | "mika");
+        let profile_traits = traits
+            .and_then(|bucket| bucket.get(id))
+            .and_then(Value::as_object)
+            .map(|values| values.iter().filter_map(|(key, value)| {
+                value.as_f64().map(|number| (key.clone(), number.clamp(0.0, 1.0)))
+            }).collect::<BTreeMap<_, _>>())
+            .unwrap_or_default();
+        let profile_notes = notes
+            .and_then(|bucket| bucket.get(id))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(12_000)
+            .collect::<String>();
+
+        if let Some(existing) = seed_profiles.iter_mut().find(|profile| profile.id == id) {
+            if !name.is_empty() { existing.name = name.chars().take(120).collect(); }
+            if !description.is_empty() { existing.description = description.chars().take(2_000).collect(); }
+            if !prompt.is_empty() { existing.system_prompt = prompt.chars().take(12_000).collect(); }
+            if !profile_traits.is_empty() { existing.traits = profile_traits; }
+            if !profile_notes.is_empty() { existing.notes = profile_notes; }
+            existing.built_in = is_builtin;
+            continue;
+        }
+
+        seed_profiles.push(CharacterProfile {
+            id: id.chars().take(64).collect(),
+            name: name.chars().take(120).collect(),
+            description: description.chars().take(2_000).collect(),
+            notes: profile_notes,
+            system_prompt: prompt.chars().take(12_000).collect(),
+            traits: profile_traits,
+            built_in: is_builtin,
+        });
+    }
+}
+
 impl Host {
     /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
@@ -284,20 +351,22 @@ impl Host {
         let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
         let crash_evidence = crash_service.handle();
         let deleted_builtins = deleted_builtin_character_ids(&cfg.data_dir);
-        let mut default_profiles = Vec::new();
+        let profiles_path = cfg.data_dir.join("characters").join("profiles.json");
+        let mut seed_profiles = Vec::new();
         if !deleted_builtins.contains("ren") {
-            default_profiles.push(default_ren());
+            seed_profiles.push(default_ren());
         }
         if !deleted_builtins.contains("mika") {
-            default_profiles.push(default_mika());
+            seed_profiles.push(default_mika());
         }
-        let pservice = CharacterProfileRuntimeService::new_with_builtins(
-            JsonFileCharacterProfileRepository::new(
-                cfg.data_dir.join("characters").join("profiles.json"),
-            ),
+        if !profiles_path.exists() {
+            legacy_profile_seeds(&cfg.data_dir, &deleted_builtins, &mut seed_profiles);
+        }
+        let pservice = CharacterProfileRuntimeService::new_with_seed_profiles(
+            JsonFileCharacterProfileRepository::new(profiles_path),
             FileSystemProfileDataCleaner::new(&cfg.data_dir),
             default_kira(),
-            default_profiles,
+            seed_profiles,
             requested_active_character(&cfg.data_dir),
         );
         let profiles = pservice.handle();
