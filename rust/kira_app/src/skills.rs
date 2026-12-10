@@ -10,14 +10,18 @@
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::fs::{self, File, OpenOptions};
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use zip::ZipArchive;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const MAX_SKILLS: usize = 200;
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE_BYTES: u64 = 256 * 1024;
 pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024;
+pub const MAX_ARCHIVE_BYTES: u64 = 8 * 1024 * 1024;
+pub const MAX_ARCHIVE_ENTRIES: usize = 128;
 pub const MAX_PROMPT_CHARS: usize = 20_000;
 /// Deeper trees are refused instead of recursed into (a package has at most 64 small files).
 pub const MAX_DEPTH: usize = 8;
@@ -205,11 +209,11 @@ impl SkillRegistry {
         Ok((manifest, text))
     }
 
-    /// Install a directory atomically. ZIP archives are a separate, dependency-gated follow-up.
+    /// Install a directory or bounded ZIP archive atomically; bundled code is never executed.
     pub fn install(&self, source: &Path) -> Result<SkillManifest, SkillError> {
         let meta = fs::symlink_metadata(source).map_err(|_| SkillError::Invalid("Skill source does not exist".into()))?;
-        if !meta.is_dir() {
-            return invalid("Skill source must be a directory");
+        if meta.file_type().is_symlink() || (!meta.is_dir() && !meta.is_file()) {
+            return invalid("Skill source must be a regular directory or ZIP file");
         }
         let resolved = fs::canonicalize(source).map_err(io)?;
         if resolved == self.root || self.root.starts_with(&resolved) {
@@ -226,7 +230,11 @@ impl SkillRegistry {
         let payload = stage.0.join("payload");
         fs::create_dir_all(&payload).map_err(io)?;
         let (mut files, mut total) = (0usize, 0u64);
-        copy_dir(&resolved, &payload, 0, &mut files, &mut total)?;
+        if resolved.is_dir() {
+            copy_dir(&resolved, &payload, 0, &mut files, &mut total)?;
+        } else {
+            extract_zip(&resolved, &payload)?;
+        }
         let skill_dir = locate_skill_dir(&payload)?;
         let manifest = read_manifest(&skill_dir)?;
         let installed = self.discover();
@@ -257,6 +265,132 @@ impl SkillRegistry {
         fs::remove_dir_all(&target).map_err(io)?;
         Ok(true)
     }
+}
+
+
+/// Extract an instruction-only Skill ZIP into a private staging directory. The archive is
+/// validated entry-by-entry; never use ZipArchive::extract because Skills have stricter bounds
+/// and symlink policy than generic archive extraction.
+fn extract_zip(source: &Path, destination: &Path) -> Result<(), SkillError> {
+    let metadata = fs::symlink_metadata(source)
+        .map_err(|_| SkillError::Invalid("Skill ZIP does not exist".into()))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return invalid("Skill ZIP must be a regular file");
+    }
+    if metadata.len() > MAX_ARCHIVE_BYTES {
+        return invalid("Skill ZIP archive exceeds the 8 MiB compressed-size limit");
+    }
+
+    let file = File::open(source).map_err(io)?;
+    if file.metadata().map_err(io)?.len() > MAX_ARCHIVE_BYTES {
+        return invalid("Skill ZIP archive exceeds the 8 MiB compressed-size limit");
+    }
+    let mut archive = ZipArchive::new(file)
+        .map_err(|_| SkillError::Invalid("Skill source is not a valid ZIP archive".into()))?;
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return invalid("Skill ZIP contains too many archive entries");
+    }
+
+    let mut files = 0usize;
+    let mut total = 0u64;
+    let mut seen = BTreeSet::<String>::new();
+
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|_| SkillError::Invalid("Skill ZIP contains an unreadable entry".into()))?;
+        let raw_name = entry
+            .name()
+            .map_err(|_| SkillError::Invalid("Skill ZIP contains an invalid entry name".into()))?
+            .into_owned();
+
+        if raw_name.is_empty()
+            || raw_name.starts_with('/')
+            || raw_name.starts_with('\\')
+            || raw_name.contains('\\')
+            || raw_name.contains(':')
+            || raw_name.contains('\0')
+        {
+            return invalid("Skill ZIP contains an unsafe path");
+        }
+        let trimmed_name = raw_name.strip_suffix('/').unwrap_or(&raw_name);
+        if trimmed_name.is_empty()
+            || trimmed_name
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == "..")
+        {
+            return invalid("Skill ZIP contains an unsafe path");
+        }
+        if entry.is_symlink() {
+            return invalid("Skill ZIP symlinks are not allowed");
+        }
+        if entry.encrypted() {
+            return invalid("Encrypted Skill ZIP entries are not supported");
+        }
+
+        let relative = entry
+            .enclosed_name()
+            .ok_or_else(|| SkillError::Invalid("Skill ZIP contains an unsafe path".into()))?;
+        let components = relative.components().collect::<Vec<_>>();
+        if components.is_empty()
+            || components.len() > MAX_DEPTH + 1
+            || components.iter().any(|part| !matches!(part, Component::Normal(_)))
+        {
+            return invalid("Skill ZIP path is nested too deeply or is unsafe");
+        }
+
+        let path_key = relative.to_string_lossy().to_lowercase();
+        if !seen.insert(path_key) {
+            return invalid("Skill ZIP contains duplicate paths");
+        }
+        let target = destination.join(&relative);
+
+        if entry.is_dir() {
+            if entry.size() != 0 {
+                return invalid("Skill ZIP directory entries must be empty");
+            }
+            fs::create_dir_all(&target).map_err(io)?;
+            continue;
+        }
+        if !entry.is_file() || raw_name.ends_with('/') {
+            return invalid("Skill ZIP contains an unsupported special file");
+        }
+
+        files = files.saturating_add(1);
+        let declared_size = entry.size();
+        if files > MAX_FILES || declared_size > MAX_FILE_BYTES {
+            return invalid("Skill ZIP exceeds file-count or per-file size limits");
+        }
+        total = total.saturating_add(declared_size);
+        if total > MAX_TOTAL_BYTES {
+            return invalid("Skill ZIP exceeds the 1 MiB expanded-size limit");
+        }
+        if declared_size > 0 && entry.compressed_size() == 0 {
+            return invalid("Skill ZIP contains inconsistent size metadata");
+        }
+
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(io)?;
+        }
+        let mut contents = Vec::with_capacity(declared_size as usize);
+        let mut bounded = entry.take(MAX_FILE_BYTES + 1);
+        bounded
+            .read_to_end(&mut contents)
+            .map_err(|_| SkillError::Invalid("Skill ZIP entry could not be safely decompressed".into()))?;
+        if contents.len() as u64 > MAX_FILE_BYTES
+            || contents.len() as u64 != declared_size
+        {
+            return invalid("Skill ZIP entry exceeds its declared or allowed expanded size");
+        }
+
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(io)?;
+        output.write_all(&contents).map_err(io)?;
+    }
+    Ok(())
 }
 
 fn locate_skill_dir(payload: &Path) -> Result<PathBuf, SkillError> {
