@@ -118,6 +118,14 @@ impl ModelReflectionBudget {
     }
 }
 
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BrainStateStatus {
+    pub turn: u32,
+    pub hint_pending: bool,
+    pub background_running: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct BrainStateDocument {
     pub schema_version: u32,
@@ -137,6 +145,31 @@ pub struct BrainStateDocument {
 }
 
 impl BrainStateDocument {
+
+    /// Clear only the Brain prompt-review lifecycle, matching Python
+    /// reset_state(): preserve model-reflection budget and opaque writer state.
+    pub fn reset_prompt_review(&mut self) {
+        self.turn = 0;
+        self.hint = None;
+        self.signatures.clear();
+    }
+
+    pub fn status(&self, now: f64, background_running: &[String]) -> BrainStateStatus {
+        let mut background_running = background_running
+            .iter()
+            .take(64)
+            .map(|name| truncate_chars(name.trim(), 64))
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>();
+        background_running.sort();
+        background_running.dedup();
+        BrainStateStatus {
+            turn: self.turn,
+            hint_pending: self.pending_hint(now).is_some(),
+            background_running,
+        }
+    }
+
     pub fn empty(character_id: CharacterId) -> Self {
         let mut extra_fields = Map::new();
         extra_fields.insert(
@@ -442,6 +475,37 @@ mod tests {
         assert_eq!(state.turn, 4);
         assert!(state.hint.is_some());
         assert_eq!(state.extra_fields["writer"]["last_run"], 9_500.0);
+    }
+
+
+    #[test]
+    fn reset_clears_only_prompt_review_and_preserves_reflection_and_writer_state() {
+        let mut state = BrainStateDocument::from_value(
+            &legacy_document(),
+            character("kira"),
+            10_000.0,
+        )
+        .unwrap();
+        state.reset_prompt_review();
+        assert_eq!(state.turn, 0);
+        assert!(state.hint.is_none());
+        assert!(state.signatures.is_empty());
+        assert_eq!(state.reflection.last, 9_900.0);
+        assert_eq!(state.extra_fields["writer"]["last_run"], 9_500.0);
+    }
+
+    #[test]
+    fn status_reports_pending_hint_and_sorted_bounded_background_names() {
+        let mut state = BrainStateDocument::empty(character("ren"));
+        assert!(state.store_hint("one", "pending note", 10_000.0));
+        let status = state.status(
+            10_001.0,
+            &["writer:ren".into(), "reflect".into(), "reflect".into()],
+        );
+        assert_eq!(status.turn, 0);
+        assert!(status.hint_pending);
+        assert_eq!(status.background_running, ["reflect", "writer:ren"]);
+        assert!(!state.status(20_000.0, &[]).hint_pending);
     }
 
     #[test]
