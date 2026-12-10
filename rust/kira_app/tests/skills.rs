@@ -1,6 +1,7 @@
 use kira_app::skills::*;
 use serde_json::json;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -39,6 +40,18 @@ fn skill(dir: &Path, id: &str, body: &str) {
     fs::write(dir.join("SKILL.md"), body).unwrap();
 }
 
+fn zip_file(path: &Path, entries: &[(&str, &[u8])]) {
+    let file = File::create(path).unwrap();
+    let mut archive = zip::ZipWriter::new(file);
+    for (name, contents) in entries {
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        archive.start_file(*name, options).unwrap();
+        archive.write_all(contents).unwrap();
+    }
+    archive.finish().unwrap();
+}
+
 fn svc(t: &Tmp) -> SharedSkillService {
     SharedSkillService::new(t.0.join("library")).unwrap()
 }
@@ -60,6 +73,100 @@ fn a_directory_skill_installs_and_is_read_back() {
         .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
         .collect();
     assert!(leftovers.is_empty());
+}
+
+#[test]
+fn a_bounded_zip_skill_installs_and_is_read_back() {
+    let t = Tmp::new();
+    let s = svc(&t);
+    let archive = t.0.join("note-taker.zip");
+    let manifest = br#"{"id":"note-taker","name":"Note Taker","version":"1.0","description":"Notes"}"#;
+    zip_file(
+        &archive,
+        &[
+            ("note-taker/manifest.json", manifest),
+            ("note-taker/SKILL.md", b"Keep concise notes."),
+            ("note-taker/references/example.md", b"Reference material."),
+        ],
+    );
+
+    let installed = s.install(&archive).unwrap();
+    assert_eq!(installed.skill_id, "note-taker");
+    assert_eq!(
+        s.registry.get("note-taker").unwrap().1,
+        "Keep concise notes."
+    );
+    assert_eq!(s.list_installed().len(), 1);
+    assert!(fs::read_dir(s.registry.root()).unwrap().flatten().all(|entry| {
+        !entry.file_name().to_string_lossy().starts_with(".skill-install-")
+    }));
+}
+
+#[test]
+fn zip_slip_absolute_windows_and_backslash_paths_are_rejected() {
+    let t = Tmp::new();
+    let s = svc(&t);
+    let names = [
+        "../escape.txt",
+        "/absolute.txt",
+        "C:/Windows/escape.txt",
+        r"folder\\escape.txt",
+    ];
+    for (index, name) in names.iter().enumerate() {
+        let archive = t.0.join(format!("unsafe-{index}.zip"));
+        zip_file(&archive, &[(name, b"outside")]);
+        assert!(s.install(&archive).is_err(), "{name}");
+    }
+    assert!(!t.0.join("escape.txt").exists());
+    assert!(!t.0.join("absolute.txt").exists());
+    assert!(s.list_installed().is_empty());
+}
+
+#[test]
+fn zip_symlinks_and_expanded_size_bombs_are_rejected() {
+    let t = Tmp::new();
+    let s = svc(&t);
+
+    let link_archive = t.0.join("symlink.zip");
+    let file = File::create(&link_archive).unwrap();
+    let mut link_zip = zip::ZipWriter::new(file);
+    link_zip
+        .add_symlink(
+            "payload/leak.txt",
+            "../../outside.txt",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+    link_zip.finish().unwrap();
+    assert!(s.install(&link_archive).is_err());
+
+    let oversized_archive = t.0.join("oversized.zip");
+    let oversized = vec![b'x'; MAX_FILE_BYTES as usize + 1];
+    zip_file(&oversized_archive, &[("blob.bin", &oversized)]);
+    assert!(s.install(&oversized_archive).is_err());
+    assert!(s.list_installed().is_empty());
+}
+
+#[test]
+fn zip_archive_entry_and_total_file_limits_are_enforced() {
+    let t = Tmp::new();
+    let s = svc(&t);
+    let archive = t.0.join("many-files.zip");
+    let manifest = br#"{"id":"many-files","name":"Many","version":"1"}"#;
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("manifest.json".into(), manifest.to_vec()),
+        ("SKILL.md".into(), b"Instructions".to_vec()),
+    ];
+    for index in 0..MAX_FILES {
+        files.push((format!("extra-{index}.txt"), vec![b'x'; 1]));
+    }
+    let borrowed: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, contents)| (name.as_str(), contents.as_slice()))
+        .collect();
+    zip_file(&archive, &borrowed);
+    assert!(s.install(&archive).is_err());
+    assert!(s.list_installed().is_empty());
 }
 
 #[test]
