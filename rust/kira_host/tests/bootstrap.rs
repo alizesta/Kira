@@ -292,3 +292,46 @@ fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
     assert_eq!(record["exit_code"], 0);
     assert_eq!(record["payload_kind"], "none");
 }
+
+#[test]
+fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.ollama_url = fake_ollama();
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let conv = call(&h, "chat.create_conversation", json!({"character_id": "kira"}))["payload"]
+        ["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    call(
+        &h,
+        "session.activate",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
+    );
+    let sub = call(
+        &h,
+        "chat.submit_message",
+        json!({"session_id": sid, "character_id": "kira", "text": "look",
+               "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}),
+    );
+    let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    let got = call(
+        &h,
+        "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": turn}),
+    );
+    assert_eq!(got["payload"]["attachments"][0]["name"], "a.txt", "{got}");
+    let other = call(
+        &h,
+        "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": "nope"}),
+    );
+    assert_eq!(other["payload"]["attachments"], json!([]));
+    h.close();
+    rt.shutdown();
+}

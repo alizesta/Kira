@@ -274,7 +274,6 @@ where
         }),
     )?;
     fixed(d, "chat.activity_snapshot", json!({"active": []}))?;
-    fixed(d, "chat.get_turn_attachments", json!({"attachments": []}))?;
     // fail closed: nothing is permitted until a Game Mode owner exists
     fixed(
         d,

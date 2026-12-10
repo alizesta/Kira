@@ -12,7 +12,7 @@ use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -76,6 +76,8 @@ pub struct ChatService {
     queues: Mutex<ChatQueues>,
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
+    /// (turn id, character, session, raw attachments); in memory only, newest last.
+    turn_attachments: Mutex<VecDeque<(String, String, String, Vec<Value>)>>,
     counter: AtomicU64,
     timeout: Duration,
 }
@@ -111,6 +113,7 @@ impl ChatService {
             queues: Mutex::new(ChatQueues::new(max_pending)),
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
+            turn_attachments: Mutex::new(VecDeque::new()),
             counter: AtomicU64::new(0),
             timeout: Duration::from_secs(120),
         })
@@ -202,6 +205,24 @@ impl ChatService {
         {
             let _ = self.registry.finish(&request_id, Outcome::Failed);
             return Err(bad("Unknown session or character"));
+        }
+        let raw: Vec<Value> = r
+            .payload
+            .get("attachments")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if !raw.is_empty() {
+            let mut keep = lock(&self.turn_attachments);
+            keep.push_back((
+                rid_text.clone(),
+                scope.character.as_str().into(),
+                scope.session.as_str().into(),
+                raw,
+            ));
+            while keep.len() > 8 {
+                keep.pop_front();
+            }
         }
         let job = Job {
             scope: scope.clone(),
@@ -400,6 +421,26 @@ impl ChatService {
     }
 }
 
+impl ChatService {
+    /// Attachments of one turn of this session, or empty when none were kept.
+    pub fn turn_attachments(&self, r: &CommandRequest) -> Result<Value, IpcError> {
+        let get = |k: &str| r.payload.get(k).and_then(Value::as_str).unwrap_or_default();
+        let (character, session, turn) = (get("character_id"), get("session_id"), get("turn_id"));
+        let found = lock(&self.turn_attachments)
+            .iter()
+            .rev()
+            .find(|(t, c, s, _)| t == turn && c == character && s == session)
+            .map(|(_, _, _, a)| a.clone())
+            .unwrap_or_default();
+        Ok(json!({"attachments": found}))
+    }
+}
+
 pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String> {
+    let s2 = Arc::clone(&svc);
+    d.register(
+        "chat.get_turn_attachments",
+        Box::new(move |r| s2.turn_attachments(r)),
+    )?;
     d.register("chat.submit_message", Box::new(move |r| svc.submit(r)))
 }
