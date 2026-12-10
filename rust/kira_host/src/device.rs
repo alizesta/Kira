@@ -6,11 +6,12 @@ use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
-use kira_app::voice::{VoiceHandle, VoicePhase, VoiceSpeakRequest};
+use kira_app::voice::{GeminiLiveConfig, VoiceHandle, VoicePhase, VoiceSpeakRequest};
 use kira_app::device_inventory::DeviceInventoryHandle;
+use kira_app::character_profiles::{CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
 use kira_voice_runtime::VoiceRoute;
 use serde_json::{json, Value};
-use kira_voice_runtime::LocalVoiceConfig;
+use kira_voice_runtime::{LocalVoiceConfig, VoiceRoute};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -380,16 +381,19 @@ impl ConsoleLog {
     }
 }
 
-pub fn register<A>(
+pub fn register<A, R, C>(
     d: &mut Dispatcher,
     h: SettingsHandle<A>,
     console: std::sync::Arc<ConsoleLog>,
     voice: VoiceHandle,
     device_inventory: DeviceInventoryHandle,
+    profiles: CharacterProfileHandle<R, C>,
     data_dir: PathBuf,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
 {
     // ---- vision configuration (real, via Settings; protected keys need a one-shot grant)
     let set = move |h: &SettingsHandle<A>, key: &str, v: Value| -> Result<(), IpcError> {
