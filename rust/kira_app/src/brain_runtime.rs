@@ -339,6 +339,64 @@ mod tests {
         runtime.shutdown();
     }
 
+
+    #[test]
+    fn concurrent_completed_turns_retry_without_losing_state_updates() {
+        use std::sync::{Barrier, atomic::AtomicUsize};
+
+        struct RendezvousMemory {
+            barrier: Barrier,
+            calls: AtomicUsize,
+        }
+        impl UserNameReader for RendezvousMemory {
+            fn current_user_name(
+                &self,
+                _character_id: &CharacterId,
+            ) -> Result<Option<String>, UserNameLookupUnavailable> {
+                if self.calls.fetch_add(1, Ordering::SeqCst) < 2 {
+                    self.barrier.wait();
+                }
+                Ok(None)
+            }
+        }
+
+        let temp = TempDirectory::new();
+        let service = BrainRuntimeService::new(&temp.0);
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+
+        let reader = Arc::new(RendezvousMemory {
+            barrier: Barrier::new(2),
+            calls: AtomicUsize::new(0),
+        });
+        let mut workers = Vec::new();
+        for _ in 0..2 {
+            let handle = handle.clone();
+            let reader = Arc::clone(&reader);
+            workers.push(std::thread::spawn(move || {
+                handle.review_completed_turn(
+                    CharacterId::new("kira").unwrap(),
+                    &BrainDecision::default(),
+                    "A plain response.",
+                    &[],
+                    Some("chat"),
+                    false,
+                    reader.as_ref(),
+                    10_000.0,
+                )
+            }));
+        }
+        for worker in workers {
+            assert!(worker.join().unwrap().is_ok());
+        }
+        let status = handle
+            .status(CharacterId::new("kira").unwrap(), 10_001.0, &[])
+            .unwrap();
+        assert_eq!(status.turn, 2);
+        runtime.shutdown();
+    }
+
     #[test]
     fn brain_off_does_not_write_completed_turn_and_reset_preserves_other_characters() {
         let temp = TempDirectory::new();
