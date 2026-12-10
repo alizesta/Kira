@@ -87,3 +87,27 @@ where
         }),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::VOICE_KEYS;
+    use std::collections::HashSet;
+
+    #[test]
+    fn voice_settings_allowlist_covers_the_desktop_voice_controls_without_duplicates() {
+        let keys = [
+            "voice_engine", "gemini_live_provider", "gemini_live_model",
+            "gemini_live_proactive_audio", "gemini_voice", "voice_local_fallback",
+            "voice_native_components", "voice_rate", "voice_volume", "mic_device",
+            "output_device", "mic_gain", "mic_sensitivity", "wake_timeout", "barge_in",
+            "speak_replies", "stream_speech", "local_voice_asr", "local_voice_asr_backend",
+            "realtime_asr_enabled", "tts_engine", "default_tts_backend", "local_voice_tts",
+            "local_voice_asr_model", "local_voice_tts_model", "stt_language",
+        ];
+        let unique = VOICE_KEYS.iter().copied().collect::<HashSet<_>>();
+        assert_eq!(unique.len(), VOICE_KEYS.len());
+        for key in keys {
+            assert!(VOICE_KEYS.contains(&key), "missing Voice setting key: {key}");
+        }
+    }
+}
