@@ -6,7 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
-use std::sync::{Arc};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use tauri::{Emitter, Manager, State};
@@ -74,7 +74,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         let _ = write_redacted_panic_notice(&mut output);
     }));
 
-    let mut app = tauri::Builder::default()
+    let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![kira_host_dispatch])
         .build(tauri::generate_context!())?;
 
@@ -117,7 +117,10 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
 
 fn main() -> ExitCode {
     match run() {
-        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        Ok(code) => match u8::try_from(code) {
+            Ok(code) => ExitCode::from(code),
+            Err(_) => ExitCode::FAILURE,
+        },
         Err(error) => {
             eprintln!("Kira desktop host failed to start: {error}");
             ExitCode::FAILURE
