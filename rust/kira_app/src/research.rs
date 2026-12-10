@@ -843,8 +843,11 @@ impl ResearchRepository for SqliteResearchRepository {
 
     fn clear(&self, scope: &ResearchScope) -> Result<(), ResearchError> {
         let mut state = self.state();
-        let transaction = state
-            .connection
+        let SqliteResearchState {
+            connection,
+            sessions,
+        } = &mut *state;
+        let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| ResearchError::Repository("database transaction"))?;
         transaction
@@ -856,14 +859,17 @@ impl ResearchRepository for SqliteResearchRepository {
         transaction
             .commit()
             .map_err(|_| ResearchError::Repository("database commit"))?;
-        state.sessions.remove(scope);
+        sessions.remove(scope);
         Ok(())
     }
 
     fn prune_expired(&self, older_than: i64) -> Result<usize, ResearchError> {
         let mut state = self.state();
-        let transaction = state
-            .connection
+        let SqliteResearchState {
+            connection,
+            sessions,
+        } = &mut *state;
+        let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| ResearchError::Repository("database transaction"))?;
         let removed = transaction
@@ -875,7 +881,7 @@ impl ResearchRepository for SqliteResearchRepository {
         transaction
             .commit()
             .map_err(|_| ResearchError::Repository("database commit"))?;
-        state.sessions.retain(|_, session| session.updated_at >= older_than);
+        sessions.retain(|_, session| session.updated_at >= older_than);
         Ok(removed)
     }
 }
