@@ -10,6 +10,8 @@ use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+
+mod data_dir;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use serde_json::Value;
@@ -175,7 +177,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         })
         .build(tauri::generate_context!())?;
 
-    let data_dir = app.path().app_data_dir()?;
+    let data_dir = data_dir::resolve_data_dir(app.path().app_data_dir()?)?;
     let (host, mut runtime) = Host::start(HostConfig::new(data_dir)).map_err(io::Error::other)?;
     let host = Arc::new(host);
 
