@@ -729,7 +729,7 @@ impl ResearchRepository for SqliteResearchRepository {
                         params![
                             scope.character.as_str(),
                             scope.session.as_str(),
-                            SESSION_SCHEMA_VERSION,
+                            i64::from(SESSION_SCHEMA_VERSION),
                             session.updated_at,
                             payload
                         ],
@@ -1324,8 +1324,11 @@ impl ResearchStore {
             if session.status == ResearchStatus::Running && session.run_started_at.is_none() {
                 session.pause_at(mono, wall, "recovered_after_restart");
             }
-            output = Some(update(session, wall, mono)?);
+            let update_result = update(session, wall, mono);
+            // A rejected operation still accounts for active time before the repository commits
+            // its error-path state; pause/terminal transitions already clear the start instant.
             session.checkpoint_elapsed(mono);
+            output = Some(update_result?);
             Ok(())
         })?;
         output.ok_or(ResearchError::Repository("research operation returned no value"))
