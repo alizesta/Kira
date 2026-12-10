@@ -825,6 +825,9 @@ impl ResearchStore {
             } else if let Some(session) = slot.as_mut() {
                 if session.status == ResearchStatus::Running && session.run_started_at.is_none() {
                     session.pause_at(mono, now, "recovered_after_restart");
+                } else if session.status == ResearchStatus::Running {
+                    session.checkpoint_elapsed(mono);
+                    session.updated_at = now;
                 }
                 result = Some(session.clone());
             }
