@@ -444,6 +444,11 @@ impl VoiceHandle {
             state.last_error_message = Some(error.safe_message());
             self.shared.changed.notify_all();
         }
+        enqueue_voice_event(&self.events, json!({
+            "kind": "error",
+            "code": error.code(),
+            "message": error.safe_message()
+        }));
     }
 
     fn finish_open(&self, opened: Result<ActiveVoiceSession, VoiceError>) -> Result<(), VoiceError> {
@@ -461,6 +466,10 @@ impl VoiceHandle {
         state.opening = false;
         let result = match opened {
             Ok(session) if state.phase == VoicePhase::Ready => {
+                enqueue_voice_event(&self.events, json!({
+                    "kind": "started",
+                    "route": session.route().as_str()
+                }));
                 state.session = Some(session);
                 state.cancel_requested = false;
                 state.last_error_code = None;
@@ -473,6 +482,11 @@ impl VoiceHandle {
                 state.phase = if cancelled { VoicePhase::Ready } else { VoicePhase::Stopped };
                 state.last_error_code = Some("voice.not_ready");
                 state.last_error_message = Some("Voice start was cancelled.");
+                enqueue_voice_event(&self.events, json!({
+                    "kind": "cancelled",
+                    "code": "voice.not_ready",
+                    "message": "Voice start was cancelled."
+                }));
                 drop(state);
                 drop(session);
                 self.shared.changed.notify_all();
@@ -481,6 +495,11 @@ impl VoiceHandle {
             Err(error) => {
                 state.last_error_code = Some(error.code());
                 state.last_error_message = Some(error.safe_message());
+                enqueue_voice_event(&self.events, json!({
+                    "kind": "error",
+                    "code": error.code(),
+                    "message": error.safe_message()
+                }));
                 if state.cancel_requested {
                     state.cancel_requested = false;
                     state.phase = VoicePhase::Ready;
@@ -923,11 +942,6 @@ impl VoiceRuntimeService {
                                         }
                                     }
                                     Err(error) => {
-                                        enqueue_voice_event(&events, json!({
-                                            "kind": "error",
-                                            "code": error.code(),
-                                            "message": error.safe_message()
-                                        }));
                                         handle.record_error(&error);
                                         let _ = handle.close_active();
                                     }
@@ -945,11 +959,6 @@ impl VoiceRuntimeService {
                                         }
                                     }
                                     Err(error) => {
-                                        enqueue_voice_event(&events, json!({
-                                            "kind": "error",
-                                            "code": error.code(),
-                                            "message": error.safe_message()
-                                        }));
                                         handle.record_error(&error);
                                         let _ = handle.close_active();
                                     }
