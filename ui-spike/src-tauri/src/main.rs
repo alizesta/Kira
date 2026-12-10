@@ -2,6 +2,7 @@
 
 use kira_app::diagnostics::HealthStatus;
 use kira_host::bootstrap::{iso_now, Host, HostConfig};
+use serde_json::Value;
 use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::ExitCode;
@@ -10,9 +11,12 @@ use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-use tauri::{Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Listener, Manager, State, WindowEvent};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
+const NATIVE_SETTINGS_EVENT: &str = "kira-native-settings";
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
 
@@ -23,6 +27,14 @@ fn kira_host_dispatch(host: State<'_, Arc<Host>>, raw_json: String) -> String {
 
 fn write_redacted_panic_notice(output: &mut impl Write) -> io::Result<()> {
     writeln!(output, "Kira desktop host: panic captured; details redacted")
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 fn start_event_forwarder(
@@ -83,8 +95,74 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         let _ = write_redacted_panic_notice(&mut output);
     }));
 
+    let close_to_tray = Arc::new(AtomicBool::new(false));
+    let close_to_tray_for_window = Arc::clone(&close_to_tray);
+    let close_to_tray_for_setup = Arc::clone(&close_to_tray);
+
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![kira_host_dispatch])
+        .on_window_event(move |window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if close_to_tray_for_window.load(Ordering::Acquire) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .setup(move |app| {
+            let settings_state = Arc::clone(&close_to_tray_for_setup);
+            let _settings_listener = app.listen(NATIVE_SETTINGS_EVENT, move |event| {
+                if let Ok(payload) = serde_json::from_str::<Value>(event.payload()) {
+                    if let Some(enabled) = payload.get("close_to_tray").and_then(Value::as_bool) {
+                        settings_state.store(enabled, Ordering::Release);
+                    }
+                }
+            });
+
+            let icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or_else(|| io::Error::other("Kira application icon is missing"))?;
+            let show_item = MenuItem::with_id(app, "show", "Show Kira", true, None::<&str>)?;
+            let hide_item = MenuItem::with_id(app, "hide", "Hide Kira", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Kira", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
+
+            let tray = TrayIconBuilder::new()
+                .icon(icon)
+                .tooltip("Kira")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show" => show_main_window(app),
+                    "hide" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        }
+                    ) {
+                        show_main_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            let _ = app.manage(tray);
+            Ok(())
+        })
         .build(tauri::generate_context!())?;
 
     let data_dir = app.path().app_data_dir()?;

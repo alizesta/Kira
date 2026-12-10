@@ -6,6 +6,7 @@ import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
+import NativeTitlebar from "./components/NativeTitlebar.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
@@ -41,8 +42,9 @@ function AppContent() {
       const bridge = window.kiraBridge;
       if (!bridge || typeof bridge.dispatch !== "function") return;
       const client = createQWebChannelSettingsClient(bridge);
-      void client.get(["ui_lang"]).then(snapshot => {
+      void client.get(["ui_lang", "close_to_tray"]).then(snapshot => {
         if (active && (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en")) setLocale(snapshot.ui_lang);
+        void window.kiraShell?.updateSettings?.({ close_to_tray: snapshot.close_to_tray === true });
       }).catch(() => {});
     };
     window.addEventListener("kira-qt-bridge-ready", loadSavedLocale);
@@ -87,6 +89,7 @@ function AppContent() {
 
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
+    <NativeTitlebar locale={locale} />
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
         <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>

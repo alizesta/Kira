@@ -24,6 +24,29 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 @media(prefers-reduced-transparency:reduce){.glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#17112bf7}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 
+/* Native Tauri chrome: custom Kira titlebar, OS-driven resize edges and live DPI scale. */
+.app.kira-app{display:flex;flex-direction:column;min-height:100vh;padding:0 clamp(12px,2.5vw,36px) 14px;--kira-dpi-scale:1}
+.kira-titlebar{height:42px;min-height:42px;margin:0 calc(-1 * clamp(12px,2.5vw,36px)) 14px;padding:0 12px;display:flex;align-items:center;gap:12px;background:rgba(13,10,29,.94);border-bottom:1px solid rgba(157,125,255,.3);box-shadow:0 4px 22px rgba(0,0,0,.22);color:#eeeaff;user-select:none;-webkit-user-select:none}
+.kira-titlebar-brand{display:flex;align-items:center;gap:9px;padding:0 8px;color:#d8c8ff;font-size:12px;font-weight:800;letter-spacing:2px;white-space:nowrap}
+.kira-titlebar-brand span{font-size:18px;color:#b99aff;text-shadow:0 0 14px rgba(185,154,255,.7)}
+.kira-titlebar-drag{height:100%;flex:1;min-width:12px}
+.kira-titlebar-actions{display:flex;align-items:center;gap:4px}
+.kira-titlebar-actions button{width:38px;height:29px;border:0;border-radius:7px;background:transparent;color:#d9d5f2;font-size:16px;line-height:1;cursor:pointer}
+.kira-titlebar-actions button:hover{background:rgba(130,110,220,.28)}
+.kira-titlebar-actions button.is-close:hover{background:#c94062;color:#fff}
+.kira-titlebar-actions button:focus-visible{outline:2px solid #a88aff;outline-offset:2px}
+.kira-resize-handles{position:fixed;inset:0;z-index:5000;pointer-events:none}
+.kira-resize-handle{position:absolute;pointer-events:auto;background:transparent;touch-action:none}
+.kira-resize-handle.n,.kira-resize-handle.s{left:8px;right:8px;height:5px;cursor:ns-resize}
+.kira-resize-handle.n{top:0}.kira-resize-handle.s{bottom:0}
+.kira-resize-handle.e,.kira-resize-handle.w{top:8px;bottom:8px;width:5px;cursor:ew-resize}
+.kira-resize-handle.e{right:0}.kira-resize-handle.w{left:0}
+.kira-resize-handle.ne,.kira-resize-handle.nw,.kira-resize-handle.se,.kira-resize-handle.sw{width:10px;height:10px}
+.kira-resize-handle.ne{top:0;right:0;cursor:nesw-resize}.kira-resize-handle.nw{top:0;left:0;cursor:nwse-resize}
+.kira-resize-handle.se{right:0;bottom:0;cursor:nwse-resize}.kira-resize-handle.sw{left:0;bottom:0;cursor:nesw-resize}
+.kira-app>.layout{width:100%;min-height:calc(100vh - 182px)}
+@media(max-width:720px){.app.kira-app{padding:0 9px 12px}.kira-titlebar{margin:0 -9px 10px}.kira-app>.layout{min-height:calc(100vh - 150px)}}
+
 
 /* Task 3: navigation states, truthful preview pages, and static AvatarSlot. */
 .nav button { position: relative; }
