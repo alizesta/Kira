@@ -74,7 +74,7 @@ pub struct BrainRuntimeService {
 impl BrainRuntimeService {
     pub fn new(data_directory: impl Into<PathBuf>) -> Self {
         Self {
-            repository: Arc::new(BrainStateRepository::new(data_directory)),
+            repository: Arc::new(BrainStateRepository::new_shadow(data_directory)),
             ready: Arc::new(AtomicBool::new(false)),
         }
     }
