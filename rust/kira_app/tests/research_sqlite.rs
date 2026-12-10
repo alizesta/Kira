@@ -1,5 +1,5 @@
 use kira_app::research::{
-    ResearchError, ResearchLimits, ResearchRepository, ResearchScope, ResearchStatus, ResearchStore,
+    ResearchError, ResearchLimits, ResearchScope, ResearchStatus, ResearchStore,
     SearchHit, SearchKind, SqliteResearchRepository,
 };
 use kira_core::kernel::{Clock, ManualClock, MonotonicClock, SessionId};
