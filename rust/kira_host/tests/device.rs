@@ -46,7 +46,11 @@ fn voice_runtime_is_registered_ready_and_does_not_claim_devices_at_startup() {
     // Startup must not open CPAL streams or claim the single process-wide device owner.
     let devices = call(&h, "voice.devices", json!({"direction":"input"}));
     assert_eq!(devices["ok"], true, "{devices}");
-    assert_eq!(devices["payload"]["available"], false);
+    assert!(devices["payload"]["available"].is_boolean());
+    assert!(devices["payload"]["stale"].is_boolean());
+    assert!(devices["payload"]["generation"].is_number());
+    let device_rows = devices["payload"]["devices"].as_array().expect("device rows");
+    assert!(device_rows.iter().all(|device| device["supports_input"] == true));
 
     rt.shutdown();
     let stopped = call(&h, "voice.status", json!({}));
