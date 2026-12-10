@@ -594,7 +594,17 @@ where
                 .and_then(|value| value.as_array().cloned())
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|value| value.as_str().map(str::to_owned))
+                .filter_map(|entry| match entry {
+                    Value::String(value) => Some(value),
+                    Value::Object(fields) => {
+                        let kind = fields.get("kind").or_else(|| fields.get("type"))
+                            .and_then(Value::as_str)?;
+                        let value = fields.get("value").or_else(|| fields.get("pattern"))
+                            .and_then(Value::as_str)?;
+                        Some(format!("{kind}:{value}"))
+                    }
+                    _ => None,
+                })
                 .collect::<Vec<_>>();
             let profile = setting_string(&capture_settings, "eye_mode_profile")
                 .unwrap_or_else(|_| "economic".to_owned());
