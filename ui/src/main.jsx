@@ -10,6 +10,10 @@ import "./reference.css";
 import "./neon.css";
 import "./settings-neon.css";
 
+if (new URLSearchParams(window.location.search).get("window") === "companion") {
+  document.documentElement.dataset.kiraCompanion = "true";
+}
+
 installTauriCompatibilityBridge();
 installNativePlatform();
 
