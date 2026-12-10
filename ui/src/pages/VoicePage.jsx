@@ -915,13 +915,13 @@ export default function VoicePage() {
         <div className="kira-voice-field">
           <span>{t.voiceId}</span>
           <GlassField value={profileDraft.voice_id} disabled={globalBusy || profileBusy || !selectedCharacterId}
-            placeholder={fa ? "مثلاً mana یا مسیر فایل مدل" : "e.g. mana or a model file path"}
+            placeholder={fa ? "مثلاً mana یا مسیر فایل مدل" : "e.g. mana or a model file path"} aria-label={t.voiceId}
             onChange={event => setProfileDraft(previous => ({ ...previous, voice_id: event.target.value }))} />
         </div>
         {profileDraft.engine === "kitten" && <div className="kira-voice-field">
           <span>{t.model}</span>
           <GlassField value={profileDraft.model} disabled={globalBusy || profileBusy || !selectedCharacterId}
-            placeholder="mini"
+            placeholder="mini" aria-label={t.model}
             onChange={event => setProfileDraft(previous => ({ ...previous, model: event.target.value }))} />
         </div>}
         <div className="kira-voice-actions">
