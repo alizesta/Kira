@@ -36,19 +36,64 @@ fn fixed(d: &mut Dispatcher, name: &str, v: Value) -> Result<(), String> {
     d.register(name, Box::new(move |_| Ok(v.clone())))
 }
 
-const VISION_KEYS: [&str; 8] = [
+const VISION_KEYS: [&str; 9] = [
     "desktop_vision_enabled",
     "eye_mode_profile",
     "eye_live_min_interval_seconds",
     "eye_live_max_frames_per_minute",
     "desktop_vision_monitor_id",
     "desktop_vision_allowlist",
+    "desktop_vision_blocklist",
     "desktop_vision_ocr_enabled",
     "vision_ocr_in_game_mode",
 ];
 
 fn p<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a Value> {
     r.payload.get(k)
+}
+
+fn parse_vision_rules(value: Value) -> Vec<String> {
+    fn add_entry(entry: Value, output: &mut Vec<String>) {
+        match entry {
+            Value::String(value) if !value.trim().is_empty() => output.push(value),
+            Value::Object(fields) => {
+                let kind = fields.get("kind").or_else(|| fields.get("type"))
+                    .and_then(Value::as_str);
+                let value = fields.get("value").or_else(|| fields.get("pattern"))
+                    .and_then(Value::as_str);
+                if let (Some(kind), Some(value)) = (kind, value) {
+                    if ["exe", "title", "path"].contains(&kind) && !value.trim().is_empty() {
+                        output.push(format!("{kind}:{value}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut output = Vec::new();
+    match value {
+        Value::Array(entries) => {
+            for entry in entries { add_entry(entry, &mut output); }
+        }
+        Value::Object(entries) => {
+            for (kind, rules) in entries {
+                if !["exe", "title", "path"].contains(&kind.as_str()) { continue; }
+                match rules {
+                    Value::String(value) => add_entry(json!({"kind":kind,"value":value}), &mut output),
+                    Value::Array(values) => {
+                        for value in values {
+                            if let Some(value) = value.as_str() {
+                                add_entry(json!({"kind":kind,"value":value}), &mut output);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    output
 }
 
 fn voice_configuration_error() -> IpcError {
@@ -589,26 +634,11 @@ where
                     false,
                 ));
             }
-            let allowlist = setting_value(&capture_settings, "desktop_vision_allowlist")
-                .ok()
-                .and_then(|value| value.as_array().cloned())
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|entry| match entry {
-                    Value::String(value) => Some(value),
-                    Value::Object(fields) => {
-                        let kind = fields.get("kind").or_else(|| fields.get("type"))
-                            .and_then(Value::as_str)?;
-                        let value = fields.get("value").or_else(|| fields.get("pattern"))
-                            .and_then(Value::as_str)?;
-                        Some(format!("{kind}:{value}"))
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
+            let allowlist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_allowlist")?);
+            let blocklist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_blocklist")?);
             let profile = setting_string(&capture_settings, "eye_mode_profile")
                 .unwrap_or_else(|_| "economic".to_owned());
-            let captured = capture_handle.capture(profile, allowlist).map_err(|error| {
+            let captured = capture_handle.capture(profile, allowlist, blocklist).map_err(|error| {
                 IpcError::new(error.code(), error.safe_message(), false)
             })?;
             let size = captured.jpeg.len();
