@@ -258,6 +258,54 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
     })
 }
 
+fn build_gemini_live_setup_payload(
+    model: &str,
+    voice_name: &str,
+    language: Option<&str>,
+    instruction: &mut String,
+) -> String {
+    let max_bytes = 48 * 1024;
+    if instruction.len() > max_bytes {
+        let mut boundary = max_bytes;
+        while !instruction.is_char_boundary(boundary) {
+            boundary -= 1;
+        }
+        instruction.truncate(boundary);
+    }
+    let mut speech_config = json!({
+        "voiceConfig": {
+            "prebuiltVoiceConfig": { "voiceName": voice_name }
+        }
+    });
+    let mut input_transcription = json!({});
+    if let Some(language) = language {
+        speech_config["languageCode"] = json!(language);
+        input_transcription["languageCodes"] = json!([language]);
+    }
+    json!({
+        "setup": {
+            "model": format!("models/{}", model.trim_start_matches("models/")),
+            "responseModalities": ["AUDIO"],
+            "speechConfig": speech_config,
+            "inputAudioTranscription": input_transcription,
+            "outputAudioTranscription": {},
+            "realtimeInputConfig": {
+                "automaticActivityDetection": {
+                    "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+                    "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
+                    "prefixPaddingMs": 40,
+                    "silenceDurationMs": 480
+                },
+                "activityHandling": "START_OF_ACTIVITY_INTERRUPTS",
+                "turnCoverage": "TURN_INCLUDES_ONLY_ACTIVITY"
+            },
+            "systemInstruction": {
+                "parts": [{ "text": instruction }]
+            }
+        }
+    }).to_string()
+}
+
 fn gemini_live_config<A, R, C>(
     settings: &SettingsHandle<A>,
     profiles: &CharacterProfileHandle<R, C>,
@@ -309,42 +357,7 @@ where
         "You are {} (character id: {}). {}\n\n{}\n\n         This is Kira's direct real-time voice conversation. Preserve the active character identity,          relationship, temperament and speaking style. Do not present yourself as a generic assistant.          Respond in natural conversational Persian when the user speaks Persian; otherwise match the          language the user is speaking. Never claim to see a screen or hear content that was not sent.",
         profile.name, profile.id, profile.description, profile.system_prompt
     );
-    if instruction.len() > 48 * 1024 {
-        instruction.truncate(48 * 1024);
-    }
-
-    let mut speech_config = json!({
-        "voiceConfig": {
-            "prebuiltVoiceConfig": { "voiceName": voice_name }
-        }
-    });
-    let mut input_transcription = json!({});
-    if let Some(language) = language {
-        speech_config["languageCode"] = json!(language);
-        input_transcription["languageCodes"] = json!([language]);
-    }
-    let setup = json!({
-        "setup": {
-            "model": format!("models/{model}"),
-            "responseModalities": ["AUDIO"],
-            "speechConfig": speech_config,
-            "inputAudioTranscription": input_transcription,
-            "outputAudioTranscription": {},
-            "realtimeInputConfig": {
-                "automaticActivityDetection": {
-                    "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
-                    "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
-                    "prefixPaddingMs": 40,
-                    "silenceDurationMs": 480
-                },
-                "activityHandling": "START_OF_ACTIVITY_INTERRUPTS",
-                "turnCoverage": "TURN_INCLUDES_ONLY_ACTIVITY"
-            },
-            "systemInstruction": {
-                "parts": [{ "text": instruction }]
-            }
-        }
-    });
+    let setup_payload = build_gemini_live_setup_payload(&model, &voice_name, language, &mut instruction);
     let mic_gain = (setting_value(settings, "mic_gain").ok()
         .and_then(|value| value.as_f64()).unwrap_or(100.0) / 100.0).clamp(0.5, 3.0) as f32;
     let output_gain = setting_value(settings, "voice_volume").ok()
@@ -352,7 +365,7 @@ where
 
     Some(GeminiLiveConfig {
         api_key,
-        setup_payload: setup.to_string(),
+        setup_payload,
         input_device: setting_string(settings, "mic_device").ok()?,
         output_device: setting_string(settings, "output_device").ok()?,
         mic_gain,
