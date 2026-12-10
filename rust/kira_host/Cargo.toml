@@ -10,6 +10,9 @@ license = "LicenseRef-Proprietary"
 kira-core = { path = "../kira-core" }
 kira-app = { path = "../kira_app" }
 kira-voice-runtime = { path = "../kira_voice_runtime" }
+kira-vision = { path = "../kira_vision" }
+base64 = "0.22.1"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 kira-emotional-engine = { path = "../emotional_engine" }
 kira-ipc = { path = "../kira_ipc" }
 kira-chat = { path = "../kira_chat" }
@@ -24,3 +27,11 @@ path = "src/main.rs"
 [dev-dependencies]
 tempfile = "3"
 rusqlite = { version = "0.32", features = ["bundled"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
