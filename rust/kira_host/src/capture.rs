@@ -303,8 +303,14 @@ fn capture_approved_foreground_window(
     blocklist: &[String],
 ) -> Result<CaptureResult, CaptureError> {
     let (window, hwnd) = foreground_window_info()?;
-    if !monitor_id.trim().is_empty() && monitor_device_name(hwnd)? != monitor_id {
-        return Err(CaptureError::PrivacyDenied);
+    if !monitor_id.trim().is_empty() {
+        let actual = monitor_device_name(hwnd)?;
+        let normalize = |value: &str| {
+            value.trim().trim_start_matches(r"\\.\").to_ascii_lowercase()
+        };
+        if normalize(&actual) != normalize(monitor_id) {
+            return Err(CaptureError::PrivacyDenied);
+        }
     }
     let mut extra_block = Vec::new();
     for entry in blocklist {
