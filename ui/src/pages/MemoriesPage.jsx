@@ -29,6 +29,7 @@ export default function MemoriesPage({ lang }) {
   const [editDraft, setEditDraft] = useState("");
   const [pendingDeleteId, setPendingDeleteId] = useState("");
   const [confirmForgetAll, setConfirmForgetAll] = useState(false);
+  const [confirmForgetConversation, setConfirmForgetConversation] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -140,6 +141,22 @@ export default function MemoriesPage({ lang }) {
     }
   };
 
+  const forgetConversation = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = record(await call("memory.forget_conversation", { character_id: characterId }, characterId));
+      if (!Number.isFinite(Number(result.forgotten))) throw new Error(fa ? "هسته پاک‌سازی حافظه گفتگو را تأیید نکرد." : "Core did not confirm conversation-memory cleanup.");
+      setConfirmForgetConversation(false);
+      await loadItems();
+      setStatus(fa ? String(result.forgotten) + " حافظه گفتگو پاک شد." : String(result.forgotten) + " conversation memories cleared.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "پاک‌سازی حافظه گفتگو ناموفق بود." : "Conversation-memory cleanup failed."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const forgetAll = async () => {
     setBusy(true);
     setError("");
@@ -171,6 +188,7 @@ export default function MemoriesPage({ lang }) {
       <GlassField value={search} disabled={loading} onChange={event => setSearch(event.target.value)} placeholder={fa ? "جست‌وجو در حافظه‌ها…" : "Search memories…"} />
       <label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> {fa ? "نمایش بایگانی‌شده‌ها" : "Show archived"}</label>
       <GlassButton tone="neutral" disabled={loading || busy} onClick={() => void loadItems()}><Icon name="refresh" size={16} /> {fa ? "بازخوانی" : "Reload"}</GlassButton>
+      <GlassButton tone="neutral" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetConversation(true)}>{fa ? "فراموش‌کردن حافظه گفتگو" : "Forget conversation"}</GlassButton>
       <GlassButton tone="danger" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetAll(true)}>{fa ? "فراموش‌کردن همه" : "Forget all"}</GlassButton>
     </div>
     {error && <p className="kira-home-error" role="alert">{error}</p>}
@@ -205,6 +223,16 @@ export default function MemoriesPage({ lang }) {
         </GlassPanel>;
       })}
     </div>
+    {confirmForgetConversation && <div className="kira-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmForgetConversation(false); }}>
+      <section className="kira-dialog" role="alertdialog" aria-modal="true" aria-labelledby="kira-forget-conversation-title">
+        <h2 id="kira-forget-conversation-title">{fa ? "فراموش‌کردن حافظه‌های گفتگو؟" : "Forget conversation memories?"}</h2>
+        <p>{fa ? "حافظه‌های مرتبط با گفتگوی جاری این شخصیت پاک می‌شوند." : "Memories associated with this character's current conversation will be cleared."}</p>
+        <div className="kira-domain-actions">
+          <GlassButton tone="danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
+          <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetConversation(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
+        </div>
+      </section>
+    </div>}
     {confirmForgetAll && <div className="kira-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmForgetAll(false); }}>
       <section className="kira-dialog" role="alertdialog" aria-modal="true" aria-labelledby="kira-forget-title">
         <h2 id="kira-forget-title">{fa ? "پاک‌سازی همه حافظه‌ها؟" : "Forget all memories?"}</h2>
