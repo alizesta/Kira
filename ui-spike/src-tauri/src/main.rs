@@ -1,8 +1,161 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-fn main() {
-    if let Err(error) = tauri::Builder::default().run(tauri::generate_context!()) {
-        eprintln!("Kira desktop host failed to start: {error}");
-        std::process::exit(1);
+use kira_host::bootstrap::{iso_now, Host, HostConfig};
+use std::io::{self, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver};
+use std::sync::{Arc};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+use tauri::{Emitter, Manager, State};
+
+const EVENT_CHANNEL: &str = "kira-ipc-event";
+const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
+
+#[tauri::command]
+fn kira_host_dispatch(host: State<'_, Arc<Host>>, raw_json: String) -> String {
+    host.handle(&raw_json)
+}
+
+fn write_redacted_panic_notice(output: &mut impl Write) -> io::Result<()> {
+    writeln!(output, "Kira desktop host: panic captured; details redacted")
+}
+
+fn start_event_forwarder(
+    app: tauri::AppHandle,
+    host: Arc<Host>,
+) -> io::Result<(Arc<AtomicBool>, JoinHandle<()>, Receiver<()>)> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = Arc::clone(&stop);
+    let crash_evidence = host.crash_evidence_handle();
+    let (done_tx, done_rx) = sync_channel(1);
+
+    let worker = thread::Builder::new()
+        .name("kira-tauri-event-drain".to_owned())
+        .spawn(move || {
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                while !worker_stop.load(Ordering::Acquire) {
+                    for envelope in host.drain_events(&iso_now()) {
+                        // The frontend receives the original versioned IPC envelope unchanged.
+                        let _ = app.emit(EVENT_CHANNEL, envelope);
+                    }
+                    thread::sleep(EVENT_POLL_INTERVAL);
+                }
+            }));
+            let exit_code = Some(if outcome.is_ok() { 0 } else { 1 });
+            let _ = crash_evidence.try_record_worker_exit("tauri_event_drainer", exit_code);
+            let _ = done_tx.send(());
+        })?;
+
+    Ok((stop, worker, done_rx))
+}
+
+fn stop_event_forwarder(
+    stop: &AtomicBool,
+    worker: JoinHandle<()>,
+    done: &Receiver<()>,
+) {
+    stop.store(true, Ordering::Release);
+    if done.recv_timeout(EVENT_STOP_GRACE).is_ok() {
+        let _ = worker.join();
+    }
+    // A blocked event sink must not keep Runtime shutdown waiting indefinitely.
+}
+
+fn run() -> Result<i32, Box<dyn std::error::Error>> {
+    // Install a payload-free fallback before constructing the Host. The Runtime-owned
+    // Crash Evidence hook replaces it only after its bounded queue has started.
+    std::panic::set_hook(Box::new(|_| {
+        let stderr = io::stderr();
+        let mut output = stderr.lock();
+        let _ = write_redacted_panic_notice(&mut output);
+    }));
+
+    let mut app = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![kira_host_dispatch])
+        .build(tauri::generate_context!())?;
+
+    let data_dir = app.path().app_data_dir()?;
+    let (host, mut runtime) = Host::start(HostConfig::new(data_dir)).map_err(io::Error::other)?;
+    let host = Arc::new(host);
+
+    if host.install_crash_evidence_panic_hook().is_err() {
+        host.close();
+        runtime.shutdown();
+        return Err(io::Error::other("Crash Evidence panic hook could not be installed").into());
+    }
+
+    // Only the thread-safe Host is managed by Tauri. Runtime stays owned by this
+    // main-thread stack frame for its full lifetime; it is never sent to a worker.
+    if !app.manage(Arc::clone(&host)) {
+        host.close();
+        runtime.shutdown();
+        return Err(io::Error::other("Tauri Host state could not be registered").into());
+    }
+
+    let (stop, event_worker, event_done) =
+        match start_event_forwarder(app.handle().clone(), Arc::clone(&host)) {
+            Ok(worker) => worker,
+            Err(error) => {
+                host.close();
+                runtime.shutdown();
+                return Err(error.into());
+            }
+        };
+
+    let exit_code = app.run_return(|_, _| {});
+
+    stop_event_forwarder(&stop, event_worker, &event_done);
+    host.close();
+    runtime.shutdown();
+
+    Ok(exit_code)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        Err(error) => {
+            eprintln!("Kira desktop host failed to start: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_redacted_panic_notice;
+    use std::io::{self, Write};
+
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed"))
+        }
+    }
+
+    #[test]
+    fn redacted_panic_fallback_emits_only_a_fixed_payload_free_notice() {
+        let mut output = Vec::new();
+        write_redacted_panic_notice(&mut output).expect("write fixed notice");
+        let notice = String::from_utf8(output).expect("UTF-8 notice");
+        assert_eq!(
+            notice,
+            "Kira desktop host: panic captured; details redacted\n"
+        );
+        assert!(!notice.contains("secret panic payload"));
+    }
+
+    #[test]
+    fn redacted_panic_fallback_returns_io_errors_without_panicking() {
+        assert!(write_redacted_panic_notice(&mut FailingWriter).is_err());
     }
 }
