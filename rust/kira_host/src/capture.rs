@@ -329,7 +329,7 @@ impl Service for CaptureWorkerService {
             .spawn(move || {
                 let mut orchestrator = Orchestrator::new(
                     1,
-                    Duration::from_secs(2),
+                    Duration::from_secs(4),
                     Budget { per_minute: 10, min_interval: Duration::from_secs(1) },
                 );
                 let clock = std::time::Instant::now();
@@ -437,11 +437,12 @@ fn foreground_window_info() -> Result<(WindowInfo, windows_sys::Win32::Foundatio
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible,
     };
 
     unsafe {
         let hwnd: HWND = GetForegroundWindow();
-        if hwnd.is_null() {
+        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 {
             return Err(CaptureError::PrivacyDenied);
         }
         let mut rect = std::mem::zeroed();
