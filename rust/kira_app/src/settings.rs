@@ -1105,8 +1105,22 @@ where
         })
     }
 
-    /// Provider-only access: this method is crate-visible and must never be exposed as a Tauri command.
-    pub(crate) fn with_secret_for_provider<T>(
+    /// Registers a runtime (user-added) provider so its secret can be stored. Idempotent.
+    pub fn register_provider(&mut self, provider_id: &str) -> Result<(), SettingsError> {
+        if !valid_provider_id(provider_id) {
+            return Err(SettingsError::InvalidProvider);
+        }
+        let path = format!("providers.{provider_id}");
+        if read_path(&self.settings, &path).is_some_and(Value::is_object) {
+            return Ok(());
+        }
+        let mut next = self.settings.clone();
+        write_path(&mut next, &path, serde_json::json!({}))?;
+        self.persist(next)
+    }
+
+    /// Provider-only access: for provider drivers in the host; never expose it as an IPC/Tauri command.
+    pub fn with_secret_for_provider<T>(
         &self,
         key: &str,
         consume: impl FnOnce(&[u8]) -> T,

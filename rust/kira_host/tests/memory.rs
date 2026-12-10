@@ -301,7 +301,6 @@ fn provider_registry_crud_persists_and_protects_built_ins() {
     rt.shutdown();
 }
 
-
 #[test]
 fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
     let dir = tempfile::tempdir().unwrap();
@@ -382,11 +381,19 @@ fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
     let ren_current = call(&host, "emotion.current", json!({"character_id":"ren"}));
     assert_eq!(ren_current["ok"], true, "{ren_current}");
     assert_eq!(ren_current["payload"]["memory_count"], 1, "{ren_current}");
-    assert!(ren_sidecar.is_file(), "legacy Emotion sidecar source must be retained");
-    assert!(legacy_runtime.is_file(), "legacy runtime source must be retained");
+    assert!(
+        ren_sidecar.is_file(),
+        "legacy Emotion sidecar source must be retained"
+    );
+    assert!(
+        legacy_runtime.is_file(),
+        "legacy runtime source must be retained"
+    );
     assert!(legacy_mood.is_file(), "legacy mood source must be retained");
     assert!(
-        data.join("emotion_runtime").join("kira.emotion.sqlite3").is_file(),
+        data.join("emotion_runtime")
+            .join("kira.emotion.sqlite3")
+            .is_file(),
         "the existing RustEmotionRuntime database location must be reused"
     );
 

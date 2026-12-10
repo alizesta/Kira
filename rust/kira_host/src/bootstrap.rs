@@ -93,6 +93,20 @@ impl KeySource for EnvKey {
 struct Switch {
     ollama: OllamaProvider,
     gemini: GeminiProvider,
+    registry: Arc<crate::providers::RouteRegistry>,
+    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+}
+
+/// API key of one user provider, fetched per call from the Settings owner.
+struct ProviderKey {
+    provider: String,
+    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+}
+
+impl KeySource for ProviderKey {
+    fn key(&self) -> Option<String> {
+        (self.secret)(&self.provider)
+    }
 }
 
 impl ModelProvider for Switch {
@@ -106,7 +120,18 @@ impl ModelProvider for Switch {
         match route.provider.as_str() {
             "ollama" => self.ollama.stream(route, q, cancel, emit),
             "google" => self.gemini.stream(route, q, cancel, emit),
-            _ => Err(ProviderError::new("no_route", "unknown provider", false)),
+            other => match self.registry.user_provider(other) {
+                // user-added providers speak the OpenAI-compatible protocol
+                Some((url, local)) => {
+                    let keys = Arc::new(ProviderKey {
+                        provider: other.to_owned(),
+                        secret: self.secret.clone(),
+                    });
+                    kira_providers::openai::OpenAiProvider::new(&url, keys, !local)
+                        .stream(route, q, cancel, emit)
+                }
+                None => Err(ProviderError::new("no_route", "unknown provider", false)),
+            },
         }
     }
 }
@@ -148,7 +173,7 @@ pub struct Host {
     crash_evidence: CrashEvidenceHandle,
     diagnostics: DiagnosticsHandle,
     startup_health: StartupHealthHandle,
-    console: Arc<crate::device::ConsoleLog>, 
+    console: Arc<crate::device::ConsoleLog>,
 }
 
 /// The canonical baseline trait set Emotion requires for every character.
@@ -189,8 +214,7 @@ impl Host {
         let registry = Arc::new(RequestRegistry::new(32));
         let startup_health_service = StartupHealthRuntimeService::new();
         let startup_health = startup_health_service.handle();
-        let crash_service =
-            CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
+        let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
         let crash_evidence = crash_service.handle();
         let pservice = CharacterProfileRuntimeService::new(
             JsonFileCharacterProfileRepository::new(
@@ -255,13 +279,25 @@ impl Host {
             ),
             (
                 "ren",
-                cfg.data_dir.join("characters").join("ren").join("emotional_state.json"),
-                cfg.data_dir.join("characters").join("ren").join("legacy_mood.json"),
+                cfg.data_dir
+                    .join("characters")
+                    .join("ren")
+                    .join("emotional_state.json"),
+                cfg.data_dir
+                    .join("characters")
+                    .join("ren")
+                    .join("legacy_mood.json"),
             ),
             (
                 "mika",
-                cfg.data_dir.join("characters").join("mika").join("emotional_state.json"),
-                cfg.data_dir.join("characters").join("mika").join("legacy_mood.json"),
+                cfg.data_dir
+                    .join("characters")
+                    .join("mika")
+                    .join("emotional_state.json"),
+                cfg.data_dir
+                    .join("characters")
+                    .join("mika")
+                    .join("legacy_mood.json"),
             ),
         ]
         .into_iter()
@@ -328,15 +364,6 @@ impl Host {
         let store = Arc::new(SqliteChatStore::open(&cfg.data_dir.join("chat.db"))?);
         let hub = Arc::new(EventHub::new(2048));
         let events = hub.subscribe();
-        let gateway = Arc::new(ModelGateway::new(
-            Arc::new(Switch {
-                ollama: OllamaProvider::new(&cfg.ollama_url),
-                gemini: GeminiProvider::new(&cfg.gemini_url, Arc::new(EnvKey)),
-            }),
-            Arc::new(ProviderRuntimeState::new()),
-            Arc::new(SystemMonotonic::default()),
-            GatewayConfig::default(),
-        ));
         let table = Arc::new(vec![
             Route {
                 id: "ollama".into(),
@@ -357,11 +384,34 @@ impl Host {
                 vision_enabled: true,
             },
         ]);
-        let table_for_planner = table.clone();
         let route_registry = Arc::new(crate::providers::RouteRegistry::open(
             table.as_ref().clone(),
             cfg.data_dir.join("providers_user.json"),
         ));
+        let secret_settings = settings_handle.clone();
+        let secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> = Arc::new(move |id| {
+            secret_settings
+                .with(|st| {
+                    st.with_secret_for_provider(&format!("providers.{id}.api_key"), |b| {
+                        String::from_utf8(b.to_vec()).ok()
+                    })
+                })
+                .ok()
+                .flatten()
+        });
+        let gateway = Arc::new(ModelGateway::new(
+            Arc::new(Switch {
+                ollama: OllamaProvider::new(&cfg.ollama_url),
+                gemini: GeminiProvider::new(&cfg.gemini_url, Arc::new(EnvKey)),
+                registry: route_registry.clone(),
+                secret,
+            }),
+            Arc::new(ProviderRuntimeState::new()),
+            Arc::new(SystemMonotonic::default()),
+            GatewayConfig::default(),
+        ));
+        let table_for_planner = table.clone();
+        let planner_registry = route_registry.clone();
         let (override_policy, sh) = (cfg.network_policy.clone(), settings_handle.clone());
         let planner: Arc<Planner> = Arc::new(move |_character| {
             // read per turn so a changed setting applies to the next request; unknown = local_only
@@ -373,14 +423,32 @@ impl Host {
                 network_policy: override_policy.clone().or(stored).unwrap_or_default(),
                 ..PolicySettings::default()
             };
+            let mut routes = table_for_planner.as_ref().clone();
+            routes.extend(planner_registry.user_routes());
+            let mut allowed = vec!["ollama".to_owned(), "google".to_owned()];
+            allowed.extend(routes.iter().map(|r| r.provider.clone()));
             settings
                 .role_provider_allowlist
-                .insert("surface".into(), vec!["ollama".into(), "google".into()]);
+                .insert("surface".into(), allowed);
+            let pick = |key: &str| {
+                sh.with(|st| st.get(key, None))
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default()
+            };
+            // a manual choice wins over the default; neither is a permission (policy still filters)
+            let manual = pick("manual_route_id");
+            let preferred = if manual.is_empty() {
+                pick("default_route_id")
+            } else {
+                manual
+            };
             select(
-                &table_for_planner,
+                &routes,
                 &settings,
                 Query {
                     role: "surface",
+                    preferred_route_id: &preferred,
                     ..Default::default()
                 },
             )
@@ -444,8 +512,7 @@ impl Host {
             JsonlCrashEvidenceFileSink::new(crash_file, max_file_bytes)
                 .map_err(|error| error.to_string())?,
         );
-        let (host, mut runtime) =
-            Self::start_with_crash_evidence_sink(cfg, crash_sink)?;
+        let (host, mut runtime) = Self::start_with_crash_evidence_sink(cfg, crash_sink)?;
         if let Err(error) =
             kira_core::telemetry::install_jsonl_file_sink(telemetry_file, max_file_bytes)
         {

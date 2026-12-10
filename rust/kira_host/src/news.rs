@@ -14,7 +14,12 @@ fn fail(code: &'static str, m: &str) -> IpcError {
     IpcError::new(code, m, false)
 }
 
-pub fn list_posts(path: &PathBuf, character: &str, limit: u64, now: f64) -> Result<Vec<Value>, String> {
+pub fn list_posts(
+    path: &PathBuf,
+    character: &str,
+    limit: u64,
+    now: f64,
+) -> Result<Vec<Value>, String> {
     if !CHARACTERS.contains(&character) || !path.exists() {
         return Ok(vec![]);
     }
@@ -29,22 +34,26 @@ pub fn list_posts(path: &PathBuf, character: &str, limit: u64, now: f64) -> Resu
         )
         .map_err(|e| e.to_string())?;
     let rows = st
-        .query_map(rusqlite::params![character, now, limit.clamp(1, 50) as i64], |r| {
-            Ok(json!({
-                "category": r.get::<_, String>(0)?,
-                "title": r.get::<_, String>(1)?,
-                "summary": r.get::<_, String>(2)?,
-                "source": r.get::<_, String>(3)?,
-                "url": r.get::<_, String>(4)?,
-                "image_url": r.get::<_, String>(5)?,
-                "published_at": r.get::<_, String>(6)?,
-                "first_seen_at": r.get::<_, f64>(7)?,
-                "expires_at": r.get::<_, f64>(8)?,
-                "region": r.get::<_, String>(9)?,
-            }))
-        })
+        .query_map(
+            rusqlite::params![character, now, limit.clamp(1, 50) as i64],
+            |r| {
+                Ok(json!({
+                    "category": r.get::<_, String>(0)?,
+                    "title": r.get::<_, String>(1)?,
+                    "summary": r.get::<_, String>(2)?,
+                    "source": r.get::<_, String>(3)?,
+                    "url": r.get::<_, String>(4)?,
+                    "image_url": r.get::<_, String>(5)?,
+                    "published_at": r.get::<_, String>(6)?,
+                    "first_seen_at": r.get::<_, f64>(7)?,
+                    "expires_at": r.get::<_, f64>(8)?,
+                    "region": r.get::<_, String>(9)?,
+                }))
+            },
+        )
         .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 pub fn register(d: &mut Dispatcher, data_dir: PathBuf) -> Result<(), String> {
@@ -62,8 +71,8 @@ pub fn register(d: &mut Dispatcher, data_dir: PathBuf) -> Result<(), String> {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs_f64())
                 .unwrap_or(0.0);
-            let posts = list_posts(&path, c, limit, now)
-                .map_err(|e| fail("news_unavailable", &e))?;
+            let posts =
+                list_posts(&path, c, limit, now).map_err(|e| fail("news_unavailable", &e))?;
             Ok(json!({"posts": posts}))
         }),
     )

@@ -25,8 +25,16 @@ fn serve(response: &'static str) -> (String, Arc<Mutex<String>>) {
                     break;
                 }
                 buf.extend_from_slice(&tmp[..n]);
-                if String::from_utf8_lossy(&buf).contains("\r\n\r\n") && buf.len() > 200 {
-                    break;
+                let text = String::from_utf8_lossy(&buf);
+                if let Some(head_end) = text.find("\r\n\r\n") {
+                    let want = text[..head_end]
+                        .to_lowercase()
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if buf.len() >= head_end + 4 + want {
+                        break;
+                    }
                 }
             }
             *s2.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();

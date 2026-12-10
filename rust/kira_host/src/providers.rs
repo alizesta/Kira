@@ -78,6 +78,49 @@ impl RouteRegistry {
             .unwrap_or_else(|_| json!({"providers": [], "routes": []}))
     }
 
+    /// Enabled user routes of enabled user providers, as planner routes (never built-ins).
+    pub fn user_routes(&self) -> Vec<Route> {
+        let v = self.snapshot();
+        let providers = v["providers"].as_array().cloned().unwrap_or_default();
+        v["routes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["enabled"].as_bool().unwrap_or(true))
+            .filter_map(|r| {
+                let p = providers.iter().find(|p| {
+                    p["provider_id"] == r["provider_id"] && p["enabled"].as_bool().unwrap_or(true)
+                })?;
+                Some(Route {
+                    id: r["route_id"].as_str()?.to_owned(),
+                    provider: p["provider_id"].as_str()?.to_owned(),
+                    model: r["model"].as_str()?.to_owned(),
+                    kind: if p["local"].as_bool().unwrap_or(false) {
+                        Kind::Local
+                    } else {
+                        Kind::Cloud
+                    },
+                    is_google: false,
+                    supports_vision: false,
+                    vision_enabled: false,
+                })
+            })
+            .collect()
+    }
+
+    /// (base_url, local) of an enabled user provider.
+    pub fn user_provider(&self, id: &str) -> Option<(String, bool)> {
+        let v = self.snapshot();
+        let p = v["providers"]
+            .as_array()?
+            .iter()
+            .find(|p| p["provider_id"] == id && p["enabled"].as_bool().unwrap_or(true))?;
+        Some((
+            p["base_url"].as_str()?.to_owned(),
+            p["local"].as_bool().unwrap_or(false),
+        ))
+    }
+
     pub fn route_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.base.iter().map(|r| r.id.clone()).collect();
         if let Some(a) = self.snapshot()["routes"].as_array() {
@@ -98,7 +141,13 @@ fn find<'a>(v: &'a mut Value, list: &str, key: &str, id: &str) -> Option<&'a mut
     v[list].as_array_mut()?.iter_mut().find(|x| x[key] == id)
 }
 
-fn register_crud(d: &mut Dispatcher, reg: Arc<RouteRegistry>) -> Result<(), String> {
+type ProviderRegistrar = Arc<dyn Fn(&str) -> Result<(), IpcError> + Send + Sync>;
+
+fn register_crud(
+    d: &mut Dispatcher,
+    reg: Arc<RouteRegistry>,
+    registrar: ProviderRegistrar,
+) -> Result<(), String> {
     let g = reg.clone();
     d.register(
         "providers.add_provider",
@@ -116,6 +165,8 @@ fn register_crud(d: &mut Dispatcher, reg: Arc<RouteRegistry>) -> Result<(), Stri
                 {
                     id = format!("custom-{slug}-{}", n + 1);
                 }
+                // the Settings owner needs the provider so its API key can be stored securely
+                registrar(&id)?;
                 v["providers"].as_array_mut().map(|a| {
                     a.push(json!({"provider_id": id, "label": label, "base_url": url, "local": local, "enabled": true}))
                 });
@@ -240,7 +291,12 @@ pub fn register<A>(
 where
     A: SettingsAuthorizer + 'static,
 {
-    register_crud(d, reg.clone())?;
+    let hs = h.clone();
+    let registrar: ProviderRegistrar = Arc::new(move |id| {
+        hs.with(|st| st.register_provider(id))
+            .map_err(|_| IpcError::new("internal_error", "could not register the provider", true))
+    });
+    register_crud(d, reg.clone(), registrar)?;
     let table = reg;
     let get = {
         let h = h.clone();

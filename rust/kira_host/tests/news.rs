@@ -21,5 +21,7 @@ fn lists_only_live_posts_for_the_character() {
     assert_eq!(posts.len(), 1);
     assert_eq!(posts[0]["title"], "live");
     assert!(list_posts(&path, "nobody", 20, 100.0).unwrap().is_empty());
-    assert!(list_posts(&dir.path().join("none.db"), "kira", 20, 100.0).unwrap().is_empty());
+    assert!(list_posts(&dir.path().join("none.db"), "kira", 20, 100.0)
+        .unwrap()
+        .is_empty());
 }

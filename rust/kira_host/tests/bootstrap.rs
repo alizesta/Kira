@@ -237,10 +237,21 @@ fn host_startup_health_handshake_follows_runtime_lifecycle() {
         Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
     let health = host.startup_health_handle();
 
-    assert_eq!(health.phase().expect("startup health phase"), StartupHealthPhase::Ready);
-    assert!(!health.mark_healthy().expect("healthy acknowledgement without launcher guard"));
-    assert_eq!(health.phase().expect("healthy phase"), StartupHealthPhase::Healthy);
-    assert!(health.mark_healthy().is_err(), "healthy acknowledgement must be one-shot");
+    assert_eq!(
+        health.phase().expect("startup health phase"),
+        StartupHealthPhase::Ready
+    );
+    assert!(!health
+        .mark_healthy()
+        .expect("healthy acknowledgement without launcher guard"));
+    assert_eq!(
+        health.phase().expect("healthy phase"),
+        StartupHealthPhase::Healthy
+    );
+    assert!(
+        health.mark_healthy().is_err(),
+        "healthy acknowledgement must be one-shot"
+    );
 
     host.close();
     runtime.shutdown();
@@ -249,11 +260,18 @@ fn host_startup_health_handshake_follows_runtime_lifecycle() {
         health.phase().expect("runtime-stopped phase"),
         StartupHealthPhase::HealthyRuntimeStopped
     );
-    assert!(!health.mark_clean_shutdown().expect("clean shutdown without launcher guard"));
-    assert_eq!(health.phase().expect("closed phase"), StartupHealthPhase::Closed);
-    assert!(health.mark_clean_shutdown().is_err(), "clean shutdown acknowledgement must be one-shot");
+    assert!(!health
+        .mark_clean_shutdown()
+        .expect("clean shutdown without launcher guard"));
+    assert_eq!(
+        health.phase().expect("closed phase"),
+        StartupHealthPhase::Closed
+    );
+    assert!(
+        health.mark_clean_shutdown().is_err(),
+        "clean shutdown acknowledgement must be one-shot"
+    );
 }
-
 
 #[test]
 fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
@@ -269,11 +287,9 @@ fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
         kira_app::crash_evidence::JsonlCrashEvidenceFileSink::new(file, 1024 * 1024)
             .expect("bounded JSONL sink"),
     );
-    let (host, mut runtime) = Host::start_with_crash_evidence_sink(
-        HostConfig::new(directory.path().to_path_buf()),
-        sink,
-    )
-    .expect("Host start with file sink");
+    let (host, mut runtime) =
+        Host::start_with_crash_evidence_sink(HostConfig::new(directory.path().to_path_buf()), sink)
+            .expect("Host start with file sink");
 
     assert_eq!(
         host.crash_evidence_handle()
@@ -303,8 +319,11 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
         .as_str()
         .unwrap()
         .to_string();
-    let conv = call(&h, "chat.create_conversation", json!({"character_id": "kira"}))["payload"]
-        ["conversation_id"]
+    let conv = call(
+        &h,
+        "chat.create_conversation",
+        json!({"character_id": "kira"}),
+    )["payload"]["conversation_id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -332,6 +351,80 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
         json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": "nope"}),
     );
     assert_eq!(other["payload"]["attachments"], json!([]));
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
+    // fake OpenAI-compatible server
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let mut c = c;
+            c.set_read_timeout(Some(Duration::from_millis(200))).ok();
+            let mut b = [0u8; 8192];
+            let _ = c.read(&mut b);
+            let body = "data: {\"choices\":[{\"delta\":{\"content\":\"Cu\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"stom\"}}]}\n\ndata: [DONE]\n\n";
+            let _ = c.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.ollama_url = "http://127.0.0.1:1".into(); // the built-in local route is unreachable
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let added = call(
+        &h,
+        "providers.add_provider",
+        json!({"label": "Mine", "base_url": url, "local": true, "first_model": "m1"}),
+    );
+    assert_eq!(added["ok"], json!(true), "{added}");
+    let pid = added["payload"]["provider_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let set = call(
+        &h,
+        "providers.set_manual_route",
+        json!({"route_id": format!("{pid}/m1")}),
+    );
+    assert_eq!(set["ok"], json!(true), "{set}");
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let conv = call(
+        &h,
+        "chat.create_conversation",
+        json!({"character_id": "kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    call(
+        &h,
+        "session.activate",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
+    );
+    call(
+        &h,
+        "chat.submit_message",
+        json!({"session_id": sid, "character_id": "kira", "text": "salam"}),
+    );
+    let mut text = String::new();
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(10) && !text.contains("Custom") {
+        for e in h.drain_events("2026-12-09T00:00:00Z") {
+            if e.contains("Custom") {
+                text.push_str("Custom");
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(text.contains("Custom"), "the custom route did not answer");
     h.close();
     rt.shutdown();
 }

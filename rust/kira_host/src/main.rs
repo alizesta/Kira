@@ -133,7 +133,7 @@ fn main() -> ExitCode {
         Ok(worker_succeeded) => {
             let joined = event_worker.join().is_ok();
             worker_succeeded && joined
-        },
+        }
         Err(_) => {
             // A blocked stdout writer must not hold host Runtime shutdown indefinitely.
             drop(event_worker);
