@@ -7,6 +7,7 @@ import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
+import CompanionWindow from "./components/CompanionWindow.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 
 const HomePage = lazy(() => import("./pages/HomePage.jsx"));
@@ -228,6 +229,11 @@ function AppContent() {
   </main>;
 }
 
+const isCompanionWindow = typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("window") === "companion";
+
 export default function App() {
-  return <I18nProvider initialLocale="fa" initialFontScale={readStoredFontScale()}><ShellErrorBoundary><AppContent /></ShellErrorBoundary></I18nProvider>;
+  return <I18nProvider initialLocale="fa" initialFontScale={readStoredFontScale()}>
+    <ShellErrorBoundary>{isCompanionWindow ? <CompanionWindow /> : <AppContent />}</ShellErrorBoundary>
+  </I18nProvider>;
 }
