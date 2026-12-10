@@ -287,10 +287,20 @@ where
     }
 
     pub fn open_with_builtins(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        seed_profiles: Vec<CharacterProfile>,
+        requested_active: Option<&str>,
+    ) -> Result<Self, ProfileError> {
+        Self::open_with_seed_profiles(repository, cleaner, default_kira, default_builtins, requested_active)
+    }
+
+    pub fn open_with_seed_profiles(
         mut repository: R,
         cleaner: C,
         default_kira: CharacterProfile,
-        default_builtins: Vec<CharacterProfile>,
+        seed_profiles: Vec<CharacterProfile>,
         requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
         let default_kira = normalize_profile(default_kira)?;
@@ -364,21 +374,20 @@ where
             }
         }
 
-        for raw_builtin in default_builtins {
-            let mut builtin = normalize_profile(raw_builtin)?;
-            if !builtin.built_in || builtin.id == DEFAULT_CHARACTER_ID {
-                return Err(ProfileError::InvalidDefaultProfile);
+        for raw_seed in seed_profiles {
+            let seed = normalize_profile(raw_seed)?;
+            if seed.id == DEFAULT_CHARACTER_ID {
+                continue;
             }
-            match profiles.get_mut(&builtin.id) {
+            match profiles.get_mut(&seed.id) {
                 Some(existing) => {
-                    if !existing.built_in {
+                    if seed.built_in && !existing.built_in {
                         existing.built_in = true;
                         changed = true;
                     }
                 }
                 None => {
-                    builtin.built_in = true;
-                    profiles.insert(builtin.id.clone(), builtin);
+                    profiles.insert(seed.id.clone(), seed);
                     changed = true;
                 }
             }
@@ -635,11 +644,21 @@ where
         default_builtins: Vec<CharacterProfile>,
         requested_active: Option<String>,
     ) -> Self {
+        Self::new_with_seed_profiles(repository, cleaner, default_kira, default_builtins, requested_active)
+    }
+
+    pub fn new_with_seed_profiles(
+        repository: R,
+        cleaner: C,
+        default_kira: CharacterProfile,
+        seed_profiles: Vec<CharacterProfile>,
+        requested_active: Option<String>,
+    ) -> Self {
         Self {
             repository: Some(repository),
             cleaner: Some(cleaner),
             default_kira,
-            default_builtins,
+            seed_profiles,
             requested_active,
             shared: Arc::new(Mutex::new(None)),
         }
@@ -667,11 +686,11 @@ where
             .ok_or_else(|| "character profile repository is unavailable".to_owned())?;
         let cleaner = self.cleaner.take()
             .ok_or_else(|| "character profile cleaner is unavailable".to_owned())?;
-        let store = CharacterProfileStore::open_with_builtins(
+        let store = CharacterProfileStore::open_with_seed_profiles(
             repository,
             cleaner,
             self.default_kira.clone(),
-            self.default_builtins.clone(),
+            self.seed_profiles.clone(),
             self.requested_active.as_deref(),
         )
         .map_err(|error| error.to_string())?;
