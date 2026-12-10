@@ -16,5 +16,6 @@ kira-host = { path = "../../rust/kira_host" }
 kira-app = { path = "../../rust/kira_app" }
 tauri-plugin-clipboard-manager = "=2.2.3"
 tauri-plugin-dialog = "=2.2.2"
+tauri-plugin-fs = "=2.3.0"
 tauri-plugin-global-shortcut = "=2.2.0"
 tauri-plugin-notification = "=2.2.3"

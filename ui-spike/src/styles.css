@@ -45,6 +45,7 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-resize-handle.ne{top:0;right:0;cursor:nesw-resize}.kira-resize-handle.nw{top:0;left:0;cursor:nwse-resize}
 .kira-resize-handle.se{right:0;bottom:0;cursor:nwse-resize}.kira-resize-handle.sw{left:0;bottom:0;cursor:nesw-resize}
 .kira-app>.layout{width:100%;min-height:calc(100vh - 182px)}
+html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145,255,.9);box-shadow:0 0 0 4px rgba(177,145,255,.13),0 0 24px rgba(177,145,255,.24)}
 @media(max-width:720px){.app.kira-app{padding:0 9px 12px}.kira-titlebar{margin:0 -9px 10px}.kira-app>.layout{min-height:calc(100vh - 150px)}}
 
 

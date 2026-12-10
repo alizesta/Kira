@@ -1,6 +1,10 @@
 const SHORTCUTS = "CommandOrControl+Shift+K";
 const PAGE_SHORTCUTS = ["chat", "memories", "gallery", "settings", "voice"];
 const MAX_CLIPBOARD_CHARS = 2_000_000;
+const MAX_ATTACHMENT_COUNT = 5;
+const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
+const MAX_IMAGE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"]);
 
 function tauriApi() {
   return typeof window === "undefined" ? null : window.__TAURI__ || null;
@@ -28,12 +32,6 @@ export async function readClipboardText() {
   return typeof value === "string" ? value.slice(0, MAX_CLIPBOARD_CHARS) : "";
 }
 
-export async function openNativeFiles(options = {}) {
-  const open = tauriApi()?.dialog?.open;
-  if (typeof open !== "function") throw new Error("Native file dialog is unavailable.");
-  return await open({ multiple: true, directory: false, ...options });
-}
-
 export async function saveNativeFile(options = {}) {
   const save = tauriApi()?.dialog?.save;
   if (typeof save !== "function") throw new Error("Native save dialog is unavailable.");
@@ -52,6 +50,76 @@ export async function sendNativeNotification(title, body) {
 
 function dispatchPageShortcut(pageId) {
   window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId } }));
+}
+
+function fileNameFromPath(path) {
+  return String(path).split(/[\\/]/).pop() || "dropped-file";
+}
+
+async function filesFromNativePaths(paths) {
+  const fs = tauriApi()?.fs;
+  if (typeof fs?.stat !== "function" || typeof fs?.readFile !== "function") {
+    throw new Error("Scoped native file reading is unavailable.");
+  }
+  const files = [];
+  let totalBytes = 0;
+  for (const path of paths.slice(0, MAX_ATTACHMENT_COUNT)) {
+    const metadata = await fs.stat(path);
+    if (metadata?.isFile !== true) continue;
+    const name = fileNameFromPath(path);
+    const dot = name.lastIndexOf(".");
+    const extension = dot >= 0 ? name.slice(dot).toLowerCase() : "";
+    const size = Number(metadata.size);
+    const maxBytes = IMAGE_EXTENSIONS.has(extension) ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_ATTACHMENT_TOTAL_BYTES;
+    if (!Number.isSafeInteger(size) || size <= 0 || size > maxBytes || totalBytes + size > MAX_ATTACHMENT_TOTAL_BYTES) {
+      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+        detail: { name, reason: "size_or_total_limit" }
+      }));
+      continue;
+    }
+    const bytes = await fs.readFile(path);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength !== size) {
+      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+        detail: { name, reason: "read_failed" }
+      }));
+      continue;
+    }
+    totalBytes += size;
+    files.push(new File([bytes], name));
+  }
+  return files;
+}
+
+function dispatchFilesToComposer(files) {
+  if (!files.length) return false;
+  const composer = document.querySelector(".kira-composer");
+  if (!composer || typeof DataTransfer !== "function" || typeof DragEvent !== "function") {
+    window.dispatchEvent(new CustomEvent("kira-native-files-ready", { detail: { files } }));
+    return false;
+  }
+  const transfer = new DataTransfer();
+  for (const file of files) transfer.items.add(file);
+  return composer.dispatchEvent(new DragEvent("drop", {
+    bubbles: true,
+    cancelable: true,
+    dataTransfer: transfer
+  }));
+}
+
+async function attachNativePaths(paths) {
+  if (!Array.isArray(paths) || !paths.length) return [];
+  const files = await filesFromNativePaths(paths);
+  dispatchFilesToComposer(files);
+  return files;
+}
+
+export async function openNativeFiles(options = {}) {
+  const open = tauriApi()?.dialog?.open;
+  if (typeof open !== "function") throw new Error("Native file dialog is unavailable.");
+  const selected = await open({ multiple: true, directory: false, ...options });
+  const paths = Array.isArray(selected) ? selected : selected ? [selected] : [];
+  await attachNativePaths(paths);
+  return paths;
 }
 
 export function installNativePlatform() {
@@ -83,15 +151,32 @@ export function installNativePlatform() {
   if (typeof webview?.onDragDropEvent === "function") {
     trackUnlisten(webview.onDragDropEvent(event => {
       const payload = event?.payload;
-      if (payload?.type !== "drop" || !Array.isArray(payload.paths)) return;
-      const paths = payload.paths.filter(path => typeof path === "string" && path.length > 0).slice(0, 5);
-      if (paths.length) {
-        window.dispatchEvent(new CustomEvent("kira-native-file-drop", {
-          detail: { paths, position: payload.position || null }
-        }));
+      if (payload?.type === "enter" || payload?.type === "over") {
+        document.documentElement.dataset.kiraNativeDrag = "true";
+      } else if (payload?.type === "leave" || payload?.type === "cancel") {
+        delete document.documentElement.dataset.kiraNativeDrag;
+      } else if (payload?.type === "drop") {
+        delete document.documentElement.dataset.kiraNativeDrag;
+        void attachNativePaths(Array.isArray(payload.paths) ? payload.paths : []).catch(() => {
+          window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+            detail: { reason: "drop_read_failed" }
+          }));
+        });
       }
     }));
   }
+
+  const onFileInputClick = event => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.type !== "file" || !target.classList.contains("kira-file-input")) return;
+    event.preventDefault();
+    void openNativeFiles().catch(() => {
+      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+        detail: { reason: "dialog_failed" }
+      }));
+    });
+  };
+  document.addEventListener("click", onFileInputClick, true);
 
   const onKeyDown = event => {
     const target = event.target;
@@ -155,6 +240,7 @@ export function installNativePlatform() {
   return () => {
     disposed = true;
     document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("click", onFileInputClick, true);
     for (const unlisten of unlisteners.splice(0)) {
       try { unlisten(); } catch { /* Listener already released by window teardown. */ }
     }
