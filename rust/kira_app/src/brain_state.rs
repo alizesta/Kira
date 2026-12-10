@@ -24,6 +24,8 @@ pub enum BrainStateError {
     InvalidRoot,
     InvalidCharacterScope,
     CharacterScopeMismatch,
+    InvalidSchemaVersion,
+    InvalidClock,
     UnsupportedSchemaVersion(u32),
 }
 
@@ -33,6 +35,8 @@ impl std::fmt::Display for BrainStateError {
             Self::InvalidRoot => f.write_str("Brain state root must be an object"),
             Self::InvalidCharacterScope => f.write_str("Brain state character scope is invalid"),
             Self::CharacterScopeMismatch => f.write_str("Brain state belongs to another character"),
+            Self::InvalidSchemaVersion => f.write_str("Brain state schema version is invalid"),
+            Self::InvalidClock => f.write_str("Brain state clock is invalid"),
             Self::UnsupportedSchemaVersion(version) => {
                 write!(f, "Brain state schema version {version} is not supported")
             }
@@ -159,10 +163,13 @@ impl BrainStateDocument {
         now: f64,
     ) -> Result<Self, BrainStateError> {
         let object = value.as_object().ok_or(BrainStateError::InvalidRoot)?;
-        let version = object
-            .get("schema_version")
-            .and_then(safe_u32)
-            .unwrap_or(0);
+        if !now.is_finite() || now < 0.0 {
+            return Err(BrainStateError::InvalidClock);
+        }
+        let version = match object.get("schema_version") {
+            None => 0,
+            Some(value) => safe_u32(value).ok_or(BrainStateError::InvalidSchemaVersion)?,
+        };
         if version > BRAIN_STATE_SCHEMA_VERSION {
             return Err(BrainStateError::UnsupportedSchemaVersion(version));
         }
@@ -482,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_hint_expires_after_two_completed_turns() {
+    fn pending_hint_is_consumed_after_one_completed_turn() {
         let mut state = BrainStateDocument::empty(character("kira"));
         assert!(state.store_hint("signature", "short reminder", 10_000.0));
         assert_eq!(state.pending_hint(10_001.0).as_deref(), Some("short reminder"));
