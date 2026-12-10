@@ -43,6 +43,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 fn close_to_tray_enabled(response: &str) -> bool {
     serde_json::from_str::<Value>(response)
         .ok()
+        .filter(|envelope| envelope.get("ok").and_then(Value::as_bool) == Some(true))
         .and_then(|envelope| {
             envelope
                 .pointer("/payload/values/close_to_tray")
