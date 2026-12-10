@@ -1,0 +1,1229 @@
+//! Provider-independent Deep Research state and evidence policy (KRP-024).
+//!
+//! This module deliberately does not perform HTTP, resolve DNS, parse remote HTML or call a model.
+//! It owns the research-session contract: explicit character/session scope, bounded budgets,
+//! freshness-aware cache, source provenance, stable citation order and resumable state. Network
+//! adapters must still apply the shared SSRF-safe netguard before opening any URL.
+
+use crate::cancel::CancelToken;
+use kira_core::kernel::{Clock, MonotonicClock, SessionId};
+use kira_core::CharacterId;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+pub const SESSION_TTL_SECONDS: i64 = 24 * 60 * 60;
+pub const SEARCH_FRESH_TTL_SECONDS: i64 = 10 * 60;
+pub const SEARCH_STABLE_TTL_SECONDS: i64 = 6 * 60 * 60;
+pub const PAGE_FRESH_TTL_SECONDS: i64 = 30 * 60;
+pub const PAGE_STABLE_TTL_SECONDS: i64 = 12 * 60 * 60;
+pub const MAX_QUERY_CHARS: usize = 400;
+pub const MAX_SEARCH_RESULTS: usize = 12;
+pub const MAX_CITATIONS: usize = 256;
+pub const MAX_PAGE_LINKS: usize = 24;
+pub const MAX_PAGE_EXCERPT_CHARS: usize = 6_000;
+pub const MAX_FINDINGS: usize = 64;
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub struct ResearchScope {
+    pub character: CharacterId,
+    pub session: SessionId,
+}
+
+impl ResearchScope {
+    pub fn new(character: CharacterId, session: SessionId) -> Self {
+        Self { character, session }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ResearchLimits {
+    pub max_searches: u32,
+    pub max_pages: u32,
+    pub max_seconds: u32,
+    pub max_chars: usize,
+}
+
+impl Default for ResearchLimits {
+    fn default() -> Self {
+        Self {
+            max_searches: 8,
+            max_pages: 10,
+            max_seconds: 90,
+            max_chars: 9_000,
+        }
+    }
+}
+
+impl ResearchLimits {
+    pub fn bounded(settings: Option<Self>, requested: Option<Self>) -> Self {
+        let defaults = Self::default();
+        let settings = settings.unwrap_or(defaults).clamped();
+        let requested = requested.unwrap_or(settings).clamped();
+        Self {
+            max_searches: requested.max_searches.min(settings.max_searches),
+            max_pages: requested.max_pages.min(settings.max_pages),
+            max_seconds: requested.max_seconds.min(settings.max_seconds),
+            max_chars: requested.max_chars.min(settings.max_chars),
+        }
+    }
+
+    fn clamped(self) -> Self {
+        Self {
+            max_searches: self.max_searches.clamp(1, 20),
+            max_pages: self.max_pages.clamp(1, 25),
+            max_seconds: self.max_seconds.clamp(15, 300),
+            max_chars: self.max_chars.clamp(2_500, 14_000),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ResearchUsage {
+    pub searches: u32,
+    pub pages: u32,
+    pub chars: usize,
+    /// Accumulated active seconds. Monotonic instants are never persisted.
+    pub elapsed_seconds: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResearchStatus {
+    Running,
+    Paused,
+    Done,
+    Cancelled,
+    Failed,
+}
+
+impl ResearchStatus {
+    fn is_terminal(self) -> bool {
+        matches!(self, Self::Done | Self::Cancelled | Self::Failed)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchKind {
+    Web,
+    News,
+    Docs,
+    Images,
+}
+
+impl SearchKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Web => "web",
+            Self::News => "news",
+            Self::Docs => "docs",
+            Self::Images => "images",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+    #[serde(default)]
+    pub published_at: String,
+    #[serde(default)]
+    pub publisher: String,
+    #[serde(default)]
+    pub source_kind: String,
+    #[serde(default)]
+    pub credibility: Option<u8>,
+    #[serde(default)]
+    pub stale: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SearchCacheEntry {
+    pub query: String,
+    pub kind: SearchKind,
+    pub provider: String,
+    pub saved_at: i64,
+    pub results: Vec<SearchHit>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PageEvidence {
+    pub url: String,
+    pub title: String,
+    pub publisher: String,
+    pub published_at: String,
+    pub fetched_at: i64,
+    /// Bounded extracted text only; raw HTML and scripts never enter this state object.
+    pub excerpt: String,
+    pub links: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ResearchFinding {
+    pub topic: String,
+    pub text: String,
+    /// Stable, one-based citation numbers in the session's citation order.
+    pub sources: Vec<u32>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ResearchSession {
+    pub schema_version: u32,
+    pub topic: String,
+    pub status: ResearchStatus,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub limits: ResearchLimits,
+    pub usage: ResearchUsage,
+    pub subtopics: Vec<String>,
+    pub done_subtopics: BTreeSet<String>,
+    pub searches: BTreeMap<String, SearchCacheEntry>,
+    pub pages: BTreeMap<String, PageEvidence>,
+    pub user_urls: BTreeSet<String>,
+    pub citation_order: Vec<String>,
+    pub findings: BTreeMap<String, Vec<ResearchFinding>>,
+    pub errors: Vec<String>,
+    pub engine_note: String,
+    pub stop_reason: String,
+    pub rounds: u32,
+    /// Process-local monotonic start; intentionally omitted from persisted state.
+    #[serde(skip)]
+    run_started_at: Option<Duration>,
+}
+
+impl ResearchSession {
+    fn new(topic: String, limits: ResearchLimits, wall_now: i64, mono_now: Duration) -> Self {
+        Self {
+            schema_version: 1,
+            topic,
+            status: ResearchStatus::Running,
+            created_at: wall_now,
+            updated_at: wall_now,
+            limits,
+            usage: ResearchUsage::default(),
+            subtopics: Vec::new(),
+            done_subtopics: BTreeSet::new(),
+            searches: BTreeMap::new(),
+            pages: BTreeMap::new(),
+            user_urls: BTreeSet::new(),
+            citation_order: Vec::new(),
+            findings: BTreeMap::new(),
+            errors: Vec::new(),
+            engine_note: String::new(),
+            stop_reason: String::new(),
+            rounds: 0,
+            run_started_at: Some(mono_now),
+        }
+    }
+
+    pub fn elapsed_seconds(&self, mono_now: Duration) -> u64 {
+        self.usage.elapsed_seconds.saturating_add(
+            self.run_started_at
+                .map(|started| mono_now.saturating_sub(started).as_secs())
+                .unwrap_or(0),
+        )
+    }
+
+    pub fn is_expired(&self, wall_now: i64) -> bool {
+        wall_now.saturating_sub(self.updated_at) > SESSION_TTL_SECONDS
+    }
+
+    fn pause_at(&mut self, mono_now: Duration, wall_now: i64, reason: &str) {
+        if let Some(started) = self.run_started_at.take() {
+            self.usage.elapsed_seconds = self
+                .usage
+                .elapsed_seconds
+                .saturating_add(mono_now.saturating_sub(started).as_secs());
+        }
+        self.status = ResearchStatus::Paused;
+        self.stop_reason = bounded_text(reason, 120);
+        self.updated_at = wall_now;
+    }
+
+    fn add_citation(&mut self, url: &str) -> Result<u32, ResearchError> {
+        if let Some(index) = self.citation_order.iter().position(|known| known == url) {
+            return Ok(index as u32 + 1);
+        }
+        if self.citation_order.len() >= MAX_CITATIONS {
+            return Err(ResearchError::LimitExceeded("citations"));
+        }
+        self.citation_order.push(url.to_owned());
+        Ok(self.citation_order.len() as u32)
+    }
+
+    fn known_urls(&self) -> BTreeSet<String> {
+        let mut known = self.user_urls.clone();
+        for search in self.searches.values() {
+            known.extend(search.results.iter().map(|hit| hit.url.clone()));
+        }
+        for page in self.pages.values() {
+            known.insert(page.url.clone());
+            known.extend(page.links.iter().cloned());
+        }
+        known
+    }
+
+    fn remaining_chars(&self) -> usize {
+        self.limits.max_chars.saturating_sub(self.usage.chars)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ResearchError {
+    InvalidInput(&'static str),
+    NoSession,
+    AlreadyRunning,
+    NotRunning,
+    NotPaused,
+    Finished,
+    Cancelled,
+    Expired,
+    BudgetExceeded(&'static str),
+    UnknownSource,
+    LimitExceeded(&'static str),
+    Repository(&'static str),
+}
+
+impl std::fmt::Display for ResearchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidInput(what) => write!(f, "invalid research input: {what}"),
+            Self::NoSession => f.write_str("research session not found"),
+            Self::AlreadyRunning => f.write_str("research session already exists"),
+            Self::NotRunning => f.write_str("research session is not running"),
+            Self::NotPaused => f.write_str("research session is not paused"),
+            Self::Finished => f.write_str("research session has finished"),
+            Self::Cancelled => f.write_str("research was cancelled"),
+            Self::Expired => f.write_str("research session has expired"),
+            Self::BudgetExceeded(which) => write!(f, "research {which} budget exhausted"),
+            Self::UnknownSource => f.write_str("URL is not known to this research session"),
+            Self::LimitExceeded(which) => write!(f, "research {which} limit exceeded"),
+            Self::Repository(reason) => write!(f, "research storage failed: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for ResearchError {}
+
+/// Atomic session mutation port. Implementations must serialize concurrent updates for one scope.
+/// A state transition made before returning a domain error (for example, pausing on budget
+/// exhaustion) must be committed; validation errors must leave the session unchanged.
+pub trait ResearchRepository: Send + Sync {
+    fn load(&self, scope: &ResearchScope) -> Result<Option<ResearchSession>, ResearchError>;
+    fn transact(
+        &self,
+        scope: &ResearchScope,
+        update: &mut dyn FnMut(&mut Option<ResearchSession>) -> Result<(), ResearchError>,
+    ) -> Result<(), ResearchError>;
+    fn clear(&self, scope: &ResearchScope) -> Result<(), ResearchError>;
+}
+
+/// In-memory adapter for deterministic tests and non-persistent previews. Production composition
+/// must inject the durable repository before Research is enabled in the shipped app.
+#[derive(Default)]
+pub struct InMemoryResearchRepository {
+    sessions: Mutex<HashMap<ResearchScope, ResearchSession>>,
+}
+
+fn mutex_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl ResearchRepository for InMemoryResearchRepository {
+    fn load(&self, scope: &ResearchScope) -> Result<Option<ResearchSession>, ResearchError> {
+        Ok(mutex_lock(&self.sessions).get(scope).cloned())
+    }
+
+    fn transact(
+        &self,
+        scope: &ResearchScope,
+        update: &mut dyn FnMut(&mut Option<ResearchSession>) -> Result<(), ResearchError>,
+    ) -> Result<(), ResearchError> {
+        let mut sessions = mutex_lock(&self.sessions);
+        let mut current = sessions.get(scope).cloned();
+        let result = update(&mut current);
+        if let Some(session) = current {
+            sessions.insert(scope.clone(), session);
+        } else {
+            sessions.remove(scope);
+        }
+        result
+    }
+
+    fn clear(&self, scope: &ResearchScope) -> Result<(), ResearchError> {
+        mutex_lock(&self.sessions).remove(scope);
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BudgetRemaining {
+    pub searches: u32,
+    pub pages: u32,
+    pub seconds: u32,
+    pub chars: usize,
+}
+
+/// Coordinates scoped research state without owning HTTP clients or a model provider.
+pub struct ResearchStore {
+    repository: Arc<dyn ResearchRepository>,
+    wall_clock: Arc<dyn Clock>,
+    monotonic_clock: Arc<dyn MonotonicClock>,
+}
+
+impl ResearchStore {
+    pub fn new(
+        repository: Arc<dyn ResearchRepository>,
+        wall_clock: Arc<dyn Clock>,
+        monotonic_clock: Arc<dyn MonotonicClock>,
+    ) -> Self {
+        Self {
+            repository,
+            wall_clock,
+            monotonic_clock,
+        }
+    }
+
+    pub fn start(
+        &self,
+        scope: &ResearchScope,
+        topic: &str,
+        settings: Option<ResearchLimits>,
+        requested: Option<ResearchLimits>,
+    ) -> Result<ResearchSession, ResearchError> {
+        let topic = bounded_text(topic.trim(), 500);
+        if topic.is_empty() || topic.chars().any(char::is_control) {
+            return Err(ResearchError::InvalidInput("topic"));
+        }
+        let now = self.wall_clock.unix_seconds();
+        let mono = self.monotonic_clock.now();
+        let limits = ResearchLimits::bounded(settings, requested);
+        let replacement = ResearchSession::new(topic, limits, now, mono);
+        let mut result = None;
+        self.repository.transact(scope, &mut |slot| {
+            if let Some(existing) = slot.as_ref() {
+                if !existing.is_expired(now) && !existing.status.is_terminal() {
+                    return Err(ResearchError::AlreadyRunning);
+                }
+            }
+            *slot = Some(replacement.clone());
+            result = Some(replacement.clone());
+            Ok(())
+        })?;
+        result.ok_or(ResearchError::Repository("session creation returned no value"))
+    }
+
+    pub fn snapshot(
+        &self,
+        scope: &ResearchScope,
+    ) -> Result<Option<ResearchSession>, ResearchError> {
+        let now = self.wall_clock.unix_seconds();
+        let mut result = None;
+        self.repository.transact(scope, &mut |slot| {
+            if slot.as_ref().is_some_and(|s| s.is_expired(now)) {
+                *slot = None;
+            } else {
+                result = slot.clone();
+            }
+            Ok(())
+        })?;
+        Ok(result)
+    }
+
+    pub fn resume(&self, scope: &ResearchScope) -> Result<ResearchSession, ResearchError> {
+        self.mutate(scope, |session, wall, mono| {
+            if session.is_expired(wall) {
+                return Err(ResearchError::Expired);
+            }
+            if session.status.is_terminal() {
+                return Err(ResearchError::Finished);
+            }
+            // A persisted Running state has no monotonic start in this process; treat it as paused.
+            if session.status == ResearchStatus::Running && session.run_started_at.is_none() {
+                session.status = ResearchStatus::Paused;
+            }
+            if session.status != ResearchStatus::Paused {
+                return Err(ResearchError::NotPaused);
+            }
+            if session.elapsed_seconds(mono) >= u64::from(session.limits.max_seconds) {
+                return Err(ResearchError::BudgetExceeded("time"));
+            }
+            session.status = ResearchStatus::Running;
+            session.run_started_at = Some(mono);
+            session.stop_reason.clear();
+            session.updated_at = wall;
+            Ok(session.clone())
+        })
+    }
+
+    pub fn pause(&self, scope: &ResearchScope, reason: &str) -> Result<ResearchSession, ResearchError> {
+        self.mutate(scope, |session, wall, mono| {
+            if session.status.is_terminal() {
+                return Err(ResearchError::Finished);
+            }
+            if session.status == ResearchStatus::Running {
+                session.pause_at(mono, wall, reason);
+            } else {
+                session.updated_at = wall;
+            }
+            Ok(session.clone())
+        })
+    }
+
+    pub fn cancel(&self, scope: &ResearchScope) -> Result<ResearchSession, ResearchError> {
+        self.mutate(scope, |session, wall, mono| {
+            if session.status.is_terminal() {
+                return Err(ResearchError::Finished);
+            }
+            if let Some(started) = session.run_started_at.take() {
+                session.usage.elapsed_seconds = session
+                    .usage
+                    .elapsed_seconds
+                    .saturating_add(mono.saturating_sub(started).as_secs());
+            }
+            session.status = ResearchStatus::Cancelled;
+            session.stop_reason = "cancelled".to_owned();
+            session.updated_at = wall;
+            Ok(session.clone())
+        })
+    }
+
+    pub fn complete(&self, scope: &ResearchScope) -> Result<ResearchSession, ResearchError> {
+        self.mutate(scope, |session, wall, mono| {
+            if session.status.is_terminal() {
+                return Err(ResearchError::Finished);
+            }
+            if let Some(started) = session.run_started_at.take() {
+                session.usage.elapsed_seconds = session
+                    .usage
+                    .elapsed_seconds
+                    .saturating_add(mono.saturating_sub(started).as_secs());
+            }
+            session.status = ResearchStatus::Done;
+            session.updated_at = wall;
+            Ok(session.clone())
+        })
+    }
+
+    pub fn clear(&self, scope: &ResearchScope) -> Result<(), ResearchError> {
+        self.repository.clear(scope)
+    }
+
+    pub fn begin_search(
+        &self,
+        scope: &ResearchScope,
+        cancellation: Option<&CancelToken>,
+    ) -> Result<BudgetRemaining, ResearchError> {
+        self.mutate(scope, |session, wall, mono| {
+            ensure_running(session, wall, mono, cancellation)?;
+            if session.usage.searches >= session.limits.max_searches {
+                session.pause_at(mono, wall, "search_budget");
+                return Err(ResearchError::BudgetExceeded("search"));
+            }
+            session.usage.searches += 1;
+            session.updated_at = wall;
+            Ok(remaining(session, mono))
+        })
+    }
+
+    pub fn begin_page(
+        &self,
+        scope: &ResearchScope,
+        cancellation: Option<&CancelToken>,
+    ) -> Result<BudgetRemaining, ResearchError> {
+        self.mutate(scope, |session, wall, mono| {
+            ensure_running(session, wall, mono, cancellation)?;
+            if session.usage.pages >= session.limits.max_pages {
+                session.pause_at(mono, wall, "page_budget");
+                return Err(ResearchError::BudgetExceeded("page"));
+            }
+            session.usage.pages += 1;
+            session.updated_at = wall;
+            Ok(remaining(session, mono))
+        })
+    }
+
+    pub fn remaining(&self, scope: &ResearchScope) -> Result<BudgetRemaining, ResearchError> {
+        self.mutate(scope, |session, _wall, mono| Ok(remaining(session, mono)))
+    }
+
+    pub fn register_user_url(&self, scope: &ResearchScope, url: &str) -> Result<(), ResearchError> {
+        if !valid_http_url(url) {
+            return Err(ResearchError::InvalidInput("user URL"));
+        }
+        self.mutate(scope, |session, wall, _mono| {
+            if session.status != ResearchStatus::Running {
+                return Err(ResearchError::NotRunning);
+            }
+            if session.user_urls.len() >= 24 && !session.user_urls.contains(url) {
+                return Err(ResearchError::LimitExceeded("user URLs"));
+            }
+            session.user_urls.insert(url.to_owned());
+            session.add_citation(url)?;
+            session.updated_at = wall;
+            Ok(())
+        })
+    }
+
+    pub fn can_open_url(&self, scope: &ResearchScope, url: &str) -> Result<bool, ResearchError> {
+        if !valid_http_url(url) {
+            return Ok(false);
+        }
+        let Some(session) = self.snapshot(scope)? else {
+            return Err(ResearchError::NoSession);
+        };
+        Ok(session.known_urls().contains(url))
+    }
+
+    pub fn citation_number(&self, scope: &ResearchScope, url: &str) -> Result<u32, ResearchError> {
+        self.mutate(scope, |session, wall, _mono| {
+            if !session.known_urls().contains(url) {
+                return Err(ResearchError::UnknownSource);
+            }
+            let number = session.add_citation(url)?;
+            session.updated_at = wall;
+            Ok(number)
+        })
+    }
+
+    pub fn record_search(
+        &self,
+        scope: &ResearchScope,
+        query: &str,
+        kind: SearchKind,
+        provider: &str,
+        results: &[SearchHit],
+    ) -> Result<(), ResearchError> {
+        let query = normalize_query(query);
+        if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS || query.chars().any(char::is_control) {
+            return Err(ResearchError::InvalidInput("search query"));
+        }
+        let provider = bounded_text(provider.trim(), 80);
+        if provider.is_empty() || provider.chars().any(char::is_control) {
+            return Err(ResearchError::InvalidInput("search provider"));
+        }
+        if results.len() > MAX_SEARCH_RESULTS {
+            return Err(ResearchError::LimitExceeded("search results"));
+        }
+        let mut safe_results = Vec::with_capacity(results.len());
+        for result in results {
+            if !valid_http_url(&result.url) {
+                return Err(ResearchError::InvalidInput("search result URL"));
+            }
+            safe_results.push(SearchHit {
+                title: bounded_text(&result.title, 300),
+                url: result.url.clone(),
+                snippet: bounded_text(&result.snippet, 1_000),
+                published_at: bounded_text(&result.published_at, 80),
+                publisher: bounded_text(&result.publisher, 160),
+                source_kind: bounded_text(&result.source_kind, 40),
+                credibility: result.credibility.map(|value| value.min(100)),
+                stale: result.stale,
+            });
+        }
+        self.mutate(scope, |session, wall, _mono| {
+            if session.status != ResearchStatus::Running {
+                return Err(ResearchError::NotRunning);
+            }
+            let key = search_key(&query, kind);
+            let entry = SearchCacheEntry {
+                query: query.clone(),
+                kind,
+                provider: provider.clone(),
+                saved_at: wall,
+                results: safe_results.clone(),
+            };
+            session.searches.insert(key, entry);
+            for hit in &safe_results {
+                session.add_citation(&hit.url)?;
+            }
+            trim_oldest_searches(&mut session.searches);
+            session.updated_at = wall;
+            Ok(())
+        })
+    }
+
+    pub fn cached_search(
+        &self,
+        scope: &ResearchScope,
+        query: &str,
+        kind: SearchKind,
+        time_sensitive: bool,
+    ) -> Result<Option<SearchCacheEntry>, ResearchError> {
+        let query = normalize_query(query);
+        let Some(session) = self.snapshot(scope)? else {
+            return Ok(None);
+        };
+        let Some(entry) = session.searches.get(&search_key(&query, kind)).cloned() else {
+            return Ok(None);
+        };
+        let ttl = if time_sensitive {
+            SEARCH_FRESH_TTL_SECONDS
+        } else {
+            SEARCH_STABLE_TTL_SECONDS
+        };
+        if self.wall_clock.unix_seconds().saturating_sub(entry.saved_at) <= ttl {
+            Ok(Some(entry))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn record_page(
+        &self,
+        scope: &ResearchScope,
+        url: &str,
+        title: &str,
+        publisher: &str,
+        published_at: &str,
+        excerpt: &str,
+        links: &[String],
+    ) -> Result<PageEvidence, ResearchError> {
+        if !valid_http_url(url) {
+            return Err(ResearchError::InvalidInput("page URL"));
+        }
+        if links.len() > MAX_PAGE_LINKS * 4 {
+            return Err(ResearchError::LimitExceeded("page links"));
+        }
+        self.mutate(scope, |session, wall, mono| {
+            if session.status != ResearchStatus::Running {
+                return Err(ResearchError::NotRunning);
+            }
+            if !session.known_urls().contains(url) {
+                return Err(ResearchError::UnknownSource);
+            }
+            let remaining = session.remaining_chars();
+            if remaining == 0 {
+                session.pause_at(mono, wall, "character_budget");
+                return Err(ResearchError::BudgetExceeded("character"));
+            }
+            let safe_excerpt = bounded_text(excerpt, remaining.min(MAX_PAGE_EXCERPT_CHARS));
+            if safe_excerpt.is_empty() {
+                return Err(ResearchError::InvalidInput("page excerpt"));
+            }
+            let mut safe_links = Vec::new();
+            for link in links {
+                if valid_http_url(link) && !safe_links.contains(link) {
+                    safe_links.push(link.clone());
+                    if safe_links.len() >= MAX_PAGE_LINKS {
+                        break;
+                    }
+                }
+            }
+            let page = PageEvidence {
+                url: url.to_owned(),
+                title: bounded_text(title, 300),
+                publisher: bounded_text(publisher, 160),
+                published_at: bounded_text(published_at, 80),
+                fetched_at: wall,
+                excerpt: safe_excerpt,
+                links: safe_links,
+            };
+            session.usage.chars = session
+                .usage
+                .chars
+                .saturating_add(page.excerpt.chars().count());
+            session.pages.insert(url.to_owned(), page.clone());
+            session.add_citation(url)?;
+            trim_oldest_pages(&mut session.pages);
+            session.updated_at = wall;
+            Ok(page)
+        })
+    }
+
+    pub fn cached_page(
+        &self,
+        scope: &ResearchScope,
+        url: &str,
+        time_sensitive: bool,
+    ) -> Result<Option<PageEvidence>, ResearchError> {
+        let Some(session) = self.snapshot(scope)? else {
+            return Ok(None);
+        };
+        let Some(page) = session.pages.get(url).cloned() else {
+            return Ok(None);
+        };
+        let ttl = if time_sensitive {
+            PAGE_FRESH_TTL_SECONDS
+        } else {
+            PAGE_STABLE_TTL_SECONDS
+        };
+        if self.wall_clock.unix_seconds().saturating_sub(page.fetched_at) <= ttl {
+            Ok(Some(page))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn add_finding(
+        &self,
+        scope: &ResearchScope,
+        topic: &str,
+        text: &str,
+        source_urls: &[String],
+    ) -> Result<ResearchFinding, ResearchError> {
+        if source_urls.len() > 24 {
+            return Err(ResearchError::LimitExceeded("finding sources"));
+        }
+        let topic = bounded_text(topic.trim(), 200);
+        let text = bounded_text(text.trim(), 4_000);
+        if topic.is_empty() || text.is_empty() {
+            return Err(ResearchError::InvalidInput("finding"));
+        }
+        self.mutate(scope, |session, wall, _mono| {
+            if session.status != ResearchStatus::Running {
+                return Err(ResearchError::NotRunning);
+            }
+            let mut sources = Vec::new();
+            for url in source_urls {
+                if !session.known_urls().contains(url) {
+                    return Err(ResearchError::UnknownSource);
+                }
+                let id = session.add_citation(url)?;
+                if !sources.contains(&id) {
+                    sources.push(id);
+                }
+            }
+            if session.findings.values().map(Vec::len).sum::<usize>() >= MAX_FINDINGS {
+                return Err(ResearchError::LimitExceeded("findings"));
+            }
+            let finding = ResearchFinding {
+                topic: topic.clone(),
+                text: text.clone(),
+                sources,
+            };
+            session
+                .findings
+                .entry(topic.clone())
+                .or_default()
+                .push(finding.clone());
+            session.updated_at = wall;
+            Ok(finding)
+        })
+    }
+
+    pub fn finish_subtopic(&self, scope: &ResearchScope, topic: &str) -> Result<(), ResearchError> {
+        let topic = bounded_text(topic.trim(), 200);
+        if topic.is_empty() {
+            return Err(ResearchError::InvalidInput("subtopic"));
+        }
+        self.mutate(scope, |session, wall, _mono| {
+            if session.status != ResearchStatus::Running {
+                return Err(ResearchError::NotRunning);
+            }
+            session.done_subtopics.insert(topic.clone());
+            session.updated_at = wall;
+            Ok(())
+        })
+    }
+
+    fn mutate<R>(
+        &self,
+        scope: &ResearchScope,
+        mut update: impl FnMut(&mut ResearchSession, i64, Duration) -> Result<R, ResearchError>,
+    ) -> Result<R, ResearchError> {
+        let wall = self.wall_clock.unix_seconds();
+        let mono = self.monotonic_clock.now();
+        let mut output = None;
+        self.repository.transact(scope, &mut |slot| {
+            let Some(session) = slot.as_mut() else {
+                return Err(ResearchError::NoSession);
+            };
+            if session.is_expired(wall) {
+                *slot = None;
+                return Err(ResearchError::Expired);
+            }
+            output = Some(update(session, wall, mono)?);
+            Ok(())
+        })?;
+        output.ok_or(ResearchError::Repository("research operation returned no value"))
+    }
+}
+
+fn ensure_running(
+    session: &mut ResearchSession,
+    wall: i64,
+    mono: Duration,
+    cancellation: Option<&CancelToken>,
+) -> Result<(), ResearchError> {
+    if cancellation.is_some_and(CancelToken::is_cancelled) {
+        session.pause_at(mono, wall, "cancelled");
+        return Err(ResearchError::Cancelled);
+    }
+    if session.status != ResearchStatus::Running {
+        return if session.status.is_terminal() {
+            Err(ResearchError::Finished)
+        } else {
+            Err(ResearchError::NotRunning)
+        };
+    }
+    if session.elapsed_seconds(mono) >= u64::from(session.limits.max_seconds) {
+        session.pause_at(mono, wall, "time_budget");
+        return Err(ResearchError::BudgetExceeded("time"));
+    }
+    Ok(())
+}
+
+fn remaining(session: &ResearchSession, mono: Duration) -> BudgetRemaining {
+    let elapsed = session.elapsed_seconds(mono);
+    let seconds_left = u64::from(session.limits.max_seconds).saturating_sub(elapsed);
+    BudgetRemaining {
+        searches: session.limits.max_searches.saturating_sub(session.usage.searches),
+        pages: session.limits.max_pages.saturating_sub(session.usage.pages),
+        seconds: seconds_left.min(u64::from(u32::MAX)) as u32,
+        chars: session.remaining_chars(),
+    }
+}
+
+fn search_key(query: &str, kind: SearchKind) -> String {
+    format!("{}|{}", normalize_query(query), kind.key())
+}
+
+pub fn normalize_query(query: &str) -> String {
+    let mut normalized = String::with_capacity(query.len());
+    let mut pending_space = false;
+    for character in query.trim().chars() {
+        let mapped = match character {
+            'ي' | 'ى' => 'ی',
+            'ك' => 'ک',
+            '\u{200c}' | '\u{200d}' | '\u{feff}' => ' ',
+            c if c.is_whitespace() => ' ',
+            c => c,
+        };
+        if mapped == ' ' {
+            pending_space = !normalized.is_empty();
+        } else {
+            if pending_space {
+                normalized.push(' ');
+                pending_space = false;
+            }
+            normalized.extend(mapped.to_lowercase());
+        }
+    }
+    normalized
+}
+
+fn bounded_text(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
+}
+
+fn trim_oldest_searches(searches: &mut BTreeMap<String, SearchCacheEntry>) {
+    while searches.len() > 64 {
+        let oldest = searches
+            .iter()
+            .min_by_key(|(_, entry)| entry.saved_at)
+            .map(|(key, _)| key.clone());
+        if let Some(key) = oldest {
+            searches.remove(&key);
+        } else {
+            break;
+        }
+    }
+}
+
+fn trim_oldest_pages(pages: &mut BTreeMap<String, PageEvidence>) {
+    while pages.len() > 64 {
+        let oldest = pages
+            .iter()
+            .min_by_key(|(_, page)| page.fetched_at)
+            .map(|(key, _)| key.clone());
+        if let Some(key) = oldest {
+            pages.remove(&key);
+        } else {
+            break;
+        }
+    }
+}
+
+/// Checks only URL shape and provenance. DNS/IP/redirect/proxy/SSRF checks belong to the
+/// network adapter and must run again immediately before connecting.
+pub fn valid_http_url(value: &str) -> bool {
+    if value.is_empty()
+        || value.len() > 2_048
+        || value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control() || character == '\\')
+    {
+        return false;
+    }
+    let Some((scheme, remainder)) = value.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let authority = remainder.split(|character| matches!(character, '/' | '?' | '#')).next().unwrap_or("");
+    !authority.is_empty()
+        && !authority.contains('@')
+        && !authority.starts_with('.')
+        && !authority.ends_with('.')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kira_core::kernel::ManualClock;
+
+    fn setup() -> (ResearchStore, ManualClock, ResearchScope) {
+        let wall = Arc::new(ManualClock::new(1_000));
+        let mono = Arc::new(ManualClock::new(1_000));
+        let repository = Arc::new(InMemoryResearchRepository::default());
+        let scope = ResearchScope::new(
+            CharacterId::new("kira").unwrap(),
+            SessionId::new("session-1").unwrap(),
+        );
+        (
+            ResearchStore::new(repository, wall, mono.clone()),
+            (*mono).clone(),
+            scope,
+        )
+    }
+
+    fn hit(url: &str) -> SearchHit {
+        SearchHit {
+            title: "Source title".into(),
+            url: url.into(),
+            snippet: "A bounded source excerpt".into(),
+            published_at: "2026-12-10".into(),
+            publisher: "Example Publisher".into(),
+            source_kind: "news".into(),
+            credibility: Some(90),
+            stale: false,
+        }
+    }
+
+    fn start(store: &ResearchStore, scope: &ResearchScope) {
+        store.start(scope, "Research topic", None, None).unwrap();
+    }
+
+    #[test]
+    fn requested_limits_can_only_reduce_the_settings_and_hard_caps_apply() {
+        let settings = ResearchLimits {
+            max_searches: 50,
+            max_pages: 8,
+            max_seconds: 500,
+            max_chars: 20_000,
+        };
+        let requested = ResearchLimits {
+            max_searches: 18,
+            max_pages: 20,
+            max_seconds: 40,
+            max_chars: 10_000,
+        };
+        assert_eq!(
+            ResearchLimits::bounded(Some(settings), Some(requested)),
+            ResearchLimits {
+                max_searches: 18,
+                max_pages: 8,
+                max_seconds: 40,
+                max_chars: 10_000,
+            }
+        );
+        assert_eq!(
+            ResearchLimits::bounded(None, None),
+            ResearchLimits::default()
+        );
+    }
+
+    #[test]
+    fn a_research_session_is_bound_to_one_character_and_session() {
+        let (store, _clock, kira) = setup();
+        start(&store, &kira);
+        store
+            .record_search(&kira, "Kira topic", SearchKind::Web, "Tavily", &[hit("https://example.com/a")])
+            .unwrap();
+        let ren = ResearchScope::new(
+            CharacterId::new("ren").unwrap(),
+            SessionId::new("session-2").unwrap(),
+        );
+        assert_eq!(store.snapshot(&ren).unwrap(), None);
+        assert_eq!(store.can_open_url(&ren, "https://example.com/a"), Err(ResearchError::NoSession));
+    }
+
+    #[test]
+    fn search_and_page_budgets_are_enforced_without_exceeding_limits() {
+        let (store, _clock, scope) = setup();
+        let limits = ResearchLimits {
+            max_searches: 1,
+            max_pages: 1,
+            max_seconds: 30,
+            max_chars: 2_500,
+        };
+        store.start(&scope, "Budget", Some(limits), None).unwrap();
+        store.begin_search(&scope, None).unwrap();
+        assert_eq!(
+            store.begin_search(&scope, None),
+            Err(ResearchError::BudgetExceeded("search"))
+        );
+        let saved = store.snapshot(&scope).unwrap().unwrap();
+        assert_eq!(saved.usage.searches, 1);
+        assert_eq!(saved.status, ResearchStatus::Paused);
+        assert_eq!(saved.stop_reason, "search_budget");
+    }
+
+    #[test]
+    fn cancellation_pauses_the_session_for_resume() {
+        let (store, _clock, scope) = setup();
+        start(&store, &scope);
+        let token = CancelToken::new();
+        token.cancel();
+        assert_eq!(
+            store.begin_search(&scope, Some(&token)),
+            Err(ResearchError::Cancelled)
+        );
+        let saved = store.snapshot(&scope).unwrap().unwrap();
+        assert_eq!(saved.status, ResearchStatus::Paused);
+        assert_eq!(store.resume(&scope).unwrap().status, ResearchStatus::Running);
+    }
+
+    #[test]
+    fn elapsed_budget_uses_monotonic_time_and_pause_resume_accumulates() {
+        let (store, clock, scope) = setup();
+        let limits = ResearchLimits {
+            max_searches: 5,
+            max_pages: 5,
+            max_seconds: 30,
+            max_chars: 2_500,
+        };
+        store.start(&scope, "Time", Some(limits), None).unwrap();
+        clock.advance(Duration::from_secs(7));
+        store.pause(&scope, "user requested pause").unwrap();
+        let paused = store.snapshot(&scope).unwrap().unwrap();
+        assert_eq!(paused.usage.elapsed_seconds, 7);
+        store.resume(&scope).unwrap();
+        clock.advance(Duration::from_secs(8));
+        assert_eq!(store.remaining(&scope).unwrap().seconds, 15);
+    }
+
+    #[test]
+    fn expired_session_is_removed_and_a_new_one_can_start() {
+        let (store, clock, scope) = setup();
+        start(&store, &scope);
+        clock.advance(Duration::from_secs(SESSION_TTL_SECONDS as u64 + 1));
+        assert_eq!(store.snapshot(&scope).unwrap(), None);
+        assert!(store.start(&scope, "New topic", None, None).is_ok());
+    }
+
+    #[test]
+    fn search_cache_uses_shorter_ttl_for_time_sensitive_queries() {
+        let (store, clock, scope) = setup();
+        start(&store, &scope);
+        store
+            .record_search(&scope, "today in news", SearchKind::News, "Tavily", &[hit("https://example.com/news")])
+            .unwrap();
+        assert!(store.cached_search(&scope, "TODAY in news", SearchKind::News, true).unwrap().is_some());
+        clock.advance(Duration::from_secs((SEARCH_FRESH_TTL_SECONDS + 1) as u64));
+        assert!(store.cached_search(&scope, "today in news", SearchKind::News, true).unwrap().is_none());
+        assert!(store.cached_search(&scope, "today in news", SearchKind::News, false).unwrap().is_some());
+    }
+
+    #[test]
+    fn search_results_keep_bounded_source_provenance_and_stable_citations() {
+        let (store, _clock, scope) = setup();
+        start(&store, &scope);
+        store
+            .record_search(&scope, "  اخبار امروز  ", SearchKind::News, "Provider", &[hit("https://example.com/a"), hit("https://example.com/b")])
+            .unwrap();
+        assert_eq!(store.citation_number(&scope, "https://example.com/a"), Ok(1));
+        assert_eq!(store.citation_number(&scope, "https://example.com/b"), Ok(2));
+        assert_eq!(store.snapshot(&scope).unwrap().unwrap().searches.values().next().unwrap().query, "اخبار امروز");
+    }
+
+    #[test]
+    fn only_user_search_or_current_session_page_urls_can_be_opened() {
+        let (store, _clock, scope) = setup();
+        start(&store, &scope);
+        let url = "https://example.com/from-user";
+        assert!(store.can_open_url(&scope, url).unwrap() == false);
+        store.register_user_url(&scope, url).unwrap();
+        assert!(store.can_open_url(&scope, url).unwrap());
+        store
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit("https://example.com/from-search")])
+            .unwrap();
+        assert!(store.can_open_url(&scope, "https://example.com/from-search").unwrap());
+        assert!(!store.can_open_url(&scope, "https://attacker.invalid/redirect-target").unwrap());
+        assert!(!store.can_open_url(&scope, "file:///etc/passwd").unwrap());
+    }
+
+    #[test]
+    fn page_links_become_known_only_after_a_trusted_page_is_recorded() {
+        let (store, _clock, scope) = setup();
+        start(&store, &scope);
+        let url = "https://example.com/root";
+        store
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit(url)])
+            .unwrap();
+        let child = "https://example.com/child".to_owned();
+        store
+            .record_page(&scope, url, "Root", "Publisher", "", "A factual excerpt", &[child.clone()])
+            .unwrap();
+        assert!(store.can_open_url(&scope, &child).unwrap());
+        assert_eq!(store.cached_page(&scope, url, false).unwrap().unwrap().excerpt, "A factual excerpt");
+    }
+
+    #[test]
+    fn page_text_is_truncated_to_remaining_character_budget() {
+        let (store, _clock, scope) = setup();
+        let limits = ResearchLimits {
+            max_searches: 5,
+            max_pages: 5,
+            max_seconds: 30,
+            max_chars: 2_500,
+        };
+        store.start(&scope, "Chars", Some(limits), None).unwrap();
+        let url = "https://example.com/page";
+        store
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit(url)])
+            .unwrap();
+        store.begin_page(&scope, None).unwrap();
+        let page = store
+            .record_page(&scope, url, "Title", "Publisher", "", &"ع".repeat(3_000), &[])
+            .unwrap();
+        assert_eq!(page.excerpt.chars().count(), 2_500);
+        assert_eq!(store.remaining(&scope).unwrap().chars, 0);
+    }
+
+    #[test]
+    fn findings_cannot_cite_unknown_sources() {
+        let (store, _clock, scope) = setup();
+        start(&store, &scope);
+        assert_eq!(
+            store.add_finding(&scope, "Topic", "Finding", &["https://unknown.invalid".to_owned()]),
+            Err(ResearchError::UnknownSource)
+        );
+        store
+            .record_search(&scope, "topic", SearchKind::Web, "Provider", &[hit("https://example.com/source")])
+            .unwrap();
+        let finding = store
+            .add_finding(&scope, "Topic", "Finding", &["https://example.com/source".to_owned()])
+            .unwrap();
+        assert_eq!(finding.sources, vec![1]);
+    }
+
+    #[test]
+    fn invalid_and_credential_bearing_urls_are_rejected() {
+        assert!(valid_http_url("https://example.com/path"));
+        assert!(valid_http_url("http://192.0.2.10/resource"));
+        assert!(!valid_http_url("file:///etc/passwd"));
+        assert!(!valid_http_url("javascript:alert(1)"));
+        assert!(!valid_http_url("https://user:secret@example.com/"));
+        assert!(!valid_http_url("https://example.com/a b"));
+        assert!(!valid_http_url("https://"));
+    }
+
+    #[test]
+    fn serialization_drops_process_local_monotonic_instant() {
+        let (store, _clock, scope) = setup();
+        start(&store, &scope);
+        let session = store.snapshot(&scope).unwrap().unwrap();
+        let encoded = serde_json::to_string(&session).unwrap();
+        assert!(!encoded.contains("run_started_at"));
+        let restored: ResearchSession = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(restored.status, ResearchStatus::Running);
+        assert_eq!(restored.run_started_at, None);
+    }
+}
