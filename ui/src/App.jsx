@@ -13,7 +13,6 @@ const HomePage = lazy(() => import("./pages/HomePage.jsx"));
 const AIWUPage = lazy(() => import("./pages/AIWUPage.jsx"));
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
 const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
-const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const VoicePage = lazy(() => import("./pages/VoicePage.jsx"));
 
