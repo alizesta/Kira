@@ -163,6 +163,12 @@ impl Default for DeviceInventoryService {
     }
 }
 
+impl Drop for DeviceInventoryService {
+    fn drop(&mut self) {
+        self.stop_worker();
+    }
+}
+
 impl Service for DeviceInventoryService {
     fn name(&self) -> &'static str {
         "audio_device_inventory"
