@@ -1,5 +1,6 @@
 //! `kira-hostd`: the Rust host over stdio (one JSON request per line in, one JSON line out;
 //! events are interleaved as their own lines). A Tauri shell calls the same `Host`.
+use kira_app::diagnostics::HealthStatus;
 use kira_host::bootstrap::{iso_now, Host, HostConfig};
 use std::io::{BufRead, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -61,6 +62,18 @@ fn main() -> ExitCode {
         return ExitCode::from(3);
     }
 
+    let startup_health = host.startup_health_handle();
+    let startup_healthy = host
+        .diagnostics_handle()
+        .check_health(Some("hostd-startup"))
+        .is_ok_and(|run| run.snapshot.complete && run.snapshot.overall == HealthStatus::Healthy);
+    if !startup_healthy || startup_health.mark_healthy().is_err() {
+        eprintln!("kira-hostd: startup health acknowledgement failed");
+        host.close();
+        runtime.shutdown();
+        return ExitCode::from(4);
+    }
+
     let out = Arc::new(Mutex::new(std::io::stdout()));
     let stop = Arc::new(AtomicBool::new(false));
     let (done_tx, done_rx) = sync_channel(1);
@@ -99,14 +112,19 @@ fn main() -> ExitCode {
     }
 
     stop.store(true, Ordering::Release);
-    if done_rx.recv_timeout(Duration::from_millis(250)).is_ok() {
-        let _ = event_worker.join();
+    let event_worker_stopped = if done_rx.recv_timeout(Duration::from_millis(250)).is_ok() {
+        event_worker.join().is_ok()
     } else {
         // A blocked stdout writer must not hold host Runtime shutdown indefinitely.
         drop(event_worker);
-    }
+        false
+    };
     host.close();
     runtime.shutdown();
+    if !event_worker_stopped || startup_health.mark_clean_shutdown().is_err() {
+        eprintln!("kira-hostd: clean-shutdown acknowledgement failed");
+        return ExitCode::from(5);
+    }
     ExitCode::SUCCESS
 }
 
