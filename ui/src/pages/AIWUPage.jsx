@@ -196,7 +196,7 @@ export default function AIWUPage() {
         const title = String(post.title || (fa ? "بدون عنوان" : "Untitled"));
         const summary = String(post.summary || "");
         const id = String(post.id || post.url || title + "-" + index);
-        return <GlassPanel key={id} className="kira-aiwu-article">
+        return <GlassPanel key={id} tier="flat" className="kira-aiwu-article">
           <div className="kira-aiwu-article__meta">
             <span>{String(post.category || (fa ? "خبر" : "News"))}</span>
             {post.published_at && <time>{formatDate(post.published_at, locale)}</time>}
