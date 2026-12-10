@@ -10,7 +10,7 @@ use kira_app::character_profiles::{
 };
 use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
-    CrashEvidenceSink,
+    CrashEvidenceSink, JsonlCrashEvidenceFileSink,
 };
 use kira_app::diagnostics::{
     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
@@ -35,6 +35,7 @@ use kira_providers::gemini::{GeminiProvider, KeySource};
 use kira_providers::ollama::OllamaProvider;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -167,14 +168,21 @@ pub fn default_kira() -> CharacterProfile {
 impl Host {
     /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
+        Self::start_with_crash_evidence_sink(cfg, Arc::new(HostCrashEvidenceStderrSink))
+    }
+
+    /// Start with a host-created Crash Evidence sink. The caller is responsible for opening the
+    /// sink file with the platform's restrictive app-data ACL before passing the handle.
+    pub fn start_with_crash_evidence_sink(
+        cfg: HostConfig,
+        sink: Arc<dyn CrashEvidenceSink>,
+    ) -> Result<(Self, Runtime), String> {
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| e.to_string())?;
         let registry = Arc::new(RequestRegistry::new(32));
         let startup_health_service = StartupHealthRuntimeService::new();
         let startup_health = startup_health_service.handle();
-        let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(
-            128,
-            Arc::new(HostCrashEvidenceStderrSink),
-        );
+        let crash_service =
+            CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
         let crash_evidence = crash_service.handle();
         let pservice = CharacterProfileRuntimeService::new(
             JsonFileCharacterProfileRepository::new(
@@ -409,6 +417,30 @@ impl Host {
             },
             runtime,
         ))
+    }
+
+    /// Start with durable, bounded JSONL sinks supplied as already-secured file handles.
+    /// Telemetry installation is process-global and must happen once per desktop process.
+    pub fn start_with_file_sinks(
+        cfg: HostConfig,
+        crash_file: File,
+        telemetry_file: File,
+        max_file_bytes: u64,
+    ) -> Result<(Self, Runtime), String> {
+        let crash_sink = Arc::new(
+            JsonlCrashEvidenceFileSink::new(crash_file, max_file_bytes)
+                .map_err(|error| error.to_string())?,
+        );
+        let (host, mut runtime) =
+            Self::start_with_crash_evidence_sink(cfg, crash_sink)?;
+        if let Err(error) =
+            kira_core::telemetry::install_jsonl_file_sink(telemetry_file, max_file_bytes)
+        {
+            host.close();
+            runtime.shutdown();
+            return Err(error.to_string());
+        }
+        Ok((host, runtime))
     }
 
     pub fn handle(&self, raw: &str) -> String {
