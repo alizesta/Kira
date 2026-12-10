@@ -1099,6 +1099,38 @@ mod tests {
 
 
     #[test]
+    fn voice_event_queue_is_bounded_and_drained_in_fifo_order() {
+        let service = VoiceRuntimeService::new();
+        let handle = service.handle();
+        for id in 0..260 {
+            enqueue_voice_event(&service.events, json!({"id": id}));
+        }
+
+        let first = handle.drain_events(0).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0]["id"], 4);
+        let next = handle.drain_events(500).unwrap();
+        assert_eq!(next.len(), 128);
+        assert_eq!(next[0]["id"], 5);
+        assert_eq!(next[127]["id"], 132);
+        let last = handle.drain_events(128).unwrap();
+        assert_eq!(last.len(), 127);
+        assert_eq!(last[0]["id"], 133);
+        assert_eq!(last[126]["id"], 259);
+    }
+
+    #[test]
+    fn voice_event_poller_starts_and_stops_with_runtime_lifecycle() {
+        let mut service = VoiceRuntimeService::new();
+        crate::Service::recover(&mut service).unwrap();
+        crate::Service::start(&mut service).unwrap();
+        assert!(service.poller.is_some());
+        crate::Service::stop(&mut service);
+        assert!(service.poller.is_none());
+        assert!(service.poller_done.is_none());
+    }
+
+    #[test]
     fn close_active_cancels_an_in_flight_voice_open_and_restores_ready_state() {
         let mut service = VoiceRuntimeService::new();
         crate::Service::recover(&mut service).unwrap();
