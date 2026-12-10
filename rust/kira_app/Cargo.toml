@@ -14,6 +14,7 @@ kira-voice-runtime = { path = "../kira_voice_runtime" }
 kira-voice-live-bridge = { path = "../kira_voice_live_bridge" }
 base64 = "0.22.1"
 regex = "1.13.2"
+sha2 = "0.10.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
