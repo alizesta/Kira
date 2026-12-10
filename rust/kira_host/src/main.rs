@@ -87,9 +87,10 @@ fn main() -> ExitCode {
             let result = catch_unwind(AssertUnwindSafe(|| {
                 drain_events_until_stopped(worker_host, worker_output, worker_stop)
             }));
-            let exit_code = Some(if matches!(result, Ok(Ok(()))) { 0 } else { 1 });
+            let worker_succeeded = matches!(result, Ok(Ok(())));
+            let exit_code = Some(if worker_succeeded { 0 } else { 1 });
             let _ = crash_evidence.try_record_worker_exit("host_event_drainer", exit_code);
-            let _ = done_tx.send(());
+            let _ = done_tx.send(worker_succeeded);
         }) {
         Ok(worker) => worker,
         Err(error) => {
@@ -112,12 +113,13 @@ fn main() -> ExitCode {
     }
 
     stop.store(true, Ordering::Release);
-    let event_worker_stopped = if done_rx.recv_timeout(Duration::from_millis(250)).is_ok() {
-        event_worker.join().is_ok()
-    } else {
-        // A blocked stdout writer must not hold host Runtime shutdown indefinitely.
-        drop(event_worker);
-        false
+    let event_worker_stopped = match done_rx.recv_timeout(Duration::from_millis(250)) {
+        Ok(worker_succeeded) => worker_succeeded && event_worker.join().is_ok(),
+        Err(_) => {
+            // A blocked stdout writer must not hold host Runtime shutdown indefinitely.
+            drop(event_worker);
+            false
+        }
     };
     host.close();
     runtime.shutdown();
