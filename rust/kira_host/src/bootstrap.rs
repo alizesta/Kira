@@ -243,6 +243,18 @@ pub fn default_mika() -> CharacterProfile {
     }
 }
 
+fn chat_database_path(data_dir: &Path) -> PathBuf {
+    let legacy = data_dir.join("kira_memory.sqlite3");
+    if legacy.is_file() {
+        return legacy;
+    }
+    let tauri = data_dir.join("chat.db");
+    if tauri.is_file() {
+        return tauri;
+    }
+    legacy
+}
+
 fn requested_active_character(data_dir: &Path) -> Option<String> {
     let raw = std::fs::read(data_dir.join("settings.json")).ok()?;
     let settings: Value = serde_json::from_slice(&raw).ok()?;
@@ -577,7 +589,7 @@ impl Host {
 
         // Share the legacy Python chat/memory database (schema v2) instead of creating a
         // parallel empty chat.db that would hide the user's existing conversations.
-        let store = Arc::new(SqliteChatStore::open(&cfg.data_dir.join("kira_memory.sqlite3"))?);
+        let store = Arc::new(SqliteChatStore::open(&chat_database_path(&cfg.data_dir))?);
         let hub = Arc::new(EventHub::new(2048));
         let events = hub.subscribe();
         let table = Arc::new(vec![
