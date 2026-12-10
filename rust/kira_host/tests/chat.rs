@@ -300,7 +300,7 @@ fn rust_chat_persists_character_scoped_brain_review_after_assistant_message() {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())
         .unwrap_or(0.0);
-    let state = BrainStateRepository::new(r._dir.path())
+    let state = BrainStateRepository::new_shadow(r._dir.path())
         .load(kira_core::CharacterId::new("kira".to_string()).unwrap(), now)
         .unwrap()
         .state;
