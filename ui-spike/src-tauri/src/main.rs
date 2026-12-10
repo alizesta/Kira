@@ -28,7 +28,7 @@ fn write_redacted_panic_notice(output: &mut impl Write) -> io::Result<()> {
 fn start_event_forwarder(
     app: tauri::AppHandle,
     host: Arc<Host>,
-) -> io::Result<(Arc<AtomicBool>, JoinHandle<()>, Receiver<()>)> {
+) -> io::Result<(Arc<AtomicBool>, JoinHandle<()>, Receiver<bool>)> {
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = Arc::clone(&stop);
     let crash_evidence = host.crash_evidence_handle();
@@ -46,9 +46,10 @@ fn start_event_forwarder(
                     thread::sleep(EVENT_POLL_INTERVAL);
                 }
             }));
-            let exit_code = Some(if outcome.is_ok() { 0 } else { 1 });
+            let worker_succeeded = outcome.is_ok();
+            let exit_code = Some(if worker_succeeded { 0 } else { 1 });
             let _ = crash_evidence.try_record_worker_exit("tauri_event_drainer", exit_code);
-            let _ = done_tx.send(());
+            let _ = done_tx.send(worker_succeeded);
         })?;
 
     Ok((stop, worker, done_rx))
@@ -57,13 +58,17 @@ fn start_event_forwarder(
 fn stop_event_forwarder(
     stop: &AtomicBool,
     worker: JoinHandle<()>,
-    done: &Receiver<()>,
-) {
+    done: &Receiver<bool>,
+) -> bool {
     stop.store(true, Ordering::Release);
-    if done.recv_timeout(EVENT_STOP_GRACE).is_ok() {
-        let _ = worker.join();
+    match done.recv_timeout(EVENT_STOP_GRACE) {
+        Ok(worker_succeeded) => worker_succeeded && worker.join().is_ok(),
+        Err(_) => {
+            // A blocked event sink must not keep Runtime shutdown waiting indefinitely.
+            drop(worker);
+            false
+        }
     }
-    // A blocked event sink must not keep Runtime shutdown waiting indefinitely.
 }
 
 fn run() -> Result<i32, Box<dyn std::error::Error>> {
@@ -125,11 +130,13 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         }
     });
 
-    stop_event_forwarder(&stop, event_worker, &event_done);
+    let event_worker_stopped = stop_event_forwarder(&stop, event_worker, &event_done);
     host.close();
     runtime.shutdown();
-    if startup_health.mark_clean_shutdown().is_err() && exit_code == 0 {
-        return Ok(1);
+    if !event_worker_stopped || startup_health.mark_clean_shutdown().is_err() {
+        if exit_code == 0 {
+            return Ok(1);
+        }
     }
 
     Ok(exit_code)
