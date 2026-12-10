@@ -1231,15 +1231,38 @@ impl MemoryHandle {
         content: &str,
         flags: &ObservationFlags,
     ) -> Result<Option<ObservationReport>, MemoryEmotionError> {
+        self.observe_committed_message_at(
+            character_id,
+            message_id,
+            role,
+            content,
+            self.timestamp()?,
+            flags,
+        )
+    }
+
+    /// Observe a committed Chat row using its persisted Unix timestamp. This is used by the
+    /// asynchronous worker so delayed queue execution never rewrites message age as "now".
+    fn observe_committed_message_at(
+        &self,
+        character_id: &CharacterId,
+        message_id: &str,
+        role: &str,
+        content: &str,
+        timestamp: i64,
+        flags: &ObservationFlags,
+    ) -> Result<Option<ObservationReport>, MemoryEmotionError> {
+        if timestamp < 0 {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
         let store = self.store_for(character_id)?;
-        let now = self.timestamp()?;
         let report = ingest::observe_message(
             &store,
             character_id,
             message_id,
             role,
             content,
-            now,
+            timestamp,
             flags,
         )
         .map_err(MemoryEmotionError::from)?;
@@ -1910,11 +1933,12 @@ impl Service for MemoryService {
                 while let Some(job) = queue.next_job() {
                     match job {
                         MemoryWorkerJob::Item(MemoryWorkItem::Observe(row)) => {
-                            if let Err(error) = handle.observe_committed_message(
+                            if let Err(error) = handle.observe_committed_message_at(
                                 &row.character_id,
                                 &row.message_id,
                                 &row.role,
                                 &row.content,
+                                row.timestamp,
                                 &row.flags,
                             ) {
                                 queue.record_diagnostic(format!(
@@ -2738,6 +2762,11 @@ mod tests {
             .unwrap();
         assert!(memory.flush_observations().unwrap().is_empty());
         assert_eq!(memory.stats(&kira).unwrap().habits_messages, 1);
+        assert!(memory
+            .list_items(&kira, false, 32)
+            .unwrap()
+            .iter()
+            .any(|item| item.text.contains("guitar") && item.ts == 1_799_999_900));
 
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());
