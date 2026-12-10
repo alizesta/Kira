@@ -23,6 +23,27 @@
         "resizable": true,
         "maximizable": true,
         "dragDropEnabled": true
+      },
+      {
+        "label": "companion",
+        "title": "Kira Companion",
+        "url": "index.html?window=companion",
+        "width": 300,
+        "height": 420,
+        "minWidth": 260,
+        "minHeight": 340,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focusable": true,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "visible": false,
+        "center": true,
+        "shadow": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
