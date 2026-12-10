@@ -134,3 +134,17 @@ Inspected `kira/brain.py`, `kira/app/brain_application.py`, `kira/app/reflection
 **Commits:** repository `9023da57e25ea436edff30cb9877dc394eeed400`; directory/backup hardening `f8f844ef01d2b55eea3eddc6752027e7728f448a`; SHA-256 dependency `b0b0e14d3b0c7718f7daa546ceb9298332a172e3`; lockfile `0d2aea319f336ec656fa8771062608d76d04d8e0`; module export `1f1c3347ea810c07c5e3f9d18b7e8075ad253181`; digest/import cleanup `d7ba17c7d9f10060d2b095cb818684d73e879ebd`; canonical character scope `c62e7cb2fcccf7849817555e997d48fe8c62d199`.
 
 **Verification:** branch readback confirms the repository module/export, direct `sha2 0.10.9` dependency and root lockfile entry; 7 repository tests are present. No Cargo check/test, Clippy, formatting or Windows/Linux filesystem test was run. The per-instance mutex does not claim cross-process locking; the target architecture requires one Runtime owner. Explicit single-writer production registration/cutover remains a separate acceptance gate.
+
+## Implemented slice 4 — deterministic post-turn Reflection checks
+
+**Implementation (2026-12-10):**
+- Added typed tool outcome statuses and review finding codes to `kira_app::brain`.
+- Ported the deterministic Persian/English action-claim check: a response that says an action happened is flagged only when no tool succeeded and either a tool was expected or delivery mode is Task.
+- Ported hidden-tool-failure detection: any Error/Denied/BadArgs/UnknownTool result is flagged when the response contains no failure disclosure. A successful tool does not mask a different failed tool.
+- Added `review_completed_turn`: Brain-off leaves state untouched; otherwise the completed-turn counter/hint consumption advances; Reflection-off suppresses new findings; at most the first non-duplicate deterministic finding is stored, preserving the legacy ordering and signature cooldown.
+- The memory-backed identity/name consistency check remains excluded until the KRP-021 Memory handle can be injected through its existing owner. No provider calls or model reflection are made by this pure function.
+- Added 7 unit tests for Persian action claim, chat-vs-task/tool-expected gating, mixed success/failure results, failure disclosure, failure without an action claim, first-finding ordering/lifecycle, Reflection-off and Brain-off behavior.
+
+**Commit:** `8ae83b126f38414f46459d3eee9aa68ea03f140f`.
+
+**Verification:** GitHub readback confirms the new typed API and tests; no Rust build/test, Clippy, formatting, Python differential test or runtime integration was run. Production callers still invoke Python Brain/Reflection; no caller was redirected.
