@@ -5,6 +5,7 @@
 pub mod brain;
 pub mod brain_state;
 pub mod brain_state_store;
+pub mod brain_runtime;
 pub mod cancel;
 pub mod crash_evidence;
 pub mod diagnostics;
