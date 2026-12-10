@@ -61,6 +61,7 @@ pub trait CaptureAdapter: Send + Sync + 'static {
     fn capture(
         &self,
         profile: &str,
+        monitor_id: &str,
         allowlist: &[String],
         blocklist: &[String],
     ) -> Result<CaptureResult, CaptureError>;
@@ -76,16 +77,17 @@ impl CaptureAdapter for WindowsCaptureAdapter {
     fn capture(
         &self,
         profile: &str,
+        monitor_id: &str,
         allowlist: &[String],
         blocklist: &[String],
     ) -> Result<CaptureResult, CaptureError> {
         #[cfg(windows)]
         {
-            capture_approved_foreground_window(profile, allowlist, blocklist)
+            capture_approved_foreground_window(profile, monitor_id, allowlist, blocklist)
         }
         #[cfg(not(windows))]
         {
-            let _ = (profile, allowlist, blocklist);
+            let _ = (profile, monitor_id, allowlist, blocklist);
             Err(CaptureError::Unavailable)
         }
     }
@@ -93,6 +95,7 @@ impl CaptureAdapter for WindowsCaptureAdapter {
 
 struct CaptureRequest {
     profile: String,
+    monitor_id: String,
     allowlist: Vec<String>,
     blocklist: Vec<String>,
     response: SyncSender<Result<CaptureResult, CaptureError>>,
@@ -123,6 +126,7 @@ impl CaptureHandle {
     pub fn capture(
         &self,
         profile: impl Into<String>,
+        monitor_id: impl Into<String>,
         allowlist: Vec<String>,
         blocklist: Vec<String>,
     ) -> Result<CaptureResult, CaptureError> {
@@ -136,6 +140,7 @@ impl CaptureHandle {
         let (response_tx, response_rx) = sync_channel(1);
         let request = CaptureRequest {
             profile: profile.into(),
+            monitor_id: monitor_id.into(),
             allowlist,
             blocklist,
             response: response_tx,
@@ -256,7 +261,7 @@ impl Service for CaptureWorkerService {
                                 const SESSION: &str = "explicit-one-shot-snapshot";
                                 consent.grant(SESSION, Purpose::Snapshot);
                                 let result = if consent.has(SESSION, Purpose::Snapshot) {
-                                    adapter.capture(&request.profile, &request.allowlist, &request.blocklist)
+                                    adapter.capture(&request.profile, &request.monitor_id, &request.allowlist, &request.blocklist)
                                 } else {
                                     Err(CaptureError::PrivacyDenied)
                                 };
@@ -293,10 +298,14 @@ impl Service for CaptureWorkerService {
 #[cfg(windows)]
 fn capture_approved_foreground_window(
     profile: &str,
+    monitor_id: &str,
     allowlist: &[String],
     blocklist: &[String],
 ) -> Result<CaptureResult, CaptureError> {
-    let window = foreground_window_info()?;
+    let (window, hwnd) = foreground_window_info()?;
+    if !monitor_id.trim().is_empty() && monitor_device_name(hwnd)? != monitor_id {
+        return Err(CaptureError::PrivacyDenied);
+    }
     let mut extra_block = Vec::new();
     for entry in blocklist {
         let Some((kind, value)) = entry.split_once(':') else { continue; };
@@ -328,7 +337,7 @@ fn capture_approved_foreground_window(
 }
 
 #[cfg(windows)]
-fn foreground_window_info() -> Result<WindowInfo, CaptureError> {
+fn foreground_window_info() -> Result<(WindowInfo, windows_sys::Win32::Foundation::HWND), CaptureError> {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
@@ -377,14 +386,39 @@ fn foreground_window_info() -> Result<WindowInfo, CaptureError> {
             return Err(CaptureError::PrivacyDenied);
         }
         let path = String::from_utf16_lossy(&path_buffer[..path_len as usize]);
-        Ok(WindowInfo {
+        Ok((WindowInfo {
             hwnd: hwnd as usize as u64,
             pid,
             rect: Some((rect.left, rect.top, rect.right, rect.bottom)),
             exe: path.clone(),
             title,
             path,
-        })
+        }, hwnd))
+    }
+}
+
+#[cfg(windows)]
+fn monitor_device_name(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Result<String, CaptureError> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITORINFOEXW,
+        MONITOR_DEFAULTTONEAREST,
+    };
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let mut info: MONITORINFOEXW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast::<MONITORINFO>()) == 0 {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let length = info.szDevice.iter().position(|value| *value == 0)
+            .unwrap_or(info.szDevice.len());
+        let name = String::from_utf16_lossy(&info.szDevice[..length]);
+        if name.is_empty() { Err(CaptureError::CaptureFailed) } else { Ok(name) }
     }
 }
 
@@ -501,6 +535,7 @@ fn capture_window_rect(
 #[cfg(not(windows))]
 fn capture_approved_foreground_window(
     _profile: &str,
+    _monitor_id: &str,
     _allowlist: &[String],
     _blocklist: &[String],
 ) -> Result<CaptureResult, CaptureError> {
@@ -518,7 +553,7 @@ mod tests {
 
     impl CaptureAdapter for FakeCaptureAdapter {
         fn available(&self) -> bool { true }
-        fn capture(&self, profile: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
+        fn capture(&self, profile: &str, _monitor_id: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             Ok(CaptureResult {
                 jpeg: vec![0xff, 0xd8, 0xff],
@@ -536,7 +571,7 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         assert!(handle.available());
-        let result = handle.capture("fast", vec![], vec![]).unwrap();
+        let result = handle.capture("fast", "", vec![], vec![]).unwrap();
         assert_eq!(result.width, 960);
         assert_eq!(result.jpeg, vec![0xff, 0xd8, 0xff]);
         assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
@@ -552,7 +587,7 @@ mod tests {
         }
         impl CaptureAdapter for BlockingAdapter {
             fn available(&self) -> bool { true }
-            fn capture(&self, _profile: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
+            fn capture(&self, _profile: &str, _monitor_id: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
                 let _ = self.started.send(());
                 self.release.lock().map_err(|_| CaptureError::CaptureFailed)?
                     .recv().map_err(|_| CaptureError::CaptureFailed)?;
@@ -570,7 +605,7 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         let capture_handle = handle.clone();
-        let request = thread::spawn(move || capture_handle.capture("economic", vec![], vec![]));
+        let request = thread::spawn(move || capture_handle.capture("economic", "", vec![], vec![]));
         assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
         let began = std::time::Instant::now();
         Service::stop(&mut service);
