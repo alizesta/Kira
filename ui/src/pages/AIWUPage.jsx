@@ -152,7 +152,7 @@ export default function AIWUPage() {
   };
 
   const characterOptions = characters.map(character => ({ value: character.id, label: character.name }));
-  return <section className="kira-aiwu-page" aria-labelledby="kira-aiwu-title">
+  return <section className="kira-aiwu-page" dir={fa ? "rtl" : "ltr"} aria-labelledby="kira-aiwu-title">
     <header className="kira-aiwu-header">
       <div>
         <p className="kira-home-eyebrow">AIWU · JOURNAL</p>
