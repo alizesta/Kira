@@ -480,6 +480,35 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn schema_v1_round_trip_preserves_character_scope_and_foreign_subdocuments() {
+        let state = BrainStateDocument::from_value(
+            &legacy_document(),
+            character("ren"),
+            10_000.0,
+        )
+        .unwrap();
+        let saved = serde_json::to_value(&state).unwrap();
+        assert_eq!(saved["schema_version"], BRAIN_STATE_SCHEMA_VERSION);
+        assert_eq!(saved["character_id"], "ren");
+        assert_eq!(saved["writer"]["last_run"], 9_500.0);
+        assert!(matches!(
+            BrainStateDocument::from_value(&saved, character("mika"), 10_001.0),
+            Err(BrainStateError::CharacterScopeMismatch)
+        ));
+    }
+
+    #[test]
+    fn empty_state_serializes_with_version_and_explicit_character_scope() {
+        let state = BrainStateDocument::empty(character("mika"));
+        let saved = serde_json::to_value(state).unwrap();
+        assert_eq!(saved["schema_version"], BRAIN_STATE_SCHEMA_VERSION);
+        assert_eq!(saved["character_id"], "mika");
+        assert_eq!(saved["turn"], 0);
+        assert_eq!(saved["writer"]["next_try"], 0);
+    }
+
     #[test]
     fn malformed_schema_version_and_invalid_clock_fail_closed() {
         let mut value = legacy_document();
