@@ -10,6 +10,9 @@ use kira_app::voice::{VoiceHandle, VoicePhase, VoiceSpeakRequest};
 use kira_app::device_inventory::DeviceInventoryHandle;
 use kira_voice_runtime::VoiceRoute;
 use serde_json::{json, Value};
+use kira_voice_runtime::LocalVoiceConfig;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 fn unavailable(what: &str) -> IpcError {
     IpcError::new(
@@ -44,6 +47,205 @@ const VISION_KEYS: [&str; 8] = [
 
 fn p<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a Value> {
     r.payload.get(k)
+}
+
+fn voice_configuration_error() -> IpcError {
+    IpcError::new(
+        "voice.configuration",
+        "Local Voice runtime files are not installed or configured.",
+        false,
+    )
+}
+
+fn setting_value<A: SettingsAuthorizer + 'static>(
+    settings: &SettingsHandle<A>,
+    key: &str,
+) -> Result<Value, IpcError> {
+    settings
+        .with(|store| store.get(key, None))
+        .map_err(|_| IpcError::new("voice.settings", "Voice settings are unavailable.", false))
+}
+
+fn setting_string<A: SettingsAuthorizer + 'static>(
+    settings: &SettingsHandle<A>,
+    key: &str,
+) -> Result<String, IpcError> {
+    Ok(setting_value(settings, key)?
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_owned())
+}
+
+fn project_root() -> Result<PathBuf, IpcError> {
+    if let Some(value) = std::env::var_os("KIRA_PROJECT_ROOT") {
+        let path = PathBuf::from(value);
+        if path.join("kira").join("piper_tts_host.py").is_file() {
+            return path.canonicalize().map_err(|_| voice_configuration_error());
+        }
+        return Err(voice_configuration_error());
+    }
+    let executable = std::env::current_exe().map_err(|_| voice_configuration_error())?;
+    for ancestor in executable.ancestors() {
+        if ancestor.join("kira").join("piper_tts_host.py").is_file() {
+            return ancestor.canonicalize().map_err(|_| voice_configuration_error());
+        }
+    }
+    Err(voice_configuration_error())
+}
+
+fn python_runtime(root: &Path) -> Result<PathBuf, IpcError> {
+    if let Some(value) = std::env::var_os("KIRA_PYTHON") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return path.canonicalize().map_err(|_| voice_configuration_error());
+        }
+        return Err(voice_configuration_error());
+    }
+    #[cfg(windows)]
+    let candidates = [
+        root.join(".venv").join("Scripts").join("python.exe"),
+        root.join("venv").join("Scripts").join("python.exe"),
+    ];
+    #[cfg(not(windows))]
+    let candidates = [
+        root.join(".venv").join("bin").join("python"),
+        root.join("venv").join("bin").join("python"),
+    ];
+    for candidate in candidates {
+        if candidate.is_file() {
+            return candidate.canonicalize().map_err(|_| voice_configuration_error());
+        }
+    }
+    for directory in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        #[cfg(windows)]
+        let names = ["python.exe", "python3.exe"];
+        #[cfg(not(windows))]
+        let names = ["python3", "python"];
+        for name in names {
+            let candidate = directory.join(name);
+            if candidate.is_file() {
+                return candidate.canonicalize().map_err(|_| voice_configuration_error());
+            }
+        }
+    }
+    Err(voice_configuration_error())
+}
+
+fn asr_host(root: &Path) -> Result<PathBuf, IpcError> {
+    if let Some(value) = std::env::var_os("KIRA_VOICE_ASR_HOST") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return path.canonicalize().map_err(|_| voice_configuration_error());
+        }
+        return Err(voice_configuration_error());
+    }
+    #[cfg(windows)]
+    let name = "kira_voice_asr_host.exe";
+    #[cfg(not(windows))]
+    let name = "kira_voice_asr_host";
+    for profile in ["release", "debug"] {
+        let candidate = root.join("rust").join("target").join(profile).join(name);
+        if candidate.is_file() {
+            return candidate.canonicalize().map_err(|_| voice_configuration_error());
+        }
+    }
+    Err(voice_configuration_error())
+}
+
+fn resolve_asr_model(
+    data_dir: &Path,
+    selected: &str,
+) -> Result<(PathBuf, PathBuf), IpcError> {
+    const INT8_REPO: &str = "SajjadMajdi/shenava-koochik-fa-int8";
+    const FP32_REPO: &str = "Reza2kn/Shenava-Koochik-v1.0-sherpa-onnx";
+    let selected = selected.trim();
+    let candidate = PathBuf::from(selected);
+    let expected = match selected {
+        INT8_REPO => Some("model.int8.onnx"),
+        FP32_REPO => Some("model.onnx"),
+        _ => None,
+    };
+    let (model, snapshot) = if candidate.is_file() {
+        (candidate.clone(), candidate.parent().unwrap_or(Path::new("")).to_path_buf())
+    } else if candidate.is_dir() {
+        let names = [expected.unwrap_or(""), "model.int8.onnx", "model.onnx"];
+        let model = names.iter().filter(|name| !name.is_empty())
+            .map(|name| candidate.join(name))
+            .find(|path| path.is_file())
+            .ok_or_else(voice_configuration_error)?;
+        (model, candidate.clone())
+    } else if let Some(filename) = expected {
+        let repo = selected.replace('/', "--");
+        let cache = std::env::var_os("HF_HUB_CACHE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data_dir.join("huggingface").join("hub"));
+        let snapshots = cache.join(format!("models--{repo}")).join("snapshots");
+        let mut choices = fs::read_dir(snapshots)
+            .map_err(|_| voice_configuration_error())?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .filter(|path| path.join(filename).is_file() && path.join("tokens.txt").is_file())
+            .collect::<Vec<_>>();
+        choices.sort_by_key(|path| {
+            path.metadata().and_then(|metadata| metadata.modified())
+                .unwrap_or(std::time::UNIX_EPOCH)
+        });
+        let snapshot = choices.pop().ok_or_else(voice_configuration_error)?;
+        (snapshot.join(filename), snapshot)
+    } else {
+        return Err(voice_configuration_error());
+    };
+    let tokens = snapshot.join("tokens.txt");
+    if !model.is_file() || !tokens.is_file() {
+        return Err(voice_configuration_error());
+    }
+    Ok((
+        model.canonicalize().map_err(|_| voice_configuration_error())?,
+        tokens.canonicalize().map_err(|_| voice_configuration_error())?,
+    ))
+}
+
+fn local_voice_config<A: SettingsAuthorizer + 'static>(
+    settings: &SettingsHandle<A>,
+    data_dir: &Path,
+) -> Result<LocalVoiceConfig, IpcError> {
+    let root = project_root()?;
+    let python = python_runtime(&root)?;
+    let host = asr_host(&root)?;
+    let model_id = setting_string(settings, "local_voice_asr_model")?;
+    let (model, tokens) = resolve_asr_model(data_dir, &model_id)?;
+    let number = |name: &str, fallback: i64| {
+        setting_value(settings, name).ok().and_then(|value| value.as_i64()).unwrap_or(fallback)
+    };
+    let float = |name: &str, fallback: f64| {
+        setting_value(settings, name).ok().and_then(|value| value.as_f64()).filter(|v| v.is_finite()).unwrap_or(fallback)
+    };
+    let boolean = |name: &str, fallback: bool| {
+        setting_value(settings, name).ok().and_then(|value| value.as_bool()).unwrap_or(fallback)
+    };
+    let env_number = |name: &str, fallback: u64, low: u64, high: u64| {
+        std::env::var(name).ok().and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(fallback).clamp(low, high)
+    };
+    Ok(LocalVoiceConfig {
+        asr_host_path: host,
+        asr_model_path: model,
+        asr_tokens_path: tokens,
+        python_path: python,
+        project_root: root,
+        temp_dir: std::env::temp_dir().join("kira_local_voice_native"),
+        input_device: setting_string(settings, "mic_device")?,
+        output_device: setting_string(settings, "output_device")?,
+        sensitivity: number("mic_sensitivity", 100).clamp(50, 200) as u16,
+        barge_in_enabled: boolean("barge_in", true),
+        mic_gain: (float("mic_gain", 100.0) / 100.0).clamp(0.5, 3.0) as f32,
+        asr_threads: env_number("KIRA_ASR_THREADS", 4, 1, 8) as u8,
+        asr_timeout_seconds: env_number("KIRA_ASR_TIMEOUT_SECONDS", 30, 5, 120),
+        tts_timeout_seconds: env_number("KIRA_TTS_TIMEOUT_SECONDS", 120, 5, 120),
+        initial_turn_epoch: 1,
+    })
 }
 
 /// Bounded in-memory console of Host command failures (code + command only, never payloads).
