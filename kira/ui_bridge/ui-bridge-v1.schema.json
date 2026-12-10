@@ -1631,7 +1631,14 @@
     },
     "vision.capture_attachment": {
       "description": "Capture an explicitly requested foreground-window image through the privacy gate.",
-      "properties": {},
+      "type": "object",
+      "properties": {
+        "user_confirmed": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": ["user_confirmed"],
       "additionalProperties": false
     },
     "chat.activity_snapshot": {
