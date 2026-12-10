@@ -6,6 +6,8 @@ use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
+use kira_app::voice::{VoiceHandle, VoicePhase};
+use kira_voice_runtime::VoiceRoute;
 use serde_json::{json, Value};
 
 fn unavailable(what: &str) -> IpcError {
@@ -120,6 +122,7 @@ pub fn register<A>(
     d: &mut Dispatcher,
     h: SettingsHandle<A>,
     console: std::sync::Arc<ConsoleLog>,
+    voice: VoiceHandle,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
@@ -234,22 +237,90 @@ where
         keyed(d, n, w)?;
     }
     // ---- reads that report an honest empty/unavailable state
-    fixed(
-        d,
+    let status_voice = voice.clone();
+    d.register(
         "voice.status",
-        json!({"available": false, "phase": "unavailable", "active_route": null}),
+        Box::new(move |_| {
+            let status = status_voice.status().map_err(|_| {
+                IpcError::new("internal_error", "voice status is unavailable", true)
+            })?;
+            let phase = match status.phase {
+                VoicePhase::Built => "built",
+                VoicePhase::Recovered => "recovered",
+                VoicePhase::Ready => "ready",
+                VoicePhase::Stopping => "stopping",
+                VoicePhase::Stopped => "stopped",
+            };
+            let route = status.active_route.map(VoiceRoute::as_str);
+            Ok(json!({
+                "available": status.phase == VoicePhase::Ready,
+                "phase": phase,
+                "opening": status.opening,
+                "active_route": route,
+                "device_open": route.is_some()
+            }))
+        }),
     )?;
     fixed(
         d,
         "voice.devices",
         json!({"available": false, "devices": []}),
     )?;
-    fixed(
-        d,
+    let levels_voice = voice.clone();
+    d.register(
         "voice.levels",
-        json!({"available": false, "input": 0.0, "output": 0.0}),
+        Box::new(move |_| {
+            let status = levels_voice.status().map_err(|_| {
+                IpcError::new("internal_error", "voice levels are unavailable", true)
+            })?;
+            let (available, input, output) = match status.active_route {
+                Some(VoiceRoute::Local) => {
+                    let metrics = levels_voice.local_metrics().map_err(|_| {
+                        IpcError::new("internal_error", "local audio levels are unavailable", true)
+                    })?;
+                    (true, metrics.input_level, metrics.output_level)
+                }
+                Some(VoiceRoute::GeminiLive) => {
+                    let output = levels_voice.live_output_level().map_err(|_| {
+                        IpcError::new("internal_error", "live audio levels are unavailable", true)
+                    })?;
+                    (true, 0.0, output)
+                }
+                None => (status.phase == VoicePhase::Ready, 0.0, 0.0),
+            };
+            Ok(json!({"available": available, "input": input, "output": output}))
+        }),
     )?;
-    fixed(d, "voice.events", json!({"available": false, "events": []}))?;
+    let events_voice = voice.clone();
+    d.register(
+        "voice.events",
+        Box::new(move |_| {
+            let status = events_voice.status().map_err(|_| {
+                IpcError::new("internal_error", "voice events are unavailable", true)
+            })?;
+            let events = match status.active_route {
+                Some(VoiceRoute::Local) => events_voice.poll_local()
+                    .map_err(|_| IpcError::new("internal_error", "local voice events are unavailable", true))?
+                    .into_iter()
+                    .map(|event| json!({
+                        "kind": event.kind,
+                        "turn_epoch": event.turn_epoch,
+                        "request_id": event.request_id,
+                        "text": event.text,
+                        "code": event.code,
+                        "message": event.message
+                    }))
+                    .collect::<Vec<_>>(),
+                Some(VoiceRoute::GeminiLive) => events_voice.drain_live_events()
+                    .map_err(|_| IpcError::new("internal_error", "live voice events are unavailable", true))?
+                    .into_iter()
+                    .map(|message| json!({"kind": "live", "message": message}))
+                    .collect::<Vec<_>>(),
+                None => Vec::new(),
+            };
+            Ok(json!({"available": status.phase == VoicePhase::Ready, "events": events}))
+        }),
+    )?;
     fixed(
         d,
         "voice.model_catalog",
