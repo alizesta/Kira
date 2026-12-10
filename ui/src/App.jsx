@@ -30,6 +30,7 @@ function AppContent() {
   const [activePage, setActivePage] = useState("chat");
   const [pendingChatCommand, setPendingChatCommand] = useState(null);
   const fa = locale === "fa";
+  const activeNavigationPage = activePage === "home" ? "chat" : activePage;
 
   useEffect(() => {
     let active = true;
@@ -83,6 +84,7 @@ function AppContent() {
 
   const navigate = pageId => {
     if (!resolvePage(pageId)) return;
+    if (pageId !== "chat") setPendingChatCommand(null);
     setActivePage(pageId);
     const navigation = window.kiraShell?.navigate(pageId);
     if (navigation && typeof navigation.catch === "function") {
@@ -98,11 +100,11 @@ function AppContent() {
         <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
         {NAVIGATION_ITEMS.map(item =>
           <button key={item.id} type="button"
-            className={item.kind === "page" && activePage === item.id ? "selected" : ""}
-            aria-current={item.kind === "page" && activePage === item.id ? "page" : undefined}
+            className={item.kind === "page" && activeNavigationPage === item.id ? "selected" : ""}
+            aria-current={item.kind === "page" && activeNavigationPage === item.id ? "page" : undefined}
             onClick={() => {
               if (item.kind === "chat-action") {
-                setActivePage("chat");
+                navigate("chat");
                 setPendingChatCommand({ eventName: item.eventName });
               } else {
                 navigate(item.id);
@@ -114,7 +116,7 @@ function AppContent() {
         <div className="kira-side-people">
           <h4>{fa ? "افراد" : "Quick People"}</h4>
           {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button" data-character={name.toLowerCase()}
-            onClick={() => { setActivePage("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id: name.toLowerCase() } }); }}>
+            onClick={() => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id: name.toLowerCase() } }); }}>
             <AvatarSlot size="small" label={name} /><small>{name}<em><Icon name={EMBLEM[name.toLowerCase()]} /> {fa ? "آنلاین" : "Online"}</em></small>
           </button>)}
         </div>
