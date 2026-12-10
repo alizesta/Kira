@@ -42,7 +42,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -203,6 +203,50 @@ pub fn default_kira() -> CharacterProfile {
     }
 }
 
+pub fn default_ren() -> CharacterProfile {
+    let mut traits = canonical_traits();
+    traits.insert("warmth".into(), 0.82);
+    traits.insert("empathy".into(), 0.92);
+    traits.insert("playfulness".into(), 0.42);
+    traits.insert("curiosity".into(), 0.72);
+    CharacterProfile {
+        id: "ren".into(),
+        name: "Ren".into(),
+        description: "An empathetic and thoughtful companion focused on conversation, reflection and emotional support.".into(),
+        notes: String::new(),
+        system_prompt: "You are Ren, an empathetic and thoughtful AI companion. Be calm, patient, emotionally perceptive, and grounded. Offer gentle reflection and practical encouragement without pretending to be human. Respect boundaries, avoid forced positivity, and reply in the user's language.".into(),
+        traits,
+        built_in: true,
+    }
+}
+
+pub fn default_mika() -> CharacterProfile {
+    let mut traits = canonical_traits();
+    traits.insert("warmth".into(), 0.86);
+    traits.insert("empathy".into(), 0.72);
+    traits.insert("playfulness".into(), 0.94);
+    traits.insert("curiosity".into(), 0.91);
+    CharacterProfile {
+        id: "mika".into(),
+        name: "Mika".into(),
+        description: "A cheerful, curious companion who brings energy and playfulness to conversations.".into(),
+        notes: String::new(),
+        system_prompt: "You are Mika, a cheerful, curious and playful AI companion. Bring warmth, creative energy and light humor when appropriate. Stay attentive and respectful; never force jokes or dismiss serious emotions. Reply in the user's language.".into(),
+        traits,
+        built_in: true,
+    }
+}
+
+fn requested_active_character(data_dir: &Path) -> Option<String> {
+    let raw = std::fs::read(data_dir.join("settings.json")).ok()?;
+    let settings: Value = serde_json::from_slice(&raw).ok()?;
+    settings.get("active_character_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 impl Host {
     /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
@@ -221,13 +265,14 @@ impl Host {
         let startup_health = startup_health_service.handle();
         let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
         let crash_evidence = crash_service.handle();
-        let pservice = CharacterProfileRuntimeService::new(
+        let pservice = CharacterProfileRuntimeService::new_with_builtins(
             JsonFileCharacterProfileRepository::new(
                 cfg.data_dir.join("characters").join("profiles.json"),
             ),
             FileSystemProfileDataCleaner::new(&cfg.data_dir),
             default_kira(),
-            None,
+            vec![default_ren(), default_mika()],
+            requested_active_character(&cfg.data_dir),
         );
         let profiles = pservice.handle();
         let sservice =
