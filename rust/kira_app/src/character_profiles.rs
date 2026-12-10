@@ -593,7 +593,7 @@ pub struct CharacterProfileRuntimeService<R, C> {
     repository: Option<R>,
     cleaner: Option<C>,
     default_kira: CharacterProfile,
-    default_builtins: Vec<CharacterProfile>,
+    seed_profiles: Vec<CharacterProfile>,
     requested_active: Option<String>,
     shared: Arc<Mutex<Option<CharacterProfileStore<R, C>>>>,
 }
