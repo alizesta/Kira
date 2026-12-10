@@ -100,7 +100,14 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
       },
       characterId
     ),
-    export: () => call<unknown>("settings.export")
+    export: async () => {
+      const response = await call<unknown>("settings.export");
+      if (response && typeof response === "object" && !Array.isArray(response)) {
+        const document = (response as Record<string, unknown>).document;
+        if (document !== undefined) return document;
+      }
+      return response;
+    }
   };
 }
 
