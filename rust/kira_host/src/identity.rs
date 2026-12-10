@@ -246,6 +246,34 @@ where
     )?;
     let pr2 = profiles.clone();
     d.register(
+        "emotion.set_traits",
+        Box::new(move |r| {
+            let id = s(r, "character_id")?.to_string();
+            let raw = r
+                .payload
+                .get("traits")
+                .and_then(Value::as_object)
+                .ok_or_else(|| bad("traits must be an object"))?;
+            let mut traits = std::collections::BTreeMap::new();
+            for (k, v) in raw {
+                let n = v
+                    .as_f64()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| bad("trait values must be finite numbers"))?;
+                traits.insert(k.clone(), n);
+            }
+            let patch = CharacterProfilePatch {
+                traits: Some(traits),
+                ..Default::default()
+            };
+            let (c, active) = pr2
+                .with(|st| Ok((st.update(&id, patch)?, st.active_id().to_string())))
+                .map_err(profile)?;
+            Ok(profile_json(&c, c.id == active))
+        }),
+    )?;
+    let pr2 = profiles.clone();
+    d.register(
         "character.delete",
         Box::new(move |r| {
             let id = s(r, "character_id")?.to_string();

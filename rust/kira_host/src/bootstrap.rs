@@ -151,6 +151,14 @@ pub struct Host {
     console: Arc<crate::device::ConsoleLog>, 
 }
 
+/// The canonical baseline trait set Emotion requires for every character.
+fn canonical_traits() -> BTreeMap<String, f64> {
+    kira_emotional_engine::learning::DEFAULT_BASELINE
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), *v))
+        .collect()
+}
+
 pub fn default_kira() -> CharacterProfile {
     CharacterProfile {
         id: "kira".into(),
@@ -160,7 +168,7 @@ pub fn default_kira() -> CharacterProfile {
         system_prompt:
             "You are Kira, a warm and capable personal AI companion. Reply in the user's language."
                 .into(),
-        traits: BTreeMap::new(),
+        traits: canonical_traits(),
         built_in: true,
     }
 }
@@ -231,7 +239,7 @@ impl Host {
                     id: kira_core::CharacterId::new(id).ok()?,
                     display_name: id.to_owned(),
                     identity_version: 1,
-                    baseline_traits: BTreeMap::new(),
+                    baseline_traits: canonical_traits(),
                 })
             })
             .collect();
@@ -293,7 +301,11 @@ impl Host {
                             id: base.id.clone(),
                             display_name: profile.name,
                             identity_version: base.identity_version,
-                            baseline_traits: profile.traits,
+                            baseline_traits: if profile.traits.is_empty() {
+                                canonical_traits()
+                            } else {
+                                profile.traits
+                            },
                         },
                         None => base.clone(),
                     })
