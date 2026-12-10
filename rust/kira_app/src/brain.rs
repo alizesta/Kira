@@ -502,11 +502,16 @@ pub fn build_model_reflection_body(
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let facts_text = if known_facts.is_empty() {
+        "(none)".to_owned()
+    } else {
+        known_facts
+    };
     format!(
         "-----\nUSER MESSAGE:\n{}\n\nCHARACTER REPLY:\n{}\n\nKNOWN FACTS ABOUT THE USER:\n{}",
         truncate_chars(user_text, 900),
         truncate_chars(reply, 1_500),
-        if known_facts.is_empty() { "(none)" } else { &known_facts },
+        facts_text,
     )
 }
 
@@ -830,10 +835,14 @@ mod tests {
             &"r".repeat(1_700),
             &["a".repeat(200), "b".into(), "c".into(), "d".into(), "must not be included".into()],
         );
-        assert!(body.contains(&"u".repeat(900)));
-        assert!(!body.contains(&"u".repeat(901)));
-        assert!(body.contains(&"r".repeat(1_500)));
-        assert!(!body.contains(&"r".repeat(1_501)));
+        let user_900 = "u".repeat(900);
+        let user_901 = "u".repeat(901);
+        let reply_1500 = "r".repeat(1_500);
+        let reply_1501 = "r".repeat(1_501);
+        assert!(body.contains(user_900.as_str()));
+        assert!(!body.contains(user_901.as_str()));
+        assert!(body.contains(reply_1500.as_str()));
+        assert!(!body.contains(reply_1501.as_str()));
         assert!(!body.contains("must not be included"));
     }
 
