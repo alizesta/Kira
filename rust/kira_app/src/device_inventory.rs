@@ -1,0 +1,300 @@
+//! One background owner for audio endpoint enumeration and hot-plug snapshots.
+//!
+//! Enumeration runs on a dedicated worker; UI/IPC reads only the cached immutable
+//! snapshot and never calls CPAL from the WebView/main-thread request path.
+use crate::Service;
+use kira_voice_runtime::{enumerate_devices, DeviceDescriptor};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+pub trait DeviceEnumerator: Send + Sync + 'static {
+    fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()>;
+}
+
+struct CpalDeviceEnumerator;
+
+impl DeviceEnumerator for CpalDeviceEnumerator {
+    fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()> {
+        enumerate_devices().map_err(|_| ())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeviceInventorySnapshot {
+    pub available: bool,
+    pub stale: bool,
+    pub generation: u64,
+    pub devices: Vec<DeviceDescriptor>,
+    pub last_error: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct SharedInventory {
+    snapshot: Mutex<DeviceInventorySnapshot>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct StopState {
+    requested: bool,
+}
+
+pub struct DeviceInventoryHandle {
+    shared: Arc<SharedInventory>,
+}
+
+impl Clone for DeviceInventoryHandle {
+    fn clone(&self) -> Self {
+        Self { shared: Arc::clone(&self.shared) }
+    }
+}
+
+impl DeviceInventoryHandle {
+    pub fn snapshot(&self) -> DeviceInventorySnapshot {
+        match self.shared.snapshot.lock() {
+            Ok(snapshot) => snapshot.clone(),
+            Err(poisoned) => {
+                let mut snapshot = poisoned.into_inner().clone();
+                snapshot.available = false;
+                snapshot.stale = true;
+                snapshot.last_error = Some("device_inventory_lock_poisoned");
+                snapshot
+            }
+        }
+    }
+
+    pub fn wait_for_generation(
+        &self,
+        after: u64,
+        timeout: Duration,
+    ) -> Option<DeviceInventorySnapshot> {
+        let snapshot = match self.shared.snapshot.lock() {
+            Ok(snapshot) => snapshot,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let (snapshot, _) = match self.shared.changed.wait_timeout_while(
+            snapshot,
+            timeout,
+            |current| current.generation <= after && !current.available && current.last_error.is_none(),
+        ) {
+            Ok(result) => result,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        (snapshot.generation > after || snapshot.last_error.is_some()).then(|| snapshot.clone())
+    }
+}
+
+pub struct DeviceInventoryService {
+    shared: Arc<SharedInventory>,
+    enumerator: Arc<dyn DeviceEnumerator>,
+    stop: Arc<(Mutex<StopState>, Condvar)>,
+    worker: Option<JoinHandle<()>>,
+    poll_interval: Duration,
+}
+
+impl DeviceInventoryService {
+    pub fn new() -> Self {
+        Self::with_enumerator(Arc::new(CpalDeviceEnumerator), DEFAULT_POLL_INTERVAL)
+    }
+
+    pub fn with_enumerator(
+        enumerator: Arc<dyn DeviceEnumerator>,
+        poll_interval: Duration,
+    ) -> Self {
+        Self {
+            shared: Arc::new(SharedInventory::default()),
+            enumerator,
+            stop: Arc::new((Mutex::new(StopState::default()), Condvar::new())),
+            worker: None,
+            poll_interval: poll_interval.max(Duration::from_millis(50)),
+        }
+    }
+
+    pub fn handle(&self) -> DeviceInventoryHandle {
+        DeviceInventoryHandle { shared: Arc::clone(&self.shared) }
+    }
+
+    fn stop_worker(&mut self) {
+        let (lock, wake) = &*self.stop;
+        match lock.lock() {
+            Ok(mut state) => {
+                state.requested = true;
+                wake.notify_all();
+            }
+            Err(poisoned) => {
+                let mut state = poisoned.into_inner();
+                state.requested = true;
+                wake.notify_all();
+            }
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Default for DeviceInventoryService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Service for DeviceInventoryService {
+    fn name(&self) -> &'static str {
+        "audio_device_inventory"
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        if self.worker.is_some() {
+            return Ok(());
+        }
+        let shared = Arc::clone(&self.shared);
+        let enumerator = Arc::clone(&self.enumerator);
+        let stop = Arc::clone(&self.stop);
+        let interval = self.poll_interval;
+        let worker = thread::Builder::new()
+            .name("kira-audio-device-inventory".to_owned())
+            .spawn(move || {
+                loop {
+                    let result = enumerator.enumerate();
+                    let mut snapshot = match shared.snapshot.lock() {
+                        Ok(snapshot) => snapshot,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    match result {
+                        Ok(devices) => {
+                            if !snapshot.available || snapshot.devices != devices {
+                                snapshot.generation = snapshot.generation.saturating_add(1);
+                            }
+                            snapshot.devices = devices;
+                            snapshot.available = true;
+                            snapshot.stale = false;
+                            snapshot.last_error = None;
+                        }
+                        Err(()) => {
+                            snapshot.available = false;
+                            snapshot.stale = !snapshot.devices.is_empty();
+                            snapshot.last_error = Some("device_enumeration_failed");
+                        }
+                    }
+                    shared.changed.notify_all();
+                    drop(snapshot);
+
+                    let (lock, wake) = &*stop;
+                    let state = match lock.lock() {
+                        Ok(state) => state,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    let (state, _) = match wake.wait_timeout_while(state, interval, |state| !state.requested) {
+                        Ok(result) => result,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    if state.requested {
+                        break;
+                    }
+                }
+            })
+            .map_err(|_| "audio device inventory worker could not start".to_owned())?;
+        self.worker = Some(worker);
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        self.stop_worker();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kira_voice_runtime::{EndpointId, EndpointDirection};
+    use std::collections::VecDeque;
+
+    struct FakeEnumerator {
+        results: Mutex<VecDeque<Result<Vec<DeviceDescriptor>, ()>>>,
+    }
+
+    impl DeviceEnumerator for FakeEnumerator {
+        fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()> {
+            let mut results = self.results.lock().map_err(|_| ())?;
+            results.pop_front().unwrap_or_else(|| Err(()))
+        }
+    }
+
+    fn descriptor(name: &str) -> DeviceDescriptor {
+        DeviceDescriptor {
+            id: EndpointId::host_aware("WASAPI", name, Some(0)),
+            is_default_input: true,
+            is_default_output: false,
+            supports_input: true,
+            supports_output: false,
+        }
+    }
+
+    fn wait_snapshot(handle: &DeviceInventoryHandle) -> DeviceInventorySnapshot {
+        for _ in 0..100 {
+            let snapshot = handle.snapshot();
+            if snapshot.available || snapshot.last_error.is_some() {
+                return snapshot;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        handle.snapshot()
+    }
+
+    #[test]
+    fn inventory_enumerates_on_worker_and_publishes_a_cached_snapshot() {
+        let service = Arc::new(FakeEnumerator {
+            results: Mutex::new(VecDeque::from([Ok(vec![descriptor("Mic")])])),
+        });
+        let mut owner = DeviceInventoryService::with_enumerator(service, Duration::from_secs(1));
+        let handle = owner.handle();
+        assert!(owner.start().is_ok());
+        let snapshot = wait_snapshot(&handle);
+        assert!(snapshot.available);
+        assert_eq!(snapshot.generation, 1);
+        assert_eq!(snapshot.devices, vec![descriptor("Mic")]);
+        owner.stop();
+    }
+
+    #[test]
+    fn enumeration_failure_keeps_last_known_devices_but_marks_them_stale() {
+        let enumerator = Arc::new(FakeEnumerator {
+            results: Mutex::new(VecDeque::from([
+                Ok(vec![descriptor("Mic")]),
+                Err(()),
+            ])),
+        });
+        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_millis(50));
+        let handle = owner.handle();
+        assert!(owner.start().is_ok());
+        let first = wait_snapshot(&handle);
+        assert!(first.available);
+        let second = handle.wait_for_generation(first.generation, Duration::from_secs(1));
+        assert!(second.is_some());
+        let second = second.unwrap_or_default();
+        assert!(!second.available);
+        assert!(second.stale);
+        assert_eq!(second.devices, vec![descriptor("Mic")]);
+        assert_eq!(second.last_error, Some("device_enumeration_failed"));
+        owner.stop();
+    }
+
+    #[test]
+    fn stop_wakes_and_joins_the_inventory_worker() {
+        let enumerator = Arc::new(FakeEnumerator {
+            results: Mutex::new(VecDeque::from([Ok(vec![descriptor("Mic")])])),
+        });
+        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_secs(30));
+        assert!(owner.start().is_ok());
+        owner.stop();
+        assert!(owner.worker.is_none());
+    }
+}
