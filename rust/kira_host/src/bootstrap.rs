@@ -253,7 +253,7 @@ fn requested_active_character(data_dir: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn deleted_builtin_character_ids(data_dir: &Path) -> HashSet<String> {
+fn deleted_character_ids(data_dir: &Path) -> HashSet<String> {
     let Ok(raw) = std::fs::read(data_dir.join("settings.json")) else {
         return HashSet::new();
     };
@@ -403,17 +403,17 @@ impl Host {
         let startup_health = startup_health_service.handle();
         let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
         let crash_evidence = crash_service.handle();
-        let deleted_builtins = deleted_builtin_character_ids(&cfg.data_dir);
+        let deleted_ids = deleted_character_ids(&cfg.data_dir);
         let profiles_path = cfg.data_dir.join("characters").join("profiles.json");
         let mut seed_profiles = Vec::new();
-        if !deleted_builtins.contains("ren") {
+        if !deleted_ids.contains("ren") {
             seed_profiles.push(default_ren());
         }
-        if !deleted_builtins.contains("mika") {
+        if !deleted_ids.contains("mika") {
             seed_profiles.push(default_mika());
         }
         if !profiles_path.exists() {
-            legacy_profile_seeds(&cfg.data_dir, &deleted_builtins, &mut seed_profiles);
+            legacy_profile_seeds(&cfg.data_dir, &deleted_ids, &mut seed_profiles);
         }
         let pservice = CharacterProfileRuntimeService::new_with_seed_profiles(
             JsonFileCharacterProfileRepository::new(profiles_path),
@@ -904,7 +904,7 @@ pub fn parse_value(s: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod legacy_profile_migration_tests {
-    use super::{default_mika, deleted_builtin_character_ids, legacy_profile_seeds};
+    use super::{default_mika, deleted_character_ids, legacy_profile_seeds};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -925,7 +925,7 @@ mod legacy_profile_migration_tests {
             "character_traits": {"custom_123": {"warmth": 0.73}}
         }"#).expect("write legacy settings");
 
-        let deleted = deleted_builtin_character_ids(&root);
+        let deleted = deleted_character_ids(&root);
         let mut seeds = vec![default_mika()];
         legacy_profile_seeds(&root, &deleted, &mut seeds);
 
