@@ -88,7 +88,10 @@ const fontScaleOptions = [
 function AppContent() {
   const {
     locale, setLocale,
-    fontScale, setFontScale
+    fontScale, setFontScale,
+    highContrast, setHighContrast,
+    reduceTransparency, setReduceTransparency,
+    reduceMotion, setReduceMotion
   } = useI18n();
   const [activePage, setActivePage] = useState(readStoredPage);
   const [pendingChatCommand, setPendingChatCommand] = useState(null);
@@ -108,9 +111,14 @@ function AppContent() {
       const bridge = window.kiraBridge;
       if (!bridge || typeof bridge.dispatch !== "function") return;
       const client = createQWebChannelSettingsClient(bridge);
-      void client.get(["ui_lang"]).then(snapshot => {
+      void client.get(["ui_lang", "ui_font_scale", "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion"]).then(snapshot => {
         const values = snapshot?.values && typeof snapshot.values === "object" ? snapshot.values : snapshot;
-        if (active && (values.ui_lang === "fa" || values.ui_lang === "en")) setLocale(values.ui_lang);
+        if (!active) return;
+        if (values.ui_lang === "fa" || values.ui_lang === "en") setLocale(values.ui_lang);
+        if ([100, 110, 125, 150].includes(Number(values.ui_font_scale))) setFontScale(Number(values.ui_font_scale));
+        if (typeof values.ui_high_contrast === "boolean") setHighContrast(values.ui_high_contrast);
+        if (typeof values.ui_reduce_transparency === "boolean") setReduceTransparency(values.ui_reduce_transparency);
+        if (typeof values.ui_reduce_motion === "boolean") setReduceMotion(values.ui_reduce_motion);
       }).catch(() => {});
     };
     window.addEventListener("kira-qt-bridge-ready", loadSavedLocale);
@@ -119,7 +127,7 @@ function AppContent() {
       active = false;
       window.removeEventListener("kira-qt-bridge-ready", loadSavedLocale);
     };
-  }, [setLocale]);
+  }, [setLocale, setFontScale, setHighContrast, setReduceTransparency, setReduceMotion]);
 
   useEffect(() => {
     let nativeLifecycleActive = false;
@@ -215,7 +223,7 @@ function AppContent() {
           </div>
           <SettingsPage lang={locale} /></div></Suspense> :
         activePage === "voice" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><VoicePage /></Suspense> :
-        <Suspense fallback={<div className="preview-page">Loading…</div>}><PreviewPage page={PAGE_REGISTRY[activePage]} lang={locale} /></Suspense>}
+        <main className="preview-page" role="alert">{fa ? "این مسیر در پوسته ثبت نشده است." : "This route is not registered in the desktop shell."}</main>}
     </div>
   </main>;
 }
