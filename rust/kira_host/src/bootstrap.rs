@@ -382,7 +382,9 @@ impl Host {
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
 
-        let store = Arc::new(SqliteChatStore::open(&cfg.data_dir.join("chat.db"))?);
+        // Share the legacy Python chat/memory database (schema v2) instead of creating a
+        // parallel empty chat.db that would hide the user's existing conversations.
+        let store = Arc::new(SqliteChatStore::open(&cfg.data_dir.join("kira_memory.sqlite3"))?);
         let hub = Arc::new(EventHub::new(2048));
         let events = hub.subscribe();
         let table = Arc::new(vec![
