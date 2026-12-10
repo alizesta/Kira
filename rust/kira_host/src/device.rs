@@ -157,6 +157,15 @@ fn resolve_asr_model(
     data_dir: &Path,
     selected: &str,
 ) -> Result<(PathBuf, PathBuf), IpcError> {
+    let hf_cache = std::env::var_os("HF_HUB_CACHE").map(PathBuf::from);
+    resolve_asr_model_with_cache(data_dir, selected, hf_cache.as_deref())
+}
+
+fn resolve_asr_model_with_cache(
+    data_dir: &Path,
+    selected: &str,
+    hf_cache: Option<&Path>,
+) -> Result<(PathBuf, PathBuf), IpcError> {
     const INT8_REPO: &str = "SajjadMajdi/shenava-koochik-fa-int8";
     const FP32_REPO: &str = "Reza2kn/Shenava-Koochik-v1.0-sherpa-onnx";
     let selected = selected.trim();
@@ -167,7 +176,7 @@ fn resolve_asr_model(
         _ => None,
     };
     let (model, snapshot) = if candidate.is_file() {
-        (candidate.clone(), candidate.parent().unwrap_or(Path::new("")).to_path_buf())
+        (candidate.clone(), candidate.parent().unwrap_or(Path::new(".")).to_path_buf())
     } else if candidate.is_dir() {
         let names = [expected.unwrap_or(""), "model.int8.onnx", "model.onnx"];
         let model = names.iter().filter(|name| !name.is_empty())
@@ -177,8 +186,8 @@ fn resolve_asr_model(
         (model, candidate.clone())
     } else if let Some(filename) = expected {
         let repo = selected.replace('/', "--");
-        let cache = std::env::var_os("HF_HUB_CACHE")
-            .map(PathBuf::from)
+        let cache = hf_cache
+            .map(Path::to_path_buf)
             .unwrap_or_else(|| data_dir.join("huggingface").join("hub"));
         let snapshots = cache.join(format!("models--{repo}")).join("snapshots");
         let mut choices = fs::read_dir(snapshots)
@@ -278,7 +287,7 @@ mod voice_config_tests {
         fs::write(snapshot.join("model.int8.onnx"), b"model").unwrap();
         fs::write(snapshot.join("tokens.txt"), b"tokens").unwrap();
 
-        let resolved = resolve_asr_model(dir.path(), REPO).unwrap();
+        let resolved = resolve_asr_model_with_cache(dir.path(), REPO, None).unwrap();
         assert_eq!(resolved.0, snapshot.join("model.int8.onnx").canonicalize().unwrap());
         assert_eq!(resolved.1, snapshot.join("tokens.txt").canonicalize().unwrap());
     }
