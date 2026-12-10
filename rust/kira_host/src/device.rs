@@ -1034,10 +1034,25 @@ where
             Ok(json!({"available": status.phase == VoicePhase::Ready, "events": events}))
         }),
     )?;
-    fixed(
-        d,
+    let catalog_dir = data_dir.clone();
+    d.register(
         "voice.model_catalog",
-        json!({"available": false, "models": []}),
+        Box::new(move |_| {
+            // Known local ASR models; `installed` means the model + tokens are present on disk.
+            let models: Vec<Value> = [
+                ("SajjadMajdi/shenava-koochik-fa-int8", "Shenava Koochik (int8)"),
+                ("Reza2kn/Shenava-Koochik-v1.0-sherpa-onnx", "Shenava Koochik (fp32)"),
+            ]
+            .iter()
+            .map(|(id, label)| {
+                let hf = std::env::var_os("HF_HUB_CACHE").map(PathBuf::from);
+                let installed =
+                    resolve_asr_model_with_cache(&catalog_dir, id, hf.as_deref()).is_ok();
+                json!({"engine_id": "shenava", "model_id": id, "label": label, "installed": installed})
+            })
+            .collect();
+            Ok(json!({"available": true, "installable": false, "models": models}))
+        }),
     )?;
     let c = console.clone();
     d.register(

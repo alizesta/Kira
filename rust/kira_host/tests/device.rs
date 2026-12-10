@@ -258,3 +258,16 @@ fn mcp_list_shows_configured_servers_without_secrets() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn model_catalog_reports_known_asr_models_and_whether_they_are_installed() {
+    let (_d, h, mut rt) = host();
+    let out = call(&h, "voice.model_catalog", json!({}));
+    assert_eq!(out["ok"], true, "{out}");
+    let models = out["payload"]["models"].as_array().unwrap();
+    assert_eq!(models.len(), 2);
+    assert!(models.iter().all(|m| m["installed"] == false));
+    assert_eq!(out["payload"]["installable"], false);
+    h.close();
+    rt.shutdown();
+}
