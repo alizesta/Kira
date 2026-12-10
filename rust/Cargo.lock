@@ -1157,8 +1157,11 @@ dependencies = [
 name = "kira-kode"
 version = "0.1.0"
 dependencies = [
+ "kira-capability",
+ "kira-core",
  "kira-harness-core",
  "libc",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
 ]
