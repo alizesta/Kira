@@ -72,20 +72,21 @@ fn kira_main_focus(
     main.set_focus().map_err(|_| "The main window could not receive focus.".to_owned())
 }
 
-fn snap_companion_window(window: &tauri::WebviewWindow, position: PhysicalPosition<i32>) {
-    let Ok(Some(monitor)) = window.current_monitor() else { return; };
-    let Ok(size) = window.outer_size() else { return; };
-    let origin = monitor.position();
-    let bounds = monitor.size();
-    let min_x = origin.x;
-    let min_y = origin.y;
-    let max_x = origin.x
-        .saturating_add(bounds.width as i32)
-        .saturating_sub(size.width as i32)
+fn snapped_companion_position(
+    position: PhysicalPosition<i32>,
+    window_size: tauri::PhysicalSize<u32>,
+    monitor_origin: PhysicalPosition<i32>,
+    monitor_size: tauri::PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    let min_x = monitor_origin.x;
+    let min_y = monitor_origin.y;
+    let max_x = monitor_origin.x
+        .saturating_add(monitor_size.width as i32)
+        .saturating_sub(window_size.width as i32)
         .max(min_x);
-    let max_y = origin.y
-        .saturating_add(bounds.height as i32)
-        .saturating_sub(size.height as i32)
+    let max_y = monitor_origin.y
+        .saturating_add(monitor_size.height as i32)
+        .saturating_sub(window_size.height as i32)
         .max(min_y);
     let mut x = position.x;
     let mut y = position.y;
@@ -101,10 +102,15 @@ fn snap_companion_window(window: &tauri::WebviewWindow, position: PhysicalPositi
     } else if (max_y - y).abs() <= SNAP_DISTANCE {
         y = max_y - EDGE_INSET;
     }
-    x = x.clamp(min_x, max_x);
-    y = y.clamp(min_y, max_y);
-    if x != position.x || y != position.y {
-        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    PhysicalPosition::new(x.clamp(min_x, max_x), y.clamp(min_y, max_y))
+}
+
+fn snap_companion_window(window: &tauri::WebviewWindow, position: PhysicalPosition<i32>) {
+    let Ok(Some(monitor)) = window.current_monitor() else { return; };
+    let Ok(size) = window.outer_size() else { return; };
+    let snapped = snapped_companion_position(position, size, monitor.position(), monitor.size());
+    if snapped != position {
+        let _ = window.set_position(Position::Physical(snapped));
     }
 }
 
@@ -386,6 +392,37 @@ mod tests {
     fn redacted_panic_fallback_returns_io_errors_without_panicking() {
         assert!(write_redacted_panic_notice(&mut FailingWriter).is_err());
         assert!(write_startup_failure_notice(&mut FailingWriter).is_err());
+    }
+
+    #[test]
+    fn companion_window_snaps_to_monitor_edges_and_stays_visible() {
+        let monitor_origin = tauri::PhysicalPosition::new(-1920, 0);
+        let monitor_size = tauri::PhysicalSize::new(1920, 1080);
+        let window_size = tauri::PhysicalSize::new(300, 420);
+
+        let left_top = super::snapped_companion_position(
+            tauri::PhysicalPosition::new(-1918, 3),
+            window_size,
+            monitor_origin,
+            monitor_size,
+        );
+        assert_eq!(left_top, tauri::PhysicalPosition::new(-1912, 8));
+
+        let right_bottom = super::snapped_companion_position(
+            tauri::PhysicalPosition::new(-305, 650),
+            window_size,
+            monitor_origin,
+            monitor_size,
+        );
+        assert_eq!(right_bottom, tauri::PhysicalPosition::new(-308, 652));
+
+        let offscreen = super::snapped_companion_position(
+            tauri::PhysicalPosition::new(-5000, -4000),
+            window_size,
+            monitor_origin,
+            monitor_size,
+        );
+        assert_eq!(offscreen, tauri::PhysicalPosition::new(-1920, 0));
     }
 
     #[test]
