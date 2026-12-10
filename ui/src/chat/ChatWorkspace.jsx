@@ -1414,6 +1414,18 @@ export default function ChatWorkspace({ locale = "fa" }) {
     <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
       <header className="kira-chat-header">
         <div><h1>{greetingTitle} <Icon name="heart" /></h1><p>{text.greeting}</p></div>
+        <div className="kira-chat-header-actions">
+          <button className="kira-chat-companion-button" type="button"
+            disabled={typeof window.kiraShell?.toggleCompanion !== "function"}
+            title={fa ? "نمایش همراه شناور" : "Show floating companion"}
+            aria-label={fa ? "نمایش همراه شناور" : "Show floating companion"}
+            onClick={async () => {
+              try { await window.kiraShell?.toggleCompanion?.(); }
+              catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+            }}>
+            <Icon name="user-round" /><span>{fa ? "همراه شناور" : "Companion"}</span>
+          </button>
+        </div>
       </header>
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
