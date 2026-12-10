@@ -89,12 +89,18 @@ impl NetworkLimits {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ValidatedTarget {
-    pub url: Url,
-    pub host: String,
-    pub port: u16,
+    url: Url,
+    host: String,
+    port: u16,
     /// All DNS answers were validated. A transport must connect to these pinned addresses
     /// and must not resolve this hostname again after the policy check.
-    pub addresses: Vec<SocketAddr>,
+    addresses: Vec<SocketAddr>,
+}
+impl ValidatedTarget {
+    pub fn url(&self) -> &Url { &self.url }
+    pub fn host(&self) -> &str { &self.host }
+    pub fn port(&self) -> u16 { self.port }
+    pub fn addresses(&self) -> &[SocketAddr] { &self.addresses }
 }
 
 #[derive(Clone, Debug)]
@@ -186,8 +192,15 @@ impl RedirectChain {
 
 fn validate_domain(domain: &str) -> Result<(), NetworkError> {
     let host = domain.trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() || host == "localhost" || !host.contains('.')
+    if host.is_empty() || host.len() > 253 || host == "localhost" || !host.contains('.')
         || BLOCKED_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
+        || host.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
     {
         return Err(NetworkError::LocalHostname);
     }
@@ -269,8 +282,8 @@ mod tests {
             ("example.com".into(), vec![addr("93.184.216.34")]),
         ])};
         let target = policy().prepare("https://example.com/article#section", &resolver).unwrap();
-        assert_eq!(target.url.as_str(), "https://example.com/article");
-        assert_eq!(target.addresses, vec![addr("93.184.216.34")]);
+        assert_eq!(target.url().as_str(), "https://example.com/article");
+        assert_eq!(target.addresses(), &[addr("93.184.216.34")]);
         assert!(policy().prepare("https://93.184.216.34/path", &resolver).is_ok());
     }
 
@@ -333,12 +346,12 @@ mod tests {
         ])};
         let initial = policy().prepare("https://public.example/start", &resolver).unwrap();
         let mut chain = RedirectChain::new(initial);
-        assert_eq!(policy().redirect(&mut chain, "/next", &resolver).unwrap().url.as_str(),
+        assert_eq!(policy().redirect(&mut chain, "/next", &resolver).unwrap().url().as_str(),
             "https://public.example/next");
         assert_eq!(policy().redirect(&mut chain, "https://internal.example/admin", &resolver),
             Err(NetworkError::NonPublicAddress));
         assert_eq!(chain.redirects_followed(), 1);
-        assert_eq!(chain.current().host, "public.example");
+        assert_eq!(chain.current().host(), "public.example");
     }
 
     #[test]
