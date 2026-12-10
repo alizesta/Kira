@@ -50,7 +50,8 @@ const WORDS = {
     routeLocalHelp:"میکروفن → Shenava → مدل گفت‌وگو → TTS",
     routeLiveHelp:"مکالمه‌ی دوطرفه‌ی زنده از مسیر Gemini Live",
     noCatalog:"فهرست موتورهای ASR در دسترس نیست.",
-    profileNote:"پروفایل صدای هر شخصیت در Core حفظ می‌شود؛ این صفحه تنظیمات عمومی Voice را تغییر می‌دهد.",
+    profileNote:"صدای هر شخصیت مستقل از تنظیمات عمومی ذخیره می‌شود؛ فیلد خالی از پیش‌فرض سراسری استفاده می‌کند.",
+    characterVoices:"پروفایل صدای شخصیت‌ها", character:"شخصیت", inheritGlobal:"استفاده از پیش‌فرض سراسری", engine:"موتور اختصاصی", voiceId:"شناسه صدا / مسیر مدل", model:"مدل Kitten", saveProfile:"ذخیره پروفایل", useGlobal:"بازگشت به صدای سراسری", profileLoading:"در حال خواندن پروفایل…", profileSaved:"پروفایل صدای شخصیت ذخیره شد.", profileLoadError:"خواندن پروفایل صدای شخصیت ناموفق بود.", profileSaveError:"ذخیره پروفایل صدای شخصیت ناموفق بود.",
     selected:"انتخاب‌شده", default:"پیش‌فرض", hotplug:"فهرست دستگاه‌های صوتی تغییر کرد.",
     installAccepted:"درخواست نصب مدل ثبت شد.", micBusy:"میکروفن در حال استفاده است.",
     unknown:"نامشخص", cancel:"لغو", settings:"تنظیمات"
@@ -92,7 +93,8 @@ const WORDS = {
     routeLocalHelp:"Microphone → Shenava → chat model → TTS",
     routeLiveHelp:"Real-time full-duplex conversation through Gemini Live",
     noCatalog:"The ASR engine catalogue is unavailable.",
-    profileNote:"Per-character voice profiles remain in Core; this page edits global Voice settings.",
+    profileNote:"Each character has an independent voice profile. Empty fields inherit the global defaults.",
+    characterVoices:"Per-character voice profiles", character:"Character", inheritGlobal:"Use global default", engine:"Character TTS engine", voiceId:"Voice ID / model path", model:"Kitten model", saveProfile:"Save profile", useGlobal:"Use global voice", profileLoading:"Loading character profile…", profileSaved:"Character voice profile saved.", profileLoadError:"Could not load the character voice profile.", profileSaveError:"Could not save the character voice profile.",
     selected:"Selected", default:"Default", hotplug:"The available audio devices changed.",
     installAccepted:"Model installation request accepted.", micBusy:"The microphone is in use.",
     unknown:"Unknown", cancel:"Cancel", settings:"Settings"
@@ -218,6 +220,12 @@ export default function VoicePage() {
   const [sampleText, setSampleText] = useState(t.sampleText);
   const [lastSaved, setLastSaved] = useState("");
   const [hotplugNote, setHotplugNote] = useState("");
+  const [characters, setCharacters] = useState([]);
+  const [selectedCharacterId, setSelectedCharacterId] = useState("kira");
+  const [profileDraft, setProfileDraft] = useState({ engine: "", voice_id: "", model: "" });
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [profileMessage, setProfileMessage] = useState("");
 
   useEffect(() => {
     setSampleText(current => current || t.sampleText);
@@ -229,15 +237,23 @@ export default function VoicePage() {
     setBusy("refresh");
     setError("");
     try {
-      const [nextStatus, snapshot, nextDevices, nextCatalog] = await Promise.all([
+      const [nextStatus, snapshot, nextDevices, nextCatalog, nextCharacters] = await Promise.all([
         api.call("voice.status"),
         api.call("voice.settings_snapshot"),
         api.call("voice.devices"),
-        api.call("voice.model_catalog")
+        api.call("voice.model_catalog"),
+        api.call("character.list").catch(() => ({ characters: [] }))
       ]);
       const values = record(record(snapshot).values);
       setStatus(normalizeVoiceStatus(nextStatus));
       setSettings(values);
+      const characterRows = Array.isArray(record(nextCharacters).characters)
+        ? record(nextCharacters).characters.filter(item => item && typeof item === "object" && typeof item.id === "string")
+        : [];
+      setCharacters(characterRows);
+      setSelectedCharacterId(current => characterRows.some(item => item.id === current)
+        ? current
+        : String(characterRows.find(item => item.active)?.id || characterRows[0]?.id || "kira"));
       const deviceSnapshot = record(nextDevices);
       const list = normalizeDeviceList(nextDevices, values);
       setDevices(list);
@@ -287,6 +303,34 @@ export default function VoicePage() {
     if (!api) throw new Error(t.unavailable);
     return api.call(command, payload);
   }, [t.unavailable]);
+
+  useEffect(() => {
+    if (!clientReady || !selectedCharacterId) return undefined;
+    let active = true;
+    setProfileBusy(true);
+    setProfileError("");
+    setProfileMessage("");
+    void call("settings.get", {
+      keys: ["character_tts_profiles"],
+      character_id: selectedCharacterId
+    }).then(result => {
+      if (!active) return;
+      const values = record(record(result).values);
+      const scoped = record(values.character_tts_profiles);
+      const profile = record(scoped[selectedCharacterId] || scoped);
+      setProfileDraft({
+        engine: String(profile.engine || profile.backend || ""),
+        voice_id: String(profile.voice_id || ""),
+        model: String(profile.model || "")
+      });
+    }).catch(() => {
+      if (active) setProfileError(t.profileLoadError);
+    }).finally(() => {
+      if (active) setProfileBusy(false);
+    });
+    return () => { active = false; };
+  }, [clientReady, selectedCharacterId, call, t.profileLoadError]);
+
 
   const refreshDevices = useCallback(async () => {
     const result = await call("voice.devices");
@@ -440,6 +484,34 @@ export default function VoicePage() {
       setBusy("");
     }
   }, [call]);
+
+  const saveCharacterProfile = useCallback(async nextDraft => {
+    if (!selectedCharacterId) return;
+    setProfileBusy(true);
+    setProfileError("");
+    setProfileMessage("");
+    const value = {};
+    const engine = String(nextDraft.engine || "").trim();
+    const voiceId = String(nextDraft.voice_id || "").trim();
+    const model = String(nextDraft.model || "").trim();
+    if (engine) value.engine = engine;
+    if (voiceId) value.voice_id = voiceId;
+    if (model) value.model = model;
+    try {
+      await call("settings.set", {
+        key: "character_tts_profiles",
+        value,
+        character_id: selectedCharacterId
+      });
+      setProfileDraft({ engine, voice_id: voiceId, model });
+      setProfileMessage(t.profileSaved);
+      setLastSaved("character_tts_profiles");
+    } catch {
+      setProfileError(t.profileSaveError);
+    } finally {
+      setProfileBusy(false);
+    }
+  }, [call, selectedCharacterId, t.profileSaveError, t.profileSaved]);
 
   const settingSwitch = (key, label) => (
     <GlassSwitch key={key} checked={Boolean(settings[key])} disabled={Boolean(busy)}
@@ -822,6 +894,45 @@ export default function VoicePage() {
         {settingSwitch("speak_replies", t.speakReplies)}
         {settingSwitch("stream_speech", t.streamSpeech)}
         {settingSwitch("local_voice_tts", t.localTTS)}
+      </GlassPanel>
+
+      <GlassPanel tier="flat" className="kira-voice-card kira-voice-character-profiles">
+        <h2>{t.characterVoices}</h2>
+        <p className="kira-voice-note">{t.profileNote}</p>
+        <GlassSelect value={selectedCharacterId}
+          options={characters.map(character => ({ value: character.id, label: String(character.name || character.id) }))}
+          label={t.character} disabled={globalBusy || profileBusy || !characters.length}
+          onChange={value => setSelectedCharacterId(value)} />
+        <GlassSelect value={profileDraft.engine || "__global__"}
+          options={[
+            { value: "__global__", label: t.inheritGlobal },
+            { value: "piper", label: "Piper" },
+            { value: "kitten", label: "Kitten" },
+            { value: "gemini_cloud", label: "Gemini Cloud" }
+          ]}
+          label={t.engine} disabled={globalBusy || profileBusy || !selectedCharacterId}
+          onChange={value => setProfileDraft(previous => ({ ...previous, engine: value === "__global__" ? "" : value }))} />
+        <div className="kira-voice-field">
+          <span>{t.voiceId}</span>
+          <GlassField value={profileDraft.voice_id} disabled={globalBusy || profileBusy || !selectedCharacterId}
+            placeholder={fa ? "مثلاً mana یا مسیر فایل مدل" : "e.g. mana or a model file path"}
+            onChange={event => setProfileDraft(previous => ({ ...previous, voice_id: event.target.value }))} />
+        </div>
+        {profileDraft.engine === "kitten" && <div className="kira-voice-field">
+          <span>{t.model}</span>
+          <GlassField value={profileDraft.model} disabled={globalBusy || profileBusy || !selectedCharacterId}
+            placeholder="mini"
+            onChange={event => setProfileDraft(previous => ({ ...previous, model: event.target.value }))} />
+        </div>}
+        <div className="kira-domain-actions">
+          <GlassButton tone="accent" disabled={globalBusy || profileBusy || !selectedCharacterId}
+            onClick={() => void saveCharacterProfile(profileDraft)}>{t.saveProfile}</GlassButton>
+          <GlassButton tone="neutral" disabled={globalBusy || profileBusy || !selectedCharacterId}
+            onClick={() => void saveCharacterProfile({})}>{t.useGlobal}</GlassButton>
+        </div>
+        {profileBusy && <small>{t.profileLoading}</small>}
+        {profileMessage && <small role="status">{profileMessage}</small>}
+        {profileError && <small role="alert" className="kira-voice-error">{profileError}</small>}
       </GlassPanel>
 
       <GlassPanel tier="frost" className="kira-voice-card">
