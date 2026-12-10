@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { AvatarSlot } from "./components/AvatarSlot.jsx";
-import { NAVIGATION_ITEMS, PAGE_REGISTRY, resolvePage } from "./navigation/pageRegistry.js";
+import { NAVIGATION_ITEMS, resolvePage } from "./navigation/pageRegistry.js";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
@@ -89,9 +89,9 @@ function AppContent() {
   const {
     locale, setLocale,
     fontScale, setFontScale,
-    highContrast, setHighContrast,
-    reduceTransparency, setReduceTransparency,
-    reduceMotion, setReduceMotion
+    setHighContrast,
+    setReduceTransparency,
+    setReduceMotion
   } = useI18n();
   const [activePage, setActivePage] = useState(readStoredPage);
   const [pendingChatCommand, setPendingChatCommand] = useState(null);
