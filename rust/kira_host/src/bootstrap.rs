@@ -537,6 +537,7 @@ impl Host {
             console.clone(),
             voice.clone(),
             device_inventory.clone(),
+            cfg.data_dir.clone(),
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, cfg.data_dir.clone())?;
