@@ -253,3 +253,42 @@ fn host_startup_health_handshake_follows_runtime_lifecycle() {
     assert_eq!(health.phase().expect("closed phase"), StartupHealthPhase::Closed);
     assert!(health.mark_clean_shutdown().is_err(), "clean shutdown acknowledgement must be one-shot");
 }
+
+
+#[test]
+fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let evidence_path = directory.path().join("crash-evidence.jsonl");
+    let file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .append(true)
+        .open(&evidence_path)
+        .expect("create test evidence file");
+    let sink = std::sync::Arc::new(
+        kira_app::crash_evidence::JsonlCrashEvidenceFileSink::new(file, 1024 * 1024)
+            .expect("bounded JSONL sink"),
+    );
+    let (host, mut runtime) = Host::start_with_crash_evidence_sink(
+        HostConfig::new(directory.path().to_path_buf()),
+        sink,
+    )
+    .expect("Host start with file sink");
+
+    assert_eq!(
+        host.crash_evidence_handle()
+            .try_record_worker_exit("test_native_worker", Some(0))
+            .expect("record worker exit"),
+        true
+    );
+    host.close();
+    runtime.shutdown();
+
+    let contents = std::fs::read_to_string(&evidence_path).expect("read evidence");
+    let record: Value = serde_json::from_str(contents.lines().next().expect("one record"))
+        .expect("valid JSONL record");
+    assert_eq!(record["kind"], "native_worker_exit");
+    assert_eq!(record["worker_name"], "test_native_worker");
+    assert_eq!(record["exit_code"], 0);
+    assert_eq!(record["payload_kind"], "none");
+}
