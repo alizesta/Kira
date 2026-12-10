@@ -7,7 +7,6 @@
     "allow-kira-host-dispatch",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "core:event:allow-emit",
     "core:window:allow-close",
     "core:window:allow-hide",
     "core:window:allow-show",
