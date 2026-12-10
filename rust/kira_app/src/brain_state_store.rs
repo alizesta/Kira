@@ -97,6 +97,7 @@ impl BrainStateRepository {
         now: f64,
     ) -> Result<BrainStateSnapshot, BrainRepositoryError> {
         let _guard = self.gate.lock().map_err(|_| BrainRepositoryError::Persistence)?;
+        let character_id = canonical_character_id(&character_id)?;
         let path = self.path_for(&character_id);
         if !self.ensure_parent_directories(&path, false)? {
             return Ok(BrainStateSnapshot {
@@ -129,6 +130,10 @@ impl BrainStateRepository {
         let _guard = self.gate.lock().map_err(|_| BrainRepositoryError::Persistence)?;
         if state.schema_version != crate::brain_state::BRAIN_STATE_SCHEMA_VERSION {
             return Err(BrainRepositoryError::CorruptDocument);
+        }
+        let canonical = canonical_character_id(&state.character_id)?;
+        if canonical != state.character_id {
+            return Err(BrainRepositoryError::State(BrainStateError::InvalidCharacterScope));
         }
         let path = self.path_for(&state.character_id);
         if !self.ensure_parent_directories(&path, true)? {
@@ -230,6 +235,12 @@ impl BrainStateRepository {
         }
         Ok(Some(bytes))
     }
+}
+
+
+fn canonical_character_id(character_id: &CharacterId) -> Result<CharacterId, BrainRepositoryError> {
+    CharacterId::new(character_id.as_str().to_ascii_lowercase())
+        .map_err(|_| BrainRepositoryError::State(BrainStateError::InvalidCharacterScope))
 }
 
 fn directory_exists_or_create(
@@ -385,6 +396,20 @@ mod tests {
         let snapshot = repository.load(character("ren"), 1_000.0).unwrap();
         assert_eq!(snapshot.state.character_id.as_str(), "ren");
         assert_eq!(snapshot.revision, 0);
+    }
+
+
+    #[test]
+    fn legacy_character_names_are_canonicalized_before_path_and_state_use() {
+        let temp = TempDirectory::new();
+        let repository = BrainStateRepository::new(&temp.0);
+        let upper = character("REN");
+        let snapshot = repository.load(upper, 1_000.0).unwrap();
+        assert_eq!(snapshot.state.character_id.as_str(), "ren");
+        assert_eq!(
+            repository.path_for(&character("REN")),
+            repository.path_for(&character("ren"))
+        );
     }
 
     #[test]
