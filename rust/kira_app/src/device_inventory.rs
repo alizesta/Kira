@@ -214,7 +214,7 @@ impl Service for DeviceInventoryService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kira_voice_runtime::{EndpointId, EndpointDirection};
+    use kira_voice_runtime::EndpointId;
     use std::collections::VecDeque;
 
     struct FakeEnumerator {
