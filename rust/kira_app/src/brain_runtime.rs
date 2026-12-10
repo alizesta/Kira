@@ -247,10 +247,17 @@ impl BrainHandle {
     pub fn store_model_reflection_result(
         &self,
         character_id: CharacterId,
+        decision: &BrainDecision,
         result: &ModelReflectionResult,
         now: f64,
     ) -> Result<bool, BrainRuntimeError> {
         self.require_ready()?;
+        if decision.mode == BrainMode::Off
+            || decision.stage != BrainStage::Deep
+            || decision.reflection != ReflectionMode::Model
+        {
+            return Ok(false);
+        }
         for attempt in 0..3 {
             let snapshot = self.repository.load(character_id.clone(), now)?;
             let mut state = snapshot.state.clone();
@@ -458,7 +465,7 @@ mod tests {
             hint: "Please mention the missing action.".into(),
         };
         assert!(!handle.store_model_reflection_result(
-            character.clone(), &result, 10_000.0,
+            character.clone(), &decision, &result, 10_000.0,
         ).unwrap(), "a model result without a reserved budget slot is ignored");
         let mut decision = BrainDecision::default();
         decision.stage = BrainStage::Deep;
@@ -471,11 +478,11 @@ mod tests {
             10_000.0,
         ).unwrap());
         assert!(handle.store_model_reflection_result(
-            character.clone(), &result, 10_001.0,
+            character.clone(), &decision, &result, 10_001.0,
         ).unwrap());
         assert!(handle.status(character.clone(), 10_001.0, &[]).unwrap().hint_pending);
         assert!(!handle.store_model_reflection_result(
-            character, &result, 10_002.0,
+            character, &decision, &result, 10_002.0,
         ).unwrap());
         runtime.shutdown();
     }
