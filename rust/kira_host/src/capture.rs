@@ -425,7 +425,13 @@ fn capture_approved_foreground_window(
         Verdict::Denied(_) => return Err(CaptureError::PrivacyDenied),
     }
     let rect = window.rect.ok_or(CaptureError::PrivacyDenied)?;
-    capture_window_rect(rect, profile)
+    let captured = capture_window_rect(rect, profile)?;
+    // Abort if focus changed while the frame was being copied from the desktop DC.
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    if unsafe { GetForegroundWindow() } != hwnd {
+        return Err(CaptureError::PrivacyDenied);
+    }
+    Ok(captured)
 }
 
 #[cfg(windows)]
