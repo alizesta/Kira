@@ -60,9 +60,18 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
   return {
     catalog: () => call<SettingSpec[]>("settings.catalog"),
     search: (query, limit = 50) => call<SettingSpec[]>("settings.search", { query, limit }),
-    get: (keys, characterId) => call<Record<string, unknown>>(
-      "settings.get", { keys }, characterId
-    ),
+    get: async (keys, characterId) => {
+      const snapshot = await call<unknown>("settings.get", { keys }, characterId);
+      if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)) {
+        const values = (snapshot as Record<string, unknown>).values;
+        if (values && typeof values === "object" && !Array.isArray(values)) {
+          return values as Record<string, unknown>;
+        }
+      }
+      return snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
+        ? snapshot as Record<string, unknown>
+        : {};
+    },
     set: (key, value, characterId) => call<SettingsWriteResult>(
       "settings.set", { key, value }, characterId
     ),
