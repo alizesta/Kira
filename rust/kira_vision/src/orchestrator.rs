@@ -74,6 +74,10 @@ impl Orchestrator {
         }
     }
 
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.default_budget = budget;
+    }
+
     pub fn is_current(&self, c: &FrameContext) -> bool {
         c.generation == self.generations.get(&c.session_id).copied().unwrap_or(0)
     }
