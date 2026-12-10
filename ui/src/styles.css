@@ -935,3 +935,37 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
   .kira-aiwu-region__fields { grid-template-columns: minmax(0, 1fr); }
   .kira-aiwu-region__footer { align-items: stretch; flex-direction: column; }
 }
+
+.kira-gallery-page, .kira-memories-page { display: grid; align-content: start; gap: 1rem; min-width: 0; min-height: 0; padding: clamp(1rem, 2vw, 1.6rem); overflow: auto; }
+.kira-gallery-header, .kira-memories-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+.kira-gallery-header h1, .kira-memories-header h1 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .3rem; font-size: clamp(1.35rem, 2.2vw, 1.9rem); }
+.kira-gallery-header p, .kira-memories-header p { margin: 0; color: var(--kira-text-muted); }
+.kira-gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.kira-gallery-card { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--kira-border); border-radius: var(--kira-radius-lg); color: var(--kira-text); background: var(--kira-surface); text-align: start; cursor: pointer; }
+.kira-gallery-card img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--kira-radius-md); }
+.kira-gallery-card span { font-weight: 650; }
+.kira-gallery-card small { color: var(--kira-text-muted); }
+.kira-gallery-card:focus-visible, .kira-gallery-lightbox button:focus-visible { outline: 3px solid var(--kira-focus); outline-offset: 3px; }
+.kira-gallery-lightbox { position: fixed; z-index: 1400; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 78%); }
+.kira-gallery-lightbox__dialog { position: relative; display: grid; justify-items: center; gap: .7rem; max-width: min(90vw, 54rem); max-height: 92vh; padding: .9rem; border: 1px solid var(--kira-border); border-radius: var(--kira-radius-lg); color: var(--kira-text); background: var(--kira-surface-opaque); }
+.kira-gallery-lightbox__dialog img { max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: var(--kira-radius-md); }
+.kira-gallery-lightbox__close { position: absolute; inset-block-start: .5rem; inset-inline-end: .5rem; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--kira-border); border-radius: 50%; color: var(--kira-text); background: var(--kira-surface-opaque); cursor: pointer; }
+.kira-memories-header > * { min-width: 0; }
+.kira-memories-add, .kira-memories-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.kira-memories-add > :first-child, .kira-memories-toolbar > :first-child { flex: 1; min-width: min(18rem, 100%); }
+.kira-memories-toolbar label { display: inline-flex; align-items: center; gap: .4rem; color: var(--kira-text-muted); font-size: .82rem; }
+.kira-memories-list { display: grid; gap: .75rem; }
+.kira-memory-item { display: grid; gap: .7rem; padding: 1rem; }
+.kira-memory-item__meta { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; color: var(--kira-text-muted); font-size: .76rem; }
+.kira-memory-item > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.kira-memory-item textarea { width: 100%; min-height: 6rem; padding: .75rem; border: 1px solid var(--kira-border); border-radius: var(--kira-radius-md); color: var(--kira-text); background: var(--kira-surface-opaque); font: inherit; resize: vertical; }
+.kira-dialog-backdrop { position: fixed; z-index: 1500; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 72%); }
+.kira-dialog { width: min(32rem, 100%); padding: 1.2rem; border: 1px solid var(--kira-border); border-radius: var(--kira-radius-lg); color: var(--kira-text); background: var(--kira-surface-opaque); box-shadow: var(--kira-shadow-md); }
+.kira-dialog h2 { margin: 0 0 .6rem; }
+.kira-dialog p { color: var(--kira-text-muted); line-height: 1.6; }
+@media (max-width: 850px) { .kira-gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 540px) {
+  .kira-gallery-grid { grid-template-columns: minmax(0, 1fr); }
+  .kira-memories-add, .kira-memories-toolbar { align-items: stretch; flex-direction: column; }
+  .kira-memories-add > *, .kira-memories-toolbar > * { width: 100%; }
+}
