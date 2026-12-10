@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { call } from "../bridge/call.js";
 import { Icon } from "../components/Icon.jsx";
-import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
+import { GlassButton, GlassDialog, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
 
 function listOf(value, key) {
   if (Array.isArray(value)) return value;
@@ -218,30 +218,26 @@ export default function MemoriesPage({ lang }) {
                   ? <><GlassButton tone="accent" disabled={busy || !editDraft.trim()} onClick={() => void saveEdit(id)}>{fa ? "ذخیره" : "Save"}</GlassButton>
                       <GlassButton tone="neutral" disabled={busy} onClick={() => setEditingId("")}>{fa ? "انصراف" : "Cancel"}</GlassButton></>
                   : <><GlassButton tone="neutral" disabled={busy} onClick={() => { setEditingId(id); setEditDraft(text); }}>{fa ? "ویرایش" : "Edit"}</GlassButton>
-                      <GlassButton tone="danger" disabled={busy} onClick={() => setPendingDeleteId(id)}>{fa ? "حذف" : "Delete"}</GlassButton></>}
+                      <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => setPendingDeleteId(id)}>{fa ? "حذف" : "Delete"}</GlassButton></>}
               </div>}
         </GlassPanel>;
       })}
     </div>
-    {confirmForgetConversation && <div className="kira-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmForgetConversation(false); }}>
-      <section className="kira-dialog" role="alertdialog" aria-modal="true" aria-labelledby="kira-forget-conversation-title">
-        <h2 id="kira-forget-conversation-title">{fa ? "فراموش‌کردن حافظه‌های گفتگو؟" : "Forget conversation memories?"}</h2>
-        <p>{fa ? "حافظه‌های حاصل از گفتگو برای این شخصیت پاک می‌شوند." : "Conversation-derived memories for this character will be cleared."}</p>
-        <div className="kira-domain-actions">
-          <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
-          <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetConversation(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
-        </div>
-      </section>
-    </div>}
-    {confirmForgetAll && <div className="kira-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmForgetAll(false); }}>
-      <section className="kira-dialog" role="alertdialog" aria-modal="true" aria-labelledby="kira-forget-title">
-        <h2 id="kira-forget-title">{fa ? "پاک‌سازی همه حافظه‌ها؟" : "Forget all memories?"}</h2>
-        <p>{fa ? "این کار حافظه‌های ذخیره‌شده این شخصیت را پاک می‌کند و قابل بازگشت نیست." : "This permanently clears the selected character's stored memories and cannot be undone."}</p>
-        <div className="kira-domain-actions">
-          <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetAll()}>{fa ? "تأیید پاک‌سازی" : "Confirm purge"}</GlassButton>
-          <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetAll(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
-        </div>
-      </section>
-    </div>}
+    <GlassDialog open={confirmForgetConversation} title={fa ? "فراموش‌کردن حافظه‌های گفتگو؟" : "Forget conversation memories?"}
+      onClose={() => setConfirmForgetConversation(false)} closeLabel={fa ? "بستن" : "Close"}>
+      <p>{fa ? "حافظه‌های حاصل از گفتگو برای این شخصیت پاک می‌شوند." : "Conversation-derived memories for this character will be cleared."}</p>
+      <div className="kira-domain-actions">
+        <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
+        <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetConversation(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
+      </div>
+    </GlassDialog>
+    <GlassDialog open={confirmForgetAll} title={fa ? "پاک‌سازی همه حافظه‌ها؟" : "Forget all memories?"}
+      onClose={() => setConfirmForgetAll(false)} closeLabel={fa ? "بستن" : "Close"}>
+      <p>{fa ? "این کار حافظه‌های ذخیره‌شده این شخصیت را پاک می‌کند و قابل بازگشت نیست." : "This permanently clears the selected character's stored memories and cannot be undone."}</p>
+      <div className="kira-domain-actions">
+        <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetAll()}>{fa ? "تأیید پاک‌سازی" : "Confirm purge"}</GlassButton>
+        <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetAll(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
+      </div>
+    </GlassDialog>
   </section>;
 }
