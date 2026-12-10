@@ -663,10 +663,15 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         assert!(handle.available());
-        let result = handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(1)).unwrap();
+        let result = handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)).unwrap();
         assert_eq!(result.width, 960);
         assert_eq!(result.jpeg, vec![0xff, 0xd8, 0xff]);
         assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)),
+            Err(CaptureError::FrameBudget)
+        );
+        assert_eq!(adapter.calls.load(Ordering::Relaxed), 1, "budget rejection must happen before OS capture");
         Service::stop(&mut service);
         assert!(!handle.available());
     }
