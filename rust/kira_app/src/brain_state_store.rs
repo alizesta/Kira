@@ -9,7 +9,9 @@ use crate::brain_state::{BrainStateDocument, BrainStateError};
 use kira_core::CharacterId;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
+#[cfg(unix)]
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -82,7 +84,10 @@ impl BrainStateRepository {
             return self.root.join("kira_brain_state.json");
         }
         let digest = Sha256::digest(character_id.as_str().to_ascii_lowercase().as_bytes());
-        let directory: String = digest[..12].iter().map(|byte| format!("{byte:02x}")).collect();
+        let directory = digest[..12].iter().fold(String::with_capacity(24), |mut value, byte| {
+            value.push_str(&format!("{byte:02x}"));
+            value
+        });
         self.root.join("brain").join(directory).join("kira_brain_state.json")
     }
 
