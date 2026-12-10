@@ -903,10 +903,13 @@ impl VoiceRuntimeService {
                     if stopped {
                         break;
                     }
+                    let mut poll_interval = Duration::from_millis(250);
                     if let Ok(status) = handle.status() {
                         if status.phase == VoicePhase::Ready {
                             match status.active_route {
-                                Some(VoiceRoute::Local) => match handle.poll_local() {
+                                Some(VoiceRoute::Local) => {
+                                    poll_interval = Duration::from_millis(20);
+                                    match handle.poll_local() {
                                     Ok(items) => {
                                         for event in items {
                                             enqueue_voice_event(&events, json!({
@@ -922,8 +925,11 @@ impl VoiceRuntimeService {
                                     Err(error) => {
                                         handle.record_error(&error);
                                     }
-                                },
-                                Some(VoiceRoute::GeminiLive) => match handle.drain_live_events() {
+                                    }
+                                }
+                                Some(VoiceRoute::GeminiLive) => {
+                                    poll_interval = Duration::from_millis(20);
+                                    match handle.drain_live_events() {
                                     Ok(items) => {
                                         for message in items {
                                             enqueue_voice_event(&events, json!({
@@ -935,7 +941,8 @@ impl VoiceRuntimeService {
                                     Err(error) => {
                                         handle.record_error(&error);
                                     }
-                                },
+                                    }
+                                }
                                 None => {}
                             }
                         }
@@ -947,7 +954,7 @@ impl VoiceRuntimeService {
                     };
                     let (state, _) = match wake.wait_timeout_while(
                         state,
-                        Duration::from_millis(20),
+                        poll_interval,
                         |state| !*state,
                     ) {
                         Ok(result) => result,
