@@ -742,7 +742,7 @@ where
                     let current = command_voice.status().map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
                     })?;
-                    if current.active_route.is_some() {
+                    if current.active_route.is_some() || current.opening {
                         command_voice.close_active().map_err(|error| {
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
@@ -753,6 +753,9 @@ where
                 }
                 "select_devices" => {
                     let snapshot = command_inventory.snapshot();
+                    if !snapshot.available || snapshot.stale {
+                        return Err(unavailable("a fresh audio device inventory"));
+                    }
                     let mut updates = Vec::new();
                     for (field, key, input) in [
                         ("input_device", "mic_device", true),
@@ -761,12 +764,17 @@ where
                         let Some(selection) = p(r, field).and_then(Value::as_object) else { continue; };
                         let name = selection.get("name").and_then(Value::as_str).unwrap_or_default();
                         let host_api = selection.get("host_api").and_then(Value::as_str).unwrap_or_default();
-                        let index = selection.get("index").and_then(Value::as_u64);
+                        let index = selection.get("index").and_then(Value::as_u64)
+                            .and_then(|value| usize::try_from(value).ok())
+                            .ok_or_else(|| invalid("selected audio device is missing its stable index"))?;
+                        if name.is_empty() || host_api.is_empty() {
+                            return Err(invalid("selected audio device is missing its stable identity"));
+                        }
                         let found = snapshot.devices.iter().find(|device| {
                             (if input { device.supports_input } else { device.supports_output })
                                 && device.id.name == name
-                                && (host_api.is_empty() || device.id.host_api == host_api)
-                                && index.map_or(true, |wanted| device.id.index == usize::try_from(wanted).ok())
+                                && device.id.host_api == host_api
+                                && device.id.index == Some(index)
                         }).ok_or_else(|| invalid("selected audio device is not in the current inventory"))?;
                         updates.push((key, found.id.stable_key()));
                     }
