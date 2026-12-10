@@ -65,6 +65,9 @@ struct Job {
     request_id: RequestId,
 }
 
+/// (turn id, character, session, raw attachments)
+type TurnAttachments = (String, String, String, Vec<Value>);
+
 pub struct ChatService {
     sessions: SessionHandle,
     registry: Arc<RequestRegistry>,
@@ -77,7 +80,7 @@ pub struct ChatService {
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
     /// (turn id, character, session, raw attachments); in memory only, newest last.
-    turn_attachments: Mutex<VecDeque<(String, String, String, Vec<Value>)>>,
+    turn_attachments: Mutex<VecDeque<TurnAttachments>>,
     counter: AtomicU64,
     timeout: Duration,
 }
