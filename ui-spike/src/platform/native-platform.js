@@ -1,4 +1,4 @@
-const SHORTCUTS = "CommandOrControl+Shift+Space";
+const SHORTCUTS = "CommandOrControl+Shift+K";
 const PAGE_SHORTCUTS = ["chat", "memories", "gallery", "settings", "voice"];
 const MAX_CLIPBOARD_CHARS = 2_000_000;
 
@@ -95,8 +95,8 @@ export function installNativePlatform() {
 
   const onKeyDown = event => {
     const target = event.target;
-    const editing = target instanceof HTMLElement &&
-      (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    const blockingEdit = target instanceof HTMLElement &&
+      (target.isContentEditable || /^(INPUT|SELECT)$/.test(target.tagName));
     const modified = event.ctrlKey || event.metaKey;
     if (modified && !event.altKey && event.key.toLowerCase() === "l") {
       event.preventDefault();
@@ -113,7 +113,7 @@ export function installNativePlatform() {
       dispatchPageShortcut(PAGE_SHORTCUTS[Number(event.key) - 1]);
       return;
     }
-    if (event.key === "Escape" && !editing && !document.querySelector('[role="dialog"],[aria-modal="true"]')) {
+    if (event.key === "Escape" && !blockingEdit && !document.querySelector('[role="dialog"],[aria-modal="true"]')) {
       const stop = document.querySelector(".kira-send-button.is-stop");
       if (stop) {
         event.preventDefault();
@@ -141,7 +141,7 @@ export function installNativePlatform() {
   const existingShell = window.kiraShell && typeof window.kiraShell === "object" ? window.kiraShell : {};
   window.kiraShell = {
     ...existingShell,
-    hasSystemTray: async () => Boolean(api.tray),
+    hasSystemTray: async () => true,
     showNotification: sendNativeNotification,
     copyText: async value => {
       try { return await writeClipboardText(value); }
@@ -150,11 +150,7 @@ export function installNativePlatform() {
     openFiles: openNativeFiles,
     saveFile: saveNativeFile,
     readClipboardText,
-    updateSettings: async settings => {
-      if (typeof api.event?.emit !== "function") return false;
-      await api.event.emit("kira-native-settings", { close_to_tray: settings?.close_to_tray === true });
-      return true;
-    }
+    readClipboardText
   };
 
   return () => {

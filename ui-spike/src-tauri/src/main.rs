@@ -2,7 +2,6 @@
 
 use kira_app::diagnostics::HealthStatus;
 use kira_host::bootstrap::{iso_now, Host, HostConfig};
-use serde_json::Value;
 use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::ExitCode;
@@ -13,10 +12,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Listener, Manager, State, WindowEvent};
+use tauri::{Emitter, Manager, State};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
-const NATIVE_SETTINGS_EVENT: &str = "kira-native-settings";
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
 
@@ -99,34 +97,13 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         let _ = write_redacted_panic_notice(&mut output);
     }));
 
-    let close_to_tray = Arc::new(AtomicBool::new(false));
-    let close_to_tray_for_window = Arc::clone(&close_to_tray);
-    let close_to_tray_for_setup = Arc::clone(&close_to_tray);
-
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![kira_host_dispatch])
-        .on_window_event(move |window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if close_to_tray_for_window.load(Ordering::Acquire) {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
-            }
-        })
-        .setup(move |app| {
-            let settings_state = Arc::clone(&close_to_tray_for_setup);
-            let _settings_listener = app.listen(NATIVE_SETTINGS_EVENT, move |event| {
-                if let Ok(payload) = serde_json::from_str::<Value>(event.payload()) {
-                    if let Some(enabled) = payload.get("close_to_tray").and_then(Value::as_bool) {
-                        settings_state.store(enabled, Ordering::Release);
-                    }
-                }
-            });
-
+        .setup(|app| {
             let icon = app
                 .default_window_icon()
                 .cloned()

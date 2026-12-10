@@ -42,9 +42,9 @@ function AppContent() {
       const bridge = window.kiraBridge;
       if (!bridge || typeof bridge.dispatch !== "function") return;
       const client = createQWebChannelSettingsClient(bridge);
-      void client.get(["ui_lang", "close_to_tray"]).then(snapshot => {
-        if (active && (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en")) setLocale(snapshot.ui_lang);
-        void window.kiraShell?.updateSettings?.({ close_to_tray: snapshot.close_to_tray === true });
+      void client.get(["ui_lang"]).then(snapshot => {
+        const values = snapshot?.values && typeof snapshot.values === "object" ? snapshot.values : snapshot;
+        if (active && (values.ui_lang === "fa" || values.ui_lang === "en")) setLocale(values.ui_lang);
       }).catch(() => {});
     };
     window.addEventListener("kira-qt-bridge-ready", loadSavedLocale);
