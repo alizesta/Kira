@@ -847,3 +847,46 @@ pub fn iso_now() -> String {
 pub fn parse_value(s: &str) -> Option<Value> {
     serde_json::from_str(s).ok()
 }
+
+
+#[cfg(test)]
+mod legacy_profile_migration_tests {
+    use super::{default_mika, deleted_builtin_character_ids, legacy_profile_seeds};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn imports_custom_profiles_and_honors_hidden_builtin_ids() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-profile-migration-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temp data dir");
+        fs::write(root.join("settings.json"), r#"{
+            "active_character_id": "custom_123",
+            "deleted_character_ids": ["ren"],
+            "characters": [
+                {"id": "ren", "name": "Ren"},
+                {"id": "mika", "name": "Mika Custom", "description": "Edited description", "prompt": "Edited prompt"},
+                {"id": "custom_123", "name": "Research Helper", "description": "Research profile", "prompt": "Use citations."}
+            ],
+            "character_notes": {"custom_123": "Keep this note."},
+            "character_traits": {"custom_123": {"warmth": 0.73}}
+        }"#).expect("write legacy settings");
+
+        let deleted = deleted_builtin_character_ids(&root);
+        let mut seeds = vec![default_mika()];
+        legacy_profile_seeds(&root, &deleted, &mut seeds);
+
+        assert!(!seeds.iter().any(|profile| profile.id == "ren"));
+        let mika = seeds.iter().find(|profile| profile.id == "mika").expect("Mika");
+        assert_eq!(mika.name, "Mika Custom");
+        assert_eq!(mika.system_prompt, "Edited prompt");
+        assert!(mika.built_in);
+        let custom = seeds.iter().find(|profile| profile.id == "custom_123").expect("custom profile");
+        assert_eq!(custom.name, "Research Helper");
+        assert_eq!(custom.notes, "Keep this note.");
+        assert_eq!(custom.traits.get("warmth"), Some(&0.73));
+        assert!(!custom.built_in);
+
+        fs::remove_dir_all(root).expect("remove temp data dir");
+    }
+}
