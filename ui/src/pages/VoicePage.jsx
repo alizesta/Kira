@@ -703,7 +703,7 @@ export default function VoicePage() {
   const globalBusy = Boolean(busy);
 
   if (!connected) {
-    return <section className="kira-voice-page" aria-live="polite">
+    return <section className="kira-voice-page" dir={fa ? "rtl" : "ltr"} aria-live="polite">
       <GlassPanel tier="frost" className="kira-voice-intro">
         <h1>{t.title}</h1>
         <p>{error || t.unavailable}</p>
@@ -713,7 +713,7 @@ export default function VoicePage() {
     </section>;
   }
 
-  return <section className="kira-voice-page">
+  return <section className="kira-voice-page" dir={fa ? "rtl" : "ltr"}>
     <header className="kira-voice-header">
       <div><h1>{t.title}</h1><p>{t.subtitle}</p></div>
       <div className="kira-voice-actions">
