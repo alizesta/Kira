@@ -22,6 +22,20 @@ pub struct NewItem {
     pub processed: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct Post {
+    pub category: String,
+    pub title: String,
+    pub summary: String,
+    pub source: String,
+    pub url: String,
+    pub image_url: String,
+    pub published_at: String,
+    pub first_seen_at: f64,
+    pub expires_at: f64,
+    pub region: String,
+}
+
 pub struct NewsStore {
     path: PathBuf,
 }
@@ -348,6 +362,46 @@ impl NewsStore {
         .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(n)
+    }
+
+    /// Model-authored posts only, newest first (by publication time when known).
+    pub fn list_posts(&self, character: &str, limit: usize, now: f64) -> Result<Vec<Post>, String> {
+        if !CHARACTERS.contains(&character) || !self.path.exists() {
+            return Ok(vec![]);
+        }
+        let db = self.db()?;
+        let mut st = db
+            .prepare(
+                "SELECT category, title, summary, source, url, image_url, published_at, first_seen_at, expires_at, region
+                 FROM news_items WHERE character_id=?1 AND is_post=1 AND expires_at > ?2
+                 ORDER BY first_seen_at DESC, id DESC LIMIT ?3",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map(params![character, now, limit.clamp(1, 50) as i64], |r| {
+                Ok(Post {
+                    category: r.get(0)?,
+                    title: r.get(1)?,
+                    summary: r.get(2)?,
+                    source: r.get(3)?,
+                    url: r.get(4)?,
+                    image_url: r.get(5)?,
+                    published_at: r.get(6)?,
+                    first_seen_at: r.get(7)?,
+                    expires_at: r.get(8)?,
+                    region: r.get(9)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut posts = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        posts.sort_by(|a, b| {
+            let ka = published_epoch(&a.published_at).unwrap_or(a.first_seen_at);
+            let kb = published_epoch(&b.published_at).unwrap_or(b.first_seen_at);
+            kb.total_cmp(&ka)
+        });
+        Ok(posts)
     }
 
     /// Raw (not yet turned into posts) items, newest first.
