@@ -1153,13 +1153,14 @@ where
             if spec.sensitive {
                 continue;
             }
-            self.authorizer.authorize(&spec.key, SettingsOperation::Reset)?;
             if spec.scope == SettingScope::Character {
                 let character = validate_character_id(character_id)?;
                 if remove_character_value(&mut next, &spec.key, character.as_str())? {
+                    self.authorizer.authorize(&spec.key, SettingsOperation::Reset)?;
                     changed.push((spec.key.clone(), Some(character.to_string()), spec.apply_mode));
                 }
             } else if read_path(&next, &spec.key).is_some_and(|value| value != &spec.default) {
+                self.authorizer.authorize(&spec.key, SettingsOperation::Reset)?;
                 write_path(&mut next, &spec.key, spec.default.clone())?;
                 changed.push((spec.key.clone(), None, spec.apply_mode));
             }
@@ -2840,6 +2841,38 @@ mod tests {
         assert_eq!(
             service.get("tavily_api_key", None).expect("secret status"),
             serde_json::json!({"configured": true})
+        );
+    }
+
+    struct DenyAllSettingsAuthorizer;
+
+    impl SettingsAuthorizer for DenyAllSettingsAuthorizer {
+        fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            Err(SettingsError::Unauthorized)
+        }
+    }
+
+    #[test]
+    fn resetting_an_already_default_protected_setting_does_not_consume_authorization() {
+        let mut service = SettingsService::open(
+            MemoryRepository::default(),
+            TestSecrets,
+            DenyAllSettingsAuthorizer,
+            schema(),
+            None,
+        )
+        .expect("test service should open");
+        let revision = service.revision();
+
+        let result = service
+            .reset(Some("network_policy"), None, None)
+            .expect("a no-op reset must not require a protected-setting grant");
+
+        assert!(result.reset.is_empty());
+        assert_eq!(service.revision(), revision);
+        assert_eq!(
+            service.get("network_policy", None).expect("unchanged policy"),
+            Value::String("local_only".into())
         );
     }
 
