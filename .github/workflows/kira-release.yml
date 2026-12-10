@@ -88,7 +88,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: kira-update-release-${{ github.ref }}-${{ github.sha }}
@@ -253,6 +253,8 @@ jobs:
 
   package-and-release:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/new-main'
+    permissions:
+      contents: write
     needs: [windows-full-suite, portable-regression]
     runs-on: ubuntu-latest
     steps:
