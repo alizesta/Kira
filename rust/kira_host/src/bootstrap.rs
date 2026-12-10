@@ -916,9 +916,25 @@ pub fn parse_value(s: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod legacy_profile_migration_tests {
-    use super::{default_mika, deleted_character_ids, legacy_profile_seeds};
+    use super::{chat_database_path, default_mika, deleted_character_ids, legacy_profile_seeds};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn chat_store_prefers_legacy_database_but_preserves_existing_tauri_store_as_fallback() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-path-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temp data dir");
+        let legacy = root.join("kira_memory.sqlite3");
+        let tauri = root.join("chat.db");
+
+        fs::write(&tauri, b"existing Tauri database").expect("write Tauri database");
+        assert_eq!(chat_database_path(&root), tauri);
+        fs::write(&legacy, b"legacy Python database").expect("write legacy database");
+        assert_eq!(chat_database_path(&root), legacy);
+
+        fs::remove_dir_all(root).expect("remove temp data dir");
+    }
 
     #[test]
     fn imports_custom_profiles_and_honors_hidden_builtin_ids() {
