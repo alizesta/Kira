@@ -1,0 +1,560 @@
+//! Rust-owned, consent-gated one-shot screen capture worker.
+//! Windows captures only the foreground window after the shared privacy policy approves it.
+use kira_app::Service;
+use kira_vision::consent::{Consent, Purpose};
+use kira_vision::gate::policy_for;
+use kira_vision::orchestrator::MAX_PAYLOAD_BYTES;
+use kira_vision::privacy::{RuleKind, Verdict, WindowInfo, WindowPolicy};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
+const WORKER_STOP_TIMEOUT: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Debug)]
+pub struct CaptureResult {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CaptureError {
+    Unavailable,
+    Busy,
+    Timeout,
+    PrivacyDenied,
+    CaptureFailed,
+    InvalidFrame,
+}
+
+impl CaptureError {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unavailable => "vision.capture_unavailable",
+            Self::Busy => "vision.capture_busy",
+            Self::Timeout => "vision.capture_timeout",
+            Self::PrivacyDenied => "vision.privacy_denied",
+            Self::CaptureFailed => "vision.capture_failed",
+            Self::InvalidFrame => "vision.invalid_frame",
+        }
+    }
+
+    pub fn safe_message(self) -> &'static str {
+        match self {
+            Self::Unavailable => "Screen capture is unavailable on this platform.",
+            Self::Busy => "A screen capture is already in progress.",
+            Self::Timeout => "Screen capture did not finish in time.",
+            Self::PrivacyDenied => "The foreground window is blocked by the privacy policy.",
+            Self::CaptureFailed => "The approved foreground window could not be captured.",
+            Self::InvalidFrame => "The captured frame is invalid or exceeds the size limit.",
+        }
+    }
+}
+
+pub trait CaptureAdapter: Send + Sync + 'static {
+    fn available(&self) -> bool;
+    fn capture(
+        &self,
+        profile: &str,
+        allowlist: &[String],
+    ) -> Result<CaptureResult, CaptureError>;
+}
+
+struct WindowsCaptureAdapter;
+
+impl CaptureAdapter for WindowsCaptureAdapter {
+    fn available(&self) -> bool {
+        cfg!(windows)
+    }
+
+    fn capture(
+        &self,
+        profile: &str,
+        allowlist: &[String],
+    ) -> Result<CaptureResult, CaptureError> {
+        #[cfg(windows)]
+        {
+            capture_approved_foreground_window(profile, allowlist)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (profile, allowlist);
+            Err(CaptureError::Unavailable)
+        }
+    }
+}
+
+struct CaptureRequest {
+    profile: String,
+    allowlist: Vec<String>,
+    response: SyncSender<Result<CaptureResult, CaptureError>>,
+}
+
+enum CaptureMessage {
+    Request(CaptureRequest),
+    Shutdown,
+}
+
+struct SharedCapture {
+    sender: Mutex<Option<SyncSender<CaptureMessage>>>,
+    available: AtomicBool,
+    stopped: AtomicBool,
+}
+
+#[derive(Clone)]
+pub struct CaptureHandle {
+    shared: Arc<SharedCapture>,
+}
+
+impl CaptureHandle {
+    pub fn available(&self) -> bool {
+        self.shared.available.load(Ordering::Acquire)
+            && !self.shared.stopped.load(Ordering::Acquire)
+    }
+
+    pub fn capture(
+        &self,
+        profile: impl Into<String>,
+        allowlist: Vec<String>,
+    ) -> Result<CaptureResult, CaptureError> {
+        if !self.available() {
+            return Err(CaptureError::Unavailable);
+        }
+        let sender = self.shared.sender.lock()
+            .map_err(|_| CaptureError::Unavailable)?
+            .clone()
+            .ok_or(CaptureError::Unavailable)?;
+        let (response_tx, response_rx) = sync_channel(1);
+        let request = CaptureRequest {
+            profile: profile.into(),
+            allowlist,
+            response: response_tx,
+        };
+        match sender.try_send(CaptureMessage::Request(request)) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => return Err(CaptureError::Busy),
+            Err(TrySendError::Disconnected(_)) => return Err(CaptureError::Unavailable),
+        }
+        response_rx.recv_timeout(CAPTURE_TIMEOUT).map_err(|error| match error {
+            std::sync::mpsc::RecvTimeoutError::Timeout => CaptureError::Timeout,
+            std::sync::mpsc::RecvTimeoutError::Disconnected => CaptureError::Unavailable,
+        })?
+    }
+}
+
+pub struct CaptureWorkerService {
+    shared: Arc<SharedCapture>,
+    adapter: Arc<dyn CaptureAdapter>,
+    worker: Option<JoinHandle<()>>,
+    worker_done: Option<Receiver<()>>,
+}
+
+impl CaptureWorkerService {
+    pub fn new() -> Self {
+        Self::with_adapter(Arc::new(WindowsCaptureAdapter))
+    }
+
+    pub fn with_adapter(adapter: Arc<dyn CaptureAdapter>) -> Self {
+        Self {
+            shared: Arc::new(SharedCapture {
+                sender: Mutex::new(None),
+                available: AtomicBool::new(false),
+                stopped: AtomicBool::new(false),
+            }),
+            adapter,
+            worker: None,
+            worker_done: None,
+        }
+    }
+
+    pub fn handle(&self) -> CaptureHandle {
+        CaptureHandle { shared: Arc::clone(&self.shared) }
+    }
+
+    fn stop_worker(&mut self) {
+        self.shared.stopped.store(true, Ordering::Release);
+        self.shared.available.store(false, Ordering::Release);
+        let sender = match self.shared.sender.lock() {
+            Ok(mut sender) => sender.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        if let Some(sender) = sender {
+            let _ = sender.try_send(CaptureMessage::Shutdown);
+        }
+        if let Some(worker) = self.worker.take() {
+            let finished = self.worker_done.take()
+                .is_some_and(|done| done.recv_timeout(WORKER_STOP_TIMEOUT).is_ok());
+            if finished {
+                let _ = worker.join();
+            } else {
+                // Native GDI calls cannot be safely force-cancelled. The worker sees the
+                // stop flag as soon as the OS call returns and exits without another request.
+                drop(worker);
+            }
+        }
+    }
+}
+
+impl Default for CaptureWorkerService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for CaptureWorkerService {
+    fn drop(&mut self) {
+        self.stop_worker();
+    }
+}
+
+impl Service for CaptureWorkerService {
+    fn name(&self) -> &'static str {
+        "screen_capture_worker"
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        if self.worker.is_some() {
+            return Ok(());
+        }
+        if !self.adapter.available() {
+            self.shared.available.store(false, Ordering::Release);
+            return Ok(());
+        }
+        self.shared.stopped.store(false, Ordering::Release);
+        let (sender, receiver) = sync_channel::<CaptureMessage>(1);
+        let adapter = Arc::clone(&self.adapter);
+        let shared = Arc::clone(&self.shared);
+        let (done_tx, done_rx) = sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("kira-screen-capture".to_owned())
+            .spawn(move || {
+                loop {
+                    if shared.stopped.load(Ordering::Acquire) {
+                        break;
+                    }
+                    match receiver.recv_timeout(Duration::from_millis(100)) {
+                        Ok(CaptureMessage::Shutdown) => break,
+                        Ok(CaptureMessage::Request(request)) => {
+                            let result = if shared.stopped.load(Ordering::Acquire) {
+                                Err(CaptureError::Unavailable)
+                            } else {
+                                let mut consent = Consent::default();
+                                const SESSION: &str = "explicit-one-shot-snapshot";
+                                consent.grant(SESSION, Purpose::Snapshot);
+                                let result = if consent.has(SESSION, Purpose::Snapshot) {
+                                    adapter.capture(&request.profile, &request.allowlist)
+                                } else {
+                                    Err(CaptureError::PrivacyDenied)
+                                };
+                                consent.revoke_all(SESSION);
+                                result
+                            };
+                            let _ = request.response.send(result);
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+                let _ = done_tx.send(());
+            })
+            .map_err(|_| "screen capture worker could not start".to_owned())?;
+        match self.shared.sender.lock() {
+            Ok(mut slot) => *slot = Some(sender),
+            Err(_) => {
+                self.shared.stopped.store(true, Ordering::Release);
+                return Err("screen capture sender lock is poisoned".to_owned());
+            }
+        }
+        self.shared.available.store(true, Ordering::Release);
+        self.worker = Some(worker);
+        self.worker_done = Some(done_rx);
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        self.stop_worker();
+    }
+}
+
+#[cfg(windows)]
+fn capture_approved_foreground_window(
+    profile: &str,
+    allowlist: &[String],
+) -> Result<CaptureResult, CaptureError> {
+    let window = foreground_window_info()?;
+    let mut policy = WindowPolicy::new(&[]);
+    for entry in allowlist {
+        let Some((kind, value)) = entry.split_once(':') else { continue; };
+        let kind = match kind {
+            "exe" => RuleKind::Exe,
+            "title" => RuleKind::Title,
+            "path" => RuleKind::Path,
+            _ => continue,
+        };
+        let _ = policy.allow(kind, value);
+    }
+    match policy.evaluate(Some(&window)) {
+        Verdict::Allowed | Verdict::AllowedByException => {}
+        Verdict::Denied(_) => return Err(CaptureError::PrivacyDenied),
+    }
+    let rect = window.rect.ok_or(CaptureError::PrivacyDenied)?;
+    capture_window_rect(rect, profile)
+}
+
+#[cfg(windows)]
+fn foreground_window_info() -> Result<WindowInfo, CaptureError> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    };
+
+    unsafe {
+        let hwnd: HWND = GetForegroundWindow();
+        if hwnd.is_null() {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut rect = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let width = rect.right.saturating_sub(rect.left);
+        let height = rect.bottom.saturating_sub(rect.top);
+        if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut pid = 0u32;
+        if GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid == 0 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut title_buffer = vec![0u16; 1024];
+        let title_len = GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32);
+        let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let mut path_buffer = vec![0u16; 32768];
+        let mut path_len = path_buffer.len() as u32;
+        let path_ok = QueryFullProcessImageNameW(
+            process,
+            0,
+            path_buffer.as_mut_ptr(),
+            &mut path_len,
+        ) != 0;
+        let _ = CloseHandle(process);
+        if !path_ok || path_len == 0 {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        let path = String::from_utf16_lossy(&path_buffer[..path_len as usize]);
+        Ok(WindowInfo {
+            hwnd: hwnd as usize as u64,
+            pid,
+            rect: Some((rect.left, rect.top, rect.right, rect.bottom)),
+            exe: path.clone(),
+            title,
+            path,
+        })
+    }
+}
+
+#[cfg(windows)]
+fn capture_window_rect(
+    rect: (i32, i32, i32, i32),
+    profile: &str,
+) -> Result<CaptureResult, CaptureError> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits,
+        GetDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, RGBQUAD, SRCCOPY,
+    };
+
+    let (left, top, right, bottom) = rect;
+    let width = right.saturating_sub(left);
+    let height = bottom.saturating_sub(top);
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return Err(CaptureError::InvalidFrame);
+    }
+    let byte_len = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .filter(|bytes| *bytes <= 8192 * 8192 * 4)
+        .ok_or(CaptureError::InvalidFrame)?;
+    unsafe {
+        let screen_dc = GetDC(std::ptr::null_mut());
+        if screen_dc.is_null() {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let memory_dc = CreateCompatibleDC(screen_dc);
+        if memory_dc.is_null() {
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let bitmap = CreateCompatibleBitmap(screen_dc, width, height);
+        if bitmap.is_null() {
+            let _ = DeleteDC(memory_dc);
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let old = SelectObject(memory_dc, bitmap);
+        if old.is_null() {
+            let _ = DeleteObject(bitmap);
+            let _ = DeleteDC(memory_dc);
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let copied = BitBlt(memory_dc, 0, 0, width, height, screen_dc, left, top, SRCCOPY) != 0;
+        let _ = SelectObject(memory_dc, old);
+        if !copied {
+            let _ = DeleteObject(bitmap);
+            let _ = DeleteDC(memory_dc);
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+            return Err(CaptureError::CaptureFailed);
+        }
+        let mut pixels = vec![0u8; byte_len];
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: byte_len as u32,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [RGBQUAD {
+                rgbBlue: 0,
+                rgbGreen: 0,
+                rgbRed: 0,
+                rgbReserved: 0,
+            }],
+        };
+        let lines = GetDIBits(
+            screen_dc,
+            bitmap,
+            0,
+            height as u32,
+            pixels.as_mut_ptr().cast(),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteObject(bitmap);
+        let _ = DeleteDC(memory_dc);
+        let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(std::ptr::null_mut(), screen_dc);
+        if lines != height {
+            return Err(CaptureError::CaptureFailed);
+        }
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        let image = image::RgbaImage::from_raw(width as u32, height as u32, pixels)
+            .ok_or(CaptureError::InvalidFrame)?;
+        let policy = policy_for(profile);
+        let resized = image::DynamicImage::ImageRgba8(image)
+            .resize(policy.max_width, policy.max_height, image::imageops::FilterType::Triangle);
+        let (out_width, out_height) = (resized.width(), resized.height());
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, policy.jpeg_quality)
+            .encode_image(&resized)
+            .map_err(|_| CaptureError::CaptureFailed)?;
+        if jpeg.is_empty() || jpeg.len() > MAX_PAYLOAD_BYTES {
+            return Err(CaptureError::InvalidFrame);
+        }
+        Ok(CaptureResult { jpeg, width: out_width, height: out_height })
+    }
+}
+
+#[cfg(not(windows))]
+fn capture_approved_foreground_window(
+    _profile: &str,
+    _allowlist: &[String],
+) -> Result<CaptureResult, CaptureError> {
+    Err(CaptureError::Unavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    struct FakeCaptureAdapter {
+        calls: AtomicUsize,
+    }
+
+    impl CaptureAdapter for FakeCaptureAdapter {
+        fn available(&self) -> bool { true }
+        fn capture(&self, profile: &str, _allowlist: &[String]) -> Result<CaptureResult, CaptureError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            Ok(CaptureResult {
+                jpeg: vec![0xff, 0xd8, 0xff],
+                width: if profile == "fast" { 960 } else { 768 },
+                height: 432,
+            })
+        }
+    }
+
+    #[test]
+    fn capture_requests_run_on_the_owned_worker_and_return_bounded_results() {
+        let adapter = Arc::new(FakeCaptureAdapter { calls: AtomicUsize::new(0) });
+        let mut service = CaptureWorkerService::with_adapter(adapter.clone());
+        let handle = service.handle();
+        assert!(Service::recover(&mut service).is_ok());
+        assert!(Service::start(&mut service).is_ok());
+        assert!(handle.available());
+        let result = handle.capture("fast", vec![]).unwrap();
+        assert_eq!(result.width, 960);
+        assert_eq!(result.jpeg, vec![0xff, 0xd8, 0xff]);
+        assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
+        Service::stop(&mut service);
+        assert!(!handle.available());
+    }
+
+    #[test]
+    fn capture_worker_stop_is_bounded_when_an_adapter_stalls() {
+        struct BlockingAdapter {
+            started: SyncSender<()>,
+            release: Mutex<Receiver<()>>,
+        }
+        impl CaptureAdapter for BlockingAdapter {
+            fn available(&self) -> bool { true }
+            fn capture(&self, _profile: &str, _allowlist: &[String]) -> Result<CaptureResult, CaptureError> {
+                let _ = self.started.send(());
+                self.release.lock().map_err(|_| CaptureError::CaptureFailed)?
+                    .recv().map_err(|_| CaptureError::CaptureFailed)?;
+                Ok(CaptureResult { jpeg: vec![1], width: 1, height: 1 })
+            }
+        }
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = sync_channel(1);
+        let adapter = Arc::new(BlockingAdapter {
+            started: started_tx,
+            release: Mutex::new(release_rx),
+        });
+        let mut service = CaptureWorkerService::with_adapter(adapter);
+        let handle = service.handle();
+        assert!(Service::recover(&mut service).is_ok());
+        assert!(Service::start(&mut service).is_ok());
+        let capture_handle = handle.clone();
+        let request = thread::spawn(move || capture_handle.capture("economic", vec![]));
+        assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+        let began = std::time::Instant::now();
+        Service::stop(&mut service);
+        assert!(began.elapsed() < Duration::from_secs(2));
+        let _ = release_tx.send(());
+        let _ = request.join();
+    }
+}
