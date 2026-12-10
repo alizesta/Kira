@@ -439,11 +439,25 @@ where
         keyed(d, n, w)?;
     }
     let command_voice = voice.clone();
+    let command_settings = h.clone();
+    let command_data_dir = data_dir.clone();
     d.register(
         "voice.command",
         Box::new(move |r| {
             let operation = p(r, "operation").and_then(Value::as_str).unwrap_or_default();
             match operation {
+                "start" | "start_capture" => {
+                    let route = p(r, "route").and_then(Value::as_str).map(str::to_owned)
+                        .unwrap_or_else(|| setting_string(&command_settings, "voice_engine").unwrap_or_default());
+                    if route != "local" {
+                        return Err(unavailable("Gemini Live session configuration"));
+                    }
+                    let config = local_voice_config(&command_settings, &command_data_dir)?;
+                    command_voice.open_local(config).map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    Ok(json!({"operation": operation, "started": true, "route": "local"}))
+                }
                 "stop" | "stop_primary" | "stop_capture" | "release_output_for_live_route" => {
                     command_voice.close_active().map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
@@ -456,7 +470,49 @@ where
                     })?;
                     Ok(json!({"operation": operation, "turn_epoch": epoch}))
                 }
-                _ => Err(unavailable("voice start, route selection or microphone test")),
+                "set_route" => {
+                    let route = p(r, "route").and_then(Value::as_str).unwrap_or_default();
+                    if !["local", "gemini_live"].contains(&route) {
+                        return Err(invalid("unsupported voice route"));
+                    }
+                    command_settings.with(|store| store.set("voice_engine", json!(route), None))
+                        .map_err(|_| IpcError::new("voice.settings", "Voice route could not be saved.", false))?;
+                    Ok(json!({"operation": operation, "route": route}))
+                }
+                "select_devices" => {
+                    let snapshot = device_inventory.snapshot();
+                    let mut updates = Vec::new();
+                    for (field, key, input) in [
+                        ("input_device", "mic_device", true),
+                        ("output_device", "output_device", false),
+                    ] {
+                        let Some(selection) = p(r, field).and_then(Value::as_object) else { continue; };
+                        let name = selection.get("name").and_then(Value::as_str).unwrap_or_default();
+                        let host_api = selection.get("host_api").and_then(Value::as_str).unwrap_or_default();
+                        let index = selection.get("index").and_then(Value::as_u64);
+                        let found = snapshot.devices.iter().find(|device| {
+                            (if input { device.supports_input } else { device.supports_output })
+                                && device.id.name == name
+                                && (host_api.is_empty() || device.id.host_api == host_api)
+                                && index.map_or(true, |wanted| device.id.index == usize::try_from(wanted).ok())
+                        }).ok_or_else(|| invalid("selected audio device is not in the current inventory"))?;
+                        updates.push((key, found.id.stable_key()));
+                    }
+                    if updates.is_empty() {
+                        return Err(invalid("no audio devices were selected"));
+                    }
+                    if command_voice.status().ok().and_then(|status| status.active_route).is_some() {
+                        command_voice.close_active().map_err(|error| {
+                            IpcError::new(error.code(), error.safe_message(), false)
+                        })?;
+                    }
+                    for (key, value) in &updates {
+                        command_settings.with(|store| store.set(key, json!(value), None))
+                            .map_err(|_| IpcError::new("voice.settings", "Audio device selection could not be saved.", false))?;
+                    }
+                    Ok(json!({"operation": operation, "updated": updates.iter().map(|(key, _)| *key).collect::<Vec<_>>()}))
+                }
+                _ => Err(unavailable("microphone tests or the requested voice operation")),
             }
         }),
     )?;
