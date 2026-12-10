@@ -641,6 +641,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
       catch { return; }
       if (envelope?.kind === "stream") {
         const stream = envelope.stream || {};
+        if (stream.character_id && activeCharacterRef.current && stream.character_id !== activeCharacterRef.current) return;
+        if (stream.session_id && activeSessionRef.current && stream.session_id !== activeSessionRef.current) return;
         if (stream.request_id && requestIdRef.current && stream.request_id !== requestIdRef.current) return;
         if (Number(stream.sequence || 0) <= streamSequence.current) return;
         streamSequence.current = Number(stream.sequence || 0);
