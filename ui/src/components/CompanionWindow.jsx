@@ -91,19 +91,24 @@ export default function CompanionWindow() {
 
   const beginDrag = event => {
     if (event.button !== 0 || event.target.closest("button,select")) return;
-    void getCurrentWindow()?.startDragging?.();
+    const action = getCurrentWindow()?.startDragging?.();
+    if (action && typeof action.catch === "function") {
+      void action.catch(cause => setError(cause instanceof Error ? cause.message : String(cause)));
+    }
   };
 
   const focusMain = () => {
-    void window.kiraShell?.focusMainWindow?.().catch(cause => {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    });
+    const action = window.kiraShell?.focusMainWindow?.();
+    if (action && typeof action.catch === "function") {
+      void action.catch(cause => setError(cause instanceof Error ? cause.message : String(cause)));
+    }
   };
 
   const hideCompanion = () => {
-    void window.kiraShell?.hideCompanion?.().catch(cause => {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    });
+    const action = window.kiraShell?.hideCompanion?.();
+    if (action && typeof action.catch === "function") {
+      void action.catch(cause => setError(cause instanceof Error ? cause.message : String(cause)));
+    }
   };
 
   const moodLabel = String(mood?.behavior || mood?.label || mood?.mood || mood?.state || (loading ? (fa ? "در حال بارگذاری…" : "Loading…") : (fa ? "آماده‌ام" : "Ready")));
