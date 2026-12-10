@@ -64,8 +64,8 @@ export function GlassSlider({ value, min = 0, max = 100, step = 1, onChange, lab
   return <label className="kira-glass-slider"><span>{label}</span><input type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={event => onChange(Number(event.target.value))} /></label>;
 }
 
-export function GlassSelect({ value, options, onChange, label, disabled = false }: { value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; label: string; disabled?: boolean }) {
-  return <label className="kira-glass-select"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
+export function GlassSelect({ value, options, onChange, label, disabled = false, dir }: { value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; label: string; disabled?: boolean; dir?: "ltr" | "rtl" | "auto" }) {
+  return <label className="kira-glass-select"><span>{label}</span><select dir={dir} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
 }
 
 export function GlassSegmented({ value, options, onChange, label, disabled = false }: { value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; label: string; disabled?: boolean }) {
