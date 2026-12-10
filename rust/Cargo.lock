@@ -1067,13 +1067,13 @@ dependencies = [
  "kira-memory-engine",
  "kira-voice-live-bridge",
  "kira-voice-runtime",
+ "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "regex",
- "rusqlite",
- "zip",
  "url",
+ "zip",
 ]
 
 [[package]]

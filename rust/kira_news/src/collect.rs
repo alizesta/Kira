@@ -8,11 +8,13 @@ use std::time::Duration;
 
 const WORKERS: usize = 6;
 const PER_FEED: usize = 6;
-const GAME_WORDS: &[&str] = [
+const GAME_WORDS: &[&str] = &[
     "gaming",
     "video game",
+    "video games",
     "game industry",
     "esport",
+    "esports",
     "steam",
     "playstation",
     "xbox",
