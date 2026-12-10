@@ -6,8 +6,8 @@
 
 use crate::{
     brain::{
-        self, BrainDecision, BrainSettings, PromptRouteInfo, ReviewFinding, ToolResultStatus,
-        UserNameReader,
+        self, BrainDecision, BrainMode, BrainSettings, BrainStage, ModelReflectionResult,
+        PromptRouteInfo, ReflectionMode, ReviewFinding, ToolResultStatus, UserNameReader,
     },
     brain_state::BrainStateStatus,
     brain_state_store::{BrainRepositoryError, BrainStateRepository},
@@ -206,6 +206,66 @@ impl BrainHandle {
         Err(BrainRepositoryError::ConcurrentUpdate.into())
     }
 
+
+    /// Reserve the durable per-character model-reflection budget before a provider
+    /// call. The caller must only invoke this from its existing bounded background
+    /// execution path and must not start a request when this returns false.
+    pub fn reserve_model_reflection(
+        &self,
+        character_id: CharacterId,
+        decision: &BrainDecision,
+        reply: &str,
+        has_deterministic_finding: bool,
+        now: f64,
+    ) -> Result<bool, BrainRuntimeError> {
+        self.require_ready()?;
+        if decision.mode == BrainMode::Off
+            || decision.stage != BrainStage::Deep
+            || decision.reflection != ReflectionMode::Model
+            || has_deterministic_finding
+            || reply.chars().count() < 80
+        {
+            return Ok(false);
+        }
+        for attempt in 0..3 {
+            let snapshot = self.repository.load(character_id.clone(), now)?;
+            let mut state = snapshot.state.clone();
+            if !state.reflection.reserve(now) {
+                return Ok(false);
+            }
+            match self.repository.commit(&state, snapshot.revision) {
+                Ok(_) => return Ok(true),
+                Err(BrainRepositoryError::ConcurrentUpdate) if attempt < 2 => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(BrainRepositoryError::ConcurrentUpdate.into())
+    }
+
+    /// Persist a parsed model-review result through the same hint sanitizer,
+    /// signature cooldown and optimistic repository commit as rule findings.
+    pub fn store_model_reflection_result(
+        &self,
+        character_id: CharacterId,
+        result: &ModelReflectionResult,
+        now: f64,
+    ) -> Result<bool, BrainRuntimeError> {
+        self.require_ready()?;
+        for attempt in 0..3 {
+            let snapshot = self.repository.load(character_id.clone(), now)?;
+            let mut state = snapshot.state.clone();
+            if !brain::apply_model_reflection_result(&mut state, result, now) {
+                return Ok(false);
+            }
+            match self.repository.commit(&state, snapshot.revision) {
+                Ok(_) => return Ok(true),
+                Err(BrainRepositoryError::ConcurrentUpdate) if attempt < 2 => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(BrainRepositoryError::ConcurrentUpdate.into())
+    }
+
     pub fn reset(
         &self,
         character_id: CharacterId,
@@ -339,6 +399,66 @@ mod tests {
         runtime.shutdown();
     }
 
+
+
+    #[test]
+    fn model_reflection_requires_deep_model_mode_long_reply_and_no_rule_finding() {
+        let temp = TempDirectory::new();
+        let service = BrainRuntimeService::new(&temp.0);
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+
+        let character = CharacterId::new("kira").unwrap();
+        let mut decision = BrainDecision::default();
+        decision.stage = BrainStage::Deep;
+        decision.reflection = ReflectionMode::Model;
+        assert!(!handle.reserve_model_reflection(
+            character.clone(), &decision, "short reply", false, 10_000.0,
+        ).unwrap());
+        assert!(!handle.reserve_model_reflection(
+            character.clone(), &decision, &"long reply ".repeat(10), true, 10_000.0,
+        ).unwrap());
+        assert!(handle.reserve_model_reflection(
+            character.clone(), &decision, &"long reply ".repeat(10), false, 10_000.0,
+        ).unwrap());
+        assert!(!handle.reserve_model_reflection(
+            character.clone(), &decision, &"long reply ".repeat(10), false, 10_100.0,
+        ).unwrap());
+        assert!(handle.reserve_model_reflection(
+            character.clone(), &decision, &"long reply ".repeat(10), false, 10_180.0,
+        ).unwrap());
+
+        let snapshot = BrainStateRepository::new_shadow(&temp.0)
+            .load(character, 10_181.0)
+            .unwrap();
+        assert_eq!(snapshot.state.reflection.last, 10_180.0);
+        assert_eq!(snapshot.state.reflection.hour.len(), 2);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn model_reflection_result_persists_through_the_brain_handle() {
+        let temp = TempDirectory::new();
+        let service = BrainRuntimeService::new(&temp.0);
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+
+        let character = CharacterId::new("mika").unwrap();
+        let result = ModelReflectionResult {
+            issue: true,
+            hint: "Please mention the missing action.".into(),
+        };
+        assert!(handle.store_model_reflection_result(
+            character.clone(), &result, 10_000.0,
+        ).unwrap());
+        assert!(handle.status(character.clone(), 10_001.0, &[]).unwrap().hint_pending);
+        assert!(!handle.store_model_reflection_result(
+            character, &result, 10_002.0,
+        ).unwrap());
+        runtime.shutdown();
+    }
 
     #[test]
     fn concurrent_completed_turns_retry_without_losing_state_updates() {
