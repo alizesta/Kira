@@ -59,33 +59,70 @@ impl CaptureError {
     }
 }
 
-fn route_snapshot(
+fn capture_and_route(
     orchestrator: &mut Orchestrator,
     request: &CaptureRequest,
-    frame: CaptureResult,
-    now: Duration,
+    adapter: &dyn CaptureAdapter,
+    shared: &SharedCapture,
+    clock: &std::time::Instant,
 ) -> Result<CaptureResult, CaptureError> {
     orchestrator.set_budget(Budget {
         per_minute: request.max_frames_per_minute,
         min_interval: request.min_interval,
     });
-    let context = orchestrator.context(&request.session_id, now);
-    match orchestrator.decide(&context, false, true, now) {
+    let captured_at = clock.elapsed();
+    let context = orchestrator.context(&request.session_id, captured_at);
+    match orchestrator.decide(&context, false, true, captured_at) {
         Route::Analysis => {
+            if shared.stopped.load(Ordering::Acquire) {
+                orchestrator.abandon(&context.frame_id);
+                return Err(CaptureError::Unavailable);
+            }
+            let frame = match adapter.capture(
+                &request.profile,
+                &request.monitor_id,
+                &request.allowlist,
+                &request.blocklist,
+            ) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    orchestrator.abandon(&context.frame_id);
+                    return Err(error);
+                }
+            };
+            if shared.stopped.load(Ordering::Acquire) {
+                orchestrator.abandon(&context.frame_id);
+                return Err(CaptureError::Unavailable);
+            }
+            if !orchestrator.is_fresh(&context, clock.elapsed()) {
+                orchestrator.abandon(&context.frame_id);
+                return Err(CaptureError::Timeout);
+            }
+            let width = frame.width;
+            let height = frame.height;
             if !orchestrator.enqueue(FrameJob {
                 context: context.clone(),
                 payload: frame.jpeg,
             }) {
+                orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Busy);
             }
-            let job = orchestrator.take().ok_or(CaptureError::Busy)?;
+            let job = match orchestrator.take() {
+                Some(job) => job,
+                None => {
+                    orchestrator.abandon(&context.frame_id);
+                    return Err(CaptureError::Busy);
+                }
+            };
             orchestrator.finish(&job.context.frame_id);
             Ok(CaptureResult {
                 jpeg: job.payload,
-                ..frame
+                width,
+                height,
             })
         }
         Route::Drop("frame_budget_exhausted") => Err(CaptureError::FrameBudget),
+        Route::Drop("stale_frame") => Err(CaptureError::Timeout),
         Route::Drop(_) | Route::Live => Err(CaptureError::Busy),
     }
 }
@@ -310,12 +347,12 @@ impl Service for CaptureWorkerService {
                                 const SESSION: &str = "explicit-one-shot-snapshot";
                                 consent.grant(SESSION, Purpose::Snapshot);
                                 let captured = if consent.has(SESSION, Purpose::Snapshot) {
-                                    adapter.capture(&request.profile, &request.monitor_id, &request.allowlist, &request.blocklist)
+                                    capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &shared, &clock)
                                 } else {
                                     Err(CaptureError::PrivacyDenied)
                                 };
                                 consent.revoke_all(SESSION);
-                                captured.and_then(|frame| route_snapshot(&mut orchestrator, &request, frame, clock.elapsed()))
+                                captured
                             };
                             let _ = request.response.send(result);
                         }
