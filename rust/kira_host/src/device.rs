@@ -7,6 +7,7 @@ use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
 use kira_app::voice::{VoiceHandle, VoicePhase};
+use kira_app::device_inventory::DeviceInventoryHandle;
 use kira_voice_runtime::VoiceRoute;
 use serde_json::{json, Value};
 
@@ -123,6 +124,7 @@ pub fn register<A>(
     h: SettingsHandle<A>,
     console: std::sync::Arc<ConsoleLog>,
     voice: VoiceHandle,
+    device_inventory: DeviceInventoryHandle,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
@@ -261,10 +263,39 @@ where
             }))
         }),
     )?;
-    fixed(
-        d,
+    d.register(
         "voice.devices",
-        json!({"available": false, "devices": []}),
+        Box::new(move |r| {
+            let direction = p(r, "direction").and_then(Value::as_str).unwrap_or("");
+            if !direction.is_empty() && !["input", "output"].contains(&direction) {
+                return Err(invalid("unsupported audio device direction"));
+            }
+            let snapshot = device_inventory.snapshot();
+            let devices = snapshot.devices.into_iter()
+                .filter(|device| match direction {
+                    "input" => device.supports_input,
+                    "output" => device.supports_output,
+                    _ => device.supports_input || device.supports_output,
+                })
+                .map(|device| json!({
+                    "id": device.id.stable_key(),
+                    "host_api": device.id.host_api,
+                    "name": device.id.name,
+                    "index": device.id.index,
+                    "is_default_input": device.is_default_input,
+                    "is_default_output": device.is_default_output,
+                    "supports_input": device.supports_input,
+                    "supports_output": device.supports_output
+                }))
+                .collect::<Vec<_>>();
+            Ok(json!({
+                "available": snapshot.available,
+                "stale": snapshot.stale,
+                "generation": snapshot.generation,
+                "last_error": snapshot.last_error,
+                "devices": devices
+            }))
+        }),
     )?;
     let levels_voice = voice.clone();
     d.register(
