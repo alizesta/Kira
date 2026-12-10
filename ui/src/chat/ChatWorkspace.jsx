@@ -887,7 +887,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
     setError("");
     try {
       if (attachments.length >= MAX_ATTACHMENT_COUNT) throw new Error(fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files.");
-      const captured = await call("vision.capture_attachment", {}, activeCharacterRef.current);
+      const nativeWindow = window.__TAURI__?.window?.getCurrentWindow?.();
+      if (nativeWindow) {
+        await nativeWindow.hide();
+        await new Promise(resolve => window.setTimeout(resolve, 120));
+      }
+      let captured;
+      try {
+        captured = await call("vision.capture_attachment", { user_confirmed: true }, activeCharacterRef.current);
+      } finally {
+        if (nativeWindow) {
+          await nativeWindow.show();
+          await nativeWindow.setFocus();
+        }
+      }
       const b64 = String(captured?.b64 || "");
       const size = Number(captured?.size || 0);
       const total = attachments.reduce((sum, item) => sum + item.size, 0);
