@@ -1109,7 +1109,18 @@ function HelpDiagnosticsPanel({
   };
 
   const consoleData = asRecord(consoleSnapshot);
-  const consoleLines = Array.isArray(consoleData.lines) ? consoleData.lines.map(line => String(line)) : [];
+  const consoleEntries = Array.isArray(consoleData.entries) ? consoleData.entries : [];
+  const consoleLines = Array.isArray(consoleData.lines)
+    ? consoleData.lines.map(line => String(line))
+    : consoleEntries.map(entry => {
+      if (typeof entry === "string") return entry;
+      const row = asRecord(entry);
+      const parts = [row.timestamp, row.level, row.message || row.text || row.event]
+        .filter(value => value !== undefined && value !== null && String(value).length > 0);
+      return parts.length ? parts.map(String).join(" ") : JSON.stringify(entry);
+    });
+  const consoleAvailable = Number(consoleData.available ?? consoleEntries.length);
+  const consoleTotal = Number(consoleData.total ?? consoleLines.length);
   const consoleIssues = Array.isArray(consoleData.issues) ? consoleData.issues : [];
   const consoleIssuesTotal = Number(consoleData.issues_total ?? consoleIssues.length);
 
@@ -1120,7 +1131,7 @@ function HelpDiagnosticsPanel({
       const result = asRecord(await client.call("console.clear"));
       if (result.cleared !== true) throw new Error(fa ? "پاک‌سازی نمای کنسول تأیید نشد." : "Core did not confirm the console view was cleared.");
       setConsoleSnapshot((current: unknown) => ({
-        ...asRecord(current), lines: [], total: 0, available: 0, limit: 500
+        ...asRecord(current), entries: [], lines: [], total: 0, available: 0, limit: 500
       }));
       setStatus(fa ? "نمای کنسول پاک شد؛ فایل‌های لاگ و سوابق خطا حفظ شدند." : "Visible console cleared; persisted logs and issue history were preserved.");
     } catch (error) { setStatus(errorMessage(error, fa)); }
@@ -1145,11 +1156,11 @@ function HelpDiagnosticsPanel({
     <div className="kira-domain-console">
       <div className="kira-domain-heading">
         <div><h4>{fa ? "لاگ کنسول" : "Console log"}</h4>
-          <small>{fa ? String(consoleData.total ?? 0) + " خط مطابق فیلتر از " + String(consoleData.available ?? 0) + " خط" : String(consoleData.total ?? 0) + " matching of " + String(consoleData.available ?? 0) + " available lines"}</small>
+          <small>{fa ? String(consoleTotal) + " خط مطابق فیلتر از " + String(consoleAvailable) + " خط" : String(consoleTotal) + " matching of " + String(consoleAvailable) + " available lines"}</small>
         </div>
         <div className="kira-domain-console__actions">
           <GlassButton disabled={consoleBusy} onClick={() => void refreshConsole()}>{fa ? "فیلتر و بازخوانی" : "Filter & refresh"}</GlassButton>
-          <GlassButton disabled={consoleBusy || Number(consoleData.available || 0) === 0} onClick={() => void clearConsole()}>{fa ? "پاک‌کردن نمای فعلی" : "Clear visible log"}</GlassButton>
+          <GlassButton disabled={consoleBusy || consoleAvailable === 0} onClick={() => void clearConsole()}>{fa ? "پاک‌کردن نمای فعلی" : "Clear visible log"}</GlassButton>
         </div>
       </div>
       <div className="kira-domain-two-col">
