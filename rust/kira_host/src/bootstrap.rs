@@ -178,8 +178,6 @@ pub struct Host {
     diagnostics: DiagnosticsHandle,
     startup_health: StartupHealthHandle,
     console: Arc<crate::device::ConsoleLog>,
-    voice: VoiceHandle,
-    device_inventory: DeviceInventoryHandle,
 }
 
 /// The canonical baseline trait set Emotion requires for every character.
@@ -562,8 +560,6 @@ impl Host {
                 diagnostics,
                 startup_health,
                 console,
-                voice,
-                device_inventory,
             },
             runtime,
         ))
