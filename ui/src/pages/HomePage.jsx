@@ -143,7 +143,7 @@ export default function HomePage({ onSelectCharacter }) {
     {state.loading && <p className="kira-home-loading" role="status">{fa ? "در حال دریافت اطلاعات واقعی از هسته…" : "Loading live Core data…"}</p>}
 
     {!state.loading && !state.error && <div className="kira-home-grid">
-      {state.characters.map(character => <GlassPanel key={character.id} className="kira-home-character">
+      {state.characters.map(character => <GlassPanel key={character.id} tier="flat" className="kira-home-character">
         <div className="kira-home-character__heading">
           <AvatarSlot label={character.id} size="large" />
           <div>
