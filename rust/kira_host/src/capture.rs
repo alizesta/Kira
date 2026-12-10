@@ -3,7 +3,7 @@
 use kira_app::Service;
 use kira_vision::consent::{Consent, Purpose};
 use kira_vision::gate::policy_for;
-use kira_vision::orchestrator::MAX_PAYLOAD_BYTES;
+use kira_vision::orchestrator::{Budget, FrameJob, Orchestrator, Route, MAX_PAYLOAD_BYTES};
 use kira_vision::privacy::{RuleKind, Verdict, WindowInfo, WindowPolicy};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
@@ -30,6 +30,7 @@ pub enum CaptureError {
     PrivacyDenied,
     CaptureFailed,
     InvalidFrame,
+    FrameBudget,
 }
 
 impl CaptureError {
@@ -41,6 +42,7 @@ impl CaptureError {
             Self::PrivacyDenied => "vision.privacy_denied",
             Self::CaptureFailed => "vision.capture_failed",
             Self::InvalidFrame => "vision.invalid_frame",
+            Self::FrameBudget => "vision.frame_budget_exhausted",
         }
     }
 
@@ -52,7 +54,39 @@ impl CaptureError {
             Self::PrivacyDenied => "The foreground window is blocked by the privacy policy.",
             Self::CaptureFailed => "The approved foreground window could not be captured.",
             Self::InvalidFrame => "The captured frame is invalid or exceeds the size limit.",
+            Self::FrameBudget => "Screen capture rate limit reached; wait before capturing another frame.",
         }
+    }
+}
+
+fn route_snapshot(
+    orchestrator: &mut Orchestrator,
+    request: &CaptureRequest,
+    frame: CaptureResult,
+    now: Duration,
+) -> Result<CaptureResult, CaptureError> {
+    orchestrator.set_budget(Budget {
+        per_minute: request.max_frames_per_minute,
+        min_interval: request.min_interval,
+    });
+    let context = orchestrator.context(&request.session_id, now);
+    match orchestrator.decide(&context, false, true, now) {
+        Route::Analysis => {
+            if !orchestrator.enqueue(FrameJob {
+                context: context.clone(),
+                payload: frame.jpeg,
+            }) {
+                return Err(CaptureError::Busy);
+            }
+            let job = orchestrator.take().ok_or(CaptureError::Busy)?;
+            orchestrator.finish(&job.context.frame_id);
+            Ok(CaptureResult {
+                jpeg: job.payload,
+                ..frame
+            })
+        }
+        Route::Drop("frame_budget_exhausted") => Err(CaptureError::FrameBudget),
+        Route::Drop(_) | Route::Live => Err(CaptureError::Busy),
     }
 }
 
@@ -94,10 +128,13 @@ impl CaptureAdapter for WindowsCaptureAdapter {
 }
 
 struct CaptureRequest {
+    session_id: String,
     profile: String,
     monitor_id: String,
     allowlist: Vec<String>,
     blocklist: Vec<String>,
+    max_frames_per_minute: usize,
+    min_interval: Duration,
     response: SyncSender<Result<CaptureResult, CaptureError>>,
 }
 
@@ -125,10 +162,13 @@ impl CaptureHandle {
 
     pub fn capture(
         &self,
+        session_id: impl Into<String>,
         profile: impl Into<String>,
         monitor_id: impl Into<String>,
         allowlist: Vec<String>,
         blocklist: Vec<String>,
+        max_frames_per_minute: usize,
+        min_interval: Duration,
     ) -> Result<CaptureResult, CaptureError> {
         if !self.available() {
             return Err(CaptureError::Unavailable);
@@ -139,10 +179,13 @@ impl CaptureHandle {
             .ok_or(CaptureError::Unavailable)?;
         let (response_tx, response_rx) = sync_channel(1);
         let request = CaptureRequest {
+            session_id: session_id.into(),
             profile: profile.into(),
             monitor_id: monitor_id.into(),
             allowlist,
             blocklist,
+            max_frames_per_minute: max_frames_per_minute.min(120),
+            min_interval: min_interval.min(Duration::from_secs(60)),
             response: response_tx,
         };
         match sender.try_send(CaptureMessage::Request(request)) {
@@ -247,6 +290,12 @@ impl Service for CaptureWorkerService {
         let worker = thread::Builder::new()
             .name("kira-screen-capture".to_owned())
             .spawn(move || {
+                let mut orchestrator = Orchestrator::new(
+                    1,
+                    Duration::from_secs(2),
+                    Budget { per_minute: 10, min_interval: Duration::from_secs(1) },
+                );
+                let clock = std::time::Instant::now();
                 loop {
                     if shared.stopped.load(Ordering::Acquire) {
                         break;
@@ -260,13 +309,13 @@ impl Service for CaptureWorkerService {
                                 let mut consent = Consent::default();
                                 const SESSION: &str = "explicit-one-shot-snapshot";
                                 consent.grant(SESSION, Purpose::Snapshot);
-                                let result = if consent.has(SESSION, Purpose::Snapshot) {
+                                let captured = if consent.has(SESSION, Purpose::Snapshot) {
                                     adapter.capture(&request.profile, &request.monitor_id, &request.allowlist, &request.blocklist)
                                 } else {
                                     Err(CaptureError::PrivacyDenied)
                                 };
                                 consent.revoke_all(SESSION);
-                                result
+                                captured.and_then(|frame| route_snapshot(&mut orchestrator, &request, frame, clock.elapsed()))
                             };
                             let _ = request.response.send(result);
                         }
@@ -577,7 +626,7 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         assert!(handle.available());
-        let result = handle.capture("fast", "", vec![], vec![]).unwrap();
+        let result = handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(1)).unwrap();
         assert_eq!(result.width, 960);
         assert_eq!(result.jpeg, vec![0xff, 0xd8, 0xff]);
         assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
@@ -611,7 +660,7 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         let capture_handle = handle.clone();
-        let request = thread::spawn(move || capture_handle.capture("economic", "", vec![], vec![]));
+        let request = thread::spawn(move || capture_handle.capture("kira", "economic", "", vec![], vec![], 10, Duration::from_secs(1)));
         assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
         let began = std::time::Instant::now();
         Service::stop(&mut service);
