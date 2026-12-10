@@ -193,6 +193,7 @@ pub struct Host {
     diagnostics: DiagnosticsHandle,
     startup_health: StartupHealthHandle,
     console: Arc<crate::device::ConsoleLog>,
+    kode: Arc<crate::kode::KodeService>,
 }
 
 /// The canonical baseline trait set Emotion requires for every character.
@@ -713,6 +714,11 @@ impl Host {
             // legacy default: refresh each character every 6 hours
             news.spawn_scheduler(6.0 * 3600.0, std::time::Duration::from_secs(60));
         }
+        let kode = Arc::new(crate::kode::KodeService::open(
+            &cfg.data_dir,
+            gateway.clone(),
+            planner.clone(),
+        )?);
         let chat = ChatService::new(
             sessions.clone(),
             registry.clone(),
@@ -803,6 +809,7 @@ impl Host {
                 diagnostics,
                 startup_health,
                 console,
+                kode,
             },
             runtime,
         ))
@@ -909,6 +916,11 @@ impl Host {
     }
 
     /// After this no command runs. Call `runtime.shutdown()` right after.
+    /// Kode task runner (one Harness run per task; elevated actions need the caller's approval).
+    pub fn kode(&self) -> Arc<crate::kode::KodeService> {
+        self.kode.clone()
+    }
+
     pub fn close(&self) {
         self.dispatcher.close();
     }

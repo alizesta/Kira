@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod emotion;
 pub mod history;
 pub mod identity;
+pub mod kode;
 pub mod memory;
 pub mod news;
 pub mod providers;
