@@ -976,3 +976,10 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 
 .kira-gallery-dialog-content { display: grid; justify-items: center; gap: .75rem; }
 .kira-gallery-dialog-content img { display: block; max-width: 100%; max-height: 72vh; object-fit: contain; border-radius: var(--kira-radius-md); }
+
+
+.kira-memory-item, .kira-aiwu-article {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+.kira-memories-load-more { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; color: var(--kira-text-muted); }
