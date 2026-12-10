@@ -174,14 +174,17 @@ impl BrainStateDocument {
             return Err(BrainStateError::UnsupportedSchemaVersion(version));
         }
 
-        if version > 0 {
-            let stored_character = object
-                .get("character_id")
-                .and_then(Value::as_str)
-                .ok_or(BrainStateError::InvalidCharacterScope)?;
-            if stored_character != character_id.as_str() {
-                return Err(BrainStateError::CharacterScopeMismatch);
+        match object.get("character_id") {
+            Some(value) => {
+                let stored_character = value
+                    .as_str()
+                    .ok_or(BrainStateError::InvalidCharacterScope)?;
+                if stored_character != character_id.as_str() {
+                    return Err(BrainStateError::CharacterScopeMismatch);
+                }
             }
+            None if version > 0 => return Err(BrainStateError::InvalidCharacterScope),
+            None => {}
         }
 
         let turn = object
@@ -474,6 +477,31 @@ mod tests {
         assert!(state.hint.is_none());
         assert!(state.signatures.is_empty());
         assert_eq!(state.reflection, ModelReflectionBudget::default());
+    }
+
+
+    #[test]
+    fn malformed_schema_version_and_invalid_clock_fail_closed() {
+        let mut value = legacy_document();
+        value["schema_version"] = Value::String("unknown".into());
+        assert_eq!(
+            BrainStateDocument::from_value(&value, character("kira"), 10_000.0),
+            Err(BrainStateError::InvalidSchemaVersion)
+        );
+        assert_eq!(
+            BrainStateDocument::from_value(&legacy_document(), character("kira"), f64::NAN),
+            Err(BrainStateError::InvalidClock)
+        );
+    }
+
+    #[test]
+    fn legacy_document_with_a_character_marker_cannot_be_rebound() {
+        let mut value = legacy_document();
+        value["character_id"] = Value::String("ren".into());
+        assert_eq!(
+            BrainStateDocument::from_value(&value, character("kira"), 10_000.0),
+            Err(BrainStateError::CharacterScopeMismatch)
+        );
     }
 
     #[test]
