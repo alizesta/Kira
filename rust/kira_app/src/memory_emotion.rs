@@ -547,10 +547,14 @@ impl LegacyEmotionFiles {
     }
 }
 
+type EmotionProfileProvider =
+    Arc<dyn Fn(&[CharacterProfile]) -> Result<Vec<CharacterProfile>, String> + Send + Sync>;
+
 pub struct EmotionService {
     handle: EmotionHandle,
     profiles: Vec<CharacterProfile>,
     legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
+    profile_provider: Option<EmotionProfileProvider>,
 }
 
 impl EmotionService {
@@ -574,6 +578,7 @@ impl EmotionService {
             },
             profiles,
             legacy_files,
+            profile_provider: None,
         }
     }
 
@@ -678,12 +683,42 @@ impl EmotionService {
     }
 }
 
+const EMOTION_PROFILE_DEPENDENCIES: &[&str] = &["character_profiles"];
+
 impl Service for EmotionService {
     fn name(&self) -> &'static str {
         "emotion"
     }
 
+    fn depends_on(&self) -> &'static [&'static str] {
+        if self.profile_provider.is_some() {
+            EMOTION_PROFILE_DEPENDENCIES
+        } else {
+            &[]
+        }
+    }
+
     fn recover(&mut self) -> Result<(), String> {
+        if let Some(provider) = &self.profile_provider {
+            let resolved = provider(&self.profiles)?;
+            let expected = self
+                .profiles
+                .iter()
+                .map(|profile| profile.id.clone())
+                .collect::<HashSet<_>>();
+            let mut seen = HashSet::new();
+            if resolved.len() != expected.len()
+                || resolved.iter().any(|profile| {
+                    profile.validate().is_err()
+                        || !expected.contains(&profile.id)
+                        || !seen.insert(profile.id.clone())
+                })
+                || seen != expected
+            {
+                return Err("Emotion profile provider returned an invalid or mismatched character set".to_owned());
+            }
+            self.profiles = resolved;
+        }
         let now = self.handle.clock.unix_seconds();
         if now < 0 {
             return Err("Emotion recovery received a negative clock value".to_owned());
@@ -2123,6 +2158,19 @@ pub struct MemoryEmotionServices {
 }
 
 impl MemoryEmotionServices {
+    /// Resolve Emotion's baseline traits from the already-recovered Character Profiles owner.
+    /// Runtime dependency ordering guarantees the profile handle is ready before Emotion recovery.
+    pub fn with_emotion_profile_provider<F>(mut self, provider: F) -> Self
+    where
+        F: Fn(&[CharacterProfile]) -> Result<Vec<CharacterProfile>, String>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.emotion_service.profile_provider = Some(Arc::new(provider));
+        self
+    }
+
     /// Attach the Runtime-owned Crash Evidence queue to the native Memory worker.
     /// Memory then declares its lifecycle dependency so its worker joins before evidence shutdown.
     pub fn with_crash_evidence(mut self, handle: CrashEvidenceHandle) -> Self {
@@ -2390,6 +2438,51 @@ mod tests {
         assert_eq!(records[0].worker_name.as_deref(), Some("memory_worker"));
         assert_eq!(records[0].payload_kind, PanicPayloadKind::None);
         assert_eq!(records[0].exit_code, None);
+    }
+
+    struct CharacterProfilesReady;
+
+    impl Service for CharacterProfilesReady {
+        fn name(&self) -> &'static str {
+            "character_profiles"
+        }
+        fn start(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn emotion_profile_provider_runs_after_profile_service_and_preserves_character_baselines() {
+        let root = test_root("emotion-profile-provider");
+        let mut resolved = profiles();
+        resolved[0]
+            .baseline_traits
+            .insert("warmth".to_owned(), 0.76);
+        let provider_profiles = resolved.clone();
+        let domains = MemoryEmotionServices::new(
+            root.join("emotion"),
+            root.join("memory"),
+            profiles(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        )
+        .unwrap()
+        .with_emotion_profile_provider(move |defaults| {
+            assert_eq!(defaults.len(), provider_profiles.len());
+            Ok(provider_profiles.clone())
+        });
+        let (builder, emotion, _) =
+            domains.register_into(RuntimeBuilder::new().register(CharacterProfilesReady));
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+
+        let kira = CharacterId::new("kira").unwrap();
+        assert_eq!(
+            emotion.baseline_traits(&kira).unwrap().get("warmth"),
+            Some(&0.76)
+        );
+        runtime.shutdown();
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
