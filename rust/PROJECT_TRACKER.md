@@ -188,3 +188,7 @@ For each task, report: exact files and commit; changed contracts and ownership; 
 ## Definition of complete
 
 The project is complete only when one Rust application core owns production behavior, one React/TypeScript UI owns all product presentation, Tauri/WebView2 is the only desktop host, every shipped page and native capability works against real services, all user data and character isolation survive migration, and production source/dependencies/packages contain no Qt/PySide6, old UI implementation or required Python application runtime. All test, security, clean-install, recovery and target-Windows acceptance evidence must be recorded.
+
+
+## Cutover record (Claude 2, 2026-12-11)
+KRP-066/067/068: launcher/installer/updater/rollback replaced by Tauri scripts (`build_kira.bat`, `install.bat`, `start_kira.bat`, `update_kira.bat`, `rollback.bat`); Qt UI, Python app core, Python bridge, Python tests, obsolete scripts and Python-only workflows deleted (kept: `kira/piper_tts_host.py` + import closure for `scripts/setup_local_voice.py`, UI schema + codegen, settings schema codegen). Rust build no longer needs Python (`rust/kira_app/settings_schema_v11.json` is committed). Evidence: `ct.sh test -p kira-ipc`, `-p kira-host --test bootstrap --test identity` green; kept Python modules import cleanly; `codegen.py --check` ok. Rollback: `git revert` this commit range (history retains all deleted code).

@@ -19,10 +19,9 @@ This file is the short repository-level entry point. It intentionally contains n
 
 **Target-state warning:** the unified Harness is an approved architecture and task plan, not an implemented runtime yet. Until the migration is accepted, the existing Chat, ToolAgent, Kode and KSE code still contains separate execution/lifecycle responsibilities. See the active tracker; do not infer completion from this design document.
 
-- Product entry point: `kira/main.py`.
-- Production Qt Composition Root: `kira/ui/bootstrap.py`.
-- Application services and feature factories are registered through `kira/app/feature_modules.py`.
-- The production window is `kira/ui/main_window.py`, composed with eight window-scoped Feature Controllers and an explicit `FeatureControllerRegistry`.
+- Product entry point: `start_kira.bat` / `start_kira.vbs` launches the Tauri 2 + WebView2 app (`ui-spike/src-tauri`), which embeds the Rust Host (`rust/kira_host`) and serves the Web UI (`ui/`).
+- Build/update/rollback: `build_kira.bat`, `install.bat`, `update_kira.bat`, `rollback.bat`. Qt and the Python application core were removed (KRP-066/067/068); history keeps them.
+- Python remains only as an isolated voice adapter: `kira/piper_tts_host.py` plus `scripts/setup_local_voice.py` (Piper/Shenava setup). The UI contract schema lives in `kira/ui_bridge/ui-bridge-v1.schema.json` (`python3 kira/ui_bridge/codegen.py` regenerates `ui-spike/src/bridge/contracts.ts`).
 - Chat domain/application services are under `kira/chat`, `kira/domain`, `kira/core/interfaces` and `kira/app`.
 - The shared EventBus carries notifications; direct request/response work uses explicit service contracts.
 - Durable Chat persistence is owned by the Chat persistence/repository boundary. Runtime Session state is separate from durable Conversation state.

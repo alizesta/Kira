@@ -10,7 +10,7 @@ The repository's primary documentation language is **English**. Persian translat
 
 1. Run **install.bat**. On the first installation, choose the data directory or use the suggested default.
 2. The installer prepares Kira's application dependencies and local speech components. OCR Python packages are optional. The installer offers a consent-based Tesseract installation and separate consent before downloading Persian/English language data; declining leaves the rest of Vision available. Ollama is a separate optional stage: Setup Manager reports installation, service, connection, version, model-catalog, selected-model, and inference states independently. It detects an existing engine or asks before installing it, then confirms the exact model's registry size, free disk space, and hardware fit before downloading.
-3. A downloaded model is not automatically selected. Setup Manager asks separately before changing Kira's local chat route. Rerun `python -m kira.setup_manager --interactive` to resume or repair setup; use `python -m kira.setup_manager --status` for read-only diagnostics. See [Local Runtime Setup](docs/LOCAL_RUNTIME_SETUP.md).
+3. A downloaded model is not automatically selected. Setup Manager asks separately before changing Kira's local chat route. Rerun `install.bat` to repair the installation. Kira now runs on Tauri + Rust; Python is only used for optional local voice.
 4. Start the application with **start_kira.bat**.
 5. To configure a cloud model, open the Route settings, choose **Add API**, and enter the provider's API key. Kira validates the key and discovers models through the provider API. See the [API Manager guide](docs/API_MANAGER.md) for the current provider workflow.
 

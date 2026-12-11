@@ -10,7 +10,6 @@ PACKAGE_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = PACKAGE_ROOT.parents[1]
 SCHEMA_PATH = PACKAGE_ROOT / "ui-bridge-v1.schema.json"
 TYPESCRIPT_OUTPUT = REPOSITORY_ROOT / "ui-spike" / "src" / "bridge" / "contracts.ts"
-PYTHON_OUTPUT = PACKAGE_ROOT / "generated.py"
 
 
 def load_schema() -> dict[str, Any]:
@@ -146,7 +145,6 @@ def generate(check: bool = False) -> list[Path]:
     schema = load_schema()
     outputs = {
         TYPESCRIPT_OUTPUT: render(schema),
-        PYTHON_OUTPUT: render_python(schema),
     }
     if check:
         return [
