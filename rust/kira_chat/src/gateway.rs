@@ -20,6 +20,37 @@ pub struct ModelRequest {
     pub timeout: Duration,
 }
 
+/// A function the model may call. `schema` is a JSON-Schema object for the arguments.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub schema: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolCall {
+    /// Provider-issued id; drivers whose protocol has none synthesize a stable one.
+    pub id: String,
+    pub name: String,
+    pub arguments: serde_json::Value,
+}
+
+/// One finished tool call and what the caller's tool returned, replayed on the next turn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolExchange {
+    pub call: ToolCall,
+    pub result: String,
+    pub is_error: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TurnOutput {
+    pub text: String,
+    /// Non-empty when the model stopped to ask for tools; the caller runs them and calls again.
+    pub calls: Vec<ToolCall>,
+}
+
 pub trait ModelProvider: Send + Sync {
     /// Stream chunks through `emit`; return the final text when the stream completes.
     fn stream(
@@ -29,6 +60,31 @@ pub trait ModelProvider: Send + Sync {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<String, ProviderError>;
+
+    /// One tool-aware turn: `history` are exchanges already executed this turn. Drivers without
+    /// tool support refuse (permanent, so failover moves on) instead of silently dropping tools.
+    fn stream_turn(
+        &self,
+        route: &Route,
+        request: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<TurnOutput, ProviderError> {
+        if !tools.is_empty() || !history.is_empty() {
+            return Err(ProviderError::new(
+                "tools_unsupported",
+                "provider does not support tool calls",
+                false,
+            ));
+        }
+        let text = self.stream(route, request, cancel, emit)?;
+        Ok(TurnOutput {
+            text,
+            calls: Vec::new(),
+        })
+    }
 }
 
 #[derive(Clone, Debug)]

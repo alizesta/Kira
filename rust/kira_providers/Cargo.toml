@@ -3,7 +3,7 @@ name = "kira-providers"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Kira model provider adapters (Ollama, Gemini) behind the kira_chat ModelProvider port"
+description = "Kira model provider adapters (Ollama, Gemini, OpenAI-compatible, Claude) behind the kira_chat ModelProvider port"
 license = "LicenseRef-Proprietary"
 
 [dependencies]

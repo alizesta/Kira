@@ -1,7 +1,7 @@
 //! Anthropic Messages API, streamed as SSE.
 use crate::common::*;
 use crate::gemini::KeySource;
-use kira_chat::gateway::{ModelProvider, ModelRequest};
+use kira_chat::gateway::{ModelProvider, ModelRequest, ToolExchange, ToolSpec, TurnOutput};
 use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
@@ -33,22 +33,77 @@ impl ModelProvider for AnthropicProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<String, ProviderError> {
+        self.stream_turn(route, q, &[], &[], cancel, emit)
+            .map(|o| o.text)
+    }
+
+    fn stream_turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<TurnOutput, ProviderError> {
         let key = self
             .keys
             .key()
             .filter(|k| !k.is_empty())
             .ok_or_else(|| ProviderError::new("auth", "no API key configured", false))?;
-        let messages: Vec<Value> = non_empty(&q.messages)
+        let mut messages: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
-            .map(|m| json!({"role": role_for(&m.role, "assistant"), "content": m.content}))
+            .map(|m| {
+                let imgs = image_parts(m);
+                let role = role_for(&m.role, "assistant");
+                if imgs.is_empty() || role != "user" {
+                    return json!({"role": role, "content": m.content});
+                }
+                let mut parts: Vec<Value> = imgs
+                    .iter()
+                    .map(|i| {
+                        json!({"type": "image", "source": {
+                        "type": "base64", "media_type": i.mime, "data": i.data}})
+                    })
+                    .collect();
+                parts.push(json!({"type": "text", "text": m.content}));
+                json!({"role": "user", "content": parts})
+            })
             .collect();
-        let body = json!({
+        if !history.is_empty() {
+            let uses: Vec<Value> = history
+                .iter()
+                .map(|h| {
+                    json!({"type": "tool_use", "id": h.call.id,
+                    "name": h.call.name, "input": h.call.arguments})
+                })
+                .collect();
+            messages.push(json!({"role": "assistant", "content": uses}));
+            let results: Vec<Value> = history
+                .iter()
+                .map(|h| {
+                    json!({"type": "tool_result", "tool_use_id": h.call.id,
+                    "content": h.result, "is_error": h.is_error})
+                })
+                .collect();
+            messages.push(json!({"role": "user", "content": results}));
+        }
+        let mut body = json!({
             "model": route.model,
             "max_tokens": MAX_TOKENS,
             "system": q.system_prompt,
             "messages": messages,
             "stream": true,
         });
+        if !tools.is_empty() {
+            body["tools"] = tools
+                .iter()
+                .map(|t| {
+                    json!({"name": t.name, "description": t.description,
+                    "input_schema": t.schema})
+                })
+                .collect();
+        }
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(std::time::Duration::from_secs(5))
             .timeout_read(q.timeout)
@@ -60,6 +115,7 @@ impl ModelProvider for AnthropicProvider {
             .send_json(body)
             .map_err(map_error)?;
         let mut full = String::new();
+        let mut acc = ToolAcc::default();
         for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
             let Some(data) = line.strip_prefix("data:") else {
                 return Ok(false);
@@ -67,6 +123,7 @@ impl ModelProvider for AnthropicProvider {
             let v: Value = serde_json::from_str(data.trim()).map_err(|_| {
                 ProviderError::new("bad_response", "provider sent an unreadable stream", true)
             })?;
+            let index = v["index"].as_u64().unwrap_or(0) as usize;
             match v["type"].as_str() {
                 Some("error") => {
                     return Err(match v["error"]["type"].as_str() {
@@ -81,10 +138,21 @@ impl ModelProvider for AnthropicProvider {
                         _ => ProviderError::new("server_error", "provider failed", true),
                     })
                 }
+                Some("content_block_start") if v["content_block"]["type"] == "tool_use" => {
+                    acc.push(
+                        index,
+                        v["content_block"]["id"].as_str(),
+                        v["content_block"]["name"].as_str(),
+                        "",
+                    );
+                }
                 Some("content_block_delta") => {
                     if let Some(t) = v["delta"]["text"].as_str().filter(|t| !t.is_empty()) {
                         full.push_str(t);
                         emit(t);
+                    }
+                    if let Some(j) = v["delta"]["partial_json"].as_str() {
+                        acc.push(index, None, None, j);
                     }
                 }
                 Some("message_stop") => return Ok(true),
@@ -92,6 +160,11 @@ impl ModelProvider for AnthropicProvider {
             }
             Ok(false)
         })?;
-        Ok(full)
+        let calls = if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            acc.finish()?
+        };
+        Ok(TurnOutput { text: full, calls })
     }
 }

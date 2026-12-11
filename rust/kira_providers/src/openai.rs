@@ -1,7 +1,7 @@
 //! OpenAI-compatible chat completions (OpenAI, OpenRouter, custom endpoints), streamed as SSE.
 use crate::common::*;
 use crate::gemini::KeySource;
-use kira_chat::gateway::{ModelProvider, ModelRequest};
+use kira_chat::gateway::{ModelProvider, ModelRequest, ToolExchange, ToolSpec, TurnOutput};
 use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
@@ -34,6 +34,19 @@ impl OpenAiProvider {
     }
 }
 
+fn user_content(m: &kira_chat::context::Message) -> Value {
+    let imgs = image_parts(m);
+    if imgs.is_empty() {
+        return json!(m.content);
+    }
+    let mut parts = vec![json!({"type": "text", "text": m.content})];
+    parts.extend(
+        imgs.iter()
+            .map(|i| json!({"type": "image_url", "image_url": {"url": i.data_url()}})),
+    );
+    Value::Array(parts)
+}
+
 impl ModelProvider for OpenAiProvider {
     fn stream(
         &self,
@@ -42,6 +55,19 @@ impl ModelProvider for OpenAiProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<String, ProviderError> {
+        self.stream_turn(route, q, &[], &[], cancel, emit)
+            .map(|o| o.text)
+    }
+
+    fn stream_turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<TurnOutput, ProviderError> {
         let key = self.keys.key().filter(|k| !k.is_empty());
         if key.is_none() && self.key_required {
             return Err(ProviderError::new("auth", "no API key configured", false));
@@ -50,9 +76,36 @@ impl ModelProvider for OpenAiProvider {
         msgs.extend(
             non_empty(&q.messages)
                 .filter(|m| m.role != "system")
-                .map(|m| json!({"role": role_for(&m.role, "assistant"), "content": m.content})),
+                .map(|m| match role_for(&m.role, "assistant") {
+                    "user" => json!({"role": "user", "content": user_content(m)}),
+                    r => json!({"role": r, "content": m.content}),
+                }),
         );
-        let body = json!({"model": route.model, "messages": msgs, "stream": true});
+        if !history.is_empty() {
+            let calls: Vec<Value> = history
+                .iter()
+                .map(|h| {
+                    json!({"id": h.call.id, "type": "function", "function": {
+                        "name": h.call.name, "arguments": h.call.arguments.to_string()}})
+                })
+                .collect();
+            msgs.push(json!({"role": "assistant", "content": null, "tool_calls": calls}));
+            msgs.extend(
+                history.iter().map(
+                    |h| json!({"role": "tool", "tool_call_id": h.call.id, "content": h.result}),
+                ),
+            );
+        }
+        let mut body = json!({"model": route.model, "messages": msgs, "stream": true});
+        if !tools.is_empty() {
+            body["tools"] = tools
+                .iter()
+                .map(|t| {
+                    json!({"type": "function", "function": {
+                    "name": t.name, "description": t.description, "parameters": t.schema}})
+                })
+                .collect();
+        }
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(std::time::Duration::from_secs(5))
             .timeout_read(q.timeout)
@@ -63,6 +116,7 @@ impl ModelProvider for OpenAiProvider {
         }
         let resp = request.send_json(body).map_err(map_error)?;
         let mut full = String::new();
+        let mut acc = ToolAcc::default();
         for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
             let Some(data) = line.strip_prefix("data:") else {
                 return Ok(false);
@@ -77,15 +131,26 @@ impl ModelProvider for OpenAiProvider {
             if v.get("error").is_some() {
                 return Err(ProviderError::new("server_error", "provider failed", true));
             }
-            if let Some(t) = v["choices"][0]["delta"]["content"]
-                .as_str()
-                .filter(|t| !t.is_empty())
-            {
+            let delta = &v["choices"][0]["delta"];
+            if let Some(t) = delta["content"].as_str().filter(|t| !t.is_empty()) {
                 full.push_str(t);
                 emit(t);
             }
+            for c in delta["tool_calls"].as_array().into_iter().flatten() {
+                acc.push(
+                    c["index"].as_u64().unwrap_or(0) as usize,
+                    c["id"].as_str(),
+                    c["function"]["name"].as_str(),
+                    c["function"]["arguments"].as_str().unwrap_or(""),
+                );
+            }
             Ok(false)
         })?;
-        Ok(full)
+        let calls = if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            acc.finish()?
+        };
+        Ok(TurnOutput { text: full, calls })
     }
 }

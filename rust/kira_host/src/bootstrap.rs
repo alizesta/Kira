@@ -117,17 +117,20 @@ impl KeySource for ProviderKey {
     }
 }
 
-impl ModelProvider for Switch {
-    fn stream(
+impl Switch {
+    /// Picks the driver for the route's provider and runs one (tool-aware) turn.
+    fn turn(
         &self,
         route: &Route,
         q: &ModelRequest,
+        tools: &[kira_chat::gateway::ToolSpec],
+        history: &[kira_chat::gateway::ToolExchange],
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
-    ) -> Result<String, ProviderError> {
+    ) -> Result<kira_chat::gateway::TurnOutput, ProviderError> {
         match route.provider.as_str() {
-            "ollama" => self.ollama.stream(route, q, cancel, emit),
-            "google" => self.gemini.stream(route, q, cancel, emit),
+            "ollama" => self.ollama.stream_turn(route, q, tools, history, cancel, emit),
+            "google" => self.gemini.stream_turn(route, q, tools, history, cancel, emit),
             other => match self.registry.user_provider(other) {
                 // user-added providers speak the OpenAI-compatible protocol
                 Some((url, local)) => {
@@ -143,15 +146,39 @@ impl ModelProvider for Switch {
                         .is_some_and(|h| h.eq_ignore_ascii_case("api.anthropic.com"));
                     if anthropic {
                         kira_providers::anthropic::AnthropicProvider::new(&url, keys)
-                            .stream(route, q, cancel, emit)
+                            .stream_turn(route, q, tools, history, cancel, emit)
                     } else {
                         kira_providers::openai::OpenAiProvider::new(&url, keys, !local)
-                            .stream(route, q, cancel, emit)
+                            .stream_turn(route, q, tools, history, cancel, emit)
                     }
                 }
                 None => Err(ProviderError::new("no_route", "unknown provider", false)),
             },
         }
+    }
+}
+
+impl ModelProvider for Switch {
+    fn stream(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<String, ProviderError> {
+        self.turn(route, q, &[], &[], cancel, emit).map(|o| o.text)
+    }
+
+    fn stream_turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[kira_chat::gateway::ToolSpec],
+        history: &[kira_chat::gateway::ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<kira_chat::gateway::TurnOutput, ProviderError> {
+        self.turn(route, q, tools, history, cancel, emit)
     }
 }
 

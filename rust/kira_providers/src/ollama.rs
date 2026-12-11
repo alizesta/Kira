@@ -1,5 +1,7 @@
 use crate::common::*;
-use kira_chat::gateway::{ModelProvider, ModelRequest};
+use kira_chat::gateway::{
+    ModelProvider, ModelRequest, ToolCall, ToolExchange, ToolSpec, TurnOutput,
+};
 use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
@@ -27,12 +29,52 @@ impl ModelProvider for OllamaProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<String, ProviderError> {
+        self.stream_turn(route, q, &[], &[], cancel, emit)
+            .map(|o| o.text)
+    }
+
+    fn stream_turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<TurnOutput, ProviderError> {
         let mut msgs = vec![json!({"role": "system", "content": q.system_prompt})];
-        msgs.extend(
-            non_empty(&q.messages)
-                .map(|m| json!({"role": role_for(&m.role, "assistant"), "content": m.content})),
-        );
-        let body = json!({"model": route.model, "messages": msgs, "stream": true});
+        msgs.extend(non_empty(&q.messages).map(|m| {
+            let role = role_for(&m.role, "assistant");
+            let mut v = json!({"role": role, "content": m.content});
+            let imgs = image_parts(m);
+            if role == "user" && !imgs.is_empty() {
+                // Ollama takes raw base64, no data-URL prefix
+                v["images"] = imgs.iter().map(|i| json!(i.data)).collect();
+            }
+            v
+        }));
+        if !history.is_empty() {
+            let calls: Vec<Value> = history
+                .iter()
+                .map(|h| json!({"function": {"name": h.call.name, "arguments": h.call.arguments}}))
+                .collect();
+            msgs.push(json!({"role": "assistant", "content": "", "tool_calls": calls}));
+            msgs.extend(
+                history.iter().map(
+                    |h| json!({"role": "tool", "tool_name": h.call.name, "content": h.result}),
+                ),
+            );
+        }
+        let mut body = json!({"model": route.model, "messages": msgs, "stream": true});
+        if !tools.is_empty() {
+            body["tools"] = tools
+                .iter()
+                .map(|t| {
+                    json!({"type": "function", "function": {
+                    "name": t.name, "description": t.description, "parameters": t.schema}})
+                })
+                .collect();
+        }
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(std::time::Duration::from_secs(3))
             .timeout_read(q.timeout)
@@ -42,6 +84,7 @@ impl ModelProvider for OllamaProvider {
             .send_json(body)
             .map_err(map_error)?;
         let mut full = String::new();
+        let mut calls: Vec<ToolCall> = Vec::new();
         for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
             let v: Value = serde_json::from_str(line).map_err(|_| {
                 ProviderError::new("bad_response", "provider sent an unreadable stream", true)
@@ -53,8 +96,25 @@ impl ModelProvider for OllamaProvider {
                 full.push_str(t);
                 emit(t);
             }
+            for c in v["message"]["tool_calls"].as_array().into_iter().flatten() {
+                if let Some(name) = c["function"]["name"].as_str() {
+                    let args = &c["function"]["arguments"];
+                    calls.push(ToolCall {
+                        id: format!("call_{}", calls.len()),
+                        name: name.to_string(),
+                        arguments: if args.is_null() {
+                            json!({})
+                        } else {
+                            args.clone()
+                        },
+                    });
+                }
+            }
             Ok(v["done"].as_bool().unwrap_or(false))
         })?;
-        Ok(full)
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            calls.clear();
+        }
+        Ok(TurnOutput { text: full, calls })
     }
 }

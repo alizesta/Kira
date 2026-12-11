@@ -247,3 +247,199 @@ fn anthropic_stream_errors_map_to_typed_errors() {
     assert_eq!((e.kind.as_str(), e.retryable), ("quota", true));
     assert!(!e.message.contains("SECRET"));
 }
+
+fn vision_req() -> ModelRequest {
+    let mut m = Message::new("user", "look");
+    m.images = vec![
+        "data:image/png;base64,QUJD".into(),
+        "plain-name.png".into(),
+        "data:text/html;base64,QUJD".into(),
+    ];
+    ModelRequest {
+        system_prompt: "SYS".into(),
+        messages: vec![m],
+        repeatable: false,
+        timeout: Duration::from_secs(5),
+    }
+}
+
+fn one(p: &dyn ModelProvider) -> Result<String, kira_chat::retry::ProviderError> {
+    p.stream(
+        &route("m1"),
+        &vision_req(),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
+}
+
+#[test]
+fn every_driver_sends_inline_images_and_skips_non_images() {
+    let (url, seen) = serve(OAI);
+    one(&kira_providers::openai::OpenAiProvider::new(
+        &url,
+        Arc::new(Key(Some("k"))),
+        true,
+    ))
+    .unwrap();
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.contains("\"image_url\"") && raw.contains("data:image/png;base64,QUJD"));
+    assert!(!raw.contains("text/html") && !raw.contains("plain-name"));
+
+    let (url, seen) = serve(CLAUDE);
+    one(&kira_providers::anthropic::AnthropicProvider::new(
+        &url,
+        Arc::new(Key(Some("k"))),
+    ))
+    .unwrap();
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.contains("\"media_type\":\"image/png\"") && raw.contains("\"data\":\"QUJD\""));
+
+    let (url, seen) = serve(SSE);
+    one(&GeminiProvider::new(&url, Arc::new(Key(Some("k"))))).unwrap();
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.contains("inlineData") && raw.contains("\"mimeType\":\"image/png\""));
+
+    let (url, seen) = serve(NDJSON);
+    one(&OllamaProvider::new(&url)).unwrap();
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.contains("\"images\":[\"QUJD\"]"));
+}
+
+fn spec() -> kira_chat::gateway::ToolSpec {
+    kira_chat::gateway::ToolSpec {
+        name: "get_time".into(),
+        description: "time".into(),
+        schema: serde_json::json!({"type": "object", "properties": {"tz": {"type": "string"}}}),
+    }
+}
+
+fn exchange() -> kira_chat::gateway::ToolExchange {
+    kira_chat::gateway::ToolExchange {
+        call: kira_chat::gateway::ToolCall {
+            id: "c1".into(),
+            name: "get_time".into(),
+            arguments: serde_json::json!({"tz": "UTC"}),
+        },
+        result: "12:00".into(),
+        is_error: false,
+    }
+}
+
+fn turn(
+    p: &dyn ModelProvider,
+    history: &[kira_chat::gateway::ToolExchange],
+) -> kira_chat::gateway::TurnOutput {
+    p.stream_turn(
+        &route("m1"),
+        &req(),
+        &[spec()],
+        history,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .unwrap()
+}
+
+#[test]
+fn openai_tool_call_turn_roundtrip() {
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"get_time\",\"arguments\":\"{\\\"tz\\\":\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"UTC\\\"}\"}}]}}]}\n\ndata: [DONE]\n\n";
+    let (url, seen) = serve(resp);
+    let p = kira_providers::openai::OpenAiProvider::new(&url, Arc::new(Key(Some("k"))), true);
+    let out = turn(&p, &[]);
+    assert_eq!(out.calls.len(), 1);
+    assert_eq!(
+        (out.calls[0].id.as_str(), out.calls[0].name.as_str()),
+        ("c1", "get_time")
+    );
+    assert_eq!(out.calls[0].arguments, serde_json::json!({"tz": "UTC"}));
+    assert!(seen.lock().unwrap().contains("\"type\":\"function\""));
+    let (url, seen) = serve(OAI);
+    let p = kira_providers::openai::OpenAiProvider::new(&url, Arc::new(Key(Some("k"))), true);
+    let out = turn(&p, &[exchange()]);
+    assert_eq!(out.text, "Salam");
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.contains("\"role\":\"tool\"") && raw.contains("\"tool_call_id\":\"c1\""));
+}
+
+#[test]
+fn anthropic_tool_use_turn_roundtrip() {
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"get_time\"}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"tz\\\":\\\"UTC\\\"}\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n";
+    let (url, seen) = serve(resp);
+    let p = kira_providers::anthropic::AnthropicProvider::new(&url, Arc::new(Key(Some("k"))));
+    let out = turn(&p, &[]);
+    assert_eq!(out.calls[0].id, "tu1");
+    assert_eq!(out.calls[0].arguments, serde_json::json!({"tz": "UTC"}));
+    assert!(seen.lock().unwrap().contains("\"input_schema\""));
+    let (url, seen) = serve(CLAUDE);
+    let p = kira_providers::anthropic::AnthropicProvider::new(&url, Arc::new(Key(Some("k"))));
+    turn(&p, &[exchange()]);
+    let raw = seen.lock().unwrap().clone();
+    assert!(raw.contains("\"type\":\"tool_use\"") && raw.contains("\"type\":\"tool_result\""));
+}
+
+#[test]
+fn gemini_and_ollama_tool_call_turns() {
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_time\",\"args\":{\"tz\":\"UTC\"}}}]}}]}\n\n";
+    let (url, seen) = serve(resp);
+    let out = turn(&GeminiProvider::new(&url, Arc::new(Key(Some("k")))), &[]);
+    assert_eq!(out.calls[0].name, "get_time");
+    assert!(seen.lock().unwrap().contains("functionDeclarations"));
+    let (url, seen) = serve(SSE);
+    turn(
+        &GeminiProvider::new(&url, Arc::new(Key(Some("k")))),
+        &[exchange()],
+    );
+    assert!(seen.lock().unwrap().contains("functionResponse"));
+
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"message\":{\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"get_time\",\"arguments\":{\"tz\":\"UTC\"}}}]},\"done\":true}\n";
+    let (url, _) = serve(resp);
+    let out = turn(&OllamaProvider::new(&url), &[]);
+    assert_eq!(out.calls[0].arguments, serde_json::json!({"tz": "UTC"}));
+    let (url, seen) = serve(NDJSON);
+    turn(&OllamaProvider::new(&url), &[exchange()]);
+    assert!(seen.lock().unwrap().contains("\"role\":\"tool\""));
+}
+
+#[test]
+fn cancelled_turn_returns_no_tool_calls() {
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"x\",\"arguments\":{}}}]},\"done\":true}\n";
+    let (url, _) = serve(resp);
+    let out = OllamaProvider::new(&url)
+        .stream_turn(
+            &route("m"),
+            &req(),
+            &[spec()],
+            &[],
+            &AtomicBool::new(true),
+            &mut |_| {},
+        )
+        .unwrap();
+    assert!(out.calls.is_empty());
+}
+
+#[test]
+fn default_trait_refuses_tools_permanently() {
+    struct Plain;
+    impl ModelProvider for Plain {
+        fn stream(
+            &self,
+            _: &Route,
+            _: &ModelRequest,
+            _: &AtomicBool,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<String, kira_chat::retry::ProviderError> {
+            Ok("x".into())
+        }
+    }
+    let e = Plain
+        .stream_turn(
+            &route("m"),
+            &req(),
+            &[spec()],
+            &[],
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap_err();
+    assert_eq!((e.kind.as_str(), e.retryable), ("tools_unsupported", false));
+}

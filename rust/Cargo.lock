@@ -1091,6 +1091,7 @@ name = "kira-chat"
 version = "0.1.0"
 dependencies = [
  "kira-core",
+ "serde_json",
 ]
 
 [[package]]

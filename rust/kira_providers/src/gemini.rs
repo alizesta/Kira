@@ -1,5 +1,7 @@
 use crate::common::*;
-use kira_chat::gateway::{ModelProvider, ModelRequest};
+use kira_chat::gateway::{
+    ModelProvider, ModelRequest, ToolCall, ToolExchange, ToolSpec, TurnOutput,
+};
 use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
@@ -34,16 +36,66 @@ impl ModelProvider for GeminiProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<String, ProviderError> {
+        self.stream_turn(route, q, &[], &[], cancel, emit)
+            .map(|o| o.text)
+    }
+
+    fn stream_turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<TurnOutput, ProviderError> {
         let key = self
             .keys
             .key()
             .filter(|k| !k.is_empty())
             .ok_or_else(|| ProviderError::new("auth", "no API key configured", false))?;
-        let contents: Vec<Value> = non_empty(&q.messages)
+        let mut contents: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
-            .map(|m| json!({"role": role_for(&m.role, "model"), "parts": [{"text": m.content}]}))
+            .map(|m| {
+                let role = role_for(&m.role, "model");
+                let mut parts = vec![json!({"text": m.content})];
+                if role == "user" {
+                    parts.extend(
+                        image_parts(m)
+                            .iter()
+                            .map(|i| json!({"inlineData": {"mimeType": i.mime, "data": i.data}})),
+                    );
+                }
+                json!({"role": role, "parts": parts})
+            })
             .collect();
-        let body = json!({"systemInstruction": {"parts": [{"text": q.system_prompt}]}, "contents": contents});
+        if !history.is_empty() {
+            let calls: Vec<Value> = history
+                .iter()
+                .map(|h| json!({"functionCall": {"name": h.call.name, "args": h.call.arguments}}))
+                .collect();
+            contents.push(json!({"role": "model", "parts": calls}));
+            let results: Vec<Value> = history
+                .iter()
+                .map(|h| {
+                    let key = if h.is_error { "error" } else { "result" };
+                    json!({"functionResponse": {"name": h.call.name,
+                        "response": {key: h.result}}})
+                })
+                .collect();
+            contents.push(json!({"role": "user", "parts": results}));
+        }
+        let mut body = json!({"systemInstruction": {"parts": [{"text": q.system_prompt}]}, "contents": contents});
+        if !tools.is_empty() {
+            let decls: Vec<Value> = tools
+                .iter()
+                .map(|t| {
+                    json!({"name": t.name, "description": t.description,
+                    "parameters": t.schema})
+                })
+                .collect();
+            body["tools"] = json!([{"functionDeclarations": decls}]);
+        }
         let url = format!(
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
             self.base_url, route.model
@@ -59,6 +111,7 @@ impl ModelProvider for GeminiProvider {
             .send_json(body)
             .map_err(map_error)?;
         let mut full = String::new();
+        let mut calls: Vec<ToolCall> = Vec::new();
         for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
             let Some(data) = line.strip_prefix("data:") else {
                 return Ok(false);
@@ -82,9 +135,24 @@ impl ModelProvider for GeminiProvider {
                     full.push_str(t);
                     emit(t);
                 }
+                if let Some(name) = part["functionCall"]["name"].as_str() {
+                    let args = &part["functionCall"]["args"];
+                    calls.push(ToolCall {
+                        id: format!("call_{}", calls.len()),
+                        name: name.to_string(),
+                        arguments: if args.is_null() {
+                            json!({})
+                        } else {
+                            args.clone()
+                        },
+                    });
+                }
             }
             Ok(false)
         })?;
-        Ok(full)
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            calls.clear();
+        }
+        Ok(TurnOutput { text: full, calls })
     }
 }
