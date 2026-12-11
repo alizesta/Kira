@@ -13,7 +13,8 @@ export type DomainCommand =
   | "console.snapshot" | "console.clear" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
   | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot"
   | "voice.devices" | "voice.levels" | "voice.events" | "voice.model_catalog"
-  | "voice.install_model" | "voice.cancel_model_install" | "voice.transcribe_file";
+  | "voice.install_model" | "voice.cancel_model_install" | "voice.transcribe_file"
+  | "brain.status" | "brain.reset";
 
 export interface SettingsDomainClient {
   call(command: DomainCommand, payload?: Record<string, unknown>): Promise<unknown>;
