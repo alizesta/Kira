@@ -14,6 +14,9 @@ use kira_app::brain::{
     MODEL_REFLECTION_PROMPT,
 };
 use kira_app::brain_runtime::BrainHandle;
+use kira_app::character_profiles::{
+    CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner,
+};
 use kira_app::cancel::CancelToken;
 use kira_chat::context::Message;
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome};
@@ -31,8 +34,35 @@ const REFLECTION_TIMEOUT: Duration = Duration::from_secs(30);
 fn command_character(r: &CommandRequest) -> Result<CharacterId, IpcError> {
     let raw = r.payload.get("character_id").and_then(Value::as_str)
         .ok_or_else(|| IpcError::new("invalid_argument", "Missing character scope", true))?;
+    if r.character_id.as_deref().is_some_and(|scope| scope != raw) {
+        return Err(IpcError::new(
+            "invalid_argument",
+            "Character scope does not match the request",
+            true,
+        ));
+    }
     CharacterId::new(raw.to_owned())
         .map_err(|_| IpcError::new("invalid_argument", "Invalid character scope", true))
+}
+
+fn require_registered_character<R, C>(
+    profiles: &CharacterProfileHandle<R, C>,
+    character: &CharacterId,
+) -> Result<(), IpcError>
+where
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    let exists = profiles
+        .with(|store| Ok(store.get(character.as_str()).is_some()))
+        .map_err(|_| {
+            IpcError::new("feature_unavailable", "Character registry is not ready", true)
+        })?;
+    if exists {
+        Ok(())
+    } else {
+        Err(IpcError::new("invalid_argument", "Unknown character", true))
+    }
 }
 
 fn map_brain_error(error: kira_app::brain_runtime::BrainRuntimeError) -> IpcError {
@@ -45,10 +75,20 @@ fn map_brain_error(error: kira_app::brain_runtime::BrainRuntimeError) -> IpcErro
 }
 
 /// Expose only character-scoped status and reset through the canonical IPC dispatcher.
-pub fn register(d: &mut Dispatcher, handle: BrainHandle) -> Result<(), String> {
+pub fn register<R, C>(
+    d: &mut Dispatcher,
+    handle: BrainHandle,
+    profiles: CharacterProfileHandle<R, C>,
+) -> Result<(), String>
+where
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
     let status_handle = handle.clone();
+    let status_profiles = profiles.clone();
     d.register("brain.status", Box::new(move |r| {
         let character = command_character(r)?;
+        require_registered_character(&status_profiles, &character)?;
         let status = status_handle
             .status(character, unix_now(), &[])
             .map_err(map_brain_error)?;
@@ -63,6 +103,7 @@ pub fn register(d: &mut Dispatcher, handle: BrainHandle) -> Result<(), String> {
 
     d.register("brain.reset", Box::new(move |r| {
         let character = command_character(r)?;
+        require_registered_character(&profiles, &character)?;
         handle.reset(character, unix_now()).map_err(map_brain_error)?;
         Ok(json!({"reset": true}))
     }))
