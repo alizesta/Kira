@@ -1243,8 +1243,74 @@ function HelpDiagnosticsPanel({
   </GlassPanel>;
 }
 
+function BrainPanel({ client, characterId, fa }: Omit<DomainPanelProps, "group" | "values">) {
+  const [snapshot, setSnapshot] = useState<{ turn: number; hint_pending: boolean; background_running: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const scope = characterId || "kira";
+
+  const load = useCallback(async () => {
+    const result = asRecord(await client.call("brain.status", { character_id: scope }));
+    setSnapshot({
+      turn: typeof result.turn === "number" ? result.turn : 0,
+      hint_pending: result.hint_pending === true,
+      background_running: Array.isArray(result.background_running)
+        ? result.background_running.filter((item): item is string => typeof item === "string")
+        : []
+    });
+  }, [client, scope]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
+    return () => { active = false; };
+  }, [load, fa]);
+
+  const reset = async () => {
+    if (!window.confirm(fa
+      ? "وضعیت بازبینی Brain برای این شخصیت پاک شود؟"
+      : "Reset Brain review state for this character?")) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("brain.reset", { character_id: scope });
+      await load();
+      setStatus(fa ? "وضعیت Brain بازنشانی شد." : "Brain review state reset.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "وضعیت Brain" : "Brain status"}</h3>
+        <p>{fa ? "وضعیت بازبینی و یادداشت‌های موقت، جداگانه برای هر شخصیت نگهداری می‌شود." : "Review state and temporary hints are isolated per character."}</p>
+      </div>
+      <GlassButton disabled={busy || !snapshot} onClick={() => void reset()}>
+        {fa ? "بازنشانی Brain" : "Reset Brain"}
+      </GlassButton>
+    </div>
+    {snapshot ? <>
+      <div className="kira-domain-two-col">
+        <div><strong>{fa ? "تعداد نوبت‌ها" : "Reviewed turns"}</strong><p>{snapshot.turn}</p></div>
+        <div><strong>{fa ? "یادداشت معلق" : "Pending hint"}</strong><p>{snapshot.hint_pending ? (fa ? "بله" : "Yes") : (fa ? "خیر" : "No")}</p></div>
+      </div>
+      <div>
+        <strong>{fa ? "کارهای پس‌زمینه" : "Background work"}</strong>
+        <p>{snapshot.background_running.length ? snapshot.background_running.join(", ") : (fa ? "موردی در حال اجرا نیست" : "No background work running")}</p>
+      </div>
+    </> : <p>{fa ? "در حال دریافت وضعیت..." : "Loading Brain status..."}</p>}
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
 export function DomainSettingsPanel(props: DomainPanelProps) {
   switch (props.group) {
+    case "assistant":
+      return <BrainPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "characters":
       return <CharacterProfilesPanel client={props.client} characterId={props.characterId} fa={props.fa} onCharacterChange={props.onCharacterChange} />;
     case "connections":
