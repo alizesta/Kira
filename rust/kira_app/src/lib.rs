@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod device_inventory;
 pub mod character_profiles;
 pub mod events;
+pub mod mcp_client;
 pub mod mcp_config;
 pub mod memory_embedding;
 pub mod memory_emotion;
