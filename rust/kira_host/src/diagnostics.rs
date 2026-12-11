@@ -1,9 +1,9 @@
 //! `diagnostics.snapshot`: a fresh read-only health run; the envelope is redacted downstream.
 use kira_app::diagnostics::DiagnosticsHandle;
 use kira_ipc::dispatch::Dispatcher;
+use kira_core::telemetry;
 use kira_ipc::envelope::IpcError;
 use serde_json::json;
-use kira_core::telemetry;
 
 pub fn register(d: &mut Dispatcher, h: DiagnosticsHandle) -> Result<(), String> {
     d.register(
