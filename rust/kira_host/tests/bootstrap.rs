@@ -583,3 +583,56 @@ fn turn_attachments_survive_a_restart() {
     h.close();
     rt.shutdown();
 }
+
+
+#[test]
+fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
+    use std::fs::OpenOptions;
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let crash_path = directory.path().join("crash-evidence.jsonl");
+    let telemetry_path = directory.path().join("telemetry.jsonl");
+    let open_sink = |path: &std::path::Path| {
+        OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .append(true)
+            .open(path)
+            .expect("create exclusive JSONL sink")
+    };
+    let (host, mut runtime) = Host::start_with_file_sinks(
+        HostConfig::new(directory.path().to_path_buf()),
+        open_sink(&crash_path),
+        open_sink(&telemetry_path),
+        1024 * 1024,
+    )
+    .expect("start Host with both durable sinks");
+
+    kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+        component: "host_test".to_owned(),
+        operation: "startup".to_owned(),
+        status: "ok".to_owned(),
+        duration_ms: Some(1.0),
+        trace_id: None,
+        details: vec![("api_key".to_owned(), "must-not-persist-this-secret".to_owned())],
+    });
+    assert!(
+        kira_core::telemetry::flush(Duration::from_secs(2)),
+        "telemetry worker should persist the queued event before timeout"
+    );
+
+    host.close();
+    runtime.shutdown();
+
+    let telemetry = std::fs::read_to_string(&telemetry_path).expect("read telemetry JSONL");
+    let record: Value = serde_json::from_str(
+        telemetry.lines().next().expect("one persisted telemetry record"),
+    )
+    .expect("valid telemetry record");
+    assert_eq!(record["component"], "host_test");
+    assert_eq!(record["operation"], "startup");
+    assert!(!telemetry.contains("must-not-persist-this-secret"));
+    assert!(telemetry.contains("[REDACTED]"));
+    assert!(crash_path.exists(), "crash evidence sink is created alongside telemetry");
+}
