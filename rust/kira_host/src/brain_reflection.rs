@@ -1,0 +1,187 @@
+//! Model-backed Brain review (KRP-027): the provider-execution adapter for the budgeted reflection
+//! contract that lives in `kira_app::brain` / `BrainHandle`.
+//!
+//! Rules kept here:
+//! * the review runs on the SAME `ModelGateway` and the SAME planner-admitted routes as the chat turn, so
+//!   network policy, failover and provider state are never bypassed and no provider is added;
+//! * the durable per-character budget is reserved through `BrainHandle` before any provider call;
+//! * at most ONE review runs at a time in the whole host (no second scheduler, no queue);
+//! * text that looks like it carries a credential is never sent to a model;
+//! * the model's answer is parsed by the strict Brain parser and stored only through the Brain
+//!   sanitizer, cooldown and optimistic commit; a failure of any step silently skips the review.
+use kira_app::brain::{
+    build_model_reflection_body, parse_model_reflection_response, BrainDecision, UserNameReader,
+    MODEL_REFLECTION_PROMPT,
+};
+use kira_app::brain_runtime::BrainHandle;
+use kira_chat::context::Message;
+use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome};
+use kira_chat::route::Route;
+use kira_core::CharacterId;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+const REFLECTION_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Everything one review needs. Built by the chat pipeline after a completed, saved reply.
+pub struct ReflectionTurn {
+    pub character: CharacterId,
+    pub decision: BrainDecision,
+    pub plan: Vec<Route>,
+    pub user_text: String,
+    pub reply: String,
+}
+
+pub struct ModelReflector {
+    gateway: Arc<ModelGateway>,
+    busy: Arc<AtomicBool>,
+}
+
+struct BusyGuard(Arc<AtomicBool>);
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn unix_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn credential_like_token(word: &str) -> bool {
+    let long_mixed = word.len() >= 32
+        && word.chars().any(|c| c.is_ascii_digit())
+        && word.chars().any(|c| c.is_ascii_alphabetic());
+    let vendor = (word.starts_with("sk-") && word.len() >= 20)
+        || (word.starts_with("AIza") && word.len() >= 30)
+        || (word.starts_with("ghp_") && word.len() >= 30)
+        || (word.starts_with("xox") && word.len() >= 20);
+    long_mixed || vendor
+}
+
+/// Conservative, fail-closed check: true when the text may carry a credential and must not leave the host.
+pub fn looks_secret_bearing(text: &str) -> bool {
+    const MARKERS: [&str; 10] = [
+        "api_key",
+        "apikey",
+        "api-key",
+        "password",
+        "passwd",
+        "secret",
+        "bearer ",
+        "authorization:",
+        "private key",
+        "-----begin",
+    ];
+    let lower = text.to_ascii_lowercase();
+    if MARKERS.iter().any(|marker| lower.contains(marker)) {
+        return true;
+    }
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .any(credential_like_token)
+}
+
+impl ModelReflector {
+    pub fn new(gateway: Arc<ModelGateway>) -> Self {
+        Self {
+            gateway,
+            busy: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Try to start one background model review for a completed turn that produced no deterministic
+    /// finding. Returns true only when a review thread was started.
+    pub fn spawn(
+        &self,
+        handle: &BrainHandle,
+        memory: Arc<dyn UserNameReader>,
+        turn: ReflectionTurn,
+    ) -> bool {
+        if turn.plan.is_empty()
+            || looks_secret_bearing(&turn.user_text)
+            || looks_secret_bearing(&turn.reply)
+        {
+            return false;
+        }
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        let guard = BusyGuard(Arc::clone(&self.busy));
+        // The budget slot is reserved before any provider call; `false` or an error means no request.
+        match handle.reserve_model_reflection(
+            turn.character.clone(),
+            &turn.decision,
+            &turn.reply,
+            false,
+            unix_now(),
+        ) {
+            Ok(true) => {}
+            _ => return false,
+        }
+        let handle = handle.clone();
+        let gateway = Arc::clone(&self.gateway);
+        std::thread::Builder::new()
+            .name("kira-brain-reflection".into())
+            .spawn(move || {
+                let _guard = guard;
+                let facts: Vec<String> = memory
+                    .current_user_name(&turn.character)
+                    .ok()
+                    .flatten()
+                    .filter(|name| !name.trim().is_empty())
+                    .map(|name| vec![format!("the user's name is {name}")])
+                    .unwrap_or_default();
+                let body = build_model_reflection_body(&turn.user_text, &turn.reply, &facts);
+                let request = ModelRequest {
+                    system_prompt: MODEL_REFLECTION_PROMPT.to_owned(),
+                    messages: vec![Message::new("user", &body)],
+                    repeatable: false,
+                    timeout: REFLECTION_TIMEOUT,
+                };
+                let cancel = AtomicBool::new(false);
+                let (outcome, _) = gateway.run(&turn.plan, &request, &cancel, &mut |_| {});
+                if let Outcome::Completed { text, .. } = outcome {
+                    if let Some(result) = parse_model_reflection_response(&text) {
+                        let _ = handle.store_model_reflection_result(
+                            turn.character.clone(),
+                            &turn.decision,
+                            &result,
+                            unix_now(),
+                        );
+                    }
+                }
+            })
+            .is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_text_may_be_reviewed() {
+        assert!(!looks_secret_bearing("Please explain how the cache works."));
+        assert!(!looks_secret_bearing("سلام، امروز چطوری؟"));
+    }
+
+    #[test]
+    fn credential_like_text_never_leaves_the_host() {
+        assert!(looks_secret_bearing("my api_key is abc"));
+        assert!(looks_secret_bearing("Authorization: Basic abc"));
+        assert!(looks_secret_bearing(
+            "use AIzaSyA1234567890abcdefghijklmnopqrstu now"
+        ));
+        assert!(looks_secret_bearing(&format!("token {}", "a1".repeat(20))));
+        assert!(looks_secret_bearing("-----BEGIN PRIVATE KEY-----"));
+    }
+}
