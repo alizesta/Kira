@@ -1004,8 +1004,19 @@
             "set_route",
             "stop_primary",
             "select_devices",
-            "set_backend"
+            "set_backend",
+            "start_call",
+            "stop_call",
+            "mute",
+            "unmute",
+            "set_muted"
           ]
+        },
+        "loopback": {
+          "type": "boolean"
+        },
+        "muted": {
+          "type": "boolean"
         },
         "route": {
           "type": "string",
@@ -1433,6 +1444,18 @@
       "type": "object",
       "properties": {},
       "required": [],
+      "additionalProperties": false
+    },
+    "settings.import": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "document"
+      ],
       "additionalProperties": false
     },
     "console.snapshot": {

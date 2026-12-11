@@ -304,3 +304,98 @@ fn startup_and_command_latency_stay_inside_budget() {
     h.close();
     rt.shutdown();
 }
+
+struct FakeMic { n: u32, fail_after: Option<u32> }
+impl kira_host::mic_test::MicTestSession for FakeMic {
+    fn poll(&mut self) -> Result<(f32, f32), String> {
+        self.n += 1;
+        if self.fail_after.is_some_and(|k| self.n > k) { return Err("audio device was lost".into()); }
+        Ok((0.5, 0.25))
+    }
+}
+
+fn fake_host(fail: bool, open_ok: bool) -> (tempfile::TempDir, Host, kira_app::Runtime) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    let factory: kira_host::mic_test::MicSessionFactory = std::sync::Arc::new(move |_req| {
+        if !open_ok { return Err("microphone could not be opened".to_owned()); }
+        Ok(Box::new(FakeMic { n: 0, fail_after: if fail { Some(3) } else { None } }) as Box<dyn kira_host::mic_test::MicTestSession>)
+    });
+    cfg.mic_test_factory = Some(kira_host::mic_test::MicFactoryHandle(factory));
+    let (h, rt) = Host::start(cfg).unwrap();
+    (dir, h, rt)
+}
+
+fn wait_for<F: Fn() -> bool>(f: F) -> bool {
+    for _ in 0..100 {
+        if f() { return true; }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    false
+}
+
+#[test]
+fn mic_test_start_reports_levels_and_stop_is_idempotent() {
+    let (_d, h, mut rt) = fake_host(false, true);
+    let started = call(&h, "voice.command", json!({"operation":"start_mic_test","loopback":true}));
+    assert_eq!(started["ok"], true, "{started}");
+    let busy = call(&h, "voice.command", json!({"operation":"start_mic_test"}));
+    assert_eq!(busy["error"]["code"], "voice.busy");
+    assert!(wait_for(|| call(&h, "voice.levels", json!({}))["payload"]["input"] == 0.5));
+    assert_eq!(call(&h, "voice.status", json!({}))["payload"]["mic_test_active"], true);
+    let stopped = call(&h, "voice.command", json!({"operation":"stop_mic_test"}));
+    assert_eq!(stopped["payload"]["stopped"], true);
+    let again = call(&h, "voice.command", json!({"operation":"stop_mic_test"}));
+    assert_eq!(again["payload"]["stopped"], false);
+    let events = call(&h, "voice.events", json!({"limit":64}));
+    let kinds: Vec<String> = events["payload"]["events"].as_array().unwrap().iter()
+        .map(|e| e["kind"].as_str().unwrap_or("").to_owned()).collect();
+    assert!(kinds.iter().any(|k| k == "Started"), "{kinds:?}");
+    assert!(kinds.iter().any(|k| k == "MicTestLevel"), "{kinds:?}");
+    assert!(kinds.iter().any(|k| k == "Stopped"), "{kinds:?}");
+    assert_eq!(call(&h, "voice.status", json!({}))["payload"]["mic_test_active"], false);
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn mic_test_open_failure_and_device_loss_are_typed_events() {
+    let (_d, h, mut rt) = fake_host(false, false);
+    let r = call(&h, "voice.command", json!({"operation":"start_mic_test"}));
+    assert_eq!(r["error"]["code"], "voice.mic_test_open");
+    h.close();
+    rt.shutdown();
+
+    let (_d, h, mut rt) = fake_host(true, true);
+    assert_eq!(call(&h, "voice.command", json!({"operation":"start_mic_test"}))["ok"], true);
+    assert!(wait_for(|| call(&h, "voice.status", json!({}))["payload"]["mic_test_active"] == false));
+    let events = call(&h, "voice.events", json!({"limit":128}));
+    assert!(events["payload"]["events"].as_array().unwrap().iter().any(|e| e["kind"] == "MicTestFailed"));
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn call_lifecycle_backend_switch_and_mute_semantics() {
+    let (_d, h, mut rt) = fake_host(false, true);
+    // Mute without an open local session is a typed error, not a silent success.
+    let m = call(&h, "voice.command", json!({"operation":"mute"}));
+    assert_eq!(m["ok"], false);
+    let bad = call(&h, "voice.command", json!({"operation":"set_muted"}));
+    assert_eq!(bad["error"]["code"], "invalid_payload");
+    let py = call(&h, "voice.command", json!({"operation":"set_backend","backend":"python"}));
+    assert_eq!(py["error"]["code"], "voice.backend_unavailable");
+    let rust = call(&h, "voice.command", json!({"operation":"set_backend","backend":"rust"}));
+    assert_eq!(rust["payload"]["selected"], "rust");
+    let sw = call(&h, "voice.command", json!({"operation":"set_route","route":"gemini_live"}));
+    assert_eq!(sw["ok"], true, "{sw}");
+    let settings = call(&h, "voice.settings_snapshot", json!({}));
+    assert_eq!(settings["payload"]["values"]["voice_engine"], "gemini_live");
+    let stop = call(&h, "voice.command", json!({"operation":"stop_call"}));
+    assert_eq!(stop["ok"], true, "{stop}");
+    let events = call(&h, "voice.events", json!({"limit":64}));
+    assert!(events["payload"]["events"].as_array().unwrap().iter()
+        .any(|e| e["kind"] == "CallState" && e["details"]["state"] == "stopped"));
+    h.close();
+    rt.shutdown();
+}

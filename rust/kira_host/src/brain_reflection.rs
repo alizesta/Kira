@@ -124,6 +124,8 @@ impl ModelReflector {
         let worker_handle = handle.clone();
         let gateway = Arc::clone(&self.gateway);
         let cancelled = Arc::clone(&self.cancelled);
+        let (reserve_character, reserve_decision, reserve_reply) =
+            (turn.character.clone(), turn.decision.clone(), turn.reply.clone());
         let spawned = std::thread::Builder::new()
             .name("kira-brain-reflection".into())
             .spawn(move || {
@@ -164,9 +166,9 @@ impl ModelReflector {
         // No provider call can start until the durable per-character budget commits.
         let reserved = matches!(
             handle.reserve_model_reflection(
-                turn.character.clone(),
-                &turn.decision,
-                &turn.reply,
+                reserve_character,
+                &reserve_decision,
+                &reserve_reply,
                 false,
                 unix_now(),
             ),

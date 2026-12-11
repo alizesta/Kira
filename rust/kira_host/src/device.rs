@@ -633,6 +633,32 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
+    register_with_mic_factory(
+        d, h, console, voice, device_inventory, profiles, data_dir, capture,
+        crate::mic_test::real_factory(),
+    )
+}
+
+/// Same as [`register`] with an injectable microphone-test backend (fake devices in tests).
+pub fn register_with_mic_factory<A, R, C>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    console: std::sync::Arc<ConsoleLog>,
+    voice: VoiceHandle,
+    device_inventory: DeviceInventoryHandle,
+    profiles: CharacterProfileHandle<R, C>,
+    data_dir: PathBuf,
+    capture: CaptureHandle,
+    mic_factory: crate::mic_test::MicSessionFactory,
+) -> Result<(), String>
+where
+    A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    let task_events = crate::model_install::VoiceTaskEvents::default();
+    let mic_test = crate::mic_test::MicTestService::new(mic_factory, task_events.clone());
+    let call_muted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // ---- vision configuration (real, via Settings; protected keys need a one-shot grant)
     let set = move |h: &SettingsHandle<A>, key: &str, v: Value| -> Result<(), IpcError> {
         h.with(|st| st.set(key, v, None))
@@ -817,12 +843,17 @@ where
     let command_inventory = device_inventory.clone();
     let command_profiles = profiles.clone();
     let command_data_dir = data_dir.clone();
+    let command_mic = mic_test.clone();
+    let command_muted = call_muted.clone();
+    let command_events = task_events.clone();
     d.register(
         "voice.command",
         Box::new(move |r| {
             let operation = p(r, "operation").and_then(Value::as_str).unwrap_or_default();
             match operation {
-                "start" | "start_capture" => {
+                "start" | "start_capture" | "start_call" => {
+                    command_mic.stop();
+                    command_muted.store(false, std::sync::atomic::Ordering::Release);
                     let route = match p(r, "route").and_then(Value::as_str) {
                         Some(route) => route.to_owned(),
                         None if operation == "start_capture" => "local".to_owned(),
@@ -863,6 +894,7 @@ where
                             "Voice startup worker could not be created.",
                             true,
                         ))?;
+                    command_events.push("CallState", json!({"state": "starting", "route": requested.as_str(), "muted": false}));
                     Ok(json!({
                         "operation": operation,
                         "started": true,
@@ -872,10 +904,12 @@ where
                         "requested_route": requested.as_str()
                     }))
                 }
-                "stop" | "stop_primary" | "stop_capture" | "release_output_for_live_route" => {
+                "stop" | "stop_primary" | "stop_capture" | "stop_call" | "release_output_for_live_route" => {
                     command_voice.close_active().map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
                     })?;
+                    command_muted.store(false, std::sync::atomic::Ordering::Release);
+                    command_events.push("CallState", json!({"state": "stopped", "muted": false}));
                     Ok(json!({"operation": operation, "stopped": true}))
                 }
                 "interrupt" => {
@@ -945,7 +979,45 @@ where
                     }
                     Ok(json!({"operation": operation, "updated": updates.iter().map(|(key, _)| *key).collect::<Vec<_>>()}))
                 }
-                _ => Err(unavailable("microphone tests or the requested voice operation")),
+                "mute" | "unmute" | "set_muted" => {
+                    let muted = match operation {
+                        "mute" => true,
+                        "unmute" => false,
+                        _ => p(r, "muted").and_then(Value::as_bool)
+                            .ok_or_else(|| invalid("muted must be a boolean"))?,
+                    };
+                    command_voice.set_muted(muted).map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    command_muted.store(muted, std::sync::atomic::Ordering::Release);
+                    command_events.push("CallState", json!({"state": if muted { "muted" } else { "unmuted" }, "muted": muted}));
+                    Ok(json!({"operation": operation, "muted": muted}))
+                }
+                "start_mic_test" | "stop_mic_test" => {
+                    if operation == "stop_mic_test" {
+                        return Ok(json!({"operation": operation, "stopped": command_mic.stop()}));
+                    }
+                    let current = command_voice.status().map_err(|error| {
+                        IpcError::new(error.code(), error.safe_message(), false)
+                    })?;
+                    if current.active_route.is_some() || current.opening {
+                        return Err(IpcError::new("voice.busy", "Stop the voice session before testing the microphone.", false));
+                    }
+                    let loopback = p(r, "loopback").and_then(Value::as_bool).unwrap_or(true);
+                    let input = crate::mic_test::parse_endpoint(&setting_string(&command_settings, "mic_device").unwrap_or_default());
+                    let output = crate::mic_test::parse_endpoint(&setting_string(&command_settings, "output_device").unwrap_or_default());
+                    command_mic.start(crate::mic_test::MicTestRequest { input, output, loopback })?;
+                    Ok(json!({"operation": operation, "started": true, "loopback": loopback}))
+                }
+                "set_backend" => {
+                    let backend = p(r, "backend").and_then(Value::as_str).unwrap_or_default();
+                    match backend {
+                        "rust" => Ok(json!({"operation": operation, "selected": "rust", "available": true})),
+                        "python" => Err(IpcError::new("voice.backend_unavailable", "The Python voice backend has been retired; Rust owns Voice.", false)),
+                        _ => Err(invalid("unsupported voice backend")),
+                    }
+                }
+                _ => Err(unavailable("the requested voice operation")),
             }
         }),
     )?;
@@ -964,6 +1036,8 @@ where
     )?;
     // ---- reads that report an honest empty/unavailable state
     let status_voice = voice.clone();
+    let status_mic = mic_test.clone();
+    let status_muted = call_muted.clone();
     d.register(
         "voice.status",
         Box::new(move |_| {
@@ -984,6 +1058,9 @@ where
                 "opening": status.opening,
                 "active_route": route,
                 "device_open": route.is_some(),
+                "call_active": route.is_some() || status.opening,
+                "muted": status_muted.load(std::sync::atomic::Ordering::Acquire),
+                "mic_test_active": status_mic.is_active(),
                 "last_error_code": status.last_error_code,
                 "last_error_message": status.last_error_message
             }))
@@ -1024,9 +1101,14 @@ where
         }),
     )?;
     let levels_voice = voice.clone();
+    let levels_mic = mic_test.clone();
     d.register(
         "voice.levels",
         Box::new(move |_| {
+            if levels_mic.is_active() {
+                let (input, output) = levels_mic.levels();
+                return Ok(json!({"available": true, "input": input, "output": output, "source": "mic_test"}));
+            }
             let status = levels_voice.status().map_err(|_| {
                 IpcError::new("internal_error", "voice levels are unavailable", true)
             })?;
@@ -1048,7 +1130,6 @@ where
             Ok(json!({"available": available, "input": input, "output": output}))
         }),
     )?;
-    let task_events = crate::model_install::VoiceTaskEvents::default();
     let events_tasks = task_events.clone();
     let events_voice = voice.clone();
     d.register(

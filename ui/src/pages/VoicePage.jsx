@@ -568,9 +568,11 @@ export default function VoicePage() {
     setBusy("mic-test");
     setError("");
     try {
-      const started = await call("voice.command", { operation: micTest ? "stop_mic_test" : "start_mic_test" });
-      if (started === false && !micTest) throw new Error(t.micBusy);
-      setMicTest(!micTest);
+      const stopping = micTest || Boolean(status?.mic_test_active);
+      const started = await call("voice.command", { operation: stopping ? "stop_mic_test" : "start_mic_test", ...(stopping ? {} : { loopback: true }) });
+      if (started === false && !stopping) throw new Error(t.micBusy);
+      setMicTest(!stopping);
+      setStatus(previous => ({ ...record(previous), mic_test_active: !stopping }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Microphone test failed.");
     } finally {
@@ -834,8 +836,9 @@ export default function VoicePage() {
         </div>
         {!inputDevices.length && !outputDevices.length && <small>{deviceInventoryAvailable === false ? t.unavailable : t.noDevices}</small>}
         <h3>{t.micTest}</h3>
-        <GlassButton disabled>{t.startMicTest}</GlassButton>
-        <small>{t.micTestUnavailable}</small>
+        <GlassButton disabled={Boolean(busy) || Boolean(routeActive) || Boolean(status?.speaker_active)} onClick={() => void toggleMicTest()}>
+          {micTestActive ? t.stopMicTest : t.startMicTest}
+        </GlassButton>
         <div className="kira-voice-level">
           <span>{t.inputLevel}</span><GlassProgress value={inputLevel} label={t.inputLevel} />
           <span>{t.outputLevel}</span><GlassProgress value={outputLevel} label={t.outputLevel} />

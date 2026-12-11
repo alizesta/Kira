@@ -73,6 +73,8 @@ pub struct HostConfig {
     pub max_pending: usize,
     /// Never download news feeds (tests); posts can still be written from stored evidence.
     pub news_offline: bool,
+    /// Test override for the microphone-test audio backend (fake devices); `None` uses CPAL.
+    pub mic_test_factory: Option<crate::mic_test::MicFactoryHandle>,
 }
 
 impl HostConfig {
@@ -86,6 +88,7 @@ impl HostConfig {
             network_policy: None,
             max_pending: 4,
             news_offline: false,
+            mic_test_factory: None,
         }
     }
 }
@@ -813,7 +816,7 @@ impl Host {
         crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
         crate::chat::register(&mut dispatcher, chat)?;
         let console = Arc::new(crate::device::ConsoleLog::default());
-        crate::device::register(
+        crate::device::register_with_mic_factory(
             &mut dispatcher,
             settings_handle.clone(),
             console.clone(),
@@ -822,6 +825,7 @@ impl Host {
             profiles.clone(),
             cfg.data_dir.clone(),
             capture.clone(),
+            cfg.mic_test_factory.as_ref().map(|f| f.0.clone()).unwrap_or_else(crate::mic_test::real_factory),
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, news)?;
