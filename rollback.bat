@@ -2,29 +2,14 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 title Project Kira - Rollback
-echo ============================================
-echo   Project Kira - Restore Previous Version
-echo ============================================
-echo.
-echo This restores the latest pre-update source revision
-echo and its executable/configuration snapshot.
-echo.
-choice /C YN /N /M "Continue with rollback? [Y/N]: "
+if not exist backup_prev\previous_revision.txt (echo No previous revision recorded. & pause & exit /b 1)
+set /p PREV=<backup_prev\previous_revision.txt
+choice /C YN /N /M "Restore revision %PREV%? [Y/N]: "
 if errorlevel 2 exit /b 0
-if not exist "scripts\rollback_update.ps1" (
-  echo [ERROR] Rollback helper is missing.
-  pause
-  exit /b 1
-)
-powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\rollback_update.ps1" -RepoRoot "%~dp0." -BackupRoot "%~dp0backup_prev"
-if errorlevel 1 (
-  echo.
-  echo [ERROR] Rollback did not complete.
-  pause
-  exit /b 1
-)
-echo.
-echo [OK] Previous Kira version restored.
-echo Run start_kira.vbs to launch it.
+git checkout --detach %PREV%
+if errorlevel 1 (echo [ERROR] Rollback failed. & pause & exit /b 1)
+call build_kira.bat
+if errorlevel 1 (echo [ERROR] Rebuild failed. & pause & exit /b 1)
+echo [OK] Previous Kira version restored. Run start_kira.vbs.
 pause
 exit /b 0
