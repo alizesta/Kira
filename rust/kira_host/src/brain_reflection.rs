@@ -49,9 +49,16 @@ pub fn register(d: &mut Dispatcher, handle: BrainHandle) -> Result<(), String> {
     let status_handle = handle.clone();
     d.register("brain.status", Box::new(move |r| {
         let character = command_character(r)?;
-        let status = status_handle.status(character, unix_now(), &[]).map_err(map_brain_error)?;
-        serde_json::to_value(status)
-            .map_err(|_| IpcError::new("internal_error", "Brain status could not be serialized", true))
+        let status = status_handle
+            .status(character, unix_now(), &[])
+            .map_err(map_brain_error)?;
+        serde_json::to_value(status).map_err(|_| {
+            IpcError::new(
+                "internal_error",
+                "Brain status could not be serialized",
+                true,
+            )
+        })
     }))?;
 
     d.register("brain.reset", Box::new(move |r| {
@@ -200,7 +207,12 @@ impl ModelReflector {
                     repeatable: false,
                     timeout: REFLECTION_TIMEOUT,
                 };
-                let (outcome, _) = gateway.run(&turn.plan, &request, &worker_flag_for_thread, &mut |_| {});
+                let (outcome, _) = gateway.run(
+                    &turn.plan,
+                    &request,
+                    &worker_flag_for_thread,
+                    &mut |_| {},
+                );
                 if let Outcome::Completed { text, .. } = outcome {
                     if let Some(result) = parse_model_reflection_response(&text) {
                         let _ = worker_handle.store_model_reflection_result(
@@ -238,7 +250,12 @@ impl ModelReflector {
 impl Drop for ModelReflector {
     fn drop(&mut self) {
         // ChatService/Host teardown cancels the active child of its originating request.
-        if let Some(active) = self.active_cancel.lock().unwrap_or_else(|error| error.into_inner()).take() {
+        let active = self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        if let Some(active) = active {
             active.cancel();
         }
     }
