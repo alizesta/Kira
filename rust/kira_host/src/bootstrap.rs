@@ -840,7 +840,7 @@ impl Host {
         );
         crate::skills::register(&mut dispatcher, skills, cfg.data_dir.clone())?;
         crate::settings::register(&mut dispatcher, settings_handle)?;
-        crate::brain_reflection::register(&mut dispatcher, brain_handle)?;
+        crate::brain_reflection::register(&mut dispatcher, brain_handle, profiles.clone())?;
         Ok((
             Self {
                 dispatcher,
