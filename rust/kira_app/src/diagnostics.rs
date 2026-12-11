@@ -166,6 +166,7 @@ enum ProbeCommand {
     Stop,
 }
 
+#[derive(Debug, PartialEq)]
 struct ProbeCompletion {
     result: Option<ProbeResult>,
     error_code: Option<&'static str>,
