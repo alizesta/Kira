@@ -1300,7 +1300,7 @@ function BrainPanel({ client, characterId, fa }: Omit<DomainPanelProps, "group" 
       </div>
       <div>
         <strong>{fa ? "کارهای پس‌زمینه" : "Background work"}</strong>
-        <p>{snapshot.background_running.length ? snapshot.background_running.join(", ") : (fa ? "موردی در حال اجرا نیست" : "No background work running")}</p>
+        <p>{snapshot.background_running.length ? snapshot.background_running.join(", ") : (fa ? "وضعیت کارهای پس‌زمینه در این نما گزارش نمی‌شود" : "Background tasks are not reported by this view")}</p>
       </div>
     </> : <p>{fa ? "در حال دریافت وضعیت..." : "Loading Brain status..."}</p>}
     {status && <p className="kira-domain-status" role="status">{status}</p>}
