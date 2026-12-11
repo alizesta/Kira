@@ -7,7 +7,8 @@ export type SettingsBridgeCommand =
   | "settings.set"
   | "settings.set_secret"
   | "settings.reset"
-  | "settings.export";
+  | "settings.export"
+  | "settings.import";
 
 export interface SettingsBridgeError {
   code?: string;
@@ -107,7 +108,12 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
         if (document !== undefined) return document;
       }
       return response;
-    }
+    },
+    import: document => call<{
+      imported_keys: string[];
+      revision: number;
+      warnings: string[];
+    }>("settings.import", { document })
   };
 }
 
