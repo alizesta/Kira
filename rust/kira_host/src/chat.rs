@@ -504,6 +504,7 @@ impl ChatService {
                                     user_text: job.text.clone(),
                                     reply: text.clone(),
                                 },
+                                job.token.clone(),
                             );
                         }
                     }
