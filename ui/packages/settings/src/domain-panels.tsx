@@ -1140,8 +1140,9 @@ function HelpDiagnosticsPanel({
   const consoleIssuesTotal = Number(consoleData.issues_total ?? consoleIssues.length);
 
   const exportDiagnostics = async () => {
-    const dialog = window.__TAURI__?.dialog?.save;
-    const writeTextFile = window.__TAURI__?.fs?.writeTextFile;
+    const tauri = (window as unknown as { __TAURI__?: { dialog?: { save?: unknown }; fs?: { writeTextFile?: unknown } } }).__TAURI__;
+    const dialog = tauri?.dialog?.save;
+    const writeTextFile = tauri?.fs?.writeTextFile;
     if (typeof dialog !== "function" || typeof writeTextFile !== "function") {
       setStatus(fa ? "خروجی فایل در میزبان فعلی در دسترس نیست." : "File export is unavailable in this Host.");
       return;

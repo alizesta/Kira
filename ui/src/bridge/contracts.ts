@@ -140,7 +140,7 @@ export interface CommandRequest<C extends BridgeCommand = BridgeCommand> {
   payload: CommandPayloadMap[C];
 }
 
-export interface CommandResponse<T = unknown> {
+export interface CommandResponse {
   protocol_version: typeof BRIDGE_PROTOCOL_VERSION;
   request_id: string;
   ok: boolean;

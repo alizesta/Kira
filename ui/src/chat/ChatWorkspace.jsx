@@ -398,7 +398,27 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
-  const [streamingText, setStreamingText] = useState("");
+  const [streamingText, setStreamingTextRaw] = useState("");
+  const streamBufferRef = useRef("");
+  const streamFrameRef = useRef(0);
+  // Resets are immediate and drop any buffered chunks; appends are batched to one render per frame.
+  const setStreamingText = useCallback(value => {
+    if (typeof value === "function") { setStreamingTextRaw(value); return; }
+    streamBufferRef.current = "";
+    if (streamFrameRef.current) { cancelAnimationFrame(streamFrameRef.current); streamFrameRef.current = 0; }
+    setStreamingTextRaw(value);
+  }, []);
+  const appendStreamChunk = useCallback(chunk => {
+    streamBufferRef.current += chunk;
+    if (streamFrameRef.current) return;
+    streamFrameRef.current = requestAnimationFrame(() => {
+      streamFrameRef.current = 0;
+      const pending = streamBufferRef.current;
+      streamBufferRef.current = "";
+      if (pending) setStreamingTextRaw(value => value + pending);
+    });
+  }, []);
+  useEffect(() => () => { if (streamFrameRef.current) cancelAnimationFrame(streamFrameRef.current); }, []);
   const [statusMessage, setStatusMessage] = useState("");
   const isBusy = busy || activityActive;
   const requestSequence = useRef(0);
@@ -650,7 +670,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (Number(stream.sequence || 0) <= streamSequence.current) return;
         streamSequence.current = Number(stream.sequence || 0);
         if (stream.chunk) {
-          setStreamingText(value => value + stream.chunk);
+          appendStreamChunk(String(stream.chunk));
           window.dispatchEvent(new CustomEvent("kira-performance-stream-chunk", {
             detail: { sequence: Number(stream.sequence || 0), chunkLength: String(stream.chunk).length }
           }));
@@ -737,9 +757,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
     };
     bridge.eventReceived.connect(onEvent);
     return () => {
-      try { bridge.eventReceived.disconnect(onEvent); } catch { /* Qt may already be shutting down. */ }
+      try { bridge.eventReceived.disconnect(onEvent); } catch { /* bridge may already be shutting down. */ }
     };
-  }, [fa, refreshActiveConversation, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
+  }, [fa, appendStreamChunk, setStreamingText, refreshActiveConversation, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
 
   const selectConversation = async item => {
     const id = conversationIdOf(item);

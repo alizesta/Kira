@@ -108,8 +108,8 @@ function createEventSignal(eventApi) {
 }
 
 /**
- * Installs a temporary QWebChannel-shaped facade over the narrow Tauri IPC command
- * and EventHub event. Existing Qt-provided bridges always retain precedence.
+ * Installs a temporary bridge-shaped facade over the narrow Tauri IPC command
+ * and EventHub event. A pre-installed bridge always retains precedence.
  */
 export function installTauriCompatibilityBridge() {
   if (typeof window === "undefined" || window.kiraBridge?.dispatch) return false;

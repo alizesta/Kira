@@ -456,7 +456,7 @@ function SettingEditor({
         <strong>{fieldLabel(spec, fa)}</strong>
         <GlassField type="number" step={spec.type === "integer" ? 1 : "any"}
           min={spec.min ?? undefined} max={spec.max ?? undefined}
-          value={draft} disabled={disabled} aria-label={fieldLabel(spec, fa)} dir="ltr" dir={settingInputDirection(spec.key)}
+          value={draft} disabled={disabled} aria-label={fieldLabel(spec, fa)} dir={settingInputDirection(spec.key)}
           onChange={event => setDraft(event.target.value)}
           onBlur={() => {
             const parsed = parseValue(spec, draft);
