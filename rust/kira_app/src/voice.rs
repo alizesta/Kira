@@ -559,7 +559,10 @@ impl VoiceHandle {
             (None, Some(factory)) => LocalVoiceRuntime::open_with_tts_engine(config, move |spec| {
                 factory(spec, Arc::clone(&exit_observer))
             }),
-            (None, None) => LocalVoiceRuntime::open(config),
+            (None, None) => LocalVoiceRuntime::open_with_piper_exit_observer(
+                config,
+                move |exit_code| exit_observer(exit_code),
+            ),
         }));
         let opened = match opened {
             Ok(result) => result
