@@ -866,9 +866,7 @@ where
         if self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?.is_some() {
             return Ok(());
         }
-        let schema = SettingsSchema::from_json(include_str!(concat!(
-            env!("OUT_DIR"), "/settings_schema_v11.json"
-        )))
+        let schema = SettingsSchema::from_json(include_str!("../settings_schema_v11.json"))
         .map_err(|error| error.to_string())?;
         let repository = JsonFileSettingsRepository::new(self.path.clone());
         // Keep the injected authority owned by the Runtime service as well as the recovered
@@ -2326,10 +2324,7 @@ mod tests {
 
     #[test]
     fn generated_schema_projection_matches_v11_sensitive_and_default_contracts() {
-        let generated = include_str!(concat!(
-            env!("OUT_DIR"),
-            "/settings_schema_v11.json"
-        ));
+        let generated = include_str!("../settings_schema_v11.json");
         let schema = SettingsSchema::from_json(generated).expect("generated v11 schema");
 
         assert_eq!(schema.version(), CURRENT_SETTINGS_SCHEMA_VERSION);
