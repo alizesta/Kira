@@ -3,6 +3,7 @@ use kira_app::diagnostics::DiagnosticsHandle;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use serde_json::json;
+use kira_core::telemetry;
 
 pub fn register(d: &mut Dispatcher, h: DiagnosticsHandle) -> Result<(), String> {
     d.register(
@@ -15,6 +16,15 @@ pub fn register(d: &mut Dispatcher, h: DiagnosticsHandle) -> Result<(), String> 
                 IpcError::new("internal_error", "snapshot could not be encoded", false)
             })?;
             Ok(json!({"snapshot": snapshot}))
+        }),
+    )?;
+    d.register(
+        "telemetry.status",
+        Box::new(|_| {
+            Ok(json!({
+                "dropped_events": telemetry::dropped_events(),
+                "sink_failures": telemetry::sink_failures()
+            }))
         }),
     )
 }
