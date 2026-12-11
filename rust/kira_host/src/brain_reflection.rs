@@ -32,7 +32,10 @@ use std::time::Duration;
 const REFLECTION_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn command_character(r: &CommandRequest) -> Result<CharacterId, IpcError> {
-    let raw = r.payload.get("character_id").and_then(Value::as_str)
+    let raw = r
+        .payload
+        .get("character_id")
+        .and_then(Value::as_str)
         .ok_or_else(|| IpcError::new("invalid_argument", "Missing character scope", true))?;
     if r.character_id.as_deref().is_some_and(|scope| scope != raw) {
         return Err(IpcError::new(
