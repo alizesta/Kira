@@ -202,6 +202,22 @@ fn host_exposes_character_scoped_brain_status_and_reset() {
     assert_eq!(invalid["ok"], json!(false));
     assert_eq!(invalid["error"]["code"], json!("invalid_argument"));
 
+    let unknown = call(&host, "brain.status", json!({"character_id": "not-a-profile"}));
+    assert_eq!(unknown["ok"], json!(false));
+    assert_eq!(unknown["error"]["code"], json!("invalid_argument"));
+
+    let mismatch: Value = serde_json::from_str(&host.handle(
+        &json!({
+            "protocol_version": 1,
+            "request_id": "brain-scope-mismatch",
+            "command": "brain.status",
+            "character_id": "kira",
+            "payload": {"character_id": "ren"}
+        }).to_string(),
+    )).unwrap();
+    assert_eq!(mismatch["ok"], json!(false));
+    assert_eq!(mismatch["error"]["code"], json!("invalid_argument"));
+
     host.close();
     runtime.shutdown();
 }
