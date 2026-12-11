@@ -1,5 +1,6 @@
 //! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
+use crate::brain_reflection::{ModelReflector, ReflectionTurn};
 use kira_app::brain::{BrainSettings, PromptRouteInfo, PromptRouteKind, UserNameReader};
 use kira_app::brain_runtime::BrainHandle;
 use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
@@ -87,6 +88,8 @@ pub struct ChatService {
     gateway: Arc<ModelGateway>,
     planner: Arc<Planner>,
     brain: Mutex<Option<BrainChatConfig>>,
+    /// Budgeted, one-at-a-time model review of completed replies (KRP-027).
+    reflector: ModelReflector,
     queues: Mutex<ChatQueues>,
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
@@ -126,6 +129,7 @@ impl ChatService {
         planner: Arc<Planner>,
         max_pending: usize,
     ) -> Arc<Self> {
+        let reflector = ModelReflector::new(Arc::clone(&gateway));
         Arc::new(Self {
             sessions,
             registry,
@@ -135,6 +139,7 @@ impl ChatService {
             gateway,
             planner,
             brain: Mutex::new(None),
+            reflector,
             queues: Mutex::new(ChatQueues::new(max_pending)),
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
@@ -475,7 +480,7 @@ impl ChatService {
                         // The current Rust Chat path has no tool-call outcomes yet. The
                         // review still checks character identity; tool failures are added
                         // when the KRP-018 native-tool turn contract is wired.
-                        let _ = config.handle.review_completed_turn(
+                        let finding = config.handle.review_completed_turn(
                             job.scope.character.clone(),
                             decision,
                             &text,
@@ -485,6 +490,22 @@ impl ChatService {
                             config.memory.as_ref(),
                             unix_now(),
                         );
+                        // Optional model review: only when the rules found nothing, the Brain
+                        // policy asks for it, and the durable per-character budget allows it.
+                        // It runs in the background and never delays or changes this reply.
+                        if matches!(finding, Ok(None)) {
+                            let _ = self.reflector.spawn(
+                                &config.handle,
+                                Arc::clone(&config.memory),
+                                ReflectionTurn {
+                                    character: job.scope.character.clone(),
+                                    decision: decision.clone(),
+                                    plan: plan.clone(),
+                                    user_text: job.text.clone(),
+                                    reply: text.clone(),
+                                },
+                            );
+                        }
                     }
                 }
                 finish(
