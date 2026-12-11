@@ -30,7 +30,7 @@ The new host regression is authored but not executed. No Rust/Tauri build, Clipp
 1. Implement secure app-data file creation on Windows with an owner-only DACL; reject reparse points and non-regular targets before opening existing logs. Keep Unix mode restrictive as well.
 2. Wire Tauri startup to create/open bounded Crash Evidence and telemetry JSONL files through that secure helper, call `Host::start_with_file_sinks`, and surface only safe startup failures.
 3. Add Tauri health/telemetry commands that return typed snapshots and counters only; never expose raw panic data, paths, credentials or file contents.
-4. Adopt the observer-aware Piper TTS factory in the concrete production Voice factory and wire remaining native worker/supervised child exits where those owners are implemented.
+4. **Completed (source-only, 2026-12-11):** the default production Piper path now passes its child-exit observer into `PiperProcessBackend::with_exit_observer`; remaining native worker/supervised child call sites still need integration.
 5. Add the narrow authenticated KSE Supervisor client and route maintenance/repair transitions through KRP-019 authorization; the independent Supervisor remains the only privileged activation authority.
 6. Run format, host/app/workspace tests, Clippy, Tauri compilation and Windows ACL/launcher/WebView shutdown acceptance.
 7. Only then mark KRP-026 complete and cut over the Python diagnostics/health/maintenance callers after parity.
