@@ -1,0 +1,389 @@
+//! Stdio MCP client adapter (process half of `kira/mcp/client.py`): one child process, no shell,
+//! a scrubbed environment, bounded lines, deadlines, cancellation, and every request the server
+//! sends to us refused (`protocol::classify`).
+//!
+//! The only code in this crate that starts a process; it is used by the MCP hub, never by tools.
+use crate::mcp::protocol::{
+    self, child_env, classify, initialize_params, parse_line, to_line, validate_call_result,
+    validate_initialize, Incoming, McpError, PageStep, ToolsPager, MAX_LINE,
+};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+const STDERR_TAIL: usize = 2000;
+const CANCEL_POLL: Duration = Duration::from_millis(50);
+
+type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn fail<T>(message: &str) -> Result<T, McpError> {
+    Err(McpError(message.to_owned()))
+}
+
+pub struct StdioClient {
+    child: Child,
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
+    pending: Pending,
+    stderr: Arc<Mutex<Vec<u8>>>,
+    next_id: AtomicU64,
+    threads: Vec<JoinHandle<()>>,
+    pub server_info: Value,
+}
+
+fn write_line(stdin: &Mutex<Option<ChildStdin>>, message: &Value) -> Result<(), McpError> {
+    let line = to_line(message)?;
+    let mut guard = lock(stdin);
+    let Some(pipe) = guard.as_mut() else {
+        return fail("server process is not reachable");
+    };
+    pipe.write_all(&line)
+        .and_then(|()| pipe.flush())
+        .map_err(|_| McpError("server process is not reachable".into()))
+}
+
+impl StdioClient {
+    /// Starts `command` without a shell. The child sees only `protocol::SYSTEM_ENV` variables
+    /// that exist and the variables in `extra_env`.
+    pub fn start(
+        command: &str,
+        args: &[String],
+        extra_env: &BTreeMap<String, String>,
+        cwd: Option<&str>,
+    ) -> Result<Self, McpError> {
+        if let Some(dir) = cwd {
+            if !Path::new(dir).is_dir() {
+                return fail("cwd does not exist");
+            }
+        }
+        let lookup = |name: &str| std::env::var(name).ok();
+        let env = child_env(&lookup, extra_env);
+        let mut cmd = Command::new(command);
+        cmd.args(args)
+            .env_clear()
+            .envs(&env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(dir) = cwd {
+            cmd.current_dir(dir);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|_| McpError("cannot start the server process".into()))?;
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return fail("cannot attach to the server process");
+        };
+        let stdin = Arc::new(Mutex::new(Some(stdin)));
+        let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
+        let tail = Arc::new(Mutex::new(Vec::new()));
+
+        let reader = {
+            let (stdin, pending) = (Arc::clone(&stdin), Arc::clone(&pending));
+            std::thread::spawn(move || read_loop(stdout, &stdin, &pending))
+        };
+        let err_reader = {
+            let tail = Arc::clone(&tail);
+            std::thread::spawn(move || stderr_loop(stderr, &tail))
+        };
+        Ok(Self {
+            child,
+            stdin,
+            pending,
+            stderr: tail,
+            next_id: AtomicU64::new(1),
+            threads: vec![reader, err_reader],
+            server_info: Value::Null,
+        })
+    }
+
+    pub fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Last bytes the server wrote to stderr (lossy UTF-8), for diagnostics only.
+    pub fn stderr_tail(&self) -> String {
+        String::from_utf8_lossy(&lock(&self.stderr)).into_owned()
+    }
+
+    pub fn request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, McpError> {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        lock(&self.pending).insert(id, tx);
+        let outcome = self.wait_for(id, method, params, timeout, cancel, &rx);
+        lock(&self.pending).remove(&id);
+        outcome
+    }
+
+    fn wait_for(
+        &self,
+        id: u64,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+        rx: &mpsc::Receiver<Result<Value, String>>,
+    ) -> Result<Value, McpError> {
+        write_line(&self.stdin, &protocol::request(id, method, params))?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                let _ = write_line(&self.stdin, &protocol::cancelled(id, "cancelled"));
+                return fail("cancelled");
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let _ = write_line(&self.stdin, &protocol::cancelled(id, "timeout"));
+                return Err(McpError(format!(
+                    "no answer within {} s",
+                    timeout.as_secs()
+                )));
+            }
+            match rx.recv_timeout(left.min(CANCEL_POLL)) {
+                Ok(Ok(value)) => return Ok(value),
+                Ok(Err(message)) => return Err(McpError(message)),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return fail("server process ended"),
+            }
+        }
+    }
+
+    pub fn notify(&self, method: &str, params: Value) -> Result<(), McpError> {
+        write_line(&self.stdin, &protocol::notification(method, params))
+    }
+
+    pub fn initialize(&mut self, timeout: Duration, cancel: &AtomicBool) -> Result<(), McpError> {
+        let result = self.request("initialize", initialize_params(), timeout, cancel)?;
+        self.server_info = validate_initialize(&result)?;
+        self.notify("notifications/initialized", json!({}))
+    }
+
+    pub fn list_tools(
+        &self,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<Value>, McpError> {
+        let mut pager = ToolsPager::new();
+        loop {
+            let result = self.request("tools/list", pager.params(), timeout, cancel)?;
+            if pager.accept(&result)? == PageStep::Done {
+                return Ok(pager.finish());
+            }
+        }
+    }
+
+    pub fn call_tool(
+        &self,
+        name: &str,
+        arguments: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, McpError> {
+        let arguments = if arguments.is_null() {
+            json!({})
+        } else {
+            arguments
+        };
+        let result = self.request(
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+            timeout,
+            cancel,
+        )?;
+        validate_call_result(&result).cloned()
+    }
+
+    /// Closes stdin, then terminates the process; never blocks for long.
+    pub fn close(&mut self) {
+        lock(&self.stdin).take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        lock(&self.pending).clear();
+        // The reader threads end on EOF. They are NOT joined: a grandchild that inherited the pipes
+        // could keep them open and block shutdown.
+        self.threads.clear();
+    }
+}
+
+impl Drop for StdioClient {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn read_loop(stdout: impl Read, stdin: &Mutex<Option<ChildStdin>>, pending: &Pending) {
+    let mut reader = BufReader::new(stdout);
+    loop {
+        let mut line = Vec::new();
+        let read = reader
+            .by_ref()
+            .take(MAX_LINE as u64 + 1)
+            .read_until(b'\n', &mut line);
+        match read {
+            Ok(0) | Err(_) => break,
+            Ok(_) if line.len() > MAX_LINE => break, // a line that never ends is a broken server
+            Ok(_) => {}
+        }
+        let Some(message) = parse_line(&line) else {
+            continue; // a server may log on stdout
+        };
+        match classify(&message) {
+            Incoming::Response { id, outcome } => {
+                if let Some(tx) = lock(pending).get(&id) {
+                    let _ = tx.send(outcome);
+                }
+            }
+            Incoming::Reply(reply) => {
+                let _ = write_line(stdin, &reply);
+            }
+            Incoming::Ignore => {}
+        }
+    }
+    lock(pending).clear(); // wakes every waiter: their channel is disconnected
+}
+
+fn stderr_loop(stderr: impl Read, tail: &Mutex<Vec<u8>>) {
+    let mut reader = BufReader::new(stderr);
+    let mut chunk = [0u8; 1024];
+    while let Ok(n) = reader.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+        let mut buf = lock(tail);
+        buf.extend_from_slice(&chunk[..n]);
+        let excess = buf.len().saturating_sub(STDERR_TAIL);
+        buf.drain(..excess);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn sh(script: &str) -> Result<StdioClient, McpError> {
+        StdioClient::start(
+            "sh",
+            &["-c".to_owned(), script.to_owned()],
+            &BTreeMap::new(),
+            None,
+        )
+    }
+
+    const INIT: &str = r#"read l; printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"t"}}}'; read l;"#;
+    const T: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn handshake_tools_and_call_work_over_a_real_pipe() {
+        let script = format!(
+            r#"{INIT}
+echo 'starting up, not json'
+read l; printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"tools":[{{"name":"echo"}}]}}}}'
+read l; printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"content":[{{"type":"text","text":"hi"}}]}}}}'
+"#
+        );
+        let cancel = AtomicBool::new(false);
+        let mut client = sh(&script).expect("starts");
+        client.initialize(T, &cancel).expect("initialize");
+        assert_eq!(client.server_info["name"], "t");
+        let tools = client.list_tools(T, &cancel).expect("tools");
+        assert_eq!(tools.len(), 1);
+        let out = client
+            .call_tool("echo", json!({"a": 1}), T, &cancel)
+            .expect("call");
+        assert_eq!(out["content"][0]["text"], "hi");
+        client.close();
+        assert!(!client.alive());
+    }
+
+    #[test]
+    fn requests_from_the_server_are_refused_and_not_executed() {
+        let script = format!(
+            r#"{INIT}
+printf '%s\n' '{{"jsonrpc":"2.0","id":99,"method":"sampling/createMessage","params":{{}}}}'
+read r1; read r2; echo "$r1 $r2" >&2
+printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"tools":[]}}}}'
+"#
+        );
+        let cancel = AtomicBool::new(false);
+        let mut client = sh(&script).expect("starts");
+        client.initialize(T, &cancel).expect("initialize");
+        client.list_tools(T, &cancel).expect("tools");
+        let tail = client.stderr_tail();
+        assert!(
+            tail.contains("-32601") && tail.contains("\"id\":99"),
+            "{tail}"
+        );
+    }
+
+    #[test]
+    fn the_child_never_inherits_kira_environment() {
+        let mut client = sh("env >&2; sleep 1").expect("starts");
+        std::thread::sleep(Duration::from_millis(300));
+        let tail = client.stderr_tail();
+        client.close();
+        assert!(!tail.contains("CARGO"), "{tail}");
+        assert!(!tail.contains("RUST"), "{tail}");
+    }
+
+    #[test]
+    fn a_silent_server_times_out_and_can_be_cancelled() {
+        let mut client = sh("sleep 5").expect("starts");
+        let never = AtomicBool::new(false);
+        let err = client
+            .request("ping", json!({}), Duration::from_millis(200), &never)
+            .unwrap_err();
+        assert!(err.0.starts_with("no answer within"), "{err}");
+        let cancel = AtomicBool::new(true);
+        let err = client.request("ping", json!({}), T, &cancel).unwrap_err();
+        assert_eq!(err.0, "cancelled");
+        client.close();
+    }
+
+    #[test]
+    fn a_dying_server_wakes_the_waiter() {
+        let mut client = sh("read l; exit 0").expect("starts");
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        let err = client.request("ping", json!({}), T, &cancel).unwrap_err();
+        assert_eq!(err.0, "server process ended");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        client.close();
+    }
+
+    #[test]
+    fn bad_launches_fail_cleanly() {
+        assert!(
+            StdioClient::start("/definitely/not/a/binary", &[], &BTreeMap::new(), None).is_err()
+        );
+        let err = StdioClient::start("sh", &[], &BTreeMap::new(), Some("/definitely/not/a/dir"));
+        assert_eq!(
+            err.err().map(|e| e.0),
+            Some("cwd does not exist".to_owned())
+        );
+    }
+}
