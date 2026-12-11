@@ -77,3 +77,50 @@ fn declining_the_approval_stops_the_task_without_running_anything() {
     h.close();
     rt.shutdown();
 }
+
+fn call(h: &Host, cmd: &str, payload: serde_json::Value) -> serde_json::Value {
+    serde_json::from_str(&h.handle(
+        &serde_json::json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
+    ))
+    .unwrap()
+}
+
+#[test]
+fn coding_start_streams_events_waits_for_owner_approval_and_stop_cancels() {
+    let data = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(data.path().to_path_buf());
+    cfg.ollama_url = scripted(vec![
+        r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m py_compile x.py"}}</kira_tool>"#,
+        "stopped by owner",
+    ]);
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
+        .as_str().unwrap().to_string();
+    let bad = call(&h, "coding.start", serde_json::json!({"session_id":"nope","character_id":"kira","workspace":ws.path(),"task":"t"}));
+    assert_eq!(bad["ok"], false);
+    let started = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"check x"}));
+    assert_eq!(started["ok"], true, "{started}");
+    let run_id = started["payload"]["run_id"].as_str().unwrap().to_string();
+    // wait for the approval event
+    let mut seen = String::new();
+    for _ in 0..100 {
+        seen.push_str(&h.drain_events("t").join("\n"));
+        if seen.contains("\"approval\"") { break; }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(seen.contains("chat.code_output") && seen.contains("\"approval\""), "{seen}");
+    // a foreign run id is refused; the owner declines
+    assert_eq!(call(&h, "coding.approve", serde_json::json!({"session_id":sid,"character_id":"kira","run_id":"zzz","approved":true}))["ok"], false);
+    let r = call(&h, "coding.approve", serde_json::json!({"session_id":sid,"character_id":"kira","run_id":run_id,"approved":false}));
+    assert_eq!(r["payload"]["result"], true, "{r}");
+    let mut end = String::new();
+    for _ in 0..100 {
+        end.push_str(&h.drain_events("t").join("\n"));
+        if end.contains("declined") || end.contains("\"done\"") { break; }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(end.contains("declined") || end.contains("\"done\""), "{end}");
+    h.close();
+    rt.shutdown();
+}

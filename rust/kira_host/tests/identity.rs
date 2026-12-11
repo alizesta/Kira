@@ -256,5 +256,5 @@ fn cancel_request_needs_scope_and_ownership() {
 #[test]
 fn registering_outside_the_contract_still_fails() {
     let r = rig();
-    assert_eq!(r.d.unimplemented().len(), 85 - 14);
+    assert_eq!(r.d.unimplemented().len(), 87 - 14);
 }

@@ -1638,7 +1638,9 @@
           "const": true
         }
       },
-      "required": ["user_confirmed"],
+      "required": [
+        "user_confirmed"
+      ],
       "additionalProperties": false
     },
     "chat.activity_snapshot": {
@@ -1834,6 +1836,66 @@
       "required": [
         "filename",
         "audio_b64"
+      ],
+      "additionalProperties": false
+    },
+    "coding.start": {
+      "description": "Start a Kode task in a workspace folder for the Kira session; progress arrives as chat.code_output events.",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "const": "kira"
+        },
+        "workspace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id",
+        "workspace",
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "coding.approve": {
+      "description": "Answer the owner approval Kode is waiting for (elevated actions never run without it).",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "const": "kira"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "approved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id",
+        "run_id",
+        "approved"
       ],
       "additionalProperties": false
     }

@@ -774,7 +774,16 @@ impl Host {
         })?;
 
         let mut dispatcher = Dispatcher::new(Registry::load()?);
-        crate::identity::register(&mut dispatcher, profiles.clone(), sessions, registry)?;
+        let kode_sessions = sessions.clone();
+        let kode_stop = kode.clone();
+        crate::identity::register_with_stop_hook(
+            &mut dispatcher,
+            profiles.clone(),
+            sessions,
+            registry,
+            Some(Arc::new(move |s: &str| kode_stop.stop_session(s))),
+        )?;
+        crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
         crate::chat::register(&mut dispatcher, chat)?;
         let console = Arc::new(crate::device::ConsoleLog::default());
         crate::device::register(

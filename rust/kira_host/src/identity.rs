@@ -97,6 +97,23 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
+    register_with_stop_hook(d, profiles, sessions, requests, None)
+}
+
+/// Extra work for `coding.stop`: cancel Kode runs of the session; returns how many were running.
+pub type StopHook = Arc<dyn Fn(&str) -> usize + Send + Sync>;
+
+pub fn register_with_stop_hook<R, C>(
+    d: &mut Dispatcher,
+    profiles: CharacterProfileHandle<R, C>,
+    sessions: SessionHandle,
+    requests: Arc<RequestRegistry>,
+    stop_hook: Option<StopHook>,
+) -> Result<(), String>
+where
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
     let ids = Arc::new(Ids::new());
 
     let (p, sh, ids2) = (profiles.clone(), sessions.clone(), ids.clone());
@@ -316,7 +333,8 @@ where
             let stopped = ids
                 .iter()
                 .filter(|id| reg2.cancel(id).unwrap_or(false))
-                .count();
+                .count()
+                + stop_hook.as_ref().map_or(0, |h| h(session.as_str()));
             // the UI reads a boolean `result` (legacy contract); `stopped` keeps the count
             Ok(json!({"stopped": stopped, "result": stopped > 0}))
         }),

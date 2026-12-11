@@ -11,12 +11,32 @@ use kira_harness_core::engine::{Engine, Limits, Message, Ports, RunRequest};
 use kira_harness_core::store::RunStore;
 use kira_harness_core::Status;
 use kira_kode::agent::{CapabilityActions, TextModel};
-use kira_kode::capabilities::{register, KodeAdapter, BACKEND};
+use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BACKEND};
 use kira_kode::workspace::Workspace;
+use crate::chat::HostEvent;
+use kira_app::session::{SessionContext, SessionHandle};
+use kira_core::kernel::{ConversationId, SessionId};
+use kira_core::CharacterId;
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::{IpcError, Scope};
+use kira_app::events::EventHub;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// How long Kode waits for the owner before treating silence as "no".
+static RUN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+const APPROVAL_WAIT: Duration = Duration::from_secs(600);
+
+struct Control {
+    session: String,
+    cancel: Arc<AtomicBool>,
+    approve: Sender<bool>,
+}
 
 const SYSTEM: &str = "You are Kode, a careful software engineer working inside one workspace. \
 To act, reply with ONE block: <kira_tool>{\"tool\":\"NAME\",\"args\":{...}}</kira_tool>. \
@@ -45,6 +65,7 @@ pub struct KodeService {
     gateway: Arc<ModelGateway>,
     planner: Arc<Planner>,
     store: RunStore,
+    runs: Mutex<HashMap<String, Control>>,
 }
 
 impl KodeService {
@@ -54,7 +75,7 @@ impl KodeService {
         planner: Arc<Planner>,
     ) -> Result<Self, String> {
         let store = RunStore::open(&data_dir.join("kode_runs.sqlite3")).map_err(|e| format!("{e:?}"))?;
-        Ok(Self { gateway, planner, store })
+        Ok(Self { gateway, planner, store, runs: Mutex::new(HashMap::new()) })
     }
 
     /// Runs one task to a terminal state. `approve(summary)` is asked for every elevated action.
@@ -64,7 +85,7 @@ impl KodeService {
             Err(_) => return KodeOutcome::Failed("workspace is not usable".into()),
         };
         let mut cat = Catalogue::new();
-        if register(&mut cat).is_err() {
+        if register_capabilities(&mut cat).is_err() {
             return KodeOutcome::Failed("capabilities could not be registered".into());
         }
         let mut broker = ExecutionBroker::new(Arc::new(kira_core::kernel::SystemMonotonic::new()));
@@ -178,4 +199,119 @@ impl KodeService {
             }
         }
     }
+}
+
+fn bad(m: &str) -> IpcError {
+    IpcError::new("invalid_argument", m, true)
+}
+
+fn text<'a>(r: &'a kira_ipc::envelope::CommandRequest, k: &str) -> Result<&'a str, IpcError> {
+    r.payload.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).ok_or_else(|| bad("Missing field"))
+}
+
+impl KodeService {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Control>> {
+        self.runs.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Cancel every live Kode run of the session; returns how many were running.
+    pub fn stop_session(&self, session: &str) -> usize {
+        let runs = self.lock();
+        let mut n = 0;
+        for c in runs.values().filter(|c| c.session == session) {
+            c.cancel.store(true, Ordering::Release);
+            let _ = c.approve.send(false);
+            n += 1;
+        }
+        n
+    }
+}
+
+/// `coding.start` / `coding.approve`: progress is published as `chat.code_output` events scoped to the session.
+pub fn register(
+    d: &mut Dispatcher,
+    svc: Arc<KodeService>,
+    sessions: SessionHandle,
+    hub: Arc<EventHub<HostEvent>>,
+) -> Result<(), String> {
+    let authorize = move |r: &kira_ipc::envelope::CommandRequest| -> Result<(String, String), IpcError> {
+        let character = CharacterId::new(text(r, "character_id")?.to_string()).map_err(|_| bad("Invalid character"))?;
+        let session = SessionId::new(text(r, "session_id")?.to_string()).map_err(|_| bad("Invalid session"))?;
+        sessions
+            .authorize(&SessionContext { character: character.clone(), session: session.clone(), conversation: None::<ConversationId> })
+            .map_err(|_| bad("Unknown session or character"))?;
+        Ok((character.as_str().to_owned(), session.as_str().to_owned()))
+    };
+    let (start_svc, start_auth, start_hub) = (svc.clone(), authorize.clone(), hub);
+    d.register(
+        "coding.start",
+        Box::new(move |r| {
+            let (character, session) = start_auth(r)?;
+            let workspace = PathBuf::from(text(r, "workspace")?);
+            if !workspace.is_dir() {
+                return Err(bad("Workspace folder does not exist"));
+            }
+            let task = text(r, "task")?.to_owned();
+            let run_id = format!("kode-{}-{}", now_ms(), RUN_SEQ.fetch_add(1, Ordering::Relaxed));
+            let (tx, rx) = channel::<bool>();
+            let cancel = Arc::new(AtomicBool::new(false));
+            start_svc.lock().insert(
+                run_id.clone(),
+                Control { session: session.clone(), cancel: cancel.clone(), approve: tx },
+            );
+            let (svc, hub, rid, answer) = (start_svc.clone(), start_hub.clone(), run_id.clone(), run_id.clone());
+            let rid2 = run_id.clone();
+            let scope = Scope { character_id: Some(character.clone().into()), session_id: Some(session.clone().into()) };
+            let emit = move |kind: &str, text: String| {
+                hub.publish(HostEvent {
+                    event_type: "chat.code_output",
+                    scope: scope.clone(),
+                    payload: json!({"run_id": rid, "kind": kind, "text": text}),
+                });
+            };
+            std::thread::Builder::new()
+                .name("kira-kode-run".into())
+                .spawn(move || {
+                    let run_id = rid2;
+                    let t = KodeTask { run_id: run_id.clone(), character, session, workspace, task, cancel };
+                    emit("started", String::new());
+                    let outcome = svc.run(&t, &mut |summary| {
+                        emit("approval", summary.to_owned());
+                        rx.recv_timeout(APPROVAL_WAIT).unwrap_or(false)
+                    });
+                    match outcome {
+                        KodeOutcome::Completed(text) => emit("done", text),
+                        KodeOutcome::Declined => emit("declined", String::new()),
+                        KodeOutcome::Cancelled => emit("cancelled", String::new()),
+                        KodeOutcome::Failed(why) => emit("failed", why),
+                    }
+                    svc.lock().remove(&run_id);
+                })
+                .map_err(|_| IpcError::new("internal_error", "Kode run could not start", true))?;
+            Ok(json!({"run_id": answer}))
+        }),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    let (appr_svc, appr_auth) = (svc, authorize);
+    d.register(
+        "coding.approve",
+        Box::new(move |r| {
+            let (_, session) = appr_auth(r)?;
+            let run_id = text(r, "run_id")?;
+            let approved = r.payload.get("approved").and_then(Value::as_bool).unwrap_or(false);
+            let runs = appr_svc.lock();
+            let control = runs.get(run_id).filter(|c| c.session == session).ok_or_else(|| bad("Unknown run"))?;
+            let delivered = control.approve.send(approved).is_ok();
+            Ok(json!({"result": delivered}))
+        }),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    Ok(())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
