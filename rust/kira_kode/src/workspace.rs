@@ -140,6 +140,79 @@ impl Workspace {
         Ok(())
     }
 
+    /// Sorted workspace-relative file paths (bounded; secret-looking names, links and `.git` skipped).
+    pub fn list(&self, limit: usize) -> Result<Vec<String>, WsError> {
+        let mut out = Vec::new();
+        let mut stack = vec![self.root.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(&dir)? {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let ty = entry.file_type()?;
+                if ty.is_symlink()
+                    || sensitive_name(&name)
+                    || name == ".git"
+                    || name == "target"
+                    || name == "node_modules"
+                {
+                    continue;
+                }
+                if ty.is_dir() {
+                    stack.push(entry.path());
+                } else if ty.is_file() {
+                    if out.len() >= limit {
+                        out.sort();
+                        return Ok(out);
+                    }
+                    out.push(to_str(
+                        entry
+                            .path()
+                            .strip_prefix(&self.root)
+                            .unwrap_or(Path::new(&name)),
+                    ));
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    /// Literal (case-sensitive) text search: `path:line: text`, at most `limit` hits.
+    pub fn search(&self, needle: &str, limit: usize) -> Result<Vec<String>, WsError> {
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut hits = Vec::new();
+        for rel in self.list(MAX_SNAPSHOT_FILES)? {
+            let Ok(path) = self.resolve(&rel) else {
+                continue;
+            };
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            if meta.len() > 256 * 1024 {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&path) else { continue };
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            for (i, line) in text.lines().enumerate() {
+                if line.contains(needle) {
+                    hits.push(format!(
+                        "{rel}:{}: {}",
+                        i + 1,
+                        line.chars().take(200).collect::<String>()
+                    ));
+                    if hits.len() >= limit {
+                        return Ok(hits);
+                    }
+                }
+            }
+        }
+        Ok(hits)
+    }
+
     /// Bounded content fingerprint; secret-looking files and links are never read.
     pub fn snapshot(&self) -> Result<Snapshot, WsError> {
         let mut out = Snapshot::new();

@@ -122,3 +122,39 @@ fn escapes_and_unlisted_commands_are_refused() {
         Decision::Deny(_)
     ));
 }
+
+#[test]
+fn list_search_and_git_are_read_only_tools() {
+    use kira_capability::broker::Adapter;
+    use kira_kode::capabilities::KodeAdapter;
+    use kira_kode::workspace::Workspace;
+    use std::sync::atomic::AtomicBool;
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("a.txt"), "hello\nneedle here\n").unwrap();
+    std::fs::write(d.path().join(".env"), "needle=secret").unwrap();
+    let a = KodeAdapter::new(Workspace::open(d.path()).unwrap());
+    let no = AtomicBool::new(false);
+    let args = |v: serde_json::Value| v.as_object().unwrap().clone();
+    let list = a
+        .execute("kode.list", &args(serde_json::json!({})), &no)
+        .unwrap();
+    assert!(list.contains("a.txt") && !list.contains(".env"));
+    let hits = a
+        .execute(
+            "kode.search",
+            &args(serde_json::json!({"query":"needle"})),
+            &no,
+        )
+        .unwrap();
+    assert!(hits.contains("a.txt:2:") && !hits.contains("secret"));
+    assert!(a
+        .execute("kode.git", &args(serde_json::json!({"what":"push"})), &no)
+        .is_err());
+    assert!(a
+        .execute(
+            "kode.git",
+            &args(serde_json::json!({"what":"status","path":"../x"})),
+            &no
+        )
+        .is_err());
+}

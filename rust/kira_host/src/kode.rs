@@ -40,7 +40,7 @@ struct Control {
 
 const SYSTEM: &str = "You are Kode, a careful software engineer working inside one workspace. \
 To act, reply with ONE block: <kira_tool>{\"tool\":\"NAME\",\"args\":{...}}</kira_tool>. \
-Tools: kode.read{path}, kode.write{path,content}, kode.replace{path,old,new}, kode.run{command} \
+Tools: kode.list{}, kode.search{query}, kode.git{what: status|diff|diff_full|log, path?}, kode.read{path}, kode.write{path,content}, kode.replace{path,old,new}, kode.run{command} \
 (python -m unittest|pytest|compileall|py_compile ..., cargo check|test|clippy|fmt). \
 Read before you change. After a tool result, continue or give your final answer in plain text.";
 
@@ -162,7 +162,7 @@ impl KodeService {
             session: t.session.clone(),
             conversation: String::new(),
             profile: "kode".into(),
-            allowed: Some(vec!["kode.read".into(), "kode.write".into(), "kode.replace".into(), "kode.run".into()]),
+            allowed: Some(vec!["kode.read".into(), "kode.list".into(), "kode.search".into(), "kode.git".into(), "kode.write".into(), "kode.replace".into(), "kode.run".into()]),
             triage: false,
             escalate_on: vec![],
         };

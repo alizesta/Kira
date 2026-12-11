@@ -39,6 +39,13 @@ pub fn register(catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
         Permission::File,
         vec![s("path"), s("old"), s("new")],
     ))?;
+    catalogue.register(cap("kode.list", Permission::Read, vec![]))?;
+    catalogue.register(cap("kode.search", Permission::Read, vec![s("query")]))?;
+    catalogue.register(cap(
+        "kode.git",
+        Permission::Read,
+        vec![s("what"), ArgSpec::new("path", ArgType::Str, false)],
+    ))?;
     let mut run_cap = cap("kode.run", Permission::Elevated, vec![s("command")]);
     run_cap.timeout = RUN_TIMEOUT + Duration::from_secs(5);
     run_cap.verifies = true;
@@ -96,6 +103,60 @@ impl Adapter for KodeAdapter {
                     .replace(text(args, "path")?, text(args, "old")?, text(args, "new")?)
                     .map_err(ws_err)?;
                 Ok("replaced".into())
+            }
+            "kode.list" => Ok(self.workspace.list(500).map_err(ws_err)?.join("\n")),
+            "kode.search" => {
+                let hits = self
+                    .workspace
+                    .search(text(args, "query")?, 100)
+                    .map_err(ws_err)?;
+                Ok(if hits.is_empty() {
+                    "no matches".to_owned()
+                } else {
+                    hits.join("\n")
+                })
+            }
+            "kode.git" => {
+                // read-only, fixed argument shapes; never user-supplied flags
+                let mut argv: Vec<String> = match text(args, "what")? {
+                    "status" => vec!["status".into(), "--short".into()],
+                    "diff" => vec!["diff".into(), "--no-ext-diff".into(), "--stat".into()],
+                    "diff_full" => vec!["diff".into(), "--no-ext-diff".into()],
+                    "log" => vec!["log".into(), "--oneline".into(), "-n".into(), "20".into()],
+                    _ => {
+                        return Err(AdapterError::Failed(
+                            "git: use status, diff, diff_full or log".into(),
+                        ))
+                    }
+                };
+                if let Some(path) = args
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .filter(|p| !p.is_empty())
+                {
+                    self.workspace.resolve(path).map_err(ws_err)?;
+                    argv.push("--".into());
+                    argv.push(path.to_owned());
+                }
+                let out = run(
+                    "git",
+                    &argv,
+                    self.workspace.root(),
+                    Duration::from_secs(30),
+                    RUN_CAPTURE,
+                    cancel,
+                );
+                match out.exit {
+                    Exit::Code(0) => Ok(if out.tail.trim().is_empty() {
+                        "(clean)".into()
+                    } else {
+                        out.tail
+                    }),
+                    Exit::Code(c) => Err(AdapterError::Failed(format!("git exit {c}"))),
+                    Exit::Timeout => Err(AdapterError::Failed("timed out".into())),
+                    Exit::Cancelled => Err(AdapterError::Failed("cancelled".into())),
+                    Exit::SpawnFailed(m) => Err(AdapterError::Failed(format!("spawn failed: {m}"))),
+                }
             }
             "kode.run" => {
                 // whitespace-split argument list: never a shell string
