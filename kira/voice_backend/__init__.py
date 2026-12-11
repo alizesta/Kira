@@ -1,7 +1,6 @@
 """Qt-free Voice backend boundary.
 
-The package keeps imports lightweight; Qt-specific enumeration and listeners are
-passed to LegacyVoiceBackend by the application shell.
+The package keeps imports lightweight; Qt is not used here.
 """
 from .contracts import (
     DeviceStatus,
@@ -13,7 +12,6 @@ from .contracts import (
     VoiceError,
     VoiceEvent,
 )
-from .legacy import LegacyVoiceBackend
 from .rust import RustVoiceBackend
 from .routing import (
     VOICE_SETTINGS_SCHEMA_VERSION,
@@ -42,7 +40,6 @@ __all__ = [
     "DeviceStatus",
     "EndpointId",
     "EngineStatus",
-    "LegacyVoiceBackend",
     "RustVoiceBackend",
     "Levels",
     "NativeFlagResolver",
