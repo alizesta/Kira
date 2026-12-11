@@ -36,6 +36,7 @@ pub struct ReflectionTurn {
 pub struct ModelReflector {
     gateway: Arc<ModelGateway>,
     busy: Arc<AtomicBool>,
+    cancelled: Arc<AtomicBool>,
 }
 
 struct BusyGuard(Arc<AtomicBool>);
@@ -91,6 +92,7 @@ impl ModelReflector {
         Self {
             gateway,
             busy: Arc::new(AtomicBool::new(false)),
+            cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -121,6 +123,7 @@ impl ModelReflector {
         let (start_tx, start_rx) = std::sync::mpsc::sync_channel::<bool>(1);
         let worker_handle = handle.clone();
         let gateway = Arc::clone(&self.gateway);
+        let cancelled = Arc::clone(&self.cancelled);
         let spawned = std::thread::Builder::new()
             .name("kira-brain-reflection".into())
             .spawn(move || {
@@ -142,8 +145,7 @@ impl ModelReflector {
                     repeatable: false,
                     timeout: REFLECTION_TIMEOUT,
                 };
-                let cancel = AtomicBool::new(false);
-                let (outcome, _) = gateway.run(&turn.plan, &request, &cancel, &mut |_| {});
+                let (outcome, _) = gateway.run(&turn.plan, &request, &cancelled, &mut |_| {});
                 if let Outcome::Completed { text, .. } = outcome {
                     if let Some(result) = parse_model_reflection_response(&text) {
                         let _ = worker_handle.store_model_reflection_result(
@@ -172,6 +174,14 @@ impl ModelReflector {
         );
         let _ = start_tx.send(reserved);
         reserved
+    }
+}
+
+
+impl Drop for ModelReflector {
+    fn drop(&mut self) {
+        // ChatService/Host teardown cancels any in-flight background review.
+        self.cancelled.store(true, Ordering::Release);
     }
 }
 
