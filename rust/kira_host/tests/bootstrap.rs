@@ -139,6 +139,31 @@ fn full_turn_through_the_composition_root() {
 
 
 #[test]
+fn host_exposes_character_scoped_brain_status_and_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+
+    for character in ["kira", "ren", "mika"] {
+        let status = call(&host, "brain.status", json!({"character_id": character}));
+        assert_eq!(status["ok"], json!(true), "{status}");
+        assert_eq!(status["payload"]["turn"], json!(0));
+        assert_eq!(status["payload"]["hint_pending"], json!(false));
+        assert_eq!(status["payload"]["background_running"], json!([]));
+    }
+
+    let reset = call(&host, "brain.reset", json!({"character_id": "ren"}));
+    assert_eq!(reset["ok"], json!(true), "{reset}");
+    assert_eq!(reset["payload"]["reset"], json!(true));
+
+    let invalid = call(&host, "brain.status", json!({}));
+    assert_eq!(invalid["ok"], json!(false));
+    assert_eq!(invalid["error"]["code"], json!("invalid_argument"));
+
+    host.close();
+    runtime.shutdown();
+}
+
+#[test]
 fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
