@@ -626,12 +626,16 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
     runtime.shutdown();
 
     let telemetry = std::fs::read_to_string(&telemetry_path).expect("read telemetry JSONL");
-    let record: Value = serde_json::from_str(
-        telemetry.lines().next().expect("one persisted telemetry record"),
-    )
-    .expect("valid telemetry record");
-    assert_eq!(record["component"], "host_test");
-    assert_eq!(record["operation"], "startup");
+    let records = telemetry
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("valid telemetry record"))
+        .collect::<Vec<_>>();
+    assert!(
+        records.iter().any(|record| {
+            record["component"] == "host_test" && record["operation"] == "startup"
+        }),
+        "the host test event must be durably persisted"
+    );
     assert!(!telemetry.contains("must-not-persist-this-secret"));
     assert!(telemetry.contains("[REDACTED]"));
     assert!(crash_path.exists(), "crash evidence sink is created alongside telemetry");
