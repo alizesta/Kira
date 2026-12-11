@@ -798,7 +798,7 @@ impl Host {
                     .unwrap_or_default()
             });
         chat.attach_brain(BrainChatConfig {
-            handle: brain_handle,
+            handle: brain_handle.clone(),
             settings_for_character: settings_for_brain,
             memory: Arc::new(memory.clone()),
         })?;
@@ -840,6 +840,7 @@ impl Host {
         );
         crate::skills::register(&mut dispatcher, skills, cfg.data_dir.clone())?;
         crate::settings::register(&mut dispatcher, settings_handle)?;
+        crate::brain_reflection::register(&mut dispatcher, brain_handle)?;
         Ok((
             Self {
                 dispatcher,
