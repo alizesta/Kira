@@ -18,11 +18,47 @@ use kira_chat::context::Message;
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome};
 use kira_chat::route::Route;
 use kira_core::CharacterId;
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::{CommandRequest, IpcError};
+use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 const REFLECTION_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn command_character(r: &CommandRequest) -> Result<CharacterId, IpcError> {
+    let raw = r.payload.get("character_id").and_then(Value::as_str)
+        .ok_or_else(|| IpcError::new("invalid_argument", "Missing character scope", true))?;
+    CharacterId::new(raw.to_owned())
+        .map_err(|_| IpcError::new("invalid_argument", "Invalid character scope", true))
+}
+
+fn map_brain_error(error: kira_app::brain_runtime::BrainRuntimeError) -> IpcError {
+    match error {
+        kira_app::brain_runtime::BrainRuntimeError::NotReady =>
+            IpcError::new("feature_unavailable", "Brain is not ready", true),
+        kira_app::brain_runtime::BrainRuntimeError::Repository(_) =>
+            IpcError::new("internal_error", "Brain state could not be accessed", true),
+    }
+}
+
+/// Expose only character-scoped status and reset through the canonical IPC dispatcher.
+pub fn register(d: &mut Dispatcher, handle: BrainHandle) -> Result<(), String> {
+    let status_handle = handle.clone();
+    d.register("brain.status", Box::new(move |r| {
+        let character = command_character(r)?;
+        let status = status_handle.status(character, unix_now(), &[]).map_err(map_brain_error)?;
+        serde_json::to_value(status)
+            .map_err(|_| IpcError::new("internal_error", "Brain status could not be serialized", true))
+    }))?;
+
+    d.register("brain.reset", Box::new(move |r| {
+        let character = command_character(r)?;
+        handle.reset(character, unix_now()).map_err(map_brain_error)?;
+        Ok(json!({"reset": true}))
+    }))
+}
 
 /// Everything one review needs. Built by the chat pipeline after a completed, saved reply.
 pub struct ReflectionTurn {
