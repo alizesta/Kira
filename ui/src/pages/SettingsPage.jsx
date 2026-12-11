@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { SettingsWorkspace } from "@kira/settings";
-import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
+import { createBridgeSettingsClient } from "@kira/settings/bridge-client";
 import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { useI18n } from "@kira/i18n";
@@ -52,7 +52,7 @@ export default function SettingsPage({ lang = "en" }) {
       if (!bridge || typeof bridge.dispatch !== "function" || bridge === connectedBridge) return;
       connectedBridge = bridge;
 
-      const settingsClient = createQWebChannelSettingsClient(bridge);
+      const settingsClient = createBridgeSettingsClient(bridge);
       setClient(settingsClient);
       setDomainClient(createQWebChannelDomainClient(bridge));
       setError("");
@@ -67,11 +67,11 @@ export default function SettingsPage({ lang = "en" }) {
       });
     };
 
-    window.addEventListener("kira-qt-bridge-ready", connect);
+    window.addEventListener("kira-bridge-ready", connect);
     connect();
     return () => {
       active = false;
-      window.removeEventListener("kira-qt-bridge-ready", connect);
+      window.removeEventListener("kira-bridge-ready", connect);
     };
   }, [t.connectionFailed, setLocale]);
 

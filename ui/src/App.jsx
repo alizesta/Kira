@@ -4,7 +4,7 @@ import { NAVIGATION_ITEMS, resolvePage } from "./navigation/pageRegistry.js";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
-import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
+import { createBridgeSettingsClient } from "@kira/settings/bridge-client";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
@@ -111,7 +111,7 @@ function AppContent() {
     const loadSavedLocale = () => {
       const bridge = window.kiraBridge;
       if (!bridge || typeof bridge.dispatch !== "function") return;
-      const client = createQWebChannelSettingsClient(bridge);
+      const client = createBridgeSettingsClient(bridge);
       void client.get(["ui_lang", "ui_font_scale", "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion"]).then(snapshot => {
         const values = snapshot?.values && typeof snapshot.values === "object" ? snapshot.values : snapshot;
         if (!active) return;
@@ -122,11 +122,11 @@ function AppContent() {
         if (typeof values.ui_reduce_motion === "boolean") setReduceMotion(values.ui_reduce_motion);
       }).catch(() => {});
     };
-    window.addEventListener("kira-qt-bridge-ready", loadSavedLocale);
+    window.addEventListener("kira-bridge-ready", loadSavedLocale);
     loadSavedLocale();
     return () => {
       active = false;
-      window.removeEventListener("kira-qt-bridge-ready", loadSavedLocale);
+      window.removeEventListener("kira-bridge-ready", loadSavedLocale);
     };
   }, [setLocale, setFontScale, setHighContrast, setReduceTransparency, setReduceMotion]);
 
@@ -144,12 +144,12 @@ function AppContent() {
       if (resolvePage(pageId)) setActivePage(pageId);
     };
     window.addEventListener("kira-shell-navigate", nativeNavigate);
-    window.addEventListener("kira-qt-bridge-ready", activateNativePage);
+    window.addEventListener("kira-bridge-ready", activateNativePage);
     window.dispatchEvent(new CustomEvent("kira-page-activated", { detail: { pageId: activePage } }));
     activateNativePage();
     return () => {
       window.removeEventListener("kira-shell-navigate", nativeNavigate);
-      window.removeEventListener("kira-qt-bridge-ready", activateNativePage);
+      window.removeEventListener("kira-bridge-ready", activateNativePage);
       window.dispatchEvent(new CustomEvent("kira-page-deactivated", { detail: { pageId: activePage } }));
       if (nativeLifecycleActive) {
         try { window.kiraShell?.notifyPageLifecycle?.(activePage, false); } catch { /* Ignore host teardown races. */ }

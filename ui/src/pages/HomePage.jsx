@@ -91,10 +91,10 @@ export default function HomePage({ onSelectCharacter }) {
     let active = true;
     const refresh = () => { if (active) void load(); };
     refresh();
-    window.addEventListener("kira-qt-bridge-ready", refresh);
+    window.addEventListener("kira-bridge-ready", refresh);
     return () => {
       active = false;
-      window.removeEventListener("kira-qt-bridge-ready", refresh);
+      window.removeEventListener("kira-bridge-ready", refresh);
     };
   }, [load]);
 

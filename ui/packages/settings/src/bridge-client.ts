@@ -117,7 +117,7 @@ export interface QWebChannelDispatchBridge {
 }
 
 /** Create a Settings client for the actual Qt WebChannel callback contract. */
-export function createQWebChannelSettingsClient(
+export function createBridgeSettingsClient(
   bridge: QWebChannelDispatchBridge
 ): SettingsClient {
   let sequence = 0;

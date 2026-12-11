@@ -287,11 +287,11 @@ export default function VoicePage() {
       void load(api);
     };
     const onReady = () => connect();
-    window.addEventListener("kira-qt-bridge-ready", onReady);
+    window.addEventListener("kira-bridge-ready", onReady);
     connect();
     return () => {
       active = false;
-      window.removeEventListener("kira-qt-bridge-ready", onReady);
+      window.removeEventListener("kira-bridge-ready", onReady);
       bridgeRef.current = null;
       clientRef.current = null;
       setClientReady(false);

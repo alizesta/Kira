@@ -613,11 +613,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (active) setTrayAvailable(false);
       });
     };
-    window.addEventListener("kira-qt-bridge-ready", ready);
+    window.addEventListener("kira-bridge-ready", ready);
     ready();
     return () => {
       active = false;
-      window.removeEventListener("kira-qt-bridge-ready", ready);
+      window.removeEventListener("kira-bridge-ready", ready);
     };
   }, [callShell]);
 

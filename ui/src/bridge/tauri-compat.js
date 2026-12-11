@@ -145,6 +145,6 @@ export function installTauriCompatibilityBridge() {
     eventReceived: createEventSignal(eventApi)
   };
 
-  window.dispatchEvent(new Event("kira-qt-bridge-ready"));
+  window.dispatchEvent(new Event("kira-bridge-ready"));
   return true;
 }
