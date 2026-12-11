@@ -6,9 +6,10 @@
 //! * `fetch`       — the bounded manual-redirect fetch algorithm behind an `HttpTransport` port;
 //! * `privacy`     — outbound query / address secret and private-data refusal;
 //! * `provenance`  — only user-written or same-research addresses may be opened;
-//! * `mcp`         — `kira_mcp.json` reader and JSON-RPC/MCP message rules (no process, no socket).
+//! * `mcp`         — `kira_mcp.json` reader and JSON-RPC/MCP message rules and the stdio client adapter.
 //!
-//! No socket is opened here. Real network access is an adapter that implements the ports.
+//! No socket is opened here (the stdio MCP adapter spawns a child process, nothing else does). Real
+//! network access is an adapter that implements the ports.
 pub mod error;
 pub mod fetch;
 pub mod mcp;
