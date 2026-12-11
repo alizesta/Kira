@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { GlassButton, GlassField, GlassPanel, GlassSelect, GlassSlider, GlassSwitch, GlassTabs } from "@kira/glass";
 import { useI18n, type FontScale } from "@kira/i18n";
 import type { CSSProperties } from "react";
@@ -41,6 +41,7 @@ export interface SettingsClient {
   setSecret(secretKey: "tavily_api_key" | "provider_api_key", providerId: string | undefined, value: string): Promise<SettingsWriteResult>;
   reset(input: { key?: string; group?: string; characterId?: string }): Promise<{ reset: string[] }>;
   export(): Promise<unknown>;
+  import(document: unknown): Promise<{ imported_keys: string[]; revision: number; warnings: string[] }>;
 }
 
 const GROUPS: Array<{ id: SettingGroup | "help"; en: string; fa: string }> = [
@@ -535,6 +536,7 @@ export function SettingsWorkspace({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [loadError, setLoadError] = useState("");
+  const importInputRef = useRef<HTMLInputElement>(null);
   const availableGroups = useMemo(
     () => visibleGroups ? GROUPS.filter(item => visibleGroups.includes(item.id)) : GROUPS,
     [visibleGroups]
@@ -670,6 +672,37 @@ export function SettingsWorkspace({
     }
   };
 
+  const importSettings = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setStatus(fa ? "حجم فایل تنظیمات نباید بیشتر از ۲ مگابایت باشد." : "Settings file must be 2 MB or smaller.");
+      return;
+    }
+    if (!window.confirm(fa
+      ? "تنظیمات موجود با فایل انتخاب‌شده جایگزین می‌شوند. کلیدهای API از فایل وارد نمی‌شوند. ادامه می‌دهید؟"
+      : "Current settings may be replaced by this file. API credentials are never imported. Continue?")) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const document: unknown = JSON.parse(await file.text());
+      const result = await client.import(document);
+      await loadValues(catalog);
+      const warningText = result.warnings.length
+        ? (fa ? " هشدارها: " : " Warnings: ") + result.warnings.join("; ")
+        : "";
+      setStatus((fa
+        ? `تنظیمات وارد شد: ${result.imported_keys.length} مورد.`
+        : `Settings imported: ${result.imported_keys.length} entries.`) + warningText);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const tabs = availableGroups.map(item => ({ id: item.id, label: fa ? item.fa : item.en }));
   const style = { "--kira-settings-direction": direction } as CSSProperties;
 
@@ -683,6 +716,8 @@ export function SettingsWorkspace({
         <GlassField value={query} aria-label={fa ? "جست‌وجوی تنظیمات" : "Search settings"} dir="auto"
           placeholder={fa ? "جست‌وجو..." : "Search settings..."}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
+        <input ref={importInputRef} type="file" accept=".json,application/json" hidden onChange={event => void importSettings(event)} />
+        <GlassButton disabled={busy} onClick={() => importInputRef.current?.click()}>{fa ? "ورودی" : "Import"}</GlassButton>
         <GlassButton disabled={busy} onClick={() => void exportSettings()}>{fa ? "خروجی" : "Export"}</GlassButton>
       </div>
     </header>
