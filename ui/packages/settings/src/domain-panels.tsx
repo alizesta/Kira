@@ -1083,6 +1083,7 @@ function HelpDiagnosticsPanel({
   client, fa
 }: Pick<DomainPanelProps, "client" | "fa">) {
   const [snapshot, setSnapshot] = useState<unknown>(null);
+  const [telemetrySnapshot, setTelemetrySnapshot] = useState<unknown>(null);
   const [mcpSnapshot, setMcpSnapshot] = useState<unknown>(null);
   const [consoleSnapshot, setConsoleSnapshot] = useState<unknown>(null);
   const [consoleQuery, setConsoleQuery] = useState("");
@@ -1105,20 +1106,22 @@ function HelpDiagnosticsPanel({
   const refresh = async () => {
     setBusy(true);
     setStatus("");
-    const [diagnostics, mcp, consoleResult] = await Promise.allSettled([
+    const [diagnostics, telemetry, mcp, consoleResult] = await Promise.allSettled([
       client.call("diagnostics.snapshot"),
+      client.call("telemetry.status"),
       client.call("mcp.list"),
       client.call("console.snapshot", { limit: 500, query: consoleQuery, level: consoleLevel })
     ]);
     if (diagnostics.status === "fulfilled") setSnapshot(diagnostics.value);
+    if (telemetry.status === "fulfilled") setTelemetrySnapshot(telemetry.value);
     if (mcp.status === "fulfilled") setMcpSnapshot(mcp.value);
     if (consoleResult.status === "fulfilled") setConsoleSnapshot(consoleResult.value);
-    const failures = [diagnostics, mcp, consoleResult].filter(result => result.status === "rejected");
+    const failures = [diagnostics, telemetry, mcp, consoleResult].filter(result => result.status === "rejected");
     if (failures.length) {
       const first = failures[0];
       setStatus(first.status === "rejected" ? errorMessage(first.reason, fa) : "");
     } else {
-      setStatus(fa ? "اطلاعات عیب‌یابی، MCP و لاگ‌ها بارگذاری شد." : "Diagnostics, MCP registry and console logs loaded.");
+      setStatus(fa ? "اطلاعات عیب‌یابی، تله‌متری، MCP و لاگ‌ها بارگذاری شد." : "Diagnostics, telemetry counters, MCP registry and console logs loaded.");
     }
     setBusy(false);
   };
@@ -1160,7 +1163,8 @@ function HelpDiagnosticsPanel({
       const document = {
         format: "kira-redacted-diagnostics-v1",
         exported_at: new Date().toISOString(),
-        diagnostics: snapshotValue
+        diagnostics: snapshotValue,
+        telemetry: telemetrySnapshot
       };
       await writeTextFile(filePath, JSON.stringify(document, null, 2));
       setStatus(fa ? "گزارش عیب‌یابی پاک‌سازی‌شده ذخیره شد." : "Redacted diagnostics report exported.");
@@ -1196,6 +1200,14 @@ function HelpDiagnosticsPanel({
     {snapshot !== null && <>
       <h4>{fa ? "وضعیت Runtime" : "Runtime diagnostics"}</h4>
       <pre className="kira-domain-json">{JSON.stringify(snapshot, null, 2)}</pre>
+    </>}
+    {telemetrySnapshot !== null && <>
+      <h4>{fa ? "شمارنده‌های تله‌متری" : "Telemetry counters"}</h4>
+      <div className="kira-domain-two-col">
+        <div><strong>{fa ? "رویدادهای ازدست‌رفته" : "Dropped events"}</strong><p>{String(asRecord(telemetrySnapshot).dropped_events ?? "—")}</p></div>
+        <div><strong>{fa ? "خطاهای Sink" : "Sink failures"}</strong><p>{String(asRecord(telemetrySnapshot).sink_failures ?? "—")}</p></div>
+      </div>
+      <small>{fa ? "فقط شمارنده‌های تجمیعی؛ محتوای رویدادها نمایش داده نمی‌شود." : "Aggregate counters only; event contents are not exposed."}</small>
     </>}
     {mcpSnapshot !== null && <>
       <h4>{fa ? "رجیستری MCP" : "MCP registry"}</h4>
