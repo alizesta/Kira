@@ -32,6 +32,13 @@ Owner check: `cargo test -p kira-host` (host unit tests + `tests/chat.rs`).
 ## Rollback
 Revert the three commits.
 
+## Follow-up hardening (ChatGPT, 2026-12-11)
+
+- The worker is now created behind a one-shot gate before reserving the durable budget. If OS thread creation fails, no reflection-budget slot is consumed; the provider call cannot start until reservation succeeds.
+- `ModelReflector` now owns a shared cancellation token and signals cancellation when its ChatService/Host owner is dropped, so an in-flight `ModelGateway` call can stop during host teardown.
+- Commits: `c46657464d349654c4946ea9fd1676a5f8ed3b78`, `ed64bff1c90ab260a771b92911f832eba00b03f1`, `1844a9f77309656775344754a28576b51cedd774`.
+- Source-reviewed only; Cargo tests, Clippy and formatting were not run.
+
 ## Still open in KRP-027
 Host/Tauri status + reset commands and the React Settings UI for Brain (needs a schema change and codegen
 run); tool outcomes into review (KRP-018); one-writer cutover from the shadow store.
