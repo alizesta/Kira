@@ -30,7 +30,10 @@ fn serve(response: &'static str) -> (String, Arc<Mutex<String>>) {
                     let want = text[..head_end]
                         .to_lowercase()
                         .lines()
-                        .find_map(|l| l.strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .find_map(|l| {
+                            l.strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
                         .unwrap_or(0);
                     if buf.len() >= head_end + 4 + want {
                         break;

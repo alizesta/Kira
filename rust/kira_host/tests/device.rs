@@ -286,3 +286,21 @@ fn model_install_rejects_unknown_and_cancel_is_idempotent() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn startup_and_command_latency_stay_inside_budget() {
+    let t = std::time::Instant::now();
+    let (_d, h, mut rt) = host();
+    let startup = t.elapsed();
+    let t = std::time::Instant::now();
+    for _ in 0..200 {
+        let r = call(&h, "session.list", json!({}));
+        assert_eq!(r["ok"], true);
+    }
+    let per_call = t.elapsed() / 200;
+    eprintln!("startup={startup:?} per_call={per_call:?}");
+    assert!(startup < std::time::Duration::from_secs(5), "{startup:?}");
+    assert!(per_call < std::time::Duration::from_millis(50), "{per_call:?}");
+    h.close();
+    rt.shutdown();
+}
