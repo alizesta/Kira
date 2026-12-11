@@ -147,6 +147,27 @@ impl LocalVoiceRuntime{
   Self::open_with_tts_engine(config, move |output_spec| PiperWavAdapter::new(piper, output_spec))
  }
 
+ /// Opens the production Piper backend and reports child-process exits through a
+ /// non-blocking observer without coupling the audio crate to application diagnostics.
+ pub fn open_with_piper_exit_observer<F>(
+  config: LocalVoiceConfig,
+  observer: F,
+ ) -> AudioResult<Self>
+ where
+  F: Fn(Option<i32>) + Send + Sync + 'static,
+ {
+  config.validate()?;
+  let piper = PiperProcessBackend::new(
+   config.python_path.clone(),
+   config.project_root.clone(),
+   config.temp_dir.clone(),
+   Duration::from_secs(120),
+   Duration::from_secs(config.tts_timeout_seconds),
+  )?
+  .with_exit_observer(observer);
+  Self::open_with_tts_engine(config, move |output_spec| PiperWavAdapter::new(piper, output_spec))
+ }
+
  /// Opens the one local capture/playback runtime with an injected TTS engine router.
  /// The supplied engine still runs behind the same bounded TTS scheduler and device owner.
  pub fn open_with_tts_engine<E, F>(config: LocalVoiceConfig, engine_factory: F) -> AudioResult<Self>
