@@ -80,12 +80,12 @@ impl DeviceInventoryHandle {
         let (snapshot, _) = match self.shared.changed.wait_timeout_while(
             snapshot,
             timeout,
-            |current| current.generation <= after && !current.available && current.last_error.is_none(),
+            |current| current.generation <= after,
         ) {
             Ok(result) => result,
             Err(poisoned) => poisoned.into_inner(),
         };
-        (snapshot.generation > after || snapshot.last_error.is_some()).then(|| snapshot.clone())
+        (snapshot.generation > after).then(|| snapshot.clone())
     }
 }
 
