@@ -46,3 +46,11 @@ Do not mark KRP-020 complete until these gates have actual evidence. No Python S
 ## Rollback
 
 Revert only the KRP-020-owned Settings implementation, schema projection and tests together. The source work has not modified the user's installed settings or credential files. Never roll back or overwrite concurrent KRP-019 capability work.
+
+## Host composition regression — Settings Runtime IPC (2026-12-12)
+
+- Added `host_settings_reads_and_writes_through_the_runtime_owned_service` to `rust/kira_host/tests/bootstrap.rs`.
+- The integration test starts the real Host/Runtime against a temporary data directory, reads the canonical `appearance.glow` default, writes a new validated integer value through `settings.set`, checks the returned revision and value, then reads it back through `settings.get`.
+- This verifies the existing Host registration path uses the Runtime-owned Settings service; it does not bypass the transitional authorizer and does not test protected settings/import grants.
+- Commit: `2af51174aaa03715f80ef58a1b3a65a73ce4c0b5`.
+- Test authored but not run: no Cargo/rustc or local checkout is available. Existing 41 focused Settings unit tests also remain unrun; no Actions were triggered.
