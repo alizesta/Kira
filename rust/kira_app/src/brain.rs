@@ -922,14 +922,14 @@ mod tests {
 
     #[test]
     fn disabled_reflection_does_not_query_the_memory_name_reader() {
-        struct CountingReader(std::cell::Cell<u32>);
+        struct CountingReader(std::sync::atomic::AtomicU32);
         impl UserNameReader for CountingReader {
             fn current_user_name(&self, _character_id: &kira_core::CharacterId) -> Result<Option<String>, UserNameLookupUnavailable> {
-                self.0.set(self.0.get() + 1);
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 Ok(Some("Ali".into()))
             }
         }
-        let reader = CountingReader(std::cell::Cell::new(0));
+        let reader = CountingReader(std::sync::atomic::AtomicU32::new(0));
         let mut state = BrainStateDocument::empty(kira_core::CharacterId::new("ren").unwrap());
         let decision = BrainDecision {
             reflection: ReflectionMode::Off,
@@ -946,7 +946,7 @@ mod tests {
             10_000.0,
             &mut state,
         );
-        assert_eq!(reader.0.get(), 0);
+        assert_eq!(reader.0.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[test]
