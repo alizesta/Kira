@@ -1458,6 +1458,30 @@
       ],
       "additionalProperties": false
     },
+    "brain.status": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["character_id"],
+      "additionalProperties": false
+    },
+    "brain.reset": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["character_id"],
+      "additionalProperties": false
+    },
     "console.snapshot": {
       "description": "Return a bounded, redacted tail of the in-process runtime console.",
       "properties": {
