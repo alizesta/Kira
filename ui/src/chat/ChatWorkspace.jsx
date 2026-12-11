@@ -687,11 +687,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
       if (type === "chat.code_output") {
         const payload = event.payload || {};
         const outputText = String(payload.text || "").trim();
+        if (payload.kind === "approval" && payload.run_id) {
+          const approved = window.confirm(outputText || "Kode approval");
+          void call("coding.approve", {
+            session_id: activeSessionRef.current,
+            character_id: "kira",
+            run_id: String(payload.run_id),
+            approved
+          }, "kira").catch(() => {});
+        }
         if (outputText) {
           setKodeOutputs(current => [...current, {
             id: "kode-output-" + String(envelope.event?.event_id || Date.now()),
             role: "assistant",
-            kind: String(payload.role || "assistant"),
+            kind: String(payload.kind || payload.role || "assistant"),
             text: outputText,
             createdAt: envelope.event?.timestamp || null
           }]);
@@ -968,6 +977,18 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setBusy(true);
       setStreamingText("");
       streamSequence.current = 0;
+      const kodeMatch = /^\/kode\s+(.+?)\s*\|\s*([\s\S]+)$/i.exec(messageText.trim());
+      if (kodeMatch && activeCharacterRef.current === "kira") {
+        setMessages(current => current.filter(item => item.id !== optimistic.id));
+        setBusy(false);
+        await call("coding.start", {
+          session_id: activeSessionRef.current,
+          character_id: "kira",
+          workspace: kodeMatch[1],
+          task: kodeMatch[2]
+        }, "kira");
+        return;
+      }
       const result = await call("chat.submit_message", {
         session_id: activeSessionRef.current,
         character_id: activeCharacterRef.current,
