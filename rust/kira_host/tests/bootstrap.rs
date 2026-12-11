@@ -139,6 +139,22 @@ fn full_turn_through_the_composition_root() {
 
 
 #[test]
+fn host_exposes_only_aggregate_telemetry_counters() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+
+    let response = call(&host, "telemetry.status", json!({}));
+    assert_eq!(response["ok"], json!(true), "{response}");
+    assert!(response["payload"]["dropped_events"].is_number());
+    assert!(response["payload"]["sink_failures"].is_number());
+    assert!(response["payload"].get("events").is_none());
+    assert!(response["payload"].get("records").is_none());
+
+    host.close();
+    runtime.shutdown();
+}
+
+#[test]
 fn host_exposes_character_scoped_brain_status_and_reset() {
     let dir = tempfile::tempdir().unwrap();
     let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
