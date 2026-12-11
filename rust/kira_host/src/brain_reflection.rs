@@ -14,6 +14,7 @@ use kira_app::brain::{
     MODEL_REFLECTION_PROMPT,
 };
 use kira_app::brain_runtime::BrainHandle;
+use kira_app::cancel::CancelToken;
 use kira_chat::context::Message;
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome};
 use kira_chat::route::Route;
@@ -22,7 +23,7 @@ use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const REFLECTION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -72,14 +73,19 @@ pub struct ReflectionTurn {
 pub struct ModelReflector {
     gateway: Arc<ModelGateway>,
     busy: Arc<AtomicBool>,
-    cancelled: Arc<AtomicBool>,
+    active_cancel: Arc<Mutex<Option<CancelToken>>>,
 }
 
-struct BusyGuard(Arc<AtomicBool>);
+struct BusyGuard {
+    busy: Arc<AtomicBool>,
+    active_cancel: Arc<Mutex<Option<CancelToken>>>,
+}
 
 impl Drop for BusyGuard {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        let mut active = self.active_cancel.lock().unwrap_or_else(|error| error.into_inner());
+        active.take();
+        self.busy.store(false, Ordering::Release);
     }
 }
 
@@ -128,7 +134,7 @@ impl ModelReflector {
         Self {
             gateway,
             busy: Arc::new(AtomicBool::new(false)),
-            cancelled: Arc::new(AtomicBool::new(false)),
+            active_cancel: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -139,6 +145,7 @@ impl ModelReflector {
         handle: &BrainHandle,
         memory: Arc<dyn UserNameReader>,
         turn: ReflectionTurn,
+        request_cancel: CancelToken,
     ) -> bool {
         if turn.plan.is_empty()
             || looks_secret_bearing(&turn.user_text)
@@ -153,20 +160,30 @@ impl ModelReflector {
         {
             return false;
         }
-        let guard = BusyGuard(Arc::clone(&self.busy));
+        let worker_cancel = request_cancel.child();
+        let worker_flag = worker_cancel.flag();
+        *self.active_cancel.lock().unwrap_or_else(|error| error.into_inner()) =
+            Some(worker_cancel.clone());
+        let guard = BusyGuard {
+            busy: Arc::clone(&self.busy),
+            active_cancel: Arc::clone(&self.active_cancel),
+        };
         // Start the worker behind a one-shot gate first. This avoids consuming a
         // durable reflection-budget slot when the OS refuses to create the thread.
         let (start_tx, start_rx) = std::sync::mpsc::sync_channel::<bool>(1);
         let worker_handle = handle.clone();
         let gateway = Arc::clone(&self.gateway);
-        let cancelled = Arc::clone(&self.cancelled);
+        let worker_cancel_for_thread = worker_cancel.clone();
+        let worker_flag_for_thread = worker_flag.clone();
         let (reserve_character, reserve_decision, reserve_reply) =
             (turn.character.clone(), turn.decision.clone(), turn.reply.clone());
         let spawned = std::thread::Builder::new()
             .name("kira-brain-reflection".into())
             .spawn(move || {
                 let _guard = guard;
-                if !matches!(start_rx.recv(), Ok(true)) {
+                if !matches!(start_rx.recv(), Ok(true))
+                    || worker_cancel_for_thread.is_cancelled()
+                {
                     return;
                 }
                 let facts: Vec<String> = memory
@@ -183,7 +200,7 @@ impl ModelReflector {
                     repeatable: false,
                     timeout: REFLECTION_TIMEOUT,
                 };
-                let (outcome, _) = gateway.run(&turn.plan, &request, &cancelled, &mut |_| {});
+                let (outcome, _) = gateway.run(&turn.plan, &request, &worker_flag_for_thread, &mut |_| {});
                 if let Outcome::Completed { text, .. } = outcome {
                     if let Some(result) = parse_model_reflection_response(&text) {
                         let _ = worker_handle.store_model_reflection_result(
@@ -200,26 +217,30 @@ impl ModelReflector {
         }
 
         // No provider call can start until the durable per-character budget commits.
-        let reserved = matches!(
-            handle.reserve_model_reflection(
-                reserve_character,
-                &reserve_decision,
-                &reserve_reply,
-                false,
-                unix_now(),
-            ),
-            Ok(true)
-        );
-        let _ = start_tx.send(reserved);
-        reserved
+        let reserved = !worker_cancel.is_cancelled()
+            && matches!(
+                handle.reserve_model_reflection(
+                    reserve_character,
+                    &reserve_decision,
+                    &reserve_reply,
+                    false,
+                    unix_now(),
+                ),
+                Ok(true)
+            );
+        let should_start = reserved && !worker_cancel.is_cancelled();
+        let _ = start_tx.send(should_start);
+        should_start
     }
 }
 
 
 impl Drop for ModelReflector {
     fn drop(&mut self) {
-        // ChatService/Host teardown cancels any in-flight background review.
-        self.cancelled.store(true, Ordering::Release);
+        // ChatService/Host teardown cancels the active child of its originating request.
+        if let Some(active) = self.active_cancel.lock().unwrap_or_else(|error| error.into_inner()).take() {
+            active.cancel();
+        }
     }
 }
 
