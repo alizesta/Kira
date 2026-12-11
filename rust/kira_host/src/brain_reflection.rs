@@ -116,23 +116,18 @@ impl ModelReflector {
             return false;
         }
         let guard = BusyGuard(Arc::clone(&self.busy));
-        // The budget slot is reserved before any provider call; `false` or an error means no request.
-        match handle.reserve_model_reflection(
-            turn.character.clone(),
-            &turn.decision,
-            &turn.reply,
-            false,
-            unix_now(),
-        ) {
-            Ok(true) => {}
-            _ => return false,
-        }
+        // Start the worker behind a one-shot gate first. This avoids consuming a
+        // durable reflection-budget slot when the OS refuses to create the thread.
+        let (start_tx, start_rx) = std::sync::mpsc::sync_channel::<bool>(1);
         let handle = handle.clone();
         let gateway = Arc::clone(&self.gateway);
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("kira-brain-reflection".into())
             .spawn(move || {
                 let _guard = guard;
+                if start_rx.recv() != Ok(true) {
+                    return;
+                }
                 let facts: Vec<String> = memory
                     .current_user_name(&turn.character)
                     .ok()
@@ -159,8 +154,24 @@ impl ModelReflector {
                         );
                     }
                 }
-            })
-            .is_ok()
+            });
+        if spawned.is_err() {
+            return false;
+        }
+
+        // No provider call can start until the durable per-character budget commits.
+        let reserved = matches!(
+            handle.reserve_model_reflection(
+                turn.character.clone(),
+                &turn.decision,
+                &turn.reply,
+                false,
+                unix_now(),
+            ),
+            Ok(true)
+        );
+        let _ = start_tx.send(reserved);
+        reserved
     }
 }
 
