@@ -139,6 +139,33 @@ fn full_turn_through_the_composition_root() {
 
 
 #[test]
+fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+
+    let initial = call(&host, "settings.get", json!({"keys": ["appearance.glow"]}));
+    assert_eq!(initial["ok"], json!(true), "{initial}");
+    assert_eq!(initial["payload"]["values"]["appearance.glow"], json!(58));
+
+    let written = call(
+        &host,
+        "settings.set",
+        json!({"key": "appearance.glow", "value": 73}),
+    );
+    assert_eq!(written["ok"], json!(true), "{written}");
+    assert_eq!(written["payload"]["key"], json!("appearance.glow"));
+    assert_eq!(written["payload"]["value"], json!(73));
+    assert!(written["payload"]["revision"].is_number());
+
+    let reread = call(&host, "settings.get", json!({"keys": ["appearance.glow"]}));
+    assert_eq!(reread["ok"], json!(true), "{reread}");
+    assert_eq!(reread["payload"]["values"]["appearance.glow"], json!(73));
+
+    host.close();
+    runtime.shutdown();
+}
+
+#[test]
 fn host_exposes_only_aggregate_telemetry_counters() {
     let dir = tempfile::tempdir().unwrap();
     let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
