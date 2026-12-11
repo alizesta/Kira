@@ -143,8 +143,29 @@ where
             Ok(json!({"reset": w.reset, "revision": w.revision}))
         }),
     )?;
+    let export_handle = h.clone();
     d.register(
         "settings.export",
-        Box::new(move |_| Ok(json!({"document": h.with(|st| Ok(st.export())).map_err(map)?}))),
+        Box::new(move |_| {
+            Ok(json!({"document": export_handle.with(|st| Ok(st.export())).map_err(map)?}))
+        }),
+    )?;
+    d.register(
+        "settings.import",
+        Box::new(move |r| {
+            let document = r
+                .payload
+                .get("document")
+                .cloned()
+                .ok_or_else(|| IpcError::new("invalid_argument", "Missing settings document", false))?;
+            let result = h
+                .with(|st| st.import(&document))
+                .map_err(map)?;
+            Ok(json!({
+                "imported_keys": result.imported_keys,
+                "revision": result.revision,
+                "warnings": result.warnings
+            }))
+        }),
     )
 }
