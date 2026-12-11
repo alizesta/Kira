@@ -119,13 +119,13 @@ impl ModelReflector {
         // Start the worker behind a one-shot gate first. This avoids consuming a
         // durable reflection-budget slot when the OS refuses to create the thread.
         let (start_tx, start_rx) = std::sync::mpsc::sync_channel::<bool>(1);
-        let handle = handle.clone();
+        let worker_handle = handle.clone();
         let gateway = Arc::clone(&self.gateway);
         let spawned = std::thread::Builder::new()
             .name("kira-brain-reflection".into())
             .spawn(move || {
                 let _guard = guard;
-                if start_rx.recv() != Ok(true) {
+                if !matches!(start_rx.recv(), Ok(true)) {
                     return;
                 }
                 let facts: Vec<String> = memory
@@ -146,7 +146,7 @@ impl ModelReflector {
                 let (outcome, _) = gateway.run(&turn.plan, &request, &cancel, &mut |_| {});
                 if let Outcome::Completed { text, .. } = outcome {
                     if let Some(result) = parse_model_reflection_response(&text) {
-                        let _ = handle.store_model_reflection_result(
+                        let _ = worker_handle.store_model_reflection_result(
                             turn.character.clone(),
                             &turn.decision,
                             &result,
