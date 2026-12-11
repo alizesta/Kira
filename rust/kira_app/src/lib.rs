@@ -34,7 +34,7 @@ pub enum AppError {
     Duplicate(String),
     MissingDependency { service: String, dependency: String },
     Cycle(String),
-    Recovery { service: String, reason: String },
+    Recovery { service: &'static str, reason: String },
     Start { service: String, reason: String },
     NotReady,
     AlreadyStarted,
@@ -220,7 +220,7 @@ impl Runtime {
         for &i in &self.order {
             let s = &mut self.services[i];
             s.recover().map_err(|reason| AppError::Recovery {
-                service: s.name().into(),
+                service: s.name(),
                 reason,
             })?;
         }
