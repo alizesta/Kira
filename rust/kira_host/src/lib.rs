@@ -10,6 +10,7 @@ pub mod history;
 pub mod identity;
 pub mod kode;
 pub mod memory;
+pub mod model_install;
 pub mod news;
 pub mod providers;
 pub mod settings;

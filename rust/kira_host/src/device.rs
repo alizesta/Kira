@@ -817,8 +817,6 @@ where
         }),
     )?;
     for (n, w) in [
-        ("voice.install_model", "voice model installation"),
-        ("voice.cancel_model_install", "voice model installation"),
         ("voice.transcribe_file", "speech recognition"),
     ] {
         keyed(d, n, w)?;
@@ -1073,6 +1071,37 @@ where
             Ok(json!({"available": status.phase == VoicePhase::Ready, "events": events}))
         }),
     )?;
+    let install_state = crate::model_install::InstallState::default();
+    let catalog_install = install_state.clone();
+    let start_install = install_state.clone();
+    let start_dir = data_dir.clone();
+    d.register(
+        "voice.install_model",
+        Box::new(move |r| {
+            let model = p(r, "model_id").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            if crate::model_install::files_for(&model).is_none() {
+                return Err(invalid("unknown model"));
+            }
+            let cache = std::env::var_os("HF_HUB_CACHE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| start_dir.join("huggingface").join("hub"));
+            if !crate::model_install::start(&start_install, model.clone(), cache) {
+                return Err(IpcError::new("voice_task_busy", "a model install is already running", true));
+            }
+            Ok(json!({"accepted": true, "engine_id": "shenava", "model_id": model}))
+        }),
+    )?;
+    let cancel_install = install_state.clone();
+    d.register(
+        "voice.cancel_model_install",
+        Box::new(move |_| {
+            let running = cancel_install.running.load(std::sync::atomic::Ordering::SeqCst);
+            if running {
+                cancel_install.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(json!({"cancelled": running}))
+        }),
+    )?;
     let catalog_dir = data_dir.clone();
     d.register(
         "voice.model_catalog",
@@ -1090,7 +1119,9 @@ where
                 json!({"engine_id": "shenava", "model_id": id, "label": label, "installed": installed})
             })
             .collect();
-            Ok(json!({"available": true, "installable": false, "models": models}))
+            let (running, last) = catalog_install.status();
+            Ok(json!({"available": true, "installable": true, "models": models,
+                "install": {"running": running, "last": last}}))
         }),
     )?;
     let c = console.clone();

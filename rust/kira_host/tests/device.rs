@@ -216,7 +216,7 @@ fn console_records_failures_filters_and_clears() {
         "providers.set_default_route",
         json!({"route_id":"nope"}),
     );
-    call(&h, "voice.cancel_model_install", json!({}));
+    call(&h, "voice.transcribe_file", json!({"filename":"a.wav","audio_b64":"A".repeat(80)}));
     let all = call(&h, "console.snapshot", json!({}));
     assert_eq!(
         all["payload"]["entries"].as_array().unwrap().len(),
@@ -271,7 +271,18 @@ fn model_catalog_reports_known_asr_models_and_whether_they_are_installed() {
     let models = out["payload"]["models"].as_array().unwrap();
     assert_eq!(models.len(), 2);
     assert!(models.iter().all(|m| m["installed"] == false));
-    assert_eq!(out["payload"]["installable"], false);
+    assert_eq!(out["payload"]["installable"], true);
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
+fn model_install_rejects_unknown_and_cancel_is_idempotent() {
+    let (_d, h, mut rt) = host();
+    let bad = call(&h, "voice.install_model", json!({"engine_id":"shenava","model_id":"evil/repo"}));
+    assert_eq!(bad["ok"], false, "{bad}");
+    let c = call(&h, "voice.cancel_model_install", json!({}));
+    assert_eq!(c["payload"]["cancelled"], false, "{c}");
     h.close();
     rt.shutdown();
 }

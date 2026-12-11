@@ -23,6 +23,7 @@ kira-kode = { path = "../kira_kode" }
 kira-capability = { path = "../kira_capability" }
 kira-harness-core = { path = "../kira_harness_core" }
 serde_json = "1"
+ureq = { version = "2.10", default-features = false, features = ["tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 
 [[bin]]
