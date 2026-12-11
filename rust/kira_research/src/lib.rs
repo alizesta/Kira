@@ -1,0 +1,25 @@
+//! Kira Research domain (KRP-024), first slice: the shared safe-network policy that every later
+//! slice (web search, deep research, news refresh, MCP over HTTP) must go through.
+//!
+//! * `url_policy`  — address normalization, port / name / address-class SSRF rules;
+//! * `resolver`    — DNS and peer validation behind a `HostResolver` port;
+//! * `fetch`       — the bounded manual-redirect fetch algorithm behind an `HttpTransport` port;
+//! * `privacy`     — outbound query / address secret and private-data refusal;
+//! * `provenance`  — only user-written or same-research addresses may be opened;
+//! * `mcp`         — `kira_mcp.json` reader and JSON-RPC/MCP message rules (no process, no socket).
+//!
+//! No socket is opened here. Real network access is an adapter that implements the ports.
+pub mod error;
+pub mod fetch;
+pub mod mcp;
+pub mod privacy;
+pub mod provenance;
+pub mod resolver;
+pub mod url_policy;
+
+pub use error::GuardError;
+pub use fetch::{FetchLimits, Fetched, HttpTransport, SafeFetcher};
+pub use privacy::{contains_secret, safe_query, safe_url, KnownSecrets};
+pub use provenance::{canonical_url, UrlProvenance};
+pub use resolver::{HostResolver, PeerEvidence, SystemResolver};
+pub use url_policy::{clean_url, ip_blocked};
