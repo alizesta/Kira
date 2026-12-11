@@ -216,7 +216,7 @@ fn console_records_failures_filters_and_clears() {
         "providers.set_default_route",
         json!({"route_id":"nope"}),
     );
-    call(&h, "voice.transcribe_file", json!({"filename":"a.wav","audio_b64":"A".repeat(80)}));
+    call(&h, "voice.install_model", json!({"engine_id":"shenava","model_id":"evil/repo"}));
     let all = call(&h, "console.snapshot", json!({}));
     assert_eq!(
         all["payload"]["entries"].as_array().unwrap().len(),
@@ -226,7 +226,7 @@ fn console_records_failures_filters_and_clears() {
     let q = call(
         &h,
         "console.snapshot",
-        json!({"query":"adapter_unavailable"}),
+        json!({"query":"voice.install_model"}),
     );
     assert_eq!(q["payload"]["entries"].as_array().unwrap().len(), 1);
     let e = call(&h, "console.snapshot", json!({"level":"error"}));

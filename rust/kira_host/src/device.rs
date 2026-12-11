@@ -52,10 +52,6 @@ fn invalid(m: &str) -> IpcError {
     IpcError::new("invalid_payload", m, false)
 }
 
-fn keyed(d: &mut Dispatcher, name: &str, what: &'static str) -> Result<(), String> {
-    d.register(name, Box::new(move |_| Err(unavailable(what))))
-}
-
 fn fixed(d: &mut Dispatcher, name: &str, v: Value) -> Result<(), String> {
     d.register(name, Box::new(move |_| Ok(v.clone())))
 }
@@ -816,11 +812,6 @@ where
             Ok(json!({"allowed": entry}))
         }),
     )?;
-    for (n, w) in [
-        ("voice.transcribe_file", "speech recognition"),
-    ] {
-        keyed(d, n, w)?;
-    }
     let command_voice = voice.clone();
     let command_settings = h.clone();
     let command_inventory = device_inventory.clone();
@@ -1057,6 +1048,8 @@ where
             Ok(json!({"available": available, "input": input, "output": output}))
         }),
     )?;
+    let task_events = crate::model_install::VoiceTaskEvents::default();
+    let events_tasks = task_events.clone();
     let events_voice = voice.clone();
     d.register(
         "voice.events",
@@ -1065,9 +1058,10 @@ where
             let status = events_voice.status().map_err(|_| {
                 IpcError::new("internal_error", "voice events are unavailable", true)
             })?;
-            let events = events_voice.drain_events(limit).map_err(|_| {
+            let mut events = events_voice.drain_events(limit).map_err(|_| {
                 IpcError::new("internal_error", "voice event queue is unavailable", true)
             })?;
+            events.extend(events_tasks.drain(limit));
             Ok(json!({"available": status.phase == VoicePhase::Ready, "events": events}))
         }),
     )?;
@@ -1075,6 +1069,54 @@ where
     let catalog_install = install_state.clone();
     let start_install = install_state.clone();
     let start_dir = data_dir.clone();
+    let start_events = task_events.clone();
+    let file_events = task_events.clone();
+    let file_settings = h.clone();
+    let file_dir = data_dir.clone();
+    let file_busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    d.register(
+        "voice.transcribe_file",
+        Box::new(move |r| {
+            use base64::Engine as _;
+            let filename = p(r, "filename").and_then(Value::as_str).unwrap_or_default();
+            let filename = Path::new(filename).file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+            if !filename.to_ascii_lowercase().ends_with(".wav") {
+                return Err(invalid("only WAV files are supported"));
+            }
+            let encoded = p(r, "audio_b64").and_then(Value::as_str).unwrap_or_default();
+            let audio = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .map_err(|_| invalid("WAV upload encoding is invalid"))?;
+            if audio.len() > 10 * 1024 * 1024 {
+                return Err(invalid("WAV file exceeds the 10 MiB limit"));
+            }
+            let samples = crate::model_install::decode_wav_16k_mono(&audio)
+                .map_err(|_| invalid("uploaded audio is not a supported WAV file"))?;
+            let root = project_root()?;
+            let host = asr_host(&root)?;
+            let model_id = setting_string(&file_settings, "local_voice_asr_model")?;
+            let (model, tokens) = resolve_asr_model(&file_dir, &model_id)?;
+            if file_busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Err(IpcError::new("voice_task_busy", "another voice file task is running", true));
+            }
+            let busy = file_busy.clone();
+            let events = file_events.clone();
+            let size = audio.len();
+            let name = filename.clone();
+            let spawned = std::thread::Builder::new().name("kira-voice-file-asr".into()).spawn(move || {
+                match crate::model_install::transcribe_with_host(&host, &model, &tokens, &samples, 60) {
+                    Ok(text) => events.push("FileTranscriptionCompleted", json!({"filename": name, "transcript": text.chars().take(12000).collect::<String>()})),
+                    Err(code) => events.push("FileTranscriptionFailed", json!({"filename": name, "error_code": code, "message": "WAV transcription failed."})),
+                }
+                busy.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
+            if spawned.is_err() {
+                file_busy.store(false, std::sync::atomic::Ordering::SeqCst);
+                return Err(IpcError::new("internal_error", "could not start transcription", true));
+            }
+            Ok(json!({"accepted": true, "filename": filename, "size_bytes": size}))
+        }),
+    )?;
     d.register(
         "voice.install_model",
         Box::new(move |r| {
@@ -1085,7 +1127,7 @@ where
             let cache = std::env::var_os("HF_HUB_CACHE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| start_dir.join("huggingface").join("hub"));
-            if !crate::model_install::start(&start_install, model.clone(), cache) {
+            if !crate::model_install::start(&start_install, model.clone(), cache, start_events.clone()) {
                 return Err(IpcError::new("voice_task_busy", "a model install is already running", true));
             }
             Ok(json!({"accepted": true, "engine_id": "shenava", "model_id": model}))

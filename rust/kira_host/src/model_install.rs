@@ -135,7 +135,7 @@ pub fn install(repo: &str, cache: &Path, base_url: &str, cancel: &AtomicBool) ->
     Ok(())
 }
 
-pub fn start(state: &InstallState, repo: String, cache: PathBuf) -> bool {
+pub fn start(state: &InstallState, repo: String, cache: PathBuf, events: VoiceTaskEvents) -> bool {
     if state.running.swap(true, Ordering::SeqCst) {
         return false;
     }
@@ -144,6 +144,7 @@ pub fn start(state: &InstallState, repo: String, cache: PathBuf) -> bool {
         last.clear();
     }
     let st = state.clone();
+    events.push("ModelInstallStarted", serde_json::json!({"engine_id":"shenava","model_id":repo}));
     std::thread::Builder::new()
         .name("kira-model-install".into())
         .spawn(move || {
@@ -153,6 +154,11 @@ pub fn start(state: &InstallState, repo: String, cache: PathBuf) -> bool {
                 Err(e) if e == "cancelled" => "cancelled".to_owned(),
                 Err(_) => "failed".to_owned(),
             };
+            let kind = match code.as_str() {
+                "completed" => "ModelInstallCompleted",
+                _ => "ModelInstallFailed",
+            };
+            events.push(kind, serde_json::json!({"engine_id":"shenava","model_id":repo,"cancelled":code=="cancelled","ready":code=="completed","message":format!("ASR model installation {code}")}));
             if let Ok(mut last) = st.last.lock() {
                 *last = code;
             }
@@ -191,5 +197,210 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let r = install(INT8_REPO, d.path(), "http://127.0.0.1:9", &AtomicBool::new(true));
         assert!(r.is_err());
+    }
+}
+
+// ---- Voice task events (install / file transcription), merged into `voice.events` ----
+
+#[derive(Clone, Default)]
+pub struct VoiceTaskEvents(Arc<Mutex<Vec<serde_json::Value>>>);
+
+impl VoiceTaskEvents {
+    pub fn push(&self, kind: &str, details: serde_json::Value) {
+        if let Ok(mut q) = self.0.lock() {
+            if q.len() >= 64 {
+                q.remove(0);
+            }
+            q.push(serde_json::json!({"kind": kind, "details": details}));
+        }
+    }
+    pub fn drain(&self, limit: usize) -> Vec<serde_json::Value> {
+        match self.0.lock() {
+            Ok(mut q) => {
+                let n = limit.min(q.len());
+                q.drain(..n).collect()
+            }
+            Err(_) => Vec::new(),
+        }
+    }
+}
+
+/// Decodes a RIFF/WAVE file (PCM 8/16/24/32-bit or float32) to mono f32 at 16 kHz.
+pub fn decode_wav_16k_mono(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("not_wav");
+    }
+    let (mut fmt, mut data): (Option<(u16, u16, u32, u16)>, Option<&[u8]>) = (None, None);
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+        let body = pos + 8;
+        let end = body.saturating_add(size).min(bytes.len());
+        if id == b"fmt " && end - body >= 16 {
+            let b = &bytes[body..end];
+            fmt = Some((
+                u16::from_le_bytes([b[0], b[1]]),
+                u16::from_le_bytes([b[2], b[3]]),
+                u32::from_le_bytes([b[4], b[5], b[6], b[7]]),
+                u16::from_le_bytes([b[14], b[15]]),
+            ));
+        } else if id == b"data" {
+            data = Some(&bytes[body..end]);
+        }
+        pos = body.saturating_add(size).saturating_add(size & 1);
+    }
+    let (tag, channels, rate, bits) = fmt.ok_or("bad_format")?;
+    let data = data.ok_or("bad_format")?;
+    let channels = channels as usize;
+    if channels == 0 || channels > 8 || rate < 8000 || rate > 192_000 {
+        return Err("bad_format");
+    }
+    let width = (bits / 8) as usize;
+    let sample = |c: &[u8]| -> Option<f32> {
+        Some(match (tag, bits) {
+            (1, 8) => (c[0] as f32 - 128.0) / 128.0,
+            (1, 16) => i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0,
+            (1, 24) => (((c[0] as i32) << 8 | (c[1] as i32) << 16 | (c[2] as i32) << 24) >> 8) as f32 / 8_388_608.0,
+            (1, 32) => i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32 / 2_147_483_648.0,
+            (3, 32) => f32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+            _ => return None,
+        })
+    };
+    if width == 0 || width > 4 {
+        return Err("unsupported_format");
+    }
+    let frame = width * channels;
+    let mut mono = Vec::with_capacity(data.len() / frame);
+    for f in data.chunks_exact(frame) {
+        let mut sum = 0.0f32;
+        for ch in 0..channels {
+            sum += sample(&f[ch * width..(ch + 1) * width]).ok_or("unsupported_format")?;
+        }
+        let v = sum / channels as f32;
+        mono.push(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 });
+    }
+    if mono.is_empty() {
+        return Err("empty");
+    }
+    if rate == 16_000 {
+        return Ok(mono);
+    }
+    let ratio = rate as f64 / 16_000.0;
+    let out_len = (mono.len() as f64 / ratio) as usize;
+    Ok((0..out_len)
+        .map(|i| {
+            let x = i as f64 * ratio;
+            let i0 = x as usize;
+            let i1 = (i0 + 1).min(mono.len() - 1);
+            let t = (x - i0 as f64) as f32;
+            mono[i0] * (1.0 - t) + mono[i1] * t
+        })
+        .collect())
+}
+
+/// Runs the isolated ASR host once over `samples` (split in 25 s chunks) and joins the text.
+pub fn transcribe_with_host(
+    host: &Path,
+    model: &Path,
+    tokens: &Path,
+    samples: &[f32],
+    timeout_secs: u64,
+) -> Result<String, String> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(host)
+        .arg("--model").arg(model).arg("--tokens").arg(tokens).arg("--threads").arg("4")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().map_err(|_| "host_spawn_failed".to_owned())?;
+    let mut stdin = child.stdin.take().ok_or("host_io")?;
+    let stdout = child.stdout.take().ok_or("host_io")?;
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let wait = Duration::from_secs(timeout_secs);
+    let result = (|| -> Result<String, String> {
+        let ready = rx.recv_timeout(wait).map_err(|_| "host_timeout".to_owned())?;
+        let v: serde_json::Value = serde_json::from_str(&ready).map_err(|_| "protocol_error".to_owned())?;
+        if v["ok"] != true {
+            return Err("host_not_ready".into());
+        }
+        let mut parts = Vec::new();
+        for (i, chunk) in samples.chunks(16_000 * 25).enumerate() {
+            let req = serde_json::json!({"op":"transcribe","job_id":i as u64 + 1,"turn_epoch":1,"sample_rate":16000,"samples":chunk});
+            writeln!(stdin, "{req}").map_err(|_| "host_io".to_owned())?;
+            stdin.flush().map_err(|_| "host_io".to_owned())?;
+            let line = rx.recv_timeout(wait).map_err(|_| "host_timeout".to_owned())?;
+            let r: serde_json::Value = serde_json::from_str(&line).map_err(|_| "protocol_error".to_owned())?;
+            if r["ok"] != true {
+                return Err("transcription_failed".into());
+            }
+            if let Some(t) = r["text"].as_str() {
+                if !t.trim().is_empty() {
+                    parts.push(t.trim().to_owned());
+                }
+            }
+        }
+        Ok(parts.join(" "))
+    })();
+    let _ = writeln!(stdin, "{{\"op\":\"shutdown\"}}");
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+#[cfg(test)]
+mod wav_tests {
+    use super::*;
+
+    fn wav(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
+        let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut v = b"RIFF".to_vec();
+        v.extend((36 + data.len() as u32).to_le_bytes());
+        v.extend(b"WAVEfmt ");
+        v.extend(16u32.to_le_bytes());
+        v.extend(1u16.to_le_bytes());
+        v.extend(channels.to_le_bytes());
+        v.extend(rate.to_le_bytes());
+        v.extend((rate * channels as u32 * 2).to_le_bytes());
+        v.extend((channels * 2).to_le_bytes());
+        v.extend(16u16.to_le_bytes());
+        v.extend(b"data");
+        v.extend((data.len() as u32).to_le_bytes());
+        v.extend(data);
+        v
+    }
+
+    #[test]
+    fn mono_16k_passes_through_and_stereo_is_averaged() {
+        let m = decode_wav_16k_mono(&wav(16_000, 1, &[16384, -16384])).unwrap();
+        assert_eq!(m, vec![0.5, -0.5]);
+        let s = decode_wav_16k_mono(&wav(16_000, 2, &[16384, 0, -16384, -16384])).unwrap();
+        assert_eq!(s, vec![0.25, -0.5]);
+    }
+
+    #[test]
+    fn resamples_to_16k_and_rejects_garbage() {
+        let m = decode_wav_16k_mono(&wav(32_000, 1, &vec![1000; 3200])).unwrap();
+        assert_eq!(m.len(), 1600);
+        assert!(decode_wav_16k_mono(b"not a wav file at all, definitely not riff data....").is_err());
+    }
+
+    #[test]
+    fn events_are_bounded_and_drain_in_order() {
+        let e = VoiceTaskEvents::default();
+        for i in 0..70 {
+            e.push("k", serde_json::json!({"i": i}));
+        }
+        let d = e.drain(100);
+        assert_eq!(d.len(), 64);
+        assert_eq!(d[0]["details"]["i"], 6);
+        assert!(e.drain(10).is_empty());
     }
 }
