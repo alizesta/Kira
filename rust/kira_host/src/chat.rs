@@ -164,6 +164,7 @@ impl ChatService {
     }
 
     pub fn attach_crash_evidence(&self, evidence: CrashEvidenceHandle) {
+        self.reflector.attach_crash_evidence(evidence.clone());
         *lock(&self.crash_evidence) = Some(evidence);
     }
 
