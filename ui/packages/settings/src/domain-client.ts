@@ -14,7 +14,7 @@ export type DomainCommand =
   | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot"
   | "voice.devices" | "voice.levels" | "voice.events" | "voice.model_catalog"
   | "voice.install_model" | "voice.cancel_model_install" | "voice.transcribe_file"
-  | "brain.status" | "brain.reset" | "telemetry.status" | "telemetry.flush";
+  | "brain.status" | "brain.reset" | "telemetry.status" | "telemetry.flush" | "supervisor.status";
 
 export interface SettingsDomainClient {
   call(command: DomainCommand, payload?: Record<string, unknown>): Promise<unknown>;
