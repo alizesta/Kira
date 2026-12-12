@@ -163,14 +163,32 @@ fn process_memory_sample() -> Option<ProcessMemorySample> {
         "$p=Get-Process -Id {}; [pscustomobject]@{{resident_bytes=$p.WorkingSet64; peak_resident_bytes=$p.PeakWorkingSet64; private_bytes=$p.PrivateMemorySize64}} | ConvertTo-Json -Compress",
         std::process::id()
     );
-    let output = std::process::Command::new("powershell.exe")
+    let mut child = std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .ok()?;
-    if !output.status.success() {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
         return None;
     }
-    let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let mut stdout = Vec::new();
+    child.stdout.take()?.read_to_end(&mut stdout).ok()?;
+    let value: Value = serde_json::from_slice(&stdout).ok()?;
     Some(ProcessMemorySample {
         resident_bytes: value["resident_bytes"].as_u64()?,
         peak_resident_bytes: value["peak_resident_bytes"].as_u64()?,
