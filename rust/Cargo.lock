@@ -1205,6 +1205,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-research"
+version = "0.1.0"
+dependencies = [
+ "kira-capability",
+ "kira-core",
+ "regex",
+ "serde_json",
+ "ureq 2.12.1",
+ "url",
+]
+
+[[package]]
 name = "kira-vision"
 version = "0.1.0"
 dependencies = [
