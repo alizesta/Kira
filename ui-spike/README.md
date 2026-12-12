@@ -1,17 +1,7 @@
-# Kira Tauri desktop host
+# Kira Windows host measurement utility
 
-The production React application and its dependency graph are owned by the canonical `ui/` npm workspace. This directory retains only the Tauri 2 native host scaffold and its Rust integration.
+The production desktop application is owned by the canonical `ui/` React workspace and `ui/src-tauri/` Rust/Tauri host. There is no Tauri crate, frontend application, or bridge-contract source under this directory.
 
-## Setup and commands
+This directory retains only `Measure-WindowsHost.ps1`, an owner-run Windows sampler for recording Kira process, WebView2, system, GPU, DPI and resource measurements. Run it from the repository root on Windows PowerShell; see the script parameters for duration, sampling interval, process selection and output location.
 
-Run commands from the repository root:
-
-- Install the single frontend dependency graph: `npm --prefix ui ci`
-- Start the Tauri desktop app: `npm --prefix ui run tauri:dev`
-- Build the frontend: `npm --prefix ui run build`
-- Build the desktop bundle: `npm --prefix ui run tauri:build`
-- Run frontend type checks: `npm --prefix ui run typecheck`
-
-The Tauri configuration points Vite at `ui/` for both development and production assets. Do not add a second package manifest, lockfile, Vite root or React application under this directory.
-
-The standalone `qt_host.py` / FakeCore QWebChannel demo has been retired. This directory contains only the Tauri 2 native host; the separate legacy Python Qt WebShell remains until its production callers are cut over by KRP-063/064.
+The canonical versioned IPC schema remains `kira/ui_bridge/ui-bridge-v1.schema.json`; its generated TypeScript contract lives only at `ui/src/bridge/contracts.ts`. Do not add a second frontend, Tauri host, package manifest, lockfile or generated contract here.
