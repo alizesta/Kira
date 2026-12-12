@@ -1089,8 +1089,22 @@ function HelpDiagnosticsPanel({
   const [consoleQuery, setConsoleQuery] = useState("");
   const [consoleLevel, setConsoleLevel] = useState("all");
   const [busy, setBusy] = useState(false);
+  const [flushBusy, setFlushBusy] = useState(false);
   const [consoleBusy, setConsoleBusy] = useState(false);
   const [status, setStatus] = useState("");
+
+  const flushTelemetry = async () => {
+    setFlushBusy(true);
+    setStatus("");
+    try {
+      const result = asRecord(await client.call("telemetry.flush"));
+      setTelemetrySnapshot(result);
+      setStatus(result.flushed === true
+        ? (fa ? "صف تله‌متری با موفقیت تخلیه شد." : "Telemetry queue flushed successfully.")
+        : (fa ? "مهلت تخلیه صف تمام شد؛ شمارنده‌ها به‌روز شدند." : "Flush deadline elapsed; counters were refreshed."));
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setFlushBusy(false); }
+  };
 
   const refreshConsole = async () => {
     setConsoleBusy(true);
@@ -1195,6 +1209,7 @@ function HelpDiagnosticsPanel({
         <p>{fa ? "وضعیت Runtime، رجیستری MCP و لاگ‌های ازپیش‌پاک‌سازی‌شده فقط با درخواست صریح از Core خوانده می‌شوند." : "Runtime metadata, the MCP registry and pre-redacted console logs are read from Core only on explicit request."}</p>
       </div>
       <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "دریافت همه اطلاعات" : "Load all diagnostics"}</GlassButton>
+      <GlassButton disabled={flushBusy} onClick={() => void flushTelemetry()}>{flushBusy ? (fa ? "در حال تخلیه..." : "Flushing...") : (fa ? "تخلیه صف تله‌متری" : "Flush telemetry")}</GlassButton>
       <GlassButton disabled={busy || snapshot === null} onClick={() => void exportDiagnostics()}>{fa ? "خروجی گزارش پاک‌سازی‌شده" : "Export redacted report"}</GlassButton>
     </div>
     {snapshot !== null && <>
