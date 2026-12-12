@@ -1,11 +1,11 @@
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
 import {
   GlassButton, GlassCard, GlassDialog, GlassField, GlassMenu, GlassPanel, GlassProgress,
   GlassSegmented, GlassSelect, GlassSheet, GlassSlider, GlassSwitch, GlassTabs
 } from "@kira/glass";
 import { useI18n, type FontScale } from "@kira/i18n";
 import { NeonIcon } from "@kira/neon-icons";
-import { paletteStyle, type CharacterId, type GlassTier } from "@kira/tokens";
+import type { CharacterId, GlassTier } from "@kira/tokens";
 
 const tiers: GlassTier[] = ["flat", "frost", "refraction", "dispersion"];
 const chars: CharacterId[] = ["kira", "ren", "mika"];
@@ -26,7 +26,7 @@ export function Catalogue() {
   const tabPanelId = "kira-catalogue-tab-panel";
   const tabIdPrefix = "kira-catalogue-tabs";
 
-  return <main className="catalogue" data-kira-character={character} style={paletteStyle(character) as CSSProperties} dir={direction}>
+  return <main className="catalogue" data-kira-character={character} dir={direction}>
     <header className="catalogue__header">
       <div><span className="eyebrow">KIRA · UI FOUNDATION</span><h1>{fa ? "کتابخانه اجزای کیرا" : "Kira component catalogue"}</h1><p>{fa ? "مرجع دیداری توکن‌ها، شیشه و اجزای پایه" : "Visual reference for tokens, glass and primitives"}</p></div>
       <div className="catalogue__actions"><GlassButton onClick={() => setLocale(fa ? "en" : "fa")}>{fa ? "English" : "فارسی"}</GlassButton></div>
