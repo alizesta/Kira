@@ -1467,7 +1467,9 @@
           "maxLength": 128
         }
       },
-      "required": ["character_id"],
+      "required": [
+        "character_id"
+      ],
       "additionalProperties": false
     },
     "brain.reset": {
@@ -1479,7 +1481,9 @@
           "maxLength": 128
         }
       },
-      "required": ["character_id"],
+      "required": [
+        "character_id"
+      ],
       "additionalProperties": false
     },
     "telemetry.status": {
@@ -1961,6 +1965,62 @@
         "character_id",
         "run_id",
         "approved"
+      ],
+      "additionalProperties": false
+    },
+    "project.list": {
+      "description": "List the owner's registered project folders and the selected one.",
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "project.add": {
+      "description": "Register an existing folder as a project (canonicalised; roots and duplicates are refused).",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "project.remove": {
+      "description": "Remove a project from the registry without touching the folder.",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "additionalProperties": false
+    },
+    "project.select": {
+      "description": "Select the project whose folder Kode should work in.",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "project_id"
       ],
       "additionalProperties": false
     }
