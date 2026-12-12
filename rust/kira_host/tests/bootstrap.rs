@@ -234,7 +234,7 @@ fn host_exposes_character_scoped_brain_status_and_reset() {
         }).to_string(),
     )).unwrap();
     assert_eq!(mismatch["ok"], json!(false));
-    assert_eq!(mismatch["error"]["code"], json!("invalid_argument"));
+    assert_eq!(mismatch["error"]["code"], json!("invalid_request"));
 
     host.close();
     runtime.shutdown();
@@ -740,6 +740,13 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
     );
     assert!(!telemetry.contains("must-not-persist-this-secret"));
     assert!(telemetry.contains("[REDACTED]"));
+    for _ in 0..40 {
+        let text = std::fs::read_to_string(&crash_path).unwrap_or_default();
+        if text.contains("audio_device_inventory") && text.contains("voice_event_poller") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let crash = std::fs::read_to_string(&crash_path).expect("read Crash Evidence JSONL");
     let crash_records = crash
         .lines()

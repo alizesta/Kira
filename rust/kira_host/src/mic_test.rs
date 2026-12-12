@@ -140,6 +140,7 @@ impl Drop for MicTestExitGuard {
     }
 }
 
+#[derive(Clone)]
 pub struct MicTestService {
     factory: MicSessionFactory,
     events: VoiceTaskEvents,
@@ -161,8 +162,8 @@ impl MicTestService {
         }
     }
 
-    pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
-        self.crash_evidence = Some(evidence);
+    pub fn with_crash_evidence(mut self, evidence: Option<CrashEvidenceHandle>) -> Self {
+        self.crash_evidence = evidence;
         self
     }
 

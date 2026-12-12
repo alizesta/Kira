@@ -848,7 +848,7 @@ fn host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika() 
     ] {
         assert!(
             live.iter().any(|entry| {
-                entry["character_id"] == character && entry["session_id"] == session_id
+                entry["character_id"] == character && entry["session_id"] == *session_id
             }),
             "foreign close attempt must not remove {character}'s session"
         );
