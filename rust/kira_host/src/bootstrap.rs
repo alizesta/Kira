@@ -879,6 +879,7 @@ impl Host {
                 .map_err(|e| e.to_string())?,
         );
         crate::skills::register(&mut dispatcher, skills, cfg.data_dir.clone())?;
+        crate::mcp::register(&mut dispatcher, cfg.data_dir.clone())?;
         crate::settings::register(&mut dispatcher, settings_handle)?;
         crate::brain_reflection::register(&mut dispatcher, brain_handle, profiles.clone())?;
         Ok((
