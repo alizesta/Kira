@@ -2,7 +2,7 @@ use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -25,12 +25,18 @@ struct FakeOllamaServer {
     stop: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
+
 impl FakeOllamaServer {
     fn start(responses: Vec<&'static str>, delay: Duration) -> Self {
         assert!(!responses.is_empty(), "fake Ollama needs at least one response");
         let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
-        listener.set_nonblocking(true).expect("nonblocking fake listener");
-        let url = format!("http://{}", listener.local_addr().expect("listener address"));
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking fake listener");
+        let url = format!(
+            "http://{}",
+            listener.local_addr().expect("listener address")
+        );
         let accepted = Arc::new(AtomicBool::new(false));
         let server_accepted = Arc::clone(&accepted);
         let stop = Arc::new(AtomicBool::new(false));
@@ -40,34 +46,58 @@ impl FakeOllamaServer {
             while !server_stop.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((mut connection, _)) => {
-                        connection.set_read_timeout(Some(Duration::from_secs(2))).ok();
+                        connection
+                            .set_read_timeout(Some(Duration::from_secs(2)))
+                            .ok();
                         let mut request = [0u8; 16 * 1024];
                         let _ = connection.read(&mut request);
                         server_accepted.store(true, Ordering::Release);
-                        if !delay.is_zero() { std::thread::sleep(delay); }
+                        if !delay.is_zero() {
+                            std::thread::sleep(delay);
+                        }
                         let body = responses[request_index.min(responses.len() - 1)];
                         request_index = request_index.saturating_add(1);
-                        let _ = connection.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes());
+                        let response =
+                            format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}");
+                        let _ = connection.write_all(response.as_bytes());
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
                     Err(_) => break,
                 }
             }
         });
-        Self { url, accepted, stop, worker: Some(worker) }
+        Self {
+            url,
+            accepted,
+            stop,
+            worker: Some(worker),
+        }
     }
 }
+
 impl Drop for FakeOllamaServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
+
 fn fake_ollama(body: &'static str, delay: Duration) -> FakeOllamaServer {
     FakeOllamaServer::start(vec![body], delay)
 }
+
 fn fail_once_then_succeed_ollama() -> FakeOllamaServer {
-    FakeOllamaServer::start(vec!["not-json\n", "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n"], Duration::ZERO)
+    FakeOllamaServer::start(
+        vec![
+            "not-json\n",
+            "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n",
+        ],
+        Duration::ZERO,
+    )
 }
 
 fn create_active_session(host: &Host, character: &str) -> (String, String) {
