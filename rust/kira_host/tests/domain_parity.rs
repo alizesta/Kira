@@ -472,7 +472,7 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
         let event = completed
             .iter()
             .find(|event| {
-                event["character_id"] == *character && event["session_id"] == *session_id
+                event["character_id"].as_str() == Some(*character)\n                    && event["session_id"].as_str() == Some(session_id.as_str())
             })
             .expect("completion event retains the owning character and session");
         assert_eq!(event["payload"]["content"], json!("Salam"));
