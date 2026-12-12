@@ -54,3 +54,8 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 ## Constraints
 
 No Actions were dispatched. No Windows acceptance is claimed. No task owned by Tina/Hana/another active agent was modified.
+
+
+## Process memory instrumentation (ChatGPT, 2026-12-12)
+
+The streaming soak now samples process memory before and after the 20-turn session. Linux uses `/proc/self/status` (`VmRSS`, `VmHWM`, `RssAnon`); Windows uses `Get-Process` to capture working set, peak working set and private bytes. This is measurement instrumentation only; no memory values are claimed until the test is actually executed. Commit: `d2f308e7bad782966baae09ff98b6398ca2f032c`.
