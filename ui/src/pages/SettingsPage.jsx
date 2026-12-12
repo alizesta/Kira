@@ -46,11 +46,24 @@ export default function SettingsPage({ lang = "en" }) {
   useEffect(() => {
     let active = true;
     let connectedBridge = null;
+    let onEvent = null;
 
     const connect = () => {
       const bridge = window.kiraBridge;
       if (!bridge || typeof bridge.dispatch !== "function" || bridge === connectedBridge) return;
       connectedBridge = bridge;
+
+      if (connectedBridge && onEvent) connectedBridge.eventReceived?.disconnect?.(onEvent);
+      connectedBridge = bridge;
+      onEvent = rawEvent => {
+        try {
+          const normalized = typeof rawEvent === "string" ? JSON.parse(rawEvent) : rawEvent;
+          const event = normalized?.kind === "event" ? normalized.event : normalized;
+          if (event?.event_type !== "settings_changed") return;
+          window.dispatchEvent(new CustomEvent("kira-settings-changed", { detail: event }));
+        } catch { /* Ignore malformed or unrelated bridge events. */ }
+      };
+      bridge.eventReceived?.connect?.(onEvent);
 
       const settingsClient = createBridgeSettingsClient(bridge);
       setClient(settingsClient);
@@ -72,6 +85,7 @@ export default function SettingsPage({ lang = "en" }) {
     return () => {
       active = false;
       window.removeEventListener("kira-bridge-ready", connect);
+      if (connectedBridge && onEvent) connectedBridge.eventReceived?.disconnect?.(onEvent);
     };
   }, [t.connectionFailed, setLocale]);
 

@@ -21,3 +21,20 @@ test("preserves character and session scope when adapting stream events", () => 
     done: false
   });
 });
+
+test("preserves metadata-only SettingsChanged events for settings consumers", () => {
+  const normalized = JSON.parse(normalizeEvent({
+    protocol_version: 1,
+    event_id: "evt-43",
+    event_type: "settings_changed",
+    character_id: "ren",
+    payload: { key: "character_voice", apply_mode: "next_use", revision: 9 }
+  }));
+  assert.equal(normalized.kind, "event");
+  assert.equal(normalized.event.event_type, "settings_changed");
+  assert.equal(normalized.event.character_id, "ren");
+  assert.deepEqual(normalized.event.payload, {
+    key: "character_voice", apply_mode: "next_use", revision: 9
+  });
+  assert.equal("value" in normalized.event.payload, false);
+});

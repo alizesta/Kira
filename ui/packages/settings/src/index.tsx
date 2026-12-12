@@ -556,6 +556,22 @@ export function SettingsWorkspace({
     setValues(snapshot);
   }, [client, selectedCharacterId]);
 
+  useEffect(() => {
+    const receiveSettingsChange = (event: Event) => {
+      const change = (event as CustomEvent).detail;
+      const key = change?.payload?.key;
+      if (typeof key !== "string") return;
+      if (typeof change.character_id === "string" && change.character_id !== selectedCharacterId) return;
+      const spec = catalog.find(item => item.key === key && item.group === group);
+      if (!spec || spec.sensitive) return;
+      void loadValues([spec]).catch(error => {
+        setLoadError(error instanceof Error ? error.message : String(error));
+      });
+    };
+    window.addEventListener("kira-settings-changed", receiveSettingsChange);
+    return () => window.removeEventListener("kira-settings-changed", receiveSettingsChange);
+  }, [catalog, group, selectedCharacterId, loadValues]);
+
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
 
