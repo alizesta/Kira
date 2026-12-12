@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Glass } from "glisse";
+import type { GlassTier } from "@kira/tokens";
 import "./glass.css";
 
-type Tier = "flat" | "frost" | "refraction" | "dispersion";
-type SurfaceProps = HTMLAttributes<HTMLDivElement> & { tier?: Tier; interactive?: boolean; children: ReactNode };
+type SurfaceProps = HTMLAttributes<HTMLDivElement> & { tier?: GlassTier; interactive?: boolean; children: ReactNode };
 
 export function GlassPanel({ tier = "frost", interactive = false, className = "", children, ...props }: SurfaceProps) {
   const lensStyle = {
