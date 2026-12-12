@@ -11,8 +11,11 @@ kira-core = { path = "../kira-core" }
 regex = "1"
 serde_json = "1"
 url = "2"
+kira-capability = { path = "../kira_capability", optional = true }
 ureq = { version = "2.10", default-features = false, features = ["tls"], optional = true }
 
 [features]
 # Real HTTP adapter (`adapter_ureq`). Off by default: the policy crate stays dependency-light.
 ureq-adapter = ["dep:ureq"]
+# Bridge from MCP tools to the KRP-019 capability catalogue / broker (`mcp::capability`).
+capability = ["dep:kira-capability"]
