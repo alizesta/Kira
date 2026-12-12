@@ -156,7 +156,14 @@ async function attachNativePaths(paths) {
   return files;
 }
 
-export async function openNativeFiles(options = {}) {
+export export async function chooseNativeDirectory() {
+  const open = tauriApi()?.dialog?.open;
+  if (typeof open !== "function") throw new Error("The native folder picker is unavailable.");
+  const selected = await open({ directory: true, multiple: false });
+  return typeof selected === "string" && selected.trim() ? selected : null;
+}
+
+async function openNativeFiles(options = {}) {
   const open = tauriApi()?.dialog?.open;
   if (typeof open !== "function") throw new Error("Native file dialog is unavailable.");
   const selected = await open({ multiple: true, directory: false, ...options });
@@ -288,6 +295,7 @@ export function installNativePlatform() {
       catch { return false; }
     },
     openFiles: openNativeFiles,
+    chooseDirectory: chooseNativeDirectory,
     saveFile: saveNativeFile,
     readClipboardText,
     toggleCompanion: toggleCompanionWindow,

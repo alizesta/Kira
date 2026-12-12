@@ -1,7 +1,7 @@
 .kira-projects-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
 .kira-projects-header h1 { display: flex; align-items: center; gap: 8px; margin: 0; }
 .kira-projects-header p { margin: 4px 0 0; opacity: 0.7; }
-.kira-projects-add { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; margin-bottom: 12px; }
+.kira-projects-add { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 1fr) auto; gap: 8px; margin-bottom: 12px; }
 .kira-projects-error { color: #ff8a9b; margin: 0 0 12px; }
 .kira-projects-empty { opacity: 0.7; }
 .kira-projects-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

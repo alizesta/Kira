@@ -11,6 +11,7 @@ export default function ProjectsPage({ lang }) {
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pickingFolder, setPickingFolder] = useState(false);
   const [error, setError] = useState("");
 
   const apply = useCallback(state => {
@@ -32,6 +33,22 @@ export default function ProjectsPage({ lang }) {
     finally { setBusy(false); }
   };
 
+  const chooseFolder = async () => {
+    if (busy || pickingFolder) return;
+    setPickingFolder(true);
+    setError("");
+    try {
+      const choose = window.kiraShell?.chooseDirectory;
+      if (typeof choose !== "function") throw new Error(fa ? "انتخاب‌گر پوشه در میزبان دسکتاپ در دسترس نیست." : "The native folder picker is unavailable.");
+      const folder = await choose();
+      if (typeof folder === "string" && folder.trim()) setPath(folder);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPickingFolder(false);
+    }
+  };
+
   const add = event => {
     event.preventDefault();
     const folder = path.trim();
@@ -51,11 +68,12 @@ export default function ProjectsPage({ lang }) {
       <span>{projects.length} {fa ? "پروژه" : "projects"}</span>
     </header>
     <form className="kira-projects-add" onSubmit={add}>
-      <GlassField aria-label={fa ? "مسیر پوشه" : "Folder path"} value={path} disabled={busy} dir="ltr"
+      <GlassField aria-label={fa ? "مسیر پوشه" : "Folder path"} value={path} disabled={busy || pickingFolder} dir="ltr"
+      <GlassButton type="button" disabled={busy || pickingFolder} onClick={() => void chooseFolder()}>{fa ? "انتخاب پوشه" : "Browse folder"}</GlassButton>
         onChange={event => setPath(event.target.value)} placeholder={fa ? "مسیر پوشه، مثلاً C:\\Projects\\app" : "Folder path, e.g. C:\\Projects\\app"} />
-      <GlassField aria-label={fa ? "نام (اختیاری)" : "Name (optional)"} value={name} disabled={busy} maxLength={80}
+      <GlassField aria-label={fa ? "نام (اختیاری)" : "Name (optional)"} value={name} disabled={busy || pickingFolder} maxLength={80}
         onChange={event => setName(event.target.value)} placeholder={fa ? "نام (اختیاری)" : "Name (optional)"} />
-      <GlassButton tone="accent" type="submit" disabled={busy || !path.trim()}><Icon name="plus" size={16} /> {fa ? "افزودن" : "Add"}</GlassButton>
+      <GlassButton tone="accent" type="submit" disabled={busy || pickingFolder || !path.trim()}><Icon name="plus" size={16} /> {fa ? "افزودن" : "Add"}</GlassButton>
     </form>
     {error && <p className="kira-projects-error" role="alert">{error}</p>}
     {projects.length === 0 ? <p className="kira-projects-empty">{fa ? "هنوز پروژه‌ای ثبت نشده است." : "No projects yet."}</p> :
