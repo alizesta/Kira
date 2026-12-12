@@ -138,12 +138,10 @@ function AppContent() {
       if (resolvePage(pageId)) setActivePage(pageId);
     };
     window.addEventListener("kira-shell-navigate", nativeNavigate);
-    window.addEventListener("kira-bridge-ready", activateNativePage);
     window.dispatchEvent(new CustomEvent("kira-page-activated", { detail: { pageId: activePage } }));
     activateNativePage();
     return () => {
       window.removeEventListener("kira-shell-navigate", nativeNavigate);
-      window.removeEventListener("kira-bridge-ready", activateNativePage);
       window.dispatchEvent(new CustomEvent("kira-page-deactivated", { detail: { pageId: activePage } }));
       if (nativeLifecycleActive) {
         try { window.kiraShell?.notifyPageLifecycle?.(activePage, false); } catch { /* Ignore host teardown races. */ }

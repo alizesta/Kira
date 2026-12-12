@@ -382,7 +382,7 @@ export default function VoicePage() {
   }, [clientReady, call, status, micTest, load, refreshDevices, t.bridgeError]);
 
   // 25 Hz device meters only while capture or mic testing is active.
-  // The in-flight guard prevents queued QWebChannel calls on a slow device.
+  // The in-flight guard prevents queued IPC calls on a slow device.
   useEffect(() => {
     const active = Boolean(status?.capture_active || status?.voice_session_active || status?.speaker_active || micTest || status?.mic_test_active);
     if (!clientReady || !active) {
