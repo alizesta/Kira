@@ -470,6 +470,25 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         .as_str()
         .expect("request id")
         .to_owned();
+    let mut started = false;
+    let start_deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < start_deadline && !started {
+        for line in host.drain_events("domain-parity-cancel-start") {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                if event["event_type"] == "request_started"
+                    && event["payload"]["request_id"] == request_id
+                {
+                    started = true;
+                    break;
+                }
+            }
+        }
+        if !started {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(started, "request reaches the provider before cancellation");
+
     let cancelled = scoped_call(
         &host,
         "chat.cancel_request",
