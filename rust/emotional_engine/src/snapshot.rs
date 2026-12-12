@@ -27,7 +27,8 @@ pub(crate) fn clamp_future_timestamp_fields(value: &mut Value, ceiling: f64) {
     match value {
         Value::Object(object) => {
             for (key, child) in object.iter_mut() {
-                let is_timestamp = key == "at" || key == "timestamp" || key == "last_interaction" || key.ends_with("_at");
+                let is_timestamp = key == "at" || key == "timestamp" || key == "last_interaction"
+                    || (key.ends_with("_at") && !key.starts_with("expires"));
                 let future = child.as_number()
                     .and_then(|number| number.as_f64())
                     .map_or(false, |timestamp| timestamp > ceiling);
