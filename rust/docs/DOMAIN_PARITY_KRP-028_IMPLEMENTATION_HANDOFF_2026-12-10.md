@@ -92,3 +92,8 @@ Added `host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mik
 ## Host/IPC persistence and restart extension (ChatGPT, 2026-12-12)
 
 Extended the Host-level Memory and Chat isolation tests to fully shut down the Host and Runtime, restart against the same temporary data directory, and verify that each character recovers its own durable memory item and conversation title without seeing either other character's records. Commit: `08b6a9c0c1f9c88472077fab6837db020cc38a31`. Source-reviewed only; Cargo/rustc/rustfmt are unavailable in this environment, so no test execution, formatting, Clippy or build result is claimed.
+
+
+## Host/IPC Settings character-isolation slice (ChatGPT, 2026-12-12)
+
+Added `host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika` to `rust/kira_host/tests/domain_parity.rs`. The test writes distinct `character_notes` values through the actual Settings IPC handler for Kira, Ren and Mika; verifies scoped reads return only the selected character's value; rejects a request whose envelope scope disagrees with the payload character; then closes/restarts Host and Runtime against the same data directory and verifies all three values persist without cross-character leakage. Commit: `d9fc6b95b3df6755eef0e551d04f37163b24d75b`. Source-reviewed only; no Cargo/rustc/rustfmt in this environment, so test execution, formatting, Clippy and build remain unverified.
