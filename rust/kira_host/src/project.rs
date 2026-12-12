@@ -142,6 +142,18 @@ impl ProjectStore {
     }
 }
 
+fn require_kira_scope(r: &CommandRequest) -> Result<(), IpcError> {
+    if r.character_id.as_deref() == Some("kira") {
+        Ok(())
+    } else {
+        Err(IpcError::new(
+            "unauthorized",
+            "Project registry is restricted to the Kira character",
+            false,
+        ))
+    }
+}
+
 fn text<'a>(r: &'a CommandRequest, k: &str) -> Result<&'a str, IpcError> {
     r.payload
         .get(k)
@@ -152,16 +164,38 @@ fn text<'a>(r: &'a CommandRequest, k: &str) -> Result<&'a str, IpcError> {
 
 pub fn register(d: &mut Dispatcher, store: Arc<ProjectStore>) -> Result<(), String> {
     let s = store.clone();
-    d.register("project.list", Box::new(move |_| Ok(s.list()))).map_err(|e| format!("{e:?}"))?;
-    let s = store.clone();
     d.register(
-        "project.add",
-        Box::new(move |r| s.add(text(r, "path")?, r.payload.get("name").and_then(Value::as_str))),
+        "project.list",
+        Box::new(move |r| {
+            require_kira_scope(r)?;
+            Ok(s.list())
+        }),
     )
     .map_err(|e| format!("{e:?}"))?;
     let s = store.clone();
-    d.register("project.remove", Box::new(move |r| s.remove(text(r, "project_id")?)))
-        .map_err(|e| format!("{e:?}"))?;
-    d.register("project.select", Box::new(move |r| store.select(text(r, "project_id")?)))
-        .map_err(|e| format!("{e:?}"))
+    d.register(
+        "project.add",
+        Box::new(move |r| {
+            require_kira_scope(r)?;
+            s.add(text(r, "path")?, r.payload.get("name").and_then(Value::as_str))
+        }),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    let s = store.clone();
+    d.register(
+        "project.remove",
+        Box::new(move |r| {
+            require_kira_scope(r)?;
+            s.remove(text(r, "project_id")?)
+        }),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    d.register(
+        "project.select",
+        Box::new(move |r| {
+            require_kira_scope(r)?;
+            store.select(text(r, "project_id")?)
+        }),
+    )
+    .map_err(|e| format!("{e:?}"))
 }

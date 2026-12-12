@@ -19,7 +19,7 @@ export default function ProjectsPage({ lang }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    try { apply(await call("project.list")); setError(""); }
+    try { apply(await call("project.list", {}, "kira")); setError(""); }
     catch (e) { setError(e.message); }
   }, [apply]);
 
@@ -37,7 +37,7 @@ export default function ProjectsPage({ lang }) {
     const folder = path.trim();
     if (!folder) return;
     void run(async () => {
-      await call("project.add", name.trim() ? { path: folder, name: name.trim() } : { path: folder });
+      await call("project.add", name.trim() ? { path: folder, name: name.trim() } : { path: folder }, "kira");
       setPath(""); setName("");
     });
   };
@@ -68,11 +68,11 @@ export default function ProjectsPage({ lang }) {
           </div>
           <div className="kira-projects-actions">
             <GlassButton type="button" tone={project.id === selectedId ? "accent" : undefined} disabled={busy || !project.exists || project.id === selectedId}
-              onClick={() => void run(() => call("project.select", { project_id: project.id }))}>
+              onClick={() => void run(() => call("project.select", { project_id: project.id }, "kira"))}>
               {project.id === selectedId ? (fa ? "انتخاب‌شده" : "Selected") : (fa ? "انتخاب" : "Select")}
             </GlassButton>
             <GlassButton type="button" disabled={busy} aria-label={(fa ? "حذف " : "Remove ") + project.name}
-              onClick={() => void run(() => call("project.remove", { project_id: project.id }))}><Icon name="close" size={16} /></GlassButton>
+              onClick={() => void run(() => call("project.remove", { project_id: project.id }, "kira"))}><Icon name="close" size={16} /></GlassButton>
           </div>
         </li>)}
       </ul>}

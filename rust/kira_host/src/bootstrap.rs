@@ -841,6 +841,8 @@ impl Host {
         })?;
 
         let mut dispatcher = Dispatcher::new(Registry::load()?);
+        let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
+        crate::project::register(&mut dispatcher, projects)?;
         let kode_sessions = sessions.clone();
         let kode_stop = kode.clone();
         crate::identity::register_with_stop_hook(

@@ -761,3 +761,50 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
             && record["worker_name"] == "voice_event_poller"
     }), "voice event poller exit should be durably recorded");
 }
+
+
+#[test]
+fn host_registers_every_command_in_the_canonical_ipc_schema() {
+    let dir = tempfile::tempdir().expect("temporary host data directory");
+    let (host, mut runtime) =
+        Host::start(HostConfig::new(dir.path().to_path_buf())).expect("Host start");
+
+    let missing = host.unimplemented();
+    assert!(missing.is_empty(), "commands without Host handlers: {missing:?}");
+
+    host.close();
+    runtime.shutdown();
+}
+
+#[test]
+fn project_commands_are_scoped_to_the_kira_character() {
+    let dir = tempfile::tempdir().expect("temporary host data directory");
+    let (host, mut runtime) =
+        Host::start(HostConfig::new(dir.path().to_path_buf())).expect("Host start");
+
+    let allowed: Value = serde_json::from_str(&host.handle(
+        &json!({
+            "protocol_version": 1,
+            "request_id": "project-kira",
+            "command": "project.list",
+            "character_id": "kira",
+            "payload": {}
+        }).to_string(),
+    )).expect("project list response");
+    assert_eq!(allowed["ok"], json!(true), "{allowed}");
+
+    let denied: Value = serde_json::from_str(&host.handle(
+        &json!({
+            "protocol_version": 1,
+            "request_id": "project-mika",
+            "command": "project.list",
+            "character_id": "mika",
+            "payload": {}
+        }).to_string(),
+    )).expect("project scope response");
+    assert_eq!(denied["ok"], json!(false), "{denied}");
+    assert_eq!(denied["error"]["code"], json!("unauthorized"));
+
+    host.close();
+    runtime.shutdown();
+}
