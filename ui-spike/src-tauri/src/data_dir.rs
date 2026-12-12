@@ -180,6 +180,7 @@ pub fn open_diagnostics_file(path: &Path) -> io::Result<std::fs::File> {
     let parent = path.parent().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "diagnostics file has no parent")
     })?;
+    reject_linked_parent_components(parent)?;
     fs::create_dir_all(parent)?;
     reject_linked_parent_components(parent)?;
     #[cfg(windows)]
@@ -312,9 +313,10 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
         PSID, SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_APPEND_DATA,
-        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
+        CreateFileW, GetFileInformationByHandle, GetFileType, BY_HANDLE_FILE_INFORMATION,
+        FILE_APPEND_DATA, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_TYPE_DISK, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -472,6 +474,12 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     }
     let file = unsafe { std::fs::File::from_raw_handle(handle as _) };
 
+    if unsafe { GetFileType(handle) } != FILE_TYPE_DISK {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "diagnostics target is not a disk-backed regular file",
+        ));
+    }
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
     if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
         return Err(io::Error::last_os_error());
