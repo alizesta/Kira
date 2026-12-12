@@ -1,5 +1,6 @@
-//! Narrow, read-only KSE Supervisor client surface for the unprivileged Kira Host.
-//! Mutating operations intentionally remain behind the KRP-019 authorization/broker path.
+//! Narrow KSE Supervisor client surface for the unprivileged Kira Host.
+//! Health is read-only; rollback/activation are fixed operations behind the KRP-019
+//! Authorizer and ExecutionBroker, with the Supervisor retaining its own OS checks.
 
 use kira_capability::authorize::Args;
 use kira_capability::broker::{Adapter, AdapterError};
