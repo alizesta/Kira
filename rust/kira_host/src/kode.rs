@@ -12,6 +12,10 @@ use kira_harness_core::store::RunStore;
 use kira_harness_core::Status;
 use kira_kode::agent::{CapabilityActions, TextModel};
 use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BACKEND};
+use crate::supervisor::{
+    register_capabilities as register_supervisor_capabilities, SupervisorAdapter,
+    SUPERVISOR_BACKEND,
+};
 use kira_kode::process::{ProcessExitKind, ProcessExitObserver};
 use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_kode::workspace::Workspace;
@@ -123,17 +127,22 @@ impl KodeService {
             Err(_) => return KodeOutcome::Failed("workspace is not usable".into()),
         };
         let mut cat = Catalogue::new();
-        if register_capabilities(&mut cat).is_err() {
+        if register_capabilities(&mut cat).is_err()
+            || register_supervisor_capabilities(&mut cat).is_err()
+        {
             return KodeOutcome::Failed("capabilities could not be registered".into());
         }
         let mut broker = ExecutionBroker::new(Arc::new(kira_core::kernel::SystemMonotonic::new()));
-        broker.register(
+        if !broker.register(
             BACKEND,
             Arc::new(KodeAdapter::new_with_exit_observer(
                 workspace,
                 self.process_exit_observer(),
             )),
-        );
+        ) || !broker.register(SUPERVISOR_BACKEND, Arc::new(SupervisorAdapter))
+        {
+            return KodeOutcome::Failed("capability backends could not be registered".into());
+        }
         let authorizer = Authorizer::new(cat, 1);
         let gateway = Arc::clone(&self.gateway);
         let planner = Arc::clone(&self.planner);
