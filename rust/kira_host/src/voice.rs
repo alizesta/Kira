@@ -7,7 +7,7 @@ use kira_ipc::envelope::IpcError;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
-pub const VOICE_KEYS: [&str; 26] = [
+pub const VOICE_KEYS: [&str; 27] = [
     "voice_engine",
     "gemini_live_provider",
     "gemini_live_model",
