@@ -3,7 +3,7 @@
 **Date:** 2026-12-12  
 **Branch:** `new-main`  
 **Status:** IN PROGRESS — reproducible Host streaming/queue harness authored; not executed.  
-**Latest source commit:** `853b9fb28f9c3f795ffc1bf98133c2c28e807e66`
+**Latest source commit:** `c0af33e7a4c3b3b4c1110ed7886d8f43af380e48`
 
 ## Existing recorded evidence
 
@@ -15,10 +15,10 @@ New file: `rust/kira_host/tests/reliability.rs`.
 
 1. `host_streaming_latency_and_long_session_soak_stay_bounded`
    - Starts the real Host with a deterministic local fake Ollama NDJSON endpoint.
-   - Runs 20 sequential Chat turns through one long-lived Kira session.
+   - Runs 50 sequential Chat turns through one long-lived Kira session.
    - Measures first-stream-chunk and total-turn latency per turn and prints p50/p95.
    - Checks a generous local-fixture budget (first-chunk p95 < 3 s, total-turn p95 < 5 s).
-   - Verifies all 40 user/assistant transcript messages remain present.
+   - Verifies all 100 user/assistant transcript messages remain present.
 
 2. `host_chat_queue_admission_is_bounded_per_session`
    - Uses `max_pending=2` and a deliberately delayed local fake provider.
@@ -59,3 +59,6 @@ No Actions were dispatched. No Windows acceptance is claimed. No task owned by T
 ## Process memory instrumentation (ChatGPT, 2026-12-12)
 
 The streaming soak now samples process memory before and after the 20-turn session. Linux uses `/proc/self/status` (`VmRSS`, `VmHWM`, `RssAnon`); Windows uses `Get-Process` to capture working set, peak working set and private bytes. This is measurement instrumentation only; no memory values are claimed until the test is actually executed. Commit: `d2f308e7bad782966baae09ff98b6398ca2f032c`.
+
+
+The soak length was increased from 20 to 50 consecutive turns to make long-lived context, transcript growth and memory observations more meaningful. Commit: `c0af33e7a4c3b3b4c1110ed7886d8f43af380e48`.
