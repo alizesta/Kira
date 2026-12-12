@@ -240,7 +240,7 @@ fn host_chat_queue_admission_is_bounded_per_session() {
         }
     }
     assert_eq!(completed.len(), expected_ids.len(), "all admitted requests drain in FIFO order");
-    assert_eq!(completed, expected_ids, "per-session queue preserves FIFO order");
+    assert_eq!(completed, expected_ids.to_vec(), "per-session queue preserves FIFO order");
 
     host.close();
     runtime.shutdown();
