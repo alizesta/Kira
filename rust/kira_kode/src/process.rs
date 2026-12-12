@@ -223,3 +223,61 @@ pub fn run_with_exit_observer(
         truncated: g.truncated,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[test]
+    fn process_runner_reports_child_and_pipe_worker_exits() {
+        let directory = tempfile::tempdir().unwrap();
+        let (program, args) = if cfg!(windows) {
+            (
+                "cmd",
+                vec![
+                    "/C".to_owned(),
+                    "echo out & echo err 1>&2 & exit /b 23".to_owned(),
+                ],
+            )
+        } else {
+            (
+                "sh",
+                vec![
+                    "-c".to_owned(),
+                    "printf out; printf err >&2; exit 23".to_owned(),
+                ],
+            )
+        };
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let observed = Arc::clone(&records);
+        let observer: ProcessExitObserver = Arc::new(move |kind, name, code| {
+            observed.lock().unwrap().push((kind, name.to_owned(), code));
+        });
+        let cancel = AtomicBool::new(false);
+
+        let output = run_with_exit_observer(
+            program,
+            &args,
+            directory.path(),
+            Duration::from_secs(5),
+            1024,
+            &cancel,
+            observer,
+        );
+
+        assert_eq!(output.exit, Exit::Code(23), "{}", output.tail);
+        let records = records.lock().unwrap();
+        assert!(records.iter().any(|record| {
+            record.0 == ProcessExitKind::ChildProcess
+                && record.1 == "kode_command"
+                && record.2 == Some(23)
+        }));
+        assert!(records.iter().any(|record| {
+            record.0 == ProcessExitKind::NativeWorker && record.1 == "kode_stdout_reader"
+        }));
+        assert!(records.iter().any(|record| {
+            record.0 == ProcessExitKind::NativeWorker && record.1 == "kode_stderr_reader"
+        }));
+    }
+}
