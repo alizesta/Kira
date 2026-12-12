@@ -65,6 +65,70 @@ fn host_exposes_runtime_diagnostics_with_a_live_character_profile_probe() {
 }
 
 #[test]
+fn host_mcp_list_exposes_only_safe_configuration_metadata() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    std::fs::write(
+        directory.path().join(kira_app::mcp_config::FILE_NAME),
+        r#"{
+            "servers": {
+                "notes": {
+                    "command": "private-server-binary",
+                    "args": ["--token", "do-not-return"],
+                    "env": {"PRIVATE_API_KEY": "secret-value"},
+                    "headers_env": {"Authorization": "PRIVATE_BEARER_ENV"},
+                    "enabled": true,
+                    "allow": ["search"],
+                    "deny": ["delete"],
+                    "default_level": "read",
+                    "timeout": 17,
+                    "max_tools": 9
+                }
+            },
+            "agents": {
+                "helper": {
+                    "url": "https://agent.example",
+                    "token_env": "PRIVATE_AGENT_TOKEN",
+                    "enabled": true
+                }
+            }
+        }"#,
+    )
+    .expect("write MCP config");
+
+    let (host, mut runtime) =
+        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+    let response = call(&host, "mcp.list", json!({}));
+    assert_eq!(response["ok"], true, "{response}");
+    let payload = &response["payload"];
+    assert_eq!(payload["available"], false);
+    assert_eq!(payload["runtime_state"], "not_connected");
+    assert_eq!(payload["configuration_valid"], true);
+    assert_eq!(payload["configured_server_count"], 1);
+    assert_eq!(payload["configured_agent_count"], 1);
+    assert_eq!(payload["servers"][0]["name"], "notes");
+    assert_eq!(payload["servers"][0]["transport"], "stdio");
+    assert_eq!(payload["servers"][0]["default_level"], "read");
+    assert_eq!(payload["servers"][0]["allow_count"], 1);
+    assert_eq!(payload["servers"][0]["deny_count"], 1);
+    assert_eq!(payload["agents"][0]["name"], "helper");
+    let serialized = payload.to_string();
+    for secret in [
+        "private-server-binary",
+        "do-not-return",
+        "PRIVATE_API_KEY",
+        "secret-value",
+        "PRIVATE_BEARER_ENV",
+        "PRIVATE_AGENT_TOKEN",
+        "agent.example",
+    ] {
+        assert!(!serialized.contains(secret), "MCP response leaked {secret}");
+    }
+
+    host.close();
+    runtime.shutdown();
+}
+
+#[test]
 fn full_turn_through_the_composition_root() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
