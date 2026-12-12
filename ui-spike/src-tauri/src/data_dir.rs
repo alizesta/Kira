@@ -236,6 +236,9 @@ fn reject_windows_reparse_parent_components(parent: &Path) -> io::Result<()> {
     let mut current = PathBuf::new();
     for component in absolute.components() {
         current.push(component.as_os_str());
+        if matches!(component, std::path::Component::Prefix(_)) {
+            continue;
+        }
         let wide: Vec<u16> = current.as_os_str().encode_wide().chain(Some(0)).collect();
         let handle = unsafe {
             CreateFileW(
@@ -253,9 +256,14 @@ fn reject_windows_reparse_parent_components(parent: &Path) -> io::Result<()> {
         }
         let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
         let queried = unsafe { GetFileInformationByHandle(handle, &mut info) };
+        let query_error = if queried == 0 {
+            Some(io::Error::last_os_error())
+        } else {
+            None
+        };
         unsafe { CloseHandle(handle) };
-        if queried == 0 {
-            return Err(io::Error::last_os_error());
+        if let Some(error) = query_error {
+            return Err(error);
         }
         if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
             || info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
@@ -306,8 +314,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_APPEND_DATA,
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -573,5 +580,17 @@ mod diagnostics_file_tests {
         assert!(!acl.contains("Users:"), "{acl}");
         assert!(!acl.contains("Everyone:"), "{acl}");
         assert!(!acl.contains("(I)"), "{acl}");
+
+        let existing = directory.path().join("existing.jsonl");
+        std::fs::write(&existing, b"previous\\n").unwrap();
+        drop(open_diagnostics_file(&existing).unwrap());
+        let existing_acl = std::process::Command::new("icacls")
+            .arg(&existing)
+            .output()
+            .expect("icacls is available on Windows");
+        assert!(existing_acl.status.success());
+        let existing_acl = String::from_utf8_lossy(&existing_acl.stdout);
+        assert!(!existing_acl.contains("Users:"), "{existing_acl}");
+        assert!(!existing_acl.contains("Everyone:"), "{existing_acl}");
     }
 }
