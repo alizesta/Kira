@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
     serde_json::from_str(&h.handle(
-        &json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
+        &json!({"protocol_version":1,"request_id":"q","command":cmd,"character_id":"kira","payload":payload}).to_string(),
     ))
     .unwrap()
 }
