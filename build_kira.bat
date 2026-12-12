@@ -28,8 +28,9 @@ if errorlevel 1 (popd & exit /b 1)
 popd
 
 echo [2/3] Building the Kira app (Tauri + WebView2 + Rust core)...
-pushd ui-spike
-call ..\ui\node_modules\.bin\tauri build --no-bundle
+rem The canonical Tauri crate and config now live under ui/src-tauri.
+pushd ui
+call npm run tauri:build -- --no-bundle
 if errorlevel 1 (popd & exit /b 1)
 popd
 
