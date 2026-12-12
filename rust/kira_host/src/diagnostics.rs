@@ -26,5 +26,16 @@ pub fn register(d: &mut Dispatcher, h: DiagnosticsHandle) -> Result<(), String> 
                 "sink_failures": telemetry::sink_failures()
             }))
         }),
+    )?;
+    d.register(
+        "telemetry.flush",
+        Box::new(|_| {
+            let flushed = telemetry::flush(std::time::Duration::from_secs(2));
+            Ok(json!({
+                "flushed": flushed,
+                "dropped_events": telemetry::dropped_events(),
+                "sink_failures": telemetry::sink_failures()
+            }))
+        }),
     )
 }
