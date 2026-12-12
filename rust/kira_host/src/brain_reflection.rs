@@ -14,6 +14,7 @@ use kira_app::brain::{
     MODEL_REFLECTION_PROMPT,
 };
 use kira_app::brain_runtime::BrainHandle;
+use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_app::character_profiles::{
     CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner,
 };
@@ -125,6 +126,17 @@ pub struct ModelReflector {
     gateway: Arc<ModelGateway>,
     busy: Arc<AtomicBool>,
     active_cancel: Arc<Mutex<Option<CancelToken>>>,
+    crash_evidence: Arc<Mutex<Option<CrashEvidenceHandle>>>,
+}
+
+struct ReflectionWorkerExitGuard(Option<CrashEvidenceHandle>);
+
+impl Drop for ReflectionWorkerExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("brain_model_reflection", None);
+        }
+    }
 }
 
 struct BusyGuard {
@@ -186,7 +198,12 @@ impl ModelReflector {
             gateway,
             busy: Arc::new(AtomicBool::new(false)),
             active_cancel: Arc::new(Mutex::new(None)),
+            crash_evidence: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn attach_crash_evidence(&self, evidence: CrashEvidenceHandle) {
+        *self.crash_evidence.lock().unwrap_or_else(|error| error.into_inner()) = Some(evidence);
     }
 
     /// Try to start one background model review for a completed turn that produced no deterministic
@@ -226,11 +243,13 @@ impl ModelReflector {
         let gateway = Arc::clone(&self.gateway);
         let worker_cancel_for_thread = worker_cancel.clone();
         let worker_flag_for_thread = worker_flag.clone();
+        let crash_evidence = self.crash_evidence.lock().unwrap_or_else(|error| error.into_inner()).clone();
         let (reserve_character, reserve_decision, reserve_reply) =
             (turn.character.clone(), turn.decision.clone(), turn.reply.clone());
         let spawned = std::thread::Builder::new()
             .name("kira-brain-reflection".into())
             .spawn(move || {
+                let _exit_guard = ReflectionWorkerExitGuard(crash_evidence);
                 let _guard = guard;
                 if !matches!(start_rx.recv(), Ok(true))
                     || worker_cancel_for_thread.is_cancelled()
