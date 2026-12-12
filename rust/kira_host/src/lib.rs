@@ -16,6 +16,7 @@ pub mod model_install;
 pub mod news;
 pub mod providers;
 pub mod settings;
+pub mod supervisor;
 pub mod skills;
 pub mod sqlite_store;
 pub mod voice;
