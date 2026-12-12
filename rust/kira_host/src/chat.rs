@@ -147,6 +147,7 @@ pub struct BrainChatConfig {
 pub type Planner = dyn Fn(&str) -> Vec<Route> + Send + Sync;
 pub type SharedPrompt = dyn PromptPort + Send + Sync;
 
+#[derive(Clone)]
 struct Job {
     scope: SessionContext,
     conversation: String,
@@ -448,10 +449,21 @@ impl ChatService {
                 );
                 let me = Arc::clone(self);
                 let worker_evidence = lock(&self.crash_evidence).clone();
-                std::thread::spawn(move || {
+                let thread_evidence = worker_evidence.clone();
+                let thread_job = job.clone();
+                let spawned = std::thread::Builder::new()
+                    .name(format!("kira-chat-{}", rid_text))
+                    .spawn(move || {
+                        let _exit_guard = ChatWorkerExitGuard(thread_evidence);
+                        me.worker(thread_job);
+                    });
+                if spawned.is_err() {
+                    // The queue already owns this request as its active lane item. If the OS
+                    // cannot create a worker thread, run the same FIFO worker inline rather
+                    // than leaving the request permanently active with no terminal event.
                     let _exit_guard = ChatWorkerExitGuard(worker_evidence);
-                    me.worker(job);
-                });
+                    self.worker(job);
+                }
                 Ok(json!({"request_id": rid_text, "status": "dispatched"}))
             }
             Ok(Submission::Queued) => {
