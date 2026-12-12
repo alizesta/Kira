@@ -137,3 +137,67 @@ fn redact_summary(args: &Args) -> String {
     parts.sort();
     parts.join(" ")
 }
+
+/// Binds an elevated approval to the workspace state the owner was shown: `kode.run` is refused if
+/// any file changed between the approval request and its confirmed execution.
+pub struct FingerprintBound<A: ActionPort> {
+    inner: A,
+    workspace: crate::workspace::Workspace,
+    approved: std::collections::HashMap<(String, String), String>,
+}
+
+const BOUND_TOOLS: [&str; 1] = ["kode.run"];
+
+impl<A: ActionPort> FingerprintBound<A> {
+    pub fn new(inner: A, workspace: crate::workspace::Workspace) -> Self {
+        Self {
+            inner,
+            workspace,
+            approved: std::collections::HashMap::new(),
+        }
+    }
+
+    fn current(&self) -> Result<String, String> {
+        self.workspace
+            .snapshot()
+            .map(|s| crate::workspace::fingerprint(&s))
+            .map_err(|e| format!("{e:?}"))
+    }
+}
+
+impl<A: ActionPort> ActionPort for FingerprintBound<A> {
+    fn execute(&mut self, call: &Call, confirmed: bool) -> ActionOutcome {
+        if !BOUND_TOOLS.contains(&call.tool.as_str()) {
+            return self.inner.execute(call, confirmed);
+        }
+        let key = (call.tool.clone(), call.args.clone());
+        let fp = match self.current() {
+            Ok(fp) => fp,
+            Err(e) => {
+                return ActionOutcome::Done {
+                    ok: false,
+                    status: "denied".into(),
+                    text: format!("workspace fingerprint unavailable: {e}"),
+                }
+            }
+        };
+        if confirmed {
+            if self.approved.remove(&key).as_deref() != Some(fp.as_str()) {
+                return ActionOutcome::Done {
+                    ok: false,
+                    status: "denied".into(),
+                    text: "workspace changed since approval; the command was not run".into(),
+                };
+            }
+        }
+        let out = self.inner.execute(call, confirmed);
+        if let ActionOutcome::NeedsConfirm { .. } = out {
+            self.approved.insert(key, fp);
+        }
+        out
+    }
+
+    fn capability(&self, tool: &str) -> String {
+        self.inner.capability(tool)
+    }
+}

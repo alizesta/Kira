@@ -192,6 +192,12 @@ impl KodeService {
             },
             cancel: Arc::clone(&t.cancel),
         };
+        // Approvals for process execution are bound to the workspace state the owner was shown.
+        let fp_workspace = match Workspace::open(&t.workspace) {
+            Ok(w) => w,
+            Err(_) => return KodeOutcome::Failed("workspace is not usable".into()),
+        };
+        let mut actions = kira_kode::agent::FingerprintBound::new(actions, fp_workspace);
         let base = Instant::now();
         let mut n = 0u32;
         let mut engine = Engine {

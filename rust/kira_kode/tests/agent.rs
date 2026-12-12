@@ -180,3 +180,41 @@ fn declining_the_approval_never_runs_the_process() {
     .unwrap();
     assert!(b.recent(10).is_empty(), "nothing may have been executed");
 }
+
+#[test]
+fn approval_is_void_when_the_workspace_changes_before_confirmation() {
+    use kira_kode::agent::FingerprintBound;
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = rig(dir.path());
+    let mut replies = vec![
+        "<kira_tool>{\"tool\":\"kode.write\",\"args\":{\"path\":\"h.py\",\"content\":\"print(1)\\n\"}}</kira_tool>".to_owned(),
+        "<kira_tool>{\"tool\":\"kode.run\",\"args\":{\"command\":\"python -m py_compile h.py\"}}</kira_tool>".to_owned(),
+        "done".to_owned(),
+    ]
+    .into_iter();
+    let store = RunStore::in_memory().unwrap();
+    let mut model =
+        TextModel::new(move |_m: &[Message]| replies.next().ok_or("exhausted".to_owned()));
+    let inner = CapabilityActions {
+        authorizer: &a,
+        broker: &b,
+        context: ctx(),
+        cancel: Arc::new(AtomicBool::new(false)),
+    };
+    let mut actions = FingerprintBound::new(inner, Workspace::open(dir.path()).unwrap());
+    let flag = AtomicBool::new(false);
+    let mut e = engine(&store);
+    let mut st = e
+        .submit(&req(), LIM, &mut Ports { model: &mut model, actions: &mut actions, cancel: &flag })
+        .unwrap();
+    assert_eq!(st.status, Status::Paused);
+    // the workspace changes after the owner was shown the request
+    std::fs::write(dir.path().join("h.py"), "import os\n").unwrap();
+    e.resume(&mut st, true, false, &mut Ports { model: &mut model, actions: &mut actions, cancel: &flag })
+        .unwrap();
+    assert!(
+        st.messages.iter().any(|m| m.content.contains("workspace changed since approval")),
+        "{:?}",
+        st.messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>()
+    );
+}
