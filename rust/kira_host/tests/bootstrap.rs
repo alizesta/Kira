@@ -157,6 +157,18 @@ fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
     assert_eq!(written["payload"]["value"], json!(73));
     assert!(written["payload"]["revision"].is_number());
 
+    let change_events: Vec<Value> = host
+        .drain_events("test")
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter(|event: &Value| event["event_type"] == "settings_changed")
+        .collect();
+    let changed = change_events.last().expect("SettingsChanged event reaches Host stream");
+    assert_eq!(changed["payload"]["key"], json!("appearance.glow"));
+    assert_eq!(changed["payload"]["apply_mode"], json!("live"));
+    assert_eq!(changed["payload"]["revision"], written["payload"]["revision"]);
+    assert!(changed["payload"].get("value").is_none(), "events must remain metadata-only");
+
     let reread = call(&host, "settings.get", json!({"keys": ["appearance.glow"]}));
     assert_eq!(reread["ok"], json!(true), "{reread}");
     assert_eq!(reread["payload"]["values"]["appearance.glow"], json!(73));

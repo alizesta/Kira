@@ -22,7 +22,7 @@ use kira_app::diagnostics::{
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
-use kira_app::settings::SettingsRuntimeService;
+use kira_app::settings::{SettingsChangeSink, SettingsChanged, SettingsRuntimeService};
 use kira_app::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::voice::VoiceRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
@@ -45,6 +45,27 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+
+struct HostSettingsChangeSink(Arc<EventHub<HostEvent>>);
+
+impl SettingsChangeSink for HostSettingsChangeSink {
+    fn publish(&self, change: SettingsChanged) {
+        let apply_mode = match change.apply_mode {
+            kira_app::settings::ApplyMode::Live => "live",
+            kira_app::settings::ApplyMode::NextUse => "next_use",
+            kira_app::settings::ApplyMode::Restart => "restart",
+        };
+        self.0.publish(HostEvent {
+            event_type: "settings_changed",
+            scope: Scope { character_id: change.character_id, session_id: None },
+            payload: serde_json::json!({
+                "key": change.key,
+                "apply_mode": apply_mode,
+                "revision": change.revision,
+            }),
+        });
+    }
+}
 
 struct HostCrashEvidenceStderrSink;
 
@@ -455,6 +476,8 @@ impl Host {
         sink: Arc<dyn CrashEvidenceSink>,
     ) -> Result<(Self, Runtime), String> {
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| e.to_string())?;
+        // Settings recovery publishes into the same event authority consumed by the shell.
+        let hub = Arc::new(EventHub::new(2048));
         let registry = Arc::new(RequestRegistry::new(32));
         let startup_health_service = StartupHealthRuntimeService::new();
         let startup_health = startup_health_service.handle();
@@ -505,10 +528,13 @@ impl Host {
             .map_err(|error| {
                 format!("could not register character profile health probe: {error}")
             })?;
+        let settings_events: Arc<dyn SettingsChangeSink> =
+            Arc::new(HostSettingsChangeSink(hub.clone()));
         let setsvc = SettingsRuntimeService::new(
             cfg.data_dir.join("settings.json"),
             HostSettingsAuthorizer::default(),
-        );
+        )
+        .with_events(settings_events);
         let settings_handle = setsvc.handle();
         // Voice service lifecycle is part of the one Rust Runtime. It does not claim
         // audio devices during startup; a session opens only after an explicit request.
@@ -637,7 +663,6 @@ impl Host {
         // Share the legacy Python chat/memory database (schema v2) instead of creating a
         // parallel empty chat.db that would hide the user's existing conversations.
         let store = Arc::new(SqliteChatStore::open(&chat_database_path(&cfg.data_dir))?);
-        let hub = Arc::new(EventHub::new(2048));
         let events = hub.subscribe();
         let table = Arc::new(vec![
             Route {
