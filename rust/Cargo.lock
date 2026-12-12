@@ -1149,6 +1149,7 @@ dependencies = [
  "tempfile",
  "ureq 2.12.1",
  "windows-sys 0.61.2",
+ "kse-supervisor",
 ]
 
 [[package]]
