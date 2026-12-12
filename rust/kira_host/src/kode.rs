@@ -66,6 +66,17 @@ pub struct KodeService {
     planner: Arc<Planner>,
     store: RunStore,
     runs: Mutex<HashMap<String, Control>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
+}
+
+struct KodeRunWorkerExitGuard(Option<CrashEvidenceHandle>);
+
+impl Drop for KodeRunWorkerExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("kode_run_worker", None);
+        }
+    }
 }
 
 impl KodeService {
@@ -75,7 +86,32 @@ impl KodeService {
         planner: Arc<Planner>,
     ) -> Result<Self, String> {
         let store = RunStore::open(&data_dir.join("kode_runs.sqlite3")).map_err(|e| format!("{e:?}"))?;
-        Ok(Self { gateway, planner, store, runs: Mutex::new(HashMap::new()) })
+        Ok(Self {
+            gateway,
+            planner,
+            store,
+            runs: Mutex::new(HashMap::new()),
+            crash_evidence: None,
+        })
+    }
+
+    pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
+        self.crash_evidence = Some(evidence);
+        self
+    }
+
+    fn process_exit_observer(&self) -> ProcessExitObserver {
+        match self.crash_evidence.clone() {
+            Some(evidence) => Arc::new(move |kind, name, exit_code| match kind {
+                ProcessExitKind::NativeWorker => {
+                    let _ = evidence.try_record_worker_exit(name, exit_code);
+                }
+                ProcessExitKind::ChildProcess => {
+                    let _ = evidence.try_record_process_exit(name, exit_code);
+                }
+            }),
+            None => Arc::new(|_, _, _| {}),
+        }
     }
 
     /// Runs one task to a terminal state. `approve(summary)` is asked for every elevated action.
@@ -89,7 +125,13 @@ impl KodeService {
             return KodeOutcome::Failed("capabilities could not be registered".into());
         }
         let mut broker = ExecutionBroker::new(Arc::new(kira_core::kernel::SystemMonotonic::new()));
-        broker.register(BACKEND, Arc::new(KodeAdapter::new(workspace)));
+        broker.register(
+            BACKEND,
+            Arc::new(KodeAdapter::new_with_exit_observer(
+                workspace,
+                self.process_exit_observer(),
+            )),
+        );
         let authorizer = Authorizer::new(cat, 1);
         let gateway = Arc::clone(&self.gateway);
         let planner = Arc::clone(&self.planner);
@@ -261,6 +303,7 @@ pub fn register(
             );
             let (svc, hub, rid, answer) = (start_svc.clone(), start_hub.clone(), run_id.clone(), run_id.clone());
             let rid2 = run_id.clone();
+            let worker_evidence = svc.crash_evidence.clone();
             let scope = Scope { character_id: Some(character.clone().into()), session_id: Some(session.clone().into()) };
             let emit = move |kind: &str, text: String| {
                 hub.publish(HostEvent {
@@ -272,6 +315,7 @@ pub fn register(
             std::thread::Builder::new()
                 .name("kira-kode-run".into())
                 .spawn(move || {
+                    let _exit_guard = KodeRunWorkerExitGuard(worker_evidence);
                     let run_id = rid2;
                     let t = KodeTask { run_id: run_id.clone(), character, session, workspace, task, cancel };
                     emit("started", String::new());
