@@ -1,14 +1,14 @@
 # Python Application Service Migration Map — KRP-062
 
-**Date:** 2026-12-10  
-**Branch:** `new-main`  
-**Scope:** application services and composition/lifecycle adapters only. This is not authorization to delete the active Python/Qt host.
+**Baseline date:** 2026-12-10  
+**Reconciled:** 2026-12-12 on `new-main`  
+**Scope:** application services and composition/lifecycle adapters only. This document's original service inventory is historical; it must not be used as evidence that the removed Python/Qt host is still present.
 
-## Runtime boundary
+## Current runtime boundary
 
-The legacy application still launches through `kira/main.py` → `kira/ui/bootstrap.py` → Python `kira/app/feature_modules.py` / `ServiceModule` → Qt `MainWindow`. Those Python services remain live dependencies of the legacy host.
+The 2026-12-12 tracked tree no longer contains `kira/main.py`, `kira/ui`, `kira/app` or the legacy Python service graph. The production desktop composition is now the canonical Tauri crate at `ui/src-tauri/`, which invokes the Rust `kira_host` bootstrap/dispatcher and Rust application/domain owners. The previous `ui-spike/src-tauri` and Qt/Python host paths are no longer the canonical production entry point.
 
-The Tauri path is separate: `ui-spike/src-tauri/src/main.rs` → Rust `kira_host` bootstrap/dispatcher → `kira_app`, `kira_chat`, `kira_providers`, `kira_vision`, `kira_news`, `memory_engine` and `emotional_engine`. It does not import the Python service graph. The Tauri bundle is still inactive and the old launcher has not been cut over.
+The remaining Python runtime boundary is the isolated Piper TTS adapter: Rust `kira_host` launches `kira/piper_tts_host.py`, which uses the narrow `kira.local_voice` synthesis implementation and its support modules. `scripts/setup_local_voice.py`, `install_deps.py` and archive/developer scripts are setup or maintenance tools, not the application service graph. Rust owns ASR/file transcription, application composition, IPC, settings, chat, memory, emotion, providers and other application state. Python is therefore not fully removed from the optional/local TTS production path; port or replace that adapter before declaring complete Python-runtime retirement.
 
 ## Service ownership and parity boundary
 
@@ -36,6 +36,6 @@ The Tauri path is separate: `ui-spike/src-tauri/src/main.rs` → Rust `kira_host
 5. Retire Python DI/module lifecycle only after the final service is no longer registered by the legacy Qt composition root.
 6. Remove Python interpreter/venv and packaging only after Tauri is the accepted sole product entry point.
 
-## Current status
+## Current status after cutover reconciliation (2026-12-12)
 
-No Python application service was deleted by this audit. The Rust counterparts are active on the Tauri path, but the Python services remain active on the legacy Qt production path. Removing them now would break the only existing Python launcher. KRP-062 therefore remains blocked on feature parity and KRP-065/066 production cutover prerequisites. No tests or runtime imports were executed.
+The old Python application service graph and Qt composition root are absent from the tracked production tree. The remaining Python dependency is the explicitly isolated Piper TTS host and its import closure; this is a voice-runtime dependency, not a second application service graph. KRP-062 remains open only for removing or replacing that Python TTS runtime dependency and verifying voice parity/offline operation. This audit used the GitHub tracked tree and source inspection; no Windows process scan, package inspection, Cargo build or physical audio test was run.
