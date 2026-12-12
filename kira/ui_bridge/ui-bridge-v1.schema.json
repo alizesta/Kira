@@ -1494,6 +1494,12 @@
       "required": [],
       "additionalProperties": false
     },
+    "supervisor.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
     "console.snapshot": {
       "description": "Return a bounded, redacted tail of the in-process runtime console.",
       "properties": {
