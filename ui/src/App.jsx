@@ -81,6 +81,12 @@ class ShellErrorBoundary extends React.Component {
   }
 }
 
+function PageLoading({ fa }) {
+  return <div className="preview-page" role="status" aria-live="polite">
+    {fa ? "در حال بارگذاری…" : "Loading…"}
+  </div>;
+}
+
 const fontScaleOptions = [
   { value: "100", label: "100%" },
   { value: "110", label: "110%" },
@@ -206,19 +212,19 @@ function AppContent() {
         </div>
       </GlassSurface>
 
-      {activePage === "aiwu" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><AIWUPage /></Suspense> :
-        activePage === "home" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
+      {activePage === "aiwu" ? <Suspense fallback={<PageLoading fa={fa} />}><AIWUPage /></Suspense> :
+        activePage === "home" ? <Suspense fallback={<PageLoading fa={fa} />}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
         activePage === "chat" ? <ChatWorkspace locale={locale} onActiveCharacterChange={setActiveCharacterId} /> :
-        activePage === "memories" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><MemoriesPage lang={locale} /></Suspense> :
-        activePage === "projects" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><ProjectsPage lang={locale} /></Suspense> :
-        activePage === "gallery" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><GalleryPage lang={locale} /></Suspense> :
-        activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><div className="kira-settings-wrap">
+        activePage === "memories" ? <Suspense fallback={<PageLoading fa={fa} />}><MemoriesPage lang={locale} /></Suspense> :
+        activePage === "projects" ? <Suspense fallback={<PageLoading fa={fa} />}><ProjectsPage lang={locale} /></Suspense> :
+        activePage === "gallery" ? <Suspense fallback={<PageLoading fa={fa} />}><GalleryPage lang={locale} /></Suspense> :
+        activePage === "settings" ? <Suspense fallback={<PageLoading fa={fa} />}><div className="kira-settings-wrap">
           <div className="kira-ui-prefs">
             <GlassSegmented label={fa ? "زبان" : "Language"} value={locale} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} onChange={setLocale} />
             <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} options={fontScaleOptions} onChange={value => setFontScale(Number(value))} />
           </div>
           <SettingsPage lang={locale} /></div></Suspense> :
-        activePage === "voice" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><VoicePage /></Suspense> :
+        activePage === "voice" ? <Suspense fallback={<PageLoading fa={fa} />}><VoicePage /></Suspense> :
         <main className="preview-page" role="alert">{fa ? "این مسیر در پوسته ثبت نشده است." : "This route is not registered in the desktop shell."}</main>}
     </div>
   </main>;
