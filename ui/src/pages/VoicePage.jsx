@@ -18,7 +18,7 @@ const WORDS = {
     unavailable:"برای استفاده از این صفحه، WebShell دسکتاپ باید به Core متصل باشد.",
     connecting:"در حال اتصال به Voice Runtime…", connected:"اتصال به Core برقرار است",
     refresh:"به‌روزرسانی", route:"مسیر مکالمه", local:"محلی", live:"Gemini Live",
-    start:"شروع مکالمه", stop:"توقف مکالمه", mute:"قطع میکروفن", unmute:"وصل کردن میکروفن", idle:"آماده", active:"فعال",
+    start:"شروع مکالمه", stop:"توقف مکالمه", mute:"قطع میکروفن", unmute:"وصل کردن میکروفن", muteUnavailable:"قطع میکروفن در مسیر Gemini Live پشتیبانی نمی‌شود.", idle:"آماده", active:"فعال",
     routeReason:"علت انتخاب مسیر", devices:"دستگاه‌های صوتی", input:"میکروفن",
     output:"بلندگو", choose:"انتخاب دستگاه", noDevices:"دستگاهی شناسایی نشد",
     micTest:"تست میکروفن", startMicTest:"شروع تست", stopMicTest:"توقف تست",
@@ -61,7 +61,7 @@ const WORDS = {
     unavailable:"The desktop WebShell must be connected to Core to use this page.",
     connecting:"Connecting to Voice Runtime…", connected:"Connected to Core",
     refresh:"Refresh", route:"Conversation route", local:"Local", live:"Gemini Live",
-    start:"Start conversation", stop:"Stop conversation", mute:"Mute microphone", unmute:"Unmute microphone", idle:"Ready", active:"Active",
+    start:"Start conversation", stop:"Stop conversation", mute:"Mute microphone", unmute:"Unmute microphone", muteUnavailable:"Microphone mute is unavailable on the Gemini Live route.", idle:"Ready", active:"Active",
     routeReason:"Route reason", devices:"Audio devices", input:"Microphone",
     output:"Speaker", choose:"Select device", noDevices:"No device was detected",
     micTest:"Microphone test", startMicTest:"Start test", stopMicTest:"Stop test",
@@ -535,7 +535,7 @@ export default function VoicePage() {
   };
 
   const toggleMute = async () => {
-    if (!routeActive || busy) return;
+    if (!routeActive || activeRoute !== "local" || busy) return;
     const nextMuted = !muted;
     setBusy("mute");
     setError("");
@@ -822,8 +822,9 @@ export default function VoicePage() {
         <div className="kira-voice-actions">
           <GlassButton tone="accent" disabled={globalBusy || routeActive || micTestActive || status?.speaker_active} onClick={() => void setRoute(selectedRoute)}>{t.start}</GlassButton>
           <GlassButton tone="quiet" disabled={globalBusy || !routeActive} onClick={() => void stopRoute()}>{t.stop}</GlassButton>
-          <GlassButton tone="quiet" disabled={globalBusy || !routeActive} aria-pressed={muted} onClick={() => void toggleMute()}>{muted ? t.unmute : t.mute}</GlassButton>
+          <GlassButton tone="quiet" disabled={globalBusy || !routeActive || activeRoute !== "local"} aria-pressed={muted} onClick={() => void toggleMute()}>{muted ? t.unmute : t.mute}</GlassButton>
         </div>
+        {routeActive && activeRoute !== "local" && <small>{t.muteUnavailable}</small>}
       </GlassPanel>
 
       <GlassPanel tier="frost" className="kira-voice-card">
