@@ -192,7 +192,7 @@ fn reject_linked_parent_components(parent: &Path) -> io::Result<()> {
     let absolute = if parent.is_absolute() {
         parent.to_path_buf()
     } else {
-        env::current_dir()?.join(parent)
+        std::env::current_dir()?.join(parent)
     };
     let mut current = PathBuf::new();
     for component in absolute.components() {
@@ -232,7 +232,7 @@ fn reject_windows_reparse_parent_components(parent: &Path) -> io::Result<()> {
     let absolute = if parent.is_absolute() {
         parent.to_path_buf()
     } else {
-        env::current_dir()?.join(parent)
+        std::env::current_dir()?.join(parent)
     };
     let mut current = PathBuf::new();
     for component in absolute.components() {
@@ -310,11 +310,11 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     use windows_sys::Win32::Security::{
         EqualSid, GetSecurityDescriptorDacl, GetTokenInformation, ACL, DACL_SECURITY_INFORMATION,
         OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        PSID, SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
+        PSID, SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, GetFileType, BY_HANDLE_FILE_INFORMATION,
-        FILE_APPEND_DATA, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_APPEND_DATA, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
         FILE_TYPE_DISK, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
     };
@@ -383,8 +383,8 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     }
 
     fn ensure_current_user_owns(handle: windows_sys::Win32::Foundation::HANDLE) -> io::Result<()> {
-        let user = token_info(TOKEN_USER)?;
-        let default_owner = token_info(TOKEN_OWNER)?;
+        let user = token_info(TokenUser as i32)?;
+        let default_owner = token_info(TokenOwner as i32)?;
         let user_sid = unsafe { (*(user.as_ptr() as *const windows_sys::Win32::Security::TOKEN_USER)).User.Sid };
         let default_owner_sid = unsafe {
             (*(default_owner.as_ptr() as *const windows_sys::Win32::Security::TOKEN_OWNER)).Owner
@@ -486,6 +486,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     }
     if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
         || info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0
+        || info.dwFileAttributes & FILE_ATTRIBUTE_DEVICE != 0
         || info.nNumberOfLinks != 1
     {
         return Err(io::Error::new(
