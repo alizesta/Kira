@@ -245,7 +245,9 @@ export default function VoicePage() {
         api.call("character.list").catch(() => ({ characters: [] }))
       ]);
       const values = record(record(snapshot).values);
-      setStatus(normalizeVoiceStatus(nextStatus));
+      const normalizedStatus = normalizeVoiceStatus(nextStatus);
+      setStatus(normalizedStatus);
+      if (typeof normalizedStatus.muted === "boolean") setMuted(normalizedStatus.muted);
       setSettings(values);
       const characterRows = Array.isArray(record(nextCharacters).characters)
         ? record(nextCharacters).characters.filter(item => item && typeof item === "object" && typeof item.id === "string")
@@ -346,7 +348,9 @@ export default function VoicePage() {
           for (const item of batch) {
             const details = record(item.details);
             const kind = String(item.kind || item.type || "");
-            if (kind === "FileTranscriptionCompleted") {
+            if (kind === "CallState" && typeof details.muted === "boolean") {
+              setMuted(details.muted);
+            } else if (kind === "FileTranscriptionCompleted") {
               setTranscribing(false);
               setTranscript(String(item.text || details.transcript || ""));
               setError("");
