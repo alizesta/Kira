@@ -44,7 +44,7 @@ fn looks_like_injection(sentence: &str) -> bool {
 /// Removes whole sentences that contain instructions aimed at an AI/tool executor.
 /// Ordinary surrounding prose is kept. Kira protocol-looking tags are defused afterwards.
 pub fn scrub_injection(input: &str) -> SanitizedText {
-    let mut kept = Vec::new();
+    let mut kept: Vec<(&str, bool)> = Vec::new();
     let mut removed_sentences = 0usize;
     let mut start = 0usize;
 
@@ -52,11 +52,17 @@ pub fn scrub_injection(input: &str) -> SanitizedText {
         if matches!(character, '.' | '!' | '?' | '؟' | '۔' | '\n') {
             let end = index + character.len_utf8();
             let sentence = input[start..end].trim();
-            if !sentence.is_empty() {
+            if sentence.is_empty() {
+                if character == '\n' {
+                    if let Some(last) = kept.last_mut() {
+                        last.1 = true;
+                    }
+                }
+            } else {
                 if looks_like_injection(sentence) {
                     removed_sentences = removed_sentences.saturating_add(1);
                 } else {
-                    kept.push(sentence);
+                    kept.push((sentence, character == '\n'));
                 }
             }
             start = end;
@@ -68,12 +74,19 @@ pub fn scrub_injection(input: &str) -> SanitizedText {
         if looks_like_injection(tail) {
             removed_sentences = removed_sentences.saturating_add(1);
         } else {
-            kept.push(tail);
+            kept.push((tail, false));
         }
     }
 
-    let clean = kept
-        .join(" ")
+    // Line breaks are the passage boundaries used by `build_passages`; keep them.
+    let mut joined = String::new();
+    for (position, (sentence, ended_line)) in kept.iter().enumerate() {
+        joined.push_str(sentence);
+        if position + 1 < kept.len() {
+            joined.push(if *ended_line { '\n' } else { ' ' });
+        }
+    }
+    let clean = joined
         .replace("<kira", "‹kira")
         .replace("</kira", "‹/kira");
 
