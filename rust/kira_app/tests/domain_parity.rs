@@ -1,5 +1,6 @@
 use kira_app::brain::{BrainDecision, UserNameLookupUnavailable, UserNameReader};
 use kira_app::brain_runtime::BrainRuntimeService;
+use kira_app::memory_emotion::MemoryEmotionServices;
 use kira_app::cancel::CancelToken;
 use kira_app::session::{IdentityError, SessionContext, SessionManager};
 use kira_app::RuntimeBuilder;
@@ -12,7 +13,9 @@ use kira_core::kernel::{
     Clock, ConversationId, ManualClock, MonotonicClock, RequestId, SessionId,
 };
 use kira_core::CharacterId;
+use kira_emotional_engine::CharacterProfile;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -429,4 +432,82 @@ fn brain_runtime_review_reset_and_restart_are_character_scoped() {
     assert_eq!(handle.status(ren, 10_004.0, &[]).unwrap().turn, 0);
     assert_eq!(handle.status(mika, 10_004.0, &[]).unwrap().turn, 1);
     runtime.shutdown();
+}
+
+#[test]
+fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
+    let temp = TempDir::new();
+    let clock = ManualClock::new(30_000);
+    let profile = |id: &str, display_name: &str| CharacterProfile {
+        id: CharacterId::new(id).unwrap(),
+        display_name: display_name.to_owned(),
+        identity_version: 1,
+        baseline_traits: BTreeMap::new(),
+    };
+    let profiles = vec![
+        profile("kira", "Kira"),
+        profile("ren", "Ren"),
+        profile("mika", "Mika"),
+    ];
+
+    let services = MemoryEmotionServices::new(
+        temp.path().join("emotion"),
+        temp.path().join("memory"),
+        profiles.clone(),
+        Arc::new(clock.clone()),
+    )
+    .unwrap();
+    let emotion = services.emotion.clone();
+    let mut runtime = RuntimeBuilder::new()
+        .register(services.emotion_service)
+        .register(services.memory_service)
+        .build()
+        .unwrap();
+    runtime.start().unwrap();
+
+    let signals = emotion
+        .observe_user_message(
+            &CharacterId::new("kira").unwrap(),
+            "I am very happy with the result and feel supported.",
+            "kira-only-feedback",
+        )
+        .unwrap();
+    assert!(!signals.is_empty());
+
+    let kira_before = emotion.view(&CharacterId::new("kira").unwrap()).unwrap();
+    let ren_before = emotion.view(&CharacterId::new("ren").unwrap()).unwrap();
+    let mika_before = emotion.view(&CharacterId::new("mika").unwrap()).unwrap();
+    assert_eq!(kira_before.display_name, "Kira");
+    assert_eq!(ren_before.display_name, "Ren");
+    assert_eq!(mika_before.display_name, "Mika");
+    assert_ne!(kira_before.emotional_state_json, ren_before.emotional_state_json);
+    assert_eq!(ren_before.emotional_state_json, mika_before.emotional_state_json);
+    let kira_state = kira_before.emotional_state_json.clone();
+    let ren_state = ren_before.emotional_state_json.clone();
+
+    runtime.shutdown();
+
+    let restored = MemoryEmotionServices::new(
+        temp.path().join("emotion"),
+        temp.path().join("memory"),
+        profiles,
+        Arc::new(clock),
+    )
+    .unwrap();
+    let restored_emotion = restored.emotion.clone();
+    let mut restored_runtime = RuntimeBuilder::new()
+        .register(restored.emotion_service)
+        .register(restored.memory_service)
+        .build()
+        .unwrap();
+    restored_runtime.start().unwrap();
+
+    let kira_after = restored_emotion.view(&CharacterId::new("kira").unwrap()).unwrap();
+    let ren_after = restored_emotion.view(&CharacterId::new("ren").unwrap()).unwrap();
+    let mika_after = restored_emotion.view(&CharacterId::new("mika").unwrap()).unwrap();
+    assert_eq!(kira_after.emotional_state_json, kira_state);
+    assert_eq!(ren_after.emotional_state_json, ren_state);
+    assert_eq!(mika_after.emotional_state_json, ren_state);
+    assert_ne!(kira_after.emotional_state_json, ren_after.emotional_state_json);
+    restored_runtime.shutdown();
 }
