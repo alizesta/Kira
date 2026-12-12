@@ -18,6 +18,29 @@ const MAX_SAMPLE_COUNT: usize = MAX_UTTERANCE_SAMPLES;
 const READY_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_INFERENCE_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AsrExitKind {
+    NativeWorker,
+    ChildProcess,
+}
+
+pub type AsrExitObserver =
+    Arc<dyn Fn(AsrExitKind, &str, Option<i32>) + Send + Sync + 'static>;
+
+fn report_exit(observer: &AsrExitObserver, kind: AsrExitKind, name: &'static str, code: Option<i32>) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        observer(kind, name, code);
+    }));
+}
+
+struct AsrWorkerExitGuard(AsrExitObserver);
+
+impl Drop for AsrWorkerExitGuard {
+    fn drop(&mut self) {
+        report_exit(&self.0, AsrExitKind::NativeWorker, "sherpa_asr_worker", None);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SherpaAsrConfig {
     pub host_path: PathBuf,
@@ -141,14 +164,22 @@ impl SherpaAsrEngine {
     }
 
     pub fn new(config: SherpaAsrConfig) -> AudioResult<Self> {
+        Self::new_with_exit_observer(config, Arc::new(|_, _, _| {}))
+    }
+
+    pub fn new_with_exit_observer(
+        config: SherpaAsrConfig,
+        exit_observer: AsrExitObserver,
+    ) -> AudioResult<Self> {
         let (command_tx, command_rx) = mpsc::sync_channel(2);
         let (cancel_tx, cancel_rx) = mpsc::sync_channel(16);
         let (event_tx, event_rx) = mpsc::channel();
         let inference_duration_ns = Arc::new(DiagnosticRing::default());
         let worker_metrics = Arc::clone(&inference_duration_ns);
+        let worker_exit_observer = Arc::clone(&exit_observer);
         let worker = thread::Builder::new()
             .name("Kira-Sherpa-ASR".to_owned())
-            .spawn(move || asr_worker(config, command_rx, cancel_rx, event_tx, worker_metrics))
+            .spawn(move || asr_worker(config, command_rx, cancel_rx, event_tx, worker_metrics, worker_exit_observer))
             .map_err(|error| AudioError::EngineFailure(format!("could not start ASR worker: {error}")))?;
         Ok(Self {
             commands: command_tx,
@@ -280,6 +311,29 @@ struct HostProcess {
     child: Child,
     stdin: ChildStdin,
     responses: Receiver<Result<String, String>>,
+    exit_observer: AsrExitObserver,
+}
+
+impl Drop for HostProcess {
+    fn drop(&mut self) {
+        terminate_unmanaged_child(&mut self.child, &self.exit_observer);
+    }
+}
+
+fn terminate_unmanaged_child(child: &mut Child, observer: &AsrExitObserver) {
+    let status = match child.try_wait() {
+        Ok(Some(status)) => Some(status),
+        Ok(None) | Err(_) => {
+            let _ = child.kill();
+            child.wait().ok()
+        }
+    };
+    report_exit(
+        observer,
+        AsrExitKind::ChildProcess,
+        "sherpa_asr_host",
+        status.and_then(|status| status.code()),
+    );
 }
 
 fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
@@ -312,7 +366,7 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
+fn spawn_host(config: &SherpaAsrConfig, exit_observer: AsrExitObserver) -> Result<HostProcess, String> {
     for (label, path) in [
         ("host", config.host_path.as_path()),
         ("model", config.model_path.as_path()),
@@ -333,20 +387,20 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
         .spawn()
         .map_err(|error| format!("runtime_missing: could not start Sherpa host: {error}"))?;
     let Some(stdin) = child.stdin.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
+        terminate_unmanaged_child(&mut child, &exit_observer);
         return Err("runtime_incompatible: Sherpa host stdin is unavailable".to_owned());
     };
     let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
+        terminate_unmanaged_child(&mut child, &exit_observer);
         return Err("runtime_incompatible: Sherpa host stdout is unavailable".to_owned());
     };
     // Keep child output bounded even if a faulty host emits more than one response per job.
     let (response_tx, response_rx) = mpsc::sync_channel(2);
+    let ipc_exit_observer = Arc::clone(&exit_observer);
     if let Err(error) = thread::Builder::new()
         .name("Kira-Sherpa-ASR-IPC".to_owned())
         .spawn(move || {
+            let _exit_guard = AsrWorkerExitGuard(ipc_exit_observer);
             let mut reader = io::BufReader::new(stdout);
             loop {
                 match read_bounded_line(&mut reader) {
@@ -365,29 +419,30 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
             }
         })
     {
-        let _ = child.kill();
-        let _ = child.wait();
+        terminate_unmanaged_child(&mut child, &exit_observer);
         return Err(format!("runtime_missing: could not start Sherpa IPC reader: {error}"));
     }
-    let mut host = HostProcess { child, stdin, responses: response_rx };
+    let mut host = HostProcess {
+        child,
+        stdin,
+        responses: response_rx,
+        exit_observer,
+    };
     let ready_line = match host.responses.recv_timeout(READY_TIMEOUT) {
         Ok(Ok(line)) => line,
         Ok(Err(error)) => {
-            let _ = host.child.kill();
-            let _ = host.child.wait();
+            drop(host);
             return Err(format!("runtime_incompatible: {error}"));
         }
         Err(error) => {
-            let _ = host.child.kill();
-            let _ = host.child.wait();
+            drop(host);
             return Err(format!("initialization_failed: Sherpa host readiness failed: {error}"));
         }
     };
     let ready: Value = match serde_json::from_str(&ready_line) {
         Ok(value) => value,
         Err(error) => {
-            let _ = host.child.kill();
-            let _ = host.child.wait();
+            drop(host);
             return Err(format!("protocol_error: invalid Sherpa ready response: {error}"));
         }
     };
@@ -396,18 +451,14 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
     {
         let code = ready.get("error_code").and_then(Value::as_str).unwrap_or("initialization_failed");
         let message = ready.get("error").and_then(Value::as_str).unwrap_or("Sherpa host initialization failed");
-        let _ = host.child.kill();
-        let _ = host.child.wait();
+        drop(host);
         return Err(format!("{code}: {message}"));
     }
     Ok(host)
 }
 
 fn terminate_host(host: &mut Option<HostProcess>) {
-    if let Some(mut process) = host.take() {
-        let _ = process.child.kill();
-        let _ = process.child.wait();
-    }
+    drop(host.take());
 }
 
 fn send_event(events: &mpsc::Sender<RuntimeEvent>, event: RuntimeEvent) {
@@ -420,7 +471,9 @@ fn asr_worker(
     cancellations: Receiver<u64>,
     events: mpsc::Sender<RuntimeEvent>,
     inference_duration_ns: Arc<DiagnosticRing>,
+    exit_observer: AsrExitObserver,
 ) {
+    let _exit_guard = AsrWorkerExitGuard(Arc::clone(&exit_observer));
     let mut host: Option<HostProcess> = None;
     let mut pending_jobs = VecDeque::with_capacity(2);
     let mut pending_cancellations = HashSet::new();
@@ -448,7 +501,7 @@ fn asr_worker(
                     terminate_host(&mut host);
                 }
                 if host.is_none() {
-                    match spawn_host(&config) {
+                    match spawn_host(&config, Arc::clone(&exit_observer)) {
                         Ok(process) => host = Some(process),
                         Err(error) => {
                             let (code, message) = split_error_code(&error);
@@ -481,7 +534,7 @@ fn asr_worker(
                     continue;
                 }
                 if host.is_none() {
-                    match spawn_host(&config) {
+                    match spawn_host(&config, Arc::clone(&exit_observer)) {
                         Ok(process) => host = Some(process),
                         Err(error) => {
                             let (code, message) = split_error_code(&error);
