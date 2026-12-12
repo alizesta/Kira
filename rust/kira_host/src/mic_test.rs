@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use kira_app::crash_evidence::CrashEvidenceHandle;
 
 /// One open microphone test; dropping it releases the devices.
 pub trait MicTestSession {
@@ -129,12 +130,23 @@ struct Running {
 }
 
 #[derive(Clone)]
+struct MicTestExitGuard(Option<CrashEvidenceHandle>);
+
+impl Drop for MicTestExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("microphone_test_worker", None);
+        }
+    }
+}
+
 pub struct MicTestService {
     factory: MicSessionFactory,
     events: VoiceTaskEvents,
     levels: Arc<Mutex<(f32, f32)>>,
     active: Arc<AtomicBool>,
     running: Arc<Mutex<Option<Running>>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
 }
 
 impl MicTestService {
@@ -145,7 +157,13 @@ impl MicTestService {
             levels: Arc::new(Mutex::new((0.0, 0.0))),
             active: Arc::new(AtomicBool::new(false)),
             running: Arc::new(Mutex::new(None)),
+            crash_evidence: None,
         }
+    }
+
+    pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
+        self.crash_evidence = Some(evidence);
+        self
     }
 
     pub fn is_active(&self) -> bool {
@@ -170,9 +188,11 @@ impl MicTestService {
         let (factory, events, levels, active) =
             (self.factory.clone(), self.events.clone(), self.levels.clone(), self.active.clone());
         let worker_stop = stop.clone();
+        let crash_evidence = self.crash_evidence.clone();
         let loopback = request.loopback;
         self.active.store(true, Ordering::Release);
         let spawned = std::thread::Builder::new().name("kira-mic-test".into()).spawn(move || {
+            let _exit_guard = MicTestExitGuard(crash_evidence);
             let mut session = match factory(&request) {
                 Ok(s) => { let _ = tx.send(Ok(())); s }
                 Err(m) => { let _ = tx.send(Err(m)); return; }
