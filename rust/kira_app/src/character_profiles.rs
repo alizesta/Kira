@@ -369,8 +369,10 @@ where
                     let current = profile.traits.get(key).copied();
                     let legacy_stock = LEGACY_KIRA_TRAITS.iter()
                         .chain(FRIENDSHIP_KIRA_TRAITS.iter())
-                        .find(|(trait_key, _)| *trait_key == key.as_str())
-                        .is_some_and(|(_, stock)| current.is_some_and(|value| (value - stock).abs() < 1e-9));
+                        .any(|(trait_key, stock)| {
+                            *trait_key == key.as_str()
+                                && current.is_some_and(|value| (value - stock).abs() < 1e-9)
+                        });
                     if current.is_none() || legacy_stock {
                         profile.traits.insert(key.clone(), *value);
                         changed = true;
