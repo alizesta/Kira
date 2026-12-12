@@ -171,3 +171,332 @@ mod tests {
         }
     }
 }
+
+
+/// Open a bounded-diagnostics JSONL file for append without following links.
+/// Windows applies a protected owner-only DACL at creation and re-locks existing
+/// files through the opened handle. Unix uses O_NOFOLLOW and mode 0600.
+pub fn open_diagnostics_file(path: &Path) -> io::Result<std::fs::File> {
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "diagnostics file has no parent")
+    })?;
+    fs::create_dir_all(parent)?;
+    reject_linked_parent_components(parent)?;
+    open_diagnostics_file_impl(path)
+}
+
+fn reject_linked_parent_components(parent: &Path) -> io::Result<()> {
+    let absolute = if parent.is_absolute() {
+        parent.to_path_buf()
+    } else {
+        env::current_dir()?.join(parent)
+    };
+    let mut current = PathBuf::new();
+    for component in absolute.components() {
+        current.push(component.as_os_str());
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "diagnostics directory contains a symbolic-link component",
+                ));
+            }
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotADirectory,
+                    "diagnostics parent component is not a directory",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+    let mut options = OpenOptions::new();
+    options.append(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.nlink() != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "diagnostics target must be a single-link regular file",
+        ));
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, LocalFree, ERROR_SUCCESS, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SetSecurityInfo,
+        SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::{
+        EqualSid, GetSecurityDescriptorDacl, GetTokenInformation, ACL, DACL_SECURITY_INFORMATION,
+        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        PSID, SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_APPEND_DATA,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    const OWNER_ONLY_SDDL: &str = "D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)";
+
+    struct LocalSecurityDescriptor(PSECURITY_DESCRIPTOR);
+    impl Drop for LocalSecurityDescriptor {
+        fn drop(&mut self) {
+            unsafe { LocalFree(self.0 as _) };
+        }
+    }
+
+    fn owner_only_descriptor() -> io::Result<LocalSecurityDescriptor> {
+        let wide: Vec<u16> = OWNER_ONLY_SDDL.encode_utf16().chain(Some(0)).collect();
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        let result = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                wide.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if result == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(LocalSecurityDescriptor(descriptor))
+    }
+
+    fn token_info(class: i32) -> io::Result<Vec<u64>> {
+        struct TokenHandle(windows_sys::Win32::Foundation::HANDLE);
+        impl Drop for TokenHandle {
+            fn drop(&mut self) {
+                unsafe { CloseHandle(self.0) };
+            }
+        }
+
+        let mut raw = std::ptr::null_mut();
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let token = TokenHandle(raw);
+        let mut bytes = 0u32;
+        unsafe {
+            GetTokenInformation(token.0, class, std::ptr::null_mut(), 0, &mut bytes);
+        }
+        if bytes == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut storage = vec![0u64; (bytes as usize).div_ceil(8)];
+        if unsafe {
+            GetTokenInformation(
+                token.0,
+                class,
+                storage.as_mut_ptr() as *mut _,
+                bytes,
+                &mut bytes,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(storage)
+    }
+
+    fn ensure_current_user_owns(handle: windows_sys::Win32::Foundation::HANDLE) -> io::Result<()> {
+        let user = token_info(TOKEN_USER)?;
+        let default_owner = token_info(TOKEN_OWNER)?;
+        let user_sid = unsafe { (*(user.as_ptr() as *const windows_sys::Win32::Security::TOKEN_USER)).User.Sid };
+        let default_owner_sid = unsafe {
+            (*(default_owner.as_ptr() as *const windows_sys::Win32::Security::TOKEN_OWNER)).Owner
+        };
+
+        let mut owner: PSID = std::ptr::null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        let status = unsafe {
+            GetSecurityInfo(
+                handle,
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut owner,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let _descriptor = LocalSecurityDescriptor(descriptor);
+        let matches = !owner.is_null()
+            && (unsafe { EqualSid(owner, user_sid) } != 0
+                || unsafe { EqualSid(owner, default_owner_sid) } != 0);
+        if !matches {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "refusing to change diagnostics ACL on a file owned by another account",
+            ));
+        }
+        Ok(())
+    }
+
+    fn harden_dacl(file: &std::fs::File) -> io::Result<()> {
+        use std::os::windows::io::AsRawHandle;
+        let handle = file.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE;
+        ensure_current_user_owns(handle)?;
+        let descriptor = owner_only_descriptor()?;
+        let mut present = 0i32;
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        let mut defaulted = 0i32;
+        if unsafe { GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted) } == 0
+            || present == 0
+            || dacl.is_null()
+        {
+            return Err(io::Error::other("owner-only diagnostics DACL could not be created"));
+        }
+        let status = unsafe {
+            SetSecurityInfo(
+                handle,
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                dacl,
+                std::ptr::null_mut(),
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        Ok(())
+    }
+
+    let descriptor = owner_only_descriptor()?;
+    let security = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor.0,
+        bInheritHandle: 0,
+    };
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide_path.as_ptr(),
+            FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | WRITE_DAC | READ_CONTROL,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            &security,
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    let file = unsafe { std::fs::File::from_raw_handle(handle as _) };
+
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0
+        || info.nNumberOfLinks != 1
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "diagnostics target must be a single-link regular file, not a reparse point",
+        ));
+    }
+
+    // SECURITY_ATTRIBUTES protects newly created files atomically. Existing files
+    // retain their old ACL until this handle-based owner check and DACL replacement.
+    harden_dacl(&file)?;
+    Ok(file)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn open_diagnostics_file_impl(_path: &Path) -> io::Result<std::fs::File> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "secure diagnostics files are unsupported on this platform",
+    ))
+}
+
+#[cfg(test)]
+mod diagnostics_file_tests {
+    use super::open_diagnostics_file;
+    use std::io::Write;
+
+    #[test]
+    fn diagnostics_file_reopens_and_appends_without_truncating_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("diagnostics").join("events.jsonl");
+        let mut first = open_diagnostics_file(&path).unwrap();
+        first.write_all(b"{\\"event\\":1}\\n").unwrap();
+        drop(first);
+
+        let mut second = open_diagnostics_file(&path).unwrap();
+        second.write_all(b"{\\"event\\":2}\\n").unwrap();
+        drop(second);
+
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "{\\"event\\":1}\\n{\\"event\\":2}\\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diagnostics_file_refuses_symlinks_and_hard_links() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("target.jsonl");
+        std::fs::write(&target, b"keep").unwrap();
+
+        let symlink = directory.path().join("symlink.jsonl");
+        std::os::unix::fs::symlink(&target, &symlink).unwrap();
+        assert!(open_diagnostics_file(&symlink).is_err());
+
+        let hardlink = directory.path().join("hardlink.jsonl");
+        std::fs::hard_link(&target, &hardlink).unwrap();
+        assert!(open_diagnostics_file(&hardlink).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_diagnostics_file_dacl_excludes_other_local_users() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("events.jsonl");
+        drop(open_diagnostics_file(&path).unwrap());
+
+        let output = std::process::Command::new("icacls")
+            .arg(&path)
+            .output()
+            .expect("icacls is available on Windows");
+        assert!(output.status.success());
+        let acl = String::from_utf8_lossy(&output.stdout);
+        assert!(acl.contains("OWNER RIGHTS:(F)"), "{acl}");
+        assert!(acl.contains("NT AUTHORITY\\SYSTEM:(F)"), "{acl}");
+        assert!(acl.contains("BUILTIN\\Administrators:(F)"), "{acl}");
+        assert!(!acl.contains("Users:"), "{acl}");
+        assert!(!acl.contains("Everyone:"), "{acl}");
+        assert!(!acl.contains("(I)"), "{acl}");
+    }
+}
