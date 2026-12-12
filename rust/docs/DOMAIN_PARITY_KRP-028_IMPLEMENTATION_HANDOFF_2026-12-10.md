@@ -138,3 +138,14 @@ Added `host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure`. 
 ## Host/IPC completed Chat turn restart recovery (ChatGPT, 2026-12-12)
 
 Extended `host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions` to close the original Host and Runtime, restart against the same temporary data directory, and verify each character's completed user/assistant transcript is durable and still excludes the other characters' private turn markers. Commit: `2a344564db0a6001cb8c880f607cd9fa260bb892`. Source-reviewed only; Cargo/rustc/rustfmt are unavailable in this environment, so test execution/build/fmt/Clippy remain unverified.
+
+
+## Additional owner-suite coverage mapped to KRP-028 (2026-12-12)
+
+The remaining domain-owner suites provide behavior contracts consumed by the parity inventory (no files in those owner slices were modified):
+
+- `rust/kira_capability/tests/capability.rs` has 13 tests covering invalid/duplicate capability declarations, deny-by-default and argument validation, scope/intent gates, exact-argument one-shot approval, external-content taint, broker execution/journaling, secret-safe parameter logging, output clipping, no blind repeat, backend fallback, missing adapter/cancellation, and adapter timeout.
+- `rust/kira_host/tests/device.rs` includes Voice call/backend/mute lifecycle, microphone fake-device level/failure/device-loss behavior, Vision default-deny/protected settings, and MCP configured-server listing without environment secrets.
+- `rust/kira_host/tests/bootstrap.rs` includes Diagnostics readiness/health/shutdown and a full Chat turn through the Host composition root.
+
+These are source inventory references only. The new KRP-028 tests and the owner suites must be executed under KRP-029 before runtime parity is treated as verified.
