@@ -302,7 +302,7 @@ fn rejected_turns_reply_feedback_and_events_leave_state_unchanged() {
 
     assert!(matches!(
         runtime.observe_user_turn(&kira, &praise_turn(), -1.0),
-        Err(SelfAwarenessError::Emotion(_))
+        Err(SelfAwarenessError::InvalidTimestamp)
     ));
     assert!(matches!(
         runtime.observe_reply(
@@ -313,11 +313,11 @@ fn rejected_turns_reply_feedback_and_events_leave_state_unchanged() {
             },
             f64::INFINITY
         ),
-        Err(SelfAwarenessError::Emotion(_))
+        Err(SelfAwarenessError::InvalidTimestamp)
     ));
     assert!(matches!(
         runtime.observe_feedback(&kira, FeedbackCategory::DislikedTeasing, f64::NAN),
-        Err(SelfAwarenessError::Emotion(_))
+        Err(SelfAwarenessError::InvalidTimestamp)
     ));
     assert_eq!(state_of(&mut runtime, "kira", T0 + 5.0), before);
 }
@@ -437,9 +437,10 @@ fn snapshot_round_trip_recovers_into_a_fresh_runtime_and_rejects_foreign_scope()
         ))
     );
     assert_eq!(state_of(&mut runtime, "ren", T0 + 60.0), ren_before);
+    // An earlier restore clock is clamped to the progression reference, not rejected.
     assert!(recovered
         .restore_snapshot_json(&kira, &payload, T0 + 1.0)
-        .is_err());
+        .is_ok());
 }
 
 #[test]
@@ -549,7 +550,7 @@ fn v5_restore_preserves_live_learning_and_rebuilds_learning_in_a_fresh_runtime()
 }
 
 #[test]
-fn aggregate_restore_rejects_backward_time_without_mutating_any_domain() {
+fn aggregate_restore_clamps_backward_time_without_regressing_any_domain() {
     let mut runtime = trio();
     let kira = id("kira");
     runtime
@@ -559,9 +560,10 @@ fn aggregate_restore_rejects_backward_time_without_mutating_any_domain() {
     let emotion_before = state_of(&mut runtime, "kira", T0 + 100.0);
     let payload = runtime.aggregate_snapshot_json(&kira, T0 + 100.0).unwrap();
 
-    assert!(runtime
+    // A restore clock behind the progression reference is clamped forward, not rejected.
+    runtime
         .restore_aggregate_json(&kira, &payload, T0 + 99.0)
-        .is_err());
+        .unwrap();
     assert_eq!(runtime.learning_json(&kira).unwrap(), learning_before);
     assert_eq!(state_of(&mut runtime, "kira", T0 + 100.0), emotion_before);
 }
@@ -617,7 +619,7 @@ fn canonical_event_rejection_is_atomic_and_does_not_consume_event_id() {
         },
     };
     let before = state_of(&mut runtime, "kira", T0);
-    event.occurred_at = T0 - 1.0;
+    event.occurred_at = -1.0;
     assert!(runtime.apply_event(&event).is_err());
     assert_eq!(state_of(&mut runtime, "kira", T0), before);
 
