@@ -12,6 +12,7 @@
 //! network access is an adapter that implements the ports.
 #[cfg(feature = "ureq-adapter")]
 pub mod adapter_ureq;
+pub mod dates;
 pub mod error;
 pub mod fetch;
 pub mod mcp;
@@ -20,8 +21,6 @@ pub mod provenance;
 pub mod rank;
 pub mod resolver;
 pub mod url_policy;
-#[cfg(feature = "capability")]
-pub mod web_fetch;
 
 pub use error::GuardError;
 pub use fetch::{FetchLimits, Fetched, HttpTransport, SafeFetcher};
