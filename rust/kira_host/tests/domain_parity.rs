@@ -315,6 +315,30 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
         }
     }
 
+    let settings_events: Vec<Value> = host
+        .drain_events("settings-parity")
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter(|event: &Value| event["event_type"] == "settings_changed")
+        .collect();
+    for (character, expected) in [
+        ("kira", "KIRA-PRIVATE-SETTING"),
+        ("ren", "REN-PRIVATE-SETTING"),
+        ("mika", "MIKA-PRIVATE-SETTING"),
+    ] {
+        let event = settings_events
+            .iter()
+            .find(|event| {
+                event["character_id"] == character
+                    && event["payload"]["key"] == "character_notes"
+            })
+            .expect("character-scoped SettingsChanged event");
+        assert_eq!(event["payload"]["apply_mode"], json!("live"));
+        assert!(event["payload"]["revision"].is_number());
+        assert!(event["payload"].get("value").is_none());
+        assert_ne!(event["payload"].get("value"), Some(&json!(expected)));
+    }
+
     let mismatch = scoped_call(
         &host,
         "settings.set",
