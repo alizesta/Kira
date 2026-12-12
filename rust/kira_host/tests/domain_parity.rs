@@ -2,6 +2,8 @@ use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn call(host: &Host, command: &str, payload: Value) -> Value {
@@ -27,9 +29,11 @@ fn scoped_call(host: &Host, command: &str, envelope_character: &str, payload: Va
         .expect("Host returns a JSON response")
 }
 
-fn delayed_fake_ollama_for_parity(delay: Duration) -> String {
+fn delayed_fake_ollama_for_parity(delay: Duration) -> (String, Arc<AtomicBool>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("delayed fake Ollama listener");
     let url = format!("http://{}", listener.local_addr().expect("listener address"));
+    let received = Arc::new(AtomicBool::new(false));
+    let server_received = Arc::clone(&received);
     std::thread::spawn(move || {
         for connection in listener.incoming().flatten() {
             let mut connection = connection;
@@ -38,6 +42,7 @@ fn delayed_fake_ollama_for_parity(delay: Duration) -> String {
                 .ok();
             let mut request = [0u8; 8192];
             let _ = connection.read(&mut request);
+            server_received.store(true, Ordering::Release);
             std::thread::sleep(delay);
             let body = "{\"message\":{\"content\":\"late reply\"},\"done\":true}\n";
             let _ = connection.write_all(
@@ -45,7 +50,7 @@ fn delayed_fake_ollama_for_parity(delay: Duration) -> String {
             );
         }
     });
-    url
+    (url, received)
 }
 
 fn fake_ollama_for_parity() -> String {
@@ -420,7 +425,9 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
 fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = delayed_fake_ollama_for_parity(Duration::from_millis(500));
+    let (ollama_url, request_received) =
+        delayed_fake_ollama_for_parity(Duration::from_millis(500));
+    config.ollama_url = ollama_url;
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
@@ -472,7 +479,9 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         .to_owned();
     let mut started = false;
     let start_deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < start_deadline && !started {
+    while Instant::now() < start_deadline
+        && (!started || !request_received.load(Ordering::Acquire))
+    {
         for line in host.drain_events("domain-parity-cancel-start") {
             if let Ok(event) = serde_json::from_str::<Value>(&line) {
                 if event["event_type"] == "request_started"
@@ -488,6 +497,10 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         }
     }
     assert!(started, "request reaches the provider before cancellation");
+    assert!(
+        request_received.load(Ordering::Acquire),
+        "provider received the in-flight request"
+    );
 
     let cancelled = scoped_call(
         &host,
