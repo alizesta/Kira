@@ -42,3 +42,7 @@ My recommendation: **A**, but only after Python parity is confirmed.
 1. Owner picks A or B (one writer on `rust/emotional_engine`, per tracker rule 1).
 2. Run `cargo test -p kira-emotional-engine --tests 2>&1 | grep -E "FAILED|failed"` and record the 11 exact names here; then edit only those assertions.
 3. Record the post-change counts in KRP-082.
+
+## Resolution (2026-12-12)
+
+Option A applied. All 11 failures were run and fixed: 10 stale test functions rewritten to the clamp/repair contract, plus two real source defects found along the way (`expires_at` clamped by `clamp_future_timestamp_fields`, resetting the self-model; restore decode regressing learning timestamps). Final: `cargo test -p kira-emotional-engine --tests` all green, `cargo test -p kse-supervisor` 66 passed. The KRP-082 tracker line in `rust/PROJECT_TRACKER.md` still needs this result recorded.
