@@ -7,6 +7,7 @@ use kira_capability::broker::{Adapter, AdapterError};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, CatalogueError, Permission};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -43,12 +44,42 @@ fn validate_health_response(response: &Value) -> Result<SupervisorHealth, &'stat
     )
     .map_err(|_| "invalid supervisor audit event")?;
 
+    let allowed_capabilities = [
+        "health",
+        "deployment.rollback",
+        "deployment.report-health",
+        "deployment.activate",
+    ];
+    let capabilities_valid = !health.capabilities.is_empty()
+        && health.capabilities.len() <= allowed_capabilities.len()
+        && health.capabilities.iter().all(|capability| {
+            allowed_capabilities.contains(&capability.as_str())
+        })
+        && health.capabilities.iter().collect::<BTreeSet<_>>().len()
+            == health.capabilities.len()
+        && health.capabilities.iter().any(|capability| capability == "health");
+    let phase_valid = matches!(
+        health.deployment_phase.as_str(),
+        "UNKNOWN"
+            | "PREPARED"
+            | "VERIFIED"
+            | "SNAPSHOTTED"
+            | "ACTIVATION_PENDING"
+            | "ACTIVE_CANDIDATE"
+            | "HEALTHY"
+            | "ROLLBACK_PENDING"
+            | "KNOWN_GOOD_ACTIVE"
+            | "REPORTED"
+            | "ABANDONED"
+    );
+
     if health.status != "READY"
         || health.protocol != "kse.supervisor.ipc"
         || health.protocol_version != 1
-        || !health.capabilities.iter().any(|capability| capability == "health")
+        || !capabilities_valid
         || health.process_execution != "DISABLED"
         || health.deployment_activation != "OWNER_ADMIN_ONLY"
+        || !phase_valid
         || audit.event_type != "SUPERVISOR_DECISION"
         || audit.operation != "health"
         || audit.outcome != "ALLOWED"
@@ -278,6 +309,34 @@ mod tests {
             catalogue.get("supervisor.health").unwrap().permission,
             Permission::Read
         );
+    }
+
+    #[test]
+    fn supervisor_health_rejects_unknown_duplicate_or_unbounded_capabilities() {
+        let mut unknown = valid_response();
+        unknown["result"]["capabilities"] = json!(["health", "process.execute"]);
+        assert!(validate_health_response(&unknown).is_err());
+
+        let mut duplicate = valid_response();
+        duplicate["result"]["capabilities"] = json!(["health", "health"]);
+        assert!(validate_health_response(&duplicate).is_err());
+
+        let mut excessive = valid_response();
+        excessive["result"]["capabilities"] = json!([
+            "health",
+            "deployment.rollback",
+            "deployment.report-health",
+            "deployment.activate",
+            "process.execute"
+        ]);
+        assert!(validate_health_response(&excessive).is_err());
+    }
+
+    #[test]
+    fn supervisor_health_rejects_unknown_deployment_phase() {
+        let mut response = valid_response();
+        response["result"]["deployment_phase"] = json!("DEBUG_DUMP");
+        assert!(validate_health_response(&response).is_err());
     }
 
     #[test]
