@@ -3,6 +3,8 @@
 //! unported capture/model actions remain typed and fail closed. Settings-backed vision
 //! configuration goes through the single Settings owner.
 use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
+use kira_app::crash_evidence::CrashEvidenceHandle;
+use kira_kode::process::{ProcessExitKind, ProcessExitObserver};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
