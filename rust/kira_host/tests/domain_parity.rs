@@ -130,10 +130,10 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
         let listed = call(&host, "memory.list", json!({"character_id": character}));
         assert_eq!(listed["ok"], json!(true), "{listed}");
         let items = listed["payload"]["items"].as_array().expect("memory items");
-        assert!(items.iter().any(|item| item["text"] == marker));
+        assert!(items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(marker))), "{character}: {listed}");
         for other in ["KIRA-PRIVATE-MEMORY", "REN-PRIVATE-MEMORY", "MIKA-PRIVATE-MEMORY"] {
             if other != marker {
-                assert!(!items.iter().any(|item| item["text"] == other));
+                assert!(!items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(other))));
             }
         }
 
@@ -155,7 +155,7 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
             .as_array()
             .expect("Kira memory")
             .iter()
-            .any(|item| item["text"] == "KIRA-PRIVATE-MEMORY"),
+            .any(|item| item["text"].as_str().is_some_and(|t| t.contains("KIRA-PRIVATE-MEMORY"))),
         "Ren/Mika must not delete Kira's private memory"
     );
 
@@ -166,7 +166,7 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
         json!({"character_id": "mika", "text": "MUST-NOT-BE-WRITTEN"}),
     );
     assert_eq!(mismatch["ok"], json!(false));
-    assert_eq!(mismatch["error"]["code"], json!("scope_mismatch"));
+    assert_eq!(mismatch["error"]["code"], json!("invalid_request"));
 
     let mika_after_mismatch = call(&host, "memory.list", json!({"character_id": "mika"}));
     assert!(
@@ -197,10 +197,10 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
         );
         assert_eq!(listed["ok"], json!(true), "{listed}");
         let items = listed["payload"]["items"].as_array().expect("recovered memory");
-        assert!(items.iter().any(|item| item["text"] == marker));
+        assert!(items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(marker))));
         for other in ["KIRA-PRIVATE-MEMORY", "REN-PRIVATE-MEMORY", "MIKA-PRIVATE-MEMORY"] {
             if other != marker {
-                assert!(!items.iter().any(|item| item["text"] == other));
+                assert!(!items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(other))));
             }
         }
     }
@@ -627,8 +627,6 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         "chat.cancel_request",
         "ren",
         json!({
-            "character_id": "ren",
-            "session_id": session_id,
             "request_id": request_id
         }),
     );

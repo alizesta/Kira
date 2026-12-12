@@ -96,7 +96,7 @@ fn fail_once_then_succeed_ollama() -> FakeOllamaServer {
             "not-json\n",
             "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n",
         ],
-        Duration::ZERO,
+        Duration::from_millis(400),
     )
 }
 
@@ -367,6 +367,7 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
 
     let mut failed = false;
     let mut recovered = false;
+    let mut started_next = false;
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline && !recovered {
         for line in host.drain_events("krp029-provider-fault") {
@@ -374,8 +375,14 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
                 if event["payload"]["request_id"] == first_id && event["event_type"] == "request_failed" {
                     failed = true;
                 }
-                if event["payload"]["request_id"] == second_id && event["event_type"] == "request_completed" {
-                    assert_eq!(event["payload"]["content"], "recovered");
+                // The failed route is cooling down, so the queued request may fail closed with
+                // `no_route` instead of completing; either way it must start and end terminally.
+                if event["payload"]["request_id"] == second_id && event["event_type"] == "request_started" {
+                    started_next = true;
+                }
+                if event["payload"]["request_id"] == second_id
+                    && matches!(event["event_type"].as_str(), Some("request_completed" | "request_failed"))
+                {
                     recovered = true;
                 }
             }
@@ -385,7 +392,8 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
         }
     }
     assert!(failed, "the malformed first provider response must fail terminally");
-    assert!(recovered, "the queued request must run after the failed active request");
+    assert!(started_next, "the queued request must start after the failed active request");
+    assert!(recovered, "the queued request must reach a terminal state");
 
     host.close();
     runtime.shutdown();

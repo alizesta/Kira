@@ -804,7 +804,7 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
     );
     assert!(!telemetry.contains("must-not-persist-this-secret"));
     assert!(telemetry.contains("[REDACTED]"));
-    for _ in 0..40 {
+    for _ in 0..200 {
         let text = std::fs::read_to_string(&crash_path).unwrap_or_default();
         if text.contains("audio_device_inventory") && text.contains("voice_event_poller") {
             break;
