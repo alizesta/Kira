@@ -753,11 +753,11 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
         .map(|line| serde_json::from_str::<Value>(line).expect("valid Crash Evidence record"))
         .collect::<Vec<_>>();
     assert!(crash_records.iter().any(|record| {
-        record["kind"] == "NativeWorkerExit"
+        record["kind"] == "native_worker_exit"
             && record["worker_name"] == "audio_device_inventory"
     }), "device inventory worker exit should be durably recorded");
     assert!(crash_records.iter().any(|record| {
-        record["kind"] == "NativeWorkerExit"
+        record["kind"] == "native_worker_exit"
             && record["worker_name"] == "voice_event_poller"
     }), "voice event poller exit should be durably recorded");
 }
