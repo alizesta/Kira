@@ -561,7 +561,8 @@ export function SettingsWorkspace({
       const change = (event as CustomEvent).detail;
       const key = change?.payload?.key;
       if (typeof key !== "string") return;
-      if (typeof change.character_id === "string" && change.character_id !== selectedCharacterId) return;
+      const eventCharacterId = change?.character_id;
+      if (typeof eventCharacterId === "string" && eventCharacterId !== selectedCharacterId) return;
       const spec = catalog.find(item => item.key === key && item.group === group);
       if (!spec || spec.sensitive) return;
       void loadValues([spec]).catch(error => {

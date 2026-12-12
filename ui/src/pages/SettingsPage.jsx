@@ -51,8 +51,6 @@ export default function SettingsPage({ lang = "en" }) {
     const connect = () => {
       const bridge = window.kiraBridge;
       if (!bridge || typeof bridge.dispatch !== "function" || bridge === connectedBridge) return;
-      connectedBridge = bridge;
-
       if (connectedBridge && onEvent) connectedBridge.eventReceived?.disconnect?.(onEvent);
       connectedBridge = bridge;
       onEvent = rawEvent => {
