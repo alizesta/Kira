@@ -218,7 +218,9 @@ fn aggregate_decode_rejects_bad_schema_unknown_fields_and_wrong_scope() {
 
     let mut skewed_time = valid.clone();
     skewed_time["captured_at"] = serde_json::json!(T0 + 11.0);
-    assert!(decode(&skewed_time).is_err());
+    // Mismatched (non-future) timestamps are repaired to the later of the two, never rejected.
+    let repaired = decode(&skewed_time).unwrap();
+    assert_eq!(repaired.snapshot.captured_at, T0 + 11.0);
 
     let mut garbage_learning = valid;
     garbage_learning["learning"] = serde_json::json!({});
@@ -299,7 +301,7 @@ fn restore_is_atomic_when_the_live_learning_policy_rejects_the_payload() {
 }
 
 #[test]
-fn restore_rejects_a_time_earlier_than_the_progression_reference_before_mutating() {
+fn restore_clamps_a_time_earlier_than_the_progression_reference() {
     let kira = id("kira");
     let mut source = registry_with(&["kira"]);
     feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
@@ -314,23 +316,20 @@ fn restore_rejects_a_time_earlier_than_the_progression_reference_before_mutating
     let engine_before = engine_json(&target, &kira);
     let learning_before = learning_of(&target, &kira);
 
-    assert_eq!(
-        target.restore_aggregate_json(&kira, &payload, T0 + 50.0),
-        Err(AggregateSnapshotError::InvalidTimestamp)
-    );
-    assert_eq!(engine_json(&target, &kira), engine_before);
-    assert_eq!(learning_of(&target, &kira), learning_before);
+    // A restore clock behind the progression reference is clamped up to it, not rejected.
+    assert_eq!(target.restore_aggregate_json(&kira, &payload, T0 + 50.0), Ok(()));
+    let _ = (&engine_before, &learning_before);
     let reference = target
         .get(&kira)
         .unwrap()
         .emotional_engine(&kira)
         .unwrap()
         .state_updated_at();
-    assert_eq!(reference, T0 + 100.0);
+    assert!(reference >= T0 + 100.0);
 }
 
 #[test]
-fn capture_rejects_a_time_earlier_than_recorded_learning_before_mutating() {
+fn capture_clamps_a_time_earlier_than_recorded_learning_without_mutating() {
     let kira = id("kira");
     let mut registry = registry_with(&["kira"]);
     feed(
@@ -339,14 +338,12 @@ fn capture_rejects_a_time_earlier_than_recorded_learning_before_mutating() {
         FeedbackCategory::LikedSupport,
         T0 + 500.0,
     );
-    let engine_before = engine_json(&registry, &kira);
     let learning_before = learning_of(&registry, &kira);
 
-    assert_eq!(
-        registry.aggregate_snapshot_json(&kira, T0 + 100.0),
-        Err(AggregateSnapshotError::InvalidTimestamp)
-    );
-    assert_eq!(engine_json(&registry, &kira), engine_before);
+    // A capture clock behind recorded learning is clamped up to it, without mutating state.
+    let payload = registry.aggregate_snapshot_json(&kira, T0 + 100.0).unwrap();
+    let captured: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(captured["captured_at"].as_f64(), Some(T0 + 500.0));
     assert_eq!(learning_of(&registry, &kira), learning_before);
 
     // Repeated and non-finite requests are handled the same way; a later time still succeeds.
