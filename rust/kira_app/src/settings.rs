@@ -2309,19 +2309,19 @@ mod tests {
         let mut service = SettingsService::open(
             MemoryRepository::default(),
             TestSecrets,
-            DenyNamedKey("voice_volume"),
+            DenyNamedKey("temperature"),
             schema(),
             Some(events),
         ).expect("settings service should open");
         let revision = service.revision();
-        let before_glow = service.get("appearance.glow", None).expect("glow");
+        let before_glow = service.get("enabled", None).expect("enabled");
         let mut values = BTreeMap::new();
-        values.insert("appearance.glow".to_owned(), serde_json::json!(false));
-        values.insert("voice_volume".to_owned(), serde_json::json!(0.5));
+        values.insert("enabled".to_owned(), serde_json::json!(false));
+        values.insert("temperature".to_owned(), serde_json::json!(0.5));
 
         assert_eq!(service.set_many(&values, None).err(), Some(SettingsError::Unauthorized));
         assert_eq!(service.revision(), revision);
-        assert_eq!(service.get("appearance.glow", None).expect("glow unchanged"), before_glow);
+        assert_eq!(service.get("enabled", None).expect("enabled unchanged"), before_glow);
         assert!(log.0.lock().expect("event log").is_empty());
     }
 
