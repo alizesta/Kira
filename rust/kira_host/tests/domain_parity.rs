@@ -247,6 +247,79 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
 
 
 #[test]
+fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    for (character, note) in [
+        ("kira", "KIRA-PRIVATE-SETTING"),
+        ("ren", "REN-PRIVATE-SETTING"),
+        ("mika", "MIKA-PRIVATE-SETTING"),
+    ] {
+        let written = scoped_call(
+            &host,
+            "settings.set",
+            character,
+            json!({"character_id": character, "key": "character_notes", "value": note}),
+        );
+        assert_eq!(written["ok"], json!(true), "{written}");
+        assert_eq!(written["payload"]["key"], json!("character_notes"));
+    }
+
+    for (character, expected, foreign) in [
+        ("kira", "KIRA-PRIVATE-SETTING", ["REN-PRIVATE-SETTING", "MIKA-PRIVATE-SETTING"]),
+        ("ren", "REN-PRIVATE-SETTING", ["KIRA-PRIVATE-SETTING", "MIKA-PRIVATE-SETTING"]),
+        ("mika", "MIKA-PRIVATE-SETTING", ["KIRA-PRIVATE-SETTING", "REN-PRIVATE-SETTING"]),
+    ] {
+        let read = scoped_call(
+            &host,
+            "settings.get",
+            character,
+            json!({"keys": ["character_notes"]}),
+        );
+        assert_eq!(read["ok"], json!(true), "{read}");
+        assert_eq!(read["payload"]["values"]["character_notes"], json!(expected));
+        for marker in foreign {
+            assert_ne!(read["payload"]["values"]["character_notes"], json!(marker));
+        }
+    }
+
+    let mismatch = scoped_call(
+        &host,
+        "settings.set",
+        "ren",
+        json!({"character_id": "mika", "key": "character_notes", "value": "MUST-NOT-BE-WRITTEN"}),
+    );
+    assert_eq!(mismatch["ok"], json!(false), "{mismatch}");
+
+    host.close();
+    runtime.shutdown();
+
+    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    restarted_config.news_offline = true;
+    let (restarted_host, mut restarted_runtime) =
+        Host::start(restarted_config).expect("Host restarts from the same data directory");
+    for (character, expected) in [
+        ("kira", "KIRA-PRIVATE-SETTING"),
+        ("ren", "REN-PRIVATE-SETTING"),
+        ("mika", "MIKA-PRIVATE-SETTING"),
+    ] {
+        let read = scoped_call(
+            &restarted_host,
+            "settings.get",
+            character,
+            json!({"keys": ["character_notes"]}),
+        );
+        assert_eq!(read["ok"], json!(true), "{read}");
+        assert_eq!(read["payload"]["values"]["character_notes"], json!(expected));
+    }
+    restarted_host.close();
+    restarted_runtime.shutdown();
+}
+
+#[test]
 fn host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let mut config = HostConfig::new(directory.path().to_path_buf());
