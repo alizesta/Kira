@@ -87,3 +87,8 @@ Extended `rust/kira_host/tests/domain_parity.rs` with a second Host-level integr
 ## Host/IPC Session ownership slice (ChatGPT, 2026-12-12)
 
 Added `host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika` to `rust/kira_host/tests/domain_parity.rs`. It creates live Host sessions for Kira, Ren and Mika; attempts to close foreign sessions using each real session ID under the wrong character scope; confirms all remain live; then closes Ren through its owner and verifies Kira and Mika remain. This is source-reviewed only; Cargo/rustc are unavailable here, so no execution/build/fmt/Clippy result is claimed.
+
+
+## Host/IPC persistence and restart extension (ChatGPT, 2026-12-12)
+
+Extended the Host-level Memory and Chat isolation tests to fully shut down the Host and Runtime, restart against the same temporary data directory, and verify that each character recovers its own durable memory item and conversation title without seeing either other character's records. Commit: `08b6a9c0c1f9c88472077fab6837db020cc38a31`. Source-reviewed only; Cargo/rustc/rustfmt are unavailable in this environment, so no test execution, formatting, Clippy or build result is claimed.
