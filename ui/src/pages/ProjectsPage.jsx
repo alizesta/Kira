@@ -68,9 +68,17 @@ export default function ProjectsPage({ lang }) {
       <span>{projects.length} {fa ? "پروژه" : "projects"}</span>
     </header>
     <form className="kira-projects-add" onSubmit={add}>
-      <GlassField aria-label={fa ? "مسیر پوشه" : "Folder path"} value={path} disabled={busy || pickingFolder} dir="ltr"
-      <GlassButton type="button" disabled={busy || pickingFolder} onClick={() => void chooseFolder()}>{fa ? "انتخاب پوشه" : "Browse folder"}</GlassButton>
-        onChange={event => setPath(event.target.value)} placeholder={fa ? "مسیر پوشه، مثلاً C:\\Projects\\app" : "Folder path, e.g. C:\\Projects\\app"} />
+      <GlassField
+        aria-label={fa ? "مسیر پوشه" : "Folder path"}
+        value={path}
+        disabled={busy || pickingFolder}
+        dir="ltr"
+        onChange={event => setPath(event.target.value)}
+        placeholder={fa ? "مسیر پوشه، مثلاً C:\\Projects\\app" : "Folder path, e.g. C:\\Projects\\app"}
+      />
+      <GlassButton type="button" disabled={busy || pickingFolder} onClick={() => void chooseFolder()}>
+        {fa ? "انتخاب پوشه" : "Browse folder"}
+      </GlassButton>
       <GlassField aria-label={fa ? "نام (اختیاری)" : "Name (optional)"} value={name} disabled={busy || pickingFolder} maxLength={80}
         onChange={event => setName(event.target.value)} placeholder={fa ? "نام (اختیاری)" : "Name (optional)"} />
       <GlassButton tone="accent" type="submit" disabled={busy || pickingFolder || !path.trim()}><Icon name="plus" size={16} /> {fa ? "افزودن" : "Add"}</GlassButton>
