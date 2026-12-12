@@ -97,3 +97,12 @@ Extended the Host-level Memory and Chat isolation tests to fully shut down the H
 ## Host/IPC Settings character-isolation slice (ChatGPT, 2026-12-12)
 
 Added `host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika` to `rust/kira_host/tests/domain_parity.rs`. The test writes distinct `character_notes` values through the actual Settings IPC handler for Kira, Ren and Mika; verifies scoped reads return only the selected character's value; rejects a request whose envelope scope disagrees with the payload character; then closes/restarts Host and Runtime against the same data directory and verifies all three values persist without cross-character leakage. Commit: `d9fc6b95b3df6755eef0e551d04f37163b24d75b`. Source-reviewed only; no Cargo/rustc/rustfmt in this environment, so test execution, formatting, Clippy and build remain unverified.
+
+
+## Host/IPC Chat submission ownership and Settings event contract (ChatGPT, 2026-12-12)
+
+Extended `host_chat_history_isolation_holds_for_kira_ren_and_mika` to create live Kira/Ren/Mika sessions and attempt Chat submission with Kira's valid session and conversation IDs while claiming Ren or Mika ownership. The dispatcher must reject both before admitting a request. Commit: `8600b01ad44a66f6883f3a20a955fbab229d9deb`.
+
+Extended the Settings character-scope test to inspect emitted `settings_changed` events: each event must carry the correct character scope, key, apply mode and revision, while never including the setting value. Commit: `52baab30dcbe3219c16bf7d6d8ed3427a7e5c6d4`.
+
+Both additions are source-reviewed only; no Cargo/rustc/rustfmt in this environment, so test execution, formatting, Clippy and build remain unverified.
