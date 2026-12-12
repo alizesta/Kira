@@ -273,7 +273,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
   </div>;
 }
 
-export default function ChatWorkspace({ locale = "fa" }) {
+export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }) {
   const fa = locale === "fa";
   const text = fa ? {
     welcome: "خوش برگشتی", greeting: "امروز از کجا شروع کنیم؟", conversations: "گفتگوها",
