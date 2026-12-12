@@ -27,6 +27,27 @@ fn scoped_call(host: &Host, command: &str, envelope_character: &str, payload: Va
         .expect("Host returns a JSON response")
 }
 
+fn delayed_fake_ollama_for_parity(delay: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("delayed fake Ollama listener");
+    let url = format!("http://{}", listener.local_addr().expect("listener address"));
+    std::thread::spawn(move || {
+        for connection in listener.incoming().flatten() {
+            let mut connection = connection;
+            connection
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .ok();
+            let mut request = [0u8; 8192];
+            let _ = connection.read(&mut request);
+            std::thread::sleep(delay);
+            let body = "{\"message\":{\"content\":\"late reply\"},\"done\":true}\n";
+            let _ = connection.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    url
+}
+
 fn fake_ollama_for_parity() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
     let url = format!("http://{}", listener.local_addr().expect("listener address"));
@@ -393,6 +414,110 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
     }
     restarted_host.close();
     restarted_runtime.shutdown();
+}
+
+#[test]
+fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.ollama_url = delayed_fake_ollama_for_parity(Duration::from_millis(500));
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    let session = call(
+        &host,
+        "session.create",
+        json!({"character_id": "ren"}),
+    );
+    assert_eq!(session["ok"], json!(true), "{session}");
+    let session_id = session["payload"]["session_id"]
+        .as_str()
+        .expect("session id")
+        .to_owned();
+    let conversation = call(
+        &host,
+        "chat.create_conversation",
+        json!({"character_id": "ren", "title": "Ren cancellation parity"}),
+    );
+    assert_eq!(conversation["ok"], json!(true), "{conversation}");
+    let conversation_id = conversation["payload"]["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    let activated = call(
+        &host,
+        "session.activate",
+        json!({
+            "character_id": "ren",
+            "session_id": session_id,
+            "conversation_id": conversation_id
+        }),
+    );
+    assert_eq!(activated["ok"], json!(true), "{activated}");
+
+    let submitted = call(
+        &host,
+        "chat.submit_message",
+        json!({
+            "character_id": "ren",
+            "session_id": session_id,
+            "conversation_id": conversation_id,
+            "text": "REN-CANCEL-ME"
+        }),
+    );
+    assert_eq!(submitted["ok"], json!(true), "{submitted}");
+    let request_id = submitted["payload"]["request_id"]
+        .as_str()
+        .expect("request id")
+        .to_owned();
+    let cancelled = scoped_call(
+        &host,
+        "chat.cancel_request",
+        "ren",
+        json!({
+            "character_id": "ren",
+            "session_id": session_id,
+            "request_id": request_id
+        }),
+    );
+    assert_eq!(cancelled["ok"], json!(true), "{cancelled}");
+    assert_eq!(cancelled["payload"]["cancel_requested"], json!(true));
+
+    let mut terminal = None;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && terminal.is_none() {
+        for line in host.drain_events("domain-parity-cancel") {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                if event["event_type"] == "request_cancelled"
+                    && event["payload"]["request_id"] == request_id
+                {
+                    terminal = Some(event);
+                    break;
+                }
+            }
+        }
+        if terminal.is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let terminal = terminal.expect("Chat emits one cancellation terminal event");
+    assert_eq!(terminal["character_id"], json!("ren"));
+    assert_eq!(terminal["session_id"], json!(session_id));
+
+    let history = call(
+        &host,
+        "chat.get_messages",
+        json!({"character_id": "ren", "conversation_id": conversation_id}),
+    );
+    assert_eq!(history["ok"], json!(true), "{history}");
+    let messages = history["payload"]["messages"]
+        .as_array()
+        .expect("Ren conversation messages");
+    assert!(messages.iter().any(|message| message["content"] == "REN-CANCEL-ME"));
+    assert!(!messages.iter().any(|message| message["content"] == "late reply"));
+
+    host.close();
+    runtime.shutdown();
 }
 
 #[test]
