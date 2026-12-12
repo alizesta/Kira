@@ -449,16 +449,18 @@ mod diagnostics_file_tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("diagnostics").join("events.jsonl");
         let mut first = open_diagnostics_file(&path).unwrap();
-        first.write_all(b"{\\"event\\":1}\\n").unwrap();
+        first.write_all(br#"{"event":1}"#).unwrap();
+        first.write_all(b"\n").unwrap();
         drop(first);
 
         let mut second = open_diagnostics_file(&path).unwrap();
-        second.write_all(b"{\\"event\\":2}\\n").unwrap();
+        second.write_all(br#"{"event":2}"#).unwrap();
+        second.write_all(b"\n").unwrap();
         drop(second);
 
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
-            "{\\"event\\":1}\\n{\\"event\\":2}\\n"
+            concat!(r#"{"event":1}"#, "\n", r#"{"event":2}"#, "\n")
         );
     }
 
@@ -477,6 +479,25 @@ mod diagnostics_file_tests {
         std::fs::hard_link(&target, &hardlink).unwrap();
         assert!(open_diagnostics_file(&hardlink).is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_diagnostics_file_refuses_reparse_points_and_hard_links() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("target.jsonl");
+        std::fs::write(&target, b"keep").unwrap();
+
+        let hardlink = directory.path().join("hardlink.jsonl");
+        std::fs::hard_link(&target, &hardlink).unwrap();
+        assert!(open_diagnostics_file(&hardlink).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+
+        let symlink = directory.path().join("symlink.jsonl");
+        if std::os::windows::fs::symlink_file(&target, &symlink).is_ok() {
+            assert!(open_diagnostics_file(&symlink).is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        }
     }
 
     #[cfg(windows)]
