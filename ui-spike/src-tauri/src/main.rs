@@ -280,7 +280,16 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .build(tauri::generate_context!())?;
 
     let data_dir = data_dir::resolve_data_dir(app.path().app_data_dir()?)?;
-    let (host, mut runtime) = Host::start(HostConfig::new(data_dir)).map_err(io::Error::other)?;
+    let diagnostics_dir = data_dir.join("diagnostics");
+    let crash_file = data_dir::open_diagnostics_file(&diagnostics_dir.join("crash-evidence.jsonl"))?;
+    let telemetry_file = data_dir::open_diagnostics_file(&diagnostics_dir.join("telemetry.jsonl"))?;
+    let (host, mut runtime) = Host::start_with_file_sinks(
+        HostConfig::new(data_dir),
+        crash_file,
+        telemetry_file,
+        16 * 1024 * 1024,
+    )
+    .map_err(io::Error::other)?;
     let host = Arc::new(host);
 
     if host.install_crash_evidence_panic_hook().is_err() {
