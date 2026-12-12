@@ -135,7 +135,7 @@ fn percentile(mut samples: Vec<Duration>, percentile: usize) -> Duration {
 
 #[test]
 fn host_streaming_latency_and_long_session_soak_stay_bounded() {
-    const TURNS: usize = 20;
+    const TURNS: usize = 50;
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let body = "{\"message\":{\"content\":\"stream-\"},\"done\":false}\n{\"message\":{\"content\":\"ok\"},\"done\":true}\n";
     let (ollama_url, _) = fake_ollama(body, Duration::ZERO);
