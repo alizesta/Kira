@@ -128,3 +128,8 @@ Added `host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions` to `rust/
 ## Host/IPC Chat cancellation and partial persistence (ChatGPT, 2026-12-12)
 
 Added `host_chat_cancellation_is_scoped_and_persists_only_the_user_turn`. A delayed local fake Ollama endpoint exposes an atomic request-received signal; the test waits for both the Host `request_started` event and actual provider socket acceptance before issuing `chat.cancel_request` under Ren's authenticated envelope/session. It then verifies the `request_cancelled` terminal event retains Ren/session scope, the user message remains durable, and the late assistant reply is not appended. Commits: initial test `166c4db10d9dc17366a8512922402ea46f31b017`; wait-for-in-flight synchronization `d7a3fc9e020c90f8a694af1647765494b01c5f93`; atomic provider-received gate `3e3013e8ab84acbbb5f168f139f4cd884716571f`; polling efficiency cleanup `65a374fc048e02b08a46934ee4033c5034a1170a`. Source-reviewed only; no Cargo/rustc/rustfmt in this environment, so test execution/build/fmt/Clippy are unverified.
+
+
+## Host/IPC Chat provider failure and durable user message (ChatGPT, 2026-12-12)
+
+Added `host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure`. A local fake Ollama endpoint returns malformed NDJSON; the real Host Chat path must emit a terminal `request_failed` event correlated to the submitted request and scoped to Mika's session. The test verifies the user message remains persisted and no assistant reply is written. Commit: `44b3f331fa181165c9d9db75c1953511a8a5bab1`. Source-reviewed only; Cargo/rustc/rustfmt are unavailable here, so no test execution/build/fmt/Clippy result is claimed.
