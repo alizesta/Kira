@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-pub const SUPERVISOR_BACKEND: &str = "kse_supervisor";
+pub(crate) const SUPERVISOR_BACKEND: &str = "kse_supervisor";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -60,7 +60,7 @@ fn validate_health_response(response: &Value) -> Result<SupervisorHealth, &'stat
 
 /// Register KSE maintenance operations in the same Catalogue/Authorizer/Broker
 /// used by Kode. Every state-changing operation is Protected and intent-gated.
-pub fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
+pub(crate) fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
     let mut health = Capability::new("supervisor.health", Permission::Read, SUPERVISOR_BACKEND);
     health.domain = "supervisor".into();
     health.timeout = Duration::from_secs(15);
@@ -120,7 +120,7 @@ fn validate_action_response(
     Ok(json!({"operation": operation, "status": status}).to_string())
 }
 
-pub struct SupervisorAdapter;
+pub(crate) struct SupervisorAdapter;
 
 impl Adapter for SupervisorAdapter {
     fn execute(
@@ -191,7 +191,7 @@ fn request_activate(_bundle_id: &str) -> Result<String, AdapterError> {
 
 /// Return only the allowlisted supervisor health fields. Connection and validation
 /// failures are deliberately collapsed to a safe unavailable state.
-pub fn health_snapshot() -> Value {
+pub(crate) fn health_snapshot() -> Value {
     #[cfg(windows)]
     {
         let response = match kse_supervisor::windows_service::query_service_health() {
