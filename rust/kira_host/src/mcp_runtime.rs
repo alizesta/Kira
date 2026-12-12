@@ -81,10 +81,12 @@ impl McpRuntime {
     fn boot(&self, server: &ServerConfig) {
         let timeout = Duration::from_secs(u64::from(server.timeout_secs.max(1)));
         let started = (|| -> Result<(McpClient<StdioTransport>, Vec<Tool>), String> {
-            let transport = StdioTransport::spawn(server, |key| std::env::var(key).ok()).map_err(|e| e.to_string())?;
+            // Errors are fixed phrases: they must never echo the command line, paths or server text.
+            let transport = StdioTransport::spawn(server, |key| std::env::var(key).ok())
+                .map_err(|_| "the server process could not be started".to_owned())?;
             let mut client = McpClient::new(transport);
-            client.initialize(timeout).map_err(|e| e.to_string())?;
-            let listed = client.list_tools(timeout).map_err(|e| e.to_string())?;
+            client.initialize(timeout).map_err(|_| "the server did not complete the MCP handshake".to_owned())?;
+            let listed = client.list_tools(timeout).map_err(|_| "the server's tool list could not be read".to_owned())?;
             let tools = listed
                 .iter()
                 .filter_map(|t| {
@@ -106,7 +108,7 @@ impl McpRuntime {
                 self.clients.lock().unwrap_or_else(|p| p.into_inner()).insert(server.name.clone(), client);
                 self.finish(&server.name, Ok(tools));
             }
-            Err(why) => self.finish(&server.name, Err(clean(&why))),
+            Err(why) => self.finish(&server.name, Err(why)),
         }
     }
 
@@ -156,15 +158,20 @@ pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<(), String> {
             let base = prev.get().ok_or_else(|| IpcError::new("internal_error", "mcp.list is not ready", true))?;
             let mut value = base(request)?;
             if let Some(object) = value.as_object_mut() {
-                object.insert("available".into(), json!(true));
-                object.remove("reason");
+                let mut ready = false;
                 if let Some(Value::Array(servers)) = object.get_mut("servers") {
                     for server in servers {
                         let name = server.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
                         if let Some(row) = server.as_object_mut() {
                             row.extend(rt.view(&name));
+                            ready |= row.get("status").and_then(Value::as_str) == Some("ready");
                         }
                     }
+                }
+                // The runtime counts as connected only once a server finished its handshake.
+                if ready {
+                    object.insert("available".into(), json!(true));
+                    object.insert("runtime_state".into(), json!("running"));
                 }
             }
             Ok(value)
