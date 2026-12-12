@@ -14,6 +14,7 @@ const HomePage = lazy(() => import("./pages/HomePage.jsx"));
 const AIWUPage = lazy(() => import("./pages/AIWUPage.jsx"));
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
 const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
+const ProjectsPage = lazy(() => import("./pages/ProjectsPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const VoicePage = lazy(() => import("./pages/VoicePage.jsx"));
 
@@ -216,6 +217,7 @@ function AppContent() {
         activePage === "home" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
         activePage === "chat" ? <ChatWorkspace locale={locale} /> :
         activePage === "memories" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><MemoriesPage lang={locale} /></Suspense> :
+        activePage === "projects" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><ProjectsPage lang={locale} /></Suspense> :
         activePage === "gallery" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><GalleryPage lang={locale} /></Suspense> :
         activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><div className="kira-settings-wrap">
           <div className="kira-ui-prefs">
