@@ -1,4 +1,4 @@
-"""Install and prepare Kira's optional local Persian speech engines."""
+"""Install and prepare the Piper TTS adapter (the only Python in Kira). ASR is owned by Rust."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REQ = ROOT / "requirements-voice-local.txt"
-MODEL = "SajjadMajdi/shenava-koochik-fa-int8"
 def configure_data_paths() -> Path:
     """Use the same writable persistent-data resolver as the desktop application."""
     if str(ROOT) not in sys.path:
@@ -32,7 +31,7 @@ def run_install() -> bool:
         print(f"ERROR: Missing dependency file: {REQ}")
         return False
     print(f"Python: {sys.executable}")
-    print(f"Installing Shenava and local TTS dependencies from {REQ.name} ...")
+    print(f"Installing Piper TTS dependencies from {REQ.name} ...")
     installer = ROOT / "install_deps.py"
     constraints = (
         ROOT / "constraints.txt",
@@ -50,21 +49,6 @@ def run_install() -> bool:
         print(f"ERROR: pip exited with code {result.returncode}")
         return False
     return True
-
-
-def prepare_asr() -> bool:
-    try:
-        if str(ROOT) not in sys.path:
-            sys.path.insert(0, str(ROOT))
-        from kira.local_voice import install_and_download_shenava_asr
-        print(f"Downloading/checking Shenava INT8 model: {MODEL}")
-        path = install_and_download_shenava_asr(MODEL)
-        print(f"Shenava model is ready at: {path}")
-        return True
-    except Exception as exc:
-        print(f"ASR MODEL ERROR: {type(exc).__name__}: {exc}")
-        print("Check Hugging Face access, DNS/VPN, free disk space and HF_HOME.")
-        return False
 
 
 def prepare_tts() -> bool:
@@ -90,7 +74,7 @@ def prepare_tts() -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", action="store_true", help="install packages into the active Python environment")
-    parser.add_argument("--prepare-models", action="store_true", help="download/check ASR and TTS model files")
+    parser.add_argument("--prepare-models", action="store_true", help="download/check the Piper TTS model")
     args = parser.parse_args()
     if not args.install and not args.prepare_models:
         args.install = True
@@ -101,9 +85,7 @@ def main() -> int:
     if args.install:
         ok = run_install() and ok
     if args.prepare_models:
-        asr_ok = prepare_asr()
-        tts_ok = prepare_tts()
-        ok = asr_ok and tts_ok and ok
+        ok = prepare_tts() and ok
     print("\nLOCAL VOICE SETUP " + ("SUCCEEDED" if ok else "FAILED"))
     return 0 if ok else 1
 

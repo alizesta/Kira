@@ -13,7 +13,6 @@ import subprocess
 import wave
 
 from .voice_performance import measure as measure_voice_stage
-from .voice_text_bridge import call_rust, apply_audio_effects_wav
 
 
 NEUTRAL = {
@@ -159,9 +158,6 @@ def persian_number_words(value):
 
 def expand_persian_numbers(text):
     """Spell out Persian-context numbers and common Jalali dates; leave Latin-only text untouched."""
-    native = call_rust("expand_persian_numbers", str(text or ""))
-    if native is not None:
-        return native
     original = str(text or "")
     if not re.search(r"[آ-ی]", original):
         return original
@@ -233,10 +229,6 @@ def _clamp(value, low, high):
 
 def resolve_prosody(emotions=(), intensity=None):
     """Return a bounded, neutral-blended Piper/audio profile for one or two emotions."""
-    native = call_rust("resolve_prosody", [str(item or "") for item in (emotions or ())], None if intensity is None else float(intensity))
-    if native is not None:
-        native["emotion_ids"] = tuple(native.get("emotion_ids", ()))
-        return native
     ids = []
     for emotion in emotions or ():
         key = str(emotion or "").strip().lower()
@@ -268,9 +260,6 @@ def resolve_prosody(emotions=(), intensity=None):
 
 def split_comma_clauses(text):
     """Split at written clause punctuation so Kira can insert real timed silence."""
-    native = call_rust("split_comma_clauses", str(text or ""))
-    if native is not None:
-        return native
     value = str(text or "").strip()
     if not value:
         return []
@@ -289,9 +278,6 @@ def split_comma_clauses(text):
 
 def join_wavs_with_pauses(items):
     """Join (WAV bytes, pause_ms) pairs, requiring one consistent PCM format."""
-    native = call_rust("join_wav_with_pauses", [(bytes(payload), max(0, int(pause_ms))) for payload, pause_ms in items])
-    if native is not None:
-        return native
     if not items:
         return b""
     decoded = []
@@ -325,9 +311,6 @@ def join_wavs_with_pauses(items):
 
 def prepend_wav_silence(payload, pause_ms):
     """Prepend timed PCM silence to a WAV without adding silence after the utterance."""
-    native = call_rust("prepend_wav_silence", bytes(payload or b""), max(0, int(pause_ms)))
-    if native is not None:
-        return native
     if not payload or int(pause_ms) <= 0:
         return bytes(payload or b"")
     source_stream = io.BytesIO(bytes(payload))
@@ -351,9 +334,6 @@ def prepend_wav_silence(payload, pause_ms):
 
 def apply_audio_effects(payload, profile):
     """Apply subtle loudness and optional ffmpeg pitch shift; gracefully skip pitch if unavailable."""
-    native = apply_audio_effects_wav(payload, profile)
-    if native is not None:
-        return native
     if not payload:
         return payload
     import numpy as np

@@ -1,7 +1,6 @@
 """Offline speech engines used by Kira. No network recognition or synthesis fallback lives here.
 
-ASR: Shenava Koochik INT8/FP32 only.
-TTS: Piper ONNX or the bundled Persian Piper runtime.
+TTS only (ASR is owned by Rust): Piper ONNX or the bundled Persian Piper runtime.
 """
 from __future__ import annotations
 
@@ -25,26 +24,8 @@ from .voice_prosody import apply_audio_effects, expand_persian_numbers, resolve_
 _DATA_ROOT = default_data_dir(Path(__file__).resolve().parents[1])
 configure_cache_environment(_DATA_ROOT)
 
-_asr_lock = threading.RLock()
 _tts_lock = threading.RLock()
 _piper_setup_lock = threading.Lock()
-_shenava_recognizer = None
-_shenava_model_path = ""
-_shenava_error = None
-SHENAVA_INT8_REPO_ID = "SajjadMajdi/shenava-koochik-fa-int8"
-SHENAVA_FP32_REPO_ID = "Reza2kn/Shenava-Koochik-v1.0-sherpa-onnx"
-# Keep the original names as aliases so older settings and integrations remain compatible.
-SHENAVA_REPO_ID = SHENAVA_INT8_REPO_ID
-SHENAVA_MODEL_FILENAME = "model.int8.onnx"
-SHENAVA_MODEL_FILENAMES = {
-    SHENAVA_INT8_REPO_ID: SHENAVA_MODEL_FILENAME,
-    SHENAVA_FP32_REPO_ID: "model.onnx",
-}
-SHENAVA_MODEL_SIZES_MB = {
-    SHENAVA_INT8_REPO_ID: 126,
-    SHENAVA_FP32_REPO_ID: 459,
-}
-SHENAVA_SAMPLE_RATE = 16000
 _tts = None  # Keep only the currently selected voice in memory.
 _tts_model_path = ""
 _tts_model_label = ""
@@ -52,8 +33,6 @@ _tts_model_signature = None
 _tts_error = None
 
 
-def asr_ready() -> bool:
-    return shenava_ready()
 
 
 _PERSIAN_TTS_TRANSLATION = str.maketrans({
@@ -129,10 +108,6 @@ _PERSIAN_TTS_TERM_PATTERN = re.compile(
 
 def normalize_persian_tts_text(text: str) -> str:
     """Normalize Persian text and pronounce common technical names before local synthesis."""
-    from .voice_text_bridge import call_rust
-    native = call_rust("normalize_persian_tts_text", str(text or ""))
-    if native is not None:
-        return native
     value = unicodedata.normalize("NFC", str(text or "")).translate(_PERSIAN_TTS_TRANSLATION)
     value = value.replace("\r\n", "\n").replace("\r", "\n")
     value = re.sub(r"[ \t\u00a0\u2009]+", " ", value)
@@ -203,254 +178,22 @@ def ensure_piper_runtime(cancel_event=None) -> bool:
             _tts_error = exc
             raise RuntimeError(f"نصب خودکار موتور Piper ناموفق بود: {type(exc).__name__}: {exc}") from exc
 
-def _resolve_shenava_model_files(model_path=""):
-    """Resolve either supported Shenava HF variant, a snapshot folder, or a direct ONNX file."""
-    selected = str(model_path or SHENAVA_REPO_ID).strip()
-    candidate = Path(selected).expanduser()
-    expected_filename = SHENAVA_MODEL_FILENAMES.get(selected)
-    if not candidate.exists() and expected_filename is None:
-        raise ValueError(f"مخزن شنوا پشتیبانی نمی‌شود: {selected}")
-
-    if candidate.is_file():
-        model_file = candidate
-        snapshot = candidate.parent
-    elif candidate.is_dir():
-        snapshot = candidate
-        names = (expected_filename, SHENAVA_MODEL_FILENAME, "model.onnx")
-        model_file = next(
-            (snapshot / name for name in dict.fromkeys(name for name in names if name)
-             if (snapshot / name).is_file()),
-            snapshot / (expected_filename or SHENAVA_MODEL_FILENAME),
-        )
-    else:
-        repo_dir = selected.replace("/", "--")
-        hub_root = Path(
-            os.environ.get("HF_HUB_CACHE")
-            or (Path(_DATA_ROOT) / "huggingface" / "hub")
-        )
-        snapshots = hub_root / f"models--{repo_dir}" / "snapshots"
-        choices = []
-        try:
-            choices = [item for item in snapshots.iterdir() if item.is_dir()]
-        except OSError:
-            choices = []
-        choices.sort(key=lambda item: item.stat().st_mtime, reverse=True)
-        snapshot = next(
-            (item for item in choices
-             if (item / expected_filename).is_file() and (item / "tokens.txt").is_file()),
-            None,
-        )
-        if snapshot is None:
-            raise RuntimeError(
-                "فایل‌های شنوا در کش پیدا نشد؛ ابتدا نسخهٔ انتخاب‌شده را دانلود کن."
-            )
-        model_file = snapshot / expected_filename
-
-    tokens_file = snapshot / "tokens.txt"
-    if not model_file.is_file() or not tokens_file.is_file():
-        raise RuntimeError(
-            f"فایل مدل یا tokens.txt شنوا ناقص است: {snapshot}"
-        )
-    return model_file, tokens_file
 
 
-def shenava_ready() -> bool:
-    """Check whether the optional sherpa-onnx runtime is installed."""
-    try:
-        import sherpa_onnx  # noqa: F401
-        return True
-    except ImportError:
-        return False
 
 
-def load_shenava(model_path=""):
-    """Load the selected Persian Shenava CTC model (INT8 or FP32) on CPU."""
-
-    global _shenava_recognizer, _shenava_model_path, _shenava_error
-    model_file, tokens_file = _resolve_shenava_model_files(model_path)
-    selected = str(model_file)
-    with _asr_lock:
-        if _shenava_recognizer is not None and _shenava_model_path == selected:
-            return True
-        try:
-            import gc
-            import sherpa_onnx
-
-            # Release any previously held recognizer before loading Shenava.
-            try:
-                threads = max(1, min(8, int(os.environ.get("KIRA_ASR_THREADS", "4"))))
-            except (TypeError, ValueError):
-                threads = 4
-            old_recognizer, _shenava_recognizer = _shenava_recognizer, None
-            _shenava_model_path = ""
-            if old_recognizer is not None:
-                del old_recognizer
-                gc.collect()
-
-            _shenava_recognizer = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
-                model=str(model_file),
-                tokens=str(tokens_file),
-                num_threads=threads,
-                sample_rate=SHENAVA_SAMPLE_RATE,
-                feature_dim=80,
-                provider="cpu",
-                debug=False,
-            )
-            _shenava_model_path = selected
-            _shenava_error = None
-        except Exception as exc:
-            _shenava_recognizer = None
-            _shenava_model_path = ""
-            _shenava_error = exc
-            raise RuntimeError(
-                f"بارگذاری شنوا ناموفق بود: {type(exc).__name__}: {exc}"
-            ) from exc
-    return True
 
 
-def _resample_mono_float32(audio, sample_rate, target_rate=SHENAVA_SAMPLE_RATE):
-    """Normalize mono audio and linearly resample it to Shenava's 16 kHz input."""
-    import numpy as np
-
-    samples = np.asarray(audio, dtype=np.float32).reshape(-1)
-    samples = np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0)
-    if samples.size == 0:
-        return samples
-    source_rate = int(sample_rate or target_rate)
-    if source_rate <= 0:
-        raise ValueError("نرخ نمونه‌برداری فایل صوتی معتبر نیست.")
-    if source_rate != target_rate:
-        count = max(1, int(round(samples.size * target_rate / source_rate)))
-        old_positions = np.arange(samples.size, dtype=np.float64)
-        new_positions = np.arange(count, dtype=np.float64) * source_rate / target_rate
-        samples = np.interp(new_positions, old_positions, samples).astype(np.float32)
-    return np.clip(samples, -1.0, 1.0)
 
 
-def unload_shenava():
-    """Release the active recognizer and clear its model identity."""
-    import gc
-
-    global _shenava_recognizer, _shenava_model_path, _shenava_error
-    with _asr_lock:
-        previous, _shenava_recognizer = _shenava_recognizer, None
-        _shenava_model_path = ""
-        _shenava_error = None
-        if previous is not None:
-            try:
-                close = getattr(previous, "close", None)
-                if callable(close):
-                    close()
-            finally:
-                del previous
-                gc.collect()
 
 
-def transcribe_shenava(audio, sample_rate=SHENAVA_SAMPLE_RATE, model_path=""):
-    """Transcribe one mono audio segment locally with the selected Shenava model."""
-    import numpy as np
-
-    samples = _resample_mono_float32(audio, sample_rate)
-    if samples.size == 0:
-        return ""
-    load_shenava(model_path)
-    with _asr_lock:
-        stream = _shenava_recognizer.create_stream()
-        stream.accept_waveform(SHENAVA_SAMPLE_RATE, np.ascontiguousarray(samples))
-        _shenava_recognizer.decode_stream(stream)
-        result = stream.result
-        return str(getattr(result, "text", "") or "").strip()
 
 
-def read_pcm_wav(path, target_rate=SHENAVA_SAMPLE_RATE):
-    """Read an uncompressed PCM WAV, convert channels to mono, and resample it."""
-    import numpy as np
-
-    try:
-        with wave.open(str(path), "rb") as wav_file:
-            if wav_file.getcomptype() != "NONE":
-                raise ValueError("فقط فایل WAV بدون فشرده‌سازی پشتیبانی می‌شود.")
-            channels = int(wav_file.getnchannels())
-            width = int(wav_file.getsampwidth())
-            rate = int(wav_file.getframerate())
-            frames = int(wav_file.getnframes())
-            if channels < 1 or rate < 1 or frames < 1:
-                raise ValueError("فایل WAV خالی یا دارای مشخصات نامعتبر است.")
-            if frames / rate > 600:
-                raise ValueError("برای آزمایش مدل، فایل WAV باید حداکثر ۱۰ دقیقه باشد.")
-            payload = wav_file.readframes(frames)
-    except (OSError, wave.Error) as exc:
-        raise ValueError(f"خواندن فایل WAV ناموفق بود: {exc}") from exc
-
-    if width == 1:
-        pcm = np.frombuffer(payload, dtype=np.uint8).astype(np.float32)
-        samples = (pcm - 128.0) / 128.0
-    elif width == 2:
-        samples = np.frombuffer(payload, dtype="<i2").astype(np.float32) / 32768.0
-    elif width == 3:
-        raw = np.frombuffer(payload, dtype=np.uint8)
-        if raw.size % 3:
-            raise ValueError("داده‌ی WAV بیست‌وچهاربیتی ناقص است.")
-        raw = raw.reshape(-1, 3).astype(np.int32)
-        pcm = raw[:, 0] | (raw[:, 1] << 8) | (raw[:, 2] << 16)
-        pcm = (pcm ^ 0x800000) - 0x800000
-        samples = pcm.astype(np.float32) / 8388608.0
-    elif width == 4:
-        samples = np.frombuffer(payload, dtype="<i4").astype(np.float32) / 2147483648.0
-    else:
-        raise ValueError(f"عمق نمونه‌ی {width * 8} بیتی WAV پشتیبانی نمی‌شود.")
-
-    if samples.size % channels:
-        raise ValueError("تعداد نمونه‌های WAV با تعداد کانال‌ها سازگار نیست.")
-    if channels > 1:
-        samples = samples.reshape(-1, channels).mean(axis=1)
-    return _resample_mono_float32(samples, rate, target_rate)
 
 
-def transcribe_shenava_file(path, model_path=""):
-    """Transcribe a local PCM WAV file for offline model testing (no microphone required)."""
-    samples = read_pcm_wav(path)
-    return transcribe_shenava(samples, SHENAVA_SAMPLE_RATE, model_path=model_path)
 
 
-def install_and_download_shenava_asr(repo_id=SHENAVA_REPO_ID, *, cancel_event=None, install_runtime=True):
-    """Download Shenava assets, optionally installing the legacy Python runtime."""
-    selected = str(repo_id or SHENAVA_REPO_ID).strip()
-    model_filename = SHENAVA_MODEL_FILENAMES.get(selected)
-    if not model_filename:
-        raise ValueError(f"مخزن شنوا پشتیبانی نمی‌شود: {selected}")
-    if install_runtime and not shenava_ready():
-        _install_voice_package("sherpa-onnx>=2.0.2,<3", cancel_event)
-    if cancel_event is not None and cancel_event.is_set():
-        raise RuntimeError("دانلود شنوا به‌دلیل خروج برنامه لغو شد.")
-    from huggingface_hub import snapshot_download
-
-    cache_dir = os.environ.get("HF_HUB_CACHE") or str(Path(_DATA_ROOT) / "huggingface" / "hub")
-    Path(cache_dir).mkdir(parents=True, exist_ok=True)
-    allow_patterns = [
-        model_filename,
-        "tokens.txt",
-        "README.md",
-        "*.json",
-    ]
-    try:
-        snapshot = snapshot_download(
-            repo_id=selected,
-            cache_dir=cache_dir,
-            allow_patterns=allow_patterns,
-            local_files_only=True,
-        )
-    except Exception:
-        if cancel_event is not None and cancel_event.is_set():
-            raise RuntimeError("دانلود شنوا به‌دلیل خروج برنامه لغو شد.")
-        snapshot = snapshot_download(
-            repo_id=selected,
-            cache_dir=cache_dir,
-            allow_patterns=allow_patterns,
-            local_files_only=False,
-        )
-    _resolve_shenava_model_files(snapshot)
-    return str(Path(snapshot).absolute())
 
 
 def _resolve_tts_model_path(model_path="") -> tuple[Path, str]:
@@ -894,120 +637,6 @@ def cache_directory() -> str:
     return str(Path(os.environ.get("HF_HUB_CACHE") or (Path(_DATA_ROOT) / "huggingface" / "hub")).resolve())
 
 
-def status(model_path="") -> dict:
-    """Small diagnostic snapshot; does not load either model."""
-    return {
-        "asr_installed": asr_ready(),
-        "shenava_installed": shenava_ready(),
-        "shenava_loaded": _shenava_recognizer is not None,
-        "shenava_model": _shenava_model_path,
-        "shenava_error": str(_shenava_error)[:240] if _shenava_error else "",
-        "tts_installed": tts_ready(model_path),
-        "tts_loaded": _tts is not None,
-        "tts_model": _tts_model_label if _tts is not None else "",
-        "tts_error": str(_tts_error)[:240] if _tts_error else "",
-        "tts_model_signature": _tts_model_signature,
-        "tts_ezafe": _ezafe_status(),
-    }
 
 
-def _ezafe_status() -> dict:
-    """Expose optional ezafe availability and retry diagnostics to voice settings."""
-    try:
-        from . import persian_ezafe
-        return persian_ezafe.status()
-    except Exception as exc:
-        return {"enabled": True, "loaded": False, "error": f"{type(exc).__name__}: {exc}"[:240]}
 
-def discover_cached_models() -> dict:
-    """Find supported Shenava ASR snapshots and Piper ONNX voices without downloading."""
-    data_root = Path(_DATA_ROOT)
-    hub_root = Path(os.environ.get("HF_HUB_CACHE") or (data_root / "huggingface" / "hub"))
-    asr_models, tts_models = [], []
-    seen_asr, seen_tts = set(), set()
-    try:
-        for model_dir in hub_root.glob("models--*"):
-            repo_id = model_dir.name[len("models--"):].replace("--", "/")
-            snapshots = model_dir / "snapshots"
-            if not snapshots.is_dir():
-                continue
-            for snapshot in snapshots.iterdir():
-                if not snapshot.is_dir():
-                    continue
-                config = {}
-                config_path = snapshot / "config.json"
-                try:
-                    if config_path.is_file():
-                        import json
-                        config = json.loads(config_path.read_text(encoding="utf-8", errors="replace"))
-                except (OSError, ValueError, TypeError):
-                    pass
-                signature = " ".join((repo_id.lower(), str(config.get("model_type") or "").lower(),
-                    " ".join(str(x).lower() for x in (config.get("architectures") or []))))
-                has_weights = any(
-                    next(snapshot.glob(pattern), None) is not None
-                    for pattern in ("*.safetensors", "*.bin", "*.gguf", "*.onnx")
-                ) or (snapshot / "model.safetensors.index.json").is_file()
-                if not has_weights:
-                    continue
-                shenava_filename = next((filename for model_id, filename in SHENAVA_MODEL_FILENAMES.items() if model_id.casefold() == repo_id.casefold()), None)
-                is_shenava = bool(
-                    shenava_filename
-                    and (snapshot / shenava_filename).is_file()
-                    and (snapshot / "tokens.txt").is_file()
-                )
-                if is_shenava and repo_id.casefold() not in seen_asr:
-                    asr_models.append({
-                        "id": repo_id,
-                        "path": str(snapshot),
-                        "backend": "shenava",
-                    })
-                    seen_asr.add(repo_id.casefold())
-                for onnx in snapshot.glob("*.onnx"):
-                    # A bare ONNX file is not a Piper voice. Piper requires its
-                    # adjacent <model>.onnx.json phoneme/config sidecar as well.
-                    if not tts_model_files_ready(onnx):
-                        continue
-                    key = str(onnx.absolute()).casefold()
-                    if key not in seen_tts:
-                        display_name = "Mana Persian Piper" if "mana" in onnx.stem.casefold() or "mana-persian-piper" in repo_id.casefold() else onnx.stem
-                        tts_models.append({"name": display_name, "path": str(onnx.absolute()), "repo_id": repo_id})
-                        seen_tts.add(key)
-    except OSError:
-        pass
-    # Piper downloads may be placed in Kira's data folder, the package-managed
-    # working-directory "models" folder, or alongside the runtime package.
-    search_roots = [
-        data_root / "voice_models",
-        data_root / "voice_cache",
-        data_root / "models",
-        Path(__file__).resolve().parents[1] / "models",
-        Path.cwd() / "models",
-    ]
-    try:
-        import importlib.util
-        spec = importlib.util.find_spec("persian_speech_runtime")
-        if spec and spec.origin:
-            search_roots.append(Path(spec.origin).resolve().parent)
-    except (ImportError, ValueError, OSError):
-        pass
-    visited_roots = set()
-    for root in search_roots:
-        try:
-            resolved_root = root.resolve()
-            if resolved_root in visited_roots or not resolved_root.is_dir():
-                continue
-            visited_roots.add(resolved_root)
-            for onnx in resolved_root.rglob("*.onnx"):
-                if not tts_model_files_ready(onnx):
-                    continue
-                key = str(onnx.resolve()).casefold()
-                if key not in seen_tts:
-                    display_name = "Mana Persian Piper" if "mana" in onnx.stem.casefold() else onnx.stem
-                    tts_models.append({"name": display_name, "path": str(onnx.absolute()), "repo_id": ""})
-                    seen_tts.add(key)
-        except OSError:
-            continue
-    asr_models.sort(key=lambda item: item["id"].casefold())
-    tts_models.sort(key=lambda item: item["name"].casefold())
-    return {"asr": asr_models, "tts": tts_models}

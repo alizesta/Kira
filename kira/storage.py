@@ -223,13 +223,3 @@ def backup_user_data(data_dir: Path, keep: int = 7, min_age_hours: float = 12.0)
     for old in sorted(p for p in root.iterdir() if p.is_dir())[:-keep]:
         shutil.rmtree(old, ignore_errors=True)
     return target
-
-
-if __name__ == "__main__":
-    # python -m kira.storage "C:\path\to\old\Project_Kira\data"   -> copy data from a specific old folder
-    import sys
-    from .config import DATA_DIR
-    if len(sys.argv) > 1:
-        print(migrate_legacy(DATA_DIR, [Path(sys.argv[1])]) or f"Nothing copied ({DATA_DIR} already has data).")
-    else:
-        print("Data folder:", DATA_DIR)

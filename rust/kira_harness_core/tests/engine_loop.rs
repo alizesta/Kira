@@ -173,7 +173,7 @@ fn transition_subscriber_observes_ordered_initial_transitions() {
         LIM,
         &mut Ports { model: &mut m, actions: &mut a, cancel: &c },
         move |run_id, sequence, status| {
-            sink.borrow_mut().push((run_id.to_owned(), sequence, status));
+            if let Ok(mut g) = sink.lock() { g.push((run_id.to_owned(), sequence, status)); }
         },
     ).unwrap();
     let observed = seen.lock().unwrap();
@@ -383,11 +383,16 @@ fn declined_tampered_and_expired_approvals_never_execute() {
         )
         .unwrap();
         assert!(a.ran.is_empty(), "{case} must not execute");
-        assert_eq!(st.status, Status::Completed, "{case}");
-        assert!(
-            st.messages.iter().any(|x| x.content.contains("denied")),
-            "{case}"
-        );
+        if case == "tamper" {
+            // A changed durable payload is fail-closed: recovery is required, nothing ran.
+            assert_eq!(st.status, Status::RecoveryRequired, "{case}");
+        } else {
+            assert_eq!(st.status, Status::Completed, "{case}");
+            assert!(
+                st.messages.iter().any(|x| x.content.contains("denied")),
+                "{case}"
+            );
+        }
     }
 }
 

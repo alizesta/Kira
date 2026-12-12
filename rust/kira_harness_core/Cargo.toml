@@ -8,16 +8,13 @@ license = "LicenseRef-Proprietary"
 
 [lib]
 name = "kira_harness_core"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [features]
 default = ["store"]
 store = ["dep:rusqlite", "dep:sha2", "dep:serde_json"]
-python-extension = ["dep:pyo3", "pyo3/extension-module", "dep:getrandom", "store"]
 
 [dependencies]
-pyo3 = { version = "0.30.1", optional = true }
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
 sha2 = { version = "0.10", optional = true }
 serde_json = { version = "1", optional = true }
-getrandom = { version = "0.3.4", optional = true }
