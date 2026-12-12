@@ -18,6 +18,7 @@ use kira_voice_runtime::routing::VoiceRoute;
 use kira_voice_runtime::LocalVoiceConfig;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[cfg(test)]
 mod vision_rule_tests {
