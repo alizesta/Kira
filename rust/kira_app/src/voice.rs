@@ -831,6 +831,16 @@ impl VoiceHandle {
     }
 }
 
+struct VoicePollerExitGuard(Option<CrashEvidenceHandle>);
+
+impl Drop for VoicePollerExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("voice_event_poller", None);
+        }
+    }
+}
+
 pub struct VoiceRuntimeService {
     shared: Arc<SharedVoiceState>,
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
@@ -935,10 +945,12 @@ impl VoiceRuntimeService {
         let handle = self.handle();
         let events = Arc::clone(&self.events);
         let stop = Arc::clone(&self.poller_stop);
+        let crash_evidence = self.crash_evidence.clone();
         let (done_tx, done_rx) = sync_channel(1);
         let worker = thread::Builder::new()
             .name("kira-voice-event-poller".to_owned())
             .spawn(move || {
+                let _exit_guard = VoicePollerExitGuard(crash_evidence);
                 loop {
                     let stopped = match stop.0.lock() {
                         Ok(stopped) => *stopped,
