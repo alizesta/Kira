@@ -744,11 +744,13 @@ impl Host {
             // legacy default: refresh each character every 6 hours
             news.spawn_scheduler(6.0 * 3600.0, std::time::Duration::from_secs(60));
         }
-        let kode = Arc::new(crate::kode::KodeService::open(
+        let kode_service = crate::kode::KodeService::open(
             &cfg.data_dir,
             gateway.clone(),
             planner.clone(),
-        )?);
+        )?
+        .with_crash_evidence(crash_evidence.clone());
+        let kode = Arc::new(kode_service);
         let chat = ChatService::new(
             sessions.clone(),
             registry.clone(),
