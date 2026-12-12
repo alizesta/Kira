@@ -21,6 +21,7 @@ pub mod privacy;
 pub mod provenance;
 pub mod rank;
 pub mod resolver;
+pub mod search;
 pub mod session;
 pub mod url_policy;
 #[cfg(feature = "capability")]
