@@ -39,6 +39,15 @@ impl Dispatcher {
         Ok(())
     }
 
+    /// Replace the handler of an already-registered command and hand back the previous one, so a later
+    /// layer can wrap it instead of re-implementing it. A command without a handler is refused.
+    pub fn replace(&mut self, command: &str, handler: Handler) -> Result<Handler, String> {
+        match self.handlers.get_mut(command) {
+            Some(slot) => Ok(std::mem::replace(slot, handler)),
+            None => Err(format!("{command} has no handler to replace")),
+        }
+    }
+
     /// Commands in the contract that still have no Rust handler (migration progress).
     pub fn unimplemented(&self) -> Vec<String> {
         let mut v: Vec<String> = self
