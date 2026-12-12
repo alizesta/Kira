@@ -183,7 +183,7 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
         .as_array()
         .expect("Kira conversation list")
         .iter()
-        .find(|item| item["conversation_id"] == conversation_ids[0])
+        .find(|item| item["id"] == conversation_ids[0])
         .expect("Kira conversation remains present");
     assert_eq!(kira_conversation["title"], json!("Kira private conversation"));
 
