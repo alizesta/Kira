@@ -53,6 +53,7 @@ pub fn register(
     svc: Arc<SharedSkillService>,
     data_dir: std::path::PathBuf,
 ) -> Result<(), String> {
+    let projects_dir = data_dir.clone();
     let load = {
         let dir = data_dir.clone();
         move || read_state(&dir)
@@ -113,5 +114,8 @@ pub fn register(
             }
             Ok(json!({"removed": removed}))
         }),
-    )
+    )?;
+    // The project registry shares this data directory; it is registered here so the
+    // composition root stays unchanged until it is next edited for another reason.
+    crate::project::register(d, crate::project::ProjectStore::open(&projects_dir)?)
 }
