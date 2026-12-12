@@ -106,3 +106,15 @@ Extended `host_chat_history_isolation_holds_for_kira_ren_and_mika` to create liv
 Extended the Settings character-scope test to inspect emitted `settings_changed` events: each event must carry the correct character scope, key, apply mode and revision, while never including the setting value. Commit: `52baab30dcbe3219c16bf7d6d8ed3427a7e5c6d4`.
 
 Both additions are source-reviewed only; no Cargo/rustc/rustfmt in this environment, so test execution, formatting, Clippy and build remain unverified.
+
+
+## Current Host parity suite inventory (2026-12-12)
+
+`rust/kira_host/tests/domain_parity.rs` now contains four Host/IPC integration tests:
+
+- `host_memory_isolation_holds_for_kira_ren_and_mika`: private Memory records, foreign-ID delete refusal, scope mismatch rejection, restart recovery and character isolation.
+- `host_chat_history_isolation_holds_for_kira_ren_and_mika`: private conversation listings/titles, foreign update refusal, cross-character `chat.submit_message` rejection using real foreign session/conversation IDs, and restart recovery/isolation.
+- `host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika`: character-scoped Settings writes/reads, envelope/payload mismatch rejection, metadata-only correctly scoped SettingsChanged events, and restart recovery/isolation.
+- `host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika`: foreign session-close refusal and valid owner close behavior.
+
+The existing Host suite also has adjacent contract coverage for Diagnostics health/readiness and shutdown (`tests/bootstrap.rs`), Voice call/mic-test lifecycle and fake-device failure (`tests/device.rs`), Vision protected settings and fail-closed capture defaults (`tests/device.rs`), MCP secret redaction (`tests/device.rs`), and Chat successful end-to-end turn/terminal event (`tests/bootstrap.rs`). These existing tests are referenced as coverage, not claimed as executed in this session. The KRP-028 acceptance scope still requires remaining failure/timeout/cancellation/recovery and cross-session cases to be mapped against every real domain adapter, and all relevant tests must execute in a Rust environment. No Cargo/rustc/rustfmt are installed in this execution environment; no tests/build/fmt/Clippy or Windows acceptance is claimed.
