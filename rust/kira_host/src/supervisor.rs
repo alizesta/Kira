@@ -1,8 +1,15 @@
 //! Narrow, read-only KSE Supervisor client surface for the unprivileged Kira Host.
 //! Mutating operations intentionally remain behind the KRP-019 authorization/broker path.
 
+use kira_capability::authorize::Args;
+use kira_capability::broker::{Adapter, AdapterError};
+use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, CatalogueError, Permission};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+pub const SUPERVISOR_BACKEND: &str = "kse_supervisor";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +55,175 @@ fn validate_health_response(response: &Value) -> Result<SupervisorHealth, &'stat
         return Err("supervisor health or audit contract did not match the fail-closed profile");
     }
     Ok(health)
+}
+
+/// Register KSE maintenance operations in the same Catalogue/Authorizer/Broker
+/// used by Kode. Every state-changing operation is Protected and intent-gated.
+pub fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
+    let mut health = Capability::new("supervisor.health", Permission::Read, SUPERVISOR_BACKEND);
+    health.domain = "supervisor".into();
+    health.timeout = Duration::from_secs(15);
+    health.max_output = 4_096;
+    catalogue.register(health)?;
+
+    let mut rollback = Capability::new("supervisor.rollback", Permission::Protected, SUPERVISOR_BACKEND);
+    rollback.domain = "supervisor".into();
+    rollback.intent_keywords = vec!["rollback".into(), "restore".into(), "revert".into()];
+    rollback.timeout = Duration::from_secs(30);
+    rollback.max_output = 4_096;
+    catalogue.register(rollback)?;
+
+    let mut report = Capability::new(
+        "supervisor.report_health",
+        Permission::Protected,
+        SUPERVISOR_BACKEND,
+    );
+    report.domain = "supervisor".into();
+    report.intent_keywords = vec![
+        "mark healthy".into(),
+        "report healthy".into(),
+        "confirm healthy".into(),
+    ];
+    let mut bundle = ArgSpec::new("bundle_id", ArgType::Str, true);
+    bundle.max_len = 128;
+    let mut commit = ArgSpec::new("source_commit", ArgType::Str, true);
+    commit.max_len = 64;
+    report.args = vec![bundle.clone(), commit];
+    report.timeout = Duration::from_secs(30);
+    report.max_output = 4_096;
+    catalogue.register(report)?;
+
+    let mut activate = Capability::new("supervisor.activate", Permission::Protected, SUPERVISOR_BACKEND);
+    activate.domain = "supervisor".into();
+    activate.intent_keywords = vec!["activate".into(), "deploy".into()];
+    activate.args = vec![bundle];
+    activate.timeout = Duration::from_secs(30);
+    activate.max_output = 4_096;
+    catalogue.register(activate)?;
+    Ok(())
+}
+
+fn validate_action_response(
+    response: &Value,
+    operation: &str,
+    accepted_statuses: &[&str],
+) -> Result<String, AdapterError> {
+    let result = response
+        .get("result")
+        .ok_or_else(|| AdapterError::Failed("Supervisor response is missing its result".into()))?;
+    let status = result
+        .get("status")
+        .and_then(Value::as_str)
+        .ok_or_else(|| AdapterError::Failed("Supervisor response status is invalid".into()))?;
+    let audit = response
+        .get("audit_event")
+        .ok_or_else(|| AdapterError::Failed("Supervisor response is missing its audit event".into()))?;
+    if audit.get("event_type").and_then(Value::as_str) != Some("SUPERVISOR_DECISION")
+        || audit.get("operation").and_then(Value::as_str) != Some(operation)
+        || audit.get("outcome").and_then(Value::as_str) != Some("ALLOWED")
+        || !accepted_statuses.contains(&status)
+    {
+        return Err(AdapterError::Failed(
+            "Supervisor transition did not satisfy the audited success contract".into(),
+        ));
+    }
+    Ok(json!({"operation": operation, "status": status}).to_string())
+}
+
+pub struct SupervisorAdapter;
+
+impl Adapter for SupervisorAdapter {
+    fn execute(
+        &self,
+        capability: &str,
+        args: &Args,
+        cancel: &AtomicBool,
+    ) -> Result<String, AdapterError> {
+        if cancel.load(Ordering::Acquire) {
+            return Err(AdapterError::Failed("cancelled".into()));
+        }
+        match capability {
+            "supervisor.health" => {
+                let snapshot = health_snapshot();
+                if snapshot.get("available").and_then(Value::as_bool) != Some(true) {
+                    return Err(AdapterError::Unavailable);
+                }
+                serde_json::to_string(&snapshot)
+                    .map_err(|_| AdapterError::Failed("Supervisor health serialization failed".into()))
+            }
+            "supervisor.rollback" => request_rollback(),
+            "supervisor.report_health" => {
+                let bundle_id = validated_bundle_id(args)?;
+                let source_commit = args
+                    .get("source_commit")
+                    .and_then(Value::as_str)
+                    .filter(|value| {
+                        (40..=64).contains(&value.len())
+                            && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                    .ok_or_else(|| AdapterError::Failed("invalid source commit".into()))?;
+                request_report_health(bundle_id, source_commit)
+            }
+            "supervisor.activate" => request_activate(validated_bundle_id(args)?),
+            _ => Err(AdapterError::Unavailable),
+        }
+    }
+}
+
+fn validated_bundle_id(args: &Args) -> Result<&str, AdapterError> {
+    args.get("bundle_id")
+        .and_then(Value::as_str)
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 128
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                })
+        })
+        .ok_or_else(|| AdapterError::Failed("invalid bundle identifier".into()))
+}
+
+#[cfg(windows)]
+fn request_rollback() -> Result<String, AdapterError> {
+    let response = kse_supervisor::windows_service::request_service_rollback()
+        .map_err(|_| AdapterError::Failed("KSE Supervisor rollback request failed".into()))?;
+    validate_action_response(
+        &response,
+        "deployment.rollback",
+        &["ROLLED_BACK", "NO_PENDING_CANDIDATE"],
+    )
+}
+
+#[cfg(not(windows))]
+fn request_rollback() -> Result<String, AdapterError> {
+    Err(AdapterError::Unavailable)
+}
+
+#[cfg(windows)]
+fn request_report_health(bundle_id: &str, source_commit: &str) -> Result<String, AdapterError> {
+    let response = kse_supervisor::windows_service::report_service_candidate_healthy(
+        bundle_id,
+        source_commit,
+    )
+    .map_err(|_| AdapterError::Failed("KSE Supervisor health report failed".into()))?;
+    validate_action_response(&response, "deployment.report-health", &["HEALTHY"])
+}
+
+#[cfg(not(windows))]
+fn request_report_health(_bundle_id: &str, _source_commit: &str) -> Result<String, AdapterError> {
+    Err(AdapterError::Unavailable)
+}
+
+#[cfg(windows)]
+fn request_activate(bundle_id: &str) -> Result<String, AdapterError> {
+    let response = kse_supervisor::windows_service::request_service_activation(bundle_id)
+        .map_err(|_| AdapterError::Failed("KSE Supervisor activation request failed".into()))?;
+    validate_action_response(&response, "deployment.activate", &["ACTIVATED"])
+}
+
+#[cfg(not(windows))]
+fn request_activate(_bundle_id: &str) -> Result<String, AdapterError> {
+    Err(AdapterError::Unavailable)
 }
 
 /// Return only the allowlisted supervisor health fields. Connection and validation
