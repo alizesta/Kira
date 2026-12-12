@@ -485,6 +485,7 @@ fn safe_text(value: &str, limit: usize) -> String {
         let token_prefix = [
             "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
             "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "aiza", "tvly-",
+            "hf_", "akia", "npm_", "pypi-",
         ];
         let contains_provider_token = lower
             .split(|character: char| {
@@ -494,7 +495,17 @@ fn safe_text(value: &str, limit: usize) -> String {
                 candidate.len() >= 16
                     && token_prefix.iter().any(|prefix| candidate.starts_with(prefix))
             });
-        if contains_provider_token || is_compact_jwt(word) || has_url_userinfo(word) {
+        // Google OAuth access tokens contain a dot, so the generic token
+        // splitter above would otherwise inspect only the short "ya29" prefix.
+        let trimmed = word.trim_matches(|character: char| {
+            !character.is_ascii_alphanumeric() && character != '_' && character != '-'
+        });
+        let google_oauth_token = trimmed.starts_with("ya29.")
+            && trimmed.len() >= 24
+            && trimmed.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
+            });
+        if contains_provider_token || google_oauth_token || is_compact_jwt(word) || has_url_userinfo(word) {
             output.push_str("[REDACTED]");
         } else if is_private_path_token(word) {
             output.push_str("[PATH_REDACTED]");
@@ -1209,6 +1220,24 @@ mod tests {
         assert!(!safe.contains("sk-abcdefghijklmnopqrstuvwxyz"));
         assert!(!safe.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
         assert_eq!(safe.matches("[REDACTED]").count(), 2);
+    }
+
+    #[test]
+    fn redacts_additional_provider_and_cloud_access_tokens() {
+        let tokens = [
+            "ya29.abcdefghijklmnopqrstuvwxyz",
+            "hf_abcdefghijklmnopqrstuvwxyz",
+            "AKIAABCDEFGHIJKLMNOP",
+            "npm_abcdefghijklmnopqrstuvwxyz",
+            "pypi-abcdefghijklmnopqrstuvwxyz",
+        ];
+        let message = format!("cloud credentials: {}", tokens.join(" "));
+        let safe = safe_text(&message, 1024);
+
+        for token in tokens {
+            assert!(!safe.contains(token), "token was not redacted: {token}");
+        }
+        assert_eq!(safe.matches("[REDACTED]").count(), 5);
     }
 
     #[test]
