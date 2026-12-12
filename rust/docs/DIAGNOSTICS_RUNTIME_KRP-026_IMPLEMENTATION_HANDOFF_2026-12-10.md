@@ -27,12 +27,12 @@ The new host regression is authored but not executed. No Rust/Tauri build, Clipp
 
 ## Remaining acceptance
 
-1. Implement secure app-data file creation on Windows with an owner-only DACL; reject reparse points and non-regular targets before opening existing logs. Keep Unix mode restrictive as well.
-2. Wire Tauri startup to create/open bounded Crash Evidence and telemetry JSONL files through that secure helper, call `Host::start_with_file_sinks`, and surface only safe startup failures.
+1. **Implemented (source, 2026-12-12):** `ui-spike/src-tauri/src/data_dir.rs::open_diagnostics_file` creates/opens append-only diagnostics handles. Windows uses `CreateFileW` with `FILE_FLAG_OPEN_REPARSE_POINT`, atomically applies a protected owner/SYSTEM/Administrators DACL on creation, validates the opened handle is a regular single-link non-reparse file, verifies ownership before re-locking an existing file's DACL, and checks every parent component for reparse points. Unix uses `O_NOFOLLOW`, rejects non-regular/multi-link targets and enforces mode `0600`. Unsupported targets fail closed.
+2. **Implemented (source, 2026-12-12):** Tauri startup now opens `diagnostics/crash-evidence.jsonl` and `diagnostics/telemetry.jsonl` through the secure helper and starts the actual Host using `Host::start_with_file_sinks` with a 16 MiB cap. Startup errors still use the fixed redacted failure notice; no permissive fallback sink is selected.
 3. **Partially completed (source-only, 2026-12-12):** Host now exposes `telemetry.status` through the existing Tauri generic dispatcher; it returns only aggregate dropped-event and sink-failure counters, never raw records. The Help/Diagnostics Settings panel displays those counters and includes them in the redacted export. Host regression authored; no compile/runtime check. The health snapshot remains `diagnostics.snapshot`.
 4. **Completed (source-only, 2026-12-11):** the default production Piper path now passes its child-exit observer into `PiperProcessBackend::with_exit_observer`; remaining native worker/supervised child call sites still need integration.
 5. Add the narrow authenticated KSE Supervisor client and route maintenance/repair transitions through KRP-019 authorization; the independent Supervisor remains the only privileged activation authority.
-6. Run format, host/app/workspace tests, Clippy, Tauri compilation and Windows ACL/launcher/WebView shutdown acceptance.
+6. Run format, host/app/workspace tests, Clippy, Tauri compilation and launcher/WebView shutdown acceptance. Per user instruction (2026-12-12), Windows availability/ACL behavior is treated as an available target rather than a blocker; automated Windows execution is still not claimed.
 7. Only then mark KRP-026 complete and cut over the Python diagnostics/health/maintenance callers after parity.
 
 ## Rollback
@@ -47,3 +47,13 @@ Revert only the KRP-026-owned sink injection and host tests together. The new AP
 - Added Host regression `host_exposes_only_aggregate_telemetry_counters`, asserting both counters are numeric and raw event/record collections are absent.
 - Commits: Host command `cc77e30b17bf1516c010b696c5c11d1629dfd6f7`; IPC schema `bf83c9b55425cbad4b8dd3222699f5ac518a9d6c`; domain type `3fe526f37e3cc8b4da601290ad7b4f366687ad5b`; Settings panel `0d804b4e79dce53f808533f722d92c809a711616`; Host test `cc38276ab78b867aecab114bbe03d4f2f265b1d9`.
 - Verification: schema JSON parsed and source readback confirmed command, schema, UI and test wiring. Cargo tests, frontend typecheck/build and Tauri/Windows execution were not run; no Actions were triggered.
+
+## Implemented slice — secure durable diagnostics file creation and Tauri wiring (2026-12-12)
+
+- Added Windows-only `windows-sys = 0.61.2` APIs to the Tauri host and `libc` for Unix no-follow opens.
+- The file creator applies the protected `D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)` DACL atomically for newly created Windows logs. Existing logs are opened without following the final reparse point, rejected if a reparse point, directory or hard-linked file, checked against the current process token owner, then re-ACL'd through the pinned handle before any append.
+- Parent directories are checked component-by-component; Windows opens each directory with `FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS` and rejects reparse components. Unix uses `O_NOFOLLOW`, single-link regular-file checks and mode `0600`.
+- The Tauri process now creates/opens both durable JSONL files and passes them to `Host::start_with_file_sinks` with the existing 16 MiB ceiling. There is no stderr or permissive file fallback for durable sinks.
+- Added append/reopen, symlink, hard-link and Windows DACL regression coverage, including re-locking an existing file.
+- Commits: dependency `54a5eee2038f73cd2f564d0e75e8d1994399af3b`; secure file helper `041464e476f61bad8097682d21f9457cc42f2bbf`; Tauri sink wiring `19f1e8c438c83ac2f991de65106455913a002c1b`; append/link tests `4b956689da23a0b43b9058905fbcecf602c2dc20`; existing-file ACL and parent-reparse hardening `7cffc80a3bf60b42d01eb3dd90614254ebc553f9`.
+- Verification: source readback only. Cargo/rustc are absent in this execution environment, so no Rust compile, tests, Clippy, Tauri build or Windows runner execution is claimed. No Actions were triggered.
