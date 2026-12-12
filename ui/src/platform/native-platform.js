@@ -156,7 +156,7 @@ async function attachNativePaths(paths) {
   return files;
 }
 
-export export async function chooseNativeDirectory() {
+export async function chooseNativeDirectory() {
   const open = tauriApi()?.dialog?.open;
   if (typeof open !== "function") throw new Error("The native folder picker is unavailable.");
   const selected = await open({ directory: true, multiple: false });
