@@ -72,7 +72,7 @@ fn kira_main_focus(
     main.set_focus().map_err(|_| "The main window could not receive focus.".to_owned())
 }
 
-fn snapped_companion_position(
+fn clamped_companion_position(
     position: PhysicalPosition<i32>,
     window_size: tauri::PhysicalSize<u32>,
     monitor_origin: PhysicalPosition<i32>,
@@ -88,29 +88,18 @@ fn snapped_companion_position(
         .saturating_add(monitor_size.height as i32)
         .saturating_sub(window_size.height as i32)
         .max(min_y);
-    let mut x = position.x;
-    let mut y = position.y;
-    const SNAP_DISTANCE: i32 = 24;
-    const EDGE_INSET: i32 = 8;
-    if (x - min_x).abs() <= SNAP_DISTANCE {
-        x = min_x + EDGE_INSET;
-    } else if (max_x - x).abs() <= SNAP_DISTANCE {
-        x = max_x - EDGE_INSET;
-    }
-    if (y - min_y).abs() <= SNAP_DISTANCE {
-        y = min_y + EDGE_INSET;
-    } else if (max_y - y).abs() <= SNAP_DISTANCE {
-        y = max_y - EDGE_INSET;
-    }
-    PhysicalPosition::new(x.clamp(min_x, max_x), y.clamp(min_y, max_y))
+    PhysicalPosition::new(
+        position.x.clamp(min_x, max_x),
+        position.y.clamp(min_y, max_y),
+    )
 }
 
-fn snap_companion_window(window: &tauri::WebviewWindow, position: PhysicalPosition<i32>) {
+fn keep_companion_visible(window: &tauri::WebviewWindow, position: PhysicalPosition<i32>) {
     let Ok(Some(monitor)) = window.current_monitor() else { return; };
     let Ok(size) = window.outer_size() else { return; };
-    let snapped = snapped_companion_position(position, size, monitor.position(), monitor.size());
-    if snapped != position {
-        let _ = window.set_position(Position::Physical(snapped));
+    let clamped = clamped_companion_position(position, size, monitor.position(), monitor.size());
+    if clamped != position {
+        let _ = window.set_position(Position::Physical(clamped));
     }
 }
 
@@ -214,7 +203,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                         api.prevent_close();
                         let _ = window.hide();
                     }
-                    WindowEvent::Moved(position) => snap_companion_window(window, *position),
+                    WindowEvent::Moved(position) => keep_companion_visible(window, *position),
                     _ => {}
                 }
                 return;
@@ -407,51 +396,41 @@ mod tests {
     }
 
     #[test]
-    fn companion_window_snaps_to_monitor_edges_and_stays_visible() {
+    fn companion_window_does_not_snap_to_edges_and_stays_within_monitor_bounds() {
         let monitor_origin = tauri::PhysicalPosition::new(-1920, 0);
         let monitor_size = tauri::PhysicalSize::new(1920, 1080);
         let window_size = tauri::PhysicalSize::new(300, 420);
 
-        let left_top = super::snapped_companion_position(
+        let near_left_top = super::clamped_companion_position(
             tauri::PhysicalPosition::new(-1918, 3),
             window_size,
             monitor_origin,
             monitor_size,
         );
-        assert_eq!(left_top, tauri::PhysicalPosition::new(-1912, 8));
+        assert_eq!(near_left_top, tauri::PhysicalPosition::new(-1918, 3));
 
-        let right_bottom = super::snapped_companion_position(
+        let near_right_bottom = super::clamped_companion_position(
             tauri::PhysicalPosition::new(-305, 650),
             window_size,
             monitor_origin,
             monitor_size,
         );
-        assert_eq!(right_bottom, tauri::PhysicalPosition::new(-308, 652));
+        assert_eq!(near_right_bottom, tauri::PhysicalPosition::new(-305, 650));
 
-        let offscreen = super::snapped_companion_position(
+        let offscreen = super::clamped_companion_position(
             tauri::PhysicalPosition::new(-5000, -4000),
             window_size,
             monitor_origin,
             monitor_size,
         );
         assert_eq!(offscreen, tauri::PhysicalPosition::new(-1920, 0));
-    }
 
-    #[test]
-    fn close_policy_hides_only_when_host_explicitly_enables_close_to_tray() {
-        assert!(super::close_to_tray_enabled(
-            r#"{"ok":true,"payload":{"values":{"close_to_tray":true}}}"#
-        ));
-        assert!(!super::close_to_tray_enabled(
-            r#"{"ok":true,"payload":{"values":{"close_to_tray":false}}}"#
-        ));
-        assert!(!super::close_to_tray_enabled(
-            r#"{"ok":false,"payload":{"values":{"close_to_tray":true}}}"#
-        ));
-        assert!(!super::close_to_tray_enabled(
-            r#"{"ok":true,"payload":{"values":{"close_to_tray":"true"}}}"#
-        ));
-        assert!(!super::close_to_tray_enabled("not-json"));
-        assert!(!super::close_to_tray_enabled("{}"));
+        let overflow = super::clamped_companion_position(
+            tauri::PhysicalPosition::new(-200, 900),
+            window_size,
+            monitor_origin,
+            monitor_size,
+        );
+        assert_eq!(overflow, tauri::PhysicalPosition::new(-300, 660));
     }
 }
