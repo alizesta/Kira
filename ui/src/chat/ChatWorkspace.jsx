@@ -410,6 +410,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, []);
   useEffect(() => () => { if (streamFrameRef.current) cancelAnimationFrame(streamFrameRef.current); }, []);
   const [statusMessage, setStatusMessage] = useState("");
+  const [restorableId, setRestorableId] = useState("");
   const isBusy = busy || activityActive;
   const streamSequence = useRef(0);
   const fileInputRef = useRef(null);
@@ -1299,6 +1300,20 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     }
   };
 
+  const restoreConversation = async id => {
+    const characterId = activeCharacterRef.current;
+    if (isBusy || !id || !characterId) return;
+    try {
+      const restored = await call("chat.restore_conversation", { conversation_id: id, character_id: characterId }, characterId);
+      if (restored === false || restored?.success === false || restored?.restored === false) throw new Error(fa ? "بازیابی گفتگو ناموفق بود." : "Could not restore the conversation.");
+      setRestorableId("");
+      await loadConversations(characterId, activeConversationRef.current);
+      setStatusMessage(fa ? "گفتگو بازیابی شد." : "Conversation restored.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
   const archiveConversation = async id => {
     if (isBusy || !id || !activeCharacterRef.current) return;
     try {
@@ -1319,6 +1334,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         }
         await loadMessages(activeCharacterRef.current, nextId);
       }
+      setRestorableId(id);
+      setStatusMessage(fa ? "گفتگو بایگانی شد." : "Conversation archived.");
       closeArchiveDialog();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -1477,7 +1494,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button> :
               <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
           </form>
-          {statusMessage && <div className="kira-composer-footer"><span>{statusMessage}</span></div>}
+          {statusMessage && <div className="kira-composer-footer"><span>{statusMessage}</span>{restorableId && <button type="button" className="kira-dialog-action" disabled={isBusy} onClick={() => void restoreConversation(restorableId)}>{fa ? "واگرد" : "Undo"}</button>}</div>}
         </GlassSurface>
       }
     </main>
