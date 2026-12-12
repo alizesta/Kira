@@ -1138,6 +1138,7 @@ dependencies = [
  "kira-harness-core",
  "kira-ipc",
  "kira-kode",
+ "kira-memory-engine",
  "kira-news",
  "kira-providers",
  "kira-vision",

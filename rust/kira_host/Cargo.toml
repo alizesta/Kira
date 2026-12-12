@@ -15,6 +15,7 @@ base64 = "0.22.1"
 crc32fast = "1.5.6"
 flate2 = "1.1.11"
 kira-emotional-engine = { path = "../emotional_engine" }
+kira-memory-engine = { path = "../memory_engine" }
 kira-ipc = { path = "../kira_ipc" }
 kira-chat = { path = "../kira_chat" }
 kira-providers = { path = "../kira_providers" }

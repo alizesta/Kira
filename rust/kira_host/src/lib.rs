@@ -12,6 +12,7 @@ pub mod history;
 pub mod identity;
 pub mod kode;
 pub mod memory;
+pub mod memory_observer;
 pub mod mic_test;
 pub mod model_install;
 pub mod news;

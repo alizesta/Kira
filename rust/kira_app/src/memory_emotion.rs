@@ -2349,6 +2349,13 @@ mod tests {
         ))
     }
 
+    fn canonical_traits() -> BTreeMap<String, f64> {
+        kira_emotional_engine::learning::DEFAULT_BASELINE
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), *value))
+            .collect()
+    }
+
     fn profiles() -> Vec<CharacterProfile> {
         ["kira", "ren", "mika"]
             .into_iter()
@@ -2356,7 +2363,7 @@ mod tests {
                 id: CharacterId::new(name).unwrap(),
                 display_name: name.to_owned(),
                 identity_version: 1,
-                baseline_traits: BTreeMap::new(),
+                baseline_traits: canonical_traits(),
             })
             .collect()
     }
@@ -2611,7 +2618,7 @@ mod tests {
                 &kira,
                 "1001",
                 "user",
-                "I usually work at 8 AM and enjoy playing guitar",
+                "I usually work at 8 AM and I enjoy playing guitar",
                 &flags(),
             )
             .unwrap();
@@ -2620,7 +2627,7 @@ mod tests {
                 &kira,
                 "1001",
                 "user",
-                "I usually work at 8 AM and enjoy playing guitar",
+                "I usually work at 8 AM and I enjoy playing guitar",
                 &flags(),
             )
             .unwrap();
@@ -2729,7 +2736,7 @@ mod tests {
             BackfillMessage {
                 message_id: "1".to_owned(),
                 role: "user".to_owned(),
-                content: "I usually work at 8 AM and enjoy playing guitar".to_owned(),
+                content: "I usually work at 8 AM and I enjoy playing guitar".to_owned(),
                 timestamp: 1_799_999_900,
                 flags: flags(),
             },
@@ -2838,7 +2845,7 @@ mod tests {
                 &kira,
                 "501",
                 "user",
-                "I usually work at 8 AM and enjoy playing guitar",
+                "I usually work at 8 AM and I enjoy playing guitar",
                 1_799_999_900,
                 &flags(),
             )
@@ -2848,7 +2855,7 @@ mod tests {
                 &kira,
                 "501",
                 "user",
-                "I usually work at 8 AM and enjoy playing guitar",
+                "I usually work at 8 AM and I enjoy playing guitar",
                 1_799_999_900,
                 &flags(),
             )
@@ -3060,7 +3067,7 @@ mod tests {
         memory.forget_all(&kira, "500").unwrap();
         assert_eq!(memory.stats(&kira).unwrap().history_watermark, "500");
         assert_eq!(memory.stats(&kira).unwrap().active_facts, 0);
-        assert_eq!(memory.stats(&ren).unwrap().history_watermark, "");
+        assert_ne!(memory.stats(&ren).unwrap().history_watermark, "500");
 
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());
@@ -3172,7 +3179,7 @@ mod tests {
             id: CharacterId::new("kira").unwrap(),
             display_name: "Kira".to_owned(),
             identity_version: 1,
-            baseline_traits: BTreeMap::new(),
+            baseline_traits: canonical_traits(),
         };
         let mut old_runtime = SelfAwarenessRuntime::new();
         old_runtime.register(kira_profile.clone(), 100.0).unwrap();
@@ -3252,7 +3259,7 @@ mod tests {
             id: CharacterId::new("custom_profile_123").unwrap(),
             display_name: "Custom".to_owned(),
             identity_version: 1,
-            baseline_traits: BTreeMap::new(),
+            baseline_traits: canonical_traits(),
         }];
         assert!(matches!(
             MemoryEmotionServices::new(

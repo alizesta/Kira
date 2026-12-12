@@ -782,7 +782,7 @@ impl Host {
             sessions.clone(),
             registry.clone(),
             hub.clone(),
-            store.clone(),
+            Arc::new(crate::memory_observer::ObservingStore::new(store.clone(), memory.clone())),
             prompt,
             gateway,
             planner,
