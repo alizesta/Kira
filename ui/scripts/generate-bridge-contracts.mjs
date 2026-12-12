@@ -10,7 +10,7 @@ function toType(schema) {
   if (Object.hasOwn(schema, "const")) return JSON.stringify(schema.const);
   if (Array.isArray(schema.enum)) return schema.enum.map(value => JSON.stringify(value)).join(" | ");
   if (schema.type === "array") return `Array<${toType(schema.items || {})}>`;
-  if (schema.type === "object") {
+  if (schema.type === "object" || schema.properties !== undefined) {
     const properties = Object.entries(schema.properties || {});
     if (properties.length === 0) {
       return schema.additionalProperties === false

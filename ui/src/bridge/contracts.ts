@@ -344,7 +344,11 @@ export interface CommandPayloadMap {
   "telemetry.status": Record<string, never>;
   "telemetry.flush": Record<string, never>;
   "supervisor.status": Record<string, never>;
-  "console.snapshot": unknown;
+  "console.snapshot": {
+    "limit"?: number;
+    "query"?: string;
+    "level"?: "all" | "debug" | "info" | "warning" | "error" | "critical" | "fatal";
+  };
   "providers.add_provider": {
     "label": string;
     "base_url": string;
@@ -362,24 +366,39 @@ export interface CommandPayloadMap {
   "providers.remove_route": {
     "route_id": string;
   };
-  "vision.get_state": unknown;
-  "vision.set_eye_enabled": unknown;
-  "vision.set_profile": unknown;
-  "vision.set_monitor": unknown;
-  "vision.set_budget": unknown;
-  "vision.allow_window": unknown;
+  "vision.get_state": Record<string, never>;
+  "vision.set_eye_enabled": {
+    "enabled": boolean;
+  };
+  "vision.set_profile": {
+    "profile": "competitive_safe" | "story";
+  };
+  "vision.set_monitor": {
+    "monitor_id": string;
+  };
+  "vision.set_budget": {
+    "interval_seconds": number;
+    "frames_per_minute": number;
+  };
+  "vision.allow_window": {
+    "kind": "exe" | "title" | "path";
+    "value": string;
+  };
   "vision.capture_attachment": {
     "user_confirmed": true;
   };
-  "chat.activity_snapshot": unknown;
+  "chat.activity_snapshot": Record<string, never>;
   "chat.get_turn_attachments": {
     "session_id": string;
     "character_id": string;
     "conversation_id": string;
     "turn_id": string;
   };
-  "console.clear": unknown;
-  "coding.stop": unknown;
+  "console.clear": Record<string, never>;
+  "coding.stop": {
+    "session_id": string;
+    "character_id": "kira";
+  };
   "chat.update_conversation": {
     "conversation_id": string;
     "character_id": string;
@@ -407,8 +426,18 @@ export interface CommandPayloadMap {
     "filename": string;
     "audio_b64": string;
   };
-  "coding.start": unknown;
-  "coding.approve": unknown;
+  "coding.start": {
+    "session_id": string;
+    "character_id": "kira";
+    "workspace": string;
+    "task": string;
+  };
+  "coding.approve": {
+    "session_id": string;
+    "character_id": "kira";
+    "run_id": string;
+    "approved": boolean;
+  };
   "project.list": Record<string, never>;
   "project.add": {
     "path": string;
