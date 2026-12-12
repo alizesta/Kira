@@ -701,7 +701,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     void subscribeEvents(onEvent).then(stop => {
       if (cancelled) stop();
       else unlisten = stop;
-    }).catch(() => {});
+    }).catch(() => {
+      if (!cancelled) setError(fa ? "اتصال جریان رویدادهای هسته برقرار نشد." : "Could not connect to the Core event stream.");
+    });
     return () => {
       cancelled = true;
       unlisten?.();
