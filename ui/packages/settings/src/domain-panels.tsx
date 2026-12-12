@@ -1347,8 +1347,8 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
   const [snapshot, setSnapshot] = useState<{
     available: boolean; runtime_state: string; configuration_valid: boolean;
     configured_server_count: number; configured_agent_count: number;
-    servers: Array<{ name: string; transport: string; default_level: string }>;
-    agents: Array<{ name: string }>;
+    servers: Array<{ name: string; transport: string; default_level: string; allow_count: number; deny_count: number }>;
+    agents: Array<{ name: string; keyword_count: number }>;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -1358,7 +1358,13 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
     const rows = (value: unknown) => Array.isArray(value) ? value.flatMap(item => {
       const row = asRecord(item);
       const name = text(row.name);
-      return name ? [{ name, transport: text(row.transport, "unknown"), default_level: text(row.default_level, "sensitive") }] : [];
+      return name ? [{
+        name,
+        transport: text(row.transport, "unknown"),
+        default_level: text(row.default_level, "sensitive"),
+        allow_count: typeof row.allow_count === "number" ? row.allow_count : 0,
+        deny_count: typeof row.deny_count === "number" ? row.deny_count : 0
+      }] : [];
     }) : [];
     setSnapshot({
       available: result.available === true,
@@ -1367,7 +1373,14 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
       configured_server_count: typeof result.configured_server_count === "number" ? result.configured_server_count : 0,
       configured_agent_count: typeof result.configured_agent_count === "number" ? result.configured_agent_count : 0,
       servers: rows(result.servers),
-      agents: rows(result.agents).map(({ name }) => ({ name }))
+      agents: Array.isArray(result.agents) ? result.agents.flatMap(item => {
+        const row = asRecord(item);
+        const name = text(row.name);
+        return name ? [{
+          name,
+          keyword_count: typeof row.keyword_count === "number" ? row.keyword_count : 0
+        }] : [];
+      }) : []
     });
   }, [client]);
 
@@ -1406,7 +1419,9 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
       <div className="kira-domain-two-col">
         <div><strong>{fa ? "وضعیت اجرا" : "Runtime"}</strong><p>{snapshot.available
           ? (fa ? "در دسترس" : "Available")
-          : (fa ? "متصل نیست" : "Not connected")}</p></div>
+          : (snapshot.runtime_state === "not_connected"
+            ? (fa ? "متصل نیست" : "Not connected")
+            : snapshot.runtime_state)}</p></div>
         <div><strong>{fa ? "اعتبار پیکربندی" : "Configuration"}</strong><p>{snapshot.configuration_valid
           ? (fa ? "معتبر" : "Valid")
           : (fa ? "نامعتبر" : "Invalid")}</p></div>
@@ -1415,11 +1430,17 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
       </div>
       {snapshot.servers.length > 0 && <div>
         <strong>{fa ? "سرورهای پیکربندی‌شده" : "Configured servers"}</strong>
-        <ul>{snapshot.servers.map(server => <li key={server.name}>{server.name} · {server.transport} · {server.default_level}</li>)}</ul>
+        <ul>{snapshot.servers.map(server => <li key={server.name}>
+          {server.name} · {server.transport} · {server.default_level}
+          {" · "}{fa ? "مجاز" : "allow"}: {server.allow_count}
+          {" · "}{fa ? "مسدود" : "deny"}: {server.deny_count}
+        </li>)}</ul>
       </div>}
       {snapshot.agents.length > 0 && <div>
         <strong>{fa ? "عامل‌های پیکربندی‌شده" : "Configured agents"}</strong>
-        <ul>{snapshot.agents.map(agent => <li key={agent.name}>{agent.name}</li>)}</ul>
+        <ul>{snapshot.agents.map(agent => <li key={agent.name}>
+          {agent.name} · {fa ? "کلیدواژه" : "keywords"}: {agent.keyword_count}
+        </li>)}</ul>
       </div>}
       {!snapshot.configured_server_count && !snapshot.configured_agent_count && <p className="kira-domain-empty">
         {fa ? "هیچ سرور یا عاملی پیکربندی نشده است." : "No MCP servers or agents are configured."}
