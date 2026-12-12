@@ -300,6 +300,70 @@ mod tests {
     }
 
     #[test]
+    fn supervisor_mutations_are_protected_and_intent_gated() {
+        let mut catalogue = Catalogue::new();
+        register_capabilities(&mut catalogue).unwrap();
+
+        for id in ["supervisor.rollback", "supervisor.report_health", "supervisor.activate"] {
+            let capability = catalogue.get(id).unwrap();
+            assert_eq!(capability.permission, Permission::Protected);
+            assert!(!capability.intent_keywords.is_empty());
+            assert!(!capability.needs_workspace);
+            assert_eq!(capability.backends, vec![SUPERVISOR_BACKEND.to_owned()]);
+        }
+        assert_eq!(
+            catalogue.get("supervisor.health").unwrap().permission,
+            Permission::Read
+        );
+    }
+
+    #[test]
+    fn supervisor_transition_results_require_matching_persisted_audit() {
+        let success = json!({
+            "result": {"status": "ROLLED_BACK"},
+            "audit_event": {
+                "event_type": "SUPERVISOR_DECISION",
+                "operation": "deployment.rollback",
+                "outcome": "ALLOWED"
+            }
+        });
+        assert!(validate_action_response(
+            &success,
+            "deployment.rollback",
+            &["ROLLED_BACK"]
+        ).is_ok());
+        assert!(validate_action_response(
+            &success,
+            "deployment.activate",
+            &["ROLLED_BACK"]
+        ).is_err());
+
+        let mut missing_audit = success.clone();
+        missing_audit.as_object_mut().unwrap().remove("audit_event");
+        assert!(validate_action_response(
+            &missing_audit,
+            "deployment.rollback",
+            &["ROLLED_BACK"]
+        ).is_err());
+
+        let mut denied = success.clone();
+        denied["audit_event"]["outcome"] = json!("DENIED");
+        assert!(validate_action_response(
+            &denied,
+            "deployment.rollback",
+            &["ROLLED_BACK"]
+        ).is_err());
+    }
+
+    #[test]
+    fn supervisor_bundle_and_commit_arguments_are_strict() {
+        let valid: Args = serde_json::from_value(json!({"bundle_id":"bundle-2026.12"})).unwrap();
+        assert_eq!(validated_bundle_id(&valid).unwrap(), "bundle-2026.12");
+        let invalid: Args = serde_json::from_value(json!({"bundle_id":"../other"})).unwrap();
+        assert!(validated_bundle_id(&invalid).is_err());
+    }
+
+    #[test]
     fn supervisor_health_requires_authenticated_audit_and_fail_closed_capabilities() {
         let health = validate_health_response(&valid_response()).unwrap();
         assert_eq!(health.status, "READY");
