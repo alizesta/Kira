@@ -17,6 +17,7 @@ pub mod fetch;
 pub mod mcp;
 pub mod privacy;
 pub mod provenance;
+pub mod rank;
 pub mod resolver;
 pub mod url_policy;
 
