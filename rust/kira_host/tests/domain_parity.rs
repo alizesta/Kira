@@ -107,3 +107,86 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
     host.close();
     runtime.shutdown();
 }
+
+#[test]
+fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    let mut conversation_ids = Vec::new();
+    for (character, title) in [
+        ("kira", "Kira private conversation"),
+        ("ren", "Ren private conversation"),
+        ("mika", "Mika private conversation"),
+    ] {
+        let created = call(
+            &host,
+            "chat.create_conversation",
+            json!({"character_id": character, "title": title}),
+        );
+        assert_eq!(created["ok"], json!(true), "{created}");
+        conversation_ids.push(created["payload"]["conversation_id"].as_str().expect("conversation id").to_owned());
+    }
+
+    // Character-scoped listing returns only the owning character's conversations.
+    for (index, (character, expected_title)) in [
+        ("kira", "Kira private conversation"),
+        ("ren", "Ren private conversation"),
+        ("mika", "Mika private conversation"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let listed = call(
+            &host,
+            "chat.list_conversations",
+            json!({"character_id": character}),
+        );
+        assert_eq!(listed["ok"], json!(true), "{listed}");
+        let conversations = listed["payload"]["conversations"]
+            .as_array()
+            .expect("conversation list");
+        assert!(conversations.iter().any(|item| item["title"] == expected_title));
+        for other in [
+            "Kira private conversation",
+            "Ren private conversation",
+            "Mika private conversation",
+        ] {
+            if other != expected_title {
+                assert!(!conversations.iter().any(|item| item["title"] == other));
+            }
+        }
+
+        // Even knowing a foreign conversation ID cannot mutate its title.
+        if index != 0 {
+            let attempted = call(
+                &host,
+                "chat.update_conversation",
+                json!({
+                    "character_id": character,
+                    "conversation_id": conversation_ids[0],
+                    "title": "CROSS-CHARACTER-MUTATION"
+                }),
+            );
+            assert_eq!(attempted["ok"], json!(false), "{attempted}");
+        }
+    }
+
+    let kira_list = call(
+        &host,
+        "chat.list_conversations",
+        json!({"character_id": "kira"}),
+    );
+    let kira_conversation = kira_list["payload"]["conversations"]
+        .as_array()
+        .expect("Kira conversation list")
+        .iter()
+        .find(|item| item["conversation_id"] == conversation_ids[0])
+        .expect("Kira conversation remains present");
+    assert_eq!(kira_conversation["title"], json!("Kira private conversation"));
+
+    host.close();
+    runtime.shutdown();
+}

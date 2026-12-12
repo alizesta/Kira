@@ -71,3 +71,8 @@ Reverting `96838a292b2ed4ca140d0f06ea6f08af1abf55b0` removes the Session/Brain a
 ## Host/IPC Memory isolation slice (ChatGPT, 2026-12-12)
 
 Added `rust/kira_host/tests/domain_parity.rs` with one Host-level integration test. It exercises `memory.add_note`, `memory.list` and `memory.delete_item` through the real Host dispatcher for Kira, Ren and Mika; checks private-note visibility, foreign item-ID deletion refusal, preservation of the owning character's note, and envelope/payload scope-mismatch rejection before write. The test uses an offline News configuration and a temporary Host data directory. Source-only review; Cargo/rustc unavailable, so no test/build/fmt/Clippy result is claimed. Commit: `eafeeab68fc63ee23a0b6efe8d33864f6cf35fc8`.
+
+
+## Host/IPC Chat history isolation slice (ChatGPT, 2026-12-12)
+
+Extended `rust/kira_host/tests/domain_parity.rs` with a second Host-level integration test. It creates a separate conversation for each built-in character, checks that `chat.list_conversations` exposes only the current character's entries, attempts cross-character `chat.update_conversation` using a known foreign conversation ID, and verifies the owner's title remains unchanged. Source-reviewed only; Cargo/rustc are unavailable here, so no test/build/fmt/Clippy result is claimed.
