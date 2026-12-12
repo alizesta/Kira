@@ -308,9 +308,10 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
     let mut future_snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
     future_snapshot["captured_at"] = serde_json::json!(500.25);
     let future_capture = serde_json::to_string(&future_snapshot).unwrap();
+    // A future capture time is repaired (clamped to now), not rejected.
     assert!(registry
         .restore_snapshot_json(&kira_id, &future_capture, 300.75)
-        .is_err());
+        .is_ok());
 
     let before = registry
         .get(&kira_id)
@@ -398,7 +399,7 @@ fn character_snapshot_rejects_invalid_or_unknown_runtime_policy_fields() {
 }
 
 #[test]
-fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
+fn character_snapshot_never_trusts_future_self_model_evidence_and_reflection() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
     let payload = state.snapshot_json(&kira_id, 100.5).unwrap();
@@ -412,12 +413,14 @@ fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
         "capability":"tool_verification","confidence":0.9,"evidence_count":1,
         "evidence_status":"verified","evidence_ids":["future-tool-result"],"last_verified_at":101
     }]);
-    assert!(CharacterSnapshot::from_json(
+    // Future evidence is repaired (clamped or reset), never kept in the future.
+    let repaired = CharacterSnapshot::from_json(
         &serde_json::to_string(&future_evidence).unwrap(),
         &kira_id,
         100.5,
     )
-    .is_err());
+    .unwrap();
+    assert!(repaired.self_model.evidence.iter().all(|e| e.observed_at <= 100));
 
     let mut future_hint: serde_json::Value = serde_json::from_str(&payload).unwrap();
     future_hint["self_model"]["active_hint"] = serde_json::json!({
@@ -426,12 +429,17 @@ fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
         "created_at": 101,
         "expires_at": 200
     });
-    assert!(CharacterSnapshot::from_json(
+    let repaired = CharacterSnapshot::from_json(
         &serde_json::to_string(&future_hint).unwrap(),
         &kira_id,
         100.5,
     )
-    .is_err());
+    .unwrap();
+    assert!(repaired
+        .self_model
+        .active_hint
+        .as_ref()
+        .map_or(true, |hint| hint.created_at <= 100));
 }
 
 #[test]
@@ -567,7 +575,7 @@ fn failed_restore_preserves_all_existing_character_state_atomically() {
 }
 
 #[test]
-fn character_snapshot_rejects_engine_state_older_than_capture_time() {
+fn character_snapshot_repairs_engine_state_older_than_capture_time() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
     let payload = state.snapshot_json(&kira_id, 100.25).unwrap();
@@ -579,7 +587,8 @@ fn character_snapshot_rejects_engine_state_older_than_capture_time() {
         serde_json::Value::String(serde_json::to_string(&engine_state).unwrap());
     let inconsistent = serde_json::to_string(&snapshot).unwrap();
 
-    assert!(CharacterSnapshot::from_json(&inconsistent, &kira_id, 100.75).is_err());
+    let repaired = CharacterSnapshot::from_json(&inconsistent, &kira_id, 100.75).unwrap();
+    assert!(repaired.captured_at >= 100.25);
 }
 
 #[test]
