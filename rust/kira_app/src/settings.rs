@@ -2346,6 +2346,31 @@ mod tests {
     }
 
     #[test]
+    fn set_many_persistence_failure_keeps_every_value_revision_and_event_unchanged() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let repository = MemoryRepository {
+            fail_commits: Some(Arc::clone(&fail_commits)),
+            ..MemoryRepository::default()
+        };
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(repository, Some(events));
+        let revision = service.revision();
+        let enabled_before = service.get("enabled", None).expect("enabled");
+        let temperature_before = service.get("temperature", None).expect("temperature");
+        let mut values = BTreeMap::new();
+        values.insert("enabled".to_owned(), serde_json::json!(false));
+        values.insert("temperature".to_owned(), serde_json::json!(0.5));
+
+        fail_commits.store(true, Ordering::SeqCst);
+        assert_eq!(service.set_many(&values, None).err(), Some(SettingsError::Persistence));
+        assert_eq!(service.get("enabled", None).expect("enabled unchanged"), enabled_before);
+        assert_eq!(service.get("temperature", None).expect("temperature unchanged"), temperature_before);
+        assert_eq!(service.revision(), revision);
+        assert!(log.0.lock().expect("event log").is_empty());
+    }
+
+    #[test]
     fn sensitive_name_detection_checks_every_dotted_path_segment() {
         for key in [
             "credentials.provider.endpoint",
