@@ -69,6 +69,7 @@ pub fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueE
     let mut rollback = Capability::new("supervisor.rollback", Permission::Protected, SUPERVISOR_BACKEND);
     rollback.domain = "supervisor".into();
     rollback.intent_keywords = vec!["rollback".into(), "restore".into(), "revert".into()];
+    rollback.verifies = true;
     rollback.timeout = Duration::from_secs(30);
     rollback.max_output = 4_096;
     catalogue.register(rollback)?;
@@ -84,6 +85,7 @@ pub fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueE
         "report healthy".into(),
         "confirm healthy".into(),
     ];
+    report.verifies = true;
     let mut bundle = ArgSpec::new("bundle_id", ArgType::Str, true);
     bundle.max_len = 128;
     let mut commit = ArgSpec::new("source_commit", ArgType::Str, true);
@@ -96,6 +98,7 @@ pub fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueE
     let mut activate = Capability::new("supervisor.activate", Permission::Protected, SUPERVISOR_BACKEND);
     activate.domain = "supervisor".into();
     activate.intent_keywords = vec!["activate".into(), "deploy".into()];
+    activate.verifies = true;
     activate.args = vec![bundle];
     activate.timeout = Duration::from_secs(30);
     activate.max_output = 4_096;
