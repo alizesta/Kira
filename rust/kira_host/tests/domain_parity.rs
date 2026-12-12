@@ -29,6 +29,30 @@ fn scoped_call(host: &Host, command: &str, envelope_character: &str, payload: Va
         .expect("Host returns a JSON response")
 }
 
+fn failed_fake_ollama_for_parity() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("failed fake Ollama listener");
+    let url = format!("http://{}", listener.local_addr().expect("listener address"));
+    std::thread::spawn(move || {
+        for connection in listener.incoming().flatten() {
+            let mut connection = connection;
+            connection
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .ok();
+            let mut request = [0u8; 8192];
+            let _ = connection.read(&mut request);
+            let body = "not-json
+";
+            let _ = connection.write_all(
+                format!("HTTP/1.1 200 OK
+Connection: close
+
+{body}").as_bytes(),
+            );
+        }
+    });
+    url
+}
+
 fn delayed_fake_ollama_for_parity(delay: Duration) -> (String, Arc<AtomicBool>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("delayed fake Ollama listener");
     let url = format!("http://{}", listener.local_addr().expect("listener address"));
@@ -419,6 +443,102 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
     }
     restarted_host.close();
     restarted_runtime.shutdown();
+}
+
+#[test]
+fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.ollama_url = failed_fake_ollama_for_parity();
+    config.network_policy = Some("local_only".into());
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    let session = call(
+        &host,
+        "session.create",
+        json!({"character_id": "mika"}),
+    );
+    assert_eq!(session["ok"], json!(true), "{session}");
+    let session_id = session["payload"]["session_id"]
+        .as_str()
+        .expect("session id")
+        .to_owned();
+    let conversation = call(
+        &host,
+        "chat.create_conversation",
+        json!({"character_id": "mika", "title": "Mika provider failure parity"}),
+    );
+    assert_eq!(conversation["ok"], json!(true), "{conversation}");
+    let conversation_id = conversation["payload"]["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    let activated = call(
+        &host,
+        "session.activate",
+        json!({
+            "character_id": "mika",
+            "session_id": session_id,
+            "conversation_id": conversation_id
+        }),
+    );
+    assert_eq!(activated["ok"], json!(true), "{activated}");
+
+    let submitted = call(
+        &host,
+        "chat.submit_message",
+        json!({
+            "character_id": "mika",
+            "session_id": session_id,
+            "conversation_id": conversation_id,
+            "text": "MIKA-KEEP-USER-ON-FAILURE"
+        }),
+    );
+    assert_eq!(submitted["ok"], json!(true), "{submitted}");
+    let request_id = submitted["payload"]["request_id"]
+        .as_str()
+        .expect("request id")
+        .to_owned();
+
+    let mut failure = None;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline && failure.is_none() {
+        for line in host.drain_events("domain-parity-chat-failure") {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                if event["event_type"] == "request_failed"
+                    && event["payload"]["request_id"] == request_id
+                {
+                    failure = Some(event);
+                    break;
+                }
+            }
+        }
+        if failure.is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let failure = failure.expect("invalid provider response produces a terminal failure");
+    assert_eq!(failure["character_id"], json!("mika"));
+    assert_eq!(failure["session_id"], json!(session_id));
+    assert!(failure["payload"]["code"].is_string());
+
+    let history = call(
+        &host,
+        "chat.get_messages",
+        json!({"character_id": "mika", "conversation_id": conversation_id}),
+    );
+    assert_eq!(history["ok"], json!(true), "{history}");
+    let messages = history["payload"]["messages"]
+        .as_array()
+        .expect("Mika conversation messages");
+    assert!(messages.iter().any(|message| {
+        message["role"] == "user" && message["content"] == "MIKA-KEEP-USER-ON-FAILURE"
+    }));
+    assert!(!messages.iter().any(|message| message["role"] == "assistant"));
+
+    host.close();
+    runtime.shutdown();
 }
 
 #[test]
