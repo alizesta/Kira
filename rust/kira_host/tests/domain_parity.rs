@@ -157,6 +157,17 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
         conversation_ids.push(created["payload"]["conversation_id"].as_str().expect("conversation id").to_owned());
     }
 
+    let mut session_ids = Vec::new();
+    for character in ["kira", "ren", "mika"] {
+        let created = call(
+            &host,
+            "session.create",
+            json!({"character_id": character}),
+        );
+        assert_eq!(created["ok"], json!(true), "{created}");
+        session_ids.push(created["payload"]["session_id"].as_str().expect("session id").to_owned());
+    }
+
     // Character-scoped listing returns only the owning character's conversations.
     for (index, (character, expected_title)) in [
         ("kira", "Kira private conversation"),
@@ -199,6 +210,24 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
             );
             assert_eq!(attempted["ok"], json!(false), "{attempted}");
         }
+    }
+
+    // A foreign conversation cannot be used with another character's live session.
+    for (character, foreign_session) in [
+        ("ren", &session_ids[0]),
+        ("mika", &session_ids[0]),
+    ] {
+        let attempted = call(
+            &host,
+            "chat.submit_message",
+            json!({
+                "character_id": character,
+                "session_id": foreign_session,
+                "conversation_id": conversation_ids[0],
+                "text": "CROSS-CHARACTER-CHAT-MUST-NOT-RUN"
+            }),
+        );
+        assert_eq!(attempted["ok"], json!(false), "{attempted}");
     }
 
     let kira_list = call(
