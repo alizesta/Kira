@@ -1364,14 +1364,23 @@ mod tests {
 
         let observer = voice_handle.piper_process_exit_observer();
         observer(Some(23));
+        let asr_observer = voice_handle.asr_exit_observer();
+        asr_observer(AsrExitKind::NativeWorker, "sherpa_asr_worker", None);
+        asr_observer(AsrExitKind::ChildProcess, "sherpa_asr_host", Some(17));
         runtime.shutdown();
 
         let records = sink.records.lock().expect("Crash Evidence records");
-        assert_eq!(records.len(), 1);
+        assert_eq!(records.len(), 3);
         assert_eq!(
-            records[0].kind,
-            crate::crash_evidence::CrashEvidenceKind::ChildProcessExit
+            records.iter().filter(|record| record.kind == crate::crash_evidence::CrashEvidenceKind::ChildProcessExit).count(),
+            2
         );
+        assert_eq!(
+            records.iter().filter(|record| record.kind == crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit).count(),
+            1
+        );
+        assert!(records.iter().any(|record| record.process_name.as_deref() == Some("sherpa_asr_host") && record.exit_code == Some(17)));
+        assert!(records.iter().any(|record| record.worker_name.as_deref() == Some("sherpa_asr_worker")));
         assert_eq!(records[0].process_name.as_deref(), Some("piper_python_host"));
         assert_eq!(records[0].exit_code, Some(23));
         assert_eq!(records[0].payload_kind, crate::crash_evidence::PanicPayloadKind::None);
