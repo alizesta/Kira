@@ -600,7 +600,7 @@ fn settings_character_scopes_import_export_and_secret_redaction_survive_restart(
         .set("character_notes", json!("Ren private notes"), Some("ren"))
         .unwrap();
     settings
-        .set_secret("providers.openrouter.api_key", b"do-not-export-this-secret", None)
+        .set_secret("provider_api_key", b"do-not-export-this-secret", Some("openrouter"))
         .unwrap();
 
     assert_eq!(
@@ -626,8 +626,12 @@ fn settings_character_scopes_import_export_and_secret_redaction_survive_restart(
     assert!(export_text.contains("Ren private notes"));
     assert!(!export_text.contains("do-not-export-this-secret"));
 
+    // Re-importing an identical export is a no-op diff; secrets must still stay configured.
     let imported = settings.import(&exported).unwrap();
-    assert!(!imported.imported_keys.is_empty());
+    assert!(imported.imported_keys.is_empty());
+    let mut fresh = open_test_settings(&temp.path().join("fresh-settings.json"));
+    let fresh_import = fresh.import(&exported).unwrap();
+    assert!(!fresh_import.imported_keys.is_empty());
     assert_eq!(
         settings.get("providers.openrouter.api_key", None).unwrap(),
         json!({"configured": true}),
