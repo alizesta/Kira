@@ -3,6 +3,7 @@
 //! Enumeration runs on a dedicated worker; UI/IPC reads only the cached immutable
 //! snapshot and never calls CPAL from the WebView/main-thread request path.
 use crate::Service;
+use crate::crash_evidence::CrashEvidenceHandle;
 use kira_voice_runtime::{enumerate_devices, DeviceDescriptor};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
@@ -89,6 +90,16 @@ impl DeviceInventoryHandle {
     }
 }
 
+struct DeviceInventoryExitGuard(Option<CrashEvidenceHandle>);
+
+impl Drop for DeviceInventoryExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("audio_device_inventory", None);
+        }
+    }
+}
+
 pub struct DeviceInventoryService {
     shared: Arc<SharedInventory>,
     enumerator: Arc<dyn DeviceEnumerator>,
@@ -96,6 +107,7 @@ pub struct DeviceInventoryService {
     worker: Option<JoinHandle<()>>,
     worker_done: Option<Receiver<()>>,
     poll_interval: Duration,
+    crash_evidence: Option<CrashEvidenceHandle>,
 }
 
 impl DeviceInventoryService {
@@ -114,7 +126,13 @@ impl DeviceInventoryService {
             worker: None,
             worker_done: None,
             poll_interval: poll_interval.max(Duration::from_millis(50)),
+            crash_evidence: None,
         }
+    }
+
+    pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
+        self.crash_evidence = Some(evidence);
+        self
     }
 
     pub fn handle(&self) -> DeviceInventoryHandle {
@@ -189,10 +207,12 @@ impl Service for DeviceInventoryService {
         let enumerator = Arc::clone(&self.enumerator);
         let stop = Arc::clone(&self.stop);
         let interval = self.poll_interval;
+        let crash_evidence = self.crash_evidence.clone();
         let (done_tx, done_rx) = sync_channel(1);
         let worker = thread::Builder::new()
             .name("kira-audio-device-inventory".to_owned())
             .spawn(move || {
+                let _exit_guard = DeviceInventoryExitGuard(crash_evidence);
                 loop {
                     let result = enumerator.enumerate();
                     let stop_requested = match stop.0.lock() {
