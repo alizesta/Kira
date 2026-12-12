@@ -66,3 +66,8 @@ cargo clippy --locked -p kira-app --all-targets -- -D warnings
 ## Rollback
 
 Reverting `96838a292b2ed4ca140d0f06ea6f08af1abf55b0` removes the Session/Brain additions; reverting the original `e71c2408588dd9726eb6d28ca675679065e5b2eb` removes the isolated integration test file. No user data, application state, production routing or legacy implementation was changed.
+
+
+## Host/IPC Memory isolation slice (ChatGPT, 2026-12-12)
+
+Added `rust/kira_host/tests/domain_parity.rs` with one Host-level integration test. It exercises `memory.add_note`, `memory.list` and `memory.delete_item` through the real Host dispatcher for Kira, Ren and Mika; checks private-note visibility, foreign item-ID deletion refusal, preservation of the owning character's note, and envelope/payload scope-mismatch rejection before write. The test uses an offline News configuration and a temporary Host data directory. Source-only review; Cargo/rustc unavailable, so no test/build/fmt/Clippy result is claimed. Commit: `eafeeab68fc63ee23a0b6efe8d33864f6cf35fc8`.
