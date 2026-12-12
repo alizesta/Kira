@@ -21,6 +21,8 @@ pub mod provenance;
 pub mod rank;
 pub mod resolver;
 pub mod url_policy;
+#[cfg(feature = "capability")]
+pub mod web_fetch;
 
 pub use error::GuardError;
 pub use fetch::{FetchLimits, Fetched, HttpTransport, SafeFetcher};
