@@ -2,33 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AvatarSlot } from "./AvatarSlot.jsx";
 import { Icon } from "./Icon.jsx";
 import { getCurrentWindow } from "../platform/native-platform.js";
-
-let requestSequence = 0;
-
-function unwrap(raw) {
-  let response = raw;
-  if (typeof response === "string") {
-    try { response = JSON.parse(response); }
-    catch { throw new Error("پاسخ هسته معتبر نیست."); }
-  }
-  if (!response || typeof response !== "object") throw new Error("پاسخ هسته خالی است.");
-  if (response.ok === false) throw new Error(response.error?.message || response.error?.code || "درخواست ناموفق بود.");
-  return response.payload && Object.prototype.hasOwnProperty.call(response.payload, "result")
-    ? response.payload.result : response.payload;
-}
+import { call as callCore } from "../bridge/call.js";
 
 async function callHost(command, payload = {}, characterId) {
-  const bridge = window.kiraBridge;
-  if (!bridge || typeof bridge.dispatch !== "function") throw new Error("اتصال به هسته کیرا برقرار نیست.");
-  requestSequence += 1;
-  const request = {
-    protocol_version: 1,
-    request_id: "companion-" + Date.now().toString(36) + "-" + requestSequence.toString(36),
-    command,
-    ...(characterId ? { character_id: characterId } : {}),
-    payload
-  };
-  return unwrap(await bridge.dispatch(JSON.stringify(request)));
+  return callCore(command, payload, characterId);
 }
 
 function listOf(value) {

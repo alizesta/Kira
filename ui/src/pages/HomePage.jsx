@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AvatarSlot } from "../components/AvatarSlot.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { call } from "../bridge/call.js";
+import { call, isTauriAvailable } from "../bridge/call.js";
 import { GlassButton, GlassPanel } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
 
@@ -46,7 +46,7 @@ export default function HomePage({ onSelectCharacter }) {
   const load = useCallback(async () => {
     setState(current => ({ ...current, loading: true, error: "" }));
     try {
-      if (!window.kiraBridge?.dispatch) throw new Error(fa ? "اتصال هسته در دسترس نیست." : "Kira Core is not connected.");
+      if (!isTauriAvailable()) throw new Error(fa ? "اتصال هسته در دسترس نیست." : "Kira Core is not connected.");
       const [characterResult, sessionResult] = await Promise.all([
         call("character.list", {}),
         call("session.list", {})
@@ -88,14 +88,7 @@ export default function HomePage({ onSelectCharacter }) {
   }, [fa]);
 
   useEffect(() => {
-    let active = true;
-    const refresh = () => { if (active) void load(); };
-    refresh();
-    window.addEventListener("kira-bridge-ready", refresh);
-    return () => {
-      active = false;
-      window.removeEventListener("kira-bridge-ready", refresh);
-    };
+    void load();
   }, [load]);
 
   const readLatest = async character => {

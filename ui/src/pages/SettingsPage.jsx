@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { SettingsWorkspace } from "@kira/settings";
-import { createBridgeSettingsClient } from "@kira/settings/bridge-client";
-import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
+import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
+import { call as callCore, subscribeEvents } from "../bridge/call.js";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { useI18n } from "@kira/i18n";
 
@@ -45,45 +45,38 @@ export default function SettingsPage({ lang = "en" }) {
 
   useEffect(() => {
     let active = true;
-    let connectedBridge = null;
-    let onEvent = null;
+    let unlisten;
+    const settingsClient = createSettingsBridgeClient((command, payload, scope) =>
+      callCore(command, payload, scope));
+    const domainApi = { call: (command, payload = {}) => callCore(command, payload) };
+    setClient(settingsClient);
+    setDomainClient(domainApi);
+    setError("");
 
-    const connect = () => {
-      const bridge = window.kiraBridge;
-      if (!bridge || typeof bridge.dispatch !== "function" || bridge === connectedBridge) return;
-      if (connectedBridge && onEvent) connectedBridge.eventReceived?.disconnect?.(onEvent);
-      connectedBridge = bridge;
-      onEvent = rawEvent => {
-        try {
-          const normalized = typeof rawEvent === "string" ? JSON.parse(rawEvent) : rawEvent;
-          const event = normalized?.kind === "event" ? normalized.event : normalized;
-          if (event?.event_type !== "settings_changed") return;
-          window.dispatchEvent(new CustomEvent("kira-settings-changed", { detail: event }));
-        } catch { /* Ignore malformed or unrelated bridge events. */ }
-      };
-      bridge.eventReceived?.connect?.(onEvent);
+    void subscribeEvents(rawEvent => {
+      try {
+        const normalized = JSON.parse(rawEvent);
+        const event = normalized?.kind === "event" ? normalized.event : normalized;
+        if (event?.event_type !== "settings_changed") return;
+        window.dispatchEvent(new CustomEvent("kira-settings-changed", { detail: event }));
+      } catch { /* Ignore malformed or unrelated Host events. */ }
+    }).then(stop => {
+      if (active) unlisten = stop;
+      else stop();
+    }).catch(() => {});
 
-      const settingsClient = createBridgeSettingsClient(bridge);
-      setClient(settingsClient);
-      setDomainClient(createQWebChannelDomainClient(bridge));
-      setError("");
-      void settingsClient.get(["active_character_id", "ui_lang"]).then(snapshot => {
-        if (active) {
-          const value = snapshot.active_character_id;
-          setCharacterId(typeof value === "string" && value.trim() ? value : "kira");
-          if (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en") setLocale(snapshot.ui_lang);
-        }
-      }).catch(() => {
-        if (active) setError(t.connectionFailed);
-      });
-    };
+    void settingsClient.get(["active_character_id", "ui_lang"]).then(snapshot => {
+      if (!active) return;
+      const value = snapshot.active_character_id;
+      setCharacterId(typeof value === "string" && value.trim() ? value : "kira");
+      if (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en") setLocale(snapshot.ui_lang);
+    }).catch(() => {
+      if (active) setError(t.connectionFailed);
+    });
 
-    window.addEventListener("kira-bridge-ready", connect);
-    connect();
     return () => {
       active = false;
-      window.removeEventListener("kira-bridge-ready", connect);
-      if (connectedBridge && onEvent) connectedBridge.eventReceived?.disconnect?.(onEvent);
+      unlisten?.();
     };
   }, [t.connectionFailed, setLocale]);
 

@@ -4,7 +4,8 @@ import { NAVIGATION_ITEMS, resolvePage } from "./navigation/pageRegistry.js";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
-import { createBridgeSettingsClient } from "@kira/settings/bridge-client";
+import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
+import { call as callCore } from "./bridge/call.js";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
@@ -109,12 +110,10 @@ function AppContent() {
 
   useEffect(() => {
     let active = true;
-    const loadSavedLocale = () => {
-      const bridge = window.kiraBridge;
-      if (!bridge || typeof bridge.dispatch !== "function") return;
-      const client = createBridgeSettingsClient(bridge);
-      void client.get(["ui_lang", "ui_font_scale", "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion"]).then(snapshot => {
-        const values = snapshot?.values && typeof snapshot.values === "object" ? snapshot.values : snapshot;
+    const client = createSettingsBridgeClient((command, payload, characterId) =>
+      callCore(command, payload, characterId));
+    void client.get(["ui_lang", "ui_font_scale", "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion"])
+      .then(values => {
         if (!active) return;
         if (values.ui_lang === "fa" || values.ui_lang === "en") setLocale(values.ui_lang);
         if ([100, 110, 125, 150].includes(Number(values.ui_font_scale))) setFontScale(Number(values.ui_font_scale));
@@ -122,13 +121,7 @@ function AppContent() {
         if (typeof values.ui_reduce_transparency === "boolean") setReduceTransparency(values.ui_reduce_transparency);
         if (typeof values.ui_reduce_motion === "boolean") setReduceMotion(values.ui_reduce_motion);
       }).catch(() => {});
-    };
-    window.addEventListener("kira-bridge-ready", loadSavedLocale);
-    loadSavedLocale();
-    return () => {
-      active = false;
-      window.removeEventListener("kira-bridge-ready", loadSavedLocale);
-    };
+    return () => { active = false; };
   }, [setLocale, setFontScale, setHighContrast, setReduceTransparency, setReduceMotion]);
 
   useEffect(() => {

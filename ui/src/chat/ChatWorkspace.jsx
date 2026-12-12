@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon.jsx";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
 import { formatNativeFileError } from "../platform/native-file-errors.js";
+import { call as callCore, isTauriAvailable, subscribeEvents } from "../bridge/call.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -13,17 +14,6 @@ function neonEmoji(text) {
   return text.split(EMOJI_RUN).map((part, i) => i % 2 ? <span className="kira-neon-emoji" key={i}>{part}</span> : part);
 }
 
-function unwrap(raw) {
-  let response = raw;
-  if (typeof response === "string") {
-    try { response = JSON.parse(response); }
-    catch { throw new Error("پاسخ Bridge معتبر نیست."); }
-  }
-  if (!response || typeof response !== "object") throw new Error("پاسخ Bridge خالی است.");
-  if (response.ok === false) throw new Error(response.error?.message || response.error?.code || "درخواست ناموفق بود.");
-  return response.payload && Object.prototype.hasOwnProperty.call(response.payload, "result")
-    ? response.payload.result : response.payload;
-}
 
 function listOf(value) {
   if (Array.isArray(value)) return value;
@@ -333,7 +323,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
   };
 
-  const [bridgeReady, setBridgeReady] = useState(Boolean(window.kiraBridge?.dispatch));
+  const bridgeReady = isTauriAvailable();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -421,7 +411,6 @@ export default function ChatWorkspace({ locale = "fa" }) {
   useEffect(() => () => { if (streamFrameRef.current) cancelAnimationFrame(streamFrameRef.current); }, []);
   const [statusMessage, setStatusMessage] = useState("");
   const isBusy = busy || activityActive;
-  const requestSequence = useRef(0);
   const streamSequence = useRef(0);
   const fileInputRef = useRef(null);
   const activeCharacterRef = useRef("");
@@ -430,40 +419,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const activeConversationRef = useRef("");
   const requestIdRef = useRef("");
 
-  const call = useCallback((command, payload = {}, characterId) => new Promise((resolve, reject) => {
-    const bridge = window.kiraBridge;
-    if (!bridge || typeof bridge.dispatch !== "function") {
-      reject(new Error(text.unavailable));
-      return;
-    }
-    requestSequence.current += 1;
-    const request = {
-      protocol_version: 1,
-      request_id: "chat-" + Date.now().toString(36) + "-" + requestSequence.current.toString(36),
-      command,
-      ...(characterId ? { character_id: characterId } : {}),
-      payload
-    };
-    let settled = false;
-    const timeout = window.setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(fa ? "پاسخ هسته بیش از حد طول کشید." : "Core response timed out."));
-    }, 30000);
-    try {
-      bridge.dispatch(JSON.stringify(request), raw => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timeout);
-        try { resolve(unwrap(raw)); }
-        catch (cause) { reject(cause); }
-      });
-    } catch (cause) {
-      settled = true;
-      window.clearTimeout(timeout);
-      reject(cause);
-    }
-  }), [fa, text.unavailable]);
+  const call = useCallback((command, payload = {}, characterId) =>
+    callCore(command, payload, characterId), []);
 
   const callShell = useCallback(async (method, ...args) => {
     const nativeMethod = window.kiraShell?.[method];
@@ -522,7 +479,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   }, [call, loadMessages]);
 
   const loadWorkspace = useCallback(async () => {
-    if (!window.kiraBridge?.dispatch) return;
+    if (!bridgeReady) return;
     setLoading(true);
     setError("");
     try {
@@ -621,25 +578,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
     } finally {
       setLoading(false);
     }
-  }, [call, fa, loadMessages]);
+  }, [call, fa, loadMessages, bridgeReady]);
 
   useEffect(() => {
-    let active = true;
-    const ready = () => {
-      setBridgeReady(Boolean(window.kiraBridge?.dispatch));
-      void callShell("hasSystemTray").then(result => {
-        if (active) setTrayAvailable(result === true);
-      }).catch(() => {
-        if (active) setTrayAvailable(false);
-      });
-    };
-    window.addEventListener("kira-bridge-ready", ready);
-    ready();
-    return () => {
-      active = false;
-      window.removeEventListener("kira-bridge-ready", ready);
-    };
-  }, [callShell]);
+    void refreshTrayAvailability();
+  }, [refreshTrayAvailability]);
 
   useEffect(() => {
     if (bridgeReady) {
@@ -656,8 +599,6 @@ export default function ChatWorkspace({ locale = "fa" }) {
   }, [loadMessages]);
 
   useEffect(() => {
-    const bridge = window.kiraBridge;
-    if (!bridge?.eventReceived?.connect) return undefined;
     const onEvent = raw => {
       let envelope;
       try { envelope = typeof raw === "string" ? JSON.parse(raw) : raw; }
@@ -755,9 +696,15 @@ export default function ChatWorkspace({ locale = "fa" }) {
         void refreshActiveConversation();
       }
     };
-    bridge.eventReceived.connect(onEvent);
+    let cancelled = false;
+    let unlisten;
+    void subscribeEvents(onEvent).then(stop => {
+      if (cancelled) stop();
+      else unlisten = stop;
+    }).catch(() => {});
     return () => {
-      try { bridge.eventReceived.disconnect(onEvent); } catch { /* bridge may already be shutting down. */ }
+      cancelled = true;
+      unlisten?.();
     };
   }, [fa, appendStreamChunk, setStreamingText, refreshActiveConversation, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
 

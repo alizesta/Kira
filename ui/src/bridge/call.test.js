@@ -1,52 +1,58 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { call } from "./call.js";
+import { call, isTauriAvailable, subscribeEvents } from "./call.js";
 
-test("uses the explicit character scope when the payload omits character_id", async () => {
-  const previousWindow = globalThis.window;
-  let request;
-  globalThis.window = {
-    kiraBridge: {
-      dispatch(raw, callback) {
-        request = JSON.parse(raw);
-        const response = JSON.stringify({ ok: true, payload: { result: true } });
-        callback(response);
-        return Promise.resolve(response);
-      }
-    }
-  };
-  try {
-    const result = await call("chat.cancel_request", {
-      request_id: "req-1",
-      partial_status: "cancelled"
-    }, "mika");
-    assert.equal(result, true);
+function withTauri(api, run) {
+  const previous = globalThis.window;
+  globalThis.window = { __TAURI__: api };
+  return Promise.resolve().then(run).finally(() => {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+}
+
+test("dispatches a correlated v1 envelope through the narrow Tauri command", async () => {
+  await withTauri({ core: { invoke: async (command, args) => {
+    assert.equal(command, "kira_host_dispatch");
+    const request = JSON.parse(args.rawJson);
+    assert.equal(request.protocol_version, 1);
+    assert.equal(request.command, "chat.cancel_request");
     assert.equal(request.character_id, "mika");
     assert.equal(request.payload.request_id, "req-1");
-  } finally {
-    if (previousWindow === undefined) delete globalThis.window;
-    else globalThis.window = previousWindow;
-  }
+    return JSON.stringify({ protocol_version: 1, request_id: request.request_id, ok: true, payload: { result: true } });
+  } } }, async () => {
+    assert.equal(await call("chat.cancel_request", { request_id: "req-1" }, "mika"), true);
+    assert.equal(isTauriAvailable(), false);
+  });
 });
 
-test("defaults the transport character scope to the payload character_id", async () => {
-  const previousWindow = globalThis.window;
-  let request;
-  globalThis.window = {
-    kiraBridge: {
-      dispatch(raw, callback) {
-        request = JSON.parse(raw);
-        const response = JSON.stringify({ ok: true, payload: { result: true } });
-        callback(response);
-        return Promise.resolve(response);
-      }
-    }
-  };
-  try {
-    await call("chat.submit_message", { character_id: "ren", text: "hello" });
-    assert.equal(request.character_id, "ren");
-  } finally {
-    if (previousWindow === undefined) delete globalThis.window;
-    else globalThis.window = previousWindow;
-  }
+test("rejects mismatched request correlation instead of accepting a stale response", async () => {
+  await withTauri({ core: { invoke: async () =>
+    JSON.stringify({ protocol_version: 1, request_id: "other", ok: true, payload: {} })
+  } }, async () => {
+    await assert.rejects(call("session.list", {}), error => error.code === "invalid_response");
+  });
+});
+
+test("subscribes to the scoped Host event channel and releases the native listener", async () => {
+  let receive;
+  let released = false;
+  await withTauri({ event: { listen: async (name, handler) => {
+    assert.equal(name, "kira-ipc-event");
+    receive = handler;
+    return () => { released = true; };
+  } } }, async () => {
+    const seen = [];
+    const stop = await subscribeEvents(value => seen.push(JSON.parse(value)));
+    receive({ payload: {
+      protocol_version: 1, event_id: "evt-42", event_type: "stream_chunk_received",
+      character_id: "mika", session_id: "s-mika", payload: { request_id: "r1", chunk: "hi" }
+    } });
+    assert.equal(seen[0].kind, "stream");
+    assert.equal(seen[0].stream.character_id, "mika");
+    assert.equal(seen[0].stream.session_id, "s-mika");
+    assert.equal(seen[0].stream.sequence, 42);
+    stop();
+    assert.equal(released, true);
+  });
 });

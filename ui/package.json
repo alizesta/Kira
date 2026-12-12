@@ -15,7 +15,9 @@
     "catalogue:build": "npm run build --workspace @kira/component-catalogue",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "test": "node --test"
+    "test": "node --test",
+    "contracts:generate": "node scripts/generate-bridge-contracts.mjs",
+    "contracts:check": "node scripts/generate-bridge-contracts.mjs --check"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.1.0",

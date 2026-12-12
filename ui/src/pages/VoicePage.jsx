@@ -9,7 +9,7 @@ import {
   GlassSegmented,
   GlassProgress
 } from "@kira/glass";
-import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
+import { call as callCore } from "../bridge/call.js";
 import { useI18n } from "@kira/i18n";
 
 const WORDS = {
@@ -197,7 +197,6 @@ export default function VoicePage() {
   const { locale } = useI18n();
   const fa = locale === "fa";
   const t = WORDS[locale] || WORDS.en;
-  const bridgeRef = useRef(null);
   const clientRef = useRef(null);
   const deviceFingerprintRef = useRef("");
   const [clientReady, setClientReady] = useState(false);
@@ -274,25 +273,11 @@ export default function VoicePage() {
   }, [t.bridgeError]);
 
   useEffect(() => {
-    let active = true;
-    let connectedBridge = null;
-    const connect = () => {
-      const bridge = window.kiraBridge;
-      if (!active || !bridge || typeof bridge.dispatch !== "function" || bridge === connectedBridge) return;
-      connectedBridge = bridge;
-      bridgeRef.current = bridge;
-      const api = createQWebChannelDomainClient(bridge);
-      clientRef.current = api;
-      setClientReady(true);
-      void load(api);
-    };
-    const onReady = () => connect();
-    window.addEventListener("kira-bridge-ready", onReady);
-    connect();
+    const api = { call: (command, payload = {}) => callCore(command, payload) };
+    clientRef.current = api;
+    setClientReady(true);
+    void load(api);
     return () => {
-      active = false;
-      window.removeEventListener("kira-bridge-ready", onReady);
-      bridgeRef.current = null;
       clientRef.current = null;
       setClientReady(false);
     };

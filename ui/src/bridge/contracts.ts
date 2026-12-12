@@ -1,94 +1,12 @@
 /* eslint-disable */
-// GENERATED FILE — DO NOT EDIT. Source: kira/ui_bridge/ui-bridge-v1.schema.json
-export const BRIDGE_PROTOCOL_VERSION = 1 as const;
+// GENERATED FILE — DO NOT EDIT.
+// Source: kira/ui_bridge/ui-bridge-v1.schema.json
+// Regenerate: npm run contracts:generate (from ui/)
 
+export const BRIDGE_PROTOCOL_VERSION = 1 as const;
 export type CharacterId = string;
-export type BridgeCommand =
-  "chat.list_conversations" |
-  "chat.get_messages" |
-  "chat.delete_turn_messages" |
-  "chat.create_conversation" |
-  "chat.submit_message" |
-  "chat.cancel_request" |
-  "chat.archive_conversation" |
-  "chat.restore_conversation" |
-  "chat.trash_conversation" |
-  "session.list" |
-  "session.create" |
-  "session.activate" |
-  "session.close" |
-  "character.list" |
-  "character.get" |
-  "character.create" |
-  "character.update" |
-  "character.delete" |
-  "emotion.set_traits" |
-  "emotion.activate_character" |
-  "emotion.user_message" |
-  "emotion.model_user_states" |
-  "memory.list" |
-  "memory.add_note" |
-  "memory.update_item" |
-  "memory.delete_item" |
-  "memory.forget_all" |
-  "memory.forget_conversation" |
-  "providers.get_routes" |
-  "providers.set_default_route" |
-  "providers.set_manual_route" |
-  "providers.set_failover" |
-  "providers.update_route" |
-  "providers.update_provider" |
-  "voice.status" |
-  "voice.command" |
-  "voice.settings_snapshot" |
-  "voice.update_settings" |
-  "voice.speak" |
-  "vision.snapshot" |
-  "vision.set_mode" |
-  "vision.cancel_session" |
-  "game_mode.permissions" |
-  "skills.list" |
-  "skills.is_enabled" |
-  "skills.set_enabled" |
-  "skills.uninstall" |
-  "news.list" |
-  "news.refresh" |
-  "settings.get" |
-  "settings.set" |
-  "settings.set_secret" |
-  "diagnostics.snapshot" |
-  "mcp.list" |
-  "character.set_active" |
-  "emotion.current" |
-  "settings.catalog" |
-  "settings.search" |
-  "settings.reset" |
-  "settings.export" |
-  "console.snapshot" |
-  "providers.add_provider" |
-  "providers.remove_provider" |
-  "providers.add_route" |
-  "providers.remove_route" |
-  "vision.get_state" |
-  "vision.set_eye_enabled" |
-  "vision.set_profile" |
-  "vision.set_monitor" |
-  "vision.set_budget" |
-  "vision.allow_window" |
-  "vision.capture_attachment" |
-  "chat.activity_snapshot" |
-  "chat.get_turn_attachments" |
-  "console.clear" |
-  "coding.stop" |
-  "chat.update_conversation" |
-  "chat.export_transcript" |
-  "voice.devices" |
-  "voice.levels" |
-  "voice.events" |
-  "voice.model_catalog" |
-  "voice.install_model" |
-  "voice.cancel_model_install" |
-  "voice.transcribe_file";
+export type BridgeCommand = "chat.list_conversations" | "chat.get_messages" | "chat.delete_turn_messages" | "chat.create_conversation" | "chat.submit_message" | "chat.cancel_request" | "chat.archive_conversation" | "chat.restore_conversation" | "chat.trash_conversation" | "session.list" | "session.create" | "session.activate" | "session.close" | "character.list" | "character.get" | "character.create" | "character.update" | "character.delete" | "emotion.set_traits" | "emotion.activate_character" | "emotion.user_message" | "emotion.model_user_states" | "memory.list" | "memory.add_note" | "memory.update_item" | "memory.delete_item" | "memory.forget_all" | "memory.forget_conversation" | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route" | "providers.set_failover" | "providers.update_route" | "providers.update_provider" | "voice.status" | "voice.command" | "voice.settings_snapshot" | "voice.update_settings" | "voice.speak" | "vision.snapshot" | "vision.set_mode" | "vision.cancel_session" | "game_mode.permissions" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall" | "news.list" | "news.refresh" | "settings.get" | "settings.set" | "settings.set_secret" | "diagnostics.snapshot" | "mcp.list" | "character.set_active" | "emotion.current" | "settings.catalog" | "settings.search" | "settings.reset" | "settings.export" | "settings.import" | "brain.status" | "brain.reset" | "telemetry.status" | "telemetry.flush" | "supervisor.status" | "console.snapshot" | "providers.add_provider" | "providers.remove_provider" | "providers.add_route" | "providers.remove_route" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile" | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "vision.capture_attachment" | "chat.activity_snapshot" | "chat.get_turn_attachments" | "console.clear" | "coding.stop" | "chat.update_conversation" | "chat.export_transcript" | "voice.devices" | "voice.levels" | "voice.events" | "voice.model_catalog" | "voice.install_model" | "voice.cancel_model_install" | "voice.transcribe_file" | "coding.start" | "coding.approve" | "project.list" | "project.add" | "project.remove" | "project.select";
+
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -151,7 +69,7 @@ export interface CommandResponse {
 export interface EventEnvelope<T = Record<string, unknown>> {
   protocol_version: typeof BRIDGE_PROTOCOL_VERSION;
   event_id: string;
-  event_type: BridgeEventType | string;
+  event_type: BridgeEventType;
   timestamp: string;
   character_id?: CharacterId;
   session_id?: string;
@@ -170,309 +88,338 @@ export interface StreamChunk {
 
 export interface CommandPayloadMap {
   "chat.list_conversations": {
-  character_id: string;
-  statuses?: Array<"active" | "archived" | "trashed" | "closed">;
-};
+    "character_id": string;
+    "statuses"?: Array<"active" | "archived" | "trashed" | "closed">;
+  };
   "chat.get_messages": {
-  character_id: string;
-  conversation_id: string;
-  limit?: number;
-  after_id?: number;
-};
+    "character_id": string;
+    "conversation_id": string;
+    "limit"?: number;
+    "after_id"?: number;
+  };
   "chat.delete_turn_messages": {
-  session_id: string;
-  character_id: string;
-  conversation_id: string;
-  turn_id: string;
-  roles: Array<"user" | "assistant">;
-};
+    "session_id": string;
+    "character_id": string;
+    "conversation_id": string;
+    "turn_id": string;
+    "roles": Array<"user" | "assistant">;
+  };
   "chat.create_conversation": {
-  character_id: string;
-  title?: string;
-  metadata?: Record<string, unknown>;
-};
+    "character_id": string;
+    "title"?: string;
+    "metadata"?: Record<string, unknown>;
+  };
   "chat.submit_message": {
-  session_id: string;
-  character_id: string;
-  conversation_id?: string;
-  text: string;
-  voice?: boolean;
-  metadata?: Record<string, unknown>;
-  attachments?: Array<{
-  kind: "image" | "file" | "text";
-  name: string;
-  b64?: string;
-  text?: string;
-}>;
-};
+    "session_id": string;
+    "character_id": string;
+    "conversation_id"?: string;
+    "text": string;
+    "voice"?: boolean;
+    "metadata"?: Record<string, unknown>;
+    "attachments"?: Array<{
+    "kind": "image" | "file" | "text";
+    "name": string;
+    "b64"?: string;
+    "text"?: string;
+  }>;
+  };
   "chat.cancel_request": {
-  request_id: string;
-  partial_status?: "cancelled" | "interrupted";
-};
+    "request_id": string;
+    "partial_status"?: "cancelled" | "interrupted";
+  };
   "chat.archive_conversation": {
-  conversation_id: string;
-  character_id: string;
-};
+    "conversation_id": string;
+    "character_id": string;
+  };
   "chat.restore_conversation": {
-  conversation_id: string;
-  character_id: string;
-};
+    "conversation_id": string;
+    "character_id": string;
+  };
   "chat.trash_conversation": {
-  conversation_id: string;
-  character_id: string;
-};
+    "conversation_id": string;
+    "character_id": string;
+  };
   "session.list": Record<string, never>;
   "session.create": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "session.activate": {
-  session_id: string;
-  character_id: string;
-  conversation_id?: string;
-};
+    "session_id": string;
+    "character_id": string;
+    "conversation_id"?: string;
+  };
   "session.close": {
-  session_id: string;
-  character_id: string;
-};
+    "session_id": string;
+    "character_id": string;
+  };
   "character.list": Record<string, never>;
   "character.get": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "character.create": {
-  name: string;
-  description?: string;
-  prompt?: string;
-};
+    "name": string;
+    "description"?: string;
+    "prompt"?: string;
+  };
   "character.update": {
-  character_id: string;
-  name?: string;
-  description?: string;
-  prompt?: string;
-};
+    "character_id": string;
+    "name"?: string;
+    "description"?: string;
+    "prompt"?: string;
+  };
   "character.delete": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "emotion.set_traits": {
-  character_id: string;
-  traits: Record<string, unknown>;
-};
+    "character_id": string;
+    "traits": Record<string, unknown>;
+  };
   "emotion.activate_character": {
-  character_id: string;
-  traits?: Record<string, never>;
-};
+    "character_id": string;
+    "traits"?: Record<string, never>;
+  };
   "emotion.user_message": {
-  character_id: string;
-  text: string;
-};
+    "character_id": string;
+    "text": string;
+  };
   "emotion.model_user_states": {
-  character_id: string;
-  states: Array<string>;
-};
+    "character_id": string;
+    "states": Array<string>;
+  };
   "memory.list": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "memory.add_note": {
-  character_id: string;
-  text: string;
-};
+    "character_id": string;
+    "text": string;
+  };
   "memory.update_item": {
-  character_id: string;
-  item_id: string;
-  text: string;
-};
+    "character_id": string;
+    "item_id": string;
+    "text": string;
+  };
   "memory.delete_item": {
-  character_id: string;
-  item_id: string;
-};
+    "character_id": string;
+    "item_id": string;
+  };
   "memory.forget_all": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "memory.forget_conversation": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "providers.get_routes": Record<string, never>;
   "providers.set_default_route": {
-  route_id: string;
-};
+    "route_id": string;
+  };
   "providers.set_manual_route": {
-  route_id: string;
-};
+    "route_id": string;
+  };
   "providers.set_failover": {
-  enabled: boolean;
-};
+    "enabled": boolean;
+  };
   "providers.update_route": {
-  route_id: string;
-  changes: {
-  label?: string;
-  model?: string;
-  enabled?: boolean;
-  timeout_seconds?: number;
-  cooldown_seconds?: number;
-  context_length?: number;
-  max_tokens?: number;
-  predict?: number;
-};
-};
+    "route_id": string;
+    "changes": {
+    "label"?: string;
+    "model"?: string;
+    "enabled"?: boolean;
+    "timeout_seconds"?: number;
+    "cooldown_seconds"?: number;
+    "context_length"?: number;
+    "max_tokens"?: number;
+    "predict"?: number;
+  };
+  };
   "providers.update_provider": {
-  provider_id: string;
-  changes: {
-  label?: string;
-  base_url?: string;
-  enabled?: boolean;
-};
-};
+    "provider_id": string;
+    "changes": {
+    "label"?: string;
+    "base_url"?: string;
+    "enabled"?: boolean;
+  };
+  };
   "voice.status": Record<string, never>;
   "voice.command": {
-  operation: "start" | "stop" | "start_capture" | "stop_capture" | "release_output_for_live_route" | "interrupt" | "start_mic_test" | "stop_mic_test" | "set_route" | "stop_primary" | "select_devices" | "set_backend";
-  route?: "local" | "gemini_live";
-  reason?: string;
-  backend?: "python" | "rust";
-  input_device?: {
-  host_api?: string;
-  name: string;
-  index?: number;
-};
-  output_device?: {
-  host_api?: string;
-  name: string;
-  index?: number;
-};
-};
+    "operation": "start" | "stop" | "start_capture" | "stop_capture" | "release_output_for_live_route" | "interrupt" | "start_mic_test" | "stop_mic_test" | "set_route" | "stop_primary" | "select_devices" | "set_backend" | "start_call" | "stop_call" | "mute" | "unmute" | "set_muted";
+    "loopback"?: boolean;
+    "muted"?: boolean;
+    "route"?: "local" | "gemini_live";
+    "reason"?: string;
+    "backend"?: "python" | "rust";
+    "input_device"?: {
+    "host_api"?: string;
+    "name": string;
+    "index"?: number;
+  };
+    "output_device"?: {
+    "host_api"?: string;
+    "name": string;
+    "index"?: number;
+  };
+  };
   "voice.settings_snapshot": Record<string, never>;
   "voice.update_settings": {
-  values: Record<string, unknown>;
-};
+    "values": Record<string, unknown>;
+  };
   "voice.speak": {
-  character_id: string;
-  text: string;
-  test?: boolean;
-};
+    "character_id": string;
+    "text": string;
+    "test"?: boolean;
+  };
   "vision.snapshot": {
-  session_id?: string;
-};
+    "session_id"?: string;
+  };
   "vision.set_mode": {
-  mode: "economic" | "smart" | "fast";
-};
+    "mode": "economic" | "smart" | "fast";
+  };
   "vision.cancel_session": {
-  session_id: string;
-};
+    "session_id": string;
+  };
   "game_mode.permissions": {
-  profile: string;
-};
+    "profile": string;
+  };
   "skills.list": Record<string, never>;
   "skills.is_enabled": {
-  skill_id: string;
-  character_id: string;
-};
+    "skill_id": string;
+    "character_id": string;
+  };
   "skills.set_enabled": {
-  skill_id: string;
-  enabled: boolean;
-  character_id?: string;
-};
+    "skill_id": string;
+    "enabled": boolean;
+    "character_id"?: string;
+  };
   "skills.uninstall": {
-  skill_id: string;
-};
+    "skill_id": string;
+  };
   "news.list": {
-  character_id: string;
-  limit?: number;
-};
+    "character_id": string;
+    "limit"?: number;
+  };
   "news.refresh": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "settings.get": {
-  keys: Array<string>;
-};
+    "keys": Array<string>;
+  };
   "settings.set": {
-  key: string;
-  value: unknown;
-  character_id?: string;
-};
+    "key": string;
+    "value": unknown;
+    "character_id"?: string;
+  };
   "settings.set_secret": {
-  secret_key: "tavily_api_key" | "provider_api_key";
-  provider_id?: string;
-  value: string;
-};
+    "secret_key": "tavily_api_key" | "provider_api_key";
+    "provider_id"?: string;
+    "value": string;
+  };
   "diagnostics.snapshot": Record<string, never>;
   "mcp.list": Record<string, never>;
   "character.set_active": {
-  character_id: string;
-};
+    "character_id": string;
+  };
   "emotion.current": {
-  character_id: string;
-  query?: string;
-};
+    "character_id": string;
+    "query"?: string;
+  };
   "settings.catalog": Record<string, never>;
   "settings.search": {
-  query: string;
-  limit?: number;
-};
+    "query": string;
+    "limit"?: number;
+  };
   "settings.reset": {
-  key?: string;
-  group?: string;
-  character_id?: string;
-};
+    "key"?: string;
+    "group"?: string;
+    "character_id"?: string;
+  };
   "settings.export": Record<string, never>;
+  "settings.import": {
+    "document": Record<string, unknown>;
+  };
+  "brain.status": {
+    "character_id": string;
+  };
+  "brain.reset": {
+    "character_id": string;
+  };
+  "telemetry.status": Record<string, never>;
+  "telemetry.flush": Record<string, never>;
+  "supervisor.status": Record<string, never>;
   "console.snapshot": unknown;
   "providers.add_provider": {
-  label: string;
-  base_url: string;
-  local?: boolean;
-  first_model?: string;
-};
+    "label": string;
+    "base_url": string;
+    "local"?: boolean;
+    "first_model"?: string;
+  };
   "providers.remove_provider": {
-  provider_id: string;
-};
+    "provider_id": string;
+  };
   "providers.add_route": {
-  provider_id: string;
-  model: string;
-  enabled?: boolean;
-};
+    "provider_id": string;
+    "model": string;
+    "enabled"?: boolean;
+  };
   "providers.remove_route": {
-  route_id: string;
-};
+    "route_id": string;
+  };
   "vision.get_state": unknown;
   "vision.set_eye_enabled": unknown;
   "vision.set_profile": unknown;
   "vision.set_monitor": unknown;
   "vision.set_budget": unknown;
   "vision.allow_window": unknown;
-  "vision.capture_attachment": unknown;
+  "vision.capture_attachment": {
+    "user_confirmed": true;
+  };
   "chat.activity_snapshot": unknown;
   "chat.get_turn_attachments": {
-  session_id: string;
-  character_id: string;
-  conversation_id: string;
-  turn_id: string;
-};
+    "session_id": string;
+    "character_id": string;
+    "conversation_id": string;
+    "turn_id": string;
+  };
   "console.clear": unknown;
   "coding.stop": unknown;
   "chat.update_conversation": {
-  conversation_id: string;
-  character_id: string;
-  title?: string;
-  pinned?: boolean;
-};
+    "conversation_id": string;
+    "character_id": string;
+    "title"?: string;
+    "pinned"?: boolean;
+  };
   "chat.export_transcript": {
-  conversation_id: string;
-  character_id: string;
-};
+    "conversation_id": string;
+    "character_id": string;
+  };
   "voice.devices": {
-  direction?: "input" | "output";
-};
+    "direction"?: "input" | "output";
+  };
   "voice.levels": Record<string, never>;
   "voice.events": {
-  limit?: number;
-};
+    "limit"?: number;
+  };
   "voice.model_catalog": Record<string, never>;
   "voice.install_model": {
-  engine_id: string;
-  model_id: string;
-};
+    "engine_id": string;
+    "model_id": string;
+  };
   "voice.cancel_model_install": Record<string, never>;
   "voice.transcribe_file": {
-  filename: string;
-  audio_b64: string;
-};
+    "filename": string;
+    "audio_b64": string;
+  };
+  "coding.start": unknown;
+  "coding.approve": unknown;
+  "project.list": Record<string, never>;
+  "project.add": {
+    "path": string;
+    "name"?: string;
+  };
+  "project.remove": {
+    "project_id": string;
+  };
+  "project.select": {
+    "project_id": string;
+  };
 }
 
 export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
