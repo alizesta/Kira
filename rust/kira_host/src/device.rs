@@ -1042,10 +1042,17 @@ where
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
                     }
-                    for (key, value) in &updates {
-                        command_settings.with(|store| store.set(key, json!(value), None))
-                            .map_err(|_| IpcError::new("voice.settings", "Audio device selection could not be saved.", false))?;
-                    }
+                    let settings_batch = updates
+                        .iter()
+                        .map(|(key, value)| ((*key).to_owned(), json!(value)))
+                        .collect::<std::collections::BTreeMap<_, _>>();
+                    command_settings
+                        .with(|store| store.set_many(&settings_batch, None))
+                        .map_err(|_| IpcError::new(
+                            "voice.settings",
+                            "Audio device selection could not be saved.",
+                            false,
+                        ))?;
                     Ok(json!({"operation": operation, "updated": updates.iter().map(|(key, _)| *key).collect::<Vec<_>>()}))
                 }
                 "mute" | "unmute" | "set_muted" => {
