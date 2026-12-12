@@ -5,6 +5,7 @@ use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 
 pub const VOICE_KEYS: [&str; 26] = [
     "voice_engine",
@@ -71,18 +72,18 @@ where
                     false,
                 ));
             }
-            // validate every value first so a bad entry cannot leave a half-applied update
-            let mut written = Vec::new();
-            for (k, v) in &values {
-                h.with(|st| st.set(k, v.clone(), None)).map_err(|e| {
+            let batch: BTreeMap<String, Value> = values.into_iter().collect();
+            let written = h.with(|st| st.set_many(&batch, None))
+                .map_err(|error| {
                     IpcError::new(
                         "invalid_payload",
-                        &format!("{k}: {}", e.safe_message()),
+                        error.safe_message(),
                         false,
                     )
-                })?;
-                written.push(k.clone());
-            }
+                })?
+                .into_iter()
+                .map(|result| result.key)
+                .collect::<Vec<_>>();
             Ok(json!({"written": written, "values": snapshot()?}))
         }),
     )
