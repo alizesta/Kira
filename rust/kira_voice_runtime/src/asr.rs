@@ -33,11 +33,19 @@ fn report_exit(observer: &AsrExitObserver, kind: AsrExitKind, name: &'static str
     }));
 }
 
-struct AsrWorkerExitGuard(AsrExitObserver);
+struct AsrWorkerExitGuard {
+    observer: AsrExitObserver,
+    worker_name: &'static str,
+}
 
 impl Drop for AsrWorkerExitGuard {
     fn drop(&mut self) {
-        report_exit(&self.0, AsrExitKind::NativeWorker, "sherpa_asr_worker", None);
+        report_exit(
+            &self.observer,
+            AsrExitKind::NativeWorker,
+            self.worker_name,
+            None,
+        );
     }
 }
 
@@ -400,7 +408,10 @@ fn spawn_host(config: &SherpaAsrConfig, exit_observer: AsrExitObserver) -> Resul
     if let Err(error) = thread::Builder::new()
         .name("Kira-Sherpa-ASR-IPC".to_owned())
         .spawn(move || {
-            let _exit_guard = AsrWorkerExitGuard(ipc_exit_observer);
+            let _exit_guard = AsrWorkerExitGuard {
+                observer: ipc_exit_observer,
+                worker_name: "sherpa_asr_ipc_reader",
+            };
             let mut reader = io::BufReader::new(stdout);
             loop {
                 match read_bounded_line(&mut reader) {
@@ -473,7 +484,10 @@ fn asr_worker(
     inference_duration_ns: Arc<DiagnosticRing>,
     exit_observer: AsrExitObserver,
 ) {
-    let _exit_guard = AsrWorkerExitGuard(Arc::clone(&exit_observer));
+    let _exit_guard = AsrWorkerExitGuard {
+        observer: Arc::clone(&exit_observer),
+        worker_name: "sherpa_asr_worker",
+    };
     let mut host: Option<HostProcess> = None;
     let mut pending_jobs = VecDeque::with_capacity(2);
     let mut pending_cancellations = HashSet::new();
