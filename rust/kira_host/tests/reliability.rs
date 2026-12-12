@@ -1,0 +1,247 @@
+use kira_host::bootstrap::{Host, HostConfig};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+
+fn call(host: &Host, command: &str, payload: Value) -> Value {
+    let request = json!({
+        "protocol_version": 1,
+        "request_id": format!("krp029-{}-{}", command, NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)),
+        "command": command,
+        "payload": payload
+    });
+    serde_json::from_str(&host.handle(&request.to_string()))
+        .expect("Host returns a JSON response")
+}
+
+fn fake_ollama(body: &'static str, delay: Duration) -> (String, Arc<AtomicBool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
+    let url = format!("http://{}", listener.local_addr().expect("listener address"));
+    let accepted = Arc::new(AtomicBool::new(false));
+    let server_accepted = Arc::clone(&accepted);
+    std::thread::spawn(move || {
+        for connection in listener.incoming().flatten() {
+            let mut connection = connection;
+            connection
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .ok();
+            let mut request = [0u8; 16 * 1024];
+            let _ = connection.read(&mut request);
+            server_accepted.store(true, Ordering::Release);
+            if !delay.is_zero() {
+                std::thread::sleep(delay);
+            }
+            let _ = connection.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    (url, accepted)
+}
+
+fn create_active_session(host: &Host, character: &str) -> (String, String) {
+    let session = call(host, "session.create", json!({"character_id": character}));
+    assert_eq!(session["ok"], true, "{session}");
+    let session_id = session["payload"]["session_id"]
+        .as_str()
+        .expect("session id")
+        .to_owned();
+    let conversation = call(
+        host,
+        "chat.create_conversation",
+        json!({"character_id": character, "title": format!("{character} KRP-029 soak")}),
+    );
+    assert_eq!(conversation["ok"], true, "{conversation}");
+    let conversation_id = conversation["payload"]["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    let activated = call(
+        host,
+        "session.activate",
+        json!({
+            "character_id": character,
+            "session_id": session_id,
+            "conversation_id": conversation_id
+        }),
+    );
+    assert_eq!(activated["ok"], true, "{activated}");
+    (session_id, conversation_id)
+}
+
+fn percentile(mut samples: Vec<Duration>, percentile: usize) -> Duration {
+    samples.sort_unstable();
+    let index = ((samples.len() - 1) * percentile.min(100)) / 100;
+    samples[index]
+}
+
+#[test]
+fn host_streaming_latency_and_long_session_soak_stay_bounded() {
+    const TURNS: usize = 20;
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let body = "{\"message\":{\"content\":\"stream-\"},\"done\":false}\n{\"message\":{\"content\":\"ok\"},\"done\":true}\n";
+    let (ollama_url, _) = fake_ollama(body, Duration::ZERO);
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.ollama_url = ollama_url;
+    config.network_policy = Some("local_only".into());
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+    let (session_id, conversation_id) = create_active_session(&host, "kira");
+
+    let mut first_chunk_samples = Vec::with_capacity(TURNS);
+    let mut total_samples = Vec::with_capacity(TURNS);
+    for turn in 0..TURNS {
+        let marker = format!("KRP029-SOAK-{turn:03}");
+        let started = Instant::now();
+        let submitted = call(
+            &host,
+            "chat.submit_message",
+            json!({
+                "character_id": "kira",
+                "session_id": session_id,
+                "conversation_id": conversation_id,
+                "text": marker
+            }),
+        );
+        assert_eq!(submitted["ok"], true, "{submitted}");
+        let request_id = submitted["payload"]["request_id"]
+            .as_str()
+            .expect("request id")
+            .to_owned();
+
+        let mut first_chunk = None;
+        let mut completed = false;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < deadline && !completed {
+            for line in host.drain_events("krp029-stream-soak") {
+                if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                    if event["payload"]["request_id"] == request_id
+                        && event["event_type"] == "stream_chunk_received"
+                        && first_chunk.is_none()
+                    {
+                        first_chunk = Some(started.elapsed());
+                    }
+                    if event["payload"]["request_id"] == request_id
+                        && event["event_type"] == "request_completed"
+                    {
+                        assert_eq!(event["payload"]["content"], "stream-ok");
+                        completed = true;
+                    }
+                    assert_ne!(
+                        event["event_type"],
+                        "request_failed",
+                        "unexpected Chat failure: {event}"
+                    );
+                }
+            }
+            if !completed {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert!(completed, "turn {turn} did not complete");
+        first_chunk_samples.push(first_chunk.expect("at least one streamed chunk"));
+        total_samples.push(started.elapsed());
+    }
+
+    let history = call(
+        &host,
+        "chat.get_messages",
+        json!({"character_id": "kira", "conversation_id": conversation_id, "limit": 200}),
+    );
+    assert_eq!(history["ok"], true, "{history}");
+    let messages = history["payload"]["messages"]
+        .as_array()
+        .expect("soak transcript");
+    assert_eq!(messages.len(), TURNS * 2, "each turn persists user and assistant messages");
+
+    let first_p50 = percentile(first_chunk_samples.clone(), 50);
+    let first_p95 = percentile(first_chunk_samples, 95);
+    let total_p50 = percentile(total_samples.clone(), 50);
+    let total_p95 = percentile(total_samples, 95);
+    eprintln!(
+        "KRP-029 streaming soak: turns={TURNS} first_chunk_p50={first_p50:?} first_chunk_p95={first_p95:?} total_p50={total_p50:?} total_p95={total_p95:?}"
+    );
+    assert!(first_p95 < Duration::from_secs(3), "first-chunk p95: {first_p95:?}");
+    assert!(total_p95 < Duration::from_secs(5), "turn p95: {total_p95:?}");
+
+    host.close();
+    runtime.shutdown();
+}
+
+#[test]
+fn host_chat_queue_admission_is_bounded_per_session() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let body = "{\"message\":{\"content\":\"queued\"},\"done\":true}\n";
+    let (ollama_url, accepted) = fake_ollama(body, Duration::from_millis(700));
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.ollama_url = ollama_url;
+    config.network_policy = Some("local_only".into());
+    config.news_offline = true;
+    config.max_pending = 2;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+    let (session_id, conversation_id) = create_active_session(&host, "ren");
+
+    let submit = |text: &str| {
+        call(
+            &host,
+            "chat.submit_message",
+            json!({
+                "character_id": "ren",
+                "session_id": session_id,
+                "conversation_id": conversation_id,
+                "text": text
+            }),
+        )
+    };
+    let first = submit("queue-active");
+    assert_eq!(first["ok"], true, "{first}");
+    let first_id = first["payload"]["request_id"].as_str().expect("first request id").to_owned();
+
+    let accepted_deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < accepted_deadline && !accepted.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(accepted.load(Ordering::Acquire), "first request reached fake provider");
+
+    let second = submit("queue-pending-1");
+    let third = submit("queue-pending-2");
+    let overflow = submit("queue-overflow");
+    assert_eq!(second["ok"], true, "{second}");
+    assert_eq!(second["payload"]["status"], "queued");
+    assert_eq!(third["ok"], true, "{third}");
+    assert_eq!(third["payload"]["status"], "queued");
+    assert_eq!(overflow["ok"], false, "{overflow}");
+    assert_eq!(overflow["error"]["code"], "rate_limited");
+
+    let expected_ids = [
+        first_id,
+        second["payload"]["request_id"].as_str().expect("second request id").to_owned(),
+        third["payload"]["request_id"].as_str().expect("third request id").to_owned(),
+    ];
+    let mut completed = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline && completed.len() < expected_ids.len() {
+        for line in host.drain_events("krp029-queue-bound") {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                if event["event_type"] == "request_completed"
+                    && expected_ids.iter().any(|id| event["payload"]["request_id"] == *id)
+                {
+                    completed.push(event["payload"]["request_id"].as_str().unwrap_or_default().to_owned());
+                }
+            }
+        }
+        if completed.len() < expected_ids.len() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert_eq!(completed.len(), expected_ids.len(), "all admitted requests drain in FIFO order");
+    assert_eq!(completed, expected_ids, "per-session queue preserves FIFO order");
+
+    host.close();
+    runtime.shutdown();
+}
