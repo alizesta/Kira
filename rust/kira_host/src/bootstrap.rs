@@ -820,7 +820,7 @@ impl Host {
         crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
         crate::chat::register(&mut dispatcher, chat)?;
         let console = Arc::new(crate::device::ConsoleLog::default());
-        crate::device::register_with_mic_factory(
+        crate::device::register_with_mic_factory_and_crash_evidence(
             &mut dispatcher,
             settings_handle.clone(),
             console.clone(),
@@ -830,6 +830,7 @@ impl Host {
             cfg.data_dir.clone(),
             capture.clone(),
             cfg.mic_test_factory.as_ref().map(|f| f.0.clone()).unwrap_or_else(crate::mic_test::real_factory),
+            Some(crash_evidence.clone()),
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, news)?;
