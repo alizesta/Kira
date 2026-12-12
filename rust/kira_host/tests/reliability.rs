@@ -74,6 +74,59 @@ fn create_active_session(host: &Host, character: &str) -> (String, String) {
     (session_id, conversation_id)
 }
 
+#[derive(Debug)]
+struct ProcessMemorySample {
+    resident_bytes: u64,
+    peak_resident_bytes: u64,
+    private_bytes: u64,
+}
+
+#[cfg(target_os = "linux")]
+fn process_memory_sample() -> Option<ProcessMemorySample> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let kib = |key: &str| -> Option<u64> {
+        status
+            .lines()
+            .find(|line| line.starts_with(key))?
+            .split_whitespace()
+            .nth(1)?
+            .parse::<u64>()
+            .ok()
+            .map(|value| value.saturating_mul(1024))
+    };
+    Some(ProcessMemorySample {
+        resident_bytes: kib("VmRSS:")?,
+        peak_resident_bytes: kib("VmHWM:")?,
+        private_bytes: kib("RssAnon:")?,
+    })
+}
+
+#[cfg(windows)]
+fn process_memory_sample() -> Option<ProcessMemorySample> {
+    let script = format!(
+        "$p=Get-Process -Id {}; [pscustomobject]@{{resident_bytes=$p.WorkingSet64; peak_resident_bytes=$p.PeakWorkingSet64; private_bytes=$p.PrivateMemorySize64}} | ConvertTo-Json -Compress",
+        std::process::id()
+    );
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+    Some(ProcessMemorySample {
+        resident_bytes: value["resident_bytes"].as_u64()?,
+        peak_resident_bytes: value["peak_resident_bytes"].as_u64()?,
+        private_bytes: value["private_bytes"].as_u64()?,
+    })
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn process_memory_sample() -> Option<ProcessMemorySample> {
+    None
+}
+
 fn percentile(mut samples: Vec<Duration>, percentile: usize) -> Duration {
     samples.sort_unstable();
     let index = ((samples.len() - 1) * percentile.min(100)) / 100;
@@ -92,6 +145,7 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
     let (session_id, conversation_id) = create_active_session(&host, "kira");
+    let memory_before = process_memory_sample();
 
     let mut first_chunk_samples = Vec::with_capacity(TURNS);
     let mut total_samples = Vec::with_capacity(TURNS);
@@ -166,6 +220,9 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
     eprintln!(
         "KRP-029 streaming soak: turns={TURNS} first_chunk_p50={first_p50:?} first_chunk_p95={first_p95:?} total_p50={total_p50:?} total_p95={total_p95:?}"
     );
+    let memory_after = process_memory_sample();
+    eprintln!("KRP-029 process memory: before={memory_before:?} after={memory_after:?}");
+
     assert!(first_p95 < Duration::from_secs(3), "first-chunk p95: {first_p95:?}");
     assert!(total_p95 < Duration::from_secs(5), "turn p95: {total_p95:?}");
 
