@@ -21,6 +21,12 @@ Extended `rust/kira_app/tests/domain_parity.rs` to five behavior-level integrati
    - Verifies the resulting Kira/Ren/Mika enablement sets and the actual prompt text, not merely settings metadata.
    - Confirms all three Skills remain in one shared install library.
 
+3. `timeout_cancellation_and_restart_recovery_preserve_research_outcomes`
+   - Forces the bounded monotonic-time budget to expire without sleeping and verifies the session pauses with `time_budget`.
+   - Cancels a Ren session and verifies the `cancelled` pause state.
+   - Drops/reopens the SQLite repository and verifies those states survive; a previously Running Mika session is recovered as Paused because the process-local monotonic instant is not persisted.
+   - Resumes and completes the cancelled session, then verifies a late cancellation/begin operation cannot reopen a terminal Done session.
+
 4. `session_authority_keeps_character_conversation_and_request_ownership_isolated`
    - Opens independent Kira, Ren and Mika sessions through the real SessionManager.
    - Binds a conversation to Kira and verifies Ren/Mika cannot read or mutate it.
@@ -32,11 +38,6 @@ Extended `rust/kira_app/tests/domain_parity.rs` to five behavior-level integrati
    - Verifies each character's durable turn counter advances independently.
    - Resets only Ren and confirms Kira/Mika state remains unchanged.
    - Recreates the Runtime over the same data directory and verifies all three character states survive restart.
-3. `timeout_cancellation_and_restart_recovery_preserve_research_outcomes`
-   - Forces the bounded monotonic-time budget to expire without sleeping and verifies the session pauses with `time_budget`.
-   - Cancels a Ren session and verifies the `cancelled` pause state.
-   - Drops/reopens the SQLite repository and verifies those states survive; a previously Running Mika session is recovered as Paused because the process-local monotonic instant is not persisted.
-   - Resumes and completes the cancelled session, then verifies a late cancellation/begin operation cannot reopen a terminal Done session.
 
 The file reuses the existing public Research SQLite repository/store, Skills service, SessionManager and BrainRuntimeService APIs. No production code, Python caller, Tauri/Host wiring or other agent's files were changed for KRP-028.
 
