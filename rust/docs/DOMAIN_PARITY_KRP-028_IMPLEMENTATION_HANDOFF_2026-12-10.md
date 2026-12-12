@@ -7,7 +7,7 @@
 
 ## Scope delivered
 
-Extended `rust/kira_app/tests/domain_parity.rs` to five behavior-level integration tests (52 assertion macro invocations in source):
+Extended `rust/kira_app/tests/domain_parity.rs` to six behavior-level integration tests (63 assertion macro invocations in source):
 
 1. `research_success_failure_and_character_session_isolation_cover_kira_ren_mika`
    - Creates separate durable Research sessions for Kira, Ren and Mika using the same session identifier, plus a second Kira session.
@@ -39,6 +39,12 @@ Extended `rust/kira_app/tests/domain_parity.rs` to five behavior-level integrati
    - Resets only Ren and confirms Kira/Mika state remains unchanged.
    - Recreates the Runtime over the same data directory and verifies all three character states survive restart.
 
+6. `emotion_state_is_character_scoped_and_survives_runtime_restart`
+   - Starts the real MemoryEmotionServices composition with Kira, Ren and Mika profiles and a deterministic clock.
+   - Applies a typed "thank you" user signal only to Kira and checks the relationship projection changes only for Kira.
+   - Verifies Ren and Mika retain their independent baselines.
+   - Shuts down and recreates the Runtime over the same Emotion/Memory directories, then verifies all three projections recover their expected per-character values.
+
 The file reuses the existing public Research SQLite repository/store, Skills service, SessionManager and BrainRuntimeService APIs. No production code, Python caller, Tauri/Host wiring or other agent's files were changed for KRP-028.
 
 ## Verification actually performed
@@ -59,9 +65,9 @@ cargo clippy --locked -p kira-app --all-targets -- -D warnings
 
 - Extend behavior contracts across the remaining domains (Chat/Memory/Emotion/Settings/Voice/Vision/Diagnostics/Capabilities/MCP/Host IPC), using each domain owner's existing ports rather than adding duplicate services.
 - Add failure/timeout/cancellation/recovery contracts for providers, Chat streams, Runtime shutdown and native worker faults where the real adapters are available.
-- Prove cross-session and cross-character isolation through the actual Host/IPC composition, including user data persistence and migration. Current Research/Skills/Session/Brain tests are library-level integrations, not full desktop acceptance.
+- Prove cross-session and cross-character isolation through the actual Host/IPC composition, including user data persistence and migration. Current Research/Skills/Session/Brain/Emotion tests are library-level integrations, not full desktop acceptance.
 - Run deterministic property/fault tests and the supported workspace suite; include Windows-specific path, SQLite and lifecycle acceptance.
-- Coordinate remaining domain slices with their current owners. Do not modify another agent's in-progress implementation or claim parity based only on the five new tests.
+- Coordinate remaining domain slices with their current owners. Do not modify another agent's in-progress implementation or claim parity based only on the six new tests.
 
 ## Rollback
 
