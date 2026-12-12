@@ -37,6 +37,10 @@ const WORDS = {
     wav:"آزمایش فایل WAV", chooseWav:"انتخاب فایل WAV (حداکثر ۱۰ مگابایت)",
     transcribe:"تبدیل گفتار به متن", transcribing:"در حال پردازش فایل…",
     transcribeUnavailable:"پردازش فایل تا زمان تکمیل مجوز و سرویس STT در دسترس نیست.",
+    wavLocalOnly:"پردازش فقط با موتور محلی انجام می‌شود و فایل به سرویس ابری ارسال نمی‌شود.",
+    wavConsent:"تأیید می‌کنم این فایل صوتی برای تبدیل گفتار به متن پردازش شود.",
+    wavConsentRequired:"برای شروع پردازش، تأیید استفاده از فایل صوتی لازم است.",
+    modelInstalled:"مدل نصب شده است", modelMissing:"مدل نصب نشده است",
     transcript:"متن تشخیص داده‌شده", transcriptPending:"نتیجه پس از پایان پردازش نمایش داده می‌شود.",
     diagnostics:"وضعیت Runtime و Diagnostics", backend:"Backend", python:"Python",
     rust:"Rust", switchBackend:"تغییر Backend", backendUnavailable:"تغییر Backend در Host فعلی پشتیبانی نمی‌شود.", copy:"کپی Diagnostics",
@@ -80,6 +84,10 @@ const WORDS = {
     wav:"WAV file test", chooseWav:"Choose WAV file (maximum 10 MB)",
     transcribe:"Transcribe file", transcribing:"Processing file…",
     transcribeUnavailable:"File transcription is unavailable until the STT service and approval flow are implemented.",
+    wavLocalOnly:"Processing runs through the local ASR engine; the audio file is not sent to a cloud service.",
+    wavConsent:"I confirm that this audio file may be processed for speech recognition.",
+    wavConsentRequired:"Confirm audio processing before starting transcription.",
+    modelInstalled:"Model installed", modelMissing:"Model not installed",
     transcript:"Recognized text", transcriptPending:"The result will appear when processing finishes.",
     diagnostics:"Runtime status and diagnostics", backend:"Backend", python:"Python",
     rust:"Rust", switchBackend:"Switch backend", backendUnavailable:"Backend switching is not supported by the current Host.", copy:"Copy diagnostics",
@@ -215,6 +223,7 @@ export default function VoicePage() {
   const [muted, setMuted] = useState(false);
   const [modelInstalling, setModelInstalling] = useState(false);
   const [wavFile, setWavFile] = useState(null);
+  const [wavConsent, setWavConsent] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [sampleText, setSampleText] = useState(t.sampleText);
@@ -261,7 +270,17 @@ export default function VoicePage() {
       setDevices(list);
       setDeviceInventoryAvailable(deviceSnapshot.available === true);
       const catalogSnapshot = record(nextCatalog);
-      setCatalog(Array.isArray(nextCatalog) ? nextCatalog : Array.isArray(catalogSnapshot.models) ? catalogSnapshot.models : []);
+      const modelRows = Array.isArray(catalogSnapshot.models) ? catalogSnapshot.models : [];
+      const engines = new Map();
+      for (const model of modelRows) {
+        const engineId = String(model.engine_id || "").trim();
+        const modelId = String(model.model_id || model.id || "").trim();
+        if (!engineId || !modelId) continue;
+        if (!engines.has(engineId)) engines.set(engineId, { id: engineId, label: engineId === "shenava" ? "Shenava" : engineId, models: [] });
+        engines.get(engineId).models.push({ id: modelId, label: String(model.label || modelId), installed: model.installed === true });
+      }
+      setCatalog(Array.isArray(nextCatalog) ? nextCatalog : [...engines.values()]);
+      setModelInstalling(catalogSnapshot.install?.running === true);
       setCatalogAvailable(catalogSnapshot.available !== false);
       deviceFingerprintRef.current = list
         .map(item => String(item.direction) + "|" + String(item.endpoint?.stable_key || item.endpoint?.name || "") + "|" + String(item.setting_value || ""))
@@ -647,6 +666,10 @@ export default function VoicePage() {
 
   const transcribeWav = async () => {
     if (!wavFile) return;
+    if (!wavConsent) {
+      setError(t.wavConsentRequired);
+      return;
+    }
     if (!wavFile.name.toLowerCase().endsWith(".wav")) {
       setError(t.wavOnly);
       return;
@@ -770,6 +793,9 @@ export default function VoicePage() {
     value: String(item.id),
     label: String(item.label || item.id) + (item.size_mb ? " · " + item.size_mb + " MB" : "")
   }));
+  const selectedModelId = String(settings.local_voice_asr_model || selectedEngine?.default_model || "");
+  const selectedModel = selectedEngine?.models?.find(item => item.id === selectedModelId);
+  const selectedModelInstalled = selectedModel?.installed === true;
   if (!modelOptions.length && selectedEngine?.default_model) {
     modelOptions.push({ value: selectedEngine.default_model, label: selectedEngine.default_model });
   }
@@ -1010,10 +1036,22 @@ export default function VoicePage() {
         <div className="kira-voice-field">
           <span>{t.chooseWav}</span>
           <input type="file" aria-label={t.chooseWav} accept=".wav,audio/wav" disabled={globalBusy || transcribing}
-            onChange={event => setWavFile(event.target.files?.[0] || null)} />
+            onChange={event => {
+              setWavFile(event.target.files?.[0] || null);
+              setWavConsent(false);
+              setTranscript("");
+              setError("");
+            }} />
         </div>
-        <GlassButton disabled>{t.transcribe}</GlassButton>
-        <small>{t.transcribeUnavailable}</small>
+        <p className="kira-voice-note">{t.wavLocalOnly}</p>
+        <label className="kira-voice-field">
+          <input type="checkbox" checked={wavConsent} disabled={globalBusy || transcribing || !wavFile}
+            onChange={event => setWavConsent(event.target.checked)} />
+          <span>{t.wavConsent}</span>
+        </label>
+        <small>{selectedModelInstalled ? t.modelInstalled : t.modelMissing}</small>
+        <GlassButton disabled={globalBusy || !wavFile || !wavConsent || !selectedModelInstalled || transcribing}
+          onClick={() => void transcribeWav()}>{transcribing ? t.transcribing : t.transcribe}</GlassButton>
         {transcript && <div className="kira-voice-transcript"><strong>{t.transcript}</strong><p>{transcript}</p></div>}
         {transcribing && <small>{t.transcriptPending}</small>}
       </GlassPanel>
