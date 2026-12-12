@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "catalogue:dev": "npm run dev --workspace @kira/component-catalogue",
     "catalogue:build": "npm run build --workspace @kira/component-catalogue",
-    "tauri:dev": "tauri dev --config ../ui-spike/src-tauri/tauri.conf.json",
-    "tauri:build": "tauri build --config ../ui-spike/src-tauri/tauri.conf.json",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "test": "node --test"
   },
   "dependencies": {

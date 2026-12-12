@@ -1,13 +1,13 @@
 {
-  "$schema": "../../ui/node_modules/@tauri-apps/cli/config.schema.json",
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Kira",
   "version": "0.1.0",
-  "identifier": "com.kira.ui.platformspike",
+  "identifier": "com.kira.desktop",
   "build": {
-    "beforeDevCommand": "npm --prefix ../ui run dev",
+    "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "npm --prefix ../ui run build",
-    "frontendDist": "../../ui/dist"
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
   },
   "app": {
     "withGlobalTauri": true,
