@@ -244,11 +244,32 @@ function makeRecorder(phase, notes, glassTier) {
     queueNextFrameLatency("streaming", now);
   };
 
+  let frameTick = now => {
+    active.rafId = 0;
+    if (document.visibilityState !== "visible") {
+      active.lastFrameAt = null;
+      return;
+    }
+    if (active.lastFrameAt !== null) {
+      const interval = now - active.lastFrameAt;
+      if (Number.isFinite(interval) && interval > 0) boundedPush(active.frameIntervals, interval);
+    }
+    active.lastFrameAt = now;
+    active.rafId = requestAnimationFrame(frameTick);
+  };
+
   const onVisibility = () => {
     boundedPush(active.visibilityChanges, {
       atMs: performance.now() - active.startedPerf,
       state: document.visibilityState
     }, 1000);
+    if (document.visibilityState === "visible") {
+      if (!active.rafId) active.rafId = requestAnimationFrame(frameTick);
+    } else {
+      if (active.rafId) cancelAnimationFrame(active.rafId);
+      active.rafId = 0;
+      active.lastFrameAt = null;
+    }
   };
 
   addListener(document, "input", onInput, true);
@@ -284,15 +305,7 @@ function makeRecorder(phase, notes, glassTier) {
     }
   }
 
-  const frameTick = now => {
-    if (active.lastFrameAt !== null) {
-      const interval = now - active.lastFrameAt;
-      if (Number.isFinite(interval) && interval > 0) boundedPush(active.frameIntervals, interval);
-    }
-    active.lastFrameAt = now;
-    active.rafId = requestAnimationFrame(frameTick);
-  };
-  active.rafId = requestAnimationFrame(frameTick);
+  if (document.visibilityState === "visible") active.rafId = requestAnimationFrame(frameTick);
   return active;
 }
 
