@@ -2331,8 +2331,8 @@ mod tests {
         let events: Arc<dyn SettingsChangeSink> = log.clone();
         let mut service = open_service(MemoryRepository::default(), Some(events));
         let mut values = BTreeMap::new();
-        values.insert("appearance.glow".to_owned(), serde_json::json!(false));
-        values.insert("voice_volume".to_owned(), serde_json::json!(0.5));
+        values.insert("enabled".to_owned(), serde_json::json!(false));
+        values.insert("temperature".to_owned(), serde_json::json!(0.5));
 
         let revision_before = service.revision();
         let results = service.set_many(&values, None).expect("batch write");
