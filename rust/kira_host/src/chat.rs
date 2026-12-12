@@ -203,6 +203,33 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Start a detached worker, or run the same task inline if the OS refuses thread creation.
+/// The shared slot preserves ownership of the task across the failed spawn attempt.
+fn spawn_or_run_inline(
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
+    task: Box<dyn FnOnce() + Send>,
+) -> bool {
+    let pending = Arc::new(Mutex::new(Some(task)));
+    let worker_pending = Arc::clone(&pending);
+    let worker: Box<dyn FnOnce() + Send> = Box::new(move || {
+        if let Some(task) = lock(&worker_pending).take() {
+            task();
+        }
+    });
+    match spawn(worker) {
+        Ok(handle) => {
+            drop(handle);
+            true
+        }
+        Err(_) => {
+            if let Some(task) = lock(&pending).take() {
+                task();
+            }
+            false
+        }
+    }
+}
+
 
 fn unix_now() -> f64 {
     std::time::SystemTime::now()
@@ -449,21 +476,18 @@ impl ChatService {
                 );
                 let me = Arc::clone(self);
                 let worker_evidence = lock(&self.crash_evidence).clone();
-                let thread_evidence = worker_evidence.clone();
-                let thread_job = job.clone();
-                let spawned = std::thread::Builder::new()
-                    .name(format!("kira-chat-{}", rid_text))
-                    .spawn(move || {
-                        let _exit_guard = ChatWorkerExitGuard(thread_evidence);
-                        me.worker(thread_job);
-                    });
-                if spawned.is_err() {
-                    // The queue already owns this request as its active lane item. If the OS
-                    // cannot create a worker thread, run the same FIFO worker inline rather
-                    // than leaving the request permanently active with no terminal event.
-                    let _exit_guard = ChatWorkerExitGuard(worker_evidence);
-                    Arc::clone(self).worker(job);
-                }
+                // The queue already owns this request as its active lane item. If the OS
+                // cannot create a worker thread, run the same FIFO worker loop inline rather
+                // than leaving the request permanently active with no terminal event.
+                let _ = spawn_or_run_inline(
+                    |task| std::thread::Builder::new()
+                        .name(format!("kira-chat-{rid_text}"))
+                        .spawn(task),
+                    Box::new(move || {
+                        let _exit_guard = ChatWorkerExitGuard(worker_evidence);
+                        me.worker(job);
+                    }),
+                );
                 Ok(json!({"request_id": rid_text, "status": "dispatched"}))
             }
             Ok(Submission::Queued) => {
@@ -899,4 +923,36 @@ pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String>
         Box::new(move |r| s2.turn_attachments(r)),
     )?;
     d.register("chat.submit_message", Box::new(move |r| svc.submit(r)))
+}
+
+
+#[cfg(test)]
+mod worker_spawn_tests {
+    use super::spawn_or_run_inline;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn chat_worker_runs_inline_when_thread_creation_fails() {
+        let ran = Arc::new(AtomicBool::new(false));
+        let task_ran = Arc::clone(&ran);
+        let spawned = spawn_or_run_inline(
+            |_| Err(std::io::Error::new(std::io::ErrorKind::Other, "simulated spawn failure")),
+            Box::new(move || task_ran.store(true, Ordering::SeqCst)),
+        );
+        assert!(!spawned);
+        assert!(ran.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn chat_worker_runs_on_the_spawned_thread_when_creation_succeeds() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = spawn_or_run_inline(
+            |task| std::thread::Builder::new().spawn(task),
+            Box::new(move || { let _ = tx.send(()); }),
+        );
+        assert!(spawned);
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .expect("spawned worker should execute");
+    }
 }
