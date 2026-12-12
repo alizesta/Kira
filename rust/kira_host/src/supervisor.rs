@@ -359,6 +359,43 @@ mod tests {
     }
 
     #[test]
+    fn supervisor_rollback_requires_current_intent_and_one_shot_owner_approval() {
+        use kira_capability::authorize::{AuthContext, Authorizer, Decision, Deny};
+
+        let mut catalogue = Catalogue::new();
+        register_capabilities(&mut catalogue).unwrap();
+        let authorizer = Authorizer::new(catalogue, 1);
+        let mut context = AuthContext {
+            character_id: "kira".into(),
+            session_id: "session-1".into(),
+            run_id: "run-1".into(),
+            workspace: None,
+            user_text: "check the system status".into(),
+        };
+        let args = Args::new();
+
+        assert_eq!(
+            authorizer.authorize(&context, "supervisor.rollback", &args),
+            Decision::Deny(Deny::IntentRequired)
+        );
+
+        context.user_text = "rollback the staged deployment".into();
+        let digest = match authorizer.authorize(&context, "supervisor.rollback", &args) {
+            Decision::RequireApproval { digest, .. } => digest,
+            other => panic!("expected owner approval, got {other:?}"),
+        };
+        authorizer.grant("session-1", &digest);
+        assert!(matches!(
+            authorizer.authorize(&context, "supervisor.rollback", &args),
+            Decision::Allow(_)
+        ));
+        assert!(matches!(
+            authorizer.authorize(&context, "supervisor.rollback", &args),
+            Decision::RequireApproval { .. }
+        ));
+    }
+
+    #[test]
     fn supervisor_bundle_and_commit_arguments_are_strict() {
         let valid: Args = serde_json::from_value(json!({"bundle_id":"bundle-2026.12"})).unwrap();
         assert_eq!(validated_bundle_id(&valid).unwrap(), "bundle-2026.12");
