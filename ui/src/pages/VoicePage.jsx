@@ -18,7 +18,7 @@ const WORDS = {
     unavailable:"برای استفاده از این صفحه، WebShell دسکتاپ باید به Core متصل باشد.",
     connecting:"در حال اتصال به Voice Runtime…", connected:"اتصال به Core برقرار است",
     refresh:"به‌روزرسانی", route:"مسیر مکالمه", local:"محلی", live:"Gemini Live",
-    start:"شروع مکالمه", stop:"توقف مکالمه", idle:"آماده", active:"فعال",
+    start:"شروع مکالمه", stop:"توقف مکالمه", mute:"قطع میکروفن", unmute:"وصل کردن میکروفن", idle:"آماده", active:"فعال",
     routeReason:"علت انتخاب مسیر", devices:"دستگاه‌های صوتی", input:"میکروفن",
     output:"بلندگو", choose:"انتخاب دستگاه", noDevices:"دستگاهی شناسایی نشد",
     micTest:"تست میکروفن", startMicTest:"شروع تست", stopMicTest:"توقف تست",
@@ -61,7 +61,7 @@ const WORDS = {
     unavailable:"The desktop WebShell must be connected to Core to use this page.",
     connecting:"Connecting to Voice Runtime…", connected:"Connected to Core",
     refresh:"Refresh", route:"Conversation route", local:"Local", live:"Gemini Live",
-    start:"Start conversation", stop:"Stop conversation", idle:"Ready", active:"Active",
+    start:"Start conversation", stop:"Stop conversation", mute:"Mute microphone", unmute:"Unmute microphone", idle:"Ready", active:"Active",
     routeReason:"Route reason", devices:"Audio devices", input:"Microphone",
     output:"Speaker", choose:"Select device", noDevices:"No device was detected",
     micTest:"Microphone test", startMicTest:"Start test", stopMicTest:"Stop test",
@@ -212,6 +212,7 @@ export default function VoicePage() {
   const [deviceInventoryAvailable, setDeviceInventoryAvailable] = useState(null);
   const [events, setEvents] = useState([]);
   const [micTest, setMicTest] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [modelInstalling, setModelInstalling] = useState(false);
   const [wavFile, setWavFile] = useState(null);
   const [transcribing, setTranscribing] = useState(false);
@@ -509,6 +510,7 @@ export default function VoicePage() {
     try {
       await call("voice.update_settings", { values: { voice_engine: route } });
       await call("voice.command", { operation: "start", route });
+      setMuted(false);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Voice route failed.");
@@ -522,10 +524,30 @@ export default function VoicePage() {
     setError("");
     try {
       await call("voice.command", { operation: "stop_primary" });
+      setMuted(false);
       setMicTest(false);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not stop Voice.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const toggleMute = async () => {
+    if (!routeActive || busy) return;
+    const nextMuted = !muted;
+    setBusy("mute");
+    setError("");
+    try {
+      const result = record(await call("voice.command", {
+        operation: "set_muted",
+        muted: nextMuted
+      }));
+      if (result.muted !== nextMuted) throw new Error(fa ? "وضعیت میکروفن تأیید نشد." : "The microphone mute state was not confirmed.");
+      setMuted(nextMuted);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "تغییر وضعیت میکروفن ناموفق بود." : "Could not change microphone mute state."));
     } finally {
       setBusy("");
     }
@@ -800,6 +822,7 @@ export default function VoicePage() {
         <div className="kira-voice-actions">
           <GlassButton tone="accent" disabled={globalBusy || routeActive || micTestActive || status?.speaker_active} onClick={() => void setRoute(selectedRoute)}>{t.start}</GlassButton>
           <GlassButton tone="quiet" disabled={globalBusy || !routeActive} onClick={() => void stopRoute()}>{t.stop}</GlassButton>
+          <GlassButton tone="quiet" disabled={globalBusy || !routeActive} aria-pressed={muted} onClick={() => void toggleMute()}>{muted ? t.unmute : t.mute}</GlassButton>
         </div>
       </GlassPanel>
 
