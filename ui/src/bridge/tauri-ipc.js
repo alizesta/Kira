@@ -51,11 +51,12 @@ export async function call(command, payload = {}, characterId) {
     throw new BridgeCallError({ code: "bridge_unavailable", message: "Kira Core is not connected.", recoverable: true });
   }
   const requestId = newRequestId();
+  const scope = characterId ?? (payload && typeof payload === "object" ? payload.character_id : undefined);
   const request = {
     protocol_version: 1,
     request_id: requestId,
     command,
-    ...(characterId ? { character_id: characterId } : {}),
+    ...(typeof scope === "string" && scope ? { character_id: scope } : {}),
     payload: payload ?? {}
   };
   let raw;

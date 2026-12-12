@@ -56,3 +56,13 @@ test("subscribes to the scoped Host event channel and releases the native listen
     assert.equal(released, true);
   });
 });
+
+test("infers the transport scope from a character-scoped payload", async () => {
+  await withTauri({ core: { invoke: async (_command, args) => {
+    const request = JSON.parse(args.rawJson);
+    assert.equal(request.character_id, "ren");
+    return JSON.stringify({ protocol_version: 1, request_id: request.request_id, ok: true, payload: { result: true } });
+  } } }, async () => {
+    assert.equal(await call("emotion.current", { character_id: "ren" }), true);
+  });
+});
