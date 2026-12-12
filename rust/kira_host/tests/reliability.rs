@@ -283,7 +283,7 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let fake_server = fail_once_then_succeed_ollama();
     let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = ollama_url;
+    config.ollama_url = fake_server.url.clone();
     config.network_policy = Some("local_only".into());
     config.news_offline = true;
     config.max_pending = 1;
@@ -310,7 +310,7 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     while Instant::now() < received_deadline && !fake_server.accepted.load(Ordering::Acquire) {
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert!(first_received.load(Ordering::Acquire), "first request reached fault-injection provider");
+    assert!(fake_server.accepted.load(Ordering::Acquire), "first request reached fault-injection provider");
 
     let second = submit("request-after-provider-fault");
     assert_eq!(second["ok"], true, "{second}");
@@ -349,7 +349,7 @@ fn host_chat_queue_admission_is_bounded_per_session() {
     let body = "{\"message\":{\"content\":\"queued\"},\"done\":true}\n";
     let fake_server = fake_ollama(body, Duration::from_millis(700));
     let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = ollama_url;
+    config.ollama_url = fake_server.url.clone();
     config.network_policy = Some("local_only".into());
     config.news_offline = true;
     config.max_pending = 2;
@@ -373,10 +373,10 @@ fn host_chat_queue_admission_is_bounded_per_session() {
     let first_id = first["payload"]["request_id"].as_str().expect("first request id").to_owned();
 
     let accepted_deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < accepted_deadline && !accepted.load(Ordering::Acquire) {
+    while Instant::now() < accepted_deadline && !fake_server.accepted.load(Ordering::Acquire) {
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert!(accepted.load(Ordering::Acquire), "first request reached fake provider");
+    assert!(fake_server.accepted.load(Ordering::Acquire), "first request reached fake provider");
 
     let second = submit("queue-pending-1");
     let third = submit("queue-pending-2");
