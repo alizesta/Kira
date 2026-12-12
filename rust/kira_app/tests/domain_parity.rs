@@ -3,6 +3,10 @@ use kira_app::brain_runtime::BrainRuntimeService;
 use kira_app::memory_emotion::MemoryEmotionServices;
 use kira_app::cancel::CancelToken;
 use kira_app::session::{IdentityError, SessionContext, SessionManager};
+use kira_app::settings::{
+    JsonFileSettingsRepository, SecretStore, SettingsAuthorizer, SettingsError, SettingsOperation,
+    SettingsSchema, SettingsService,
+};
 use kira_app::RuntimeBuilder;
 use kira_app::research::{
     ResearchError, ResearchLimits, ResearchScope, ResearchStatus, ResearchStore, SearchHit,
@@ -520,4 +524,132 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
     assert_eq!(closeness(&mika_after), mika_closeness);
     assert!(closeness(&kira_after) > closeness(&ren_after));
     restored_runtime.shutdown();
+}
+
+struct TestSecretStore;
+
+impl SecretStore for TestSecretStore {
+    fn protect(&self, plaintext: &[u8]) -> Result<String, SettingsError> {
+        let encoded = plaintext
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        Ok(format!("test-protected:{encoded}"))
+    }
+
+    fn is_configured(&self, protected: &str) -> bool {
+        protected.starts_with("test-protected:")
+    }
+
+    fn with_secret<T>(
+        &self,
+        protected: &str,
+        consume: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, SettingsError> {
+        let encoded = protected
+            .strip_prefix("test-protected:")
+            .ok_or(SettingsError::SecretProtection)?;
+        if encoded.len() % 2 != 0 {
+            return Err(SettingsError::SecretProtection);
+        }
+        let mut bytes = Vec::with_capacity(encoded.len() / 2);
+        for pair in encoded.as_bytes().chunks_exact(2) {
+            let pair = std::str::from_utf8(pair).map_err(|_| SettingsError::SecretProtection)?;
+            bytes.push(
+                u8::from_str_radix(pair, 16).map_err(|_| SettingsError::SecretProtection)?,
+            );
+        }
+        Ok(consume(&bytes))
+    }
+}
+
+struct AllowSettingsMutations;
+
+impl SettingsAuthorizer for AllowSettingsMutations {
+    fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+        Ok(())
+    }
+}
+
+fn open_test_settings(path: &Path) -> SettingsService<
+    JsonFileSettingsRepository,
+    TestSecretStore,
+    AllowSettingsMutations,
+> {
+    let schema = SettingsSchema::from_json(include_str!("../settings_schema_v11.json")).unwrap();
+    SettingsService::open(
+        JsonFileSettingsRepository::new(path),
+        TestSecretStore,
+        AllowSettingsMutations,
+        schema,
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn settings_character_scopes_import_export_and_secret_redaction_survive_restart() {
+    let temp = TempDir::new();
+    let path = temp.path().join("settings.json");
+    let mut settings = open_test_settings(&path);
+
+    settings
+        .set("character_notes", json!("Kira private notes"), Some("kira"))
+        .unwrap();
+    settings
+        .set("character_notes", json!("Ren private notes"), Some("ren"))
+        .unwrap();
+    settings
+        .set_secret("providers.openrouter.api_key", b"do-not-export-this-secret", None)
+        .unwrap();
+
+    assert_eq!(
+        settings.get("character_notes", Some("kira")).unwrap(),
+        json!("Kira private notes")
+    );
+    assert_eq!(
+        settings.get("character_notes", Some("ren")).unwrap(),
+        json!("Ren private notes")
+    );
+    assert_eq!(
+        settings.get("character_notes", Some("mika")).unwrap(),
+        json!("")
+    );
+    assert_eq!(
+        settings.get("providers.openrouter.api_key", None).unwrap(),
+        json!({"configured": true})
+    );
+
+    let exported = settings.export();
+    let export_text = exported.to_string();
+    assert!(export_text.contains("Kira private notes"));
+    assert!(export_text.contains("Ren private notes"));
+    assert!(!export_text.contains("do-not-export-this-secret"));
+
+    let imported = settings.import(&exported).unwrap();
+    assert!(!imported.imported_keys.is_empty());
+    assert_eq!(
+        settings.get("providers.openrouter.api_key", None).unwrap(),
+        json!({"configured": true}),
+        "import must retain the already configured secret"
+    );
+    drop(settings);
+
+    let reopened = open_test_settings(&path);
+    assert_eq!(
+        reopened.get("character_notes", Some("kira")).unwrap(),
+        json!("Kira private notes")
+    );
+    assert_eq!(
+        reopened.get("character_notes", Some("ren")).unwrap(),
+        json!("Ren private notes")
+    );
+    assert_eq!(
+        reopened.get("character_notes", Some("mika")).unwrap(),
+        json!("")
+    );
+    assert_eq!(
+        reopened.get("providers.openrouter.api_key", None).unwrap(),
+        json!({"configured": true})
+    );
 }
