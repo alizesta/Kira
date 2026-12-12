@@ -18,7 +18,7 @@ mod diagnostics;
 pub mod dsp;
 pub mod vad;
 pub mod turn;
-pub use asr::{SherpaAsrConfig, SherpaAsrEngine};
+pub use asr::{AsrExitKind, AsrExitObserver, SherpaAsrConfig, SherpaAsrEngine};
 pub use audio::{AudioBuffer, AudioFrame, AudioSpec, FrameMetadata, SampleClock, SampleFormat};
 pub use buffer::{create_buffer_pool, BufferPoolAcquire, BufferPoolReturn, QueueMetrics, SpscQueue, SpscConsumer, SpscProducer};
 pub use config::{OverflowPolicy, RuntimeConfig, UnderrunPolicy};
