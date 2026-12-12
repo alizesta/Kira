@@ -763,6 +763,7 @@ impl Host {
             planner,
             cfg.max_pending,
         );
+        chat.attach_crash_evidence(crash_evidence.clone());
         chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
         // Brain reads Memory through the same Runtime-owned handle. Its current
         // Settings schema does not yet expose the legacy brain_mode/role_routes
