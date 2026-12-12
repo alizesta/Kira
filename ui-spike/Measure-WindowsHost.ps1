@@ -58,33 +58,6 @@ public static class KiraUiDpi {
     $systemDpi = $null
 }
 
-$pythonRuntime = $null
-try {
-    $processPath = (Get-Process -Id $ProcessId).Path
-    if ($processPath -and [IO.Path]::GetFileName($processPath) -match "^python(w)?\.exe$") {
-        $pythonCode = @'
-import json, sys
-result = {"python": sys.version.split()[0]}
-try:
-    import PySide6
-    from PySide6.QtCore import qVersion
-    result["pyside6"] = PySide6.__version__
-    result["qt"] = qVersion()
-    from PySide6.QtWebEngineCore import qWebEngineChromiumVersion
-    result["qtWebEngineChromium"] = qWebEngineChromiumVersion()
-except Exception as exc:
-    result["qtProbeError"] = str(exc)
-print(json.dumps(result))
-'@
-        $pythonOutput = & $processPath -c $pythonCode 2>$null
-        if ($LASTEXITCODE -eq 0 -and $pythonOutput) {
-            $pythonRuntime = ($pythonOutput | Out-String | ConvertFrom-Json)
-        }
-    }
-} catch {
-    $pythonRuntime = @{ probeError = $_.Exception.Message }
-}
-
 $webView2Path = $null
 $webView2Version = $null
 $webViewCandidates = @(
@@ -218,7 +191,7 @@ $gpuCounterError = $null
 
 Write-Host "Sampling process tree rooted at PID $ProcessId ($($initial.ProcessName)) for $DurationSeconds seconds."
 Write-Host "Phase: $Phase | Interval: $IntervalMilliseconds ms"
-Write-Host "Child QtWebEngine/WebView2 renderer and GPU processes are included when parented to the root process."
+Write-Host "WebView2 renderer and GPU processes are included when parented to the root process."
 Write-Host "Keep the target UI in the requested workload state during the capture."
 
 while ((Get-Date) -lt $endAt) {
@@ -313,7 +286,6 @@ $metadata = [ordered]@{
         gpuDevices = $gpuDevices
         webView2Executable = $webView2Path
         webView2Version = $webView2Version
-        pythonQtRuntime = $pythonRuntime
         nodeVersion = $nodeVersion
     }
     gpuCounter = [ordered]@{
