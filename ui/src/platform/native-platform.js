@@ -1,6 +1,7 @@
 const SHORTCUTS = "CommandOrControl+Shift+K";
 const PAGE_SHORTCUTS = ["chat", "memories", "gallery", "settings", "voice"];
 import { readBooleanSetting } from "./native-settings.js";
+import { isEditableKeyboardTarget } from "./native-keyboard.js";
 
 const MAX_CLIPBOARD_CHARS = 2_000_000;
 const MAX_ATTACHMENT_COUNT = 5;
