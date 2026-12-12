@@ -407,7 +407,15 @@ impl CharacterRegistry {
         payload: &str,
         now: f64,
     ) -> Result<(), AggregateSnapshotError> {
-        let decoded = AggregateSnapshot::decode(payload, id, now)?;
+        // Never let timestamp repair move recorded progression backwards: decode against the
+        // later of the caller's clock and the live character's progression reference.
+        let decode_now = match self.get(id) {
+            Some(state) if now.is_finite() && now >= 0.0 => {
+                now.max(progression_reference(state, id)?)
+            }
+            _ => now,
+        };
+        let decoded = AggregateSnapshot::decode(payload, id, decode_now)?;
         // The decoder only preserves a future capture timestamp when it is within the
         // explicit local clock-skew allowance. Carry that exact ceiling through the
         // remainder of the restore transaction.
