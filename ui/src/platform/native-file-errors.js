@@ -4,14 +4,16 @@ const MESSAGES = {
     read_failed: (name) => `خواندن فایل انجام نشد${name ? `: ${name}` : "."}`,
     drop_read_failed: () => "خواندن فایل رهاشده انجام نشد.",
     dialog_failed: () => "پنجره انتخاب فایل باز نشد.",
-    file_count_limit: () => "حداکثر ۵ فایل را می‌توان پیوست کرد."
+    file_count_limit: () => "حداکثر ۵ فایل را می‌توان پیوست کرد.",
+    unsupported_type: (name) => `نوع فایل پشتیبانی نمی‌شود${name ? `: ${name}` : "."}`
   },
   en: {
     size_or_total_limit: (name) => `File exceeds the attachment size limit${name ? `: ${name}` : "."}`,
     read_failed: (name) => `Could not read file${name ? `: ${name}` : "."}`,
     drop_read_failed: () => "Could not read the dropped file.",
     dialog_failed: () => "The native file picker could not be opened.",
-    file_count_limit: () => "You can attach up to 5 files."
+    file_count_limit: () => "You can attach up to 5 files.",
+    unsupported_type: (name) => `Unsupported file type${name ? `: ${name}` : "."}`
   }
 };
 

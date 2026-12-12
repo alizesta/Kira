@@ -6,7 +6,7 @@ const MAX_CLIPBOARD_CHARS = 2_000_000;
 const MAX_ATTACHMENT_COUNT = 5;
 const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 
 function tauriApi() {
   return typeof window === "undefined" ? null : window.__TAURI__ || null;
@@ -98,7 +98,9 @@ async function filesFromNativePaths(paths) {
     if (metadata?.isFile !== true) continue;
     const name = fileNameFromPath(path);
     if (!isSupportedAttachment(name)) {
-      files.push(new File([], name));
+      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+        detail: { name, reason: "unsupported_type" }
+      }));
       continue;
     }
     const dot = name.lastIndexOf(".");

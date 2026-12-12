@@ -61,7 +61,7 @@ function normalizeNewsRegion(value) {
   return { city: "", country: "", confirmed: false, source: "", confirmed_at: "" };
 }
 
-const IMAGE_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
+const IMAGE_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 const SUPPORTED_ATTACHMENT_EXTENSIONS = new Set([
   ...IMAGE_ATTACHMENT_EXTENSIONS,
   ".txt", ".md", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".log", ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx",

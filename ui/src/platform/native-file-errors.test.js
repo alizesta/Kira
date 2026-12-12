@@ -40,3 +40,15 @@ test("does not treat inherited object keys as native error formatters", () => {
   assert.equal(formatNativeFileError({ reason: "__proto__" }, "en"), "Could not receive the file from the operating system.");
   assert.equal(formatNativeFileError({ reason: "constructor" }, "fa"), "خطا در دریافت فایل از سیستم.");
 });
+
+
+test("formats unsupported native file types without constructing placeholder files", () => {
+  assert.equal(
+    formatNativeFileError({ reason: "unsupported_type", name: "image.bmp" }, "en"),
+    "Unsupported file type: image.bmp"
+  );
+  assert.equal(
+    formatNativeFileError({ reason: "unsupported_type", name: "image.bmp" }, "fa"),
+    "نوع فایل پشتیبانی نمی‌شود: image.bmp"
+  );
+});
