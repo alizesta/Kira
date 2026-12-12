@@ -59,6 +59,31 @@ fn minimal(schema: &Value) -> Value {
 }
 
 #[test]
+fn wav_upload_uses_the_extended_but_bounded_envelope_limit() {
+    let registry = reg();
+    // 10 MiB of WAV data expands to 13,981,016 base64 characters.
+    let audio_b64 = "A".repeat(13_981_016);
+    let wav = json!({
+        "protocol_version": 1,
+        "request_id": "wav-upload",
+        "command": "voice.transcribe_file",
+        "payload": {"filename": "sample.wav", "audio_b64": audio_b64}
+    }).to_string();
+    assert!(wav.len() > MAX_STANDARD_REQUEST_BYTES);
+    assert!(wav.len() <= MAX_REQUEST_BYTES);
+    assert!(parse_request(&wav, &registry).is_ok());
+
+    let ordinary = json!({
+        "protocol_version": 1,
+        "request_id": "ordinary",
+        "command": "session.list",
+        "payload": {"padding": "x".repeat(MAX_STANDARD_REQUEST_BYTES)}
+    }).to_string();
+    assert!(ordinary.len() > MAX_STANDARD_REQUEST_BYTES);
+    assert!(parse_request(&ordinary, &registry).is_err());
+}
+
+#[test]
 fn contract_is_loaded_from_the_one_schema() {
     let r = reg();
     assert_eq!(r.command_names().count(), 87);
