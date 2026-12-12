@@ -71,7 +71,7 @@ cargo clippy --locked -p kira-app --all-targets -- -D warnings
 
 ## Rollback
 
-Reverting `96838a292b2ed4ca140d0f06ea6f08af1abf55b0` removes the Session/Brain additions; reverting the original `e71c2408588dd9726eb6d28ca675679065e5b2eb` removes the isolated integration test file. No user data, application state, production routing or legacy implementation was changed.
+Reverting `3a65384b45df782b352351fcba2952911b3265fa`, `c904d8a6aaecdd5211f40ce0ce90943cad99c729` and `b02825980b39183644e76425deafc757c24a0a1e` removes the Emotion test; reverting `96838a292b2ed4ca140d0f06ea6f08af1abf55b0` removes the Session/Brain additions; reverting the original `e71c2408588dd9726eb6d28ca675679065e5b2eb` removes the isolated integration test file. No user data, application state, production routing or legacy implementation was changed.
 
 
 ## Host/IPC Memory isolation slice (ChatGPT, 2026-12-12)
