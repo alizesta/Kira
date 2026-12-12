@@ -67,16 +67,19 @@ fn configured_stdio_servers_start_automatically_and_report_their_tools() {
     assert_eq!(tools[1]["level"], "sensitive", "unlisted tools default to the strictest level");
     assert_eq!(server(&list, "remote")["status"], "unsupported", "{list}");
     assert_eq!(server(&list, "broken")["status"], "failed", "{list}");
+    assert_eq!(list["payload"]["runtime_state"], "running", "{list}");
+    assert!(!list.to_string().contains("definitely-not-a-real-binary-kira"), "launch details must not leak: {list}");
     h.close();
     rt.shutdown();
 }
 
 #[test]
-fn without_a_config_the_runtime_is_available_with_no_servers() {
+fn without_a_config_the_runtime_stays_not_connected() {
     let data = tempfile::tempdir().unwrap();
     let (h, mut rt) = Host::start(HostConfig::new(data.path().to_path_buf())).unwrap();
     let list = call(&h, "mcp.list");
-    assert_eq!(list["payload"]["available"], json!(true), "{list}");
+    assert_eq!(list["payload"]["available"], json!(false), "{list}");
+    assert_eq!(list["payload"]["runtime_state"], "not_connected", "{list}");
     assert_eq!(list["payload"]["servers"], json!([]), "{list}");
     h.close();
     rt.shutdown();
