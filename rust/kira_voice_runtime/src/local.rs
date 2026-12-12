@@ -168,9 +168,50 @@ impl LocalVoiceRuntime{
   Self::open_with_tts_engine(config, move |output_spec| PiperWavAdapter::new(piper, output_spec))
  }
 
+ /// Opens Piper TTS and wires both Piper and Sherpa ASR exit evidence observers.
+ pub fn open_with_piper_and_exit_observers<F>(
+  config: LocalVoiceConfig,
+  piper_observer: F,
+  asr_observer: crate::AsrExitObserver,
+ ) -> AudioResult<Self>
+ where
+  F: Fn(Option<i32>) + Send + Sync + 'static,
+ {
+  config.validate()?;
+  let piper = PiperProcessBackend::new(
+   config.python_path.clone(),
+   config.project_root.clone(),
+   config.temp_dir.clone(),
+   Duration::from_secs(120),
+   Duration::from_secs(config.tts_timeout_seconds),
+  )?
+  .with_exit_observer(piper_observer);
+  Self::open_with_tts_engine_and_exit_observer(
+   config,
+   move |output_spec| PiperWavAdapter::new(piper, output_spec),
+   asr_observer,
+  )
+ }
+
  /// Opens the one local capture/playback runtime with an injected TTS engine router.
  /// The supplied engine still runs behind the same bounded TTS scheduler and device owner.
  pub fn open_with_tts_engine<E, F>(config: LocalVoiceConfig, engine_factory: F) -> AudioResult<Self>
+ where
+  E: TtsEngine,
+  F: FnOnce(AudioSpec) -> AudioResult<E>,
+ {
+  Self::open_with_tts_engine_and_exit_observer(
+   config,
+   engine_factory,
+   std::sync::Arc::new(|_, _, _| {}),
+  )
+ }
+
+ pub fn open_with_tts_engine_and_exit_observer<E, F>(
+  config: LocalVoiceConfig,
+  engine_factory: F,
+  asr_observer: crate::AsrExitObserver,
+ ) -> AudioResult<Self>
  where
   E: TtsEngine,
   F: FnOnce(AudioSpec) -> AudioResult<E>,
@@ -183,7 +224,7 @@ impl LocalVoiceRuntime{
    config.asr_threads,
    Duration::from_secs(config.asr_timeout_seconds),
   )?;
-  let mut asr = SherpaAsrEngine::new(asr_config)?;
+  let mut asr = SherpaAsrEngine::new_with_exit_observer(asr_config, asr_observer)?;
   asr.warmup()?;
   let input = selected_endpoint(&config.input_device, true)?;
   let output = selected_endpoint(&config.output_device, false)?;
