@@ -209,7 +209,7 @@ export default function MemoriesPage({ lang }) {
             {item.archived === true && <small>{fa ? "بایگانی‌شده" : "Archived"}</small>}
           </div>
           {editingId === id
-            ? <textarea value={editDraft} disabled={busy} onChange={event => setEditDraft(event.target.value)} />
+            ? <textarea aria-label={fa ? "متن یادداشت" : "Memory text"} value={editDraft} disabled={busy} onChange={event => setEditDraft(event.target.value)} />
             : <p dir="auto">{text}</p>}
           {pendingDeleteId === id
             ? <div className="kira-domain-actions">
