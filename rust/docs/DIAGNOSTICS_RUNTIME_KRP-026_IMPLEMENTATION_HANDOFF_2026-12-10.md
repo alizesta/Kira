@@ -83,3 +83,9 @@ Revert only the KRP-026-owned sink injection and host tests together. The new AP
 - `deployment.report-health` remains launcher-only; Kira must not self-assert its own candidate healthy outside the launcher's authenticated startup handshake and crash-window policy.
 - Tests authored for Protected/intention-gated capabilities, one-shot approval, strict bundle IDs and audit/result validation. Verified latest source commits: Supervisor capability catalogue/adapter/approval/audit tests `fc856626a0156afd88c45062ad090f78fe6660f9`; shared Kode Authorizer/ExecutionBroker and allowed tool surface `424e1ce341d0943989effa3d28487882ca11358a`.
 - Verification: source readback only. No Rust tests, Clippy, Kode approval-flow runtime, or Windows Supervisor service call was executed. No Actions were triggered.
+
+## Python KSE caller audit — no remaining runtime callers (2026-12-12)
+
+- Enumerated the current repository tree: 55 Python files; scanned application Python modules for KSE, health, diagnostics, maintenance, crash-diagnostics and startup-health imports/calls. No Python KSE runtime module or caller exists.
+- `kira/kse/` contains versioned JSON schemas only. `kira/dependency_health.py` checks Python package dependencies; `kira/runtime_logging.py` forwards Rust emotion-runtime events into Python logging and is not a KSE Supervisor authority. `rust/memory_engine/src/python/maintenance.rs` is a Rust-backed PyO3 bridge.
+- No Python KSE authority was deleted or bypassed as part of this audit. The caller cutover is already satisfied in the current source tree; no further Python removal is warranted.
