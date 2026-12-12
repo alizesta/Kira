@@ -9,7 +9,7 @@ use kira_voice_live_bridge::GeminiLiveTransport;
 use kira_voice_runtime::{
     resolve_voice_route, AudioError, AudioSpec, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
     LocalVoiceRuntime, RouteCapabilities, RouteDecision, TtsEngine, TtsEngineKind,
-    TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
+    AsrExitKind, AsrExitObserver, TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
 };
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -552,16 +552,24 @@ impl VoiceHandle {
             .as_ref()
             .map(Arc::clone);
         let exit_observer = self.piper_process_exit_observer();
+        let asr_exit_observer = self.asr_exit_observer();
         let opened = catch_unwind(AssertUnwindSafe(|| match (factory, observer_factory) {
             (Some(factory), _) => {
-                LocalVoiceRuntime::open_with_tts_engine(config, move |spec| factory(spec))
+                LocalVoiceRuntime::open_with_tts_engine_and_exit_observer(
+                    config,
+                    move |spec| factory(spec),
+                    Arc::clone(&asr_exit_observer),
+                )
             }
-            (None, Some(factory)) => LocalVoiceRuntime::open_with_tts_engine(config, move |spec| {
-                factory(spec, Arc::clone(&exit_observer))
-            }),
-            (None, None) => LocalVoiceRuntime::open_with_piper_exit_observer(
+            (None, Some(factory)) => LocalVoiceRuntime::open_with_tts_engine_and_exit_observer(
+                config,
+                move |spec| factory(spec, Arc::clone(&exit_observer)),
+                Arc::clone(&asr_exit_observer),
+            ),
+            (None, None) => LocalVoiceRuntime::open_with_piper_and_exit_observers(
                 config,
                 move |exit_code| exit_observer(exit_code),
+                asr_exit_observer,
             ),
         }));
         let opened = match opened {
@@ -797,6 +805,20 @@ impl VoiceHandle {
     pub fn is_live_stopped(&self) -> Result<bool, VoiceError> {
         let state = self.lock()?;
         Ok(Self::live(&state)?.is_stopped())
+    }
+
+    fn asr_exit_observer(&self) -> AsrExitObserver {
+        match self.crash_evidence.clone() {
+            Some(evidence) => Arc::new(move |kind, name, exit_code| match kind {
+                AsrExitKind::NativeWorker => {
+                    let _ = evidence.try_record_worker_exit(name, exit_code);
+                }
+                AsrExitKind::ChildProcess => {
+                    let _ = evidence.try_record_process_exit(name, exit_code);
+                }
+            }),
+            None => Arc::new(|_, _, _| {}),
+        }
     }
 
     fn piper_process_exit_observer(&self) -> VoiceProcessExitObserver {
