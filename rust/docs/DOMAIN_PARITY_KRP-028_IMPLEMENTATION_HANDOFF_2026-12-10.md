@@ -2,12 +2,12 @@
 
 **Date:** 2026-12-10  
 **Branch:** `new-main`  
-**Status:** IN PROGRESS — focused Research/Skills contract tests authored; no test execution or acceptance claim.  
-**Source commit:** `e71c2408588dd9726eb6d28ca675679065e5b2eb`
+**Status:** IN PROGRESS — Research/Skills, Session and Brain behavior contracts authored; no test execution or acceptance claim.  
+**Latest source commit:** `96838a292b2ed4ca140d0f06ea6f08af1abf55b0`
 
 ## Scope delivered
 
-Added `rust/kira_app/tests/domain_parity.rs` with three behavior-level integration tests (36 assertions in source):
+Extended `rust/kira_app/tests/domain_parity.rs` to five behavior-level integration tests (52 assertion macro invocations in source):
 
 1. `research_success_failure_and_character_session_isolation_cover_kira_ren_mika`
    - Creates separate durable Research sessions for Kira, Ren and Mika using the same session identifier, plus a second Kira session.
@@ -21,13 +21,24 @@ Added `rust/kira_app/tests/domain_parity.rs` with three behavior-level integrati
    - Verifies the resulting Kira/Ren/Mika enablement sets and the actual prompt text, not merely settings metadata.
    - Confirms all three Skills remain in one shared install library.
 
+4. `session_authority_keeps_character_conversation_and_request_ownership_isolated`
+   - Opens independent Kira, Ren and Mika sessions through the real SessionManager.
+   - Binds a conversation to Kira and verifies Ren/Mika cannot read or mutate it.
+   - Attempts a character/session scope spoof and confirms indistinguishable NotFound.
+   - Verifies one-live-session-per-character and that changing presentation focus does not change request ownership.
+
+5. `brain_runtime_review_reset_and_restart_are_character_scoped`
+   - Starts the real BrainRuntimeService in a Runtime and commits one review turn for Kira, Ren and Mika.
+   - Verifies each character's durable turn counter advances independently.
+   - Resets only Ren and confirms Kira/Mika state remains unchanged.
+   - Recreates the Runtime over the same data directory and verifies all three character states survive restart.
 3. `timeout_cancellation_and_restart_recovery_preserve_research_outcomes`
    - Forces the bounded monotonic-time budget to expire without sleeping and verifies the session pauses with `time_budget`.
    - Cancels a Ren session and verifies the `cancelled` pause state.
    - Drops/reopens the SQLite repository and verifies those states survive; a previously Running Mika session is recovered as Paused because the process-local monotonic instant is not persisted.
    - Resumes and completes the cancelled session, then verifies a late cancellation/begin operation cannot reopen a terminal Done session.
 
-The file reuses the existing public Research SQLite repository/store and Skills service APIs. No production code, Python caller, Tauri/Host wiring or other agent's files were changed for KRP-028.
+The file reuses the existing public Research SQLite repository/store, Skills service, SessionManager and BrainRuntimeService APIs. No production code, Python caller, Tauri/Host wiring or other agent's files were changed for KRP-028.
 
 ## Verification actually performed
 
@@ -45,12 +56,12 @@ cargo clippy --locked -p kira-app --all-targets -- -D warnings
 
 ## Remaining KRP-028 scope
 
-- Extend behavior contracts across the remaining domains (Chat/Session/Memory/Emotion/Settings/Voice/Vision/Diagnostics/Capabilities/MCP/Host IPC), using each domain owner's existing ports rather than adding duplicate services.
+- Extend behavior contracts across the remaining domains (Chat/Memory/Emotion/Settings/Voice/Vision/Diagnostics/Capabilities/MCP/Host IPC), using each domain owner's existing ports rather than adding duplicate services.
 - Add failure/timeout/cancellation/recovery contracts for providers, Chat streams, Runtime shutdown and native worker faults where the real adapters are available.
-- Prove cross-session and cross-character isolation through the actual Host/IPC composition, including user data persistence and migration. Current Research/Skills tests are library-level integrations, not full desktop acceptance.
+- Prove cross-session and cross-character isolation through the actual Host/IPC composition, including user data persistence and migration. Current Research/Skills/Session/Brain tests are library-level integrations, not full desktop acceptance.
 - Run deterministic property/fault tests and the supported workspace suite; include Windows-specific path, SQLite and lifecycle acceptance.
 - Coordinate remaining domain slices with their current owners. Do not modify another agent's in-progress implementation or claim parity based only on the three new tests.
 
 ## Rollback
 
-Reverting `e71c2408588dd9726eb6d28ca675679065e5b2eb` removes this isolated integration test file. No user data, application state, production routing or legacy implementation was changed.
+Reverting `96838a292b2ed4ca140d0f06ea6f08af1abf55b0` removes the Session/Brain additions; reverting the original `e71c2408588dd9726eb6d28ca675679065e5b2eb` removes the isolated integration test file. No user data, application state, production routing or legacy implementation was changed.
