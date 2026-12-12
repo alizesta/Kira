@@ -190,3 +190,69 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
     host.close();
     runtime.shutdown();
 }
+
+
+#[test]
+fn host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    let mut sessions = Vec::new();
+    for character in ["kira", "ren", "mika"] {
+        let created = call(
+            &host,
+            "session.create",
+            json!({"character_id": character}),
+        );
+        assert_eq!(created["ok"], json!(true), "{created}");
+        assert_eq!(created["payload"]["character_id"], json!(character));
+        sessions.push(created["payload"]["session_id"].as_str().expect("session id").to_owned());
+    }
+
+    // A caller cannot close a different character's live session, even with its real ID.
+    for (character, foreign_session) in [
+        ("ren", &sessions[0]),
+        ("mika", &sessions[0]),
+        ("kira", &sessions[1]),
+    ] {
+        let attempted = call(
+            &host,
+            "session.close",
+            json!({"character_id": character, "session_id": foreign_session}),
+        );
+        assert_eq!(attempted["ok"], json!(false), "{attempted}");
+    }
+
+    let listed = call(&host, "session.list", json!({}));
+    assert_eq!(listed["ok"], json!(true), "{listed}");
+    let live = listed["payload"]["sessions"].as_array().expect("live sessions");
+    for (character, session_id) in [
+        ("kira", &sessions[0]),
+        ("ren", &sessions[1]),
+        ("mika", &sessions[2]),
+    ] {
+        assert!(
+            live.iter().any(|entry| {
+                entry["character_id"] == character && entry["session_id"] == session_id
+            }),
+            "foreign close attempt must not remove {character}'s session"
+        );
+    }
+
+    let closed = call(
+        &host,
+        "session.close",
+        json!({"character_id": "ren", "session_id": sessions[1]}),
+    );
+    assert_eq!(closed["ok"], json!(true), "{closed}");
+    let after = call(&host, "session.list", json!({}));
+    let remaining = after["payload"]["sessions"].as_array().expect("remaining sessions");
+    assert!(!remaining.iter().any(|entry| entry["session_id"] == sessions[1]));
+    assert!(remaining.iter().any(|entry| entry["session_id"] == sessions[0]));
+    assert!(remaining.iter().any(|entry| entry["session_id"] == sessions[2]));
+
+    host.close();
+    runtime.shutdown();
+}

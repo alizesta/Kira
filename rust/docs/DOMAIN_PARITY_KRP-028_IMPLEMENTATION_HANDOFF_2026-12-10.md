@@ -82,3 +82,8 @@ Added `rust/kira_host/tests/domain_parity.rs` with one Host-level integration te
 ## Host/IPC Chat history isolation slice (ChatGPT, 2026-12-12)
 
 Extended `rust/kira_host/tests/domain_parity.rs` with a second Host-level integration test. It creates a separate conversation for each built-in character, checks that `chat.list_conversations` exposes only the current character's entries, attempts cross-character `chat.update_conversation` using a known foreign conversation ID, and verifies the owner's title remains unchanged. Follow-up source review corrected the lookup to the actual `id` field emitted by `SqliteChatStore::list_conversations`. Source-reviewed only; Cargo/rustc are unavailable here, so no test/build/fmt/Clippy result is claimed.
+
+
+## Host/IPC Session ownership slice (ChatGPT, 2026-12-12)
+
+Added `host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika` to `rust/kira_host/tests/domain_parity.rs`. It creates live Host sessions for Kira, Ren and Mika; attempts to close foreign sessions using each real session ID under the wrong character scope; confirms all remain live; then closes Ren through its owner and verifies Kira and Mika remain. This is source-reviewed only; Cargo/rustc are unavailable here, so no execution/build/fmt/Clippy result is claimed.
