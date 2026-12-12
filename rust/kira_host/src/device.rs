@@ -1218,6 +1218,7 @@ where
     let start_install = install_state.clone();
     let start_dir = data_dir.clone();
     let start_events = task_events.clone();
+    let install_crash_evidence = crash_evidence.clone();
     let file_events = task_events.clone();
     let file_settings = h.clone();
     let file_dir = data_dir.clone();
@@ -1284,7 +1285,13 @@ where
             let cache = std::env::var_os("HF_HUB_CACHE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| start_dir.join("huggingface").join("hub"));
-            if !crate::model_install::start(&start_install, model.clone(), cache, start_events.clone()) {
+            if !crate::model_install::start_with_crash_evidence(
+                &start_install,
+                model.clone(),
+                cache,
+                start_events.clone(),
+                install_crash_evidence.clone(),
+            ) {
                 return Err(IpcError::new("voice_task_busy", "a model install is already running", true));
             }
             Ok(json!({"accepted": true, "engine_id": "shenava", "model_id": model}))
