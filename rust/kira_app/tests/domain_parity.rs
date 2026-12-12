@@ -1,10 +1,16 @@
+use kira_app::brain::{BrainDecision, UserNameLookupUnavailable, UserNameReader};
+use kira_app::brain_runtime::BrainRuntimeService;
 use kira_app::cancel::CancelToken;
+use kira_app::session::{IdentityError, SessionContext, SessionManager};
+use kira_app::RuntimeBuilder;
 use kira_app::research::{
     ResearchError, ResearchLimits, ResearchScope, ResearchStatus, ResearchStore, SearchHit,
     SearchKind, SqliteResearchRepository,
 };
 use kira_app::skills::{SharedSkillService, SkillSettings};
-use kira_core::kernel::{Clock, ManualClock, MonotonicClock, SessionId};
+use kira_core::kernel::{
+    Clock, ConversationId, ManualClock, MonotonicClock, RequestId, SessionId,
+};
 use kira_core::CharacterId;
 use serde_json::json;
 use std::fs;
@@ -308,4 +314,119 @@ fn timeout_cancellation_and_restart_recovery_preserve_research_outcomes() {
         recovered_store.snapshot(&cancellation_scope).unwrap().unwrap().status,
         ResearchStatus::Done
     );
+}
+
+struct NoNameMemory;
+
+impl UserNameReader for NoNameMemory {
+    fn current_user_name(
+        &self,
+        _character_id: &CharacterId,
+    ) -> Result<Option<String>, UserNameLookupUnavailable> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn session_authority_keeps_character_conversation_and_request_ownership_isolated() {
+    let mut sessions = SessionManager::new();
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mika_id = CharacterId::new("mika").unwrap();
+    sessions.register_character(kira_id.clone());
+    sessions.register_character(ren_id.clone());
+    sessions.register_character(mika_id.clone());
+
+    let kira = sessions
+        .open(&kira_id, SessionId::new("kira-session").unwrap())
+        .unwrap();
+    let ren = sessions
+        .open(&ren_id, SessionId::new("ren-session").unwrap())
+        .unwrap();
+    let mika = sessions
+        .open(&mika_id, SessionId::new("mika-session").unwrap())
+        .unwrap();
+
+    let conversation = ConversationId::new("kira-conversation").unwrap();
+    let kira = sessions.bind_conversation(&kira, conversation.clone()).unwrap();
+    assert!(sessions.owns_conversation(&kira, &conversation).is_ok());
+    assert_eq!(
+        sessions.owns_conversation(&ren, &conversation),
+        Err(IdentityError::NotFound)
+    );
+    assert_eq!(
+        sessions.owns_conversation(&mika, &conversation),
+        Err(IdentityError::NotFound)
+    );
+
+    let spoofed = SessionContext {
+        character: ren_id,
+        session: kira.session.clone(),
+        conversation: Some(conversation.clone()),
+    };
+    assert_eq!(sessions.authorize(&spoofed), Err(IdentityError::NotFound));
+    assert_eq!(
+        sessions.open(&kira_id, SessionId::new("kira-second").unwrap()),
+        Err(IdentityError::CharacterBusy)
+    );
+
+    let request = RequestId::new("kira-request").unwrap();
+    sessions.track_request(&kira, request.clone()).unwrap();
+    assert_eq!(sessions.request_owner(&request), Some(&kira));
+    sessions.focus(&mika.session).unwrap();
+    assert_eq!(sessions.focused(), Some(&mika.session));
+    // Presentation focus does not change the authenticated owner of the request.
+    assert_eq!(sessions.request_owner(&request), Some(&kira));
+}
+
+#[test]
+fn brain_runtime_review_reset_and_restart_are_character_scoped() {
+    let temp = TempDir::new();
+    let kira = CharacterId::new("kira").unwrap();
+    let ren = CharacterId::new("ren").unwrap();
+    let mika = CharacterId::new("mika").unwrap();
+    let decision = BrainDecision::default();
+
+    {
+        let service = BrainRuntimeService::new(temp.path());
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+
+        for character in [&kira, &ren, &mika] {
+            let finding = handle
+                .review_completed_turn(
+                    character.clone(),
+                    &decision,
+                    "I created it.",
+                    &[],
+                    Some("task"),
+                    false,
+                    &NoNameMemory,
+                    10_000.0,
+                )
+                .unwrap();
+            assert!(finding.is_some());
+            assert_eq!(
+                handle.status(character.clone(), 10_001.0, &[]).unwrap().turn,
+                1
+            );
+        }
+
+        handle.reset(ren.clone(), 10_002.0).unwrap();
+        assert_eq!(handle.status(kira.clone(), 10_003.0, &[]).unwrap().turn, 1);
+        assert_eq!(handle.status(ren.clone(), 10_003.0, &[]).unwrap().turn, 0);
+        assert_eq!(handle.status(mika.clone(), 10_003.0, &[]).unwrap().turn, 1);
+        runtime.shutdown();
+    }
+
+    // A new Runtime instance proves that persisted per-character state survives restart.
+    let service = BrainRuntimeService::new(temp.path());
+    let handle = service.handle();
+    let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+    runtime.start().unwrap();
+    assert_eq!(handle.status(kira, 10_004.0, &[]).unwrap().turn, 1);
+    assert_eq!(handle.status(ren, 10_004.0, &[]).unwrap().turn, 0);
+    assert_eq!(handle.status(mika, 10_004.0, &[]).unwrap().turn, 1);
+    runtime.shutdown();
 }
