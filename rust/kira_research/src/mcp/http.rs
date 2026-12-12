@@ -11,8 +11,11 @@ use crate::mcp::sse::SseDecoder;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Reads a configured environment variable (injectable for tests).
+pub type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// One HTTP answer, already read completely and bounded by the adapter.
 pub struct PostReply {
@@ -37,23 +40,23 @@ fn fail<T>(m: &str) -> Result<T, McpError> {
     Err(McpError(m.to_owned()))
 }
 
-pub struct HttpClient<'a> {
-    port: &'a dyn McpPost,
+pub struct HttpClient {
+    port: Arc<dyn McpPost>,
     url: String,
     headers_env: BTreeMap<String, String>,
-    lookup: &'a (dyn Fn(&str) -> Option<String> + Sync),
+    lookup: EnvLookup,
     session: Mutex<Option<String>>,
     initialized: AtomicBool,
     next_id: AtomicU64,
     pub server_info: Value,
 }
 
-impl<'a> HttpClient<'a> {
+impl HttpClient {
     pub fn new(
-        port: &'a dyn McpPost,
+        port: Arc<dyn McpPost>,
         url: &str,
         headers_env: BTreeMap<String, String>,
-        lookup: &'a (dyn Fn(&str) -> Option<String> + Sync),
+        lookup: EnvLookup,
     ) -> Self {
         Self {
             port,
@@ -85,7 +88,7 @@ impl<'a> HttpClient<'a> {
         }
         let headers = http_headers(
             &self.headers_env,
-            self.lookup,
+            self.lookup.as_ref(),
             self.session().as_deref(),
             self.initialized.load(Ordering::SeqCst),
         );
@@ -195,8 +198,6 @@ impl<'a> HttpClient<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-
     type Seen = Vec<(Vec<(String, String)>, Value)>;
     struct Fake {
         replies: Mutex<Vec<PostReply>>,
@@ -240,11 +241,11 @@ mod tests {
             body: vec![],
         }
     }
-    fn fake(replies: Vec<PostReply>) -> Fake {
-        Fake {
+    fn fake(replies: Vec<PostReply>) -> Arc<Fake> {
+        Arc::new(Fake {
             replies: Mutex::new(replies),
             seen: Mutex::new(vec![]),
-        }
+        })
     }
     const T: Duration = Duration::from_secs(5);
     fn no_env(_: &str) -> Option<String> {
@@ -275,7 +276,12 @@ mod tests {
         ]);
         let mut envs = BTreeMap::new();
         envs.insert("Authorization".to_owned(), "TOK".to_owned());
-        let mut c = HttpClient::new(&port, "https://m.example/mcp", envs, &token_env);
+        let mut c = HttpClient::new(
+            port.clone(),
+            "https://m.example/mcp",
+            envs,
+            Arc::new(token_env),
+        );
         let cancel = AtomicBool::new(false);
         c.initialize(T, &cancel).expect("init");
         assert_eq!(c.list_tools(T, &cancel).expect("tools").len(), 1);
@@ -300,7 +306,12 @@ data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n\n"
             session_id: None,
             body,
         }]);
-        let c = HttpClient::new(&port, "https://m.example/mcp", BTreeMap::new(), &no_env);
+        let c = HttpClient::new(
+            port.clone(),
+            "https://m.example/mcp",
+            BTreeMap::new(),
+            Arc::new(no_env),
+        );
         let r = c
             .request("x", json!({}), T, &AtomicBool::new(false))
             .expect("answer");
@@ -312,7 +323,12 @@ data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n\n"
         let cancel = AtomicBool::new(false);
         let run = |reply: PostReply| {
             let port = fake(vec![reply]);
-            let c = HttpClient::new(&port, "https://m.example/mcp", BTreeMap::new(), &no_env);
+            let c = HttpClient::new(
+                port.clone(),
+                "https://m.example/mcp",
+                BTreeMap::new(),
+                Arc::new(no_env),
+            );
             c.request("x", json!({}), T, &cancel).unwrap_err().0
         };
         assert!(run(empty(500)).contains("error status"));
@@ -342,7 +358,12 @@ data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n\n"
     #[test]
     fn cancel_stops_before_any_request_and_expired_session_is_reported() {
         let port = fake(vec![init_reply(), empty(202), empty(404)]);
-        let mut c = HttpClient::new(&port, "https://m.example/mcp", BTreeMap::new(), &no_env);
+        let mut c = HttpClient::new(
+            port.clone(),
+            "https://m.example/mcp",
+            BTreeMap::new(),
+            Arc::new(no_env),
+        );
         let cancel = AtomicBool::new(false);
         c.initialize(T, &cancel).expect("init");
         let err = c.request("ping", json!({}), T, &cancel).unwrap_err();
