@@ -719,7 +719,8 @@ where
     C: ProfileDataCleaner + 'static,
 {
     let task_events = crate::model_install::VoiceTaskEvents::default();
-    let mic_test = crate::mic_test::MicTestService::new(mic_factory, task_events.clone());
+    let mic_test = crate::mic_test::MicTestService::new(mic_factory, task_events.clone())
+        .with_crash_evidence(crash_evidence.clone());
     let call_muted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // ---- vision configuration (real, via Settings; protected keys need a one-shot grant)
     let set = move |h: &SettingsHandle<A>, key: &str, v: Value| -> Result<(), IpcError> {
