@@ -103,7 +103,7 @@ export default function CompanionWindow() {
       ? (fa ? "در حال اتصال صوت…" : "Connecting voice…")
       : (fa ? "آماده گفتگو" : "Ready to chat");
 
-  return <main className="kira-companion-window" dir={fa ? "rtl" : "ltr"}>
+  return <main className="kira-companion-window" dir={fa ? "rtl" : "ltr"} data-kira-character={character.id || "kira"}>
     <section className="kira-companion-card">
       <header className="kira-companion-header" onMouseDown={beginDrag}>
         <div className="kira-companion-brand"><Icon name="sparkles" /><span>KIRA</span><small>{fa ? "همراه شناور" : "COMPANION"}</small></div>

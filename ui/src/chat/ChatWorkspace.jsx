@@ -1344,6 +1344,12 @@ export default function ChatWorkspace({ locale = "fa" }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (["kira", "ren", "mika"].includes(activeCharacterId)) {
+      onActiveCharacterChange?.(activeCharacterId);
+    }
+  }, [activeCharacterId, onActiveCharacterChange]);
+
   const activeCharacter = characters.find(item => item.id === activeCharacterId);
   const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
   const focusValue = mood?.focus ?? mood?.focus_score ?? mood?.intensity;

@@ -97,6 +97,7 @@ function AppContent() {
     setReduceMotion
   } = useI18n();
   const [activePage, setActivePage] = useState(readStoredPage);
+  const [activeCharacterId, setActiveCharacterId] = useState("kira");
   const [pendingChatCommand, setPendingChatCommand] = useState(null);
   const fa = locale === "fa";
   const activeNavigationPage = activePage;
@@ -112,9 +113,10 @@ function AppContent() {
     let active = true;
     const client = createSettingsBridgeClient((command, payload, characterId) =>
       callCore(command, payload, characterId));
-    void client.get(["ui_lang", "ui_font_scale", "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion"])
+    void client.get(["active_character_id", "ui_lang", "ui_font_scale", "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion"])
       .then(values => {
         if (!active) return;
+        if (["kira", "ren", "mika"].includes(String(values.active_character_id || "").toLowerCase())) setActiveCharacterId(String(values.active_character_id).toLowerCase());
         if (values.ui_lang === "fa" || values.ui_lang === "en") setLocale(values.ui_lang);
         if ([100, 110, 125, 150].includes(Number(values.ui_font_scale))) setFontScale(Number(values.ui_font_scale));
         if (typeof values.ui_high_contrast === "boolean") setHighContrast(values.ui_high_contrast);
@@ -173,7 +175,7 @@ function AppContent() {
     }
   };
 
-  return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
+  return <main className="app kira-app" dir={fa ? "rtl" : "ltr"} data-kira-character={activeCharacterId}>
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <NativeTitlebar locale={locale} />
     <ShellFeedbackRegion locale={locale} />
@@ -206,7 +208,7 @@ function AppContent() {
 
       {activePage === "aiwu" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><AIWUPage /></Suspense> :
         activePage === "home" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
-        activePage === "chat" ? <ChatWorkspace locale={locale} /> :
+        activePage === "chat" ? <ChatWorkspace locale={locale} onActiveCharacterChange={setActiveCharacterId} /> :
         activePage === "memories" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><MemoriesPage lang={locale} /></Suspense> :
         activePage === "projects" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><ProjectsPage lang={locale} /></Suspense> :
         activePage === "gallery" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><GalleryPage lang={locale} /></Suspense> :
