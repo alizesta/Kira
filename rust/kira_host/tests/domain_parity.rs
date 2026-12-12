@@ -775,6 +775,34 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
 
     host.close();
     runtime.shutdown();
+
+    // Completed turns remain durable and isolated after the entire Host is recreated.
+    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    restarted_config.news_offline = true;
+    let (restarted_host, mut restarted_runtime) =
+        Host::start(restarted_config).expect("Host restarts from the same data directory");
+    for (character, _, conversation_id, marker) in &owned {
+        let history = call(
+            &restarted_host,
+            "chat.get_messages",
+            json!({"character_id": character, "conversation_id": conversation_id}),
+        );
+        assert_eq!(history["ok"], json!(true), "{history}");
+        let messages = history["payload"]["messages"]
+            .as_array()
+            .expect("recovered chat messages");
+        assert!(messages.iter().any(|message| {
+            message["role"] == "user" && message["content"] == *marker
+        }));
+        assert!(messages.iter().any(|message| {
+            message["role"] == "assistant" && message["content"] == "Salam"
+        }));
+        for (_, _, _, foreign_marker) in owned.iter().filter(|(_, _, _, other)| other != marker) {
+            assert!(!messages.iter().any(|message| message["content"] == *foreign_marker));
+        }
+    }
+    restarted_host.close();
+    restarted_runtime.shutdown();
 }
 
 #[test]
