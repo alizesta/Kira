@@ -98,10 +98,11 @@ fn escapes_and_unlisted_commands_are_refused() {
             other => panic!("{other:?}"),
         }
     };
-    assert_eq!(
-        ok("kode.read", json!({"path": "../x"})).status,
-        Status::Error
-    );
+    // traversal is refused by the Authorizer's path policy before any backend runs
+    assert!(matches!(
+        a.authorize(&c, "kode.read", &args(json!({"path": "../x"}))),
+        Decision::Deny(_)
+    ));
     assert_eq!(
         ok("kode.run", json!({"command": "rm -rf /"})).status,
         Status::Error

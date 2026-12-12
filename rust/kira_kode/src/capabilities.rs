@@ -29,16 +29,17 @@ fn cap(id: &str, permission: Permission, args: Vec<ArgSpec>) -> Capability {
 /// Registers `kode.read`, `kode.write`, `kode.replace` and `kode.run`.
 pub fn register(catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
     let s = |n: &str| ArgSpec::new(n, ArgType::Str, true);
-    catalogue.register(cap("kode.read", Permission::Read, vec![s("path")]))?;
+    let p = |n: &str| ArgSpec::new(n, ArgType::Str, true).path();
+    catalogue.register(cap("kode.read", Permission::Read, vec![p("path")]))?;
     catalogue.register(cap(
         "kode.write",
         Permission::File,
-        vec![s("path"), s("content")],
+        vec![p("path"), s("content")],
     ))?;
     catalogue.register(cap(
         "kode.replace",
         Permission::File,
-        vec![s("path"), s("old"), s("new")],
+        vec![p("path"), s("old"), s("new")],
     ))?;
     catalogue.register(cap("kode.list", Permission::Read, vec![]))?;
     catalogue.register(cap("kode.search", Permission::Read, vec![s("query")]))?;

@@ -3,3 +3,4 @@
 pub mod authorize;
 pub mod broker;
 pub mod catalogue;
+pub mod paths;

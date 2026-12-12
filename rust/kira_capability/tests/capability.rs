@@ -356,3 +356,24 @@ fn redact_masks_values_only() {
     assert_eq!(redact("tokens are fine"), "tokens are fine");
     assert_eq!(redact("سلام token=1"), "سلام token=[REDACTED]");
 }
+
+#[test]
+fn path_arguments_obey_the_harness_path_policy() {
+    let mut c = Catalogue::new();
+    let mut k = cap("file.read", Permission::Read);
+    k.args = vec![ArgSpec::new("path", ArgType::Str, true).path()];
+    k.needs_workspace = true;
+    c.register(k).unwrap();
+    let a = Authorizer::new(c, 1).with_blocked_roots(vec!["/opt/kira".into()]);
+    let mut context = ctx("read");
+    context.workspace = Some("/work/proj".into());
+    let try_path = |p: &str| a.authorize(&context, "file.read", &args(json!({ "path": p })));
+    assert!(matches!(try_path("src/main.rs"), Decision::Allow(_)));
+    assert!(matches!(try_path("/work/proj/a/../b.txt"), Decision::Allow(_)));
+    for bad in ["../secret.txt", "a/../../etc/passwd", "/etc/passwd", "/opt/kira/x", ".ssh/id_rsa", "src/.env", "a\0b"] {
+        assert!(
+            matches!(try_path(bad), Decision::Deny(Deny::BadArgs(_))),
+            "{bad} must be refused"
+        );
+    }
+}

@@ -40,6 +40,8 @@ pub struct ArgSpec {
     pub required: bool,
     pub allowed: Vec<String>,
     pub max_len: usize,
+    /// A filesystem path checked by the Harness path policy before authorization succeeds.
+    pub path: bool,
 }
 
 impl ArgSpec {
@@ -50,7 +52,13 @@ impl ArgSpec {
             required,
             allowed: vec![],
             max_len: 65_536,
+            path: false,
         }
+    }
+
+    pub fn path(mut self) -> Self {
+        self.path = true;
+        self
     }
 }
 

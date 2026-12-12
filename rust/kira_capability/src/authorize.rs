@@ -141,6 +141,7 @@ pub struct Authorizer {
     sessions: Mutex<HashMap<String, SessionState>>,
     sources: Mutex<HashMap<String, HashSet<String>>>,
     shared: Mutex<HashMap<String, Arc<Capability>>>,
+    blocked_roots: Vec<String>,
 }
 
 impl Authorizer {
@@ -155,7 +156,14 @@ impl Authorizer {
             sessions: Mutex::new(HashMap::new()),
             sources: Mutex::new(HashMap::new()),
             shared: Mutex::new(shared),
+            blocked_roots: Vec::new(),
         }
+    }
+
+    /// System/program/data roots that no path argument may reach.
+    pub fn with_blocked_roots(mut self, roots: Vec<String>) -> Self {
+        self.blocked_roots = roots;
+        self
     }
 
     pub fn catalogue(&self) -> &Catalogue {
@@ -184,6 +192,13 @@ impl Authorizer {
         };
         if let Err(d) = validate_args(cap, args) {
             return Decision::Deny(d);
+        }
+        for spec in cap.args.iter().filter(|a| a.path) {
+            if let Some(raw) = args.get(&spec.name).and_then(Value::as_str) {
+                if let Err(why) = crate::paths::check(ctx.workspace.as_deref(), raw, &self.blocked_roots) {
+                    return Decision::Deny(Deny::BadArgs(format!("{}: {why}", spec.name)));
+                }
+            }
         }
         let has_ws = ctx.workspace.as_deref().is_some_and(|w| !w.is_empty());
         if ctx.character_id.is_empty()
