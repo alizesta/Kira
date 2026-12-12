@@ -203,7 +203,9 @@ function makeRecorder(phase, notes, glassTier) {
   };
 
   const queueNextFrameLatency = (kind, eventTime) => {
+    if (document.visibilityState !== "visible") return;
     requestAnimationFrame(() => {
+      if (document.visibilityState !== "visible") return;
       boundedPush(active.latencies[kind], Math.max(0, performance.now() - eventTime));
     });
   };
