@@ -1343,6 +1343,92 @@ function BrainPanel({ client, characterId, fa }: Omit<DomainPanelProps, "group" 
   </GlassPanel>;
 }
 
+function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
+  const [snapshot, setSnapshot] = useState<{
+    available: boolean; runtime_state: string; configuration_valid: boolean;
+    configured_server_count: number; configured_agent_count: number;
+    servers: Array<{ name: string; transport: string; default_level: string }>;
+    agents: Array<{ name: string }>;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+
+  const load = useCallback(async () => {
+    const result = asRecord(await client.call("mcp.list"));
+    const rows = (value: unknown) => Array.isArray(value) ? value.flatMap(item => {
+      const row = asRecord(item);
+      const name = text(row.name);
+      return name ? [{ name, transport: text(row.transport, "unknown"), default_level: text(row.default_level, "sensitive") }] : [];
+    }) : [];
+    setSnapshot({
+      available: result.available === true,
+      runtime_state: text(result.runtime_state, "unknown"),
+      configuration_valid: result.configuration_valid === true,
+      configured_server_count: typeof result.configured_server_count === "number" ? result.configured_server_count : 0,
+      configured_agent_count: typeof result.configured_agent_count === "number" ? result.configured_agent_count : 0,
+      servers: rows(result.servers),
+      agents: rows(result.agents).map(({ name }) => ({ name }))
+    });
+  }, [client]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
+    return () => { active = false; };
+  }, [load, fa]);
+
+  const refresh = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await load();
+      setStatus(fa ? "وضعیت MCP به‌روز شد." : "MCP status refreshed.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "اتصال‌های MCP" : "MCP connections"}</h3>
+        <p>{fa
+          ? "فقط فراداده امن پیکربندی نمایش داده می‌شود؛ اجرای سرورها و ابزارها هنوز در هسته فعال نیست."
+          : "Only safe configuration metadata is shown; server and tool execution is not enabled in Core yet."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => void refresh()}>
+        {fa ? "به‌روزرسانی" : "Refresh"}
+      </GlassButton>
+    </div>
+    {!snapshot ? <p role="status">{fa ? "در حال خواندن وضعیت MCP..." : "Loading MCP status..."}</p> : <>
+      <div className="kira-domain-two-col">
+        <div><strong>{fa ? "وضعیت اجرا" : "Runtime"}</strong><p>{snapshot.available
+          ? (fa ? "در دسترس" : "Available")
+          : (fa ? "متصل نیست" : "Not connected")}</p></div>
+        <div><strong>{fa ? "اعتبار پیکربندی" : "Configuration"}</strong><p>{snapshot.configuration_valid
+          ? (fa ? "معتبر" : "Valid")
+          : (fa ? "نامعتبر" : "Invalid")}</p></div>
+        <div><strong>{fa ? "سرورها" : "Servers"}</strong><p>{snapshot.configured_server_count}</p></div>
+        <div><strong>{fa ? "عامل‌ها" : "Agents"}</strong><p>{snapshot.configured_agent_count}</p></div>
+      </div>
+      {snapshot.servers.length > 0 && <div>
+        <strong>{fa ? "سرورهای پیکربندی‌شده" : "Configured servers"}</strong>
+        <ul>{snapshot.servers.map(server => <li key={server.name}>{server.name} · {server.transport} · {server.default_level}</li>)}</ul>
+      </div>}
+      {snapshot.agents.length > 0 && <div>
+        <strong>{fa ? "عامل‌های پیکربندی‌شده" : "Configured agents"}</strong>
+        <ul>{snapshot.agents.map(agent => <li key={agent.name}>{agent.name}</li>)}</ul>
+      </div>}
+      {!snapshot.configured_server_count && !snapshot.configured_agent_count && <p className="kira-domain-empty">
+        {fa ? "هیچ سرور یا عاملی پیکربندی نشده است." : "No MCP servers or agents are configured."}
+      </p>}
+    </>}
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
 export function DomainSettingsPanel(props: DomainPanelProps) {
   switch (props.group) {
     case "assistant":
@@ -1358,7 +1444,10 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "skills":
       return <SkillsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "help":
-      return <HelpDiagnosticsPanel client={props.client} fa={props.fa} />;
+      return <>
+        <McpStatusPanel client={props.client} fa={props.fa} />
+        <HelpDiagnosticsPanel client={props.client} fa={props.fa} />
+      </>;
     default:
       return null;
   }
