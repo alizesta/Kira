@@ -19,61 +19,55 @@ fn call(host: &Host, command: &str, payload: Value) -> Value {
         .expect("Host returns a JSON response")
 }
 
-fn fake_ollama(body: &'static str, delay: Duration) -> (String, Arc<AtomicBool>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
-    let url = format!("http://{}", listener.local_addr().expect("listener address"));
-    let accepted = Arc::new(AtomicBool::new(false));
-    let server_accepted = Arc::clone(&accepted);
-    std::thread::spawn(move || {
-        for connection in listener.incoming().flatten() {
-            let mut connection = connection;
-            connection
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .ok();
-            let mut request = [0u8; 16 * 1024];
-            let _ = connection.read(&mut request);
-            server_accepted.store(true, Ordering::Release);
-            if !delay.is_zero() {
-                std::thread::sleep(delay);
-            }
-            let _ = connection.write_all(
-                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
-            );
-        }
-    });
-    (url, accepted)
+struct FakeOllamaServer {
+    url: String,
+    accepted: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
-
-fn fail_once_then_succeed_ollama() -> (String, Arc<AtomicBool>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("fault-injection Ollama listener");
-    let url = format!("http://{}", listener.local_addr().expect("listener address"));
-    let first_received = Arc::new(AtomicBool::new(false));
-    let server_received = Arc::clone(&first_received);
-    let requests = Arc::new(AtomicUsize::new(0));
-    let server_requests = Arc::clone(&requests);
-    std::thread::spawn(move || {
-        for connection in listener.incoming().flatten() {
-            let mut connection = connection;
-            connection
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .ok();
-            let mut request = [0u8; 16 * 1024];
-            let _ = connection.read(&mut request);
-            let index = server_requests.fetch_add(1, Ordering::AcqRel);
-            if index == 0 {
-                server_received.store(true, Ordering::Release);
+impl FakeOllamaServer {
+    fn start(responses: Vec<&'static str>, delay: Duration) -> Self {
+        assert!(!responses.is_empty(), "fake Ollama needs at least one response");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
+        listener.set_nonblocking(true).expect("nonblocking fake listener");
+        let url = format!("http://{}", listener.local_addr().expect("listener address"));
+        let accepted = Arc::new(AtomicBool::new(false));
+        let server_accepted = Arc::clone(&accepted);
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = Arc::clone(&stop);
+        let worker = std::thread::spawn(move || {
+            let mut request_index = 0usize;
+            while !server_stop.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut connection, _)) => {
+                        connection.set_read_timeout(Some(Duration::from_secs(2))).ok();
+                        let mut request = [0u8; 16 * 1024];
+                        let _ = connection.read(&mut request);
+                        server_accepted.store(true, Ordering::Release);
+                        if !delay.is_zero() { std::thread::sleep(delay); }
+                        let body = responses[request_index.min(responses.len() - 1)];
+                        request_index = request_index.saturating_add(1);
+                        let _ = connection.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes());
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
+                    Err(_) => break,
+                }
             }
-            let body = if index == 0 {
-                "not-json\n"
-            } else {
-                "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n"
-            };
-            let _ = connection.write_all(
-                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
-            );
-        }
-    });
-    (url, first_received)
+        });
+        Self { url, accepted, stop, worker: Some(worker) }
+    }
+}
+impl Drop for FakeOllamaServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+    }
+}
+fn fake_ollama(body: &'static str, delay: Duration) -> FakeOllamaServer {
+    FakeOllamaServer::start(vec![body], delay)
+}
+fn fail_once_then_succeed_ollama() -> FakeOllamaServer {
+    FakeOllamaServer::start(vec!["not-json\n", "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n"], Duration::ZERO)
 }
 
 fn create_active_session(host: &Host, character: &str) -> (String, String) {
@@ -170,9 +164,9 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
     const TURNS: usize = 50;
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let body = "{\"message\":{\"content\":\"stream-\"},\"done\":false}\n{\"message\":{\"content\":\"ok\"},\"done\":true}\n";
-    let (ollama_url, _) = fake_ollama(body, Duration::ZERO);
+    let fake_server = fake_ollama(body, Duration::ZERO);
     let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = ollama_url;
+    config.ollama_url = fake_server.url.clone();
     config.network_policy = Some("local_only".into());
     config.news_offline = true;
     let startup_started = Instant::now();
@@ -287,7 +281,7 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
 #[test]
 fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let (ollama_url, first_received) = fail_once_then_succeed_ollama();
+    let fake_server = fail_once_then_succeed_ollama();
     let mut config = HostConfig::new(directory.path().to_path_buf());
     config.ollama_url = ollama_url;
     config.network_policy = Some("local_only".into());
@@ -313,7 +307,7 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     let first_id = first["payload"]["request_id"].as_str().expect("first request id").to_owned();
 
     let received_deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < received_deadline && !first_received.load(Ordering::Acquire) {
+    while Instant::now() < received_deadline && !fake_server.accepted.load(Ordering::Acquire) {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(first_received.load(Ordering::Acquire), "first request reached fault-injection provider");
@@ -353,7 +347,7 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
 fn host_chat_queue_admission_is_bounded_per_session() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let body = "{\"message\":{\"content\":\"queued\"},\"done\":true}\n";
-    let (ollama_url, accepted) = fake_ollama(body, Duration::from_millis(700));
+    let fake_server = fake_ollama(body, Duration::from_millis(700));
     let mut config = HostConfig::new(directory.path().to_path_buf());
     config.ollama_url = ollama_url;
     config.network_policy = Some("local_only".into());
