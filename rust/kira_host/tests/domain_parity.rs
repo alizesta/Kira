@@ -106,6 +106,33 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
 
     host.close();
     runtime.shutdown();
+
+    // Durable Memory remains isolated after the Host and Runtime are recreated.
+    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    restarted_config.news_offline = true;
+    let (restarted_host, mut restarted_runtime) =
+        Host::start(restarted_config).expect("Host restarts from the same data directory");
+    for (character, marker) in [
+        ("kira", "KIRA-PRIVATE-MEMORY"),
+        ("ren", "REN-PRIVATE-MEMORY"),
+        ("mika", "MIKA-PRIVATE-MEMORY"),
+    ] {
+        let listed = call(
+            &restarted_host,
+            "memory.list",
+            json!({"character_id": character}),
+        );
+        assert_eq!(listed["ok"], json!(true), "{listed}");
+        let items = listed["payload"]["items"].as_array().expect("recovered memory");
+        assert!(items.iter().any(|item| item["text"] == marker));
+        for other in ["KIRA-PRIVATE-MEMORY", "REN-PRIVATE-MEMORY", "MIKA-PRIVATE-MEMORY"] {
+            if other != marker {
+                assert!(!items.iter().any(|item| item["text"] == other));
+            }
+        }
+    }
+    restarted_host.close();
+    restarted_runtime.shutdown();
 }
 
 #[test]
@@ -189,6 +216,33 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
 
     host.close();
     runtime.shutdown();
+
+    // Conversation ownership and private titles survive a full Host restart.
+    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    restarted_config.news_offline = true;
+    let (restarted_host, mut restarted_runtime) =
+        Host::start(restarted_config).expect("Host restarts from the same data directory");
+    for (character, expected_title, foreign_titles) in [
+        ("kira", "Kira private conversation", ["Ren private conversation", "Mika private conversation"]),
+        ("ren", "Ren private conversation", ["Kira private conversation", "Mika private conversation"]),
+        ("mika", "Mika private conversation", ["Kira private conversation", "Ren private conversation"]),
+    ] {
+        let listed = call(
+            &restarted_host,
+            "chat.list_conversations",
+            json!({"character_id": character}),
+        );
+        assert_eq!(listed["ok"], json!(true), "{listed}");
+        let conversations = listed["payload"]["conversations"]
+            .as_array()
+            .expect("recovered conversations");
+        assert!(conversations.iter().any(|item| item["title"] == expected_title));
+        for foreign_title in foreign_titles {
+            assert!(!conversations.iter().any(|item| item["title"] == foreign_title));
+        }
+    }
+    restarted_host.close();
+    restarted_runtime.shutdown();
 }
 
 
