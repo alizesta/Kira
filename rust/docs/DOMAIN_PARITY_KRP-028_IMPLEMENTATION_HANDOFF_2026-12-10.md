@@ -133,3 +133,8 @@ Added `host_chat_cancellation_is_scoped_and_persists_only_the_user_turn`. A dela
 ## Host/IPC Chat provider failure and durable user message (ChatGPT, 2026-12-12)
 
 Added `host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure`. A local fake Ollama endpoint returns malformed NDJSON; the real Host Chat path must emit a terminal `request_failed` event correlated to the submitted request and scoped to Mika's session. The test verifies the user message remains persisted and no assistant reply is written. Commit: `44b3f331fa181165c9d9db75c1953511a8a5bab1`. Source-reviewed only; Cargo/rustc/rustfmt are unavailable here, so no test execution/build/fmt/Clippy result is claimed.
+
+
+## Host/IPC completed Chat turn restart recovery (ChatGPT, 2026-12-12)
+
+Extended `host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions` to close the original Host and Runtime, restart against the same temporary data directory, and verify each character's completed user/assistant transcript is durable and still excludes the other characters' private turn markers. Commit: `2a344564db0a6001cb8c880f607cd9fa260bb892`. Source-reviewed only; Cargo/rustc/rustfmt are unavailable in this environment, so test execution/build/fmt/Clippy remain unverified.
