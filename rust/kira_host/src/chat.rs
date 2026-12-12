@@ -4,6 +4,7 @@ use crate::brain_reflection::{ModelReflector, ReflectionTurn};
 use kira_app::brain::{BrainSettings, PromptRouteInfo, PromptRouteKind, UserNameReader};
 use kira_app::brain_runtime::BrainHandle;
 use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
+use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_app::events::EventHub;
 use kira_app::session::{SessionContext, SessionHandle};
 use kira_chat::context::{build, AttachedFile, ContextRequest, Message, PromptPort, TurnExtra};
