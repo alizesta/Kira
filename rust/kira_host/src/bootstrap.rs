@@ -516,9 +516,11 @@ impl Host {
             .with_settings(settings_handle.clone())
             .with_crash_evidence(crash_evidence.clone());
         let voice = voice_service.handle();
-        let device_inventory_service = DeviceInventoryService::new();
+        let device_inventory_service =
+            DeviceInventoryService::new().with_crash_evidence(crash_evidence.clone());
         let device_inventory = device_inventory_service.handle();
-        let capture_service = CaptureWorkerService::new();
+        let capture_service =
+            CaptureWorkerService::new().with_crash_evidence(crash_evidence.clone());
         let capture = capture_service.handle();
         let brain_service = BrainRuntimeService::new(cfg.data_dir.clone());
         let brain_handle = brain_service.handle();
