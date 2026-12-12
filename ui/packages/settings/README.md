@@ -4,16 +4,15 @@ The reusable Settings UI for Kira's bundled WebShell. It consumes the canonical 
 
 ## Host integration
 
-The Qt WebChannel shell exposes a callback-based `dispatch(rawRequest, callback)` method. Use the provided adapters rather than inventing an invoke method:
+The Tauri host exposes typed IPC through the shared bridge `call`. Use the provided adapters rather than inventing an invoke method:
 
 ```tsx
 import { SettingsWorkspace } from "@kira/settings";
-import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
-import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
+import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
 import "@kira/settings/styles.css";
 
-const settingsClient = createQWebChannelSettingsClient(window.kiraBridge);
-const domainClient = createQWebChannelDomainClient(window.kiraBridge);
+const settingsClient = createSettingsBridgeClient((command, payload, scope) => call(command, payload, scope));
+const domainClient = { call: (command, payload = {}) => call(command, payload) };
 
 <SettingsWorkspace
   client={settingsClient}
@@ -22,7 +21,7 @@ const domainClient = createQWebChannelDomainClient(window.kiraBridge);
 />;
 ```
 
-Memoize both clients in the host component so page effects do not reload when the parent re-renders. Both adapters send the canonical versioned request envelope, unwrap the dispatcher's `payload.result`, and propagate Bridge errors.
+Memoize both clients in the host component so page effects do not reload when the parent re-renders. Errors from the Tauri IPC bridge are propagated.
 
 Provider API keys use the dedicated `settings.set_secret` command. The provider snapshot returns only a `has_api_key` flag; it never sends stored key material to the UI. Secrets are excluded from ordinary settings reads and exports.
 
@@ -34,4 +33,4 @@ The generic editor supports booleans, declared-choice fields, bounded numbers, s
 
 ## Verification
 
-The Settings page and its domain panels are registered in the bundled WebShell route and use the actual Qt WebChannel callback contract. Owner-run typecheck/build, QWebChannel runtime verification, Windows persistence validation, Persian RTL / English LTR screenshots and visual acceptance are still required before release.
+The Settings page and its domain panels are registered in the production route and use the typed Tauri IPC contract.
