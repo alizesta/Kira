@@ -1072,6 +1072,76 @@ where
         })
     }
 
+    /// Validates and authorizes a group of ordinary setting writes, persists them in one
+    /// revision, then publishes metadata-only events for the keys that actually changed.
+    /// No in-memory value or event is changed when validation, authorization or persistence fails.
+    pub fn set_many(
+        &mut self,
+        values: &BTreeMap<String, Value>,
+        character_id: Option<&str>,
+    ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
+        if values.len() > MAX_READ_KEYS {
+            return Err(SettingsError::TooManyKeys);
+        }
+
+        let mut writes = Vec::with_capacity(values.len());
+        for (key, value) in values {
+            let spec = self.schema.resolve(key)
+                .ok_or_else(|| SettingsError::UnknownKey(key.clone()))?;
+            if spec.sensitive {
+                return Err(SettingsError::SecretRequiresDedicatedOperation);
+            }
+            spec.validate(value)?;
+            let character = if spec.scope == SettingScope::Character {
+                Some(validate_character_id(character_id)?.to_string())
+            } else {
+                None
+            };
+            let previous = self.get(key, character.as_deref())?;
+            writes.push((
+                key.clone(),
+                value.clone(),
+                spec.scope,
+                spec.apply_mode,
+                character,
+                previous,
+            ));
+        }
+
+        // Authorize the complete batch before constructing or persisting any mutation.
+        for (key, _, _, _, _, _) in &writes {
+            self.authorizer.authorize(key, SettingsOperation::Write)?;
+        }
+
+        let mut next = self.settings.clone();
+        for (key, value, _, _, character, _) in &writes {
+            if let Some(character) = character.as_deref() {
+                write_character_value(&mut next, key, character, value.clone())?;
+            } else {
+                write_path(&mut next, key, value.clone())?;
+            }
+        }
+
+        if next != self.settings {
+            self.persist(next)?;
+            for (key, value, _, apply_mode, character, previous) in &writes {
+                if value != previous {
+                    self.publish_change(key, character.clone(), *apply_mode);
+                }
+            }
+        }
+
+        Ok(writes.into_iter().map(|(key, value, scope, apply_mode, _, _)| {
+            SettingsWriteResult {
+                key,
+                value,
+                scope,
+                apply_mode,
+                revision: self.revision,
+            }
+        }).collect())
+    }
+
     pub fn set_secret(
         &mut self,
         key: &str,
@@ -2223,6 +2293,54 @@ mod tests {
             apply_mode: ApplyMode::Live,
             sensitive,
         }
+    }
+
+    struct DenyNamedKey(&'static str);
+    impl SettingsAuthorizer for DenyNamedKey {
+        fn authorize(&self, key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            if key == self.0 { Err(SettingsError::Unauthorized) } else { Ok(()) }
+        }
+    }
+
+    #[test]
+    fn set_many_rejects_a_late_authorization_without_partial_mutation_or_events() {
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = SettingsService::open(
+            MemoryRepository::default(),
+            TestSecrets,
+            DenyNamedKey("voice_volume"),
+            schema(),
+            Some(events),
+        ).expect("settings service should open");
+        let revision = service.revision();
+        let before_glow = service.get("appearance.glow", None).expect("glow");
+        let mut values = BTreeMap::new();
+        values.insert("appearance.glow".to_owned(), serde_json::json!(false));
+        values.insert("voice_volume".to_owned(), serde_json::json!(0.5));
+
+        assert_eq!(service.set_many(&values, None).err(), Some(SettingsError::Unauthorized));
+        assert_eq!(service.revision(), revision);
+        assert_eq!(service.get("appearance.glow", None).expect("glow unchanged"), before_glow);
+        assert!(log.0.lock().expect("event log").is_empty());
+    }
+
+    #[test]
+    fn set_many_persists_once_and_publishes_each_changed_key_at_one_revision() {
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(MemoryRepository::default(), Some(events));
+        let mut values = BTreeMap::new();
+        values.insert("appearance.glow".to_owned(), serde_json::json!(false));
+        values.insert("voice_volume".to_owned(), serde_json::json!(0.5));
+
+        let results = service.set_many(&values, None).expect("batch write");
+        assert_eq!(service.revision(), 1);
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|result| result.revision == 1));
+        let published = log.0.lock().expect("event log");
+        assert_eq!(published.len(), 2);
+        assert!(published.iter().all(|event| event.revision == 1));
     }
 
     #[test]
