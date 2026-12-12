@@ -10,6 +10,8 @@
 //!
 //! No socket is opened here (the stdio MCP adapter spawns a child process, nothing else does). Real
 //! network access is an adapter that implements the ports.
+#[cfg(feature = "ureq-adapter")]
+pub mod adapter_ureq;
 pub mod error;
 pub mod fetch;
 pub mod mcp;
