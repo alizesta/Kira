@@ -1382,17 +1382,18 @@ mod tests {
         runtime.shutdown();
 
         let records = sink.records.lock().expect("Crash Evidence records");
-        assert_eq!(records.len(), 3);
+        assert_eq!(records.len(), 4);
         assert_eq!(
             records.iter().filter(|record| record.kind == crate::crash_evidence::CrashEvidenceKind::ChildProcessExit).count(),
             2
         );
         assert_eq!(
             records.iter().filter(|record| record.kind == crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit).count(),
-            1
+            2
         );
         assert!(records.iter().any(|record| record.process_name.as_deref() == Some("sherpa_asr_host") && record.exit_code == Some(17)));
         assert!(records.iter().any(|record| record.worker_name.as_deref() == Some("sherpa_asr_worker")));
+        assert!(records.iter().any(|record| record.worker_name.as_deref() == Some("voice_event_poller")));
         assert_eq!(records[0].process_name.as_deref(), Some("piper_python_host"));
         assert_eq!(records[0].exit_code, Some(23));
         assert_eq!(records[0].payload_kind, crate::crash_evidence::PanicPayloadKind::None);
