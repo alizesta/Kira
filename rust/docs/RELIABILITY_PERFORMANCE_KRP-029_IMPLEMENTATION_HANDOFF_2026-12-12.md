@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-12  
 **Branch:** `new-main`  
-**Status:** IN PROGRESS — reproducible Host streaming/queue harness authored; not executed.  
-**Latest source commit:** pending commit for the fault-recovery extension
+**Status:** IN PROGRESS — 3 Host reliability tests authored (streaming/soak, provider-fault queue recovery, bounded FIFO admission); not executed.  
+**Latest source commit:** `4b36d8088a2d4f413cca0b8ca41394c10c651ab9`
 
 ## Existing recorded evidence
 
@@ -64,7 +64,7 @@ No Actions were dispatched. No Windows acceptance is claimed. No task owned by T
 
 ## Process memory instrumentation (ChatGPT, 2026-12-12)
 
-The streaming soak now samples process memory before and after the 20-turn session. Linux uses `/proc/self/status` (`VmRSS`, `VmHWM`, `RssAnon`); Windows uses `Get-Process` to capture working set, peak working set and private bytes. This is measurement instrumentation only; no memory values are claimed until the test is actually executed. Commit: `d2f308e7bad782966baae09ff98b6398ca2f032c`.
+The streaming soak samples process memory before and after the 50-turn session. Linux uses `/proc/self/status` (`VmRSS`, `VmHWM`, `RssAnon`); Windows uses `Get-Process` to capture working set, peak working set and private bytes. This is measurement instrumentation only; no memory values are claimed until the test is actually executed. Commit: `d2f308e7bad782966baae09ff98b6398ca2f032c`.
 
 
 The soak length was increased from 20 to 50 consecutive turns to make long-lived context, transcript growth and memory observations more meaningful. Commit: `c0af33e7a4c3b3b4c1110ed7886d8f43af380e48`.
