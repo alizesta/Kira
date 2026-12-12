@@ -25,7 +25,7 @@ New file: `rust/kira_host/tests/reliability.rs`.
    - Holds one request active, admits exactly two queued requests, and verifies the next submission fails with `rate_limited`.
    - Waits for the three admitted requests to finish and verifies FIFO completion order.
 
-Source commits: harness `64aedcb2d5abbe50fec8042ae11511216832fd65`; comparison cleanup `853b9fb28f9c3f795ffc1bf98133c2c28e807e66`.
+Source commits: harness `64aedcb2d5abbe50fec8042ae11511216832fd65`; comparison cleanup `853b9fb28f9c3f795ffc1bf98133c2c28e807e66`; soak extension to 50 turns `c0af33e7a4c3b3b4c1110ed7886d8f43af380e48`.
 
 ## Verification status
 
