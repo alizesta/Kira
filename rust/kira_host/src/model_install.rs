@@ -307,22 +307,100 @@ pub fn transcribe_with_host(
     samples: &[f32],
     timeout_secs: u64,
 ) -> Result<String, String> {
+    transcribe_with_host_and_exit_observer(
+        host,
+        model,
+        tokens,
+        samples,
+        timeout_secs,
+        Arc::new(|_, _, _| {}),
+    )
+}
+
+fn report_transcription_exit(
+    observer: &kira_kode::process::ProcessExitObserver,
+    kind: kira_kode::process::ProcessExitKind,
+    name: &'static str,
+    code: Option<i32>,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        observer(kind, name, code);
+    }));
+}
+
+struct TranscriptionReaderExitGuard(kira_kode::process::ProcessExitObserver);
+
+impl Drop for TranscriptionReaderExitGuard {
+    fn drop(&mut self) {
+        report_transcription_exit(
+            &self.0,
+            kira_kode::process::ProcessExitKind::NativeWorker,
+            "file_asr_stdout_reader",
+            None,
+        );
+    }
+}
+
+fn stop_transcription_child(
+    child: &mut std::process::Child,
+    observer: &kira_kode::process::ProcessExitObserver,
+) {
+    let status = match child.try_wait() {
+        Ok(Some(status)) => Some(status),
+        Ok(None) | Err(_) => {
+            let _ = child.kill();
+            child.wait().ok()
+        }
+    };
+    report_transcription_exit(
+        observer,
+        kira_kode::process::ProcessExitKind::ChildProcess,
+        "file_asr_host",
+        status.and_then(|status| status.code()),
+    );
+}
+
+pub fn transcribe_with_host_and_exit_observer(
+    host: &Path,
+    model: &Path,
+    tokens: &Path,
+    samples: &[f32],
+    timeout_secs: u64,
+    observer: kira_kode::process::ProcessExitObserver,
+) -> Result<String, String> {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     let mut child = Command::new(host)
         .arg("--model").arg(model).arg("--tokens").arg(tokens).arg("--threads").arg("4")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().map_err(|_| "host_spawn_failed".to_owned())?;
-    let mut stdin = child.stdin.take().ok_or("host_io")?;
-    let stdout = child.stdout.take().ok_or("host_io")?;
+    let Some(mut stdin) = child.stdin.take() else {
+        stop_transcription_child(&mut child, &observer);
+        return Err("host_io".to_owned());
+    };
+    let Some(stdout) = child.stdout.take() else {
+        stop_transcription_child(&mut child, &observer);
+        return Err("host_io".to_owned());
+    };
     let (tx, rx) = std::sync::mpsc::channel::<String>();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if tx.send(line).is_err() {
-                break;
+    let reader_observer = Arc::clone(&observer);
+    let reader = std::thread::Builder::new()
+        .name("kira-file-asr-stdout".to_owned())
+        .spawn(move || {
+            let _exit_guard = TranscriptionReaderExitGuard(reader_observer);
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
             }
+        });
+    let reader = match reader {
+        Ok(reader) => reader,
+        Err(_) => {
+            stop_transcription_child(&mut child, &observer);
+            return Err("host_io".to_owned());
         }
-    });
+    };
     let wait = Duration::from_secs(timeout_secs);
     let result = (|| -> Result<String, String> {
         let ready = rx.recv_timeout(wait).map_err(|_| "host_timeout".to_owned())?;
@@ -350,8 +428,8 @@ pub fn transcribe_with_host(
     })();
     let _ = writeln!(stdin, "{{\"op\":\"shutdown\"}}");
     drop(stdin);
-    let _ = child.kill();
-    let _ = child.wait();
+    stop_transcription_child(&mut child, &observer);
+    let _ = reader.join();
     result
 }
 
