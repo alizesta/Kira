@@ -12,6 +12,8 @@ use kira_harness_core::store::RunStore;
 use kira_harness_core::Status;
 use kira_kode::agent::{CapabilityActions, TextModel};
 use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BACKEND};
+use kira_kode::process::{ProcessExitKind, ProcessExitObserver};
+use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_kode::workspace::Workspace;
 use crate::chat::HostEvent;
 use kira_app::session::{SessionContext, SessionHandle};
