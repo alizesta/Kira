@@ -79,6 +79,16 @@ struct Job {
 /// (turn id, character, session, raw attachments)
 type TurnAttachments = (String, String, String, Vec<Value>);
 
+struct ChatWorkerExitGuard(Option<CrashEvidenceHandle>);
+
+impl Drop for ChatWorkerExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("chat_request_worker", None);
+        }
+    }
+}
+
 pub struct ChatService {
     sessions: SessionHandle,
     registry: Arc<RequestRegistry>,
@@ -90,6 +100,7 @@ pub struct ChatService {
     brain: Mutex<Option<BrainChatConfig>>,
     /// Budgeted, one-at-a-time model review of completed replies (KRP-027).
     reflector: ModelReflector,
+    crash_evidence: Mutex<Option<CrashEvidenceHandle>>,
     queues: Mutex<ChatQueues>,
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
@@ -140,6 +151,7 @@ impl ChatService {
             planner,
             brain: Mutex::new(None),
             reflector,
+            crash_evidence: Mutex::new(None),
             queues: Mutex::new(ChatQueues::new(max_pending)),
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
@@ -148,6 +160,10 @@ impl ChatService {
             counter: AtomicU64::new(0),
             timeout: Duration::from_secs(120),
         })
+    }
+
+    pub fn attach_crash_evidence(&self, evidence: CrashEvidenceHandle) {
+        *lock(&self.crash_evidence) = Some(evidence);
     }
 
     /// Install the Runtime-owned Brain facade before the host begins dispatching requests.
@@ -290,7 +306,11 @@ impl ChatService {
                     json!({"request_id": rid_text, "queued": false}),
                 );
                 let me = Arc::clone(self);
-                std::thread::spawn(move || me.worker(job));
+                let worker_evidence = lock(&self.crash_evidence).clone();
+                std::thread::spawn(move || {
+                    let _exit_guard = ChatWorkerExitGuard(worker_evidence);
+                    me.worker(job);
+                });
                 Ok(json!({"request_id": rid_text, "status": "dispatched"}))
             }
             Ok(Submission::Queued) => {
