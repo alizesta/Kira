@@ -1,0 +1,15 @@
+.kira-projects-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+.kira-projects-header h1 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.kira-projects-header p { margin: 4px 0 0; opacity: 0.7; }
+.kira-projects-add { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; margin-bottom: 12px; }
+.kira-projects-error { color: #ff8a9b; margin: 0 0 12px; }
+.kira-projects-empty { opacity: 0.7; }
+.kira-projects-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.kira-projects-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04); }
+.kira-projects-list li[data-selected="true"] { border-color: rgba(120, 220, 255, 0.7); }
+.kira-projects-list li[data-missing="true"] { opacity: 0.6; }
+.kira-projects-list li > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.kira-projects-list small { opacity: 0.65; overflow-wrap: anywhere; }
+.kira-projects-list em { color: #ffcf7a; font-style: normal; }
+.kira-projects-actions { display: flex; gap: 6px; flex-shrink: 0; }
+@media (max-width: 720px) { .kira-projects-add { grid-template-columns: 1fr; } }
