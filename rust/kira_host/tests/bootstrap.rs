@@ -177,6 +177,12 @@ fn host_exposes_only_aggregate_telemetry_counters() {
     assert!(response["payload"].get("events").is_none());
     assert!(response["payload"].get("records").is_none());
 
+    let flushed = call(&host, "telemetry.flush", json!({}));
+    assert_eq!(flushed["ok"], json!(true), "{flushed}");
+    assert!(flushed["payload"]["flushed"].is_boolean());
+    assert!(flushed["payload"]["dropped_events"].is_number());
+    assert!(flushed["payload"]["sink_failures"].is_number());
+
     host.close();
     runtime.shutdown();
 }
