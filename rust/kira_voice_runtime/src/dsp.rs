@@ -446,7 +446,6 @@ impl Resampler for LinearResampler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SampleFormat;
     use crate::{FrameMetadata, SampleFormat};
 
     #[test]
