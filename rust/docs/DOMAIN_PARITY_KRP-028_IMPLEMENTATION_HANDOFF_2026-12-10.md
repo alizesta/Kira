@@ -43,7 +43,7 @@ The file reuses the existing public Research SQLite repository/store, Skills ser
 
 ## Verification actually performed
 
-- GitHub branch/file read confirmed the new file exists at the source commit and contains three integration tests with 36 assertion macro invocations.
+- GitHub branch/file read confirmed the new file exists at the source commit and contains five integration tests with 52 assertion macro invocations.
 - Existing Skills unit tests already cover per-character enablement precedence; this new file adds end-to-end shared-library/prompt checks alongside durable Research scopes and lifecycle.
 - **No Cargo test, formatter, Clippy or workspace build was run.** This environment has no local Kira checkout or `cargo`/`rustc`. GitHub Actions were not dispatched. The tests are authored, not passed.
 
@@ -61,7 +61,7 @@ cargo clippy --locked -p kira-app --all-targets -- -D warnings
 - Add failure/timeout/cancellation/recovery contracts for providers, Chat streams, Runtime shutdown and native worker faults where the real adapters are available.
 - Prove cross-session and cross-character isolation through the actual Host/IPC composition, including user data persistence and migration. Current Research/Skills/Session/Brain tests are library-level integrations, not full desktop acceptance.
 - Run deterministic property/fault tests and the supported workspace suite; include Windows-specific path, SQLite and lifecycle acceptance.
-- Coordinate remaining domain slices with their current owners. Do not modify another agent's in-progress implementation or claim parity based only on the three new tests.
+- Coordinate remaining domain slices with their current owners. Do not modify another agent's in-progress implementation or claim parity based only on the five new tests.
 
 ## Rollback
 
