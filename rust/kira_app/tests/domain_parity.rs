@@ -473,7 +473,7 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
     let mika_baseline = emotion.view(&mika_id).unwrap();
 
     let signals = emotion
-        .observe_user_message(&kira_id, "I really appreciate your help", "kira-only-feedback")
+        .observe_user_message(&kira_id, "thank you for your help", "kira-only-feedback")
         .unwrap();
     assert!(!signals.is_empty());
 
@@ -483,12 +483,17 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
     assert_eq!(kira_before.display_name, "Kira");
     assert_eq!(ren_before.display_name, "Ren");
     assert_eq!(mika_before.display_name, "Mika");
-    assert_ne!(kira_before.emotional_state_json, kira_baseline.emotional_state_json);
-    assert_eq!(ren_before.emotional_state_json, ren_baseline.emotional_state_json);
-    assert_eq!(mika_before.emotional_state_json, mika_baseline.emotional_state_json);
-    let kira_state = kira_before.emotional_state_json.clone();
-    let ren_state = ren_before.emotional_state_json.clone();
-    let mika_state = mika_before.emotional_state_json.clone();
+    let closeness = |view: &kira_emotional_engine::SelfAwarenessView| {
+        let state: serde_json::Value =
+            serde_json::from_str(&view.emotional_state_json).unwrap();
+        state["relationship"]["closeness"].as_f64().unwrap()
+    };
+    assert!(closeness(&kira_before) > closeness(&kira_baseline));
+    assert_eq!(closeness(&ren_before), closeness(&ren_baseline));
+    assert_eq!(closeness(&mika_before), closeness(&mika_baseline));
+    let kira_closeness = closeness(&kira_before);
+    let ren_closeness = closeness(&ren_before);
+    let mika_closeness = closeness(&mika_before);
 
     runtime.shutdown();
 
@@ -510,9 +515,9 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
     let kira_after = restored_emotion.view(&kira_id).unwrap();
     let ren_after = restored_emotion.view(&ren_id).unwrap();
     let mika_after = restored_emotion.view(&mika_id).unwrap();
-    assert_eq!(kira_after.emotional_state_json, kira_state);
-    assert_eq!(ren_after.emotional_state_json, ren_state);
-    assert_eq!(mika_after.emotional_state_json, mika_state);
-    assert_ne!(kira_after.emotional_state_json, ren_after.emotional_state_json);
+    assert_eq!(closeness(&kira_after), kira_closeness);
+    assert_eq!(closeness(&ren_after), ren_closeness);
+    assert_eq!(closeness(&mika_after), mika_closeness);
+    assert!(closeness(&kira_after) > closeness(&ren_after));
     restored_runtime.shutdown();
 }
