@@ -15,6 +15,7 @@ pub mod memory;
 pub mod mic_test;
 pub mod model_install;
 pub mod news;
+pub mod project;
 pub mod providers;
 pub mod settings;
 pub mod supervisor;
