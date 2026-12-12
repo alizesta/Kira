@@ -74,6 +74,7 @@ pub struct KodeService {
     runs: Mutex<HashMap<String, Control>>,
     crash_evidence: Option<CrashEvidenceHandle>,
     chat_approvals: Mutex<Option<Arc<crate::chat::ApprovalBoard>>>,
+    projects_file: PathBuf,
 }
 
 struct KodeRunWorkerExitGuard(Option<CrashEvidenceHandle>);
@@ -98,6 +99,7 @@ impl KodeService {
             planner,
             store,
             runs: Mutex::new(HashMap::new()),
+            projects_file: data_dir.join("projects.json"),
             crash_evidence: None,
             chat_approvals: Mutex::new(None),
         })
@@ -304,6 +306,16 @@ impl KodeService {
     }
 }
 
+/// Kode only works inside folders the owner registered with `project.add` (stored canonicalised).
+fn is_registered_project(projects_file: &Path, workspace: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(projects_file) else { return false };
+    let Ok(doc) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return false };
+    let wanted = workspace.to_string_lossy();
+    doc.get("projects")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|list| list.iter().any(|p| p.get("path").and_then(serde_json::Value::as_str) == Some(wanted.as_ref())))
+}
+
 /// `coding.start` / `coding.approve`: progress is published as `chat.code_output` events scoped to the session.
 pub fn register(
     d: &mut Dispatcher,
@@ -324,9 +336,12 @@ pub fn register(
         "coding.start",
         Box::new(move |r| {
             let (character, session) = start_auth(r)?;
-            let workspace = PathBuf::from(text(r, "workspace")?);
-            if !workspace.is_dir() {
-                return Err(bad("Workspace folder does not exist"));
+            let workspace = std::fs::canonicalize(text(r, "workspace")?)
+                .ok()
+                .filter(|w| w.is_dir())
+                .ok_or_else(|| bad("Workspace folder does not exist"))?;
+            if !is_registered_project(&start_svc.projects_file, &workspace) {
+                return Err(bad("Workspace is not a registered project"));
             }
             let task = text(r, "task")?.to_owned();
             let run_id = format!("kode-{}-{}", now_ms(), RUN_SEQ.fetch_add(1, Ordering::Relaxed));
