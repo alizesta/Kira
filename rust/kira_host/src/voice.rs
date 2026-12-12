@@ -11,6 +11,7 @@ pub const VOICE_KEYS: [&str; 26] = [
     "voice_engine",
     "gemini_live_provider",
     "gemini_live_model",
+    "gemini_tts_model",
     "gemini_live_proactive_audio",
     "gemini_voice",
     "voice_local_fallback",
@@ -97,7 +98,7 @@ mod tests {
     #[test]
     fn voice_settings_allowlist_covers_the_desktop_voice_controls_without_duplicates() {
         let keys = [
-            "voice_engine", "gemini_live_provider", "gemini_live_model",
+            "voice_engine", "gemini_live_provider", "gemini_live_model", "gemini_tts_model",
             "gemini_live_proactive_audio", "gemini_voice", "voice_local_fallback",
             "voice_native_components", "voice_rate", "voice_volume", "mic_device",
             "output_device", "mic_gain", "mic_sensitivity", "wake_timeout", "barge_in",
