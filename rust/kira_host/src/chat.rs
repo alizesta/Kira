@@ -462,7 +462,7 @@ impl ChatService {
                     // cannot create a worker thread, run the same FIFO worker inline rather
                     // than leaving the request permanently active with no terminal event.
                     let _exit_guard = ChatWorkerExitGuard(worker_evidence);
-                    self.worker(job);
+                    Arc::clone(self).worker(job);
                 }
                 Ok(json!({"request_id": rid_text, "status": "dispatched"}))
             }
