@@ -74,27 +74,6 @@ pub fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueE
     rollback.max_output = 4_096;
     catalogue.register(rollback)?;
 
-    let mut report = Capability::new(
-        "supervisor.report_health",
-        Permission::Protected,
-        SUPERVISOR_BACKEND,
-    );
-    report.domain = "supervisor".into();
-    report.intent_keywords = vec![
-        "mark healthy".into(),
-        "report healthy".into(),
-        "confirm healthy".into(),
-    ];
-    report.verifies = true;
-    let mut bundle = ArgSpec::new("bundle_id", ArgType::Str, true);
-    bundle.max_len = 128;
-    let mut commit = ArgSpec::new("source_commit", ArgType::Str, true);
-    commit.max_len = 64;
-    report.args = vec![bundle.clone(), commit];
-    report.timeout = Duration::from_secs(30);
-    report.max_output = 4_096;
-    catalogue.register(report)?;
-
     let mut activate = Capability::new("supervisor.activate", Permission::Protected, SUPERVISOR_BACKEND);
     activate.domain = "supervisor".into();
     activate.intent_keywords = vec!["activate".into(), "deploy".into()];
@@ -155,18 +134,6 @@ impl Adapter for SupervisorAdapter {
                     .map_err(|_| AdapterError::Failed("Supervisor health serialization failed".into()))
             }
             "supervisor.rollback" => request_rollback(),
-            "supervisor.report_health" => {
-                let bundle_id = validated_bundle_id(args)?;
-                let source_commit = args
-                    .get("source_commit")
-                    .and_then(Value::as_str)
-                    .filter(|value| {
-                        (40..=64).contains(&value.len())
-                            && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    })
-                    .ok_or_else(|| AdapterError::Failed("invalid source commit".into()))?;
-                request_report_health(bundle_id, source_commit)
-            }
             "supervisor.activate" => request_activate(validated_bundle_id(args)?),
             _ => Err(AdapterError::Unavailable),
         }
@@ -199,21 +166,6 @@ fn request_rollback() -> Result<String, AdapterError> {
 
 #[cfg(not(windows))]
 fn request_rollback() -> Result<String, AdapterError> {
-    Err(AdapterError::Unavailable)
-}
-
-#[cfg(windows)]
-fn request_report_health(bundle_id: &str, source_commit: &str) -> Result<String, AdapterError> {
-    let response = kse_supervisor::windows_service::report_service_candidate_healthy(
-        bundle_id,
-        source_commit,
-    )
-    .map_err(|_| AdapterError::Failed("KSE Supervisor health report failed".into()))?;
-    validate_action_response(&response, "deployment.report-health", &["HEALTHY"])
-}
-
-#[cfg(not(windows))]
-fn request_report_health(_bundle_id: &str, _source_commit: &str) -> Result<String, AdapterError> {
     Err(AdapterError::Unavailable)
 }
 
@@ -307,7 +259,7 @@ mod tests {
         let mut catalogue = Catalogue::new();
         register_capabilities(&mut catalogue).unwrap();
 
-        for id in ["supervisor.rollback", "supervisor.report_health", "supervisor.activate"] {
+        for id in ["supervisor.rollback", "supervisor.activate"] {
             let capability = catalogue.get(id).unwrap();
             assert_eq!(capability.permission, Permission::Protected);
             assert!(!capability.intent_keywords.is_empty());
