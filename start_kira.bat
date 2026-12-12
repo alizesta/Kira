@@ -19,7 +19,7 @@ if not exist "%KIRA_DATA_DIR%\logs" mkdir "%KIRA_DATA_DIR%\logs"
 set "KIRA_LAUNCH_LOG=%KIRA_DATA_DIR%\logs\launcher.log"
 set "KIRA_PROJECT_ROOT=%CD%"
 
-set "KIRA_EXE=%CD%\rust\target\release\kira-ui-platform-spike.exe"
+set "KIRA_EXE=%CD%\rust\target\release\kira-desktop.exe"
 if not exist "%KIRA_EXE%" (
   >>"%KIRA_LAUNCH_LOG%" echo [%date% %time%] ERROR: Kira is not built. Run install.bat.
   echo [ERROR] Kira is not built. Run install.bat first.
