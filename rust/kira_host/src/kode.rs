@@ -225,7 +225,6 @@ impl KodeService {
                 "kode.run".into(),
                 "supervisor.health".into(),
                 "supervisor.rollback".into(),
-                "supervisor.report_health".into(),
                 "supervisor.activate".into(),
             ]),
             triage: false,
