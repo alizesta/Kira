@@ -275,3 +275,99 @@ fn only_analysis_routed_nonempty_bounded_frames_are_queued() {
         payload: vec![1]
     }));
 }
+
+mod service_tests {
+    use kira_vision::consent::Purpose;
+    use kira_vision::orchestrator::Budget;
+    use kira_vision::privacy::{WindowInfo, WindowPolicy};
+    use kira_vision::service::{Action, Admission, Mode, VisionService, MAX_OCR_CHARS};
+    use std::time::Duration;
+
+    fn win(exe: &str, title: &str) -> WindowInfo {
+        WindowInfo {
+            hwnd: 7,
+            pid: 9,
+            rect: Some((0, 0, 100, 100)),
+            exe: exe.into(),
+            title: title.into(),
+            path: String::new(),
+        }
+    }
+
+    fn svc() -> VisionService {
+        VisionService::new(
+            WindowPolicy::new(&[]),
+            Duration::from_secs(5),
+            Budget { per_minute: 10, min_interval: Duration::ZERO },
+        )
+    }
+
+    #[test]
+    fn mode_needs_consent_and_revoke_stops_it() {
+        let mut s = svc();
+        assert_eq!(s.set_mode("kira", Mode::Eye), Err("capture_consent_missing".into()));
+        s.consent_mut().grant("kira", Purpose::ContinuousDesktop);
+        assert!(s.set_mode("kira", Mode::Eye).is_ok());
+        s.revoke("kira");
+        assert_eq!(s.mode("kira"), Mode::Off);
+    }
+
+    #[test]
+    fn frames_flow_only_for_consented_allowed_windows() {
+        let mut s = svc();
+        let w = win("game.exe", "Game");
+        let t = Duration::from_secs(1);
+        assert_eq!(
+            s.submit("kira", Some(&w), vec![1, 2, 3], &[], false, false, t),
+            Admission::Dropped("vision_mode_off".into())
+        );
+        s.consent_mut().grant("kira", Purpose::ContinuousDesktop);
+        s.set_mode("kira", Mode::Game).unwrap();
+        let ok = s.submit("kira", Some(&w), vec![1, 2, 3], &[], false, false, t);
+        assert!(matches!(ok, Admission::Accepted { .. }), "{ok:?}");
+        let secret = win("keepass.exe", "Vault");
+        let denied = s.submit("kira", Some(&secret), vec![9, 9], &[], false, false, t + Duration::from_secs(10));
+        assert!(matches!(denied, Admission::Dropped(ref r) if r.starts_with("blocked_")), "{denied:?}");
+        assert_eq!(
+            s.submit("kira", None, vec![9], &[], false, false, t + Duration::from_secs(20)),
+            Admission::Dropped("foreground_window_unidentified".into())
+        );
+    }
+
+    #[test]
+    fn cloud_and_live_need_their_own_consent_and_sessions_are_isolated() {
+        let mut s = svc();
+        let w = win("game.exe", "Game");
+        s.consent_mut().grant("kira", Purpose::ContinuousDesktop);
+        s.set_mode("kira", Mode::Eye).unwrap();
+        let t = Duration::from_secs(1);
+        assert_eq!(
+            s.submit("kira", Some(&w), vec![1], &[], false, true, t),
+            Admission::Dropped("cloud_consent_missing".into())
+        );
+        assert_eq!(
+            s.submit("kira", Some(&w), vec![1], &[], true, false, t),
+            Admission::Dropped("live_consent_missing".into())
+        );
+        assert_eq!(
+            s.submit("ren", Some(&w), vec![1], &[], false, false, t),
+            Admission::Dropped("vision_mode_off".into())
+        );
+    }
+
+    #[test]
+    fn modes_never_act_and_ocr_is_bounded_and_privacy_checked() {
+        let mut s = svc();
+        s.consent_mut().grant("kira", Purpose::ContinuousDesktop);
+        s.set_mode("kira", Mode::Eye).unwrap();
+        assert!(s.authorize_action("kira", Action::Observe).is_ok());
+        for a in [Action::Click, Action::TypeText, Action::LaunchProcess] {
+            assert_eq!(s.authorize_action("kira", a), Err("vision_modes_cannot_act".into()));
+        }
+        let w = win("game.exe", "Game");
+        let long = "x".repeat(MAX_OCR_CHARS + 50);
+        assert_eq!(s.release_ocr("kira", Some(&w), &long).unwrap().chars().count(), MAX_OCR_CHARS);
+        assert!(s.release_ocr("kira", Some(&win("keepass.exe", "v")), "pw").is_err());
+        assert!(s.release_ocr("ren", Some(&w), "t").is_err());
+    }
+}

@@ -4,3 +4,4 @@ pub mod consent;
 pub mod gate;
 pub mod orchestrator;
 pub mod privacy;
+pub mod service;

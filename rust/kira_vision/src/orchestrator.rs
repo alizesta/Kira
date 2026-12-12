@@ -30,6 +30,16 @@ pub struct Budget {
     pub min_interval: Duration,
 }
 
+impl Default for Budget {
+    /// Conservative default: at most 12 analysed frames a minute, one per second.
+    fn default() -> Self {
+        Self {
+            per_minute: 12,
+            min_interval: Duration::from_secs(1),
+        }
+    }
+}
+
 pub struct Orchestrator {
     capacity: usize,
     max_age: Duration,
