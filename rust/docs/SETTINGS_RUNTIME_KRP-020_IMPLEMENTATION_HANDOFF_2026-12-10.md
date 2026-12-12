@@ -63,3 +63,12 @@ Revert only the KRP-020-owned Settings implementation, schema projection and tes
 - Extended `host_settings_reads_and_writes_through_the_runtime_owned_service` to verify the event arrives and remains metadata-only.
 - Commit: `3696fce57016fa0372399b5714037234c6a1f9cb`.
 - Verification: source diff reviewed; test authored but not executed. Cargo/rustfmt are unavailable in this execution environment; no GitHub Actions were dispatched.
+
+
+## Web Settings change-event consumer — 2026-12-12
+
+- `SettingsPage` subscribes to the bridge's normalized `settings_changed` events and forwards only that event type to the Settings workspace.
+- `SettingsWorkspace` reloads the affected key only when it belongs to the currently displayed group and selected character. Events for another character are ignored; sensitive values are excluded from the refresh path.
+- Added a `normalizeEvent` regression proving character scope and metadata-only payload preservation.
+- Commits: `f50a32e1e258e98f049b7790e3ea9594c5bd1bc8` and `84fabd5e7c35074f050ba132b7b5f3dbca57a3ff`.
+- Verification: source diff reviewed; frontend tests/typecheck/build not run in this execution environment.
