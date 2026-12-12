@@ -13,7 +13,7 @@ test("resolves only own registered page identifiers", () => {
 
 test("navigation contains every user-facing page exactly once", () => {
   const pageIds = NAVIGATION_ITEMS.filter(item => item.kind === "page").map(item => item.id);
-  assert.deepEqual(pageIds, ["home", "aiwu", "chat", "memories", "gallery", "voice", "settings"]);
+  assert.deepEqual(pageIds, ["home", "aiwu", "chat", "memories", "projects", "gallery", "voice", "settings"]);
   assert.equal(new Set(pageIds).size, pageIds.length);
 });
 
