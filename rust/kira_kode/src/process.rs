@@ -19,6 +19,42 @@ const ENV_ALLOW: [&str; 8] = [
     "PYTHONIOENCODING",
 ];
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProcessExitKind {
+    NativeWorker,
+    ChildProcess,
+}
+
+pub type ProcessExitObserver =
+    Arc<dyn Fn(ProcessExitKind, &str, Option<i32>) + Send + Sync + 'static>;
+
+fn report_exit(
+    observer: &ProcessExitObserver,
+    kind: ProcessExitKind,
+    name: &'static str,
+    code: Option<i32>,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        observer(kind, name, code);
+    }));
+}
+
+struct ProcessWorkerExitGuard {
+    observer: ProcessExitObserver,
+    worker_name: &'static str,
+}
+
+impl Drop for ProcessWorkerExitGuard {
+    fn drop(&mut self) {
+        report_exit(
+            &self.observer,
+            ProcessExitKind::NativeWorker,
+            self.worker_name,
+            None,
+        );
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Exit {
     Code(i32),
@@ -44,8 +80,11 @@ fn drain(
     mut r: impl Read + Send + 'static,
     ring: Arc<Mutex<Ring>>,
     cap: usize,
+    observer: ProcessExitObserver,
+    worker_name: &'static str,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
+        let _exit_guard = ProcessWorkerExitGuard { observer, worker_name };
         let mut block = [0u8; 8192];
         while let Ok(n) = r.read(&mut block) {
             if n == 0 {
@@ -61,7 +100,7 @@ fn drain(
     })
 }
 
-fn kill_tree(child: &mut Child) {
+fn kill_tree(child: &mut Child) -> Option<i32> {
     #[cfg(unix)]
     {
         // SAFETY: killpg on the child's own group; the child was spawned as a group leader.
@@ -76,7 +115,7 @@ fn kill_tree(child: &mut Child) {
             .output();
     }
     let _ = child.kill();
-    let _ = child.wait();
+    child.wait().ok().and_then(|status| status.code())
 }
 
 pub fn run(
@@ -86,6 +125,26 @@ pub fn run(
     timeout: Duration,
     max_capture: usize,
     cancel: &AtomicBool,
+) -> Output {
+    run_with_exit_observer(
+        program,
+        args,
+        cwd,
+        timeout,
+        max_capture,
+        cancel,
+        Arc::new(|_, _, _| {}),
+    )
+}
+
+pub fn run_with_exit_observer(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    timeout: Duration,
+    max_capture: usize,
+    cancel: &AtomicBool,
+    observer: ProcessExitObserver,
 ) -> Output {
     let mut cmd = Command::new(program);
     cmd.args(args)
@@ -122,24 +181,33 @@ pub fn run(
     let ring = Arc::new(Mutex::new(Ring::default()));
     let mut readers = Vec::new();
     if let Some(o) = child.stdout.take() {
-        readers.push(drain(o, ring.clone(), max_capture));
+        readers.push(drain(o, ring.clone(), max_capture, Arc::clone(&observer), "kode_stdout_reader"));
     }
     if let Some(e) = child.stderr.take() {
-        readers.push(drain(e, ring.clone(), max_capture));
+        readers.push(drain(e, ring.clone(), max_capture, Arc::clone(&observer), "kode_stderr_reader"));
     }
     let start = Instant::now();
     let exit = loop {
         match child.try_wait() {
-            Ok(Some(s)) => break Exit::Code(s.code().unwrap_or(-1)),
+            Ok(Some(status)) => {
+                report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", status.code());
+                break Exit::Code(status.code().unwrap_or(-1));
+            }
             Ok(None) => {}
-            Err(_) => break Exit::Code(-1),
+            Err(_) => {
+                let code = kill_tree(&mut child);
+                report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
+                break Exit::Code(-1);
+            }
         }
         if cancel.load(Ordering::SeqCst) {
-            kill_tree(&mut child);
+            let code = kill_tree(&mut child);
+            report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
             break Exit::Cancelled;
         }
         if start.elapsed() >= timeout {
-            kill_tree(&mut child);
+            let code = kill_tree(&mut child);
+            report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
             break Exit::Timeout;
         }
         std::thread::sleep(Duration::from_millis(10));
