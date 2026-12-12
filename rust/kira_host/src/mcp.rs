@@ -1,12 +1,12 @@
 //! Read-only Host view of the user-owned MCP configuration.
 //!
-//! This deliberately does not launch servers or expose commands, arguments, paths,
-//! environment values, header values, or bearer-token environment variable names.
-//! Runtime execution remains unavailable until the MCP transport and broker lifecycle
-//! are wired into the Host.
+//! This deliberately does not expose commands, arguments, paths, environment values,
+//! header values, or bearer-token environment variable names. Launching the stdio servers
+//! and listing their tools lives in `mcp_runtime`, which wraps this handler; tool execution
+//! (and the owner approval it needs) is still unavailable.
 
 use kira_app::mcp_config::{self, McpConfig, LEVEL_ACTION, LEVEL_READ};
-use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::dispatch::{Dispatcher, Handler};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -61,10 +61,13 @@ pub fn list_configured(data_dir: &Path) -> Value {
 }
 
 pub fn register(dispatcher: &mut Dispatcher, data_dir: std::path::PathBuf) -> Result<(), String> {
-    dispatcher.register(
-        "mcp.list",
-        Box::new(move |_| Ok(list_configured(&data_dir))),
-    )
+    let handler = |dir: std::path::PathBuf| -> Handler { Box::new(move |_| Ok(list_configured(&dir))) };
+    // The device handlers still ship the legacy "not connected" answer; this module owns `mcp.list`,
+    // so it takes over that handler when it exists and registers its own otherwise.
+    if dispatcher.replace("mcp.list", handler(data_dir.clone())).is_err() {
+        dispatcher.register("mcp.list", handler(data_dir.clone()))?;
+    }
+    crate::mcp_runtime::install(dispatcher, &data_dir)
 }
 
 #[cfg(test)]
