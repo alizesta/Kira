@@ -99,6 +99,11 @@ fn coding_start_streams_events_waits_for_owner_approval_and_stop_cancels() {
         .as_str().unwrap().to_string();
     let bad = call(&h, "coding.start", serde_json::json!({"session_id":"nope","character_id":"kira","workspace":ws.path(),"task":"t"}));
     assert_eq!(bad["ok"], false);
+    // an unregistered folder is refused; only owner-registered projects are workable
+    let unregistered = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"check x"}));
+    assert_eq!(unregistered["ok"], false, "{unregistered}");
+    let added = call(&h, "project.add", serde_json::json!({"path":ws.path()}));
+    assert_eq!(added["ok"], true, "{added}");
     let started = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"check x"}));
     assert_eq!(started["ok"], true, "{started}");
     let run_id = started["payload"]["run_id"].as_str().unwrap().to_string();
