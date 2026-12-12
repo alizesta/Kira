@@ -136,6 +136,16 @@ pub fn install(repo: &str, cache: &Path, base_url: &str, cancel: &AtomicBool) ->
 }
 
 pub fn start(state: &InstallState, repo: String, cache: PathBuf, events: VoiceTaskEvents) -> bool {
+    start_with_crash_evidence(state, repo, cache, events, None)
+}
+
+pub fn start_with_crash_evidence(
+    state: &InstallState,
+    repo: String,
+    cache: PathBuf,
+    events: VoiceTaskEvents,
+    crash_evidence: Option<kira_app::crash_evidence::CrashEvidenceHandle>,
+) -> bool {
     if state.running.swap(true, Ordering::SeqCst) {
         return false;
     }
@@ -148,6 +158,7 @@ pub fn start(state: &InstallState, repo: String, cache: PathBuf, events: VoiceTa
     std::thread::Builder::new()
         .name("kira-model-install".into())
         .spawn(move || {
+            let _exit_guard = ModelInstallExitGuard(crash_evidence);
             let result = install(&repo, &cache, "https://huggingface.co", &st.cancel);
             let code = match result {
                 Ok(()) => "completed".to_owned(),
@@ -169,6 +180,16 @@ pub fn start(state: &InstallState, repo: String, cache: PathBuf, events: VoiceTa
             state.running.store(false, Ordering::SeqCst);
             false
         })
+}
+
+struct ModelInstallExitGuard(Option<kira_app::crash_evidence::CrashEvidenceHandle>);
+
+impl Drop for ModelInstallExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("model_install_worker", None);
+        }
+    }
 }
 
 #[cfg(test)]
