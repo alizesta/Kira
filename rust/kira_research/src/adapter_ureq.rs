@@ -10,9 +10,14 @@
 use crate::fetch::{
     BodyStream, ChunkEvent, HopRequest, HopResponse, HttpTransport, TransportError,
 };
-use crate::resolver::PeerEvidence;
+use crate::mcp::http::{McpPost, PostReply};
+use crate::mcp::protocol::McpError;
+use crate::mcp::sse::MAX_STREAM;
+use crate::resolver::{check_destination, HostResolver, PeerEvidence};
+use crate::url_policy::clean_url;
 use std::io::{self, Read};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -161,6 +166,91 @@ impl HttpTransport for UreqTransport {
     }
 }
 
+/// `McpPost` over ureq: the address goes through `clean_url` + `check_destination` first, the
+/// connection is pinned to the validated address, redirects are off and the answer is capped at
+/// `MAX_STREAM`. Proxy mode is not supported (fails closed).
+pub struct UreqPost<R: HostResolver> {
+    resolver: R,
+}
+
+impl<R: HostResolver> UreqPost<R> {
+    pub fn new(resolver: R) -> Self {
+        Self { resolver }
+    }
+}
+
+fn post_error(message: &str) -> McpError {
+    McpError(message.to_owned())
+}
+
+fn post_pinned(
+    url: &str,
+    ip: IpAddr,
+    headers: &[(String, String)],
+    body: &[u8],
+    timeout: Duration,
+) -> Result<PostReply, McpError> {
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .resolver(PinnedResolver(ip))
+        .timeout(timeout)
+        .build();
+    let mut call = agent.post(url);
+    for (name, value) in headers {
+        call = call.set(name, value);
+    }
+    let response = match call.send_bytes(body) {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(_) => return Err(post_error("cannot reach the server")),
+    };
+    let header = |name: &str| response.header(name).map(str::to_owned);
+    let (status, content_type, session_id) = (
+        response.status(),
+        header("content-type").unwrap_or_default(),
+        header("mcp-session-id"),
+    );
+    let mut data = Vec::new();
+    let read = response
+        .into_reader()
+        .take(MAX_STREAM as u64 + 1)
+        .read_to_end(&mut data);
+    if read.is_err() {
+        return Err(post_error("server answer was interrupted"));
+    }
+    if data.len() > MAX_STREAM {
+        return Err(post_error("server answer too large"));
+    }
+    Ok(PostReply {
+        status,
+        content_type,
+        session_id,
+        body: data,
+    })
+}
+
+impl<R: HostResolver> McpPost for UreqPost<R> {
+    fn post(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+        body: &[u8],
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<PostReply, McpError> {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(post_error("cancelled"));
+        }
+        let parsed = clean_url(url).map_err(|e| McpError(e.to_string()))?;
+        let destination = check_destination(&parsed, &self.resolver, false)
+            .map_err(|e| McpError(e.to_string()))?;
+        let Some(ip) = destination.pinned.first().copied() else {
+            return Err(post_error("no validated address"));
+        };
+        post_pinned(parsed.as_str(), ip, headers, body, timeout)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +319,39 @@ mod tests {
             .get(&request(port, vec![lo]))
             .expect("response");
         assert_eq!(resp.status, 503);
+    }
+
+    #[test]
+    fn mcp_post_pins_caps_and_refuses_internal_addresses() {
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        let port = serve(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        let url = format!("http://pinned.invalid:{port}/mcp");
+        let h = vec![("Content-Type".to_owned(), "application/json".to_owned())];
+        let r = post_pinned(&url, lo, &h, b"{}", Duration::from_secs(2)).expect("reply");
+        assert_eq!((r.status, r.session_id.as_deref()), (200, Some("s1")));
+        assert_eq!(r.body, b"{}");
+        // The public entry point applies the network policy before any connection.
+        let post = UreqPost::new(crate::resolver::SystemResolver);
+        let cancel = AtomicBool::new(false);
+        for bad in [
+            "http://127.0.0.1:8080/mcp",
+            "http://10.0.0.1/mcp",
+            "ftp://x.example/",
+        ] {
+            let err = post
+                .post(bad, &h, b"{}", Duration::from_secs(1), &cancel)
+                .err();
+            assert!(err.is_some(), "{bad}");
+        }
+        cancel.store(true, Ordering::SeqCst);
+        let err = post.post(
+            "https://x.example/",
+            &h,
+            b"{}",
+            Duration::from_secs(1),
+            &cancel,
+        );
+        assert_eq!(err.err().map(|e| e.0), Some("cancelled".to_owned()));
     }
 
     #[test]
