@@ -143,8 +143,17 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
     config.ollama_url = ollama_url;
     config.network_policy = Some("local_only".into());
     config.news_offline = true;
+    let startup_started = Instant::now();
     let (host, mut runtime) = Host::start(config).expect("Host starts");
+    let startup = startup_started.elapsed();
     let (session_id, conversation_id) = create_active_session(&host, "kira");
+    let mut command_samples = Vec::with_capacity(200);
+    for _ in 0..200 {
+        let command_started = Instant::now();
+        let response = call(&host, "session.list", json!({}));
+        assert_eq!(response["ok"], true, "{response}");
+        command_samples.push(command_started.elapsed());
+    }
     let memory_before = process_memory_sample();
 
     let mut first_chunk_samples = Vec::with_capacity(TURNS);
@@ -213,16 +222,20 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
         .expect("soak transcript");
     assert_eq!(messages.len(), TURNS * 2, "each turn persists user and assistant messages");
 
+    let command_p50 = percentile(command_samples.clone(), 50);
+    let command_p95 = percentile(command_samples, 95);
     let first_p50 = percentile(first_chunk_samples.clone(), 50);
     let first_p95 = percentile(first_chunk_samples, 95);
     let total_p50 = percentile(total_samples.clone(), 50);
     let total_p95 = percentile(total_samples, 95);
     eprintln!(
-        "KRP-029 streaming soak: turns={TURNS} first_chunk_p50={first_p50:?} first_chunk_p95={first_p95:?} total_p50={total_p50:?} total_p95={total_p95:?}"
+        "KRP-029 reliability: startup={startup:?} session_list_p50={command_p50:?} session_list_p95={command_p95:?} turns={TURNS} first_chunk_p50={first_p50:?} first_chunk_p95={first_p95:?} total_p50={total_p50:?} total_p95={total_p95:?}"
     );
     let memory_after = process_memory_sample();
     eprintln!("KRP-029 process memory: before={memory_before:?} after={memory_after:?}");
 
+    assert!(startup < Duration::from_secs(5), "Host startup: {startup:?}");
+    assert!(command_p95 < Duration::from_millis(50), "session.list p95: {command_p95:?}");
     assert!(first_p95 < Duration::from_secs(3), "first-chunk p95: {first_p95:?}");
     assert!(total_p95 < Duration::from_secs(5), "turn p95: {total_p95:?}");
 

@@ -14,7 +14,8 @@ The tracker records Claude 2's Linux CI-box measurements: Host cold start 57 ms 
 New file: `rust/kira_host/tests/reliability.rs`.
 
 1. `host_streaming_latency_and_long_session_soak_stay_bounded`
-   - Starts the real Host with a deterministic local fake Ollama NDJSON endpoint.
+   - Starts the real Host with a deterministic local fake Ollama NDJSON endpoint and records cold-start duration.
+   - Samples 200 `session.list` calls and records p50/p95 (50 ms p95 budget).
    - Runs 50 sequential Chat turns through one long-lived Kira session.
    - Measures first-stream-chunk and total-turn latency per turn and prints p50/p95.
    - Checks a generous local-fixture budget (first-chunk p95 < 3 s, total-turn p95 < 5 s).
@@ -47,7 +48,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 - Execute the new reliability tests and the Host/workspace suites; fix any compile, runtime or flaky-test failures.
 - Run formatting and Clippy; triage every warning/failure without silently accepting unrelated regressions.
 - Capture startup, command, first-token/streaming and full-turn p50/p95 on supported Windows hardware.
-- Capture process working-set/private-bytes baseline and peak during the soak; current harness does not yet collect memory metrics.
+- Capture process working-set/private-bytes baseline and peak during the soak; current harness instruments process-memory sampling, but no values are available until execution.
 - Run a longer sustained session/queue soak on the target Windows hardware and record environment/build/commit identity.
 - Reconcile the earlier Linux CI-box results with the supported Windows target; do not treat Linux timings as Windows acceptance.
 
