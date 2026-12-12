@@ -54,3 +54,12 @@ Revert only the KRP-020-owned Settings implementation, schema projection and tes
 - This verifies the existing Host registration path uses the Runtime-owned Settings service; it does not bypass the transitional authorizer and does not test protected settings/import grants.
 - Commit: `2af51174aaa03715f80ef58a1b3a65a73ce4c0b5`.
 - Test authored but not run: no Cargo/rustc or local checkout is available. Existing 41 focused Settings unit tests also remain unrun; no Actions were triggered.
+
+
+## Host Settings event integration — 2026-12-12
+
+- The Host now creates its shared `EventHub<HostEvent>` before Runtime recovery and injects a `SettingsChangeSink` adapter into the sole `SettingsRuntimeService`.
+- Every committed Settings mutation publishes the registered `settings_changed` event through the same stream consumed by `Host::drain_events`. The event carries only setting key, optional character scope, apply mode and revision; it never carries a setting value or credential.
+- Extended `host_settings_reads_and_writes_through_the_runtime_owned_service` to verify the event arrives and remains metadata-only.
+- Commit: `3696fce57016fa0372399b5714037234c6a1f9cb`.
+- Verification: source diff reviewed; test authored but not executed. Cargo/rustfmt are unavailable in this execution environment; no GitHub Actions were dispatched.
