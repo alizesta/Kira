@@ -1,6 +1,7 @@
 //! Rust-owned, consent-gated one-shot screen capture worker.
 //! Windows captures only the foreground window after the shared privacy policy approves it.
 use kira_app::Service;
+use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_vision::consent::{Consent, Purpose};
 use kira_vision::gate::policy_for;
 use kira_vision::orchestrator::{Budget, FrameJob, Orchestrator, Route, MAX_PAYLOAD_BYTES};
@@ -240,11 +241,22 @@ impl CaptureHandle {
     }
 }
 
+struct CaptureWorkerExitGuard(Option<CrashEvidenceHandle>);
+
+impl Drop for CaptureWorkerExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.0 {
+            let _ = evidence.try_record_worker_exit("screen_capture_worker", None);
+        }
+    }
+}
+
 pub struct CaptureWorkerService {
     shared: Arc<SharedCapture>,
     adapter: Arc<dyn CaptureAdapter>,
     worker: Option<JoinHandle<()>>,
     worker_done: Option<Receiver<()>>,
+    crash_evidence: Option<CrashEvidenceHandle>,
 }
 
 impl CaptureWorkerService {
@@ -262,7 +274,13 @@ impl CaptureWorkerService {
             adapter,
             worker: None,
             worker_done: None,
+            crash_evidence: None,
         }
+    }
+
+    pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
+        self.crash_evidence = Some(evidence);
+        self
     }
 
     pub fn handle(&self) -> CaptureHandle {
@@ -326,10 +344,12 @@ impl Service for CaptureWorkerService {
         let (sender, receiver) = sync_channel::<CaptureMessage>(1);
         let adapter = Arc::clone(&self.adapter);
         let shared = Arc::clone(&self.shared);
+        let crash_evidence = self.crash_evidence.clone();
         let (done_tx, done_rx) = sync_channel(1);
         let worker = thread::Builder::new()
             .name("kira-screen-capture".to_owned())
             .spawn(move || {
+                let _exit_guard = CaptureWorkerExitGuard(crash_evidence);
                 let mut orchestrator = Orchestrator::new(
                     1,
                     Duration::from_secs(4),
