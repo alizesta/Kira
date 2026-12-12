@@ -789,6 +789,13 @@ impl Host {
             cfg.max_pending,
         );
         chat.attach_crash_evidence(crash_evidence.clone());
+        kode.attach_chat_approvals(chat.approvals());
+        {
+            let ws = cfg.data_dir.join("workspace");
+            if std::fs::create_dir_all(&ws).is_ok() {
+                chat.set_tools(Arc::new(crate::chat_tools::WorkspaceTools::new(ws)));
+            }
+        }
         chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
         // Brain reads Memory through the same Runtime-owned handle. Its current
         // Settings schema does not yet expose the legacy brain_mode/role_routes

@@ -73,6 +73,7 @@ pub struct KodeService {
     store: RunStore,
     runs: Mutex<HashMap<String, Control>>,
     crash_evidence: Option<CrashEvidenceHandle>,
+    chat_approvals: Mutex<Option<Arc<crate::chat::ApprovalBoard>>>,
 }
 
 struct KodeRunWorkerExitGuard(Option<CrashEvidenceHandle>);
@@ -98,6 +99,7 @@ impl KodeService {
             store,
             runs: Mutex::new(HashMap::new()),
             crash_evidence: None,
+            chat_approvals: Mutex::new(None),
         })
     }
 
@@ -274,6 +276,11 @@ fn text<'a>(r: &'a kira_ipc::envelope::CommandRequest, k: &str) -> Result<&'a st
 }
 
 impl KodeService {
+    /// Let `coding.approve` also answer approvals requested by chat tool turns.
+    pub fn attach_chat_approvals(&self, board: Arc<crate::chat::ApprovalBoard>) {
+        *self.chat_approvals.lock().unwrap_or_else(|p| p.into_inner()) = Some(board);
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Control>> {
         self.runs.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -366,7 +373,13 @@ pub fn register(
             let run_id = text(r, "run_id")?;
             let approved = r.payload.get("approved").and_then(Value::as_bool).unwrap_or(false);
             let runs = appr_svc.lock();
-            let control = runs.get(run_id).filter(|c| c.session == session).ok_or_else(|| bad("Unknown run"))?;
+            let Some(control) = runs.get(run_id).filter(|c| c.session == session) else {
+                let board = appr_svc.chat_approvals.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                return match board {
+                    Some(b) if b.answer(&session, run_id, approved) => Ok(json!({"result": true})),
+                    _ => Err(bad("Unknown run")),
+                };
+            };
             let delivered = control.approve.send(approved).is_ok();
             Ok(json!({"result": delivered}))
         }),

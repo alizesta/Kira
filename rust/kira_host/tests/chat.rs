@@ -21,8 +21,25 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Mem(Mutex<Vec<(String, String, String, String)>>);
+struct Mem(Mutex<Vec<(String, String, String, String)>>, Mutex<Vec<String>>);
 impl ChatStore for Mem {
+    fn append_turn(&self, c: &str, conv: &str, role: &str, text: &str, turn: &str) -> Result<u64, String> {
+        let id = self.append(c, conv, role, text)?;
+        self.1.lock().unwrap().push(turn.into());
+        Ok(id)
+    }
+    fn rewind_turn(&self, c: &str, conv: &str, turn: &str) -> Result<Option<String>, String> {
+        let mut g = self.0.lock().unwrap();
+        let mut t = self.1.lock().unwrap();
+        t.resize(g.len(), String::new());
+        let first = (0..g.len())
+            .find(|i| t[*i] == turn && g[*i].0 == c && g[*i].1 == conv)
+            .ok_or("unknown turn")?;
+        let text = (g[first].2 == "user").then(|| g[first].3.clone());
+        g.truncate(first);
+        t.truncate(first);
+        Ok(text)
+    }
     fn append(&self, c: &str, conv: &str, role: &str, text: &str) -> Result<u64, String> {
         let mut g = self.0.lock().unwrap();
         g.push((c.into(), conv.into(), role.into(), text.into()));
@@ -64,6 +81,12 @@ impl ModelProvider for Echo {
             .last()
             .map(|m| m.content.clone())
             .unwrap_or_default();
+        if last.starts_with("img") {
+            let imgs = &q.messages.last().map(|m| m.images.clone()).unwrap_or_default();
+            let t = format!("imgs:{}:{}", imgs.len(), imgs.first().map(|i| &i[..21.min(i.len())]).unwrap_or(""));
+            emit(&t);
+            return Ok(t);
+        }
         if last.starts_with("fail") {
             return Err(ProviderError::new("auth", "x", false));
         }
@@ -82,12 +105,53 @@ impl ModelProvider for Echo {
         emit(&last);
         Ok(format!("echo:{last}"))
     }
+
+    fn stream_turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<TurnOutput, ProviderError> {
+        if let Some(out) = self.tool_turn(q, tools, history, emit) {
+            return Ok(out);
+        }
+        let text = self.stream(route, q, cancel, emit)?;
+        Ok(TurnOutput { text, calls: vec![] })
+    }
+}
+
+impl Echo {
+    fn tool_turn(
+        &self,
+        q: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        emit: &mut dyn FnMut(&str),
+    ) -> Option<TurnOutput> {
+        let last = q.messages.last().map(|m| m.content.clone()).unwrap_or_default();
+        if !last.starts_with("usetool") || tools.is_empty() {
+            return None;
+        }
+        if let Some(h) = history.first() {
+            let t = format!("tool said:{}", h.result);
+            emit(&t);
+            return Some(TurnOutput { text: t, calls: vec![] });
+        }
+        Some(TurnOutput {
+            text: String::new(),
+            calls: vec![ToolCall { id: "1".into(), name: "ask".into(), arguments: json!({}) }],
+        })
+    }
 }
 
 struct Rig {
     d: Dispatcher,
     sub: Subscription<HostEvent>,
     store: Arc<Mem>,
+    chat: Arc<ChatService>,
     reg: Arc<RequestRegistry>,
     sessions: SessionHandle,
     _rt: kira_app::Runtime,
@@ -175,6 +239,7 @@ fn rig(max_pending: usize) -> Rig {
         planner,
         max_pending,
     );
+    let chat_handle = Arc::clone(&chat);
     chat.attach_brain(BrainChatConfig {
         handle: brain_handle,
         settings_for_character: Arc::new(|_| BrainSettings::default()),
@@ -185,6 +250,7 @@ fn rig(max_pending: usize) -> Rig {
     kira_host::identity::register(&mut d, profiles, sessions.clone(), reg.clone()).unwrap();
     register(&mut d, chat).unwrap();
     Rig {
+        chat: chat_handle,
         d,
         sub,
         store,
@@ -330,17 +396,15 @@ fn provider_failure_is_a_typed_terminal_and_keeps_the_user_message() {
 fn per_session_fifo_queues_and_bounds() {
     let r = rig(1);
     let sid = open(&r);
-    assert_eq!(
-        submit(&r, &sid, "block")["payload"]["status"],
-        json!("dispatched")
-    );
+    let blocking = submit(&r, &sid, "block");
+    assert_eq!(blocking["payload"]["status"], json!("dispatched"));
     let queued = submit(&r, &sid, "second");
     assert_eq!(queued["payload"]["status"], json!("queued"));
     assert_eq!(
         submit(&r, &sid, "third")["error"]["code"],
         json!("rate_limited")
     );
-    let first = RequestId::new("req-1".to_string()).unwrap();
+    let first = RequestId::new(blocking["payload"]["request_id"].as_str().unwrap().to_string()).unwrap();
     std::thread::sleep(Duration::from_millis(50));
     assert!(r.reg.cancel(&first).unwrap());
     let ev = events_until(&r, 2);
@@ -409,4 +473,137 @@ fn scope_and_conversation_ownership_are_enforced() {
         submit(&r, &sid2, "hi")["error"]["code"],
         json!("invalid_argument")
     );
+}
+
+// ---- image parts, edit/regenerate, tool turns (KRP-018) ----
+const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+
+fn submit_with(r: &Rig, sid: &str, text: &str, extra: Value) -> Value {
+    let mut p = json!({"session_id": sid, "character_id": "kira", "text": text});
+    for (k, v) in extra.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    call(r, "chat.submit_message", None, p)
+}
+
+fn saved(r: &Rig) -> Vec<(String, String)> {
+    r.store.0.lock().unwrap().iter().map(|x| (x.2.clone(), x.3.clone())).collect()
+}
+
+#[test]
+fn image_bytes_reach_the_provider_and_bad_images_are_refused() {
+    let r = rig(4);
+    let sid = open(&r);
+    let ok = submit_with(&r, &sid, "img", json!({"attachments": [{"kind": "image", "name": "a.png", "b64": PNG_B64}]}));
+    assert_eq!(ok["payload"]["status"], json!("dispatched"), "{ok}");
+    let ev = events_until(&r, 1);
+    assert_eq!(ev.last().unwrap().1["content"], json!("imgs:1:data:image/png;base64"));
+    // client-claimed mime is irrelevant; non-image bytes are refused
+    let text_b64 = base64_of(b"hello world, not an image");
+    let bad = submit_with(&r, &sid, "img", json!({"attachments": [{"kind": "image", "name": "x.png", "b64": text_b64}]}));
+    assert_eq!(bad["error"]["code"], json!("invalid_argument"), "{bad}");
+    assert!(kira_host::chat::image_data_uri("!!!").is_err());
+    assert!(kira_host::chat::image_data_uri(&format!("data:image/png;base64,{PNG_B64}")).is_ok());
+    // name-only image (legacy) is still accepted
+    let legacy = submit_with(&r, &sid, "img", json!({"attachments": [{"kind": "image", "name": "n.png"}]}));
+    assert_eq!(legacy["payload"]["status"], json!("dispatched"), "{legacy}");
+    events_until(&r, 1);
+}
+
+fn base64_of(b: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+#[test]
+fn regenerate_and_edit_rewind_history_then_answer_again() {
+    let r = rig(4);
+    let sid = open(&r);
+    let first = submit(&r, &sid, "hello");
+    let t1 = first["payload"]["request_id"].as_str().unwrap().to_string();
+    events_until(&r, 1);
+    let second = submit(&r, &sid, "later");
+    let t2 = second["payload"]["request_id"].as_str().unwrap().to_string();
+    events_until(&r, 1);
+    assert_eq!(saved(&r).len(), 4);
+    // regenerate turn 1: text omitted, original text reused, later turns are rewound
+    let regen = submit_with(&r, &sid, "", json!({"metadata": {"action": "regenerate", "replaces_turn_id": t1}}));
+    assert_eq!(regen["payload"]["status"], json!("dispatched"), "{regen}");
+    let ev = events_until(&r, 1);
+    assert_eq!(ev.last().unwrap().1["content"], json!("echo:hello"));
+    assert_eq!(saved(&r), vec![("user".into(), "hello".into()), ("assistant".into(), "echo:hello".into())]);
+    // edit the (new) latest turn
+    let t3 = ev[0].1["request_id"].as_str().unwrap().to_string();
+    let edit = submit_with(&r, &sid, "bye", json!({"metadata": {"action": "edit", "replaces_turn_id": t3}}));
+    assert_eq!(edit["payload"]["status"], json!("dispatched"), "{edit}");
+    events_until(&r, 1);
+    assert_eq!(saved(&r), vec![("user".into(), "bye".into()), ("assistant".into(), "echo:bye".into())]);
+    // the earlier turn id is gone: typed failure, history untouched
+    let gone = submit_with(&r, &sid, "x", json!({"metadata": {"action": "edit", "replaces_turn_id": t2}}));
+    assert_eq!(gone["payload"]["status"], json!("dispatched"));
+    let ev = events_until(&r, 1);
+    assert_eq!(ev.last().unwrap().1["code"], json!("unknown_turn"));
+    assert_eq!(saved(&r).len(), 2);
+    // malformed metadata is rejected up front
+    let bad = submit_with(&r, &sid, "x", json!({"metadata": {"action": "edit"}}));
+    assert_eq!(bad["error"]["code"], json!("invalid_argument"), "{bad}");
+}
+
+struct AskFactory;
+impl kira_host::chat_tools::ToolFactory for AskFactory {
+    fn open(
+        &self,
+        _: kira_host::chat_tools::ToolContext,
+        approve: kira_host::chat_tools::Approver,
+    ) -> Option<Box<dyn kira_chat::tools::ToolPort>> {
+        struct Port(kira_host::chat_tools::Approver);
+        impl kira_chat::tools::ToolPort for Port {
+            fn specs(&self) -> Vec<ToolSpec> {
+                vec![ToolSpec { name: "ask".into(), description: "d".into(), schema: json!({"type": "object"}) }]
+            }
+            fn execute(&self, _: &ToolCall, _: &AtomicBool) -> kira_chat::tools::ToolResult {
+                let yes = (self.0)("do the thing");
+                kira_chat::tools::ToolResult { text: if yes { "approved".into() } else { "declined".into() }, is_error: !yes }
+            }
+        }
+        Some(Box::new(Port(approve)))
+    }
+}
+
+#[test]
+fn chat_turn_runs_a_tool_after_owner_approval() {
+    let r = rig(4);
+    r.chat.set_tools(Arc::new(AskFactory));
+    let sid = open(&r);
+    let sub = submit(&r, &sid, "usetool please");
+    let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    let t = Instant::now();
+    let mut seen_approval = false;
+    while !seen_approval && t.elapsed() < Duration::from_secs(10) {
+        if let Some(Delivery::Event { event, .. }) = r.sub.try_next() {
+            seen_approval = event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval");
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(seen_approval);
+    assert!(!r.chat.approvals().answer("some-other-session", &rid, true), "other sessions cannot approve");
+    assert!(r.chat.approvals().answer(&sid, &rid, true));
+    let ev = events_until(&r, 1);
+    assert_eq!(ev.last().unwrap().1["content"], json!("tool said:approved"));
+    assert_eq!(saved(&r).last().unwrap().1, "tool said:approved");
+}
+
+#[test]
+fn cancel_while_waiting_for_approval_declines_the_tool() {
+    let r = rig(4);
+    r.chat.set_tools(Arc::new(AskFactory));
+    let sid = open(&r);
+    let sub = submit(&r, &sid, "usetool please");
+    let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    std::thread::sleep(Duration::from_millis(100));
+    let c = call(&r, "chat.cancel_request", Some("kira"), json!({"request_id": rid}));
+    assert!(c.get("error").is_none() || c["payload"].is_object(), "{c}");
+    let ev = events_until(&r, 1);
+    assert_eq!(ev.last().unwrap().0, "request_cancelled");
 }

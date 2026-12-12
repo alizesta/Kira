@@ -119,6 +119,22 @@ pub enum Outcome {
     },
 }
 
+/// Result of one tool-aware turn; `output.calls` non-empty means the model wants tools run.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TurnOutcome {
+    Completed {
+        route_id: String,
+        output: TurnOutput,
+    },
+    Failed {
+        error: ProviderError,
+        partial: String,
+    },
+    Cancelled {
+        partial: String,
+    },
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Attempt {
     pub route_id: String,
@@ -180,12 +196,67 @@ impl ModelGateway {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> (Outcome, Vec<Attempt>) {
+        let (outcome, attempts) = self.drive(
+            plan,
+            request.repeatable,
+            cancel,
+            emit,
+            &mut |route, sink| {
+                self.provider
+                    .stream(route, request, cancel, sink)
+                    .map(|text| TurnOutput {
+                        text,
+                        calls: Vec::new(),
+                    })
+            },
+        );
+        let outcome = match outcome {
+            TurnOutcome::Completed { route_id, output } => Outcome::Completed {
+                route_id,
+                text: output.text,
+            },
+            TurnOutcome::Failed { error, partial } => Outcome::Failed { error, partial },
+            TurnOutcome::Cancelled { partial } => Outcome::Cancelled { partial },
+        };
+        (outcome, attempts)
+    }
+
+    /// One tool-aware turn over the same route/cooldown/retry/cancel machinery as `run`.
+    pub fn run_turn(
+        &self,
+        plan: &[Route],
+        request: &ModelRequest,
+        tools: &[ToolSpec],
+        history: &[ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> (TurnOutcome, Vec<Attempt>) {
+        self.drive(
+            plan,
+            request.repeatable,
+            cancel,
+            emit,
+            &mut |route, sink| {
+                self.provider
+                    .stream_turn(route, request, tools, history, cancel, sink)
+            },
+        )
+    }
+
+    fn drive(
+        &self,
+        plan: &[Route],
+        repeatable: bool,
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+        call: &mut dyn FnMut(&Route, &mut dyn FnMut(&str)) -> Result<TurnOutput, ProviderError>,
+    ) -> (TurnOutcome, Vec<Attempt>) {
         let mut attempts = Vec::new();
         let mut partial = String::new();
         let mut last: Option<ProviderError> = None;
         for route in plan {
             if cancel.load(Ordering::SeqCst) {
-                return (Outcome::Cancelled { partial }, attempts);
+                return (TurnOutcome::Cancelled { partial }, attempts);
             }
             if let Some(why) = self.gated(route) {
                 attempts.push(Attempt {
@@ -203,33 +274,35 @@ impl ModelGateway {
                         emit(chunk);
                     }
                 };
-                let result = self.provider.stream(route, request, cancel, &mut sink);
+                let result = call(route, &mut sink);
                 if cancel.load(Ordering::SeqCst) {
                     attempts.push(Attempt {
                         route_id: route.id.clone(),
                         result: "cancelled".into(),
                     });
-                    return (Outcome::Cancelled { partial }, attempts);
+                    return (TurnOutcome::Cancelled { partial }, attempts);
                 }
                 match result {
-                    Ok(text) => {
+                    Ok(mut output) => {
                         let ms = self.clock.now().saturating_sub(started).as_secs_f64() * 1000.0;
                         self.state.record_success(&route.id, ms);
                         attempts.push(Attempt {
                             route_id: route.id.clone(),
                             result: "ok".into(),
                         });
-                        let text = if text.is_empty() { partial } else { text };
+                        if output.text.is_empty() && output.calls.is_empty() {
+                            output.text = partial;
+                        }
                         return (
-                            Outcome::Completed {
+                            TurnOutcome::Completed {
                                 route_id: route.id.clone(),
-                                text,
+                                output,
                             },
                             attempts,
                         );
                     }
                     Err(err) => {
-                        let verdict = decide(&err, request.repeatable, !partial.is_empty(), false);
+                        let verdict = decide(&err, repeatable, !partial.is_empty(), false);
                         attempts.push(Attempt {
                             route_id: route.id.clone(),
                             result: verdict.reason.clone(),
@@ -238,7 +311,7 @@ impl ModelGateway {
                             .record_failure(&route.id, &err.kind, !err.retryable);
                         if !verdict.continue_with_alternative {
                             return (
-                                Outcome::Failed {
+                                TurnOutcome::Failed {
                                     error: err,
                                     partial,
                                 },
@@ -270,6 +343,6 @@ impl ModelGateway {
         }
         let error = last
             .unwrap_or_else(|| ProviderError::new("no_route", "No usable provider route", false));
-        (Outcome::Failed { error, partial }, attempts)
+        (TurnOutcome::Failed { error, partial }, attempts)
     }
 }

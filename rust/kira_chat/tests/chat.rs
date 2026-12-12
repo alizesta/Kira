@@ -560,3 +560,252 @@ fn response_has_exactly_one_terminal_and_ignores_late_events() {
     assert_eq!(t.chunk("r", "s", "late"), None);
     assert!(!t.begin("r", "s"));
 }
+
+// ---- tool loop (KRP-018) ----
+mod tool_loop {
+    use super::*;
+    use kira_chat::tools::*;
+    use serde_json::json;
+
+    /// Round n asks for the tool until `rounds_with_calls` is used up, then answers with the
+    /// number of exchanges it was shown.
+    struct Scripted {
+        rounds_with_calls: usize,
+        seen: Mutex<Vec<usize>>,
+        calls_per_round: usize,
+    }
+    impl ModelProvider for Scripted {
+        fn stream(
+            &self,
+            _: &Route,
+            _: &ModelRequest,
+            _: &AtomicBool,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<String, ProviderError> {
+            Err(ProviderError::new("unused", "unused", false))
+        }
+        fn stream_turn(
+            &self,
+            _: &Route,
+            _: &ModelRequest,
+            tools: &[ToolSpec],
+            history: &[ToolExchange],
+            _: &AtomicBool,
+            emit: &mut dyn FnMut(&str),
+        ) -> Result<TurnOutput, ProviderError> {
+            assert_eq!(tools.len(), 1);
+            let mut seen = self.seen.lock().unwrap();
+            seen.push(history.len());
+            if seen.len() <= self.rounds_with_calls {
+                emit("thinking ");
+                let calls = (0..self.calls_per_round)
+                    .map(|i| ToolCall {
+                        id: format!("c{}-{i}", seen.len()),
+                        name: "echo".into(),
+                        arguments: json!({"n": i}),
+                    })
+                    .collect();
+                return Ok(TurnOutput {
+                    text: "thinking ".into(),
+                    calls,
+                });
+            }
+            let text = format!("done after {}", history.len());
+            emit(&text);
+            Ok(TurnOutput {
+                text,
+                calls: vec![],
+            })
+        }
+    }
+
+    struct Echo {
+        ran: Mutex<Vec<String>>,
+        cancel_on_run: Option<Arc<AtomicBool>>,
+    }
+    impl ToolPort for Echo {
+        fn specs(&self) -> Vec<ToolSpec> {
+            vec![ToolSpec {
+                name: "echo".into(),
+                description: "echo".into(),
+                schema: json!({"type": "object"}),
+            }]
+        }
+        fn execute(&self, call: &ToolCall, _: &AtomicBool) -> ToolResult {
+            self.ran.lock().unwrap().push(call.id.clone());
+            if let Some(flag) = &self.cancel_on_run {
+                flag.store(true, Ordering::SeqCst);
+            }
+            ToolResult {
+                text: "x".repeat(100),
+                is_error: false,
+            }
+        }
+    }
+
+    fn gw(p: Arc<dyn ModelProvider>) -> ModelGateway {
+        ModelGateway::new(
+            p,
+            Arc::new(ProviderRuntimeState::new()),
+            Arc::new(ManualClock::default()),
+            GatewayConfig::default(),
+        )
+    }
+
+    fn request() -> ModelRequest {
+        ModelRequest {
+            system_prompt: "s".into(),
+            messages: vec![Message::new("user", "hi")],
+            repeatable: false,
+            timeout: Duration::from_secs(5),
+        }
+    }
+
+    fn plan() -> Vec<Route> {
+        vec![route("local", "ollama", "m", Kind::Local)]
+    }
+
+    fn tool(cancel: Option<Arc<AtomicBool>>) -> Echo {
+        Echo {
+            ran: Mutex::new(vec![]),
+            cancel_on_run: cancel,
+        }
+    }
+
+    #[test]
+    fn runs_tools_replays_results_and_streams_all_text() {
+        let p = Arc::new(Scripted {
+            rounds_with_calls: 2,
+            seen: Mutex::new(vec![]),
+            calls_per_round: 1,
+        });
+        let t = tool(None);
+        let mut chunks = String::new();
+        let (out, ex) = run_tool_loop(
+            &gw(p.clone()),
+            &plan(),
+            &request(),
+            &t,
+            &LoopConfig::default(),
+            &AtomicBool::new(false),
+            &mut NoObserver,
+            &mut |c| chunks.push_str(c),
+        );
+        assert_eq!(*p.seen.lock().unwrap(), vec![0, 1, 2]);
+        assert_eq!(ex.len(), 2);
+        match out {
+            Outcome::Completed { text, .. } => {
+                assert_eq!(text, chunks);
+                assert!(text.ends_with("done after 2"));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rounds_are_bounded_and_extra_calls_are_skipped_not_run() {
+        let p = Arc::new(Scripted {
+            rounds_with_calls: 100,
+            seen: Mutex::new(vec![]),
+            calls_per_round: 3,
+        });
+        let t = tool(None);
+        let cfg = LoopConfig {
+            max_rounds: 3,
+            max_calls_per_round: 2,
+            max_result_chars: 10,
+        };
+        let (out, ex) = run_tool_loop(
+            &gw(p.clone()),
+            &plan(),
+            &request(),
+            &t,
+            &cfg,
+            &AtomicBool::new(false),
+            &mut NoObserver,
+            &mut |_| {},
+        );
+        match out {
+            Outcome::Failed { error, .. } => assert_eq!(error.kind, "tool_rounds_exceeded"),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(p.seen.lock().unwrap().len(), 3);
+        // two rounds executed (third stops before running): 2 rounds x 3 exchanges, 1 skipped each
+        assert_eq!(ex.len(), 6);
+        assert_eq!(t.ran.lock().unwrap().len(), 4);
+        assert!(ex[2].is_error && ex[2].result.contains("skipped"));
+        assert!(ex[0].result.ends_with("[truncated]") && ex[0].result.chars().count() < 30);
+    }
+
+    #[test]
+    fn cancel_between_calls_stops_the_loop_without_another_round() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let p = Arc::new(Scripted {
+            rounds_with_calls: 5,
+            seen: Mutex::new(vec![]),
+            calls_per_round: 3,
+        });
+        let t = tool(Some(flag.clone()));
+        let (out, ex) = run_tool_loop(
+            &gw(p.clone()),
+            &plan(),
+            &request(),
+            &t,
+            &LoopConfig::default(),
+            &flag,
+            &mut NoObserver,
+            &mut |_| {},
+        );
+        assert!(matches!(out, Outcome::Cancelled { .. }));
+        assert_eq!(t.ran.lock().unwrap().len(), 1);
+        assert_eq!(ex.len(), 1);
+        assert_eq!(p.seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn provider_without_tool_support_fails_over_permanently() {
+        struct Plain;
+        impl ModelProvider for Plain {
+            fn stream(
+                &self,
+                _: &Route,
+                _: &ModelRequest,
+                _: &AtomicBool,
+                _: &mut dyn FnMut(&str),
+            ) -> Result<String, ProviderError> {
+                Ok("plain".into())
+            }
+        }
+        let t = tool(None);
+        let (out, _) = run_tool_loop(
+            &gw(Arc::new(Plain)),
+            &plan(),
+            &request(),
+            &t,
+            &LoopConfig::default(),
+            &AtomicBool::new(false),
+            &mut NoObserver,
+            &mut |_| {},
+        );
+        match out {
+            Outcome::Failed { error, .. } => assert_eq!(error.kind, "tools_unsupported"),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn image_payloads_reach_the_last_user_message_but_not_the_budget() {
+        let mut r = req(vec![Message::new("user", "look")]);
+        r.turn_extra = Some(TurnExtra {
+            images: vec!["a.png".into()],
+            image_data: vec![format!("data:image/png;base64,{}", "A".repeat(100_000))],
+            ..Default::default()
+        });
+        r.max_context_chars = 10_000;
+        let out = build(&Port, &r);
+        let last = out.messages.last().unwrap();
+        assert!(last.images[0].starts_with("data:image/png;base64,"));
+        assert!(last.content.contains("a.png") && !last.content.contains("base64"));
+        assert_eq!(out.dropped_messages, 0);
+    }
+}

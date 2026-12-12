@@ -30,7 +30,10 @@ pub struct AttachedFile {
 pub struct TurnExtra {
     pub text: String,
     pub files: Vec<AttachedFile>,
+    /// Display names of attached images (used in the text label only).
     pub images: Vec<String>,
+    /// Inline `data:image/*;base64,...` payloads delivered to the provider as image parts.
+    pub image_data: Vec<String>,
     pub search: bool,
     pub max_file_chars: Option<usize>,
 }
@@ -108,10 +111,19 @@ fn chars(s: &str) -> usize {
     s.chars().count()
 }
 
+/// Inline image payloads are binary, not prompt text: charge a flat estimate, not their length.
+fn image_cost(image: &str) -> usize {
+    if image.starts_with("data:") {
+        1_500
+    } else {
+        chars(image)
+    }
+}
+
 fn context_chars(messages: &[Message]) -> usize {
     messages
         .iter()
-        .map(|m| chars(&m.content) + m.images.iter().map(|i| chars(i)).sum::<usize>())
+        .map(|m| chars(&m.content) + m.images.iter().map(|i| image_cost(i)).sum::<usize>())
         .sum()
 }
 
@@ -301,6 +313,10 @@ fn apply_turn_attachment(messages: &mut [Message], extra: Option<&TurnExtra>) {
                 .collect::<Vec<_>>()
                 .join("\n"),
         );
+    }
+    if !extra.image_data.is_empty() {
+        last.images = extra.image_data.clone();
+    } else if !extra.images.is_empty() {
         last.images = extra.images.clone();
     }
     last.content = content;

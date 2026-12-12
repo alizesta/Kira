@@ -317,6 +317,41 @@ impl ChatStore for SqliteChatStore {
         self.insert(character, conversation, role, text, Some(turn))
     }
 
+    fn rewind_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+    ) -> Result<Option<String>, String> {
+        if !self.owns(character, conversation)? {
+            return Err("unknown conversation".into());
+        }
+        let con = self.con();
+        let first: Option<i64> = con
+            .query_row(
+                "SELECT MIN(id) FROM messages WHERE character_id=? AND conversation_id=? AND json_valid(metadata) AND json_extract(metadata,'$.turn_id')=?",
+                params![character, conversation, turn],
+                |r| r.get(0),
+            )
+            .map_err(e)?;
+        let Some(first) = first else {
+            return Err("unknown turn".into());
+        };
+        let user_text: Option<String> = con
+            .query_row(
+                "SELECT content FROM messages WHERE id=? AND role='user'",
+                [first],
+                |r| r.get(0),
+            )
+            .ok();
+        con.execute(
+            "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND id>=?",
+            params![character, conversation, first],
+        )
+        .map_err(e)?;
+        Ok(user_text)
+    }
+
     fn recent(
         &self,
         character: &str,

@@ -1,6 +1,7 @@
 //! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
 use crate::brain_reflection::{ModelReflector, ReflectionTurn};
+use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_app::brain::{BrainSettings, PromptRouteInfo, PromptRouteKind, UserNameReader};
 use kira_app::brain_runtime::BrainHandle;
 use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
@@ -9,6 +10,8 @@ use kira_app::events::EventHub;
 use kira_app::session::{SessionContext, SessionHandle};
 use kira_chat::context::{build, AttachedFile, ContextRequest, Message, PromptPort, TurnExtra};
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome as Run};
+use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
+use kira_chat::gateway::ToolCall;
 use kira_chat::queue::{ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission};
 use kira_chat::route::Route;
 use kira_core::kernel::{ConversationId, RequestId, SessionId};
@@ -17,6 +20,8 @@ use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc::{channel, Sender};
+use base64::Engine as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -54,6 +59,81 @@ pub trait ChatStore: Send + Sync {
         conversation: &str,
         limit: usize,
     ) -> Result<Vec<Message>, String>;
+    /// Edit/regenerate: delete the turn's messages and everything after them, so history is
+    /// rewound to just before that turn. Returns the turn's original user text.
+    /// Errors: unknown conversation or turn. Stores without support refuse.
+    fn rewind_turn(
+        &self,
+        _character: &str,
+        _conversation: &str,
+        _turn: &str,
+    ) -> Result<Option<String>, String> {
+        Err("rewind is not supported by this store".into())
+    }
+}
+
+/// Owner approvals the chat tool loop is waiting for, keyed by request id. `coding.approve`
+/// resolves them with the same command the Kode panel already uses.
+#[derive(Default)]
+pub struct ApprovalBoard {
+    waiting: Mutex<HashMap<String, (String, Sender<bool>)>>,
+}
+
+impl ApprovalBoard {
+    fn open(&self, request: &str, session: &str) -> std::sync::mpsc::Receiver<bool> {
+        let (tx, rx) = channel();
+        lock(&self.waiting).insert(request.to_owned(), (session.to_owned(), tx));
+        rx
+    }
+
+    fn close(&self, request: &str) {
+        lock(&self.waiting).remove(request);
+    }
+
+    /// Deliver the owner's answer; false when nothing of this session is waiting on `request`.
+    pub fn answer(&self, session: &str, request: &str, approved: bool) -> bool {
+        match lock(&self.waiting).get(request) {
+            Some((owner, tx)) if owner == session => tx.send(approved).is_ok(),
+            _ => false,
+        }
+    }
+}
+
+const APPROVAL_WAIT: Duration = Duration::from_secs(600);
+const MAX_IMAGES_PER_TURN: usize = 8;
+const MAX_IMAGE_B64: usize = 20 * 1024 * 1024;
+const MAX_TURN_IMAGE_B64: usize = 40 * 1024 * 1024;
+
+/// Mime type from the decoded bytes' magic number; only these four are ever sent to a provider.
+fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Validate an attachment's base64 and return the inline `data:` URI for the provider.
+/// The mime comes from the bytes, never from the client's claim.
+pub fn image_data_uri(b64: &str) -> Result<String, &'static str> {
+    let raw = match b64.strip_prefix("data:") {
+        Some(rest) => rest.split_once(";base64,").map(|(_, d)| d).ok_or("Invalid image data")?,
+        None => b64,
+    };
+    if raw.is_empty() || raw.len() > MAX_IMAGE_B64 {
+        return Err("Image is too large");
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw)
+        .map_err(|_| "Invalid image data")?;
+    let mime = sniff_image_mime(&bytes).ok_or("Unsupported image type")?;
+    Ok(format!("data:{mime};base64,{raw}"))
 }
 
 
@@ -73,6 +153,9 @@ struct Job {
     text: String,
     files: Vec<AttachedFile>,
     images: Vec<String>,
+    image_data: Vec<String>,
+    /// Edit/regenerate: rewind history to just before this turn first.
+    replaces: Option<String>,
     token: CancelToken,
     request_id: RequestId,
 }
@@ -111,6 +194,8 @@ pub struct ChatService {
     attachments_file: Mutex<Option<std::path::PathBuf>>,
     counter: AtomicU64,
     timeout: Duration,
+    tools: Mutex<Option<Arc<dyn ToolFactory>>>,
+    approvals: Arc<ApprovalBoard>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -123,6 +208,13 @@ fn unix_now() -> f64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())
         .unwrap_or(0.0)
+}
+
+fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn bad(msg: &str) -> IpcError {
@@ -158,14 +250,26 @@ impl ChatService {
             jobs: Mutex::new(HashMap::new()),
             turn_attachments: Mutex::new(VecDeque::new()),
             attachments_file: Mutex::new(None),
-            counter: AtomicU64::new(0),
+            // Request ids are also turn ids in durable history: never reuse one after a restart.
+            counter: AtomicU64::new(unix_now_ms()),
             timeout: Duration::from_secs(120),
+            tools: Mutex::new(None),
+            approvals: Arc::new(ApprovalBoard::default()),
         })
     }
 
     pub fn attach_crash_evidence(&self, evidence: CrashEvidenceHandle) {
         self.reflector.attach_crash_evidence(evidence.clone());
         *lock(&self.crash_evidence) = Some(evidence);
+    }
+
+    /// Give turns native tool calls through the capability broker (None = plain chat).
+    pub fn set_tools(&self, factory: Arc<dyn ToolFactory>) {
+        *lock(&self.tools) = Some(factory);
+    }
+
+    pub fn approvals(&self) -> Arc<ApprovalBoard> {
+        Arc::clone(&self.approvals)
     }
 
     /// Install the Runtime-owned Brain facade before the host begins dispatching requests.
@@ -221,21 +325,60 @@ impl ChatService {
                 .ok_or_else(|| bad("conversation_id is required"))?,
         };
         let text = get("text").unwrap_or_default().to_string();
-        let (mut files, mut images) = (Vec::new(), Vec::new());
-        for a in r
+        let meta = r.payload.get("metadata");
+        let action = meta.and_then(|m| m.get("action")).and_then(Value::as_str);
+        let replaces = meta
+            .and_then(|m| m.get("replaces_turn_id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        match (action, &replaces) {
+            (None, None) => {}
+            (Some("edit" | "regenerate"), Some(_)) => {}
+            _ => return Err(bad("action must be edit or regenerate with replaces_turn_id")),
+        }
+        let regenerate = action == Some("regenerate");
+        let mut raw: Vec<Value> = r
             .payload
             .get("attachments")
             .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
+            .cloned()
+            .unwrap_or_default();
+        if regenerate && raw.is_empty() {
+            if let Some(turn) = &replaces {
+                raw = lock(&self.turn_attachments)
+                    .iter()
+                    .rev()
+                    .find(|(t, c, sess, _)| {
+                        t == turn
+                            && c == scope.character.as_str()
+                            && (sess == scope.session.as_str() || sess.is_empty())
+                    })
+                    .map(|(_, _, _, a)| a.clone())
+                    .unwrap_or_default();
+            }
+        }
+        let (mut files, mut images, mut image_data) = (Vec::new(), Vec::new(), Vec::new());
+        let mut image_b64_total = 0usize;
+        for a in raw.iter() {
             let name = a
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or("attachment")
                 .to_string();
             match a.get("kind").and_then(Value::as_str) {
-                Some("image") => images.push(name),
+                Some("image") => {
+                    if let Some(b64) = a.get("b64").and_then(Value::as_str).filter(|b| !b.is_empty()) {
+                        if image_data.len() >= MAX_IMAGES_PER_TURN {
+                            return Err(bad("Too many images"));
+                        }
+                        image_b64_total += b64.len();
+                        if image_b64_total > MAX_TURN_IMAGE_B64 {
+                            return Err(bad("Images are too large"));
+                        }
+                        image_data.push(image_data_uri(b64).map_err(bad)?);
+                    }
+                    images.push(name);
+                }
                 _ => files.push(AttachedFile {
                     name,
                     text: a
@@ -247,7 +390,7 @@ impl ChatService {
                 }),
             }
         }
-        if text.trim().is_empty() && files.is_empty() && images.is_empty() {
+        if !regenerate && text.trim().is_empty() && files.is_empty() && images.is_empty() {
             return Err(bad("Empty message"));
         }
         let rid_text = format!("req-{}", self.counter.fetch_add(1, Ordering::SeqCst) + 1);
@@ -265,12 +408,6 @@ impl ChatService {
             let _ = self.registry.finish(&request_id, Outcome::Failed);
             return Err(bad("Unknown session or character"));
         }
-        let raw: Vec<Value> = r
-            .payload
-            .get("attachments")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
         if !raw.is_empty() {
             let mut keep = lock(&self.turn_attachments);
             keep.push_back((
@@ -290,6 +427,8 @@ impl ChatService {
             text,
             files,
             images,
+            image_data,
+            replaces: replaces.clone(),
             token,
             request_id: request_id.clone(),
         };
@@ -371,9 +510,37 @@ impl ChatService {
                 "",
             );
         }
+        let mut user_text = job.text.clone();
+        if let Some(turn) = &job.replaces {
+            match self.store.rewind_turn(character, &job.conversation, turn) {
+                Ok(original) => {
+                    if user_text.trim().is_empty() {
+                        user_text = original.unwrap_or_default();
+                    }
+                }
+                Err(_) => {
+                    return finish(
+                        Status::Failed,
+                        "request_failed",
+                        json!({"code": "unknown_turn"}),
+                        Outcome::Failed,
+                        "",
+                    )
+                }
+            }
+            if user_text.trim().is_empty() && job.files.is_empty() && job.images.is_empty() {
+                return finish(
+                    Status::Failed,
+                    "request_failed",
+                    json!({"code": "unknown_turn"}),
+                    Outcome::Failed,
+                    "",
+                );
+            }
+        }
         let saved = self
             .store
-            .append_turn(character, &job.conversation, "user", &job.text, &rid);
+            .append_turn(character, &job.conversation, "user", &user_text, &rid);
         match saved {
             Ok(id) => self.emit(
                 "message_saved",
@@ -395,7 +562,7 @@ impl ChatService {
             .recent(character, &job.conversation, 50)
             .unwrap_or_default();
         if history.last().map(|m| m.role.as_str()) != Some("user") {
-            history.push(Message::new("user", &job.text));
+            history.push(Message::new("user", &user_text));
         }
         let brain_config = lock(&self.brain).clone();
         let brain_decision = brain_config.as_ref().and_then(|config| {
@@ -403,7 +570,7 @@ impl ChatService {
             let has_attachment = !job.files.is_empty() || !job.images.is_empty();
             config
                 .handle
-                .decide(&job.text, Some("chat"), false, false, has_attachment, &settings)
+                .decide(&user_text, Some("chat"), false, false, has_attachment, &settings)
                 .ok()
         });
         let ctx = build(
@@ -412,8 +579,10 @@ impl ChatService {
                 messages: history,
                 character_id: character.into(),
                 turn_extra: Some(TurnExtra {
+                    text: user_text.clone(),
                     files: job.files.clone(),
                     images: job.images.clone(),
+                    image_data: job.image_data.clone(),
                     ..Default::default()
                 }),
                 compact_history: true,
@@ -477,9 +646,90 @@ impl ChatService {
                 );
             }
         };
-        let (outcome, _) = self
-            .gateway
-            .run(&plan, &model, &job.token.flag(), &mut emit_chunk);
+        let flag = job.token.flag();
+        let tool_port = lock(&self.tools).clone().and_then(|factory| {
+            let board = Arc::clone(&self.approvals);
+            let (hub, scope, token, rid_a, sess) = (
+                Arc::clone(&self.hub),
+                Scope {
+                    character_id: Some(character.into()),
+                    session_id: Some(session.into()),
+                },
+                job.token.clone(),
+                rid.clone(),
+                session.to_owned(),
+            );
+            let approve: Approver = Arc::new(move |summary: &str| {
+                let rx = board.open(&rid_a, &sess);
+                hub.publish(HostEvent {
+                    event_type: "chat.code_output",
+                    scope: scope.clone(),
+                    payload: json!({"run_id": rid_a, "kind": "approval", "text": summary}),
+                });
+                let start = std::time::Instant::now();
+                let answer = loop {
+                    if token.is_cancelled() || start.elapsed() >= APPROVAL_WAIT {
+                        break false;
+                    }
+                    match rx.recv_timeout(Duration::from_millis(200)) {
+                        Ok(v) => break v,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(_) => break false,
+                    }
+                };
+                board.close(&rid_a);
+                answer
+            });
+            factory.open(
+                ToolContext {
+                    character: character.into(),
+                    session: session.into(),
+                    run_id: rid.clone(),
+                    user_text: user_text.clone(),
+                    cancel: Arc::clone(&flag),
+                },
+                approve,
+            )
+        });
+        struct Progress<'a> {
+            svc: &'a ChatService,
+            job: &'a Job,
+            rid: &'a str,
+        }
+        impl ToolObserver for Progress<'_> {
+            fn call_started(&mut self, call: &ToolCall) {
+                self.svc.emit(
+                    "chat.code_output",
+                    self.job,
+                    json!({"run_id": self.rid, "kind": "tool_call", "text": call.name}),
+                );
+            }
+            fn call_finished(&mut self, call: &ToolCall, result: &ToolResult) {
+                let kind = if result.is_error { "tool_error" } else { "tool_result" };
+                self.svc.emit(
+                    "chat.code_output",
+                    self.job,
+                    json!({"run_id": self.rid, "kind": kind, "text": call.name}),
+                );
+            }
+        }
+        let outcome = match &tool_port {
+            Some(port) => {
+                let mut progress = Progress { svc: self, job, rid: &rid };
+                run_tool_loop(
+                    &self.gateway,
+                    &plan,
+                    &model,
+                    port.as_ref(),
+                    &LoopConfig::default(),
+                    &flag,
+                    &mut progress,
+                    &mut emit_chunk,
+                )
+                .0
+            }
+            None => self.gateway.run(&plan, &model, &flag, &mut emit_chunk).0,
+        };
         match outcome {
             Run::Completed { text, route_id } => {
                 let reply_saved = if let Ok(id) =
@@ -523,7 +773,7 @@ impl ChatService {
                                     character: job.scope.character.clone(),
                                     decision: decision.clone(),
                                     plan: plan.clone(),
-                                    user_text: job.text.clone(),
+                                    user_text: user_text.clone(),
                                     reply: text.clone(),
                                 },
                                 job.token.clone(),

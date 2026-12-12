@@ -174,3 +174,21 @@ fn delete_turn_removes_only_the_chosen_roles_of_that_turn() {
         .collect();
     assert_eq!(left, vec!["q1", "q2"]);
 }
+
+#[test]
+fn rewind_turn_deletes_that_turn_and_everything_after_it() {
+    let d = tempfile::tempdir().unwrap();
+    let s = SqliteChatStore::open(&d.path().join("c.db")).unwrap();
+    s.append_turn("kira", "c1", "user", "one", "t1").unwrap();
+    s.append_turn("kira", "c1", "assistant", "a1", "t1").unwrap();
+    s.append_turn("kira", "c1", "user", "two", "t2").unwrap();
+    s.append_turn("kira", "c1", "assistant", "a2", "t2").unwrap();
+    assert!(s.rewind_turn("ren", "c1", "t2").is_err());
+    assert!(s.rewind_turn("kira", "c1", "nope").is_err());
+    assert_eq!(s.rewind_turn("kira", "c1", "t2").unwrap().as_deref(), Some("two"));
+    let left = s.recent("kira", "c1", 10).unwrap();
+    assert_eq!(left.len(), 2);
+    assert_eq!(left[1].content, "a1");
+    assert_eq!(s.rewind_turn("kira", "c1", "t1").unwrap().as_deref(), Some("one"));
+    assert!(s.recent("kira", "c1", 10).unwrap().is_empty());
+}

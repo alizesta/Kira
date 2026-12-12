@@ -4,6 +4,7 @@ pub mod capture;
 pub mod bootstrap;
 pub mod brain_reflection;
 pub mod chat;
+pub mod chat_tools;
 pub mod device;
 pub mod diagnostics;
 pub mod emotion;
