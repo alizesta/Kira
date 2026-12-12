@@ -4,7 +4,11 @@ use crate::schema::Registry;
 use serde_json::{json, Map, Value};
 
 pub const PROTOCOL_VERSION: i64 = 1;
-pub const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+/// Absolute JSON envelope cap. A 10 MiB WAV expands to about 13.34 MiB in base64.
+pub const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
+/// Ordinary IPC calls retain the smaller 8 MiB cap; only the bounded WAV upload command
+/// may use the larger envelope allowance. The Host independently caps decoded audio at 10 MiB.
+pub const MAX_STANDARD_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IpcError {
@@ -65,7 +69,9 @@ pub fn parse_request(raw: &str, reg: &Registry) -> Result<CommandRequest, (Strin
     };
     let Some(command) = obj.get("command").and_then(Value::as_str) else {
         return bad(echo, "missing command");
-    };
+    };    if raw.len() > MAX_STANDARD_REQUEST_BYTES && command != "voice.transcribe_file" {
+        return bad(echo, "request too large");
+    }
     if !reg.has_command(command) {
         return bad(echo, "unknown command");
     }
