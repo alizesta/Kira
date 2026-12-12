@@ -618,6 +618,43 @@ impl ConsoleLog {
     }
 }
 
+struct DeviceWorkerExitGuard {
+    evidence: Option<CrashEvidenceHandle>,
+    worker_name: &'static str,
+}
+
+impl Drop for DeviceWorkerExitGuard {
+    fn drop(&mut self) {
+        if let Some(evidence) = &self.evidence {
+            let _ = evidence.try_record_worker_exit(self.worker_name, None);
+        }
+    }
+}
+
+struct AtomicBusyReset(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for AtomicBusyReset {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn crash_evidence_process_observer(
+    evidence: Option<CrashEvidenceHandle>,
+) -> ProcessExitObserver {
+    match evidence {
+        Some(evidence) => Arc::new(move |kind, name, exit_code| match kind {
+            ProcessExitKind::NativeWorker => {
+                let _ = evidence.try_record_worker_exit(name, exit_code);
+            }
+            ProcessExitKind::ChildProcess => {
+                let _ = evidence.try_record_process_exit(name, exit_code);
+            }
+        }),
+        None => Arc::new(|_, _, _| {}),
+    }
+}
+
 pub fn register<A, R, C>(
     d: &mut Dispatcher,
     h: SettingsHandle<A>,
@@ -650,6 +687,28 @@ pub fn register_with_mic_factory<A, R, C>(
     data_dir: PathBuf,
     capture: CaptureHandle,
     mic_factory: crate::mic_test::MicSessionFactory,
+) -> Result<(), String>
+where
+    A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    register_with_mic_factory_and_crash_evidence(
+        d, h, console, voice, device_inventory, profiles, data_dir, capture, mic_factory, None,
+    )
+}
+
+pub fn register_with_mic_factory_and_crash_evidence<A, R, C>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    console: std::sync::Arc<ConsoleLog>,
+    voice: VoiceHandle,
+    device_inventory: DeviceInventoryHandle,
+    profiles: CharacterProfileHandle<R, C>,
+    data_dir: PathBuf,
+    capture: CaptureHandle,
+    mic_factory: crate::mic_test::MicSessionFactory,
+    crash_evidence: Option<CrashEvidenceHandle>,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
@@ -846,6 +905,7 @@ where
     let command_mic = mic_test.clone();
     let command_muted = call_muted.clone();
     let command_events = task_events.clone();
+    let route_worker_evidence = crash_evidence.clone();
     d.register(
         "voice.command",
         Box::new(move |r| {
@@ -879,9 +939,14 @@ where
                         None
                     };
                     let worker_voice = command_voice.clone();
+                    let worker_evidence = route_worker_evidence.clone();
                     std::thread::Builder::new()
                         .name("kira-voice-route-open".to_owned())
                         .spawn(move || {
+                            let _exit_guard = DeviceWorkerExitGuard {
+                                evidence: worker_evidence,
+                                worker_name: "voice_route_open",
+                            };
                             let _ = worker_voice.open_route(
                                 requested,
                                 local_config,
@@ -1154,6 +1219,7 @@ where
     let file_events = task_events.clone();
     let file_settings = h.clone();
     let file_dir = data_dir.clone();
+    let file_crash_evidence = crash_evidence.clone();
     let file_busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     d.register(
         "voice.transcribe_file",
@@ -1184,12 +1250,20 @@ where
             let events = file_events.clone();
             let size = audio.len();
             let name = filename.clone();
+            let worker_evidence = file_crash_evidence.clone();
+            let process_observer = crash_evidence_process_observer(worker_evidence.clone());
             let spawned = std::thread::Builder::new().name("kira-voice-file-asr".into()).spawn(move || {
-                match crate::model_install::transcribe_with_host(&host, &model, &tokens, &samples, 60) {
+                let _exit_guard = DeviceWorkerExitGuard {
+                    evidence: worker_evidence,
+                    worker_name: "voice_file_asr",
+                };
+                let _busy_reset = AtomicBusyReset(busy.clone());
+                match crate::model_install::transcribe_with_host_and_exit_observer(
+                    &host, &model, &tokens, &samples, 60, process_observer,
+                ) {
                     Ok(text) => events.push("FileTranscriptionCompleted", json!({"filename": name, "transcript": text.chars().take(12000).collect::<String>()})),
                     Err(code) => events.push("FileTranscriptionFailed", json!({"filename": name, "error_code": code, "message": "WAV transcription failed."})),
                 }
-                busy.store(false, std::sync::atomic::Ordering::SeqCst);
             });
             if spawned.is_err() {
                 file_busy.store(false, std::sync::atomic::Ordering::SeqCst);
