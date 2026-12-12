@@ -3,7 +3,7 @@
 **Date:** 2026-12-12  
 **Branch:** `new-main`  
 **Status:** IN PROGRESS — reproducible Host streaming/queue harness authored; not executed.  
-**Latest source commit:** `c0af33e7a4c3b3b4c1110ed7886d8f43af380e48`
+**Latest source commit:** pending commit for the fault-recovery extension
 
 ## Existing recorded evidence
 
@@ -20,8 +20,13 @@ New file: `rust/kira_host/tests/reliability.rs`.
    - Measures first-stream-chunk and total-turn latency per turn and prints p50/p95.
    - Checks a generous local-fixture budget (first-chunk p95 < 3 s, total-turn p95 < 5 s).
    - Verifies all 100 user/assistant transcript messages remain present.
+   - Requires successful non-zero Linux/Windows resident and private/anonymous memory samples and checks peak ≥ current resident memory.
 
-2. `host_chat_queue_admission_is_bounded_per_session`
+2. `host_provider_fault_releases_the_session_queue_for_the_next_request`
+   - Injects a malformed provider stream for the active request while a second request is queued.
+   - Verifies the first request emits `request_failed` and the queued request subsequently completes, proving provider failure does not wedge the session lane.
+
+3. `host_chat_queue_admission_is_bounded_per_session`
    - Uses `max_pending=2` and a deliberately delayed local fake provider.
    - Holds one request active, admits exactly two queued requests, and verifies the next submission fails with `rate_limited`.
    - Waits for the three admitted requests to finish and verifies FIFO completion order.

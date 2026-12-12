@@ -2,7 +2,7 @@ use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -42,6 +42,38 @@ fn fake_ollama(body: &'static str, delay: Duration) -> (String, Arc<AtomicBool>)
         }
     });
     (url, accepted)
+}
+
+fn fail_once_then_succeed_ollama() -> (String, Arc<AtomicBool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("fault-injection Ollama listener");
+    let url = format!("http://{}", listener.local_addr().expect("listener address"));
+    let first_received = Arc::new(AtomicBool::new(false));
+    let server_received = Arc::clone(&first_received);
+    let requests = Arc::new(AtomicUsize::new(0));
+    let server_requests = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for connection in listener.incoming().flatten() {
+            let mut connection = connection;
+            connection
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .ok();
+            let mut request = [0u8; 16 * 1024];
+            let _ = connection.read(&mut request);
+            let index = server_requests.fetch_add(1, Ordering::AcqRel);
+            if index == 0 {
+                server_received.store(true, Ordering::Release);
+            }
+            let body = if index == 0 {
+                "not-json\n"
+            } else {
+                "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n"
+            };
+            let _ = connection.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    (url, first_received)
 }
 
 fn create_active_session(host: &Host, character: &str) -> (String, String) {
@@ -233,11 +265,85 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
     );
     let memory_after = process_memory_sample();
     eprintln!("KRP-029 process memory: before={memory_before:?} after={memory_after:?}");
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        let before = memory_before.as_ref().expect("platform memory sampler returns a baseline");
+        let after = memory_after.as_ref().expect("platform memory sampler returns a final sample");
+        assert!(before.resident_bytes > 0 && after.resident_bytes > 0, "resident memory samples must be non-zero");
+        assert!(before.peak_resident_bytes >= before.resident_bytes);
+        assert!(after.peak_resident_bytes >= after.resident_bytes);
+        assert!(before.private_bytes > 0 && after.private_bytes > 0, "private/anonymous memory samples must be non-zero");
+    }
 
     assert!(startup < Duration::from_secs(5), "Host startup: {startup:?}");
     assert!(command_p95 < Duration::from_millis(50), "session.list p95: {command_p95:?}");
     assert!(first_p95 < Duration::from_secs(3), "first-chunk p95: {first_p95:?}");
     assert!(total_p95 < Duration::from_secs(5), "turn p95: {total_p95:?}");
+
+    host.close();
+    runtime.shutdown();
+}
+
+#[test]
+fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let (ollama_url, first_received) = fail_once_then_succeed_ollama();
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.ollama_url = ollama_url;
+    config.network_policy = Some("local_only".into());
+    config.news_offline = true;
+    config.max_pending = 1;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+    let (session_id, conversation_id) = create_active_session(&host, "mika");
+
+    let submit = |text: &str| {
+        call(
+            &host,
+            "chat.submit_message",
+            json!({
+                "character_id": "mika",
+                "session_id": session_id,
+                "conversation_id": conversation_id,
+                "text": text
+            }),
+        )
+    };
+    let first = submit("fault-injected-active");
+    assert_eq!(first["ok"], true, "{first}");
+    let first_id = first["payload"]["request_id"].as_str().expect("first request id").to_owned();
+
+    let received_deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < received_deadline && !first_received.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(first_received.load(Ordering::Acquire), "first request reached fault-injection provider");
+
+    let second = submit("request-after-provider-fault");
+    assert_eq!(second["ok"], true, "{second}");
+    assert_eq!(second["payload"]["status"], "queued");
+    let second_id = second["payload"]["request_id"].as_str().expect("second request id").to_owned();
+
+    let mut failed = false;
+    let mut recovered = false;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline && !recovered {
+        for line in host.drain_events("krp029-provider-fault") {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                if event["payload"]["request_id"] == first_id && event["event_type"] == "request_failed" {
+                    failed = true;
+                }
+                if event["payload"]["request_id"] == second_id && event["event_type"] == "request_completed" {
+                    assert_eq!(event["payload"]["content"], "recovered");
+                    recovered = true;
+                }
+            }
+        }
+        if !recovered {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(failed, "the malformed first provider response must fail terminally");
+    assert!(recovered, "the queued request must run after the failed active request");
 
     host.close();
     runtime.shutdown();
