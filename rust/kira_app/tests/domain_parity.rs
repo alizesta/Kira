@@ -465,25 +465,30 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
         .unwrap();
     runtime.start().unwrap();
 
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mika_id = CharacterId::new("mika").unwrap();
+    let kira_baseline = emotion.view(&kira_id).unwrap();
+    let ren_baseline = emotion.view(&ren_id).unwrap();
+    let mika_baseline = emotion.view(&mika_id).unwrap();
+
     let signals = emotion
-        .observe_user_message(
-            &CharacterId::new("kira").unwrap(),
-            "I am very happy with the result and feel supported.",
-            "kira-only-feedback",
-        )
+        .observe_user_message(&kira_id, "I really appreciate your help", "kira-only-feedback")
         .unwrap();
     assert!(!signals.is_empty());
 
-    let kira_before = emotion.view(&CharacterId::new("kira").unwrap()).unwrap();
-    let ren_before = emotion.view(&CharacterId::new("ren").unwrap()).unwrap();
-    let mika_before = emotion.view(&CharacterId::new("mika").unwrap()).unwrap();
+    let kira_before = emotion.view(&kira_id).unwrap();
+    let ren_before = emotion.view(&ren_id).unwrap();
+    let mika_before = emotion.view(&mika_id).unwrap();
     assert_eq!(kira_before.display_name, "Kira");
     assert_eq!(ren_before.display_name, "Ren");
     assert_eq!(mika_before.display_name, "Mika");
-    assert_ne!(kira_before.emotional_state_json, ren_before.emotional_state_json);
-    assert_eq!(ren_before.emotional_state_json, mika_before.emotional_state_json);
+    assert_ne!(kira_before.emotional_state_json, kira_baseline.emotional_state_json);
+    assert_eq!(ren_before.emotional_state_json, ren_baseline.emotional_state_json);
+    assert_eq!(mika_before.emotional_state_json, mika_baseline.emotional_state_json);
     let kira_state = kira_before.emotional_state_json.clone();
     let ren_state = ren_before.emotional_state_json.clone();
+    let mika_state = mika_before.emotional_state_json.clone();
 
     runtime.shutdown();
 
@@ -502,12 +507,12 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
         .unwrap();
     restored_runtime.start().unwrap();
 
-    let kira_after = restored_emotion.view(&CharacterId::new("kira").unwrap()).unwrap();
-    let ren_after = restored_emotion.view(&CharacterId::new("ren").unwrap()).unwrap();
-    let mika_after = restored_emotion.view(&CharacterId::new("mika").unwrap()).unwrap();
+    let kira_after = restored_emotion.view(&kira_id).unwrap();
+    let ren_after = restored_emotion.view(&ren_id).unwrap();
+    let mika_after = restored_emotion.view(&mika_id).unwrap();
     assert_eq!(kira_after.emotional_state_json, kira_state);
     assert_eq!(ren_after.emotional_state_json, ren_state);
-    assert_eq!(mika_after.emotional_state_json, ren_state);
+    assert_eq!(mika_after.emotional_state_json, mika_state);
     assert_ne!(kira_after.emotional_state_json, ren_after.emotional_state_json);
     restored_runtime.shutdown();
 }
