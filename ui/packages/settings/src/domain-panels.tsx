@@ -1436,7 +1436,10 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "characters":
       return <CharacterProfilesPanel client={props.client} characterId={props.characterId} fa={props.fa} onCharacterChange={props.onCharacterChange} />;
     case "connections":
-      return <ConnectionsPanel client={props.client} values={props.values} fa={props.fa} />;
+      return <>
+        <McpStatusPanel client={props.client} fa={props.fa} />
+        <ConnectionsPanel client={props.client} values={props.values} fa={props.fa} />
+      </>;
     case "eye":
       return <VisionPanel client={props.client} fa={props.fa} />;
     case "news":
@@ -1444,10 +1447,7 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "skills":
       return <SkillsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "help":
-      return <>
-        <McpStatusPanel client={props.client} fa={props.fa} />
-        <HelpDiagnosticsPanel client={props.client} fa={props.fa} />
-      </>;
+      return <HelpDiagnosticsPanel client={props.client} fa={props.fa} />;
     default:
       return null;
   }
