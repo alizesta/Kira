@@ -182,6 +182,8 @@ pub fn open_diagnostics_file(path: &Path) -> io::Result<std::fs::File> {
     })?;
     fs::create_dir_all(parent)?;
     reject_linked_parent_components(parent)?;
+    #[cfg(windows)]
+    reject_windows_reparse_parent_components(parent)?;
     open_diagnostics_file_impl(path)
 }
 
@@ -215,6 +217,58 @@ fn reject_linked_parent_components(parent: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn reject_windows_reparse_parent_components(parent: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+
+    let absolute = if parent.is_absolute() {
+        parent.to_path_buf()
+    } else {
+        env::current_dir()?.join(parent)
+    };
+    let mut current = PathBuf::new();
+    for component in absolute.components() {
+        current.push(component.as_os_str());
+        let wide: Vec<u16> = current.as_os_str().encode_wide().chain(Some(0)).collect();
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        let queried = unsafe { GetFileInformationByHandle(handle, &mut info) };
+        unsafe { CloseHandle(handle) };
+        if queried == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "diagnostics path contains a reparse point or non-directory component",
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -238,7 +292,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::FromRawHandle;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, LocalFree, ERROR_SUCCESS, INVALID_HANDLE_VALUE,
+        CloseHandle, LocalFree, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SetSecurityInfo,
@@ -398,8 +452,8 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     let handle = unsafe {
         CreateFileW(
             wide_path.as_ptr(),
-            FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | WRITE_DAC | READ_CONTROL,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            GENERIC_READ | GENERIC_WRITE | FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | WRITE_DAC | READ_CONTROL,
+            0,
             &security,
             OPEN_ALWAYS,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
