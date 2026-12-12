@@ -2,7 +2,7 @@
 //! `ExecutionBroker` runs them through [`KodeAdapter`], which is bound to exactly one workspace.
 //! Authorization (scope, intent, approval) stays with the capability `Authorizer`.
 use crate::command::parse_run;
-use crate::process::{run, Exit};
+use crate::process::{run_with_exit_observer, Exit, ProcessExitObserver};
 use crate::workspace::{Workspace, WsError};
 use kira_capability::authorize::Args;
 use kira_capability::broker::{Adapter, AdapterError};
@@ -10,6 +10,7 @@ use kira_capability::catalogue::{
     ArgSpec, ArgType, Capability, Catalogue, CatalogueError, Permission,
 };
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const BACKEND: &str = "kode";
@@ -54,11 +55,19 @@ pub fn register(catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
 
 pub struct KodeAdapter {
     workspace: Workspace,
+    exit_observer: ProcessExitObserver,
 }
 
 impl KodeAdapter {
     pub fn new(workspace: Workspace) -> Self {
-        Self { workspace }
+        Self::new_with_exit_observer(workspace, Arc::new(|_, _, _| {}))
+    }
+
+    pub fn new_with_exit_observer(
+        workspace: Workspace,
+        exit_observer: ProcessExitObserver,
+    ) -> Self {
+        Self { workspace, exit_observer }
     }
 }
 
@@ -138,13 +147,14 @@ impl Adapter for KodeAdapter {
                     argv.push("--".into());
                     argv.push(path.to_owned());
                 }
-                let out = run(
+                let out = run_with_exit_observer(
                     "git",
                     &argv,
                     self.workspace.root(),
                     Duration::from_secs(30),
                     RUN_CAPTURE,
                     cancel,
+                    Arc::clone(&self.exit_observer),
                 );
                 match out.exit {
                     Exit::Code(0) => Ok(if out.tail.trim().is_empty() {
@@ -166,13 +176,14 @@ impl Adapter for KodeAdapter {
                     .collect();
                 let cmd = parse_run(&argv)
                     .map_err(|e| AdapterError::Failed(format!("command refused: {e:?}")))?;
-                let out = run(
+                let out = run_with_exit_observer(
                     cmd.program,
                     &cmd.args,
                     self.workspace.root(),
                     RUN_TIMEOUT,
                     RUN_CAPTURE,
                     cancel,
+                    Arc::clone(&self.exit_observer),
                 );
                 match out.exit {
                     Exit::Code(0) => Ok(out.tail),
