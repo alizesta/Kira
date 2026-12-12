@@ -1,5 +1,8 @@
 use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::time::{Duration, Instant};
 
 fn call(host: &Host, command: &str, payload: Value) -> Value {
     let request = json!({
@@ -22,6 +25,26 @@ fn scoped_call(host: &Host, command: &str, envelope_character: &str, payload: Va
     });
     serde_json::from_str(&host.handle(&request.to_string()))
         .expect("Host returns a JSON response")
+}
+
+fn fake_ollama_for_parity() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
+    let url = format!("http://{}", listener.local_addr().expect("listener address"));
+    std::thread::spawn(move || {
+        for connection in listener.incoming().flatten() {
+            let mut connection = connection;
+            connection
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .ok();
+            let mut request = [0u8; 8192];
+            let _ = connection.read(&mut request);
+            let body = "{\"message\":{\"content\":\"Salam\"},\"done\":true}\n";
+            let _ = connection.write_all(
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    url
 }
 
 #[test]
@@ -370,6 +393,110 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
     }
     restarted_host.close();
     restarted_runtime.shutdown();
+}
+
+#[test]
+fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let mut config = HostConfig::new(directory.path().to_path_buf());
+    config.ollama_url = fake_ollama_for_parity();
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    let mut owned = Vec::new();
+    for (character, marker) in [
+        ("kira", "KIRA-PRIVATE-TURN"),
+        ("ren", "REN-PRIVATE-TURN"),
+        ("mika", "MIKA-PRIVATE-TURN"),
+    ] {
+        let session = call(
+            &host,
+            "session.create",
+            json!({"character_id": character}),
+        );
+        assert_eq!(session["ok"], json!(true), "{session}");
+        let session_id = session["payload"]["session_id"]
+            .as_str()
+            .expect("session id")
+            .to_owned();
+        let conversation = call(
+            &host,
+            "chat.create_conversation",
+            json!({"character_id": character, "title": format!("{character} parity turn")}),
+        );
+        assert_eq!(conversation["ok"], json!(true), "{conversation}");
+        let conversation_id = conversation["payload"]["conversation_id"]
+            .as_str()
+            .expect("conversation id")
+            .to_owned();
+        let activated = call(
+            &host,
+            "session.activate",
+            json!({
+                "character_id": character,
+                "session_id": session_id,
+                "conversation_id": conversation_id
+            }),
+        );
+        assert_eq!(activated["ok"], json!(true), "{activated}");
+        let submitted = call(
+            &host,
+            "chat.submit_message",
+            json!({
+                "character_id": character,
+                "session_id": session_id,
+                "conversation_id": conversation_id,
+                "text": marker
+            }),
+        );
+        assert_eq!(submitted["ok"], json!(true), "{submitted}");
+        owned.push((character, session_id, conversation_id, marker));
+    }
+
+    let mut completed = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && completed.len() < 3 {
+        for line in host.drain_events("domain-parity-chat") {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                if event["event_type"] == "request_completed" {
+                    completed.push(event);
+                }
+            }
+        }
+        if completed.len() < 3 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    assert_eq!(completed.len(), 3, "all three scoped Chat turns complete");
+    for (character, session_id, _, _) in &owned {
+        let event = completed
+            .iter()
+            .find(|event| {
+                event["character_id"] == *character && event["session_id"] == *session_id
+            })
+            .expect("completion event retains the owning character and session");
+        assert_eq!(event["payload"]["content"], json!("Salam"));
+    }
+
+    for (character, _, conversation_id, marker) in &owned {
+        let history = call(
+            &host,
+            "chat.get_messages",
+            json!({"character_id": character, "conversation_id": conversation_id}),
+        );
+        assert_eq!(history["ok"], json!(true), "{history}");
+        let messages = history["payload"]["messages"]
+            .as_array()
+            .expect("character chat history");
+        assert!(messages.iter().any(|message| message["content"] == *marker));
+        assert!(messages.iter().any(|message| message["content"] == "Salam"));
+        for (_, _, _, foreign_marker) in owned.iter().filter(|(_, _, _, other)| other != marker) {
+            assert!(!messages.iter().any(|message| message["content"] == *foreign_marker));
+        }
+    }
+
+    host.close();
+    runtime.shutdown();
 }
 
 #[test]
