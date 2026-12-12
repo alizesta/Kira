@@ -710,6 +710,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn asr_worker_shutdown_is_reported_as_a_native_worker_exit() {
+        let (command_tx, command_rx) = mpsc::sync_channel(1);
+        command_tx.send(WorkerCommand::Shutdown).unwrap();
+        let (_cancel_tx, cancel_rx) = mpsc::sync_channel(1);
+        let (event_tx, _event_rx) = mpsc::channel();
+        let records = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = Arc::clone(&records);
+        let observer: AsrExitObserver = Arc::new(move |kind, name, code| {
+            observed.lock().unwrap().push((kind, name.to_owned(), code));
+        });
+        let config = SherpaAsrConfig {
+            host_path: PathBuf::from("unused-host"),
+            model_path: PathBuf::from("unused-model"),
+            tokens_path: PathBuf::from("unused-tokens"),
+            threads: 1,
+            inference_timeout: Duration::from_secs(5),
+        };
+
+        asr_worker(
+            config,
+            command_rx,
+            cancel_rx,
+            event_tx,
+            Arc::new(DiagnosticRing::default()),
+            observer,
+        );
+
+        assert_eq!(
+            records.lock().unwrap().as_slice(),
+            &[(AsrExitKind::NativeWorker, "sherpa_asr_worker".to_owned(), None)]
+        );
+    }
+
+    #[test]
+    fn sherpa_child_exit_is_reported_with_its_exit_code() {
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "exit", "23"]);
+            command
+        } else {
+            let mut command = Command::new("sh");
+            command.args(["-c", "exit 23"]);
+            command
+        };
+        let mut child = command.spawn().unwrap();
+        let _ = child.wait();
+
+        let records = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = Arc::clone(&records);
+        let observer: AsrExitObserver = Arc::new(move |kind, name, code| {
+            observed.lock().unwrap().push((kind, name.to_owned(), code));
+        });
+        terminate_unmanaged_child(&mut child, &observer);
+
+        assert_eq!(
+            records.lock().unwrap().as_slice(),
+            &[(AsrExitKind::ChildProcess, "sherpa_asr_host".to_owned(), Some(23))]
+        );
+    }
+
+    #[test]
     fn config_rejects_out_of_range_threads_and_timeouts() {
         assert!(SherpaAsrConfig::new("host", "model", "tokens", 0, Duration::from_secs(30)).is_err());
         assert!(SherpaAsrConfig::new("host", "model", "tokens", 9, Duration::from_secs(30)).is_err());
