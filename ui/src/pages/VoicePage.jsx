@@ -904,7 +904,7 @@ export default function VoicePage() {
         </div>
         <div className="kira-voice-field">
           <span>{t.testText}</span>
-          <GlassField value={sampleText} disabled={globalBusy} onChange={event => setSampleText(event.target.value)} />
+          <GlassField aria-label={t.testText} value={sampleText} disabled={globalBusy} onChange={event => setSampleText(event.target.value)} />
         </div>
         <GlassButton tone="accent" disabled={globalBusy || !sampleText.trim()} onClick={() => void testVoice()}>{t.testVoice}</GlassButton>
         {settingSwitch("speak_replies", t.speakReplies)}
@@ -955,13 +955,13 @@ export default function VoicePage() {
         <h2>{t.gemini}</h2>
         <div className="kira-voice-field">
           <span>{t.provider}</span>
-          <GlassField value={String(settings.gemini_live_provider || "")} disabled={globalBusy}
+          <GlassField aria-label={t.provider} value={String(settings.gemini_live_provider || "")} disabled={globalBusy}
             onChange={event => setSettings(previous => ({...previous,gemini_live_provider:event.target.value}))}
             onBlur={() => void save("gemini_live_provider", String(settings.gemini_live_provider || ""))} />
         </div>
         <div className="kira-voice-field">
           <span>{t.model}</span>
-          <GlassField value={String(settings.gemini_live_model || "")} disabled={globalBusy}
+          <GlassField aria-label={t.model} value={String(settings.gemini_live_model || "")} disabled={globalBusy}
             onChange={event => setSettings(previous => ({...previous,gemini_live_model:event.target.value}))}
             onBlur={() => void save("gemini_live_model", String(settings.gemini_live_model || ""))} />
         </div>
@@ -1009,7 +1009,7 @@ export default function VoicePage() {
         <h2>{t.wav}</h2>
         <div className="kira-voice-field">
           <span>{t.chooseWav}</span>
-          <input type="file" accept=".wav,audio/wav" disabled={globalBusy || transcribing}
+          <input type="file" aria-label={t.chooseWav} accept=".wav,audio/wav" disabled={globalBusy || transcribing}
             onChange={event => setWavFile(event.target.files?.[0] || null)} />
         </div>
         <GlassButton disabled>{t.transcribe}</GlassButton>
