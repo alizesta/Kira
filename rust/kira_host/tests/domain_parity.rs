@@ -492,7 +492,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
                 }
             }
         }
-        if !started {
+        if !started || !request_received.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
