@@ -37,5 +37,9 @@ pub fn register(d: &mut Dispatcher, h: DiagnosticsHandle) -> Result<(), String> 
                 "sink_failures": telemetry::sink_failures()
             }))
         }),
+    )?;
+    d.register(
+        "supervisor.status",
+        Box::new(|_| Ok(crate::supervisor::health_snapshot())),
     )
 }
