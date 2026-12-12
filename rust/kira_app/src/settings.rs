@@ -2334,13 +2334,15 @@ mod tests {
         values.insert("appearance.glow".to_owned(), serde_json::json!(false));
         values.insert("voice_volume".to_owned(), serde_json::json!(0.5));
 
+        let revision_before = service.revision();
         let results = service.set_many(&values, None).expect("batch write");
-        assert_eq!(service.revision(), 1);
+        let committed_revision = revision_before + 1;
+        assert_eq!(service.revision(), committed_revision);
         assert_eq!(results.len(), 2);
-        assert!(results.iter().all(|result| result.revision == 1));
+        assert!(results.iter().all(|result| result.revision == committed_revision));
         let published = log.0.lock().expect("event log");
         assert_eq!(published.len(), 2);
-        assert!(published.iter().all(|event| event.revision == 1));
+        assert!(published.iter().all(|event| event.revision == committed_revision));
     }
 
     #[test]
