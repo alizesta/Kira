@@ -83,6 +83,8 @@ pub fn register_capabilities(catalogue: &mut Catalogue) -> Result<(), CatalogueE
     activate.domain = "supervisor".into();
     activate.intent_keywords = vec!["activate".into(), "deploy".into()];
     activate.verifies = true;
+    let mut bundle = ArgSpec::new("bundle_id", ArgType::Str, true);
+    bundle.max_len = 128;
     activate.args = vec![bundle];
     activate.timeout = Duration::from_secs(30);
     activate.max_output = 4_096;
@@ -353,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn supervisor_bundle_and_commit_arguments_are_strict() {
+    fn supervisor_bundle_arguments_are_strict() {
         let valid: Args = serde_json::from_value(json!({"bundle_id":"bundle-2026.12"})).unwrap();
         assert_eq!(validated_bundle_id(&valid).unwrap(), "bundle-2026.12");
         let invalid: Args = serde_json::from_value(json!({"bundle_id":"../other"})).unwrap();
