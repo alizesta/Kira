@@ -518,6 +518,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     setConversations(items);
     const selected = items.find(item => conversationIdOf(item) === preferredId) || items[0] || null;
     const selectedId = selected ? conversationIdOf(selected) : "";
+    if (activeConversationRef.current && activeConversationRef.current !== selectedId) {
+      setPendingEditTurn(null);
+      setDraft("");
+      setAttachments([]);
+    }
     setActiveConversationId(selectedId);
     activeConversationRef.current = selectedId;
     await loadMessages(characterId, selectedId);
@@ -1428,6 +1433,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const next = conversations.filter(row => conversationIdOf(row) !== id);
       setConversations(next);
       if (activeConversationRef.current === id) {
+        setPendingEditTurn(null);
+        setDraft("");
+        setAttachments([]);
         const selected = next[0] || null;
         const nextId = selected ? conversationIdOf(selected) : "";
         setActiveConversationId(nextId);
