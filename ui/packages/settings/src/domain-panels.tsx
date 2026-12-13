@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
 } from "@kira/glass";
@@ -962,6 +962,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [consent, setConsent] = useState(false);
   const [stream, setStream] = useState<Dict>({ state: "stopped" });
   const [audio, setAudio] = useState<Dict>({ running: false, peak: 0 });
+  const audioPollInFlight = useRef(false);
 
   const refreshStream = useCallback(async () => {
     setStream(asRecord(await client.call("eye_stream.state")));
@@ -969,13 +970,24 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
 
   useEffect(() => { void refreshStream().catch(() => undefined); }, [refreshStream]);
 
-  // Poll the meter only while the loopback runs; stopping or a failure ends the polling.
+  // Poll only while loopback runs. A slow IPC response must never overlap
+  // the next tick, and a response after deactivation must not mutate view state.
   useEffect(() => {
     if (audio.running !== true) return;
+    let active = true;
     const timer = window.setInterval(() => {
-      client.call("game_audio.level").then(level => setAudio(asRecord(level)), () => setAudio({ running: false, peak: 0 }));
+      if (audioPollInFlight.current) return;
+      audioPollInFlight.current = true;
+      void Promise.resolve()
+        .then(() => client.call("game_audio.level"))
+        .then(level => { if (active) setAudio(asRecord(level)); })
+        .catch(() => { if (active) setAudio({ running: false, peak: 0 }); })
+        .finally(() => { audioPollInFlight.current = false; });
     }, 250);
-    return () => window.clearInterval(timer);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [client, audio.running]);
 
   const run = async (action: () => Promise<void>) => {
