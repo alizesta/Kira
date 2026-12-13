@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::thread::{self, JoinHandle};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
@@ -65,6 +66,7 @@ pub struct McpRuntime {
     /// Per-server locks keep a slow MCP call from blocking unrelated servers.
     /// The map lock is held only while cloning/removing a connection handle.
     clients: Mutex<BTreeMap<String, McpClientHandle>>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
 fn level_name(level: u8) -> &'static str {
@@ -303,7 +305,11 @@ impl McpRuntime {
     /// Reads `<data_dir>/kira_mcp.json` and starts every stdio server on its own thread.
     pub fn start(data_dir: &Path) -> Arc<Self> {
         let config = mcp_config_store::load(data_dir);
-        let runtime = Arc::new(Self { entries: Mutex::new(BTreeMap::new()), clients: Mutex::new(BTreeMap::new()) });
+        let runtime = Arc::new(Self {
+            entries: Mutex::new(BTreeMap::new()),
+            clients: Mutex::new(BTreeMap::new()),
+            workers: Mutex::new(Vec::new()),
+        });
         for (name, server) in &config.servers {
             let stdio = server.url.is_empty();
             let status = if stdio { Status::Starting } else { Status::Unsupported };
@@ -314,15 +320,16 @@ impl McpRuntime {
             let (rt, server) = (Arc::clone(&runtime), server.clone());
             let panic_runtime = Arc::clone(&rt);
             let panic_name = server.name.clone();
-            let spawned = std::thread::Builder::new()
+            let spawned = thread::Builder::new()
                 .name(format!("kira-mcp-{name}"))
                 .spawn(move || {
                     if catch_unwind(AssertUnwindSafe(|| rt.boot(&server))).is_err() {
                         panic_runtime.finish(&panic_name, Err("the server worker failed unexpectedly".into()));
                     }
                 });
-            if spawned.is_err() {
-                runtime.finish(name, Err("the server thread could not start".into()));
+            match spawned {
+                Ok(worker) => runtime.workers.lock().unwrap_or_else(|p| p.into_inner()).push(worker),
+                Err(_) => runtime.finish(name, Err("the server thread could not start".into())),
             }
         }
         runtime
@@ -782,5 +789,22 @@ mod tool_schema_tests {
         let schema = json!({"type": "object", "properties": {"q": {"type": "string"}}, "additionalProperties": false});
         let oversized = Value::String("x".repeat(MAX_TOOL_ARGUMENT_BYTES + 1));
         assert!(validate_tool_arguments(&schema, &json!({"q": oversized})).is_err());
+    }
+}
+
+
+impl Drop for McpRuntime {
+    fn drop(&mut self) {
+        let current = thread::current().id();
+        for worker in self.workers
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .drain(..)
+        {
+            // The final Arc can be released by a boot worker itself.
+            if worker.thread().id() != current {
+                let _ = worker.join();
+            }
+        }
     }
 }
