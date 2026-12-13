@@ -77,6 +77,13 @@ pub struct KodeService {
     projects_file: PathBuf,
 }
 
+/// Contain a panic inside a Kode run so the worker still emits one terminal event and the
+/// run is removed from the registry instead of being stranded.
+fn contain_run_panic(run: impl FnOnce() -> KodeOutcome) -> KodeOutcome {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+        .unwrap_or_else(|_| KodeOutcome::Failed("worker_panicked".to_owned()))
+}
+
 struct KodeRunWorkerExitGuard(Option<CrashEvidenceHandle>);
 
 impl Drop for KodeRunWorkerExitGuard {
@@ -369,9 +376,11 @@ pub fn register(
                     let run_id = rid2;
                     let t = KodeTask { run_id: run_id.clone(), character, session, workspace, task, cancel };
                     emit("started", String::new());
-                    let outcome = svc.run(&t, &mut |summary| {
-                        emit("approval", summary.to_owned());
-                        rx.recv_timeout(APPROVAL_WAIT).unwrap_or(false)
+                    let outcome = contain_run_panic(|| {
+                        svc.run(&t, &mut |summary| {
+                            emit("approval", summary.to_owned());
+                            rx.recv_timeout(APPROVAL_WAIT).unwrap_or(false)
+                        })
                     });
                     match outcome {
                         KodeOutcome::Completed(text) => emit("done", text),
@@ -414,4 +423,23 @@ fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod panic_containment_tests {
+    use super::*;
+
+    #[test]
+    fn a_panicking_run_becomes_one_failed_outcome() {
+        let outcome = contain_run_panic(|| panic!("injected kode worker panic"));
+        assert_eq!(outcome, KodeOutcome::Failed("worker_panicked".to_owned()));
+    }
+
+    #[test]
+    fn a_normal_run_outcome_is_passed_through() {
+        assert_eq!(
+            contain_run_panic(|| KodeOutcome::Completed("ok".to_owned())),
+            KodeOutcome::Completed("ok".to_owned())
+        );
+    }
 }
