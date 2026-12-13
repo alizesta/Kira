@@ -5,7 +5,8 @@
 //! The client keeps the security rules of `kira_app::mcp_client` (scrubbed child environment, no shell, server
 //! requests refused, bounded waits and cooperative cancellation). HTTP servers are reported as `unsupported` until that transport is wired.
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
-use kira_app::mcp_client::{McpClient, StdioTransport};
+use kira_app::mcp_client::McpClient;
+use crate::mcp_stdio::StdioTransport;
 use kira_app::mcp_config::{self, ServerConfig, LEVEL_ACTION, LEVEL_READ};
 use kira_capability::authorize::{AuthContext, Authorizer, Decision, Deny};
 use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker, Status as BrokerStatus};
