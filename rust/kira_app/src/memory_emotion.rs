@@ -35,6 +35,7 @@ use kira_memory_engine::{
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     fmt,
+    panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     ops::Deref,
     sync::{
@@ -1984,7 +1985,8 @@ impl Service for MemoryService {
         let worker = thread::Builder::new()
             .name("kira-memory-worker".to_owned())
             .spawn(move || {
-                while let Some(job) = queue.next_job() {
+                let outcome = catch_unwind(AssertUnwindSafe(|| {
+                    while let Some(job) = queue.next_job() {
                     match job {
                         MemoryWorkerJob::Item(MemoryWorkItem::Observe(row)) => {
                             if let Err(error) = handle.observe_committed_message_at(
@@ -2049,6 +2051,17 @@ impl Service for MemoryService {
                                 }
                             }
                         }
+                    }
+                    }
+                }));
+                if outcome.is_err() {
+                    let (abandoned_jobs, abandoned_bytes) = queue.abandon_pending();
+                    let diagnostic = format!(
+                        "Memory worker panicked; abandoned {abandoned_jobs} queued jobs ({abandoned_bytes} bytes); durable Chat history remains the recovery source"
+                    );
+                    queue.record_diagnostic(diagnostic.clone());
+                    if let Ok(mut state) = handle.state.lock() {
+                        state.last_error = Some(diagnostic);
                     }
                 }
                 let _ = done_sender.send(());
