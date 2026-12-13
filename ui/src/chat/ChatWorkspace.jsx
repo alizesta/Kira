@@ -1057,7 +1057,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         text: messageText,
         voice: false,
         attachments: submittedAttachments,
-        ...(replacementTurnId ? { metadata: { action: "edit", replaces_turn_id: replacementTurnId } } : {})
+        ...(replacementTurnId ? { metadata: replacementMetadata("edit", replacementTurnId) } : {})
       }, activeCharacterRef.current);
       if (result?.accepted === false) throw new Error(fa ? "هسته پیام یا پیوست‌ها را نپذیرفت." : "Core rejected the message or attachments.");
       setAttachments([]);
@@ -1123,8 +1123,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           conversation_id: activeConversationRef.current,
           turn_id: message.turnId
         }, activeCharacterRef.current);
-        const storedAttachments = payload?.attachments;
-        if (!Array.isArray(storedAttachments) || storedAttachments.length !== userMessage.attachmentCount) {
+        const storedAttachments = readTurnAttachments(payload);
+        if (storedAttachments.length !== userMessage.attachmentCount) {
           throw new Error(fa
             ? "محتوای اصلی همه پیوست‌ها در دسترس نیست؛ فایل‌ها را در پیام تازه دوباره بارگذاری کن."
             : "The original payload for every attachment is not available. Reattach the files in a new message.");
@@ -1186,7 +1186,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           kind, name, ...(typeof b64 === "string" && b64 ? { b64 } : {}),
           ...(typeof text === "string" ? { text } : {})
         })),
-        metadata: { action: "regenerate", replaces_turn_id: message.turnId }
+        metadata: replacementMetadata("regenerate", message.turnId)
       }, activeCharacterRef.current);
       if (result?.accepted === false) throw new Error(fa ? "هسته درخواست تولید دوباره را نپذیرفت." : "Core rejected the regeneration request.");
       const requestId = String(result?.request_id || result?.requestId || "");
