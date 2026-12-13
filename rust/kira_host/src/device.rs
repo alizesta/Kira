@@ -923,6 +923,7 @@ where
     d.register(
         "game_audio.stop",
         Box::new(move |_| {
+            let _ = crate::game_audio::reap_timed_out_workers();
             let mut slot = stop_audio.lock().unwrap_or_else(|e| e.into_inner());
             let stopped = match slot.take() {
                 Some(mut loopback) => {
