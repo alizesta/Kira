@@ -91,7 +91,51 @@ impl ChatStore for ObservingStore {
 
 #[cfg(test)]
 mod tests {
-    use super::flags;
+    use super::*;
+    use kira_app::{memory_emotion::MemoryEmotionServices, RuntimeBuilder};
+    use kira_core::{kernel::SystemClock, CharacterId};
+    use kira_emotional_engine::CharacterProfile;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    struct DurableChatStore;
+
+    impl ChatStore for DurableChatStore {
+        fn append(&self, _character: &str, _conversation: &str, _role: &str, _text: &str) -> Result<u64, String> {
+            Ok(77)
+        }
+
+        fn recent(&self, _character: &str, _conversation: &str, _limit: usize) -> Result<Vec<Message>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn memory_not_ready_does_not_fail_a_durable_chat_append() {
+        let directory = tempfile::tempdir().unwrap();
+        let profile = CharacterProfile {
+            id: CharacterId::new("kira").unwrap(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let services = MemoryEmotionServices::new(
+            directory.path().join("emotion"),
+            directory.path().join("memory"),
+            vec![profile],
+            Arc::new(SystemClock),
+        )
+        .unwrap();
+        let (builder, _emotion, memory) = services.register_into(RuntimeBuilder::new());
+        drop(builder); // Deliberately leave Memory unavailable to simulate startup/persistence failure.
+
+        let observing = ObservingStore::new(Arc::new(DurableChatStore), memory.clone());
+        assert_eq!(observing.append("kira", "conversation", "user", "hello").unwrap(), 77);
+        assert!(memory
+            .last_error()
+            .unwrap()
+            .is_some_and(|error| error.contains("not ready")));
+    }
 
     #[test]
     fn civil_date_and_hour_are_exact() {
