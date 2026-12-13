@@ -1228,7 +1228,7 @@ mod deadline_sweeper_tests {
             thread::sleep(Duration::from_millis(1));
         }
         assert!(token.is_cancelled());
-        assert_eq!(registry.finish(&request_id, Outcome::Cancelled), Ok(Outcome::Cancelled));
+        assert!(matches!(registry.finish(&request_id, Outcome::Cancelled), Ok(Outcome::Cancelled)));
         stop.store(true, Ordering::Release);
         worker.join().unwrap();
     }
