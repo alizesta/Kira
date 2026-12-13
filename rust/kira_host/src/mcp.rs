@@ -2,8 +2,8 @@
 //!
 //! This deliberately does not expose commands, arguments, paths, environment values,
 //! header values, or bearer-token environment variable names. Launching the stdio servers
-//! and listing their tools lives in `mcp_runtime`, which wraps this handler; tool execution
-//! (and the owner approval it needs) is still unavailable.
+//! and listing their tools lives in `mcp_runtime`; ready tools are exposed to Chat through the
+//! existing Capability Broker and the shared `coding.approve` owner-approval path.
 
 use kira_app::mcp_config::{self, McpConfig, LEVEL_ACTION, LEVEL_READ};
 use kira_ipc::dispatch::{Dispatcher, Handler};
