@@ -272,7 +272,7 @@ impl ResearchRepository for SqliteResearchRepository {
         }
         match slot.as_ref() {
             Some(session) => {
-                if !session.valid_persisted_state() {
+                if !session.is_valid_persisted_state() {
                     return Err(ResearchError::Repository("invalid research session state"));
                 }
                 let payload = serde_json::to_string(session)
