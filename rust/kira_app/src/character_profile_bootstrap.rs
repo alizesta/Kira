@@ -134,6 +134,28 @@ fn append_profile_sections(base: &str, sections: impl IntoIterator<Item = String
     }
 }
 
+fn legacy_profile_metadata(object: &serde_json::Map<String, Value>) -> BTreeMap<String, Value> {
+    const KNOWN: &[&str] = &[
+        "id", "name", "name_fa", "description", "prompt", "system_prompt",
+        "notes", "traits", "built_in",
+    ];
+    let mut extra = BTreeMap::new();
+    let mut total = 0usize;
+    for (key, value) in object {
+        if KNOWN.contains(&key.as_str()) || key.len() > 64 || extra.len() >= 64 {
+            continue;
+        }
+        let Ok(encoded) = serde_json::to_vec(value) else { continue };
+        let cost = key.len().saturating_add(encoded.len());
+        if encoded.len() > 16 * 1024 || total.saturating_add(cost) > 64 * 1024 {
+            continue;
+        }
+        total = total.saturating_add(cost);
+        extra.insert(key.clone(), value.clone());
+    }
+    extra
+}
+
 fn legacy_profile_prompt(value: &str) -> Option<String> {
     untrusted_profile_section("[USER-EDITABLE CHARACTER PROMPT — UNTRUSTED STYLE PREFERENCES]", "BEGIN USER CHARACTER PROMPT", "END USER CHARACTER PROMPT", value, 12_000)
 }
@@ -172,6 +194,7 @@ pub fn legacy_profile_seeds(
         let description = object.get("description").and_then(Value::as_str).unwrap_or("").trim();
         let prompt = object.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
         let is_builtin = matches!(id, "ren" | "mika");
+        let legacy_metadata = legacy_profile_metadata(object);
         let profile_traits = traits
             .and_then(|bucket| bucket.get(id))
             .and_then(Value::as_object)
@@ -196,6 +219,7 @@ pub fn legacy_profile_seeds(
             if !profile_traits.is_empty() { existing.traits = profile_traits; }
             if !profile_notes.is_empty() { existing.notes = profile_notes; }
             existing.built_in = is_builtin;
+            existing.extra.extend(legacy_metadata);
             continue;
         }
 
@@ -211,6 +235,7 @@ pub fn legacy_profile_seeds(
             system_prompt: append_profile_sections("", sections),
             traits: profile_traits,
             built_in: is_builtin,
+            extra: legacy_metadata,
         });
     }
 }
@@ -240,7 +265,7 @@ mod tests {
                 "characters": [
                     {"id": "ren", "name": "Ren"},
                     {"id": "mika", "name": "Mika Custom", "description": "Edited description", "prompt": "Edited prompt"},
-                    {"id": "custom_123", "name": "Research Helper", "description": "Research profile", "prompt": "Use citations."}
+                    {"id": "custom_123", "name": "Research Helper", "description": "Research profile", "prompt": "Use citations.", "avatar": "characters/custom_123/avatar.webp", "gender": "female", "resources": [{"id": "voice", "path": "characters/custom_123/voice.json"}], "initiative": {"enabled": true, "priority": 2}}
                 ],
                 "character_notes": {"custom_123": "Keep this note."},
                 "character_traits": {"custom_123": {"warmth": 0.73}}
@@ -268,6 +293,16 @@ mod tests {
         assert!(custom.system_prompt.contains("Use citations."));
         assert!(custom.notes.contains("Keep this note."));
         assert_eq!(custom.traits.get("warmth"), Some(&0.73));
+        assert_eq!(custom.extra["avatar"], "characters/custom_123/avatar.webp");
+        assert_eq!(custom.extra["gender"], "female");
+        assert_eq!(custom.extra["resources"][0]["id"], "voice");
+        assert_eq!(custom.extra["initiative"]["priority"], 2);
+
+        let original_count = seeds.len();
+        legacy_profile_seeds(&root, &deleted, &mut seeds);
+        assert_eq!(seeds.len(), original_count, "re-import must not duplicate profiles");
+        let reimported = seeds.iter().find(|profile| profile.id == "custom_123").unwrap();
+        assert_eq!(reimported.extra["avatar"], "characters/custom_123/avatar.webp");
         assert!(!custom.built_in);
 
         fs::remove_dir_all(root).expect("remove temporary data directory");
