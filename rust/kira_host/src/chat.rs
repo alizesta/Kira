@@ -676,15 +676,6 @@ impl ChatService {
             ) {
                 Ok((replacement_text, id)) => {
                     user_text = replacement_text;
-                    if user_text.trim().is_empty() && job.files.is_empty() && job.images.is_empty() {
-                        return finish(
-                            Status::Failed,
-                            "request_failed",
-                            json!({"code": "unknown_turn"}),
-                            Outcome::Failed,
-                            "",
-                        );
-                    }
                     Ok(id)
                 }
                 Err(error) => Err(error),
