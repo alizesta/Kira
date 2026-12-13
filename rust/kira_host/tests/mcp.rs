@@ -1,5 +1,12 @@
 use kira_host::bootstrap::{Host, HostConfig};
+use kira_host::chat_tools::{Approver, ToolContext};
+use kira_host::mcp_runtime::{McpRuntime, McpToolFactory};
+use kira_chat::gateway::ToolCall;
+use kira_chat::tools::ToolPort;
 use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 const FAKE_SERVER: &str = r#"
@@ -83,4 +90,123 @@ fn without_a_config_the_runtime_stays_not_connected() {
     assert_eq!(list["payload"]["servers"], json!([]), "{list}");
     h.close();
     rt.shutdown();
+}
+
+
+#[test]
+fn fake_mcp_tool_server_entry() {
+    if std::env::var("KIRA_HOST_FAKE_MCP").ok().as_deref() != Some("1") {
+        return;
+    }
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+        let id = message.get("id").cloned();
+        let result = match method {
+            "initialize" => Some(json!({
+                "protocolVersion": "2025-03-26",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "fake", "version": "1"}
+            })),
+            "tools/list" => Some(json!({"tools": [
+                {"name": "echo", "description": "Echo text", "inputSchema": {
+                    "type": "object",
+                    "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 100}},
+                    "required": ["text"],
+                    "additionalProperties": false
+                }},
+                {"name": "read", "description": "Read-only lookup", "inputSchema": {
+                    "type": "object",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"],
+                    "additionalProperties": false
+                }}
+            ]})),
+            "tools/call" => {
+                let name = message["params"]["name"].as_str().unwrap_or("unknown");
+                let args = &message["params"]["arguments"];
+                Some(json!({"content": [{"type": "text", "text": format!("{name}: {}", args)}], "isError": false}))
+            }
+            _ => None,
+        };
+        if let (Some(id), Some(result)) = (id, result) {
+            let response = json!({"jsonrpc": "2.0", "id": id, "result": result});
+            let _ = writeln!(out, "{response}");
+            let _ = out.flush();
+        }
+    }
+    std::process::exit(0);
+}
+
+#[test]
+fn mcp_chat_tools_use_capability_broker_and_owner_approval() {
+    let data = tempfile::tempdir().unwrap();
+    let executable = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+    let config = json!({"servers": {
+        "fake": {
+            "command": executable,
+            "args": ["--exact", "fake_mcp_tool_server_entry", "--nocapture", "--test-threads=1"],
+            "env": {"KIRA_HOST_FAKE_MCP": "1"},
+            "allow": ["echo", "read"],
+            "levels": {"echo": "sensitive", "read": "read"},
+            "timeout": 5
+        }
+    }});
+    std::fs::write(data.path().join("kira_mcp.json"), config.to_string()).unwrap();
+    let runtime = McpRuntime::start(data.path());
+    let factory = McpToolFactory::new(runtime);
+    let approvals = Arc::new(AtomicUsize::new(0));
+    let approvals_for_callback = Arc::clone(&approvals);
+    let approve: Approver = Arc::new(move |_| {
+        approvals_for_callback.fetch_add(1, Ordering::SeqCst);
+        true
+    });
+    let context = || ToolContext {
+        character: "kira".into(),
+        session: "session-1".into(),
+        run_id: "chat-request-1".into(),
+        user_text: "Please use the configured MCP tool".into(),
+        cancel: Arc::new(AtomicBool::new(false)),
+    };
+    let mut port = None;
+    for _ in 0..100 {
+        port = factory.open(context(), Arc::clone(&approve));
+        if port.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let port = port.expect("ready MCP server must expose its allow-listed tools");
+    let specs = port.specs();
+    let echo = specs.iter().find(|spec| spec.description.contains(".echo")).unwrap();
+    let read = specs.iter().find(|spec| spec.description.contains(".read")).unwrap();
+    let cancel = AtomicBool::new(false);
+
+    let denied = port.execute(&ToolCall {
+        id: "call-denied".into(),
+        name: echo.name.clone(),
+        arguments: json!({"text": "hello", "extra": true}),
+    }, &cancel);
+    assert!(denied.is_error, "invalid arguments must fail closed");
+    assert_eq!(approvals.load(Ordering::SeqCst), 0);
+
+    let write = port.execute(&ToolCall {
+        id: "call-echo".into(),
+        name: echo.name.clone(),
+        arguments: json!({"text": "hello"}),
+    }, &cancel);
+    assert!(!write.is_error, "approved tool call should succeed: {}", write.text);
+    assert!(write.text.contains("hello"));
+    assert_eq!(approvals.load(Ordering::SeqCst), 1, "sensitive MCP tools require owner approval");
+
+    let read_result = port.execute(&ToolCall {
+        id: "call-read".into(),
+        name: read.name.clone(),
+        arguments: json!({"query": "status"}),
+    }, &cancel);
+    assert!(!read_result.is_error, "read-only MCP tool should succeed: {}", read_result.text);
+    assert_eq!(approvals.load(Ordering::SeqCst), 1, "read-only tools do not prompt for elevated approval");
 }
