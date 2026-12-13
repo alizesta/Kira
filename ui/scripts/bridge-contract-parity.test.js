@@ -37,9 +37,12 @@ test("generated TypeScript command and event unions cover the canonical schema e
   const payloadMap = generated.slice(mapStart, mapEnd);
   for (const command of commands) {
     assert.ok(generated.includes(JSON.stringify(command)), `generated command union is missing ${command}`);
+    if (Object.keys(schema["x-kira-commands"][command].properties || {}).length === 0
+      && payloadMap.includes(`  ${JSON.stringify(command)}: Record<string, never>;`)) continue;
     const entryStart = payloadMap.indexOf(`  ${JSON.stringify(command)}: {`);
     assert.ok(entryStart >= 0, `generated payload map is missing ${command}`);
-    const entryEnd = payloadMap.indexOf("\n  };", entryStart);
+    const nextEntry = payloadMap.slice(entryStart + 1).search(/\n  "[a-z_]+\.[a-z_]+": /);
+    const entryEnd = nextEntry < 0 ? -1 : entryStart + 1 + nextEntry;
     const entry = payloadMap.slice(entryStart, entryEnd < 0 ? payloadMap.length : entryEnd);
     for (const property of Object.keys(schema["x-kira-commands"][command].properties || {})) {
       assert.ok(entry.includes(`${JSON.stringify(property)}:`) || entry.includes(`${JSON.stringify(property)}?:`),
@@ -94,7 +97,7 @@ test("Vision, Game Mode, Game Audio, News and MCP contracts retain safety bounds
   }
   assert.equal(commands["game_mode.permissions"].required.includes("profile"), true);
   assert.equal(commands["game_audio.start"].properties.user_confirmed.const, true);
-  assert.equal(commands["news.list"].properties.limit.maximum, 100);
+  assert.equal(commands["news.list"].properties.limit.maximum, 50);
   assert.deepEqual(commands["mcp.list"].properties, {});
   assert.equal(commands["mcp.list"].additionalProperties, false);
 });

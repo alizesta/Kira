@@ -1010,7 +1010,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       ...gameMode,
       vision_capture: next.capture_available === true && next.eye_mode_enabled === true
     };
-    const resolved = {
+    const resolved: Dict = {
       ...next,
       permissions,
       game_mode_available: gameMode.allowed === true
