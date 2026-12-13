@@ -1187,6 +1187,110 @@ mod tests {
     use crate::{Phase, RuntimeBuilder};
 
 
+    struct FakeLiveTransport {
+        dropped: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Drop for FakeLiveTransport {
+        fn drop(&mut self) {
+            self.dropped.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl LiveVoiceTransport for FakeLiveTransport {
+        fn send_video_frame(&self, jpeg: &[u8]) -> bool {
+            jpeg == b"jpeg"
+        }
+
+        fn clear_video_frame(&self) {}
+
+        fn drain_events(&self) -> Vec<String> {
+            vec!["connected".to_owned()]
+        }
+
+        fn interrupt(&self) -> Result<u64, VoiceError> {
+            Ok(77)
+        }
+
+        fn output_level(&self) -> f32 {
+            0.25
+        }
+
+        fn is_stopped(&self) -> bool {
+            false
+        }
+    }
+
+    struct FakeLiveTransportFactory {
+        starts: Arc<std::sync::atomic::AtomicUsize>,
+        dropped: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl LiveVoiceTransportFactory for FakeLiveTransportFactory {
+        fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+            assert_eq!(config.api_key, "test-key");
+            self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Box::new(FakeLiveTransport {
+                dropped: Arc::clone(&self.dropped),
+            }))
+        }
+    }
+
+    fn valid_live_config() -> GeminiLiveConfig {
+        GeminiLiveConfig {
+            api_key: "test-key".into(),
+            setup_payload: r#"{"setup":{}}"#.into(),
+            input_device: "test-input".into(),
+            output_device: "test-output".into(),
+            mic_gain: 1.0,
+            output_gain: 1.0,
+        }
+    }
+
+    #[test]
+    fn live_voice_transport_is_injected_and_dropped_with_the_runtime_session() {
+        let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let factory = Arc::new(FakeLiveTransportFactory {
+            starts: Arc::clone(&starts),
+            dropped: Arc::clone(&dropped),
+        });
+        let service = VoiceRuntimeService::new().with_live_transport_factory(factory);
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+
+        handle.open_gemini_live(valid_live_config()).unwrap();
+        assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(handle.send_live_video_frame(b"jpeg"), Ok(true));
+        handle.clear_live_video_frame().unwrap();
+        assert_eq!(handle.drain_live_events().unwrap(), vec!["connected"]);
+        assert_eq!(handle.interrupt().unwrap(), 77);
+        assert_eq!(handle.live_output_level().unwrap(), 0.25);
+        assert_eq!(handle.is_live_stopped().unwrap(), false);
+
+        runtime.shutdown();
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn gemini_live_fails_closed_when_host_does_not_inject_a_transport_factory() {
+        let service = VoiceRuntimeService::new();
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+
+        assert_eq!(
+            handle.open_gemini_live(valid_live_config()),
+            Err(VoiceError::LiveInitializationFailed)
+        );
+        assert_eq!(
+            handle.status().unwrap().last_error_code,
+            Some("voice.live_initialization_failed")
+        );
+        runtime.shutdown();
+    }
+
     #[test]
     fn voice_event_queue_is_bounded_and_drained_in_fifo_order() {
         let service = VoiceRuntimeService::new();
