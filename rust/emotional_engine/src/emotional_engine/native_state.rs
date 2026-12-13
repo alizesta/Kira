@@ -257,7 +257,7 @@ impl EmotionalEngine {
         if !now.is_finite() || now < 0.0 {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
-        let state = state::decode(state_payload)?;
+        let mut state = state::decode(state_payload)?;
         state.validate_at(now)?;
         let relationship = relationship_from_state_json(state_payload)?;
         let config: RuntimeConfig = serde_json::from_str(config_payload)
@@ -278,7 +278,7 @@ impl EmotionalEngine {
         if !now.is_finite() || now < 0.0 {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
-        let state = state::decode(payload)?;
+        let mut state = state::decode(payload)?;
         state.validate_at(now)?;
         let relationship = relationship_from_state_json(payload)?;
         Ok(Self {
