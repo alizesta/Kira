@@ -95,7 +95,7 @@ function summarize(values) {
 }
 
 function navigationSnapshot() {
-  const entry = performance.getEntriesByType("navigation")[0];
+  const entry = /** @type {any} */ (performance.getEntriesByType("navigation")[0]);
   if (!entry) return null;
   return {
     type: entry.type,
@@ -114,10 +114,11 @@ function buildReport(active, endedAt) {
   );
   const streamSpanMs = active.streamFirstAt !== null && active.streamLastAt !== null
     ? Math.max(0, active.streamLastAt - active.streamFirstAt) : null;
-  const memory = performance.memory ? {
-    usedJsHeapSizeBytes: performance.memory.usedJSHeapSize,
-    totalJsHeapSizeBytes: performance.memory.totalJSHeapSize,
-    jsHeapSizeLimitBytes: performance.memory.jsHeapSizeLimit
+  const heap = /** @type {any} */ (performance).memory;
+  const memory = heap ? {
+    usedJsHeapSizeBytes: heap.usedJSHeapSize,
+    totalJsHeapSizeBytes: heap.totalJSHeapSize,
+    jsHeapSizeLimitBytes: heap.jsHeapSizeLimit
   } : null;
   const nav = navigationSnapshot();
   const paint = performance.getEntriesByType("paint").map(entry => ({
@@ -183,6 +184,7 @@ function makeRecorder(phase, notes, glassTier) {
     visibilityAtStart: document.visibilityState,
     frameIntervals: [],
     longTasks: [],
+    eventTimings: [],
     latencies: { typing: [], scroll: [], navigation: [], streaming: [] },
     visibilityChanges: [],
     streamChunks: 0,
@@ -192,6 +194,7 @@ function makeRecorder(phase, notes, glassTier) {
     lastFrameAt: null,
     rafId: 0,
     observer: null,
+    eventObserver: null,
     longTaskObserverSupported: false,
     eventTimingObserverSupported: false,
     listeners: []
@@ -295,7 +298,7 @@ function makeRecorder(phase, notes, glassTier) {
       try {
         active.eventObserver = new PerformanceObserver(list => {
           for (const entry of list.getEntries()) {
-            if (entry.interactionId > 0 || entry.duration >= 16) {
+            if (/** @type {any} */ (entry).interactionId > 0 || entry.duration >= 16) {
               boundedPush(active.eventTimings, entry.duration);
             }
           }
