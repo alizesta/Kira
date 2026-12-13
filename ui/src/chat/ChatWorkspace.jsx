@@ -379,6 +379,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState([]);
+  const [pendingEditTurn, setPendingEditTurn] = useState(null);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState("");
   const [conversationMenuTarget, setConversationMenuTarget] = useState("");
@@ -1000,6 +1001,13 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setActiveConversationId(conversationId);
         activeConversationRef.current = conversationId;
       }
+      const replacementTurnId = pendingEditTurn
+        && pendingEditTurn.characterId === activeCharacterRef.current
+        && pendingEditTurn.conversationId === conversationId
+        ? pendingEditTurn.turnId : "";
+      if (replacementTurnId && !messages.some(item => item.role === "user" && item.turnId === replacementTurnId)) {
+        throw new Error(fa ? "نوبت موردنظر دیگر در تاریخچهٔ فعلی نیست." : "The turn being edited is no longer in the current history.");
+      }
       const submittedAttachments = attachments.map(({ kind, name, b64, text }) => ({
         kind, name, ...(typeof b64 === "string" ? { b64 } : {}),
         ...(typeof text === "string" ? { text } : {})
@@ -1008,7 +1016,13 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         id: "pending-" + Date.now(), role: "user", text: messageText, createdAt: null, pending: true,
         attachmentCount: attachments.length, attachments: attachments.map(item => ({ name: item.name, kind: item.kind }))
       };
-      setMessages(current => [...current, optimistic]);
+      setMessages(current => {
+        const targetIndex = replacementTurnId
+          ? current.findIndex(item => item.role === "user" && item.turnId === replacementTurnId)
+          : -1;
+        const retained = targetIndex >= 0 ? current.slice(0, targetIndex) : current;
+        return [...retained, optimistic];
+      });
       setDraft("");
       setBusy(true);
       setStreamingText("");
@@ -1031,10 +1045,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         conversation_id: conversationId,
         text: messageText,
         voice: false,
-        attachments: submittedAttachments
+        attachments: submittedAttachments,
+        ...(replacementTurnId ? { metadata: { action: "edit", replaces_turn_id: replacementTurnId } } : {})
       }, activeCharacterRef.current);
       if (result?.accepted === false) throw new Error(fa ? "هسته پیام یا پیوست‌ها را نپذیرفت." : "Core rejected the message or attachments.");
       setAttachments([]);
+      setPendingEditTurn(null);
       const requestId = String(result?.request_id || result?.requestId || "");
       if (requestId) {
         setActiveRequestId(requestId);
@@ -1096,13 +1112,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           conversation_id: activeConversationRef.current,
           turn_id: message.turnId
         }, activeCharacterRef.current);
-        if (!Array.isArray(payload) || payload.length !== userMessage.attachmentCount) {
+        const storedAttachments = payload?.attachments;
+        if (!Array.isArray(storedAttachments) || storedAttachments.length !== userMessage.attachmentCount) {
           throw new Error(fa
             ? "محتوای اصلی همه پیوست‌ها در دسترس نیست؛ فایل‌ها را در پیام تازه دوباره بارگذاری کن."
             : "The original payload for every attachment is not available. Reattach the files in a new message.");
         }
         let restoredBytes = 0;
-        restoredAttachments = payload.map((item, index) => {
+        restoredAttachments = storedAttachments.map((item, index) => {
           const kind = String(item?.kind || "");
           const name = String(item?.name || "attachment-" + (index + 1));
           const size = Number(item?.size || 0);
@@ -1131,19 +1148,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         }
       }
 
-      const roles = action === "edit" ? ["user", "assistant"] : ["assistant"];
-      const deleted = await call("chat.delete_turn_messages", {
-        session_id: activeSessionRef.current,
-        character_id: activeCharacterRef.current,
-        conversation_id: activeConversationRef.current,
-        turn_id: message.turnId,
-        roles
-      }, activeCharacterRef.current);
-      if (Number(deleted) < 1) throw new Error(fa ? "پیام قابل جایگزینی پیدا نشد." : "No message in this turn could be replaced.");
-      await loadMessages(activeCharacterRef.current, activeConversationRef.current);
       if (action === "edit") {
         setDraft(userMessage.text);
         setAttachments(restoredAttachments);
+        setPendingEditTurn({
+          turnId: message.turnId,
+          characterId: activeCharacterRef.current,
+          conversationId: activeConversationRef.current
+        });
         setStatusMessage(fa
           ? "نوبت قبلی حذف شد؛ متن و پیوست‌ها برای ویرایش در کادر پیام قرار گرفتند."
           : "Previous turn removed; its text and attachments are ready to edit.");
@@ -1162,7 +1174,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           kind, name, ...(typeof b64 === "string" && b64 ? { b64 } : {}),
           ...(typeof text === "string" ? { text } : {})
         })),
-        metadata: { replace_user: true, turn_id: message.turnId }
+        metadata: { action: "regenerate", replaces_turn_id: message.turnId }
       }, activeCharacterRef.current);
       if (result?.accepted === false) throw new Error(fa ? "هسته درخواست تولید دوباره را نپذیرفت." : "Core rejected the regeneration request.");
       const requestId = String(result?.request_id || result?.requestId || "");
