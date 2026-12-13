@@ -1,6 +1,6 @@
 # Dependency-direction check (OPT-009)
 
-Release-gate command (stdlib Python 3, no network, no GitHub Actions):
+Release-gate command (stdlib Python 3, no network, no GitHub Actions). `build_kira.bat` now runs both commands before `npm ci`/Tauri compilation and stops on any checker or fixture failure:
 
 ```
 python scripts/check_dependency_direction.py        # exit 0 clean, 1 violations, 2 could not run
