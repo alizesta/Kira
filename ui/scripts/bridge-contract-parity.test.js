@@ -50,6 +50,7 @@ test("Chat edit/regenerate uses atomic replacement and no legacy delete command"
   assert.equal(commands["chat.delete_turn_messages"], undefined);
   assert.deepEqual(commands["chat.submit_message"].properties.metadata.properties.action.enum, ["edit", "regenerate"]);
   assert.equal(commands["chat.submit_message"].properties.metadata.properties.replaces_turn_id.type, "string");
+  assert.deepEqual(commands["chat.submit_message"].properties.metadata.required, ["action", "replaces_turn_id"]);
   assert.equal(commands["chat.submit_message"].properties.metadata.additionalProperties, false);
   assert.ok(commands["chat.get_turn_attachments"], "attachment retrieval remains a supported command");
   assert.ok(generated.includes('"chat.get_turn_attachments"'));
