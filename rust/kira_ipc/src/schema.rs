@@ -167,3 +167,79 @@ pub fn validate(schema: &Value, v: &Value, path: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+
+#[cfg(test)]
+mod contract_regression_tests {
+    use super::Registry;
+    use serde_json::{json, Map, Value};
+
+    fn validate(command: &str, payload: Value) -> Result<(), String> {
+        Registry::load()?.validate_payload(
+            command,
+            payload.as_object().cloned().unwrap_or_else(Map::new).as_ref(),
+        )
+    }
+
+    #[test]
+    fn vision_state_and_policy_commands_have_strict_payload_shapes() {
+        assert!(validate("vision.get_state", json!({})).is_ok());
+        assert!(validate("vision.get_state", json!({"enabled": true})).is_err());
+        assert!(validate("vision.set_eye_enabled", json!({"enabled": true})).is_ok());
+        assert!(validate("vision.set_eye_enabled", json!({})).is_err());
+        assert!(validate("vision.set_profile", json!({"profile": "story"})).is_ok());
+        assert!(validate("vision.set_profile", json!({"profile": "unrestricted"})).is_err());
+        assert!(validate("vision.set_budget", json!({
+            "interval_seconds": 5.0,
+            "frames_per_minute": 12
+        })).is_ok());
+        assert!(validate("vision.set_budget", json!({
+            "interval_seconds": 0.1,
+            "frames_per_minute": 12
+        })).is_err());
+    }
+
+    #[test]
+    fn eye_stream_and_game_audio_require_explicit_confirmation() {
+        for command in ["eye_stream.start", "game_audio.start"] {
+            assert!(validate(command, json!({"user_confirmed": true})).is_ok());
+            assert!(validate(command, json!({"user_confirmed": false})).is_err());
+            assert!(validate(command, json!({})).is_err());
+            assert!(validate(command, json!({"user_confirmed": true, "force": true})).is_err());
+        }
+        for command in ["eye_stream.stop", "eye_stream.state", "game_audio.stop", "game_audio.level"] {
+            assert!(validate(command, json!({})).is_ok());
+            assert!(validate(command, json!({"unexpected": true})).is_err());
+        }
+    }
+
+    #[test]
+    fn news_and_mcp_payload_contracts_are_bounded_and_explicit() {
+        assert!(validate("news.list", json!({"character_id": "mika", "limit": 50})).is_ok());
+        assert!(validate("news.list", json!({"character_id": "mika", "limit": 101})).is_err());
+        assert!(validate("news.list", json!({"limit": 10})).is_err());
+        assert!(validate("news.refresh", json!({"character_id": "kira"})).is_ok());
+        assert!(validate("mcp.list", json!({})).is_ok());
+        assert!(validate("mcp.list", json!({"server": "untrusted"})).is_err());
+    }
+
+    #[test]
+    fn required_capability_commands_are_registered_in_the_canonical_schema() {
+        let registry = Registry::load().expect("canonical IPC schema loads");
+        for command in [
+            "vision.get_state",
+            "vision.capture_attachment",
+            "eye_stream.start",
+            "eye_stream.stop",
+            "eye_stream.state",
+            "game_audio.start",
+            "game_audio.stop",
+            "game_audio.level",
+            "news.list",
+            "news.refresh",
+            "mcp.list",
+        ] {
+            assert!(registry.has_command(command), "missing schema command {command}");
+        }
+    }
+}
