@@ -165,7 +165,7 @@ impl Workspace {
             return Err(WsError::TooLarge);
         }
         let mut bytes = Vec::new();
-        file.by_ref().take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+        Read::take(&mut file, limit.saturating_add(1)).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > limit {
             return Err(WsError::TooLarge);
         }
