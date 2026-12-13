@@ -1,5 +1,5 @@
 use kira_host::bootstrap::{Host, HostConfig};
-use kira_host::chat_tools::{Approver, ToolContext};
+use kira_host::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_host::mcp_runtime::{McpRuntime, McpToolFactory};
 use kira_chat::gateway::ToolCall;
 use kira_chat::tools::ToolPort;
