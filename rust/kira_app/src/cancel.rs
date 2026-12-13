@@ -3,7 +3,7 @@
 //! completion that wins the race stays completed (cancellation never fabricates a stop).
 
 use kira_core::kernel::{Deadline, MonotonicClock, RequestId};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -74,6 +74,7 @@ struct Entry {
 pub struct RequestRegistry {
     max_live: usize,
     entries: Mutex<HashMap<RequestId, Entry>>,
+    finished_order: Mutex<VecDeque<RequestId>>,
 }
 
 impl RequestRegistry {
@@ -81,6 +82,7 @@ impl RequestRegistry {
         Self {
             max_live,
             entries: Mutex::new(HashMap::new()),
+            finished_order: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -123,7 +125,12 @@ impl RequestRegistry {
     pub fn finish(&self, id: &RequestId, outcome: Outcome) -> Result<Outcome, RegistryError> {
         let mut e = lock(&self.entries);
         let entry = e.get_mut(id).ok_or(RegistryError::Unknown)?;
-        Ok(*entry.outcome.get_or_insert(outcome))
+        if let Some(existing) = entry.outcome {
+            return Ok(existing);
+        }
+        entry.outcome = Some(outcome);
+        lock(&self.finished_order).push_back(id.clone());
+        Ok(outcome)
     }
 
     /// True only for a known request that has not reached a terminal outcome.
@@ -156,23 +163,27 @@ impl RequestRegistry {
     /// Drops finished entries once more than `limit` of them pile up. Recent outcomes stay
     /// queryable; a long-running Host no longer grows without bound.
     pub fn reap_finished_over(&self, limit: usize) -> usize {
-        let finished = lock(&self.entries)
-            .values()
-            .filter(|v| v.outcome.is_some())
-            .count();
-        if finished > limit {
-            self.reap()
-        } else {
-            0
+        let mut order = lock(&self.finished_order);
+        let mut entries = lock(&self.entries);
+        let mut removed = 0;
+        while order.len() > limit {
+            let Some(oldest) = order.pop_front() else { break };
+            if entries.get(&oldest).is_some_and(|entry| entry.outcome.is_some()) {
+                entries.remove(&oldest);
+                removed += 1;
+            }
         }
+        removed
     }
 
-    /// Drops finished entries so the registry stays bounded.
+    /// Drops every finished entry so the registry can be reset during controlled teardown.
     pub fn reap(&self) -> usize {
-        let mut e = lock(&self.entries);
-        let before = e.len();
-        e.retain(|_, v| v.outcome.is_none());
-        before - e.len()
+        let mut order = lock(&self.finished_order);
+        let mut entries = lock(&self.entries);
+        let before = entries.len();
+        entries.retain(|_, v| v.outcome.is_none());
+        order.clear();
+        before - entries.len()
     }
 }
 
@@ -246,6 +257,21 @@ mod tests {
         r.finish(&id("a"), Outcome::Completed).unwrap();
         assert!(r.begin(id("c"), None).is_ok());
         assert_eq!(r.reap(), 1);
+    }
+
+    #[test]
+    fn reaping_keeps_only_the_most_recent_terminal_outcomes() {
+        let registry = RequestRegistry::new(4);
+        for index in 0..4 {
+            let request = id(&format!("r{index}"));
+            registry.begin(request.clone(), None).unwrap();
+            registry.finish(&request, Outcome::Completed).unwrap();
+        }
+        assert_eq!(registry.reap_finished_over(2), 2);
+        assert_eq!(registry.outcome(&id("r0")), None);
+        assert_eq!(registry.outcome(&id("r1")), None);
+        assert_eq!(registry.outcome(&id("r2")), Some(Outcome::Completed));
+        assert_eq!(registry.outcome(&id("r3")), Some(Outcome::Completed));
     }
 
     #[test]
