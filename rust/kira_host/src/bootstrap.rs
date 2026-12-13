@@ -354,9 +354,17 @@ impl Host {
                 vision_enabled: true,
             },
         ]);
-        let route_registry = Arc::new(crate::providers::RouteRegistry::open(
+        let legacy_provider_settings = settings_handle
+            .with(|st| st.get("providers", None))
+            .unwrap_or(Value::Null);
+        let legacy_route_settings = settings_handle
+            .with(|st| st.get("routes", None))
+            .unwrap_or(Value::Null);
+        let route_registry = Arc::new(crate::providers::RouteRegistry::open_with_legacy(
             table.as_ref().clone(),
             cfg.data_dir.join("providers_user.json"),
+            &legacy_provider_settings,
+            &legacy_route_settings,
         ));
         let secret_settings = settings_handle.clone();
         let secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> = Arc::new(move |id| {
