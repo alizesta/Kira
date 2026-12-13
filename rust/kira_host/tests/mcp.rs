@@ -2,7 +2,6 @@ use kira_host::bootstrap::{Host, HostConfig};
 use kira_host::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_host::mcp_runtime::{McpRuntime, McpToolFactory};
 use kira_chat::gateway::ToolCall;
-use kira_chat::tools::ToolPort;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
