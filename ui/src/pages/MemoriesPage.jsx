@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { call } from "../bridge/call.js";
+import { createMemoryClient } from "../memory/memory-client.js";
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassDialog, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
+
+const memoryClient = createMemoryClient(call);
 
 function listOf(value, key) {
   if (Array.isArray(value)) return value;
@@ -41,7 +44,7 @@ export default function MemoriesPage({ lang }) {
     setLoading(true);
     setError("");
     try {
-      const result = await call("memory.list", { character_id: characterId }, characterId);
+      const result = await memoryClient.list(characterId);
       setItems(listOf(result, "items"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : (fa ? "بارگذاری حافظه ناموفق بود." : "Memories could not be loaded."));
@@ -55,8 +58,8 @@ export default function MemoriesPage({ lang }) {
     const loadCharacters = async () => {
       try {
         const [characterResult, settingsResult] = await Promise.all([
-          call("character.list", {}),
-          call("settings.get", { keys: ["active_character_id"] })
+          memoryClient.listCharacters(),
+          memoryClient.getActiveCharacter()
         ]);
         if (!active) return;
         const found = listOf(characterResult, "characters").map(item => ({
@@ -97,7 +100,7 @@ export default function MemoriesPage({ lang }) {
     setError("");
     setStatus("");
     try {
-      const result = record(await call("memory.add_note", { character_id: characterId, text }, characterId));
+      const result = record(await memoryClient.addNote(characterId, text));
       if (!result.item_id) throw new Error(fa ? "هسته ایجاد حافظه را تأیید نکرد." : "Core did not confirm memory creation.");
       setDraft("");
       await loadItems();
@@ -115,7 +118,7 @@ export default function MemoriesPage({ lang }) {
     setBusy(true);
     setError("");
     try {
-      const result = record(await call("memory.update_item", { character_id: characterId, item_id: itemId, text }, characterId));
+      const result = record(await memoryClient.updateItem(characterId, itemId, text));
       if (result.updated !== true) throw new Error(fa ? "هسته ویرایش حافظه را تأیید نکرد." : "Core did not confirm the memory update.");
       setEditingId("");
       setEditDraft("");
@@ -132,7 +135,7 @@ export default function MemoriesPage({ lang }) {
     setBusy(true);
     setError("");
     try {
-      const result = record(await call("memory.delete_item", { character_id: characterId, item_id: itemId }, characterId));
+      const result = record(await memoryClient.deleteItem(characterId, itemId));
       if (result.deleted !== true) throw new Error(fa ? "هسته حذف حافظه را تأیید نکرد." : "Core did not confirm memory deletion.");
       setPendingDeleteId("");
       await loadItems();
@@ -148,7 +151,7 @@ export default function MemoriesPage({ lang }) {
     setBusy(true);
     setError("");
     try {
-      const result = record(await call("memory.forget_conversation", { character_id: characterId }, characterId));
+      const result = record(await memoryClient.forgetConversation(characterId));
       if (!Number.isFinite(Number(result.forgotten))) throw new Error(fa ? "هسته پاک‌سازی حافظه گفتگو را تأیید نکرد." : "Core did not confirm conversation-memory cleanup.");
       setConfirmForgetConversation(false);
       await loadItems();
@@ -164,7 +167,7 @@ export default function MemoriesPage({ lang }) {
     setBusy(true);
     setError("");
     try {
-      const result = record(await call("memory.forget_all", { character_id: characterId }, characterId));
+      const result = record(await memoryClient.forgetAll(characterId));
       if (result.forgotten !== true) throw new Error(fa ? "هسته پاک‌سازی حافظه را تأیید نکرد." : "Core did not confirm the memory purge.");
       setConfirmForgetAll(false);
       await loadItems();
