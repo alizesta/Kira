@@ -531,6 +531,7 @@ impl ChatService {
             }
             Ok(Submission::Full) | Err(_) => {
                 let _ = self.registry.finish(&request_id, Outcome::Failed);
+                let _ = self.registry.reap_finished_over(1024);
                 let _ = self.sessions.untrack_request(&scope, &request_id);
                 Err(IpcError::new(
                     "rate_limited",
@@ -567,6 +568,7 @@ impl ChatService {
                     self.emit(kind, job, p);
                 }
                 let _ = self.registry.finish(&job.request_id, outcome);
+                let _ = self.registry.reap_finished_over(1024);
                 let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
             };
         if job.token.is_cancelled() {
