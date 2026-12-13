@@ -374,6 +374,7 @@ impl ChatStore for SqliteChatStore {
         turn: &str,
         new_text: &str,
         new_turn_id: &str,
+        allow_empty: bool,
     ) -> Result<(String, u64), String> {
         // Rewind and replacement append are one SQLite transaction: a failed append
         // must never leave the original turn and all later messages deleted.
@@ -413,6 +414,9 @@ impl ChatStore for SqliteChatStore {
         } else {
             new_text.to_owned()
         };
+        if replacement.trim().is_empty() && !allow_empty {
+            return Err("unknown turn".into());
+        }
         tx.execute(
             "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND id>=?",
             params![character, conversation, first],
@@ -476,7 +480,7 @@ mod path_selection_tests {
         store.append_turn("kira", "conv-1", "assistant", "original answer", "turn-1").unwrap();
         store.append_turn("kira", "conv-1", "user", "later prompt", "turn-2").unwrap();
 
-        let (edited, _) = store.replace_turn("kira", "conv-1", "turn-1", "edited prompt", "turn-3").unwrap();
+        let (edited, _) = store.replace_turn("kira", "conv-1", "turn-1", "edited prompt", "turn-3", false).unwrap();
         assert_eq!(edited, "edited prompt");
         let messages = store.messages("kira", "conv-1", 20, 0).unwrap();
         assert_eq!(messages.len(), 1);
@@ -485,11 +489,11 @@ mod path_selection_tests {
 
         // Regenerate with empty text reuses the original user content.
         store.append_turn("kira", "conv-1", "assistant", "generated answer", "turn-3").unwrap();
-        let (regenerated, _) = store.replace_turn("kira", "conv-1", "turn-3", "", "turn-4").unwrap();
+        let (regenerated, _) = store.replace_turn("kira", "conv-1", "turn-3", "", "turn-4", false).unwrap();
         assert_eq!(regenerated, "edited prompt");
 
         // A missing turn fails before deletion; the previous transcript is unchanged.
-        assert!(store.replace_turn("kira", "conv-1", "missing", "must not replace", "turn-5").is_err());
+        assert!(store.replace_turn("kira", "conv-1", "missing", "must not replace", "turn-5", false).is_err());
         let after = store.messages("kira", "conv-1", 20, 0).unwrap();
         assert_eq!(after.len(), 1);
         assert_eq!(after[0]["content"], "edited prompt");
