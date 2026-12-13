@@ -7,6 +7,7 @@ use crate::posts::{build_prompts, parse_posts, prepare_posts};
 use crate::store::{NewsStore, Post, CHARACTERS};
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 
 const PENDING_LIMIT: usize = 8;
@@ -121,10 +122,16 @@ impl NewsService {
         let spawned = std::thread::Builder::new()
             .name(format!("kira-news-{c}"))
             .spawn(move || {
-                let _ = me.refresh_character(&c);
-                if let Ok(mut r) = me.refreshing.lock() {
-                    r.remove(&c);
+                let outcome = catch_unwind(AssertUnwindSafe(|| me.refresh_character(&c)));
+                if outcome.is_err() {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|duration| duration.as_secs_f64())
+                        .unwrap_or(0.0);
+                    let _ = me.store.record_refresh(&c, 0, "News worker failed unexpectedly", now);
                 }
+                // A panic must never leave the character permanently marked refreshing.
+                me.refreshing.lock().unwrap_or_else(|p| p.into_inner()).remove(&c);
             });
         if spawned.is_err() {
             if let Ok(mut r) = self.refreshing.lock() {
