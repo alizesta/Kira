@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_millis(25);
@@ -70,9 +71,17 @@ impl GameAudioLoopback {
         });
         let (ready_tx, ready_rx) = sync_channel::<Result<(), GameAudioError>>(1);
         let worker_shared = Arc::clone(&shared);
+        let panic_shared = Arc::clone(&shared);
+        let panic_ready = ready_tx.clone();
         let worker = thread::Builder::new()
             .name("kira-game-audio-loopback".to_owned())
-            .spawn(move || run(worker_shared, ready_tx))
+            .spawn(move || {
+                if catch_unwind(AssertUnwindSafe(|| run(worker_shared, ready_tx))).is_err() {
+                    panic_shared.failed.store(true, Ordering::Release);
+                    panic_shared.stop.store(true, Ordering::Release);
+                    let _ = panic_ready.send(Err(GameAudioError::StreamFailed));
+                }
+            })
             .map_err(|_| GameAudioError::StreamFailed)?;
         let mut loopback = Self { shared, worker: Some(worker) };
         match ready_rx.recv_timeout(START_TIMEOUT) {
