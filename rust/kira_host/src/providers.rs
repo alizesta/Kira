@@ -472,6 +472,17 @@ where
                     x
                 }));
             }
+            // The Settings UI reads the short names; keep both spellings so the lists cannot diverge.
+            for r in routes.iter_mut() {
+                r["id"] = r["route_id"].clone();
+                r["provider"] = r["provider_id"].clone();
+                if let Some(v) = r.get("timeout_seconds").cloned() {
+                    r["timeout"] = v;
+                }
+                if let Some(v) = r.get("cooldown_seconds").cloned() {
+                    r["cooldown"] = v;
+                }
+            }
             Ok(json!({"providers": user["providers"], "routes": routes, "default_route_id": default, "manual_route_id": manual, "failover_enabled": failover, "registry_valid": t.is_valid(), "registry_error": t.load_error()}))
         }),
     )?;
