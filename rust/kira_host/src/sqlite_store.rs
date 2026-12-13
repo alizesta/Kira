@@ -121,7 +121,7 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
         "status",
         "TEXT NOT NULL DEFAULT 'complete'",
     )?;
-    let created_at_added = add_column_if_missing(
+    add_column_if_missing(
         &tx,
         "messages",
         &mut message_columns,
@@ -140,9 +140,9 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
         [],
     )
     .map_err(e)?;
-    if created_at_added && has_legacy_timestamp {
+    if has_legacy_timestamp {
         tx.execute(
-            "UPDATE messages SET created_at=CAST(timestamp AS TEXT) WHERE timestamp IS NOT NULL",
+            "UPDATE messages SET created_at=CAST(timestamp AS TEXT) WHERE timestamp IS NOT NULL AND (created_at IS NULL OR trim(created_at)='')",
             [],
         )
         .map_err(e)?;
@@ -200,14 +200,14 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
         "status",
         "TEXT NOT NULL DEFAULT 'active'",
     )?;
-    let conversation_created_added = add_column_if_missing(
+    add_column_if_missing(
         &tx,
         "conversations",
         &mut conversation_columns,
         "created_at",
         "TEXT NOT NULL DEFAULT ''",
     )?;
-    let conversation_updated_added = add_column_if_missing(
+    add_column_if_missing(
         &tx,
         "conversations",
         &mut conversation_columns,
@@ -227,20 +227,16 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
     )
     .map_err(e)?;
     if has_legacy_conversation_timestamp {
-        if conversation_created_added {
-            tx.execute(
-                "UPDATE conversations SET created_at=CAST(timestamp AS TEXT) WHERE timestamp IS NOT NULL",
-                [],
-            )
-            .map_err(e)?;
-        }
-        if conversation_updated_added {
-            tx.execute(
-                "UPDATE conversations SET updated_at=CAST(timestamp AS TEXT) WHERE timestamp IS NOT NULL",
-                [],
-            )
-            .map_err(e)?;
-        }
+        tx.execute(
+            "UPDATE conversations SET created_at=CAST(timestamp AS TEXT) WHERE timestamp IS NOT NULL AND (created_at IS NULL OR trim(created_at)='')",
+            [],
+        )
+        .map_err(e)?;
+        tx.execute(
+            "UPDATE conversations SET updated_at=CAST(timestamp AS TEXT) WHERE timestamp IS NOT NULL AND (updated_at IS NULL OR trim(updated_at)='')",
+            [],
+        )
+        .map_err(e)?;
     }
     tx.execute(
         "UPDATE conversations SET created_at=datetime('now') WHERE created_at IS NULL OR trim(created_at)=''",
