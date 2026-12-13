@@ -319,9 +319,12 @@ impl Host {
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
 
-        // Share the legacy Python chat/memory database (schema v2) instead of creating a
-        // parallel empty chat.db that would hide the user's existing conversations.
-        let store = Arc::new(SqliteChatStore::open(&SqliteChatStore::preferred_path(&cfg.data_dir))?);
+        // Legacy transcript DB wins if both names exist; never silently merge or delete either file.
+        let chat_path = SqliteChatStore::preferred_path(&cfg.data_dir);
+        if SqliteChatStore::has_dual_database_conflict(&cfg.data_dir) {
+            eprintln!("Kira: both chat databases exist; using kira_memory.sqlite3 and leaving chat.db untouched.");
+        }
+        let store = Arc::new(SqliteChatStore::open(&chat_path)?);
         let events = hub.subscribe();
         let table = Arc::new(vec![
             Route {
