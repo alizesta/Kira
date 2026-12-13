@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use std::io::Write;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 
@@ -241,12 +242,25 @@ impl CaptureHandle {
     }
 }
 
-struct CaptureWorkerExitGuard(Option<CrashEvidenceHandle>);
+struct CaptureWorkerExitGuard {
+    evidence: Option<CrashEvidenceHandle>,
+    exit_code: Option<i32>,
+}
+
+impl CaptureWorkerExitGuard {
+    fn new(evidence: Option<CrashEvidenceHandle>) -> Self {
+        Self { evidence, exit_code: None }
+    }
+
+    fn mark_failed(&mut self) {
+        self.exit_code = Some(1);
+    }
+}
 
 impl Drop for CaptureWorkerExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.0 {
-            let _ = evidence.try_record_worker_exit("screen_capture_worker", None);
+        if let Some(evidence) = &self.evidence {
+            let _ = evidence.try_record_worker_exit("screen_capture_worker", self.exit_code);
         }
     }
 }
@@ -349,39 +363,47 @@ impl Service for CaptureWorkerService {
         let worker = thread::Builder::new()
             .name("kira-screen-capture".to_owned())
             .spawn(move || {
-                let _exit_guard = CaptureWorkerExitGuard(crash_evidence);
-                let mut orchestrator = Orchestrator::new(
-                    1,
-                    Duration::from_secs(4),
-                    Budget { per_minute: 10, min_interval: Duration::from_secs(1) },
-                );
-                let clock = std::time::Instant::now();
-                loop {
-                    if shared.stopped.load(Ordering::Acquire) {
-                        break;
-                    }
-                    match receiver.recv_timeout(Duration::from_millis(100)) {
-                        Ok(CaptureMessage::Shutdown) => break,
-                        Ok(CaptureMessage::Request(request)) => {
-                            let result = if shared.stopped.load(Ordering::Acquire) {
-                                Err(CaptureError::Unavailable)
-                            } else {
-                                let mut consent = Consent::default();
-                                const SESSION: &str = "explicit-one-shot-snapshot";
-                                consent.grant(SESSION, Purpose::Snapshot);
-                                let captured = if consent.has(SESSION, Purpose::Snapshot) {
-                                    capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &shared, &clock)
-                                } else {
-                                    Err(CaptureError::PrivacyDenied)
-                                };
-                                consent.revoke_all(SESSION);
-                                captured
-                            };
-                            let _ = request.response.send(result);
+                let mut exit_guard = CaptureWorkerExitGuard::new(crash_evidence);
+                let worker_shared = Arc::clone(&shared);
+                let outcome = catch_unwind(AssertUnwindSafe(|| {
+                    let mut orchestrator = Orchestrator::new(
+                        1,
+                        Duration::from_secs(4),
+                        Budget { per_minute: 10, min_interval: Duration::from_secs(1) },
+                    );
+                    let clock = std::time::Instant::now();
+                    loop {
+                        if worker_shared.stopped.load(Ordering::Acquire) {
+                            break;
                         }
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        match receiver.recv_timeout(Duration::from_millis(100)) {
+                            Ok(CaptureMessage::Shutdown) => break,
+                            Ok(CaptureMessage::Request(request)) => {
+                                let result = if worker_shared.stopped.load(Ordering::Acquire) {
+                                    Err(CaptureError::Unavailable)
+                                } else {
+                                    let mut consent = Consent::default();
+                                    const SESSION: &str = "explicit-one-shot-snapshot";
+                                    consent.grant(SESSION, Purpose::Snapshot);
+                                    let captured = if consent.has(SESSION, Purpose::Snapshot) {
+                                        capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &worker_shared, &clock)
+                                    } else {
+                                        Err(CaptureError::PrivacyDenied)
+                                    };
+                                    consent.revoke_all(SESSION);
+                                    captured
+                                };
+                                let _ = request.response.send(result);
+                            }
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        }
                     }
+                }));
+                if outcome.is_err() {
+                    exit_guard.mark_failed();
+                    shared.available.store(false, Ordering::Release);
+                    shared.stopped.store(true, Ordering::Release);
                 }
                 let _ = done_tx.send(());
             })
