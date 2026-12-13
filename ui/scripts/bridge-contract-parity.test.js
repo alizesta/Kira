@@ -24,6 +24,13 @@ test("generated TypeScript command and event unions cover the canonical schema e
   assert.ok(commands.length > 0, "canonical schema must declare commands");
   assert.ok(events.length > 0, "canonical schema must declare events");
 
+  const commandUnion = generated.match(/export type BridgeCommand = ([^;]+);/)?.[1] || "";
+  const eventUnion = generated.match(/export type BridgeEventType = ([\s\S]*?);/)?.[1] || "";
+  const generatedCommands = [...commandUnion.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
+  const generatedEvents = [...eventUnion.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
+  assert.deepEqual(generatedCommands, commands, "generated command union must not contain stale commands");
+  assert.deepEqual(generatedEvents, events, "generated event union must not contain stale events");
+
   const mapStart = generated.indexOf("export interface CommandPayloadMap {");
   const mapEnd = generated.indexOf("\n}\n", mapStart);
   assert.ok(mapStart >= 0 && mapEnd > mapStart, "generated payload map must be present");
