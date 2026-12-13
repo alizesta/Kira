@@ -30,6 +30,33 @@ impl From<std::io::Error> for WsError {
 /// Fingerprint map: relative path → sha256 hex.
 pub type Snapshot = BTreeMap<String, String>;
 
+#[cfg(windows)]
+fn reject_windows_reparse_components(root: &Path, relative: &Path) -> Result<(), WsError> {
+    use std::os::windows::fs::MetadataExt;
+
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        let Component::Normal(name) = component else { continue };
+        current.push(name);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_attributes() & 0x0000_0400 != 0 => {
+                // Reject symlinks, junctions and other reparse points, even when
+                // their resolved target currently remains inside the workspace.
+                return Err(WsError::Escape);
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(WsError::from(error)),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn reject_windows_reparse_components(_root: &Path, _relative: &Path) -> Result<(), WsError> {
+    Ok(())
+}
+
 pub struct Workspace {
     root: PathBuf,
     root_str: String,
@@ -67,6 +94,10 @@ impl Workspace {
                 _ => return Err(WsError::Escape),
             }
         }
+        // Windows junctions and other reparse points can redirect traversal even when
+        // their current target is inside the root. Reject them before canonicalization;
+        // repeat this check on every operation through resolve().
+        reject_windows_reparse_components(&self.root, &clean)?;
         let full = self.root.join(&clean);
         // canonicalize the deepest existing ancestor to catch symlink escapes
         let mut probe = full.clone();
