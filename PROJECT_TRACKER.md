@@ -461,5 +461,5 @@ Do not fill this section until OPT-040 passes.
 - Chat request workers now record `RuntimeEvent` with request correlation ID, terminal status, total elapsed milliseconds, queue wait and first streamed token latency. Metrics contain no prompt, attachment or generated content.
 - Vision capture is measured through the shared `kira_core::telemetry::measure_result` path, recording operation duration and success/failure status without frame contents.
 - Existing Voice metrics include local runtime metrics, TTS metrics, device metrics, queue metrics and quantile diagnostics; Diagnostics retains bounded health history. These are source-level capabilities, not target-hardware baseline measurements.
-- Commits: Chat metrics `b7b63e7a4ecf1b1b8c2c58f8a7db9a4e1b8d5b3c`; Vision capture metric `d3b667e3bb5b665487aef9cd971468f953ae3302`.
+- Commits: Chat metrics `f8afef47311d83bc991dd6b2178a3d34ca3d8ea9`; Vision capture metric `d3b667e3bb5b665487aef9cd971468f953ae3302`.
 - Rust/UI tests and benchmarks were not run. Database/UI/startup metrics, baseline distributions and owner-approved budgets remain open; OPT-036 remains `[~]`.
