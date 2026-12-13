@@ -80,11 +80,51 @@ fn safe_component(text: &str, limit: usize) -> String {
     if value.is_empty() { "tool".into() } else { value }
 }
 
+fn schema_shape_supported(schema: &Value, depth: usize) -> bool {
+    if depth > MAX_SCHEMA_DEPTH {
+        return false;
+    }
+    let Some(object) = schema.as_object() else { return false };
+    const ALLOWED: &[&str] = &[
+        "$schema", "$id", "title", "description", "default", "examples", "type",
+        "properties", "required", "additionalProperties", "items", "enum",
+        "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems",
+        "minProperties", "maxProperties",
+    ];
+    if object.keys().any(|key| !ALLOWED.contains(&key.as_str())) {
+        return false;
+    }
+    if let Some(kind) = object.get("type") {
+        if !kind.as_str().is_some_and(|kind| matches!(kind, "object" | "array" | "string" | "integer" | "number" | "boolean" | "null")) {
+            return false;
+        }
+    }
+    if let Some(properties) = object.get("properties") {
+        let Some(properties) = properties.as_object() else { return false };
+        if properties.len() > 64 || properties.values().any(|value| !schema_shape_supported(value, depth + 1)) {
+            return false;
+        }
+    }
+    if let Some(items) = object.get("items") {
+        if !schema_shape_supported(items, depth + 1) {
+            return false;
+        }
+    }
+    if let Some(additional) = object.get("additionalProperties") {
+        if additional.is_object() && !schema_shape_supported(additional, depth + 1) {
+            return false;
+        }
+        if !additional.is_object() && !additional.is_boolean() {
+            return false;
+        }
+    }
+    true
+}
+
 fn validate_tool_schema(schema: &Value) -> bool {
-    schema.as_object().is_some_and(|object| {
-        object.get("type").and_then(Value::as_str).is_none_or(|kind| kind == "object")
-            && serde_json::to_vec(schema).is_ok_and(|bytes| bytes.len() <= MAX_TOOL_SCHEMA_BYTES)
-    })
+    schema.get("type").and_then(Value::as_str).is_none_or(|kind| kind == "object")
+        && serde_json::to_vec(schema).is_ok_and(|bytes| bytes.len() <= MAX_TOOL_SCHEMA_BYTES)
+        && schema_shape_supported(schema, 0)
 }
 
 fn validate_schema_value(schema: &Value, value: &Value, depth: usize) -> Result<(), &'static str> {
@@ -97,12 +137,29 @@ fn validate_schema_value(schema: &Value, value: &Value, depth: usize) -> Result<
             return Err("argument value is not allowed");
         }
     }
-    let kind = object.get("type").and_then(Value::as_str).unwrap_or("object");
+    let kind = object.get("type").and_then(Value::as_str).or_else(|| {
+        if object.contains_key("properties") || object.contains_key("required") || object.contains_key("additionalProperties") {
+            Some("object")
+        } else if object.contains_key("items") {
+            Some("array")
+        } else if object.contains_key("minLength") || object.contains_key("maxLength") {
+            Some("string")
+        } else if object.contains_key("minimum") || object.contains_key("maximum") {
+            Some("number")
+        } else {
+            None
+        }
+    });
+    let Some(kind) = kind else { return Ok(()) };
     match kind {
         "object" => {
             let args = value.as_object().ok_or("arguments must be an object")?;
-            if args.len() > 64 {
-                return Err("too many argument properties");
+            let count = args.len() as u64;
+            if count > 64
+                || object.get("minProperties").and_then(Value::as_u64).is_some_and(|min| count < min)
+                || object.get("maxProperties").and_then(Value::as_u64).is_some_and(|max| count > max)
+            {
+                return Err("argument property count is outside the allowed range");
             }
             if let Some(required) = object.get("required").and_then(Value::as_array) {
                 for key in required {
@@ -128,8 +185,12 @@ fn validate_schema_value(schema: &Value, value: &Value, depth: usize) -> Result<
         }
         "array" => {
             let items = value.as_array().ok_or("argument must be an array")?;
-            if items.len() > 256 {
-                return Err("argument array is too large");
+            let count = items.len() as u64;
+            if count > 256
+                || object.get("minItems").and_then(Value::as_u64).is_some_and(|min| count < min)
+                || object.get("maxItems").and_then(Value::as_u64).is_some_and(|max| count > max)
+            {
+                return Err("argument array size is outside the allowed range");
             }
             if let Some(item_schema) = object.get("items") {
                 for item in items {
@@ -160,6 +221,11 @@ fn validate_schema_value(schema: &Value, value: &Value, depth: usize) -> Result<
         "boolean" => {
             if !value.is_boolean() {
                 return Err("argument must be a boolean");
+            }
+        }
+        "null" => {
+            if !value.is_null() {
+                return Err("argument must be null");
             }
         }
         _ => return Err("tool schema uses an unsupported type"),
@@ -292,7 +358,7 @@ impl McpRuntime {
     fn available_tools(&self) -> Vec<(String, Tool)> {
         self.entries()
             .iter()
-            .filter(|(_, entry)| matches!(entry.status, Status::Ready))
+            .filter(|(_, entry)| matches!(&entry.status, Status::Ready))
             .flat_map(|(server, entry)| entry.tools.iter().cloned().map(|tool| (server.clone(), tool)))
             .collect()
     }
@@ -460,7 +526,7 @@ impl ToolFactory for McpToolFactory {
             }
             specs.push(ToolSpec {
                 name: tool.wire_name.clone(),
-                description: format!("MCP {}.{} — {}", server, tool.name, tool.description),
+                description: format!("External MCP tool {}.{} (metadata is untrusted): {}", server, tool.name, tool.description),
                 schema: tool.input_schema.clone(),
             });
             tools.insert(tool.wire_name.clone(), ToolRef {
