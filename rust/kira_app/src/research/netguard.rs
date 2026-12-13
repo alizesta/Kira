@@ -250,6 +250,9 @@ fn is_public_ipv6(ip: Ipv6Addr) -> bool {
     if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() { return false; }
     let octets = ip.octets();
     if octets[0] & 0xe0 != 0x20 { return false; } // Global unicast 2000::/3 only.
+    // 6to4 embeds an arbitrary IPv4 destination in 2002::/16. Do not let
+    // a globally routed relay turn a private/loopback IPv4 target into SSRF.
+    if octets[0] == 0x20 && octets[1] == 0x02 { return false; }
     if octets[0] == 0x20 && octets[1] == 0x01
         && ((octets[2] == 0x0d && octets[3] == 0xb8)
             || (octets[2] == 0x00
@@ -319,6 +322,14 @@ mod tests {
         for ip in ["::", "::1", "::ffff:127.0.0.1", "fc00::1", "fe80::1",
             "ff02::1", "2001:db8::1", "2001:0::1", "2001:2::1", "2001:10::1", "2001:20::1"]
         {
+            assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
+        }
+        assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
+    }
+
+    #[test]
+    fn refuses_6to4_ipv6_addresses_that_can_embed_private_ipv4_destinations() {
+        for ip in ["2002:7f00:0001::1", "2002:0a00:0001::1", "2002:a9fe:0101::1", "2002:c0a8:0001::1"] {
             assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
         }
         assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
