@@ -524,6 +524,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
 
   const loadWorkspace = useCallback(async () => {
     if (!bridgeReady) return;
+    const previousCharacterId = activeCharacterRef.current;
+    const previousConversationId = activeConversationRef.current;
     setLoading(true);
     setError("");
     try {
@@ -551,9 +553,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const characterId = chosen.id;
       setActiveCharacterId(characterId);
       activeCharacterRef.current = characterId;
-      setAttachments([]);
-      setKodeOutputs([]);
-      setLocalMessages([]);
 
       const sessions = listOf(sessionResult);
       let session = sessions.find(item =>
@@ -579,6 +578,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const selectedId = selected ? conversationIdOf(selected) : "";
       setActiveConversationId(selectedId);
       activeConversationRef.current = selectedId;
+      if (previousCharacterId !== characterId || (previousConversationId && previousConversationId !== selectedId)) {
+        setAttachments([]);
+        setDraft("");
+        setKodeOutputs([]);
+        setLocalMessages([]);
+      }
       if (selectedId) {
         const bound = await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: selectedId }, characterId);
         if (bound !== true) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
