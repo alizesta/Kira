@@ -78,6 +78,7 @@ function CharacterProfilesPanel({
   const [createDraft, setCreateDraft] = useState({ name: "", description: "", prompt: "" });
   const [creating, setCreating] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
+  const [traitDraft, setTraitDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const current = profiles.find(profile => profile.id === selectedId);
@@ -122,7 +123,35 @@ function CharacterProfilesPanel({
       prompt: text(current.prompt)
     });
     setDeletePending(false);
+    const traits = asRecord(current.traits);
+    setTraitDraft(Object.fromEntries(Object.entries(traits)
+      .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
+      .map(([key, value]) => [key, String(value)])));
   }, [current]);
+
+  const saveTraits = async () => {
+    if (!current) return;
+    const traits: Record<string, number> = {};
+    for (const [key, raw] of Object.entries(traitDraft)) {
+      const value = Number(raw);
+      if (raw.trim() === "" || !Number.isFinite(value) || value < 0 || value > 1) {
+        setStatus(fa ? "مقدار هر ویژگی باید عددی بین ۰ و ۱ باشد." : "Each trait must be a number between 0 and 1.");
+        return;
+      }
+      traits[key] = value;
+    }
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("emotion.set_traits", { character_id: current.id, traits });
+      await load();
+      setStatus(fa ? "ویژگی‌های شخصیت ذخیره شد." : "Character traits saved.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async () => {
     if (!draft.name.trim() || !current) return;
@@ -151,6 +180,7 @@ function CharacterProfilesPanel({
     try {
       const result = await client.call("character.set_active", { character_id: selectedId });
       if (result === false || asRecord(result).success === false) throw new Error(fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
+      await client.call("emotion.activate_character", { character_id: selectedId });
       onCharacterChange?.(selectedId);
       setStatus(fa ? "شخصیت فعال تغییر کرد." : "Active character changed.");
     } catch (error) {
@@ -237,6 +267,19 @@ function CharacterProfilesPanel({
           rows={5} disabled={busy || locked}
           onChange={value => setDraft(currentDraft => ({ ...currentDraft, prompt: value }))} />
       </div>
+      {Object.keys(traitDraft).length > 0 && <div className="kira-domain-form">
+        <h4>{fa ? "ویژگی‌های احساسی (۰ تا ۱)" : "Emotional traits (0 to 1)"}</h4>
+        <div className="kira-domain-two-col">
+          {Object.entries(traitDraft).map(([key, value]) => <label className="kira-domain-field" key={key}>
+            <span dir="ltr">{key}</span>
+            <GlassField type="number" min="0" max="1" step="0.05" value={value} disabled={busy}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setTraitDraft(draft => ({ ...draft, [key]: event.target.value }))} />
+          </label>)}
+        </div>
+        <div className="kira-domain-actions">
+          <GlassButton disabled={busy} onClick={() => void saveTraits()}>{fa ? "ذخیره ویژگی‌ها" : "Save traits"}</GlassButton>
+        </div>
+      </div>}
       {locked && <p className="kira-domain-hint">{fa ? "هویت اصلی کیرا توسط هسته محافظت می‌شود." : "Kira's core identity is protected by the Core."}</p>}
       <div className="kira-domain-actions">
         <GlassButton disabled={busy || locked || !draft.name.trim()} onClick={() => void save()}>
@@ -915,6 +958,60 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [framesDraft, setFramesDraft] = useState("6");
   const [allowKind, setAllowKind] = useState("exe");
   const [allowValue, setAllowValue] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [stream, setStream] = useState<Dict>({ state: "stopped" });
+  const [audio, setAudio] = useState<Dict>({ running: false, peak: 0 });
+
+  const refreshStream = useCallback(async () => {
+    setStream(asRecord(await client.call("eye_stream.state")));
+  }, [client]);
+
+  useEffect(() => { void refreshStream().catch(() => undefined); }, [refreshStream]);
+
+  // Poll the meter only while the loopback runs; stopping or a failure ends the polling.
+  useEffect(() => {
+    if (audio.running !== true) return;
+    const timer = window.setInterval(() => {
+      client.call("game_audio.level").then(level => setAudio(asRecord(level)), () => setAudio({ running: false, peak: 0 }));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [client, audio.running]);
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setStatus("");
+    try { await action(); } catch (error) { setStatus(errorMessage(error, fa)); } finally { setBusy(false); }
+  };
+  const startStream = () => run(async () => {
+    await client.call("eye_stream.start", { user_confirmed: true });
+    await refreshStream();
+    setStatus(fa ? "پخش زندهٔ Eye شروع شد." : "Eye stream started.");
+  });
+  const stopStream = () => run(async () => {
+    await client.call("eye_stream.stop");
+    await refreshStream();
+    setStatus(fa ? "پخش زندهٔ Eye متوقف شد." : "Eye stream stopped.");
+  });
+  const cancelSession = () => run(async () => {
+    const id = text(stream.session_id);
+    if (!id) return;
+    const result = asRecord(await client.call("vision.cancel_session", { session_id: id }));
+    await refreshStream();
+    setStatus(result.cancelled === 1 ? (fa ? "نشست Vision لغو شد." : "Vision session cancelled.") : (fa ? "نشست فعالی برای لغو نبود." : "No active session to cancel."));
+  });
+  const startAudio = () => run(async () => {
+    await client.call("game_audio.start", { user_confirmed: true });
+    setAudio({ running: true, peak: 0 });
+    setStatus(fa ? "اندازه‌گیری صدای بازی شروع شد." : "Game audio metering started.");
+  });
+  const stopAudio = () => run(async () => {
+    await client.call("game_audio.stop");
+    setAudio({ running: false, peak: 0 });
+    setStatus(fa ? "اندازه‌گیری صدای بازی متوقف شد." : "Game audio metering stopped.");
+  });
+  const streamLabel = stream.state === "running" ? (fa ? "در حال پخش" : "Running")
+    : stream.state === "ended" ? (fa ? "پایان‌یافته" : "Ended") + " · " + text(stream.error_code)
+    : (fa ? "متوقف" : "Stopped");
 
   const refresh = useCallback(async () => {
     setStatus("");
@@ -1054,6 +1151,26 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         <GlassField type="number" min="1" max="60" step="1" value={framesDraft} disabled={busy}
           onChange={event => setFramesDraft(event.target.value)} />
       </label>
+    </div>
+    <div className="kira-domain-form">
+      <h4>{fa ? "پخش زندهٔ Eye و صدای بازی" : "Eye stream & game audio"}</h4>
+      <p className="kira-domain-hint">{fa ? "هر دو فقط با تأیید صریح شما شروع می‌شوند و هر لحظه قابل توقف‌اند. تصویر فقط از مسیر قوانین حریم خصوصی می‌گذرد و از صدا فقط سطح بلندی نگه داشته می‌شود، نه خود صدا." : "Both start only with your explicit confirmation and stop instantly. Frames pass through the privacy rules, and only a loudness level is kept from audio, never the sound itself."}</p>
+      <GlassSwitch checked={consent} disabled={busy} label={fa ? "تأیید می‌کنم؛ شروع پخش تصویر یا اندازه‌گیری صدا مجاز است" : "I confirm: allow starting the stream or audio meter"}
+        onChange={setConsent} />
+      <div className="kira-domain-two-col">
+        <div className="kira-domain-stat"><small>{fa ? "پخش زندهٔ Eye" : "Eye stream"}</small><strong>{streamLabel}</strong></div>
+        <div className="kira-domain-stat"><small>{fa ? "سطح صدای بازی" : "Game audio level"}</small>
+          <strong>{audio.running === true ? Math.round(Number(audio.peak || 0) * 100) + "%" : (fa ? "متوقف" : "Stopped")}</strong></div>
+      </div>
+      <div className="kira-domain-actions">
+        <GlassButton disabled={busy || !consent || stream.state === "running" || state.eye_mode_enabled !== true} onClick={() => void startStream()}>{fa ? "شروع پخش Eye" : "Start Eye stream"}</GlassButton>
+        <GlassButton disabled={busy || stream.state !== "running"} onClick={() => void stopStream()}>{fa ? "توقف پخش Eye" : "Stop Eye stream"}</GlassButton>
+        <GlassButton disabled={busy || stream.state !== "running"} onClick={() => void cancelSession()}>{fa ? "لغو نشست Vision" : "Cancel Vision session"}</GlassButton>
+      </div>
+      <div className="kira-domain-actions">
+        <GlassButton disabled={busy || !consent || audio.running === true} onClick={() => void startAudio()}>{fa ? "شروع اندازه‌گیری صدای بازی" : "Start game audio meter"}</GlassButton>
+        <GlassButton disabled={busy || audio.running !== true} onClick={() => void stopAudio()}>{fa ? "توقف اندازه‌گیری صدا" : "Stop game audio meter"}</GlassButton>
+      </div>
     </div>
     <div className="kira-domain-actions">
       <GlassButton disabled={busy} onClick={saveBudget}>{fa ? "ذخیره Frame Budget" : "Save frame budget"}</GlassButton>

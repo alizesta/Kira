@@ -399,3 +399,17 @@ fn call_lifecycle_backend_switch_and_mute_semantics() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn eye_stream_and_game_audio_require_explicit_consent() {
+    let (_d, h, mut rt) = host();
+    for command in ["eye_stream.start", "game_audio.start"] {
+        let denied = call(&h, command, json!({"user_confirmed": false}));
+        assert_eq!(denied["ok"], false, "{denied}");
+    }
+    assert_eq!(call(&h, "eye_stream.state", json!({}))["payload"]["state"], "stopped");
+    assert_eq!(call(&h, "game_audio.level", json!({}))["payload"]["running"], false);
+    assert_eq!(call(&h, "eye_stream.stop", json!({}))["payload"]["stopped"], false);
+    h.close();
+    rt.shutdown();
+}

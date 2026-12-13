@@ -842,10 +842,158 @@ where
             Ok(json!({"mode": mode}))
         }),
     )?;
-    // Captures are one-shot and bounded (5 s), so no long-lived vision session exists to cancel.
+    // One-shot captures are bounded (5 s); the only long-lived vision session is the consented Eye stream.
+    let eye: Arc<std::sync::Mutex<Option<(String, crate::eye_stream::EyeStream)>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let cancel_eye = eye.clone();
     d.register(
         "vision.cancel_session",
-        Box::new(move |r| Ok(json!({"session_id": p(r, "session_id"), "cancelled": 0}))),
+        Box::new(move |r| {
+            let wanted = p(r, "session_id").and_then(Value::as_str).unwrap_or_default();
+            let mut slot = cancel_eye.lock().unwrap_or_else(|e| e.into_inner());
+            let mut cancelled = 0;
+            if slot.as_ref().is_some_and(|(id, _)| id == wanted) {
+                if let Some((_, mut stream)) = slot.take() {
+                    stream.stop();
+                    cancelled = 1;
+                }
+            }
+            Ok(json!({"session_id": p(r, "session_id"), "cancelled": cancelled}))
+        }),
+    )?;
+    let (start_eye, start_capture, start_settings) = (eye.clone(), capture.clone(), h.clone());
+    d.register(
+        "eye_stream.start",
+        Box::new(move |r| {
+            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
+                return Err(IpcError::new(
+                    "vision.consent_required",
+                    "Continuous screen capture requires an explicit user action.",
+                    false,
+                ));
+            }
+            if setting_value(&start_settings, "desktop_vision_enabled")?.as_bool() != Some(true) {
+                return Err(IpcError::new(
+                    "vision.eye_disabled",
+                    "Eye mode is turned off in settings.",
+                    false,
+                ));
+            }
+            let mut slot = start_eye.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, stream)) = slot.as_ref() {
+                if stream.state() == crate::eye_stream::StreamState::Running {
+                    return Err(IpcError::new("vision.stream_active", "An Eye stream is already running.", false));
+                }
+            }
+            let allowlist = parse_vision_rules(setting_value(&start_settings, "desktop_vision_allowlist")?);
+            let blocklist = parse_vision_rules(setting_value(&start_settings, "desktop_vision_blocklist")?);
+            let profile = setting_string(&start_settings, "eye_mode_profile")
+                .unwrap_or_else(|_| "economic".to_owned());
+            let monitor_id = setting_string(&start_settings, "desktop_vision_monitor_id")?;
+            let session_id = r.character_id.clone().unwrap_or_else(|| "kira".to_owned());
+            let max_frames_per_minute = setting_value(&start_settings, "eye_live_max_frames_per_minute")
+                .ok().and_then(|value| value.as_u64()).unwrap_or(10).min(120) as usize;
+            let seconds = setting_value(&start_settings, "eye_live_min_interval_seconds")
+                .ok().and_then(|value| value.as_f64()).unwrap_or(1.0).clamp(0.25, 60.0);
+            let config = crate::eye_stream::StreamConfig {
+                session_id: session_id.clone(),
+                profile,
+                monitor_id,
+                allowlist,
+                blocklist,
+                max_frames_per_minute,
+                interval: std::time::Duration::from_secs_f64(seconds),
+            };
+            if let Some((_, mut old)) = slot.take() {
+                old.stop();
+            }
+            let stream = crate::eye_stream::EyeStream::start(start_capture.clone(), config)
+                .map_err(|error| IpcError::new(error.code(), error.safe_message(), false))?;
+            *slot = Some((session_id.clone(), stream));
+            Ok(json!({"session_id": session_id, "state": "running"}))
+        }),
+    )?;
+    let stop_eye = eye.clone();
+    d.register(
+        "eye_stream.stop",
+        Box::new(move |_| {
+            let mut slot = stop_eye.lock().unwrap_or_else(|e| e.into_inner());
+            let stopped = match slot.take() {
+                Some((_, mut stream)) => {
+                    stream.stop();
+                    true
+                }
+                None => false,
+            };
+            Ok(json!({"stopped": stopped, "state": "stopped"}))
+        }),
+    )?;
+    let state_eye = eye.clone();
+    d.register(
+        "eye_stream.state",
+        Box::new(move |_| {
+            let slot = state_eye.lock().unwrap_or_else(|e| e.into_inner());
+            Ok(match slot.as_ref().map(|(id, stream)| (id, stream.state())) {
+                None | Some((_, crate::eye_stream::StreamState::Stopped)) => json!({"state": "stopped"}),
+                Some((id, crate::eye_stream::StreamState::Running)) => json!({"state": "running", "session_id": id}),
+                Some((id, crate::eye_stream::StreamState::Ended(code))) => {
+                    json!({"state": "ended", "session_id": id, "error_code": code})
+                }
+            })
+        }),
+    )?;
+    let audio: Arc<std::sync::Mutex<Option<crate::game_audio::GameAudioLoopback>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let start_audio = audio.clone();
+    d.register(
+        "game_audio.start",
+        Box::new(move |r| {
+            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
+                return Err(IpcError::new(
+                    "audio.consent_required",
+                    "Game audio metering requires an explicit user action.",
+                    false,
+                ));
+            }
+            let mut slot = start_audio.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_some_and(|l| !l.failed()) {
+                return Ok(json!({"running": true}));
+            }
+            if let Some(mut old) = slot.take() {
+                old.stop();
+            }
+            let loopback = crate::game_audio::GameAudioLoopback::start()
+                .map_err(|error| IpcError::new(error.code(), "Game audio could not be started.", false))?;
+            *slot = Some(loopback);
+            Ok(json!({"running": true}))
+        }),
+    )?;
+    let stop_audio = audio.clone();
+    d.register(
+        "game_audio.stop",
+        Box::new(move |_| {
+            let mut slot = stop_audio.lock().unwrap_or_else(|e| e.into_inner());
+            let stopped = match slot.take() {
+                Some(mut loopback) => {
+                    loopback.stop();
+                    true
+                }
+                None => false,
+            };
+            Ok(json!({"stopped": stopped, "running": false}))
+        }),
+    )?;
+    let level_audio = audio.clone();
+    d.register(
+        "game_audio.level",
+        Box::new(move |_| {
+            let slot = level_audio.lock().unwrap_or_else(|e| e.into_inner());
+            Ok(match slot.as_ref() {
+                Some(l) if !l.failed() => json!({"running": true, "peak": l.take_peak()}),
+                Some(_) => json!({"running": false, "peak": 0.0, "error_code": "audio.loopback_failed"}),
+                None => json!({"running": false, "peak": 0.0}),
+            })
+        }),
     )?;
     let (hh, s) = (h.clone(), set);
     d.register(
