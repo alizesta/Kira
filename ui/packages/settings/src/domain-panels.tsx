@@ -4,6 +4,7 @@ import {
 } from "@kira/glass";
 import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
+import { normalizeVisionState } from "./vision-state.js";
 
 type Dict = Record<string, unknown>;
 
@@ -1016,7 +1017,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const refresh = useCallback(async () => {
     setStatus("");
     const snapshot = asRecord(await client.call("vision.get_state"));
-    const next = { ...asRecord(snapshot.settings), ...snapshot };
+    const next = normalizeVisionState(snapshot);
     setState(next);
     setIntervalDraft(String(next.interval_seconds ?? 5));
     setFramesDraft(String(next.frames_per_minute ?? 6));
