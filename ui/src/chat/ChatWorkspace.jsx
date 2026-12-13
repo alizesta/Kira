@@ -998,6 +998,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     setError("");
     setStatusMessage("");
     let conversationId = activeConversationRef.current;
+    let replacementTurnId = "";
     try {
       if (!conversationId) {
         const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
@@ -1012,7 +1013,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setActiveConversationId(conversationId);
         activeConversationRef.current = conversationId;
       }
-      const replacementTurnId = pendingEditTurn
+      replacementTurnId = pendingEditTurn
         && pendingEditTurn.characterId === activeCharacterRef.current
         && pendingEditTurn.conversationId === conversationId
         ? pendingEditTurn.turnId : "";
@@ -1040,6 +1041,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       streamSequence.current = 0;
       const kodeMatch = /^\/kode\s+(.+?)\s*\|\s*([\s\S]+)$/i.exec(messageText.trim());
       if (kodeMatch && activeCharacterRef.current === "kira") {
+        if (replacementTurnId) throw new Error(fa ? "برای اجرای Kode ابتدا ویرایش پیام را لغو کن." : "Cancel the pending edit before starting a Kode task.");
         setMessages(current => current.filter(item => item.id !== optimistic.id));
         setBusy(false);
         await call("coding.start", {
@@ -1075,6 +1077,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
       setDraft(messageText);
       setError(cause instanceof Error ? cause.message : String(cause));
+      if (replacementTurnId && activeConversationRef.current === conversationId) {
+        try { await loadMessages(activeCharacterRef.current, conversationId); } catch { /* Keep the original submission error visible. */ }
+      }
     }
   };
 
