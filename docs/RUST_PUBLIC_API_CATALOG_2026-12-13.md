@@ -2,7 +2,7 @@
 
 **Scope:** static source inventory of the 21 members declared in `rust/Cargo.toml`, on `new-main`.
 **Purpose:** OPT-010 contract stabilization. This is not a claim that every exposed item is stable or independently verified.
-**Evidence boundary:** package manifests and crate roots were inspected remotely. No compiler, rustdoc, tests or downstream-consumer build was run in this session.
+**Evidence boundary:** package manifests, crate roots, Host integration-test imports and the Tauri/headless entry points were inspected remotely. No compiler, rustdoc, tests or downstream-consumer build was run in this session.
 
 ## Public contract rules
 
@@ -34,9 +34,9 @@
 | `kira-kode` | Kode execution core: bounded workspace, command grammar, evidence/finish gates and process runner. Public modules: `agent`, `capabilities`, `command`, `gates`, `process`, `workspace`. | Authorization remains in `kira-capability`; this crate must not grow a second approval or policy engine. Document filesystem/process bounds and cleanup. |
 | `kira-vision` | Consent, privacy, frame gate and bounded per-session Vision orchestration. Public modules: `consent`, `gate`, `orchestrator`, `privacy`, `service`. | Raw frames are bounded in-memory payloads and capture is opt-in. Consent/session/purpose and frame-retention guarantees are contractual. |
 | `kira-ipc` | Transport-neutral v1 JSON IPC envelopes, schema validation, allowlisted dispatch and redaction. Public modules: `dispatch`, `envelope`, `redact`, `schema`. | Canonical schema, command/event compatibility, payload limits, scope validation and redaction are external contracts. Tauri shims should remain thin. |
-| `kira-host` | Composition of application services and IPC handlers; desktop and headless host share `Host`/Runtime. Public modules are feature adapters plus `bootstrap`. | Host is a composition boundary, not a second policy owner. Its public module surface is very broad; prefer a narrow supported facade and keep adapter modules private where callers permit. |
+| `kira-host` | Composition of application services and IPC handlers; desktop and headless host share `Host`/Runtime. `bootstrap` is the supported production facade used by `ui/src-tauri/src/main.rs` and `src/main.rs` (`kira-hostd`). | Static caller audit found integration tests currently import `research_store`, `startup_health`, `crash_evidence_file`, `chat`, `identity`, `chat_tools`, `mic_test`, `kode`, `mcp_runtime`, `mcp_stdio`, `mcp_config_store`, `settings`, `skills`, `sqlite_store` and `history`. Do not privatize these modules without first moving test seams behind crate-internal fixtures or explicit test support. Production shells should depend on `bootstrap` only. The root now documents this distinction. |
 | `kira-providers` | Ollama, Gemini, OpenAI-compatible and Anthropic wire adapters behind `kira-chat`'s provider port. Public modules: `anthropic`, `common`, `gemini`, `ollama`, `openai`. | No routing/retry/cooldown ownership; those stay in `kira-chat`. Provider credentials and raw wire payloads must not leak through public diagnostics. |
-| `kira-news` | RSS/Atom collection, safe feed parsing, posts and News store/service. Public modules: `collect`, `feed`, `fetch`, `posts`, `service`, `sources`, `store`. | Fetch safety, feed size limits, persistence schema and refresh lifecycle need explicit contracts. |
+| `kira-news` | RSS/Atom collection, safe feed parsing, source-bound editorial posts and per-character News store/service. Public modules: `collect`, `feed`, `fetch`, `posts`, `service`, `sources`, `store`. | Added crate-root API documentation mapping each module and its invariants; module roots already document network safety, bounded parsing, source provenance and persistence ownership. |
 | `kira-research` | Safe network policy, SSRF/DNS/peer validation, bounded fetch, privacy, URL provenance and MCP protocol/client rules. Public modules include `dates`, `error`, `extract`, `fetch`, `mcp`, `privacy`, `provenance`, `rank`, `resolver`, `session`, `url_policy`; optional adapters/features gate HTTP and capability integration. | Policy crate does not open sockets by default. Keep real network access in explicit adapters; provenance and privacy rules fail closed. |
 | `kse-supervisor` | Independent authenticated recovery/activation supervisor and local IPC primitives. Public modules include audit, deployment, IPC, path policy, recovery, supervisor and Windows-specific service/pipe/sandbox adapters. | Independent trust boundary. Arbitrary execution, direct restore, network egress and secret leasing remain fail-closed pending Windows verification. |
 
@@ -65,6 +65,8 @@ Each production crate README or module-level contract should include:
 ## Verification status
 
 - Static crate-root and manifest inspection: completed for the workspace member list and the major application/domain/adapter roots noted above.
+- Host production-consumer audit: Tauri and `kira-hostd` use `kira_host::bootstrap`; integration tests still import multiple adapter modules, so broad visibility reduction would break the test surface without a migration.
+- `kira-news`: crate-root module map and API scope documentation added; all seven module roots already carry responsibility/security comments.
 - Compiler-resolved public API, rustdoc warnings, downstream consumer build and API tests: not run.
 - No visibility was narrowed because repository-wide call-site and feature-gate validation cannot be established from crate roots alone.
 - OPT-010 remains in progress. This catalog is the starting inventory, not acceptance completion.
