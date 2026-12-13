@@ -120,6 +120,47 @@ fn aggregate_round_trip_restores_learning_into_a_missing_character() {
 }
 
 #[test]
+fn aggregate_restore_preserves_current_profile_metadata_but_rejects_identity_version_changes() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+
+    let mut edited_profile = profile("kira");
+    edited_profile.display_name = "Kira (edited)".to_owned();
+    let mut target = CharacterRegistry::default();
+    target
+        .insert(
+            CharacterState::new(edited_profile)
+                .unwrap()
+                .with_learning_policy(fast_policy())
+                .unwrap(),
+        )
+        .unwrap();
+
+    target
+        .restore_aggregate_json(&kira, &payload, T0 + 20.0)
+        .unwrap();
+    assert_eq!(
+        target.get(&kira).unwrap().profile().display_name,
+        "Kira (edited)"
+    );
+
+    let mut replaced_identity = profile("kira");
+    replaced_identity.identity_version = 2;
+    let mut strict_target = CharacterRegistry::default();
+    strict_target
+        .insert(CharacterState::new(replaced_identity).unwrap())
+        .unwrap();
+    assert!(matches!(
+        strict_target.restore_aggregate_json(&kira, &payload, T0 + 20.0),
+        Err(AggregateSnapshotError::Snapshot(
+            kira_emotional_engine::snapshot::SnapshotError::IdentityChanged
+        ))
+    ));
+}
+
+#[test]
 fn aggregate_round_trip_replaces_learning_of_an_existing_character() {
     let kira = id("kira");
     let mut source = registry_with(&["kira"]);
