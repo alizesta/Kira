@@ -332,6 +332,10 @@
         "metadata": {
           "type": "object",
           "additionalProperties": false,
+          "required": [
+            "action",
+            "replaces_turn_id"
+          ],
           "properties": {
             "action": {
               "type": "string",
