@@ -357,11 +357,14 @@ impl McpRuntime {
                     sanitize_tool_schema(&mut input_schema);
                     let server_part = safe_component(&server.name, 32);
                     let tool_part = safe_component(&name, 32);
-                    let suffix = stable_suffix(&format!("{}\\0{}\\0{}", server.name, name, index));
+                    let suffix = stable_suffix(&format!("{}\0{}\0{}", server.name, name, index));
                     let wire_name = format!("mcp__{}__{}_{suffix:08x}", safe_component(&server.name, 16), safe_component(&name, 16));
                     let capability_id = format!("mcp.{server_part}.{tool_part}.{index}");
                     let description = clean(t.get("description").and_then(Value::as_str).unwrap_or(""));
                     let display_name = clean(&name);
+                    if display_name.is_empty() {
+                        return None;
+                    }
                     Some(Tool {
                         name,
                         display_name,
