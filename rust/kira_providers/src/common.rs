@@ -1,7 +1,10 @@
 use kira_chat::context::Message;
 use kira_chat::gateway::ToolCall;
 use kira_chat::retry::ProviderError;
-use std::io::BufRead;
+use std::io::{self, BufRead};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::time::Duration;
+use url::Url;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Never includes response bodies or URLs (they can echo keys or prompts).
@@ -31,6 +34,146 @@ pub fn map_error(e: ureq::Error) -> ProviderError {
         },
     }
 }
+
+
+fn public_provider_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let value = u32::from(ip);
+            let in_range = |network: Ipv4Addr, prefix: u8| {
+                let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+                (value & mask) == (u32::from(network) & mask)
+            };
+            !(ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_broadcast()
+                || ip.is_unspecified()
+                || ip.is_multicast()
+                || in_range(Ipv4Addr::new(0, 0, 0, 0), 8)
+                || in_range(Ipv4Addr::new(100, 64, 0, 0), 10)
+                || in_range(Ipv4Addr::new(192, 0, 0, 0), 24)
+                || in_range(Ipv4Addr::new(192, 0, 2, 0), 24)
+                || in_range(Ipv4Addr::new(198, 18, 0, 0), 15)
+                || in_range(Ipv4Addr::new(198, 51, 100, 0), 24)
+                || in_range(Ipv4Addr::new(203, 0, 113, 0), 24)
+                || in_range(Ipv4Addr::new(224, 0, 0, 0), 4)
+                || in_range(Ipv4Addr::new(240, 0, 0, 0), 4))
+        }
+        IpAddr::V6(ip) => {
+            if let Some(mapped) = ip.to_ipv4_mapped() {
+                return public_provider_ip(IpAddr::V4(mapped));
+            }
+            let bytes = ip.octets();
+            !ip.is_loopback()
+                && !ip.is_unspecified()
+                && !ip.is_multicast()
+                && bytes[0] & 0xe0 == 0x20
+                && !(bytes[0] == 0x20 && bytes[1] == 0x02) // 6to4 can tunnel to private IPv4.
+                && !(bytes[0] == 0x20 && bytes[1] == 0x01
+                    && ((bytes[2] == 0x0d && bytes[3] == 0xb8)
+                        || (bytes[2] == 0x00
+                            && (bytes[3] <= 0x02
+                                || bytes[3] & 0xf0 == 0x10
+                                || bytes[3] & 0xf0 == 0x20))))
+        }
+    }
+}
+
+/// Construct a provider HTTP agent only for pinned loopback endpoints or public HTTPS.
+/// Redirects and environment proxies are disabled so API credentials cannot be forwarded
+/// to an unvalidated destination. Local adapters may opt out of public HTTPS entirely.
+pub fn guarded_agent(
+    endpoint: &str,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    allow_loopback: bool,
+    allow_public_https: bool,
+) -> Result<ureq::Agent, ProviderError> {
+    let invalid = || ProviderError::new("invalid_endpoint", "provider endpoint is not allowed", false);
+    let mut url = Url::parse(endpoint).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(invalid());
+    }
+    const SENSITIVE: &[&str] = &[
+        "key", "api_key", "apikey", "token", "access_token", "secret",
+        "password", "passwd", "authorization", "credential", "signature",
+    ];
+    if url.query_pairs().any(|(key, _)| {
+        SENSITIVE.iter().any(|candidate| key.eq_ignore_ascii_case(candidate))
+    }) {
+        return Err(invalid());
+    }
+    url.set_fragment(None);
+    let host = url.host_str().ok_or_else(invalid)?.to_owned();
+    let port = url.port_or_known_default().ok_or_else(invalid)?;
+    let literal = host.parse::<IpAddr>().ok();
+    let host_is_loopback = host.eq_ignore_ascii_case("localhost")
+        || literal.is_some_and(|ip| ip.is_loopback());
+    let addresses: Vec<SocketAddr> = match literal {
+        Some(ip) => vec![SocketAddr::new(ip, port)],
+        None => (host.as_str(), port).to_socket_addrs().map_err(|_| invalid())?.collect(),
+    };
+    if addresses.is_empty() {
+        return Err(invalid());
+    }
+    let loopback = allow_loopback
+        && host_is_loopback
+        && addresses.iter().all(|address| address.ip().is_loopback());
+    let public_https = allow_public_https
+        && url.scheme() == "https"
+        && port == 443
+        && addresses.iter().all(|address| public_provider_ip(address.ip()));
+    if !loopback && !public_https {
+        return Err(invalid());
+    }
+
+    let expected_host = host.clone();
+    let expected_netloc = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let pinned = addresses.clone();
+    let resolver = move |netloc: &str| {
+        if netloc.eq_ignore_ascii_case(&expected_netloc)
+            || netloc.eq_ignore_ascii_case(&expected_host)
+        {
+            Ok(pinned.clone())
+        } else {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "unvalidated provider destination"))
+        }
+    };
+    Ok(ureq::AgentBuilder::new()
+        .redirects(0)
+        .try_proxy_from_env(false)
+        .max_idle_connections(0)
+        .timeout_connect(connect_timeout.min(Duration::from_secs(5)))
+        .timeout_read(read_timeout)
+        .resolver(resolver)
+        .build())
+}
+
+#[cfg(test)]
+mod guarded_agent_tests {
+    use super::*;
+
+    #[test]
+    fn provider_agents_allow_loopback_only_for_local_hosts_and_pin_public_https() {
+        let connect = Duration::from_secs(2);
+        let read = Duration::from_secs(5);
+        assert!(guarded_agent("http://127.0.0.1:1234", connect, read, true, false).is_ok());
+        assert!(guarded_agent("http://192.168.1.1:1234", connect, read, true, true).is_err());
+        assert!(guarded_agent("http://example.com", connect, read, true, true).is_err());
+        assert!(guarded_agent("https://127.0.0.1:443", connect, read, false, true).is_err());
+        assert!(guarded_agent("https://example.com/?api_key=canary", connect, read, true, true).is_err());
+        assert!(!public_provider_ip("2002:7f00:0001::1".parse().unwrap()));
+    }
+}
+
 
 /// Read line by line; stop quietly as soon as the turn is cancelled.
 pub fn for_each_line(
