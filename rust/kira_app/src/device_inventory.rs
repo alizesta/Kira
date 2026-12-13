@@ -301,6 +301,14 @@ mod tests {
         }
     }
 
+    struct PanicEnumerator;
+
+    impl DeviceEnumerator for PanicEnumerator {
+        fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()> {
+            panic!("simulated device enumerator panic");
+        }
+    }
+
     fn descriptor(name: &str) -> DeviceDescriptor {
         DeviceDescriptor {
             id: EndpointId::host_aware("WASAPI", name, Some(0)),
@@ -320,6 +328,21 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         handle.snapshot()
+    }
+
+    #[test]
+    fn enumerator_panic_is_contained_and_publishes_a_terminal_unavailable_snapshot() {
+        let mut owner = DeviceInventoryService::with_enumerator(
+            Arc::new(PanicEnumerator),
+            Duration::from_secs(30),
+        );
+        let handle = owner.handle();
+        assert!(owner.start().is_ok());
+        let snapshot = wait_snapshot(&handle);
+        assert!(!snapshot.available);
+        assert_eq!(snapshot.last_error, Some("device_enumerator_panicked"));
+        owner.stop();
+        assert!(owner.worker.is_none());
     }
 
     #[test]
