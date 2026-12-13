@@ -159,11 +159,42 @@ def check_ui(root, rules):
             errors.append(f"exception without reason/task: {e}")
     used = set()
     fileset = set(files)
+    # Resolve bare imports against the actual workspace package manifests. The
+    # package.json graph alone misses source imports whose dependency declaration
+    # was accidentally removed (or whose dependency exists only at the root).
+    pkg_names, package_dirs = {}, {}
+    for pj in sorted((root / "ui").glob("**/package.json")):
+        if set(pj.relative_to(root).parts) & ignore:
+            continue
+        data = json.loads(pj.read_text(encoding="utf-8"))
+        name = data.get("name")
+        if name:
+            pkg_names[name] = data
+            package_dirs[pj.parent.relative_to(root)] = name
+
+    def package_owner(relpath):
+        parts = relpath.parts
+        matches = [(len(directory.parts), name) for directory, name in package_dirs.items()
+                   if parts[:len(directory.parts)] == directory.parts]
+        return max(matches)[1] if matches else None
+
     for relp, full in sorted(files.items()):
         rp = rel(relp)
         text = full.read_text(encoding="utf-8", errors="replace")
         is_test = bool(test_rx.search(rp))
         specs = _specifiers(text)
+        owner = package_owner(relp)
+        if owner:
+            manifest = pkg_names[owner]
+            declared = set(manifest.get("dependencies", {})) | set(manifest.get("peerDependencies", {})) | set(manifest.get("optionalDependencies", {}))
+            if is_test:
+                declared |= set(manifest.get("devDependencies", {}))
+            for spec, _ in specs:
+                if spec.startswith((".", "/", "#")):
+                    continue
+                package_name = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
+                if package_name in pkg_names and package_name != owner and package_name not in declared:
+                    errors.append(f"undeclared workspace dependency: {rp} imports {package_name}, but {owner} does not declare it")
         hits = []
         for s, _ in specs:
             if any(rx.search(s) for rx in spec_rx):
