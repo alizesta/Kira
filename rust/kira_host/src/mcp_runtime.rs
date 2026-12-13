@@ -58,10 +58,13 @@ struct Entry {
     tools: Vec<Tool>,
 }
 
+type McpClientHandle = Arc<Mutex<McpClient<StdioTransport>>>;
+
 pub struct McpRuntime {
     entries: Mutex<BTreeMap<String, Entry>>,
-    /// Live connections; dropping one ends its child process.
-    clients: Mutex<BTreeMap<String, McpClient<StdioTransport>>>,
+    /// Per-server locks keep a slow MCP call from blocking unrelated servers.
+    /// The map lock is held only while cloning/removing a connection handle.
+    clients: Mutex<BTreeMap<String, McpClientHandle>>,
 }
 
 fn level_name(level: u8) -> &'static str {
@@ -385,7 +388,7 @@ impl McpRuntime {
         })();
         match started {
             Ok((client, tools)) => {
-                self.clients.lock().unwrap_or_else(|p| p.into_inner()).insert(server.name.clone(), client);
+                self.clients.lock().unwrap_or_else(|p| p.into_inner()).insert(server.name.clone(), Arc::new(Mutex::new(client)));
                 self.finish(&server.name, Ok(tools));
             }
             Err(why) => self.finish(&server.name, Err(why)),
@@ -432,9 +435,18 @@ impl McpRuntime {
         if cancel.load(Ordering::SeqCst) {
             return Err("tool call cancelled".into());
         }
-        let mut clients = self.clients.lock().unwrap_or_else(|p| p.into_inner());
-        let client = clients.get_mut(server).ok_or_else(|| "MCP server is unavailable".to_owned())?;
+        let client = self.clients
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(server)
+            .cloned()
+            .ok_or_else(|| "MCP server is unavailable".to_owned())?;
+        // Never hold the global connection-map lock while waiting on a server response.
+        // Calls to different MCP servers can proceed independently; one server's JSON-RPC
+        // transport remains serialized by its own client mutex.
         client
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
             .call_tool_cancellable(tool, arguments, timeout, cancel)
             .map(Value::Object)
             .map_err(|error| error.to_string())
