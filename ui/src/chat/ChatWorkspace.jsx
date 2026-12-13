@@ -782,6 +782,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (activated !== true) throw new Error(fa ? "تغییر گفتگوی فعال ناموفق بود." : "Could not activate the selected conversation.");
       setActiveConversationId(id);
       activeConversationRef.current = id;
+      setPendingEditTurn(null);
+      setDraft("");
+      setAttachments([]);
       setMessages([]);
       setKodeOutputs([]);
       setLocalMessages([]);
