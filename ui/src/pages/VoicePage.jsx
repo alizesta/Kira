@@ -340,11 +340,12 @@ export default function VoicePage() {
   }, [clientReady, selectedCharacterId, call, t.profileLoadError]);
 
 
-  const refreshDevices = useCallback(async () => {
+  const refreshDevices = useCallback(async (isActive = () => true) => {
     if (deviceRefreshInFlight.current) return;
     deviceRefreshInFlight.current = true;
     try {
       const result = await call("voice.devices");
+      if (!isActive()) return;
       const list = normalizeDeviceList(result, settings);
       const snapshot = record(result);
       setDeviceInventoryAvailable(snapshot.available === true);
@@ -370,6 +371,7 @@ export default function VoicePage() {
       pollInFlight = true;
       try {
         const result = await call("voice.events", { limit: 32 });
+        if (!active) return;
         const batch = normalizeVoiceEvents(result);
         if (batch.length) {
           setEvents(previous => [...batch.slice().reverse(), ...previous].slice(0, 30));
@@ -406,7 +408,7 @@ export default function VoicePage() {
     };
     const pollTimer = window.setInterval(() => { void pollVoice(); }, 700);
     const deviceTimer = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void refreshDevices().catch(() => {});
+      if (document.visibilityState !== "hidden") void refreshDevices(() => active).catch(() => {});
     }, 6000);
     return () => {
       active = false;
