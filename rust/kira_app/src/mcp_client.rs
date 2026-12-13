@@ -468,7 +468,7 @@ mod child_process_environment_tests {
             "OPENAI_API_KEY" => Some("host-openai-secret".to_owned()),
             _ => None,
         });
-        let value = |key: &str| environment.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str());
+        let value = |key: &str| environment.iter().find(|(name, _)| name.as_str() == key).map(|(_, value)| value.as_str());
         assert_eq!(value("PATH"), Some("C:/Windows/System32"));
         assert_eq!(value("OPENAI_API_KEY"), Some("server-scoped-key"));
         assert_eq!(value("CUSTOM_MCP_TOKEN"), Some("explicit-token"));
