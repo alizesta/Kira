@@ -33,7 +33,6 @@ pub mod project;
 pub mod research_store;
 pub mod providers;
 pub mod settings;
-pub mod supervisor;
 pub mod skills;
 pub mod sqlite_store;
 pub mod voice;
