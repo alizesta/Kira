@@ -4,6 +4,7 @@
 use crate::chat::Planner;
 use kira_chat::context::Message;
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome};
+use kira_chat::retry::ReplayPolicy;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_news::fetch::Guard;
@@ -37,7 +38,7 @@ impl PostGenerator for GatewayGenerator {
                 content: user.to_owned(),
                 images: vec![],
             }],
-            repeatable: true,
+            replay_policy: ReplayPolicy::ReadOnly,
             timeout: Duration::from_secs(120),
         };
         let cancel = AtomicBool::new(false);
