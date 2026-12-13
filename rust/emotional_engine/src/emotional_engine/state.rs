@@ -116,8 +116,10 @@ pub(super) fn decay(
 }
 
 impl EmotionalState {
-    /// Reject persisted timestamps that lie beyond an explicit restore boundary.
-    pub(super) fn validate_at(&self, now: f64) -> Result<(), String> {
+    /// Validate persisted timestamps against the restore clock. Sub-millisecond future
+    /// drift is treated as wall-clock skew and clamped; larger future timestamps fail closed.
+    pub(super) fn validate_at(&mut self, now: f64) -> Result<(), String> {
+        const RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS: f64 = 1e-3;
         if !now.is_finite() || now < 0.0 {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
@@ -126,13 +128,14 @@ impl EmotionalState {
             .iter()
             .map(|event| event.at)
             .fold(0.0_f64, f64::max);
-        if self.updated_at > now
-            || self.last_interaction > now
-            || latest_recent_event_at > now
+        let future = |timestamp: f64| timestamp - now > RESTORE_CLOCK_SKEW_TOLERANCE_SECONDS;
+        if future(self.updated_at)
+            || future(self.last_interaction)
+            || future(latest_recent_event_at)
         {
             return Err(format!(
                 concat!(
-                    "emotional state contains timestamps later than restore time ",
+                    "emotional state contains timestamps beyond restore clock-skew tolerance ",
                     "(now={:.6}, updated_at={:.6}, last_interaction={:.6}, ",
                     "latest_recent_event_at={:.6})",
                 ),
@@ -141,6 +144,11 @@ impl EmotionalState {
                 self.last_interaction,
                 latest_recent_event_at,
             ));
+        }
+        self.updated_at = self.updated_at.min(now);
+        self.last_interaction = self.last_interaction.min(now);
+        for event in &mut self.recent_events {
+            event.at = event.at.min(now);
         }
         Ok(())
     }
@@ -259,6 +267,30 @@ mod tests {
                 "down"
             ]
         );
+    }
+
+    #[test]
+    fn restore_clamps_sub_millisecond_future_timestamps_and_rejects_larger_skew() {
+        let mut state = EmotionalState {
+            updated_at: 100.0005,
+            last_interaction: 100.0007,
+            recent_events: vec![RecentEvent {
+                name: "test".into(),
+                at: 100.0009,
+                detail: String::new(),
+            }],
+            ..EmotionalState::default()
+        };
+        state.validate_at(100.0).unwrap();
+        assert_eq!(state.updated_at, 100.0);
+        assert_eq!(state.last_interaction, 100.0);
+        assert_eq!(state.recent_events[0].at, 100.0);
+
+        let mut invalid = EmotionalState {
+            updated_at: 100.01,
+            ..EmotionalState::default()
+        };
+        assert!(invalid.validate_at(100.0).is_err());
     }
 
     #[test]
