@@ -2456,7 +2456,7 @@ mod tests {
         let surfaces = [
             read.to_string(),
             export.to_string(),
-            serde_json::to_string(&events).expect("serialize settings events"),
+            format!("{events:?}"),
             service.catalog().to_string(),
         ];
         for surface in surfaces {
