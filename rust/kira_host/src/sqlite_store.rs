@@ -579,7 +579,7 @@ mod path_selection_tests {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
         let root = std::env::temp_dir().join(format!("kira-chat-cursor-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&root).expect("temporary data directory");
-        let store = SqliteChatStore::open(root.join("chat.db")).expect("open test database");
+        let store = SqliteChatStore::open(&root.join("chat.db")).expect("open test database");
         store.create_conversation("kira", "conv-1", "", &json!({})).unwrap();
         for index in 1..=5 {
             store.append_turn("kira", "conv-1", "user", &format!("message-{index}"), &format!("turn-{index}")).unwrap();
