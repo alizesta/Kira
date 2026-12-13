@@ -2869,14 +2869,14 @@ mod tests {
     fn migration_preserves_unknown_keys_and_applies_the_original_v7_policy_rule() {
         let schema = schema();
         let mut old = serde_json::json!({
-            "settings_version": 7,
+            "settings_version": 6,
             "network_policy": "local_only",
             "role_provider_allowlist": {"surface": ["ollama"]},
             "custom_extension": {"kept": true},
             "route_notes": {"temporary": true}
         });
         let mut warnings = Vec::new();
-        migrate_settings(&mut old, 7, &schema, &mut warnings).expect("migration");
+        migrate_settings(&mut old, 6, &schema, &mut warnings).expect("migration");
         assert_eq!(old["network_policy"], "cloud_permitted");
         assert_eq!(old["custom_extension"]["kept"], true);
         assert_eq!(old["settings_version"], 11);
@@ -3028,11 +3028,7 @@ mod tests {
         .expect("test service should open");
 
         assert!(service
-            .set(
-                "network_policy",
-                Value::String("not-a-policy".into()),
-                None,
-            )
+            .set("temperature", Value::from(9.0), None)
             .is_err());
         assert_eq!(*calls.lock().expect("authorization count"), 0);
 
