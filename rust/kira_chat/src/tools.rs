@@ -7,6 +7,7 @@ use crate::gateway::{
 };
 use crate::retry::ProviderError;
 use crate::route::Route;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What one tool call produced. `text` is already safe to show the model.
@@ -74,6 +75,9 @@ pub fn run_tool_loop(
     let specs = tools.specs();
     let mut exchanges: Vec<ToolExchange> = Vec::new();
     let mut streamed = String::new();
+    // Provider tool-call IDs are idempotency keys for this user turn. A replayed ID must
+    // never execute the same side effect twice, even if the model repeats it in a later round.
+    let mut executed_call_ids = HashSet::new();
     let mut rounds = 0u32;
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -124,7 +128,17 @@ pub fn run_tool_loop(
                     if cancel.load(Ordering::SeqCst) {
                         return (Outcome::Cancelled { partial: streamed }, exchanges);
                     }
-                    let result = if index >= config.max_calls_per_round {
+                    let result = if call.id.trim().is_empty() || call.id.chars().count() > 256 {
+                        ToolResult {
+                            text: "rejected: invalid tool call id".into(),
+                            is_error: true,
+                        }
+                    } else if !executed_call_ids.insert(call.id.clone()) {
+                        ToolResult {
+                            text: "rejected: duplicate tool call id; side effect was not repeated".into(),
+                            is_error: true,
+                        }
+                    } else if index >= config.max_calls_per_round {
                         ToolResult {
                             text: "skipped: too many tool calls in one round".into(),
                             is_error: true,
@@ -144,5 +158,160 @@ pub fn run_tool_loop(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gateway::{
+        GatewayConfig, ModelProvider, ModelRequest, ModelGateway, ProviderError, ToolCall,
+        ToolExchange, ToolSpec, TurnOutput,
+    };
+    use crate::route::{Kind, Route};
+    use crate::state::ProviderRuntimeState;
+    use kira_core::kernel::SystemMonotonic;
+    use serde_json::json;
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    struct ScriptedProvider(Mutex<VecDeque<TurnOutput>>);
+
+    impl ModelProvider for ScriptedProvider {
+        fn stream(
+            &self,
+            _route: &Route,
+            _request: &ModelRequest,
+            _cancel: &AtomicBool,
+            _emit: &mut dyn FnMut(&str),
+        ) -> Result<String, ProviderError> {
+            Ok(String::new())
+        }
+
+        fn stream_turn(
+            &self,
+            _route: &Route,
+            _request: &ModelRequest,
+            _tools: &[ToolSpec],
+            _history: &[ToolExchange],
+            _cancel: &AtomicBool,
+            _emit: &mut dyn FnMut(&str),
+        ) -> Result<TurnOutput, ProviderError> {
+            self.0
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| ProviderError::new("script_exhausted", "no scripted turn", false))
+        }
+    }
+
+    struct CountingTool(Arc<AtomicUsize>);
+
+    impl ToolPort for CountingTool {
+        fn specs(&self) -> Vec<ToolSpec> {
+            vec![ToolSpec {
+                name: "side_effect".into(),
+                description: "test side effect".into(),
+                schema: json!({"type": "object"}),
+            }]
+        }
+
+        fn execute(&self, _call: &ToolCall, _cancel: &AtomicBool) -> ToolResult {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            ToolResult { text: "applied".into(), is_error: false }
+        }
+    }
+
+    fn route() -> Route {
+        Route {
+            id: "local".into(),
+            provider: "local".into(),
+            model: "test".into(),
+            kind: Kind::Local,
+            is_google: false,
+            supports_vision: false,
+            vision_enabled: false,
+        }
+    }
+
+    fn call(id: &str) -> ToolCall {
+        ToolCall { id: id.into(), name: "side_effect".into(), arguments: json!({}) }
+    }
+
+    #[test]
+    fn repeated_provider_call_id_never_repeats_a_tool_side_effect() {
+        let provider = Arc::new(ScriptedProvider(Mutex::new(VecDeque::from([
+            TurnOutput { text: String::new(), calls: vec![call("call-1")] },
+            TurnOutput { text: String::new(), calls: vec![call("call-1")] },
+            TurnOutput { text: "finished".into(), calls: Vec::new() },
+        ]))));
+        let gateway = ModelGateway::new(
+            provider,
+            Arc::new(ProviderRuntimeState::new()),
+            Arc::new(SystemMonotonic::default()),
+            GatewayConfig::default(),
+        );
+        let executed = Arc::new(AtomicUsize::new(0));
+        let request = ModelRequest {
+            system_prompt: String::new(),
+            messages: Vec::new(),
+            repeatable: false,
+            timeout: Duration::from_secs(10),
+        };
+        let mut emit = |_| {};
+        let (outcome, exchanges) = run_tool_loop(
+            &gateway,
+            &[route()],
+            &request,
+            &CountingTool(executed.clone()),
+            &LoopConfig::default(),
+            &AtomicBool::new(false),
+            &mut NoObserver,
+            &mut emit,
+        );
+        assert_eq!(executed.load(Ordering::SeqCst), 1);
+        assert_eq!(exchanges.len(), 2);
+        assert!(!exchanges[0].is_error);
+        assert!(exchanges[1].is_error);
+        assert!(exchanges[1].result.contains("duplicate tool call id"));
+        assert!(matches!(outcome, Outcome::Completed { .. }));
+    }
+
+    #[test]
+    fn empty_tool_call_ids_are_rejected_without_execution() {
+        let provider = Arc::new(ScriptedProvider(Mutex::new(VecDeque::from([
+            TurnOutput { text: String::new(), calls: vec![call("")] },
+            TurnOutput { text: "finished".into(), calls: Vec::new() },
+        ]))));
+        let gateway = ModelGateway::new(
+            provider,
+            Arc::new(ProviderRuntimeState::new()),
+            Arc::new(SystemMonotonic::default()),
+            GatewayConfig::default(),
+        );
+        let executed = Arc::new(AtomicUsize::new(0));
+        let request = ModelRequest {
+            system_prompt: String::new(),
+            messages: Vec::new(),
+            repeatable: false,
+            timeout: Duration::from_secs(10),
+        };
+        let mut emit = |_| {};
+        let (_, exchanges) = run_tool_loop(
+            &gateway,
+            &[route()],
+            &request,
+            &CountingTool(executed.clone()),
+            &LoopConfig::default(),
+            &AtomicBool::new(false),
+            &mut NoObserver,
+            &mut emit,
+        );
+        assert_eq!(executed.load(Ordering::SeqCst), 0);
+        assert_eq!(exchanges.len(), 1);
+        assert!(exchanges[0].is_error);
+        assert!(exchanges[0].result.contains("invalid tool call id"));
     }
 }
