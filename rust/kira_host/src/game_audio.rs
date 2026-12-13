@@ -8,13 +8,49 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::sync_channel;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_millis(25);
 const START_TIMEOUT: Duration = Duration::from_secs(3);
+static TIMED_OUT_WORKERS: OnceLock<Mutex<Vec<JoinHandle<()>>>> = OnceLock::new();
+const MAX_TIMED_OUT_WORKERS: usize = 1;
+
+fn timed_out_workers() -> &'static Mutex<Vec<JoinHandle<()>>> {
+    TIMED_OUT_WORKERS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn reap_finished_workers(workers: &mut Vec<JoinHandle<()>>) {
+    let mut pending = Vec::with_capacity(workers.len());
+    for worker in workers.drain(..) {
+        if worker.is_finished() {
+            let _ = worker.join();
+        } else {
+            pending.push(worker);
+        }
+    }
+    *workers = pending;
+}
+
+/// Reap completed workers retained after a startup timeout; returns the still-running count.
+pub fn reap_timed_out_workers() -> usize {
+    let mut workers = timed_out_workers().lock().unwrap_or_else(|p| p.into_inner());
+    reap_finished_workers(&mut workers);
+    workers.len()
+}
+
+fn retain_timed_out_worker(worker: JoinHandle<()>) {
+    let mut workers = timed_out_workers().lock().unwrap_or_else(|p| p.into_inner());
+    reap_finished_workers(&mut workers);
+    if workers.len() < MAX_TIMED_OUT_WORKERS {
+        workers.push(worker);
+    } else {
+        // The caller prevents a second timed-out worker; retain defensively rather than detach.
+        workers.push(worker);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameAudioError {
@@ -64,6 +100,9 @@ fn publish(shared: &Shared, peak: f32) {
 
 impl GameAudioLoopback {
     pub fn start() -> Result<Self, GameAudioError> {
+        if reap_timed_out_workers() >= MAX_TIMED_OUT_WORKERS {
+            return Err(GameAudioError::Timeout);
+        }
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             failed: AtomicBool::new(false),
@@ -93,7 +132,9 @@ impl GameAudioLoopback {
             Err(_) => {
                 // The OS call is stalled; the thread exits as soon as it returns and sees the stop flag.
                 loopback.shared.stop.store(true, Ordering::Release);
-                loopback.worker = None;
+                if let Some(worker) = loopback.worker.take() {
+                    retain_timed_out_worker(worker);
+                }
                 Err(GameAudioError::Timeout)
             }
         }
@@ -113,6 +154,7 @@ impl GameAudioLoopback {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+        let _ = reap_timed_out_workers();
     }
 }
 
@@ -203,6 +245,24 @@ mod tests {
         publish(&shared, 0.3);
         assert_eq!(f32::from_bits(shared.peak_bits.swap(0, Ordering::Relaxed)), 0.7);
         assert_eq!(f32::from_bits(shared.peak_bits.load(Ordering::Relaxed)), 0.0);
+    }
+
+    #[test]
+    fn timed_out_worker_reaper_retains_then_joins_completed_workers() {
+        let (release_tx, release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let worker = thread::spawn(move || {
+            let _ = release_rx.recv();
+        });
+        let mut retained = vec![worker];
+        reap_finished_workers(&mut retained);
+        assert_eq!(retained.len(), 1, "running worker must remain owned");
+        release_tx.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while !retained.is_empty() && std::time::Instant::now() < deadline {
+            reap_finished_workers(&mut retained);
+            thread::yield_now();
+        }
+        assert!(retained.is_empty(), "completed worker must be joined and reaped");
     }
 
     #[test]
