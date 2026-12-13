@@ -31,6 +31,12 @@ export function createNewsClient(callCore) {
       return callCore("news.list", { character_id: id, limit }, id);
     },
 
+    refresh(characterId) {
+      const id = String(characterId || "").trim();
+      if (!id) throw new TypeError("News refresh requires a character id");
+      return callCore("news.refresh", { character_id: id }, id);
+    },
+
     saveRegion(region) {
       if (!region || typeof region !== "object" || Array.isArray(region)) {
         throw new TypeError("News region must be an object");
