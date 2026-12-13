@@ -517,7 +517,12 @@ impl Adapter for McpAdapter {
             .map_err(|_| AdapterError::Failed("invalid MCP arguments".into()))?;
         let result = self.runtime.execute_tool(server, tool, arguments, *timeout, cancel)
             .map_err(AdapterError::Failed)?;
-        serde_json::to_string(&result).map_err(|_| AdapterError::Failed("MCP result could not be encoded".into()))
+        let encoded = serde_json::to_string(&result)
+            .map_err(|_| AdapterError::Failed("MCP result could not be encoded".into()))?;
+        if result.get("isError").and_then(Value::as_bool) == Some(true) {
+            return Err(AdapterError::Failed(encoded));
+        }
+        Ok(encoded)
     }
 }
 
@@ -662,7 +667,10 @@ impl ToolPort for McpToolPort {
             Decision::Deny(_) => return tool_error("MCP tool call was denied by capability policy"),
         };
         let result = self.broker.execute(&authorized, cancel);
-        self.authorizer.record_result(&authorized, result.status == BrokerStatus::Ok);
+        self.authorizer.record_result(
+            &authorized,
+            matches!(result.status, BrokerStatus::Ok | BrokerStatus::Error),
+        );
         let is_error = result.status != BrokerStatus::Ok
             || serde_json::from_str::<Value>(&result.text)
                 .ok()
