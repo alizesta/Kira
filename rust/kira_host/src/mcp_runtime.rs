@@ -555,6 +555,30 @@ struct McpToolPort {
     tools: HashMap<String, ToolRef>,
 }
 
+fn approval_arguments(arguments: &Value) -> String {
+    let Some(values) = arguments.as_object() else { return "invalid".into() };
+    let parts = values.iter().take(8).map(|(key, value)| {
+        let normalized = key.to_ascii_lowercase().replace(['_', '-'], "");
+        let secret = ["password", "secret", "token", "apikey", "authorization", "credential"]
+            .iter()
+            .any(|marker| normalized.contains(marker))
+            || normalized == "key"
+            || normalized.ends_with("key");
+        let shown = if secret {
+            "[REDACTED]".to_owned()
+        } else {
+            match value {
+                Value::String(text) => format!("{:?}", text.chars().take(48).collect::<String>()),
+                Value::Object(_) => "{object}".to_owned(),
+                Value::Array(items) => format!("[{} items]", items.len()),
+                other => other.to_string(),
+            }
+        };
+        format!("{key}={shown}")
+    }).collect::<Vec<_>>().join(", ");
+    parts.chars().take(200).collect()
+}
+
 fn tool_error(text: &str) -> ToolResult {
     ToolResult { text: text.into(), is_error: true }
 }
@@ -654,12 +678,10 @@ impl ToolPort for McpToolPort {
         let authorized = match self.authorizer.authorize(&self.context, &tool.capability_id, &args) {
             Decision::Allow(auth) => auth,
             Decision::RequireApproval { reason, digest } => {
-                let argument_names = call.arguments.as_object()
-                    .map(|values| values.keys().take(12).cloned().collect::<Vec<_>>().join(", "))
-                    .unwrap_or_else(|| "invalid".into());
+                let argument_preview = approval_arguments(&call.arguments);
                 let summary = format!(
-                    "MCP tool {}.{} requires owner approval ({reason}); argument fields: [{}].",
-                    tool.server, tool.display_name, argument_names
+                    "MCP tool {}.{} requires owner approval ({reason}); arguments: {}.",
+                    tool.server, tool.display_name, argument_preview
                 );
                 if cancel.load(Ordering::SeqCst) || !(self.approve)(&summary) {
                     return tool_error("the owner did not approve this MCP tool call");
