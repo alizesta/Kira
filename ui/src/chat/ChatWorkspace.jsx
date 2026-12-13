@@ -1012,9 +1012,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (replacementTurnId && !messages.some(item => item.role === "user" && item.turnId === replacementTurnId)) {
         throw new Error(fa ? "نوبت موردنظر دیگر در تاریخچهٔ فعلی نیست." : "The turn being edited is no longer in the current history.");
       }
-      const submittedAttachments = attachments.map(({ kind, name, b64, text }) => ({
+      const submittedAttachments = attachments.map(({ kind, name, b64, text, mime }) => ({
         kind, name, ...(typeof b64 === "string" ? { b64 } : {}),
-        ...(typeof text === "string" ? { text } : {})
+        ...(typeof text === "string" ? { text } : {}),
+        ...(typeof mime === "string" ? { mime } : {})
       }));
       const optimistic = {
         id: "pending-" + Date.now(), role: "user", text: messageText, createdAt: null, pending: true,
@@ -1190,9 +1191,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         conversation_id: conversationId,
         text: userMessage.text,
         voice: false,
-        attachments: restoredAttachments.map(({ kind, name, b64, text }) => ({
+        attachments: restoredAttachments.map(({ kind, name, b64, text, mime }) => ({
           kind, name, ...(typeof b64 === "string" && b64 ? { b64 } : {}),
-          ...(typeof text === "string" ? { text } : {})
+          ...(typeof text === "string" ? { text } : {}),
+          ...(typeof mime === "string" ? { mime } : {})
         })),
         metadata: replacementMetadata("regenerate", message.turnId)
       }, activeCharacterRef.current);
