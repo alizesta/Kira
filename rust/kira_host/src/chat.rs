@@ -1363,6 +1363,9 @@ mod attachment_bound_tests {
         assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello\u{0000}world"}), &mut total).is_err());
         assert!(checked_attachment_name("C:\\temp\\notes.txt").is_err());
         assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut total).is_ok());
+        assert!(checked_file_text(&json!({"name":"notes.txt","mime":"application/pdf","text":"not a PDF"}), &mut total).is_err());
+        assert!(checked_file_text(&json!({"name":"source.rs","mime":"application/octet-stream","text":"fn main() {}"}), &mut total).is_ok());
+        assert!(checked_file_text(&json!({"name":"source.ts","mime":"video/mp2t","text":"const x: number = 1;"}), &mut total).is_ok());
     }
 }
 
