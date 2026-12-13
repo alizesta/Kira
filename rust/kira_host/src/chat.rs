@@ -652,6 +652,9 @@ impl ChatService {
                         return Err(bad("Image filename does not match its content type"));
                     }
                     if let Some(claimed) = attachment.get("mime").and_then(Value::as_str).filter(|mime| !mime.is_empty()) {
+                        if claimed.len() > 128 || claimed.chars().any(char::is_control) {
+                            return Err(bad("Invalid image attachment MIME type"));
+                        }
                         let claimed = claimed.split(';').next().unwrap_or_default().trim();
                         if claimed != expected_mime && claimed != "application/octet-stream" {
                             return Err(bad("Image MIME claim does not match its content"));
