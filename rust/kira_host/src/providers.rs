@@ -152,7 +152,9 @@ impl RouteRegistry {
         else {
             return RouteLimits::default();
         };
-        let provider_id = route["provider_id"].as_str();
+        let Some(provider_id) = route["provider_id"].as_str() else {
+            return RouteLimits::default();
+        };
         let provider_enabled = snapshot["providers"]
             .as_array()
             .into_iter()
@@ -699,3 +701,74 @@ mod corrupt_registry_tests {
         assert_eq!(saved["providers"].as_array().unwrap().len(), 1);
     }
 }
+
+#[cfg(test)]
+mod route_limits_tests {
+    use super::*;
+    use std::fs;
+
+    fn base_route() -> Route {
+        Route {
+            id: "ollama".into(),
+            provider: "ollama".into(),
+            model: "qwen".into(),
+            kind: Kind::Local,
+            is_google: false,
+            supports_vision: false,
+            vision_enabled: false,
+        }
+    }
+
+    #[test]
+    fn persisted_route_limits_are_bounded_and_scoped_to_enabled_custom_routes() {
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let path = directory.path().join("providers_user.json");
+        let document = json!({
+            "providers": [
+                {"provider_id":"custom","enabled":true,"local":false},
+                {"provider_id":"disabled","enabled":false,"local":false}
+            ],
+            "routes": [
+                {"route_id":"custom/model","provider_id":"custom","enabled":true,"timeout_seconds":7.5,"cooldown_seconds":900.25},
+                {"route_id":"invalid/model","provider_id":"custom","enabled":true,"timeout_seconds":601,"cooldown_seconds":-1},
+                {"route_id":"disabled/model","provider_id":"disabled","enabled":true,"timeout_seconds":9,"cooldown_seconds":12},
+                {"route_id":"off/model","provider_id":"custom","enabled":false,"timeout_seconds":9,"cooldown_seconds":12},
+                {"route_id":"ollama","provider_id":"custom","enabled":true,"timeout_seconds":9,"cooldown_seconds":12}
+            ]
+        });
+        fs::write(&path, document.to_string()).expect("write provider registry");
+        let registry = RouteRegistry::open(vec![base_route()], path);
+
+        assert_eq!(
+            registry.route_limits("custom/model"),
+            RouteLimits {
+                timeout: Some(Duration::from_secs_f64(7.5)),
+                cooldown: Some(Duration::from_secs_f64(900.25)),
+            }
+        );
+        assert_eq!(registry.route_limits("invalid/model"), RouteLimits::default());
+        assert_eq!(registry.route_limits("disabled/model"), RouteLimits::default());
+        assert_eq!(registry.route_limits("off/model"), RouteLimits::default());
+        assert_eq!(registry.route_limits("ollama"), RouteLimits::default());
+        assert_eq!(registry.route_limits("unknown/model"), RouteLimits::default());
+    }
+
+    #[test]
+    fn zero_cooldown_is_a_valid_explicit_override() {
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let path = directory.path().join("providers_user.json");
+        fs::write(
+            &path,
+            json!({
+                "providers":[{"provider_id":"custom","enabled":true}],
+                "routes":[{"route_id":"custom/model","provider_id":"custom","enabled":true,"cooldown_seconds":0}]
+            }).to_string(),
+        ).expect("write provider registry");
+        let registry = RouteRegistry::open(Vec::new(), path);
+        assert_eq!(
+            registry.route_limits("custom/model"),
+            RouteLimits { timeout: None, cooldown: Some(Duration::ZERO) }
+        );
+    }
+}
+
