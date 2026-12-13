@@ -16,10 +16,12 @@ use kira_chat::gateway::ToolCall;
 use kira_chat::queue::{ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission};
 use kira_chat::route::Route;
 use kira_core::kernel::{ConversationId, Deadline, RequestId, SessionId, SystemMonotonic};
+use kira_core::telemetry::{self, RuntimeEvent};
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, Sender};
@@ -219,6 +221,7 @@ struct Job {
     replaces: Option<String>,
     token: CancelToken,
     request_id: RequestId,
+    submitted_at: std::time::Instant,
 }
 
 /// (turn id, character, session, raw attachments)
@@ -541,6 +544,7 @@ impl ChatService {
             replaces: replaces.clone(),
             token,
             request_id: request_id.clone(),
+            submitted_at: std::time::Instant::now(),
         };
         let chat_req = ChatRequest {
             request_id: rid_text.clone(),
@@ -647,9 +651,29 @@ impl ChatService {
     fn run(&self, job: &Job) {
         let rid = job.request_id.as_str().to_string();
         let (character, session) = (job.scope.character.as_str(), job.scope.session.as_str());
+        let started = std::time::Instant::now();
+        let first_token_ms = Cell::new(None::<u64>);
+        let queue_wait_ms = started.saturating_duration_since(job.submitted_at).as_millis().min(u128::from(u64::MAX)) as u64;
         lock(&self.tracker).begin(&rid, session);
         let finish =
             |status: Status, kind: &'static str, payload: Value, outcome: Outcome, text: &str| {
+                let status_name = match status {
+                    Status::Completed => "completed",
+                    Status::Failed => "failed",
+                    Status::Cancelled => "cancelled",
+                };
+                let mut details = vec![("queue_wait_ms".to_owned(), queue_wait_ms.to_string())];
+                if let Some(first) = first_token_ms.get() {
+                    details.push(("first_token_ms".to_owned(), first.to_string()));
+                }
+                telemetry::record(RuntimeEvent {
+                    component: "chat".to_owned(),
+                    operation: "request".to_owned(),
+                    status: status_name.to_owned(),
+                    duration_ms: Some(job.submitted_at.elapsed().as_secs_f64() * 1_000.0),
+                    trace_id: Some(rid.clone()),
+                    details,
+                });
                 let frame = lock(&self.tracker).finish(&rid, session, status, text);
                 if let Some(Frame::Final { content, .. }) = frame {
                     let mut p = payload;
@@ -789,6 +813,9 @@ impl ChatService {
             timeout: self.timeout,
         };
         let mut emit_chunk = |chunk: &str| {
+            if first_token_ms.get().is_none() {
+                first_token_ms.set(Some(job.submitted_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64));
+            }
             if let Some(Frame::Chunk { content, .. }) =
                 lock(&self.tracker).chunk(&rid, session, chunk)
             {
