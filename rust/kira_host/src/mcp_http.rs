@@ -131,7 +131,9 @@ fn response_value(body: &str, content_type: &str, expected_id: u64) -> Result<Va
 
 pub struct HttpTransport {
     url: String,
-    agent: ureq::Agent,
+    host: String,
+    port: u16,
+    addresses: Vec<std::net::SocketAddr>,
     headers: Vec<(String, String)>,
     session_id: Option<String>,
     next_id: u64,
@@ -159,6 +161,25 @@ impl HttpTransport {
         let host = target.host().to_owned();
         let port = target.port();
         let addresses = target.addresses().to_vec();
+        let headers = configured_headers(server)?;
+        Ok(Self {
+            url,
+            host,
+            port,
+            addresses,
+            headers,
+            session_id: None,
+            next_id: 0,
+            timeout,
+            closed: false,
+        })
+    }
+
+    fn agent_for(&self, timeout: Duration) -> ureq::Agent {
+        let host = self.host.clone();
+        let port = self.port;
+        let addresses = self.addresses.clone();
+        let timeout = timeout.min(self.timeout).max(Duration::from_millis(100));
         let resolver = move |netloc: &str| {
             let plain = host.eq_ignore_ascii_case(netloc);
             let host_port = format!("{host}:{port}");
@@ -169,24 +190,14 @@ impl HttpTransport {
                 Err(io::Error::new(io::ErrorKind::PermissionDenied, "unvalidated MCP destination"))
             }
         };
-        let agent = ureq::AgentBuilder::new()
+        ureq::AgentBuilder::new()
             .redirects(0)
             .try_proxy_from_env(false)
             .timeout_connect(Duration::from_secs(8).min(timeout))
             .timeout(timeout)
             .max_idle_connections(0)
             .resolver(resolver)
-            .build();
-        let headers = configured_headers(server)?;
-        Ok(Self {
-            url,
-            agent,
-            headers,
-            session_id: None,
-            next_id: 0,
-            timeout,
-            closed: false,
-        })
+            .build()
     }
 
     fn apply_headers<'a>(&'a self, mut request: ureq::Request) -> ureq::Request {
@@ -261,7 +272,8 @@ impl HttpTransport {
             "params": params
         }))
         .map_err(|_| fail("HTTP MCP request could not be encoded"))?;
-        let request = self.apply_headers(self.agent.post(&self.url));
+        let agent = self.agent_for(timeout);
+        let request = self.apply_headers(agent.post(&self.url));
         let response = match request.send_string(&body) {
             Ok(response) => response,
             Err(ureq::Error::Status(_, response)) => response,
@@ -271,7 +283,6 @@ impl HttpTransport {
         if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
             return Err(fail("request cancelled"));
         }
-        let _ = timeout.min(self.timeout); // Agent enforces the bounded server timeout.
         Ok(result)
     }
 }
@@ -301,7 +312,8 @@ impl Transport for HttpTransport {
             "params": params
         }))
         .map_err(|_| fail("HTTP MCP notification could not be encoded"))?;
-        let request = self.apply_headers(self.agent.post(&self.url));
+        let agent = self.agent_for(self.timeout);
+        let request = self.apply_headers(agent.post(&self.url));
         let response = match request.send_string(&body) {
             Ok(response) => response,
             Err(ureq::Error::Status(_, response)) => response,
@@ -324,10 +336,8 @@ impl Transport for HttpTransport {
             return;
         }
         if self.session_id.is_some() {
-            let mut request = self.agent.delete(&self.url).set("MCP-Protocol-Version", PROTOCOL);
-            if let Some(session) = &self.session_id {
-                request = request.set("MCP-Session-Id", session);
-            }
+            let agent = self.agent_for(self.timeout);
+            let request = self.apply_headers(agent.delete(&self.url));
             let _ = request.call();
         }
         self.closed = true;
