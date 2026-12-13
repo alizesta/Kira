@@ -367,6 +367,72 @@ impl ChatStore for SqliteChatStore {
         Ok(user_text)
     }
 
+    fn replace_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+        new_text: &str,
+        new_turn_id: &str,
+    ) -> Result<(String, u64), String> {
+        // Rewind and replacement append are one SQLite transaction: a failed append
+        // must never leave the original turn and all later messages deleted.
+        let mut con = self.con();
+        let tx = con.transaction().map_err(e)?;
+        let owner: Option<String> = tx
+            .query_row(
+                "SELECT character_id FROM conversations WHERE id=?",
+                [conversation],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(e)?;
+        if owner.as_deref() != Some(character) {
+            return Err("unknown conversation".into());
+        }
+        let first: Option<i64> = tx
+            .query_row(
+                "SELECT MIN(id) FROM messages WHERE character_id=? AND conversation_id=? AND json_valid(metadata) AND json_extract(metadata,'$.turn_id')=?",
+                params![character, conversation, turn],
+                |row| row.get(0),
+            )
+            .map_err(e)?;
+        let Some(first) = first else {
+            return Err("unknown turn".into());
+        };
+        let original: Option<String> = tx
+            .query_row(
+                "SELECT content FROM messages WHERE character_id=? AND conversation_id=? AND role='user' AND json_valid(metadata) AND json_extract(metadata,'$.turn_id')=? ORDER BY id ASC LIMIT 1",
+                params![character, conversation, turn],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(e)?;
+        let replacement = if new_text.trim().is_empty() {
+            original.unwrap_or_default()
+        } else {
+            new_text.to_owned()
+        };
+        tx.execute(
+            "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND id>=?",
+            params![character, conversation, first],
+        )
+        .map_err(e)?;
+        tx.execute(
+            "INSERT INTO messages(role, content, created_at, character_id, conversation_id, metadata, status) VALUES ('user', ?, datetime('now'), ?, ?, ?, 'complete')",
+            params![replacement, character, conversation, json!({"turn_id": new_turn_id}).to_string()],
+        )
+        .map_err(e)?;
+        let id = tx.last_insert_rowid() as u64;
+        tx.execute(
+            "UPDATE conversations SET updated_at=datetime('now') WHERE id=? AND character_id=?",
+            params![conversation, character],
+        )
+        .map_err(e)?;
+        tx.commit().map_err(e)?;
+        Ok((replacement, id))
+    }
+
     fn recent(
         &self,
         character: &str,
@@ -394,6 +460,43 @@ mod path_selection_tests {
     use super::SqliteChatStore;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn replace_turn_rewinds_and_appends_atomically_and_preserves_regenerate_text() {
+        use crate::chat::ChatStore;
+        use serde_json::json;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-replace-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let path = root.join("chat.db");
+        let store = SqliteChatStore::open(&path).expect("open test database");
+        store.create_conversation("kira", "conv-1", "", &json!({})).unwrap();
+        store.append_turn("kira", "conv-1", "user", "original prompt", "turn-1").unwrap();
+        store.append_turn("kira", "conv-1", "assistant", "original answer", "turn-1").unwrap();
+        store.append_turn("kira", "conv-1", "user", "later prompt", "turn-2").unwrap();
+
+        let (edited, _) = store.replace_turn("kira", "conv-1", "turn-1", "edited prompt", "turn-3").unwrap();
+        assert_eq!(edited, "edited prompt");
+        let messages = store.messages("kira", "conv-1", 20, 0).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[0]["content"], "edited prompt");
+
+        // Regenerate with empty text reuses the original user content.
+        store.append_turn("kira", "conv-1", "assistant", "generated answer", "turn-3").unwrap();
+        let (regenerated, _) = store.replace_turn("kira", "conv-1", "turn-3", "", "turn-4").unwrap();
+        assert_eq!(regenerated, "edited prompt");
+
+        // A missing turn fails before deletion; the previous transcript is unchanged.
+        assert!(store.replace_turn("kira", "conv-1", "missing", "must not replace", "turn-5").is_err());
+        let after = store.messages("kira", "conv-1", 20, 0).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0]["content"], "edited prompt");
+
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
 
     #[test]
     fn prefers_legacy_database_then_existing_tauri_database_without_creating_files() {
