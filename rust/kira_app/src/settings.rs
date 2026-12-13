@@ -2457,7 +2457,7 @@ mod tests {
             read.to_string(),
             export.to_string(),
             format!("{events:?}"),
-            service.catalog().to_string(),
+            serde_json::to_string(&service.catalog()).expect("serialize settings catalog"),
         ];
         for surface in surfaces {
             assert!(!surface.contains(std::str::from_utf8(CANARY).unwrap()));
