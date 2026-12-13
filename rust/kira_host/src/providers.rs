@@ -373,10 +373,17 @@ fn register_crud(
     )
 }
 
-struct EnvKey;
-impl KeySource for EnvKey {
+/// Google credentials are stored by the Settings owner; retain the environment
+/// variable as a backwards-compatible fallback for existing developer setups.
+struct GoogleKey {
+    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+}
+
+impl KeySource for GoogleKey {
     fn key(&self) -> Option<String> {
-        std::env::var("GEMINI_API_KEY").ok()
+        (self.secret)("google")
+            .filter(|key| !key.is_empty())
+            .or_else(|| std::env::var("GEMINI_API_KEY").ok().filter(|key| !key.is_empty()))
     }
 }
 
@@ -409,7 +416,7 @@ impl ProviderSwitch {
     ) -> Self {
         Self {
             ollama: OllamaProvider::new(ollama_url),
-            gemini: GeminiProvider::new(gemini_url, Arc::new(EnvKey)),
+            gemini: GeminiProvider::new(gemini_url, Arc::new(GoogleKey { secret: secret.clone() })),
             registry,
             secret,
         }
