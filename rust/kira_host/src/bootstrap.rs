@@ -148,7 +148,15 @@ impl Host {
         if !deleted_ids.contains("mika") {
             seed_profiles.push(default_mika());
         }
-        if !profiles_path.exists() {
+        if profiles_path.exists() {
+            let existing_ids = existing_profile_ids(&profiles_path);
+            legacy_profile_metadata_seeds(
+                &cfg.data_dir,
+                &deleted_ids,
+                &existing_ids,
+                &mut seed_profiles,
+            );
+        } else {
             legacy_profile_seeds(&cfg.data_dir, &deleted_ids, &mut seed_profiles);
         }
         let pservice = CharacterProfileRuntimeService::new_with_seed_profiles(
