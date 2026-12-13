@@ -320,6 +320,19 @@ fn register_crud(
         Box::new(move |r| {
             let id = s(r, "route_id").to_owned();
             let ch = r.payload.get("changes").cloned().unwrap_or_default();
+            for (key, minimum, maximum) in [
+                ("timeout_seconds", 1.0, 600.0),
+                ("cooldown_seconds", 0.0, 3600.0),
+            ] {
+                if let Some(value) = ch.get(key) {
+                    let valid = value.as_f64().is_some_and(|seconds| {
+                        seconds.is_finite() && seconds >= minimum && seconds <= maximum
+                    });
+                    if !valid {
+                        return Err(bad("route timeout/cooldown is outside the supported range"));
+                    }
+                }
+            }
             g.with(|v| {
                 let x = find(v, "routes", "route_id", &id)
                     .ok_or_else(|| bad("unknown or built-in route"))?;
@@ -662,6 +675,7 @@ mod corrupt_registry_tests {
 
         assert!(!registry.is_valid());
         assert_eq!(registry.load_error(), Some("provider registry is corrupt; the original file was preserved"));
+        assert_eq!(registry.route_limits("custom/model"), RouteLimits::default());
         assert_eq!(fs::read(&path).unwrap(), original);
         let result = registry.with(|value| {
             value["providers"].as_array_mut().unwrap().push(json!({"provider_id":"custom-new"}));
@@ -784,6 +798,46 @@ mod route_limits_tests {
                 cooldown: Some(Duration::from_secs_f64(900.25)),
             }
         );
+    }
+
+    #[test]
+    fn update_route_rejects_out_of_range_limits_without_persisting_them() {
+        use kira_ipc::schema::Registry;
+
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let registry = Arc::new(RouteRegistry::open(
+            Vec::new(),
+            directory.path().join("providers_user.json"),
+        ));
+        registry.with(|value| {
+            value["providers"].as_array_mut().unwrap().push(json!({
+                "provider_id": "custom", "enabled": true, "local": false
+            }));
+            value["routes"].as_array_mut().unwrap().push(json!({
+                "route_id": "custom/model", "provider_id": "custom", "model": "model", "enabled": true
+            }));
+            Ok(())
+        }).expect("seed custom route");
+        let registrar: ProviderRegistrar = Arc::new(|_| Ok(()));
+        let retirer: ProviderRetirer = Arc::new(|_| Ok(()));
+        let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer)
+            .expect("register provider commands");
+
+        let response: Value = serde_json::from_str(&dispatcher.dispatch(&json!({
+            "protocol_version": 1,
+            "request_id": "reject-invalid-route-limits",
+            "command": "providers.update_route",
+            "payload": {
+                "route_id": "custom/model",
+                "changes": {"timeout_seconds": 601, "cooldown_seconds": -1}
+            }
+        }).to_string())).unwrap();
+        assert_eq!(response["ok"], false);
+        assert_eq!(registry.route_limits("custom/model"), RouteLimits::default());
+        let route = registry.snapshot()["routes"][0].clone();
+        assert!(route.get("timeout_seconds").is_none());
+        assert!(route.get("cooldown_seconds").is_none());
     }
 
     #[test]
