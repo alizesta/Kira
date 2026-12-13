@@ -257,7 +257,7 @@ mod tests {
         let request = ModelRequest {
             system_prompt: String::new(),
             messages: Vec::new(),
-            repeatable: false,
+            replay_policy: crate::retry::ReplayPolicy::Never,
             timeout: Duration::from_secs(10),
         };
         let mut emit = |_| {};
@@ -295,7 +295,7 @@ mod tests {
         let request = ModelRequest {
             system_prompt: String::new(),
             messages: Vec::new(),
-            repeatable: false,
+            replay_policy: crate::retry::ReplayPolicy::Never,
             timeout: Duration::from_secs(10),
         };
         let mut emit = |_| {};
