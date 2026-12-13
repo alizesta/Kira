@@ -1128,7 +1128,13 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           conversation_id: activeConversationRef.current,
           turn_id: message.turnId
         }, activeCharacterRef.current);
-        const storedAttachments = readTurnAttachments(payload);
+        let storedAttachments;
+        try { storedAttachments = readTurnAttachments(payload); }
+        catch {
+          throw new Error(fa
+            ? "پاسخ بازیابی پیوست‌ها از هسته معتبر نیست."
+            : "Core returned an invalid turn-attachments response.");
+        }
         if (storedAttachments.length !== userMessage.attachmentCount) {
           throw new Error(fa
             ? "محتوای اصلی همه پیوست‌ها در دسترس نیست؛ فایل‌ها را در پیام تازه دوباره بارگذاری کن."
