@@ -269,3 +269,44 @@ pub fn fingerprint(s: &Snapshot) -> String {
     }
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
+
+
+#[cfg(test)]
+mod workspace_boundary_tests {
+    use super::{Workspace, WsError};
+
+    #[test]
+    fn rejects_parent_traversal_absolute_paths_and_sensitive_names() {
+        let root = tempfile::tempdir().expect("workspace root");
+        let workspace = Workspace::open(root.path()).unwrap();
+        assert_eq!(workspace.resolve("../outside.txt"), Err(WsError::Escape));
+        assert_eq!(workspace.resolve(root.path().join("outside.txt").to_str().unwrap()), Err(WsError::Escape));
+        assert_eq!(workspace.resolve(".env"), Err(WsError::Sensitive));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_directory_that_resolves_outside_workspace() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().expect("workspace root");
+        let outside = tempfile::tempdir().expect("outside directory");
+        symlink(outside.path(), root.path().join("escape")).expect("create symlink");
+        let workspace = Workspace::open(root.path()).unwrap();
+        assert_eq!(workspace.resolve("escape/secret.txt"), Err(WsError::Escape));
+        assert!(workspace.write("escape/created.txt", "must not escape").is_err());
+        assert!(!outside.path().join("created.txt").exists());
+    }
+
+    #[test]
+    fn bounded_workspace_write_replace_read_and_delete_stay_inside_root() {
+        let root = tempfile::tempdir().expect("workspace root");
+        let workspace = Workspace::open(root.path()).unwrap();
+        workspace.write("src/main.rs", "fn main() {}").unwrap();
+        assert_eq!(workspace.read("src/main.rs", 1024).unwrap(), "fn main() {}");
+        workspace.replace("src/main.rs", "main", "kira").unwrap();
+        assert_eq!(workspace.read("src/main.rs", 1024).unwrap(), "fn kira() {}");
+        workspace.delete("src/main.rs").unwrap();
+        assert_eq!(workspace.read("src/main.rs", 1024), Err(WsError::NotFound));
+    }
+}
