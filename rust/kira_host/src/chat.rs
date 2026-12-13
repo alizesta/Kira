@@ -1302,11 +1302,12 @@ mod attachment_bound_tests {
 
     #[test]
     fn rejects_unsupported_extensions_paths_and_binary_control_bytes() {
-        assert!(checked_file_text(&json!({"name":"payload.exe","text":"hello"}), &mut 0).is_err());
-        assert!(checked_file_text(&json!({"name":"../notes.txt","text":"hello"}), &mut 0).is_err());
-        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello\\0world"}), &mut 0).is_err());
+        let mut total = 0;
+        assert!(checked_file_text(&json!({"name":"payload.exe","text":"hello"}), &mut total).is_err());
+        assert!(checked_file_text(&json!({"name":"../notes.txt","text":"hello"}), &mut total).is_err());
+        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello\\0world"}), &mut total).is_err());
         assert!(checked_attachment_name("C:\\temp\\notes.txt").is_err());
-        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut 0).is_ok());
+        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut total).is_ok());
     }
 }
 
