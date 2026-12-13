@@ -84,15 +84,15 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
             return Err(format!("legacy chat database is missing required messages.{required}"));
         }
     }
-    let id_type: String = con
+    let (id_type, id_primary_key): (String, i64) = con
         .query_row(
-            "SELECT type FROM pragma_table_info('messages') WHERE lower(name)='id'",
+            "SELECT type, pk FROM pragma_table_info('messages') WHERE lower(name)='id'",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(e)?;
-    if !id_type.to_ascii_uppercase().contains("INT") {
-        return Err("legacy chat message IDs are not integer-compatible".into());
+    if !id_type.to_ascii_uppercase().contains("INT") || id_primary_key != 1 {
+        return Err("legacy chat message IDs are not integer primary keys".into());
     }
 
     let has_legacy_character = message_columns.contains("character");
@@ -871,6 +871,121 @@ mod path_selection_tests {
         assert_eq!(oldest[0]["content"], "message-1");
         assert!(store.messages_before("ren", "conv-1", 2, cursor).is_err());
         drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
+
+    #[test]
+    fn migrates_legacy_python_messages_transactionally_and_idempotently() {
+        use rusqlite::Connection;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-legacy-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let path = root.join("kira_memory.sqlite3");
+        {
+            let legacy = Connection::open(&path).expect("legacy database");
+            legacy.execute_batch(
+                "CREATE TABLE messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    timestamp TEXT,
+                    character TEXT
+                );
+                INSERT INTO messages(role, content, timestamp, character)
+                VALUES ('user', 'legacy Ren transcript', '2026-12-12T10:00:00Z', 'ren');
+                PRAGMA user_version=0;"
+            ).expect("create legacy Python schema");
+        }
+
+        let store = SqliteChatStore::open(&path).expect("migrate compatible legacy database");
+        drop(store);
+        {
+            let migrated = Connection::open(&path).expect("reopen migrated database");
+            let (version, character, conversation, content, created_at): (i64, String, String, String, String) =
+                migrated.query_row(
+                    "SELECT (SELECT user_version FROM pragma_user_version), character_id, conversation_id, content, created_at FROM messages",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                ).expect("read migrated message");
+            assert_eq!(version, 2);
+            assert_eq!(character, "ren");
+            assert_eq!(conversation, "legacy-import-ren");
+            assert_eq!(content, "legacy Ren transcript");
+            assert_eq!(created_at, "2026-12-12T10:00:00Z");
+            let conversations: i64 = migrated.query_row("SELECT count(*) FROM conversations", [], |row| row.get(0)).unwrap();
+            assert_eq!(conversations, 1);
+        }
+
+        let reopened = SqliteChatStore::open(&path).expect("reopen migrated database idempotently");
+        drop(reopened);
+        let migrated = Connection::open(&path).expect("inspect idempotent migration");
+        let messages: i64 = migrated.query_row("SELECT count(*) FROM messages", [], |row| row.get(0)).unwrap();
+        let conversations: i64 = migrated.query_row("SELECT count(*) FROM conversations", [], |row| row.get(0)).unwrap();
+        assert_eq!((messages, conversations), (1, 1));
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
+    #[test]
+    fn upgrades_version_one_receipts_without_rewriting_messages() {
+        use rusqlite::Connection;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-v1-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let path = root.join("chat.db");
+        {
+            let old = Connection::open(&path).expect("version one database");
+            for sql in super::DDL {
+                old.execute(sql, []).expect("create version one schema");
+            }
+            old.execute(
+                "INSERT INTO messages(role, content, character_id, conversation_id) VALUES ('user', 'v1 message', 'kira', 'conv-v1')",
+                [],
+            ).unwrap();
+            old.execute(
+                "INSERT INTO conversations(id, character_id, title, created_at, updated_at) VALUES ('conv-v1', 'kira', '', datetime('now'), datetime('now'))",
+                [],
+            ).unwrap();
+            old.execute("DROP TABLE persistence_receipts", []).unwrap();
+            old.execute("PRAGMA user_version=1", []).unwrap();
+        }
+        let store = SqliteChatStore::open(&path).expect("upgrade version one");
+        drop(store);
+        let upgraded = Connection::open(&path).expect("inspect upgraded database");
+        let version: i64 = upgraded.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        let receipt_table: i64 = upgraded.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='persistence_receipts'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        let content: String = upgraded.query_row("SELECT content FROM messages", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, 2);
+        assert_eq!(receipt_table, 1);
+        assert_eq!(content, "v1 message");
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
+    #[test]
+    fn rejects_unknown_legacy_schema_without_mutating_it() {
+        use rusqlite::Connection;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-unknown-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let path = root.join("kira_memory.sqlite3");
+        {
+            let unknown = Connection::open(&path).expect("unknown database");
+            unknown.execute_batch("CREATE TABLE messages (id INTEGER PRIMARY KEY, content TEXT); PRAGMA user_version=0;").unwrap();
+        }
+        let error = SqliteChatStore::open(&path).expect_err("unknown schema must fail closed");
+        assert!(error.contains("messages.role"));
+        let unchanged = Connection::open(&path).expect("reopen untouched database");
+        let columns: i64 = unchanged.query_row("SELECT count(*) FROM pragma_table_info('messages')", [], |row| row.get(0)).unwrap();
+        let version: i64 = unchanged.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        assert_eq!(columns, 2);
+        assert_eq!(version, 0);
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
 
