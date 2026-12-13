@@ -45,6 +45,9 @@ jobs:
           workspaces: |
             ui/src-tauri -> target
 
+      - name: Run focused Rust security and storage tests
+        run: cargo test --manifest-path rust/Cargo.toml -p kira-app -p kira-host -p kira-kode
+
       - name: Install UI dependencies
         working-directory: ui
         run: npm ci --no-audit --no-fund
