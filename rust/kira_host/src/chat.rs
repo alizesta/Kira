@@ -531,6 +531,7 @@ impl ChatService {
             }
             Ok(Submission::Full) | Err(_) => {
                 let _ = self.registry.finish(&request_id, Outcome::Failed);
+                let _ = self.sessions.untrack_request(&scope, &request_id);
                 Err(IpcError::new(
                     "rate_limited",
                     "This session has too many pending messages",
@@ -566,6 +567,7 @@ impl ChatService {
                     self.emit(kind, job, p);
                 }
                 let _ = self.registry.finish(&job.request_id, outcome);
+                let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
             };
         if job.token.is_cancelled() {
             return finish(
