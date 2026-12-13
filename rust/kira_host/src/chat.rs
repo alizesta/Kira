@@ -1089,7 +1089,8 @@ mod attachment_bound_tests {
         assert_eq!(total, 5);
 
         let oversized = json!({"text": "x".repeat(MAX_FILE_TEXT_BYTES + 1)});
-        assert!(checked_file_text(&oversized, &mut 0usize).is_err());
+        let mut oversized_total = 0;
+        assert!(checked_file_text(&oversized, &mut oversized_total).is_err());
 
         let mut total = 0;
         let chunk = "x".repeat(MAX_TURN_FILE_TEXT_BYTES / 2 + 1);
