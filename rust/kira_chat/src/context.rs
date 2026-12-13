@@ -353,3 +353,44 @@ fn fit_history(messages: &mut Vec<Message>, budget: usize, removed: &mut Vec<Mes
     }
     dropped
 }
+
+
+#[cfg(test)]
+mod attachment_context_tests {
+    use super::{apply_turn_attachment, AttachedFile, Message, TurnExtra};
+
+    #[test]
+    fn extracted_text_file_content_reaches_the_latest_user_prompt() {
+        let mut messages = vec![Message::new("user", "")];
+        let extra = TurnExtra {
+            files: vec![AttachedFile {
+                name: "main.rs".into(),
+                text: "fn main() { println!(\"Kira\"); }".into(),
+                truncated: false,
+            }],
+            ..TurnExtra::default()
+        };
+        apply_turn_attachment(&mut messages, Some(&extra));
+        assert!(messages[0].content.contains("main.rs"));
+        assert!(messages[0].content.contains("fn main()"));
+        assert!(messages[0].content.contains("println!(\"Kira\")"));
+    }
+
+    #[test]
+    fn extracted_text_file_content_respects_the_context_character_limit() {
+        let mut messages = vec![Message::new("user", "Review this source")];
+        let extra = TurnExtra {
+            files: vec![AttachedFile {
+                name: "large.txt".into(),
+                text: "abcdef".into(),
+                truncated: false,
+            }],
+            max_file_chars: Some(3),
+            ..TurnExtra::default()
+        };
+        apply_turn_attachment(&mut messages, Some(&extra));
+        assert!(messages[0].content.contains("abc"));
+        assert!(messages[0].content.contains("بقیه‌ی فایل بریده شد"));
+        assert!(!messages[0].content.contains("abcdef"));
+    }
+}
