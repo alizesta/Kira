@@ -8,7 +8,8 @@ use crate::store::{NewsStore, Post, CHARACTERS};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
 
 const PENDING_LIMIT: usize = 8;
 
@@ -25,6 +26,9 @@ pub struct NewsService {
     refreshing: Mutex<BTreeSet<String>>,
     /// Model inference is serialized across characters (no three simultaneous loads).
     generation: Mutex<()>,
+    scheduler_stop: Arc<(Mutex<bool>, Condvar)>,
+    scheduler: Mutex<Option<JoinHandle<()>>>,
+    refresh_workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -47,6 +51,9 @@ impl NewsService {
             clock,
             refreshing: Mutex::new(BTreeSet::new()),
             generation: Mutex::new(()),
+            scheduler_stop: Arc::new((Mutex::new(false), Condvar::new())),
+            scheduler: Mutex::new(None),
+            refresh_workers: Mutex::new(Vec::new()),
         }))
     }
 
@@ -83,25 +90,53 @@ impl NewsService {
             .collect()
     }
 
-    /// Background scheduler: every `tick` it starts refreshes for due characters. The thread holds only a
-    /// weak reference, so it ends by itself when the service is dropped.
+    /// Starts one tracked scheduler. Its condition variable makes shutdown immediate instead
+    /// of waiting for the next polling tick; the worker holds only a Weak service reference.
     pub fn spawn_scheduler(
         self: &Arc<Self>,
         interval_secs: f64,
         tick: std::time::Duration,
     ) -> bool {
+        let mut slot = self.scheduler.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.is_some() {
+            return true;
+        }
+        if let Ok(mut stop) = self.scheduler_stop.0.lock() {
+            *stop = false;
+        }
         let weak = Arc::downgrade(self);
-        std::thread::Builder::new()
+        let stop = Arc::clone(&self.scheduler_stop);
+        let spawned = thread::Builder::new()
             .name("kira-news-scheduler".into())
-            .spawn(move || loop {
-                std::thread::sleep(tick);
-                let Some(me) = weak.upgrade() else { return };
-                let now = (me.clock)();
-                for c in me.due(now, interval_secs) {
-                    me.refresh_async(c);
+            .spawn(move || {
+                let outcome = catch_unwind(AssertUnwindSafe(|| loop {
+                    let (lock, wake) = &*stop;
+                    let state = lock.lock().unwrap_or_else(|p| p.into_inner());
+                    let (state, _) = wake
+                        .wait_timeout_while(state, tick, |stopped| !*stopped)
+                        .unwrap_or_else(|p| p.into_inner());
+                    if *state {
+                        break;
+                    }
+                    let Some(me) = weak.upgrade() else { break };
+                    let now = (me.clock)();
+                    for character in me.due(now, interval_secs) {
+                        me.refresh_async(character);
+                    }
+                }));
+                if outcome.is_err() {
+                    let (lock, wake) = &*stop;
+                    *lock.lock().unwrap_or_else(|p| p.into_inner()) = true;
+                    wake.notify_all();
                 }
-            })
-            .is_ok()
+            });
+        match spawned {
+            Ok(worker) => {
+                *slot = Some(worker);
+                true
+            }
+            Err(_) => false,
+        }
     }
 
     /// Starts a background refresh; false when unknown, or one is already running.
@@ -119,7 +154,7 @@ impl NewsService {
         }
         let me = Arc::clone(self);
         let c = character.to_owned();
-        let spawned = std::thread::Builder::new()
+        let spawned = thread::Builder::new()
             .name(format!("kira-news-{c}"))
             .spawn(move || {
                 let outcome = catch_unwind(AssertUnwindSafe(|| me.refresh_character(&c)));
@@ -133,13 +168,26 @@ impl NewsService {
                 // A panic must never leave the character permanently marked refreshing.
                 me.refreshing.lock().unwrap_or_else(|p| p.into_inner()).remove(&c);
             });
-        if spawned.is_err() {
-            if let Ok(mut r) = self.refreshing.lock() {
-                r.remove(character);
+        match spawned {
+            Ok(worker) => {
+                let mut workers = self.refresh_workers.lock().unwrap_or_else(|p| p.into_inner());
+                let mut retained = Vec::with_capacity(workers.len() + 1);
+                for finished in workers.drain(..) {
+                    if finished.is_finished() {
+                        let _ = finished.join();
+                    } else {
+                        retained.push(finished);
+                    }
+                }
+                retained.push(worker);
+                *workers = retained;
+                true
             }
-            return false;
+            Err(_) => {
+                self.refreshing.lock().unwrap_or_else(|p| p.into_inner()).remove(character);
+                false
+            }
         }
-        true
     }
 
     fn generate(
@@ -210,6 +258,37 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
         RefreshReport {
             posts: count,
             errors,
+        }
+    }
+}
+
+
+impl Drop for NewsService {
+    fn drop(&mut self) {
+        let (lock, wake) = &*self.scheduler_stop;
+        *lock.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        wake.notify_all();
+
+        let current = thread::current().id();
+        if let Some(scheduler) = self.scheduler
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            // The last Weak-upgraded Arc can be released on the scheduler itself.
+            if scheduler.thread().id() != current {
+                let _ = scheduler.join();
+            }
+        }
+        for worker in self.refresh_workers
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .drain(..)
+        {
+            // A refresh worker can release the final Arc and therefore run this Drop.
+            if worker.thread().id() != current {
+                let _ = worker.join();
+            }
         }
     }
 }
