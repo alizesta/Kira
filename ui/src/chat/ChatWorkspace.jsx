@@ -67,13 +67,16 @@ const SUPPORTED_ATTACHMENT_EXTENSIONS = new Set([
   ".txt", ".md", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".log", ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx",
   ".html", ".htm", ".css", ".scss", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".bat", ".cmd",
   ".ps1", ".sh", ".sql", ".java", ".kt", ".kts", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".php",
-  ".rb", ".swift", ".dart", ".vue", ".svelte", ".gradle", ".properties", ".pdf", ".docx", ".zip"
+  ".rb", ".swift", ".dart", ".vue", ".svelte", ".gradle", ".properties"
 ]);
 const MAX_ATTACHMENT_COUNT = 5;
-const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
-const MAX_IMAGE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-const MAX_FILE_ATTACHMENT_BYTES = 50 * 1024 * 1024;
-const ATTACHMENT_ACCEPT = "image/*,.txt,.md,.rst,.json,.jsonl,.csv,.tsv,.log,.py,.pyi,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.bat,.cmd,.ps1,.sh,.sql,.java,.kt,.kts,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb,.swift,.dart,.vue,.svelte,.gradle,.properties,.pdf,.docx,.zip";
+// The IPC envelope is capped at 8 MiB. Keep attachment JSON comfortably below
+// that cap after image base64 expansion and the surrounding Chat payload.
+const MAX_ATTACHMENT_TOTAL_BYTES = 3 * 1024 * 1024;
+const MAX_IMAGE_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const MAX_ATTACHMENT_WIRE_BYTES = 5 * 1024 * 1024;
+const ATTACHMENT_ACCEPT = "image/*,.txt,.md,.rst,.json,.jsonl,.csv,.tsv,.log,.py,.pyi,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.bat,.cmd,.ps1,.sh,.sql,.java,.kt,.kts,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb,.swift,.dart,.vue,.svelte,.gradle,.properties";
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -87,6 +90,14 @@ function readFileAsBase64(file) {
     };
     reader.readAsDataURL(file);
   });
+}
+
+async function readFileAsText(file) {
+  try {
+    return await file.text();
+  } catch {
+    throw new Error("Could not extract text from " + file.name);
+  }
 }
 
 function normalizeMessage(item, index) {
@@ -829,17 +840,25 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         }
         addedBytes += file.size;
         if (existingBytes + addedBytes > MAX_ATTACHMENT_TOTAL_BYTES) {
-          throw new Error(fa ? "مجموع پیوست‌ها نباید بیشتر از ۵۰ مگابایت باشد." : "Combined attachments must not exceed 50 MB.");
+          throw new Error(fa ? "مجموع پیوست‌ها نباید بیشتر از ۳ مگابایت باشد." : "Combined attachments must not exceed 3 MB.");
         }
-        const b64 = await readFileAsBase64(file);
-        added.push({
+        const b64 = kind === "image" ? await readFileAsBase64(file) : "";
+        const text = kind === "file" ? await readFileAsText(file) : "";
+        const attachment = {
           id: "attachment-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
           name: file.name,
           kind,
           b64,
+          text,
           size: file.size,
-          mime: file.type || (kind === "image" ? "image/*" : "application/octet-stream")
-        });
+          mime: file.type || (kind === "image" ? "image/*" : "text/plain")
+        };
+        const candidate = [...attachments, ...added, attachment];
+        const wireBytes = new TextEncoder().encode(JSON.stringify(candidate)).byteLength;
+        if (wireBytes > MAX_ATTACHMENT_WIRE_BYTES) {
+          throw new Error(fa ? "حجم دادهٔ پیوست پس از کدگذاری از حد مجاز بیشتر است." : "Encoded attachments exceed the IPC size budget.");
+        }
+        added.push(attachment);
       }
       setAttachments(current => [...current, ...added]);
       setError("");
@@ -885,7 +904,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const b64 = String(captured?.b64 || "");
       const size = Number(captured?.size || 0);
       const total = attachments.reduce((sum, item) => sum + item.size, 0);
-      if (!b64 || !size || size > MAX_IMAGE_ATTACHMENT_BYTES || total + size > MAX_ATTACHMENT_TOTAL_BYTES) {
+      if (!b64 || !size || size > MAX_IMAGE_ATTACHMENT_BYTES || total + size > MAX_ATTACHMENT_TOTAL_BYTES
+        || new TextEncoder().encode(JSON.stringify([...attachments, { kind: "image", b64 }])).byteLength > MAX_ATTACHMENT_WIRE_BYTES) {
         throw new Error(fa ? "تصویر گرفته‌شده از محدودیت حجم پیوست بیشتر است." : "Captured image exceeds the attachment size limit.");
       }
       setAttachments(current => [...current, {
