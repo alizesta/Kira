@@ -98,12 +98,13 @@ impl NewsService {
         tick: std::time::Duration,
     ) -> bool {
         let mut slot = self.scheduler.lock().unwrap_or_else(|p| p.into_inner());
-        if slot.is_some() {
+        if slot.as_ref().is_some_and(|worker| !worker.is_finished()) {
             return true;
         }
-        if let Ok(mut stop) = self.scheduler_stop.0.lock() {
-            *stop = false;
+        if let Some(finished) = slot.take() {
+            let _ = finished.join();
         }
+        *self.scheduler_stop.0.lock().unwrap_or_else(|p| p.into_inner()) = false;
         let weak = Arc::downgrade(self);
         let stop = Arc::clone(&self.scheduler_stop);
         let spawned = thread::Builder::new()
@@ -290,5 +291,37 @@ impl Drop for NewsService {
                 let _ = worker.join();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod worker_lifecycle_tests {
+    use super::*;
+    use std::time::Instant;
+
+    struct EmptyGenerator;
+
+    impl PostGenerator for EmptyGenerator {
+        fn generate(&self, _character: &str, _system: &str, _user: &str) -> Result<String, String> {
+            Ok(r#"{"posts":[]}"#.to_owned())
+        }
+    }
+
+    #[test]
+    fn dropping_news_service_wakes_and_joins_its_scheduler_without_waiting_for_tick() {
+        let directory = tempfile::tempdir().expect("temporary news data directory");
+        let service = NewsService::open(
+            directory.path(),
+            Guard::offline(),
+            Arc::new(EmptyGenerator),
+            Arc::new(|| 1_000.0),
+        )
+        .expect("open news service");
+        assert!(service.spawn_scheduler(3_600.0, std::time::Duration::from_secs(60)));
+        assert!(service.scheduler.lock().unwrap().is_some());
+
+        let started = Instant::now();
+        drop(service);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }
