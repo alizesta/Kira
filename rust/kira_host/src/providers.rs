@@ -3,10 +3,15 @@
 //! a driver for them exists (KRP-018), so adding one cannot widen network reach.
 use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
 use kira_chat::route::{Kind, Route};
+use kira_chat::gateway::{ModelProvider, ModelRequest};
+use kira_chat::retry::ProviderError;
+use kira_providers::gemini::{GeminiProvider, KeySource};
+use kira_providers::ollama::OllamaProvider;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 fn bad(m: &str) -> IpcError {
@@ -281,6 +286,112 @@ fn register_crud(
             })
         }),
     )
+}
+
+struct EnvKey;
+impl KeySource for EnvKey {
+    fn key(&self) -> Option<String> {
+        std::env::var("GEMINI_API_KEY").ok()
+    }
+}
+
+/// Routes a request to the driver that matches the route's provider.
+pub(crate) struct ProviderSwitch {
+    ollama: OllamaProvider,
+    gemini: GeminiProvider,
+    registry: Arc<RouteRegistry>,
+    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+}
+
+/// API key of one user provider, fetched per call from the Settings owner.
+struct ProviderKey {
+    provider: String,
+    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+}
+
+impl KeySource for ProviderKey {
+    fn key(&self) -> Option<String> {
+        (self.secret)(&self.provider)
+    }
+}
+
+impl ProviderSwitch {
+    pub(crate) fn new(
+        ollama_url: &str,
+        gemini_url: &str,
+        registry: Arc<RouteRegistry>,
+        secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    ) -> Self {
+        Self {
+            ollama: OllamaProvider::new(ollama_url),
+            gemini: GeminiProvider::new(gemini_url, Arc::new(EnvKey)),
+            registry,
+            secret,
+        }
+    }
+
+    /// Picks the driver for the route's provider and runs one (tool-aware) turn.
+    fn turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[kira_chat::gateway::ToolSpec],
+        history: &[kira_chat::gateway::ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<kira_chat::gateway::TurnOutput, ProviderError> {
+        match route.provider.as_str() {
+            "ollama" => self.ollama.stream_turn(route, q, tools, history, cancel, emit),
+            "google" => self.gemini.stream_turn(route, q, tools, history, cancel, emit),
+            other => match self.registry.user_provider(other) {
+                // user-added providers speak the OpenAI-compatible protocol
+                Some((url, local)) => {
+                    let keys = Arc::new(ProviderKey {
+                        provider: other.to_owned(),
+                        secret: self.secret.clone(),
+                    });
+                    // the Anthropic API host speaks its own protocol; everything else is OpenAI-compatible
+                    let anthropic = url
+                        .split("://")
+                        .nth(1)
+                        .and_then(|r| r.split(['/', ':']).next())
+                        .is_some_and(|h| h.eq_ignore_ascii_case("api.anthropic.com"));
+                    if anthropic {
+                        kira_providers::anthropic::AnthropicProvider::new(&url, keys)
+                            .stream_turn(route, q, tools, history, cancel, emit)
+                    } else {
+                        kira_providers::openai::OpenAiProvider::new(&url, keys, !local)
+                            .stream_turn(route, q, tools, history, cancel, emit)
+                    }
+                }
+                None => Err(ProviderError::new("no_route", "unknown provider", false)),
+            },
+        }
+    }
+}
+
+impl ModelProvider for ProviderSwitch {
+    fn stream(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<String, ProviderError> {
+        self.turn(route, q, &[], &[], cancel, emit).map(|o| o.text)
+    }
+
+    fn stream_turn(
+        &self,
+        route: &Route,
+        q: &ModelRequest,
+        tools: &[kira_chat::gateway::ToolSpec],
+        history: &[kira_chat::gateway::ToolExchange],
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<kira_chat::gateway::TurnOutput, ProviderError> {
+        self.turn(route, q, tools, history, cancel, emit)
+    }
 }
 
 pub fn register<A>(
