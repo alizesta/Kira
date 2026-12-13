@@ -110,6 +110,7 @@ pub trait ChatStore: Send + Sync {
         turn: &str,
         new_text: &str,
         new_turn_id: &str,
+        allow_empty: bool,
     ) -> Result<(String, u64), String> {
         let original = self.rewind_turn(character, conversation, turn)?;
         let text = if new_text.trim().is_empty() {
@@ -117,6 +118,9 @@ pub trait ChatStore: Send + Sync {
         } else {
             new_text.to_owned()
         };
+        if text.trim().is_empty() && !allow_empty {
+            return Err("unknown turn".into());
+        }
         let id = self.append_turn(character, conversation, "user", &text, new_turn_id)?;
         Ok((text, id))
     }
@@ -661,23 +665,26 @@ impl ChatService {
             );
         }
         let mut user_text = job.text.clone();
-        if job.replaces.is_some()
-            && user_text.trim().is_empty()
-            && job.files.is_empty()
-            && job.images.is_empty()
-        {
-            return finish(
-                Status::Failed,
-                "request_failed",
-                json!({"code": "unknown_turn"}),
-                Outcome::Failed,
-                "",
-            );
-        }
         let saved = if let Some(turn) = &job.replaces {
-            match self.store.replace_turn(character, &job.conversation, turn, &user_text, &rid) {
+            match self.store.replace_turn(
+                character,
+                &job.conversation,
+                turn,
+                &user_text,
+                &rid,
+                !job.files.is_empty() || !job.images.is_empty(),
+            ) {
                 Ok((replacement_text, id)) => {
                     user_text = replacement_text;
+                    if user_text.trim().is_empty() && job.files.is_empty() && job.images.is_empty() {
+                        return finish(
+                            Status::Failed,
+                            "request_failed",
+                            json!({"code": "unknown_turn"}),
+                            Outcome::Failed,
+                            "",
+                        );
+                    }
                     Ok(id)
                 }
                 Err(error) => Err(error),
