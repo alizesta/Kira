@@ -155,7 +155,7 @@ fn aggregate_restore_preserves_current_profile_metadata_but_rejects_identity_ver
     assert!(matches!(
         strict_target.restore_aggregate_json(&kira, &payload, T0 + 20.0),
         Err(AggregateSnapshotError::Snapshot(
-            kira_emotional_engine::snapshot::SnapshotError::IdentityChanged
+            kira_emotional_engine::SnapshotError::IdentityChanged
         ))
     ));
 }
