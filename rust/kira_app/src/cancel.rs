@@ -153,6 +153,20 @@ impl RequestRegistry {
         n
     }
 
+    /// Drops finished entries once more than `limit` of them pile up. Recent outcomes stay
+    /// queryable; a long-running Host no longer grows without bound.
+    pub fn reap_finished_over(&self, limit: usize) -> usize {
+        let finished = lock(&self.entries)
+            .values()
+            .filter(|v| v.outcome.is_some())
+            .count();
+        if finished > limit {
+            self.reap()
+        } else {
+            0
+        }
+    }
+
     /// Drops finished entries so the registry stays bounded.
     pub fn reap(&self) -> usize {
         let mut e = lock(&self.entries);
