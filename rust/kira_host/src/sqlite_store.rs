@@ -341,7 +341,8 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
 impl SqliteChatStore {
     /// Resolve the existing transcript database without hiding user history behind a new file.
     /// Prefer the legacy Python-compatible name when both stores exist; retain chat.db as the
-    /// fallback for installations created by the earlier Tauri host.
+    /// fallback for installations created by the earlier Tauri host. If both exist, legacy wins
+    /// and chat.db is left untouched; the files are never silently merged or deleted.
     pub fn preferred_path(data_dir: &Path) -> PathBuf {
         let legacy = data_dir.join("kira_memory.sqlite3");
         if legacy.is_file() {
@@ -352,6 +353,11 @@ impl SqliteChatStore {
             return tauri;
         }
         legacy
+    }
+
+    /// True when both historical transcript databases exist and the legacy file will win.
+    pub fn has_dual_database_conflict(data_dir: &Path) -> bool {
+        data_dir.join("kira_memory.sqlite3").is_file() && data_dir.join("chat.db").is_file()
     }
 
     pub fn open(path: &Path) -> Result<Self, String> {
