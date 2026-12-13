@@ -378,8 +378,11 @@ impl NewsStore {
         offset: usize,
         now: f64,
     ) -> Result<Vec<Post>, String> {
-        if !CHARACTERS.contains(&character) || !self.path.exists() {
-            return Ok(vec![]);
+        if !CHARACTERS.contains(&character) {
+            return Err("unknown news character".into());
+        }
+        if !self.path.is_file() {
+            return Err("news database file is missing".into());
         }
         let db = self.db()?;
         let mut st = db
