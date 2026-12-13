@@ -14,16 +14,99 @@ use std::time::Duration;
 mod data_dir;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use serde_json::Value;
+use kira_ipc::envelope::{error_response, IpcError};
+use serde_json::{json, Value};
 use tauri::{Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
 
+fn companion_command_allowed(
+    command: &str,
+    payload: &Value,
+    envelope_character: Option<&str>,
+    active_character: Option<&str>,
+) -> bool {
+    let Some(object) = payload.as_object() else { return false };
+    match command {
+        "settings.get" => {
+            envelope_character.is_none()
+                && object.len() == 1
+                && object.get("keys").and_then(Value::as_array).is_some_and(|keys| {
+                    keys.len() == 1 && keys[0].as_str() == Some("active_character_id")
+                })
+        }
+        "character.list" | "voice.status" => envelope_character.is_none() && object.is_empty(),
+        "emotion.current" => {
+            let Some(character) = object.get("character_id").and_then(Value::as_str) else {
+                return false;
+            };
+            object.len() == 1
+                && envelope_character == Some(character)
+                && active_character == Some(character)
+        }
+        _ => false,
+    }
+}
+
+fn companion_active_character(host: &Host) -> Option<String> {
+    let request = json!({
+        "protocol_version": 1,
+        "request_id": "companion-policy-active-character",
+        "command": "settings.get",
+        "payload": {"keys": ["active_character_id"]}
+    }).to_string();
+    let response: Value = serde_json::from_str(&host.handle(&request)).ok()?;
+    if response.get("ok").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    response.pointer("/payload/values/active_character_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+fn window_denied(raw_json: &str) -> String {
+    let request_id = serde_json::from_str::<Value>(raw_json).ok()
+        .and_then(|value| value.get("request_id").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    let error = IpcError::new(
+        "window_forbidden",
+        "This command is not available from the companion window.",
+        false,
+    );
+    error_response(&request_id, &error).to_string()
+}
+
 #[tauri::command]
-fn kira_host_dispatch(host: State<'_, Arc<Host>>, raw_json: String) -> String {
-    host.handle(&raw_json)
+fn kira_host_dispatch(
+    host: State<'_, Arc<Host>>,
+    window: tauri::WebviewWindow,
+    raw_json: String,
+) -> String {
+    match window.label() {
+        "main" => host.handle(&raw_json),
+        "companion" => {
+            let request = match serde_json::from_str::<Value>(&raw_json) {
+                Ok(value) => value,
+                Err(_) => return window_denied(&raw_json),
+            };
+            let command = request.get("command").and_then(Value::as_str).unwrap_or("");
+            let payload = request.get("payload").cloned().unwrap_or(Value::Null);
+            let envelope_character = request.get("character_id").and_then(Value::as_str);
+            let active_character = if command == "emotion.current" {
+                companion_active_character(host.inner().as_ref())
+            } else {
+                None
+            };
+            if companion_command_allowed(command, &payload, envelope_character, active_character.as_deref()) {
+                host.handle(&raw_json)
+            } else {
+                window_denied(&raw_json)
+            }
+        }
+        _ => window_denied(&raw_json),
+    }
 }
 
 #[tauri::command]
@@ -432,5 +515,50 @@ mod tests {
             monitor_size,
         );
         assert_eq!(overflow, tauri::PhysicalPosition::new(-300, 660));
+    }
+}
+
+
+#[cfg(test)]
+mod companion_dispatch_policy_tests {
+    use super::companion_command_allowed;
+    use serde_json::json;
+
+    #[test]
+    fn companion_allows_only_read_only_surface_commands() {
+        assert!(companion_command_allowed("settings.get", &json!({"keys":["active_character_id"]}), None, None));
+        assert!(companion_command_allowed("character.list", &json!({}), None, None));
+        assert!(companion_command_allowed("voice.status", &json!({}), None, None));
+        assert!(!companion_command_allowed("settings.get", &json!({"keys":["api_key"]}), None, None));
+        assert!(!companion_command_allowed("chat.submit_message", &json!({}), None, None));
+        assert!(!companion_command_allowed("providers.remove_provider", &json!({"provider_id":"custom-x"}), None, None));
+    }
+
+    #[test]
+    fn companion_emotion_reads_are_bound_to_the_host_active_character() {
+        assert!(companion_command_allowed(
+            "emotion.current",
+            &json!({"character_id":"mika"}),
+            Some("mika"),
+            Some("mika")
+        ));
+        assert!(!companion_command_allowed(
+            "emotion.current",
+            &json!({"character_id":"ren"}),
+            Some("ren"),
+            Some("mika")
+        ));
+        assert!(!companion_command_allowed(
+            "emotion.current",
+            &json!({"character_id":"mika","include_private":true}),
+            Some("mika"),
+            Some("mika")
+        ));
+        assert!(!companion_command_allowed(
+            "emotion.current",
+            &json!({"character_id":"mika"}),
+            Some("ren"),
+            Some("mika")
+        ));
     }
 }
