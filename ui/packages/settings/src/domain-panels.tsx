@@ -960,15 +960,8 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [allowKind, setAllowKind] = useState("exe");
   const [allowValue, setAllowValue] = useState("");
   const [consent, setConsent] = useState(false);
-  const [stream, setStream] = useState<Dict>({ state: "stopped" });
   const [audio, setAudio] = useState<Dict>({ running: false, peak: 0 });
   const audioPollInFlight = useRef(false);
-
-  const refreshStream = useCallback(async () => {
-    setStream(asRecord(await client.call("eye_stream.state")));
-  }, [client]);
-
-  useEffect(() => { void refreshStream().catch(() => undefined); }, [refreshStream]);
 
   // Poll only while loopback runs. A slow IPC response must never overlap
   // the next tick, and a response after deactivation must not mutate view state.
@@ -995,23 +988,6 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     setStatus("");
     try { await action(); } catch (error) { setStatus(errorMessage(error, fa)); } finally { setBusy(false); }
   };
-  const startStream = () => run(async () => {
-    await client.call("eye_stream.start", { user_confirmed: true });
-    await refreshStream();
-    setStatus(fa ? "پخش زندهٔ Eye شروع شد." : "Eye stream started.");
-  });
-  const stopStream = () => run(async () => {
-    await client.call("eye_stream.stop");
-    await refreshStream();
-    setStatus(fa ? "پخش زندهٔ Eye متوقف شد." : "Eye stream stopped.");
-  });
-  const cancelSession = () => run(async () => {
-    const id = text(stream.session_id);
-    if (!id) return;
-    const result = asRecord(await client.call("vision.cancel_session", { session_id: id }));
-    await refreshStream();
-    setStatus(result.cancelled === 1 ? (fa ? "نشست Vision لغو شد." : "Vision session cancelled.") : (fa ? "نشست فعالی برای لغو نبود." : "No active session to cancel."));
-  });
   const startAudio = () => run(async () => {
     await client.call("game_audio.start", { user_confirmed: true });
     setAudio({ running: true, peak: 0 });
@@ -1022,17 +998,26 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     setAudio({ running: false, peak: 0 });
     setStatus(fa ? "اندازه‌گیری صدای بازی متوقف شد." : "Game audio metering stopped.");
   });
-  const streamLabel = stream.state === "running" ? (fa ? "در حال پخش" : "Running")
-    : stream.state === "ended" ? (fa ? "پایان‌یافته" : "Ended") + " · " + text(stream.error_code)
-    : (fa ? "متوقف" : "Stopped");
-
   const refresh = useCallback(async () => {
     setStatus("");
     const snapshot = asRecord(await client.call("vision.get_state"));
     const next = normalizeVisionState(snapshot);
-    setState(next);
-    setIntervalDraft(String(next.interval_seconds ?? 5));
-    setFramesDraft(String(next.frames_per_minute ?? 6));
+    const gameMode = asRecord(await client.call("game_mode.permissions", {
+      profile: String(next.profile || "competitive_safe")
+    }));
+    const permissions = {
+      ...asRecord(next.permissions),
+      ...gameMode,
+      vision_capture: next.capture_available === true && next.eye_mode_enabled === true
+    };
+    const resolved = {
+      ...next,
+      permissions,
+      game_mode_available: gameMode.allowed === true
+    };
+    setState(resolved);
+    setIntervalDraft(String(resolved.interval_seconds ?? 5));
+    setFramesDraft(String(resolved.frames_per_minute ?? 6));
   }, [client]);
 
   useEffect(() => { void refresh().catch(error => setStatus(errorMessage(error, fa))); }, [refresh]);
@@ -1046,6 +1031,10 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         const update: Dict = { ...result };
         if (command === "vision.set_eye_enabled" && typeof result.enabled === "boolean") {
           update.eye_mode_enabled = result.enabled;
+          update.permissions = {
+            ...asRecord(current?.permissions),
+            vision_capture: result.enabled && current?.capture_available === true
+          };
         }
         if (command === "vision.set_mode" && typeof result.mode === "string") {
           update.vision_mode = result.mode;
@@ -1106,7 +1095,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   return <GlassPanel className="kira-domain-panel">
     <div className="kira-domain-heading">
       <div><h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
-        <p>{fa ? "این بخش تنظیمات Vision و قوانین حریم خصوصی را ذخیره می‌کند؛ دریافت تصویر تا زمان آماده‌شدن سرویس و مجوز Host در دسترس نیست." : "This panel saves Vision preferences and privacy allow rules. Live capture remains unavailable until the Host provides the capture service and permission."}</p>
+        <p>{fa ? "این بخش تنظیمات Eye Mode و حریم خصوصی را ذخیره می‌کند. تصویربرداری تک‌فریم فقط با فعال‌بودن Eye Mode و سرویس Host انجام می‌شود؛ Game Mode تا تعیین مالک و سیاست مجوز غیرفعال می‌ماند." : "This panel saves Eye Mode and privacy preferences. One-shot capture requires Eye Mode and the Host capture service; Game Mode stays disabled until an owner permission policy exists."}</p>
       </div>
       <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "بازخوانی وضعیت" : "Refresh status"}</GlassButton>
     </div>
@@ -1166,24 +1155,22 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       </label>
     </div>
     <div className="kira-domain-form">
-      <h4>{fa ? "پخش زندهٔ Eye و صدای بازی" : "Eye stream & game audio"}</h4>
-      <p className="kira-domain-hint">{fa ? "هر دو فقط با تأیید صریح شما شروع می‌شوند و هر لحظه قابل توقف‌اند. تصویر فقط از مسیر قوانین حریم خصوصی می‌گذرد و از صدا فقط سطح بلندی نگه داشته می‌شود، نه خود صدا." : "Both start only with your explicit confirmation and stop instantly. Frames pass through the privacy rules, and only a loudness level is kept from audio, never the sound itself."}</p>
-      <GlassSwitch checked={consent} disabled={busy} label={fa ? "تأیید می‌کنم؛ شروع پخش تصویر یا اندازه‌گیری صدا مجاز است" : "I confirm: allow starting the stream or audio meter"}
-        onChange={setConsent} />
+      <h4>Game Mode</h4>
+      <p className="kira-domain-hint">{fa ? "Game Mode فعلاً فقط وضعیت را نمایش می‌دهد. تا زمانی که مالک و سیاست مجوز مستقل تعریف نشده، دریافت تصویر، OCR، توضیح زنده و Loopback صدا مسدود است." : "Game Mode is status-only for now. Capture, OCR, live commentary and audio loopback stay blocked until a dedicated owner and permission policy are defined."}</p>
       <div className="kira-domain-two-col">
-        <div className="kira-domain-stat"><small>{fa ? "پخش زندهٔ Eye" : "Eye stream"}</small><strong>{streamLabel}</strong></div>
+        <div className="kira-domain-stat"><small>{fa ? "وضعیت Game Mode" : "Game Mode status"}</small>
+          <strong>{permissions.allowed === true ? (fa ? "مجاز" : "Allowed") : (fa ? "غیرفعال" : "Disabled")}</strong></div>
         <div className="kira-domain-stat"><small>{fa ? "سطح صدای بازی" : "Game audio level"}</small>
-          <strong>{audio.running === true ? Math.round(Number(audio.peak || 0) * 100) + "%" : (fa ? "متوقف" : "Stopped")}</strong></div>
+          <strong>{audio.running === true ? Math.round(Number(audio.peak || 0) * 100) + "%" : (fa ? "غیرفعال" : "Disabled")}</strong></div>
       </div>
-      <div className="kira-domain-actions">
-        <GlassButton disabled={busy || !consent || stream.state === "running" || state.eye_mode_enabled !== true} onClick={() => void startStream()}>{fa ? "شروع پخش Eye" : "Start Eye stream"}</GlassButton>
-        <GlassButton disabled={busy || stream.state !== "running"} onClick={() => void stopStream()}>{fa ? "توقف پخش Eye" : "Stop Eye stream"}</GlassButton>
-        <GlassButton disabled={busy || stream.state !== "running"} onClick={() => void cancelSession()}>{fa ? "لغو نشست Vision" : "Cancel Vision session"}</GlassButton>
-      </div>
-      <div className="kira-domain-actions">
-        <GlassButton disabled={busy || !consent || audio.running === true} onClick={() => void startAudio()}>{fa ? "شروع اندازه‌گیری صدای بازی" : "Start game audio meter"}</GlassButton>
-        <GlassButton disabled={busy || audio.running !== true} onClick={() => void stopAudio()}>{fa ? "توقف اندازه‌گیری صدا" : "Stop game audio meter"}</GlassButton>
-      </div>
+      {permissions.game_audio_loopback === true ? <>
+        <GlassSwitch checked={consent} disabled={busy} label={fa ? "تأیید می‌کنم؛ اندازه‌گیری صدای بازی مجاز است" : "I confirm: allow game audio metering"}
+          onChange={setConsent} />
+        <div className="kira-domain-actions">
+          <GlassButton disabled={busy || !consent || audio.running === true} onClick={() => void startAudio()}>{fa ? "شروع اندازه‌گیری صدای بازی" : "Start game audio meter"}</GlassButton>
+          <GlassButton disabled={busy || audio.running !== true} onClick={() => void stopAudio()}>{fa ? "توقف اندازه‌گیری صدا" : "Stop game audio meter"}</GlassButton>
+        </div>
+      </> : <p className="kira-domain-hint">{fa ? "اندازه‌گیری صدای بازی تا فعال‌شدن مجوز Game Mode در دسترس نیست." : "Game audio metering is unavailable while Game Mode permissions are denied."}</p>}
     </div>
     <div className="kira-domain-actions">
       <GlassButton disabled={busy} onClick={saveBudget}>{fa ? "ذخیره Frame Budget" : "Save frame budget"}</GlassButton>
