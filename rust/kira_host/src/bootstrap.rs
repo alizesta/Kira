@@ -1,11 +1,13 @@
 //! Composition root for the desktop host: wires every Rust service and exposes exactly two
 //! seams to the shell — `handle(raw_json)` and `drain_events()`.
-use crate::chat::{BrainChatConfig, ChatService, HostEvent, Planner, SharedPrompt};
+use crate::chat::{BrainChatConfig, ChatService, HostEvent, Planner, ProfilePrompt, SharedPrompt};
 use crate::capture::CaptureWorkerService;
 use kira_app::brain::BrainSettings;
 use kira_app::brain_runtime::BrainRuntimeService;
-use crate::settings::HostSettingsAuthorizer;
+use crate::settings::{HostSettingsAuthorizer, HostSettingsChangeSink};
 use crate::sqlite_store::SqliteChatStore;
+use crate::providers::ProviderSwitch;
+use crate::identity::RequestRegistryCanceller;
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profile_bootstrap::{
     default_kira, default_mika, default_ren, deleted_character_ids, legacy_profile_seeds,
@@ -25,51 +27,25 @@ use kira_app::diagnostics::{
 };
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
-use kira_app::session::{SessionRequestCanceller, SessionRuntimeService};
-use kira_app::settings::{SettingsChangeSink, SettingsChanged, SettingsRuntimeService};
+use kira_app::session::SessionRuntimeService;
+use kira_app::settings::SettingsRuntimeService;
 use kira_app::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::voice::VoiceRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
-use kira_chat::context::{ContextRequest, PromptPort};
-use kira_chat::gateway::{GatewayConfig, ModelGateway, ModelProvider, ModelRequest};
-use kira_chat::retry::ProviderError;
+use kira_chat::gateway::{GatewayConfig, ModelGateway};
 use kira_chat::route::{select, Kind, PolicySettings, Query, Route};
 use kira_chat::state::ProviderRuntimeState;
-use kira_core::kernel::{RequestId, SystemClock, SystemMonotonic};
+use kira_core::kernel::{SystemClock, SystemMonotonic};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{event_envelope, Scope};
 use kira_ipc::redact::redact;
 use kira_ipc::schema::Registry;
-use kira_providers::gemini::{GeminiProvider, KeySource};
-use kira_providers::ollama::OllamaProvider;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-
-struct HostSettingsChangeSink(Arc<EventHub<HostEvent>>);
-
-impl SettingsChangeSink for HostSettingsChangeSink {
-    fn publish(&self, change: SettingsChanged) {
-        let apply_mode = match change.apply_mode {
-            kira_app::settings::ApplyMode::Live => "live",
-            kira_app::settings::ApplyMode::NextUse => "next_use",
-            kira_app::settings::ApplyMode::Restart => "restart",
-        };
-        self.0.publish(HostEvent {
-            event_type: "settings_changed",
-            scope: Scope { character_id: change.character_id, session_id: None },
-            payload: serde_json::json!({
-                "key": change.key,
-                "apply_mode": apply_mode,
-                "revision": change.revision,
-            }),
-        });
-    }
-}
 
 struct HostCrashEvidenceStderrSink;
 
@@ -114,128 +90,6 @@ impl HostConfig {
             max_pending: 4,
             news_offline: false,
             mic_test_factory: None,
-        }
-    }
-}
-
-struct EnvKey;
-impl KeySource for EnvKey {
-    fn key(&self) -> Option<String> {
-        std::env::var("GEMINI_API_KEY").ok()
-    }
-}
-
-/// Routes a request to the driver that matches the route's provider.
-struct Switch {
-    ollama: OllamaProvider,
-    gemini: GeminiProvider,
-    registry: Arc<crate::providers::RouteRegistry>,
-    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
-}
-
-/// API key of one user provider, fetched per call from the Settings owner.
-struct ProviderKey {
-    provider: String,
-    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
-}
-
-impl KeySource for ProviderKey {
-    fn key(&self) -> Option<String> {
-        (self.secret)(&self.provider)
-    }
-}
-
-impl Switch {
-    /// Picks the driver for the route's provider and runs one (tool-aware) turn.
-    fn turn(
-        &self,
-        route: &Route,
-        q: &ModelRequest,
-        tools: &[kira_chat::gateway::ToolSpec],
-        history: &[kira_chat::gateway::ToolExchange],
-        cancel: &AtomicBool,
-        emit: &mut dyn FnMut(&str),
-    ) -> Result<kira_chat::gateway::TurnOutput, ProviderError> {
-        match route.provider.as_str() {
-            "ollama" => self.ollama.stream_turn(route, q, tools, history, cancel, emit),
-            "google" => self.gemini.stream_turn(route, q, tools, history, cancel, emit),
-            other => match self.registry.user_provider(other) {
-                // user-added providers speak the OpenAI-compatible protocol
-                Some((url, local)) => {
-                    let keys = Arc::new(ProviderKey {
-                        provider: other.to_owned(),
-                        secret: self.secret.clone(),
-                    });
-                    // the Anthropic API host speaks its own protocol; everything else is OpenAI-compatible
-                    let anthropic = url
-                        .split("://")
-                        .nth(1)
-                        .and_then(|r| r.split(['/', ':']).next())
-                        .is_some_and(|h| h.eq_ignore_ascii_case("api.anthropic.com"));
-                    if anthropic {
-                        kira_providers::anthropic::AnthropicProvider::new(&url, keys)
-                            .stream_turn(route, q, tools, history, cancel, emit)
-                    } else {
-                        kira_providers::openai::OpenAiProvider::new(&url, keys, !local)
-                            .stream_turn(route, q, tools, history, cancel, emit)
-                    }
-                }
-                None => Err(ProviderError::new("no_route", "unknown provider", false)),
-            },
-        }
-    }
-}
-
-impl ModelProvider for Switch {
-    fn stream(
-        &self,
-        route: &Route,
-        q: &ModelRequest,
-        cancel: &AtomicBool,
-        emit: &mut dyn FnMut(&str),
-    ) -> Result<String, ProviderError> {
-        self.turn(route, q, &[], &[], cancel, emit).map(|o| o.text)
-    }
-
-    fn stream_turn(
-        &self,
-        route: &Route,
-        q: &ModelRequest,
-        tools: &[kira_chat::gateway::ToolSpec],
-        history: &[kira_chat::gateway::ToolExchange],
-        cancel: &AtomicBool,
-        emit: &mut dyn FnMut(&str),
-    ) -> Result<kira_chat::gateway::TurnOutput, ProviderError> {
-        self.turn(route, q, tools, history, cancel, emit)
-    }
-}
-
-struct ProfilePrompt<R, C> {
-    profiles: CharacterProfileHandle<R, C>,
-}
-
-impl<R, C> PromptPort for ProfilePrompt<R, C>
-where
-    R: kira_app::character_profiles::CharacterProfileRepository + 'static,
-    C: kira_app::character_profiles::ProfileDataCleaner + 'static,
-{
-    fn base_prompt(&self, r: &ContextRequest, _memory: &str, _mood: &str) -> String {
-        self.profiles
-            .with(|p| Ok(p.get(&r.character_id).map(|c| c.system_prompt)))
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-    }
-    fn design_guidance(&self, _latest_user_text: &str) -> String {
-        String::new()
-    }
-}
-
-struct Cancels(Arc<RequestRegistry>);
-impl SessionRequestCanceller for Cancels {
-    fn cancel_requests(&self, requests: &[RequestId]) {
-        for r in requests {
-            let _ = self.0.cancel(r);
         }
     }
 }
@@ -293,7 +147,7 @@ impl Host {
         );
         let profiles = pservice.handle();
         let sservice =
-            SessionRuntimeService::new(profiles.clone(), Arc::new(Cancels(registry.clone())));
+            SessionRuntimeService::new(profiles.clone(), Arc::new(RequestRegistryCanceller(registry.clone())));
         let sessions = sservice.handle();
         let diagnostics_service =
             DiagnosticsRuntimeService::with_crash_evidence(crash_evidence.clone());
@@ -489,12 +343,7 @@ impl Host {
                 .flatten()
         });
         let gateway = Arc::new(ModelGateway::new(
-            Arc::new(Switch {
-                ollama: OllamaProvider::new(&cfg.ollama_url),
-                gemini: GeminiProvider::new(&cfg.gemini_url, Arc::new(EnvKey)),
-                registry: route_registry.clone(),
-                secret,
-            }),
+            Arc::new(ProviderSwitch::new(&cfg.ollama_url, &cfg.gemini_url, route_registry.clone(), secret)),
             Arc::new(ProviderRuntimeState::new()),
             Arc::new(SystemMonotonic::default()),
             GatewayConfig::default(),
@@ -543,9 +392,7 @@ impl Host {
             )
             .0
         });
-        let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt {
-            profiles: profiles.clone(),
-        });
+        let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt::new(profiles.clone()));
         let news = crate::news::open_service(
             &cfg.data_dir,
             gateway.clone(),
