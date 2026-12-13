@@ -1510,7 +1510,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             </button>
           </div>}
           {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages.filter(item => (!roleFilter || item.role === "user" || item.role === "assistant") && (!roleFilter || item.role === roleFilter) && String(item.text || "").toLowerCase().includes(find.trim().toLowerCase()))} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+            <VirtualMessageList messages={messages.filter(item => (!roleFilter || item.role === roleFilter) && String(item.text || "").toLowerCase().includes(find.trim().toLowerCase()))} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {isBusy && <div className="kira-typing">{characterName} {fa ? "در حال نوشتن" : "is typing"}<i>●●●</i></div>}
           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
           {attachments.length > 0 && <div className="kira-pending-attachments">
