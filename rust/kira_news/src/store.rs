@@ -366,6 +366,18 @@ impl NewsStore {
 
     /// Model-authored posts only, newest first (by publication time when known).
     pub fn list_posts(&self, character: &str, limit: usize, now: f64) -> Result<Vec<Post>, String> {
+        self.list_posts_page(character, limit, 0, now)
+    }
+
+    /// Retained news is capped at MAX_ITEMS_PER_CHARACTER, so sort the complete bounded
+    /// set before slicing. This keeps pages globally ordered by publication time.
+    pub fn list_posts_page(
+        &self,
+        character: &str,
+        limit: usize,
+        offset: usize,
+        now: f64,
+    ) -> Result<Vec<Post>, String> {
         if !CHARACTERS.contains(&character) || !self.path.exists() {
             return Ok(vec![]);
         }
@@ -378,7 +390,7 @@ impl NewsStore {
             )
             .map_err(|e| e.to_string())?;
         let rows = st
-            .query_map(params![character, now, limit.clamp(1, 50) as i64], |r| {
+            .query_map(params![character, now, MAX_ITEMS_PER_CHARACTER], |r| {
                 Ok(Post {
                     category: r.get(0)?,
                     title: r.get(1)?,
@@ -401,7 +413,9 @@ impl NewsStore {
             let kb = published_epoch(&b.published_at).unwrap_or(b.first_seen_at);
             kb.total_cmp(&ka)
         });
-        Ok(posts)
+        let start = offset.min(posts.len());
+        let end = start.saturating_add(limit.clamp(1, 50)).min(posts.len());
+        Ok(posts.into_iter().skip(start).take(end - start).collect())
     }
 
     /// Raw (not yet turned into posts) items, newest first.
