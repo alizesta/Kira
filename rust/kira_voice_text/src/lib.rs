@@ -1,8 +1,7 @@
 //! Pure, deterministic text and PCM helpers for Kira's speech pipeline.
 //!
 //! This crate intentionally has no dependency on audio devices, Qt, the voice
-//! runtime, or the emotional engine. Python remains the default implementation
-//! until the owner enables and accepts the optional extension.
+//! runtime, or the emotional engine.
 pub mod clean;
 pub mod effects;
 pub mod normalize;
@@ -12,9 +11,6 @@ pub mod prosody;
 pub mod speech_text;
 pub mod split;
 pub mod telemetry;
-
-#[cfg(feature = "python-extension")]
-mod python;
 
 pub use clean::clean_for_speech;
 pub use effects::{apply_pcm_effects_i16, apply_wav_effects, PitchShiftConfig};
