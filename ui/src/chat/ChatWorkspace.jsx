@@ -565,9 +565,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       onActiveCharacterChange?.(characterId);
 
       const sessions = listOf(sessionResult);
+      // session.list returns authoritative SessionContext records without a status field.
+      // A live session is identified by its character owner and session_id.
       let session = sessions.find(item =>
         String(item.character_id || item.cid || "") === characterId &&
-        ["created", "idle", "active"].includes(String(item.status || "").toLowerCase())
+        Boolean(String(item.session_id || ""))
       );
       if (!session || !session.session_id) {
         session = await call("session.create", { character_id: characterId }, characterId);
@@ -576,7 +578,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         if (sessionActivationSucceeded(activated, session.session_id)) {
           if (activated && typeof activated === "object") session = activated;
         } else {
-          session = await call("session.create", { character_id: characterId }, characterId);
+          throw new Error(fa ? "نشست زنده شخصیت قابل فعال‌سازی نیست." : "The character's live session could not be activated.");
         }
       }
       const nextSessionId = String(session?.session_id || "");
@@ -837,9 +839,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       onActiveCharacterChange?.(characterId);
       const sessionResult = await call("session.list", {});
       const sessions = listOf(sessionResult);
+      // session.list returns authoritative SessionContext records without a status field.
+      // A live session is identified by its character owner and session_id.
       let session = sessions.find(item =>
         String(item.character_id || item.cid || "") === characterId &&
-        ["created", "idle", "active"].includes(String(item.status || "").toLowerCase())
+        Boolean(String(item.session_id || ""))
       );
       if (!session || !session.session_id) session = await call("session.create", { character_id: characterId }, characterId);
       else {
@@ -847,7 +851,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         if (sessionActivationSucceeded(activated, session.session_id)) {
           if (activated && typeof activated === "object") session = activated;
         } else {
-          session = await call("session.create", { character_id: characterId }, characterId);
+          throw new Error(fa ? "نشست زنده شخصیت قابل فعال‌سازی نیست." : "The character's live session could not be activated.");
         }
       }
       const nextSessionId = String(session?.session_id || "");
