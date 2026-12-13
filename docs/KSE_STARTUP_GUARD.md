@@ -1,6 +1,6 @@
 # KSE-04A — Minimal Windows Startup Guard
 
-<badge>Historical specification — not integrated with the current Rust/Tauri launcher</badge>
+**Historical specification — not integrated with the current Rust/Tauri launcher**
 
 **Status (2026-12-13): NOT ACTIVE for the current desktop executable.** The detailed health/rollback contract below describes the former Python/Qt startup design. It must not be treated as evidence that the current Rust/Tauri launcher is guarded or that rollback is automatic.
 
