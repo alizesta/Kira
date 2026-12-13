@@ -203,8 +203,35 @@ fn checked_attachment_name(value: &str) -> Result<String, IpcError> {
     Ok(name.to_owned())
 }
 
+fn checked_text_mime(a: &Value) -> Result<String, IpcError> {
+    let raw = a.get("mime").and_then(Value::as_str).unwrap_or("text/plain").trim();
+    if raw.len() > 128 || raw.chars().any(char::is_control) {
+        return Err(bad("Invalid text attachment MIME type"));
+    }
+    let mime = raw.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    if mime.is_empty()
+        || mime.starts_with("image/")
+        || mime.starts_with("audio/")
+        || mime.starts_with("video/")
+        || matches!(
+            mime.as_str(),
+            "application/pdf"
+                | "application/zip"
+                | "application/x-7z-compressed"
+                | "application/x-rar-compressed"
+                | "application/x-msdownload"
+                | "application/x-executable"
+                | "application/vnd.microsoft.portable-executable"
+        )
+    {
+        return Err(bad("Attachment MIME type is not a supported text format"));
+    }
+    Ok(mime)
+}
+
 fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<AttachedFile, IpcError> {
     let name = checked_attachment_name(a.get("name").and_then(Value::as_str).unwrap_or_default())?;
+    let _mime = checked_text_mime(a)?;
     let extension = name.rsplit_once('.').map(|(_, extension)| format!(".{}", extension.to_ascii_lowercase()))
         .ok_or_else(|| bad("Unsupported text attachment type"))?;
     if !SUPPORTED_TEXT_EXTENSIONS.contains(&extension.as_str()) {
@@ -621,16 +648,23 @@ impl ChatService {
                     if !data_uri.starts_with(&format!("data:{expected_mime};")) {
                         return Err(bad("Image filename does not match its content type"));
                     }
+                    if let Some(claimed) = attachment.get("mime").and_then(Value::as_str).filter(|mime| !mime.is_empty()) {
+                        let claimed = claimed.split(';').next().unwrap_or_default().trim();
+                        if claimed != expected_mime && claimed != "application/octet-stream" {
+                            return Err(bad("Image MIME claim does not match its content"));
+                        }
+                    }
                     image_data.push(data_uri);
                     images.push(name.clone());
-                    normalized_raw.push(json!({"kind":"image","name":name,"b64":b64}));
+                    normalized_raw.push(json!({"kind":"image","name":name,"mime":expected_mime,"b64":b64}));
                 }
                 "file" | "text" => {
                     if attachment.get("b64").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) {
                         return Err(bad("Text attachment must not contain binary image data"));
                     }
+                    let mime = checked_text_mime(attachment)?;
                     let file = checked_file_text(attachment, &mut file_text_total)?;
-                    normalized_raw.push(json!({"kind":"file","name":file.name,"text":file.text}));
+                    normalized_raw.push(json!({"kind":"file","name":file.name,"mime":mime,"text":file.text}));
                     files.push(file);
                 }
                 _ => return Err(bad("Unsupported attachment kind")),
