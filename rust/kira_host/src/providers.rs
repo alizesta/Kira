@@ -23,6 +23,7 @@ pub struct RouteRegistry {
     base: Vec<Route>,
     path: PathBuf,
     user: Mutex<Value>,
+    load_error: Option<&'static str>,
 }
 
 fn clean_url(u: &str) -> Option<String> {
@@ -38,19 +39,34 @@ fn clean_url(u: &str) -> Option<String> {
 
 impl RouteRegistry {
     pub fn open(base: Vec<Route>, path: PathBuf) -> Self {
-        let user = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .filter(|v| {
-                v.get("providers").is_some_and(Value::is_array)
-                    && v.get("routes").is_some_and(Value::is_array)
-            })
-            .unwrap_or_else(|| json!({"providers": [], "routes": []}));
+        let empty = || json!({"providers": [], "routes": []});
+        let (user, load_error) = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(value)
+                    if value.get("providers").is_some_and(Value::is_array)
+                        && value.get("routes").is_some_and(Value::is_array) =>
+                {
+                    (value, None)
+                }
+                _ => (empty(), Some("provider registry is corrupt; the original file was preserved")),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (empty(), None),
+            Err(_) => (empty(), Some("provider registry could not be read; the original file was preserved")),
+        };
         Self {
             base,
             path,
             user: Mutex::new(user),
+            load_error,
         }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.load_error.is_none()
+    }
+
+    pub fn load_error(&self) -> Option<&'static str> {
+        self.load_error
     }
 
     pub fn base(&self) -> &[Route] {
@@ -65,6 +81,13 @@ impl RouteRegistry {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Value) -> Result<T, IpcError>) -> Result<T, IpcError> {
+        if self.load_error.is_some() {
+            return Err(IpcError::new(
+                "registry_corrupt",
+                "Provider registry is invalid; the original file was preserved.",
+                false,
+            ));
+        }
         let mut g = self
             .user
             .lock()
@@ -449,7 +472,7 @@ where
                     x
                 }));
             }
-            Ok(json!({"providers": user["providers"], "routes": routes, "default_route_id": default, "manual_route_id": manual, "failover_enabled": failover}))
+            Ok(json!({"providers": user["providers"], "routes": routes, "default_route_id": default, "manual_route_id": manual, "failover_enabled": failover, "registry_valid": t.is_valid(), "registry_error": t.load_error()}))
         }),
     )?;
     for (cmd, key, allow_empty) in [
@@ -568,5 +591,45 @@ mod provider_secret_retirement_tests {
         ))).unwrap();
         assert_eq!(failed["ok"], false);
         assert_eq!(registry.snapshot()["providers"].as_array().unwrap().len(), 1);
+    }
+}
+
+
+#[cfg(test)]
+mod corrupt_registry_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn malformed_provider_registry_is_preserved_and_mutations_fail_closed() {
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let path = directory.path().join("providers_user.json");
+        let original = b"{this is not valid json";
+        fs::write(&path, original).expect("write corrupt registry");
+        let registry = RouteRegistry::open(Vec::new(), path.clone());
+
+        assert!(!registry.is_valid());
+        assert_eq!(registry.load_error(), Some("provider registry is corrupt; the original file was preserved"));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let result = registry.with(|value| {
+            value["providers"].as_array_mut().unwrap().push(json!({"provider_id":"custom-new"}));
+            Ok(())
+        });
+        assert_eq!(result.unwrap_err().code, "registry_corrupt");
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn missing_provider_registry_starts_empty_but_valid() {
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let path = directory.path().join("providers_user.json");
+        let registry = RouteRegistry::open(Vec::new(), path.clone());
+        assert!(registry.is_valid());
+        registry.with(|value| {
+            value["providers"].as_array_mut().unwrap().push(json!({"provider_id":"custom-demo"}));
+            Ok(())
+        }).expect("first registry write");
+        let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved["providers"].as_array().unwrap().len(), 1);
     }
 }
