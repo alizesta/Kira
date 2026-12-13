@@ -558,7 +558,11 @@ struct McpToolPort {
 fn approval_arguments(arguments: &Value) -> String {
     let Some(values) = arguments.as_object() else { return "invalid".into() };
     let parts = values.iter().take(8).map(|(key, value)| {
-        let normalized = key.to_ascii_lowercase().replace(['_', '-'], "");
+        let normalized: String = key
+            .chars()
+            .filter(|character| *character != '_' && *character != '-')
+            .map(|character| character.to_ascii_lowercase())
+            .collect();
         let secret = ["password", "secret", "token", "apikey", "authorization", "credential"]
             .iter()
             .any(|marker| normalized.contains(marker))
