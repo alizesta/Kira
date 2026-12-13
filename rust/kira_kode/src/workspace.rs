@@ -94,6 +94,19 @@ fn open_read_without_following_final_link(path: &Path) -> Result<fs::File, WsErr
     Ok(file)
 }
 
+fn read_bounded_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>, WsError> {
+    let mut file = open_read_without_following_final_link(path)?;
+    if file.metadata()?.len() > max_bytes {
+        return Err(WsError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    Read::take(&mut file, max_bytes.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(WsError::TooLarge);
+    }
+    Ok(bytes)
+}
+
 pub struct Workspace {
     root: PathBuf,
     root_str: String,
@@ -159,16 +172,7 @@ impl Workspace {
 
     pub fn read(&self, rel: &str, max_bytes: u64) -> Result<String, WsError> {
         let p = self.resolve(rel)?;
-        let mut file = open_read_without_following_final_link(&p)?;
-        let limit = max_bytes.min(MAX_FILE_BYTES);
-        if file.metadata()?.len() > limit {
-            return Err(WsError::TooLarge);
-        }
-        let mut bytes = Vec::new();
-        Read::take(&mut file, limit.saturating_add(1)).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > limit {
-            return Err(WsError::TooLarge);
-        }
+        let bytes = read_bounded_file(&p, max_bytes.min(MAX_FILE_BYTES))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
@@ -314,14 +318,7 @@ impl Workspace {
             let Ok(path) = self.resolve(&rel) else {
                 continue;
             };
-            let Ok(meta) = fs::metadata(&path) else {
-                continue;
-            };
-            if meta.len() > 256 * 1024 {
-                continue;
-            }
-            let Ok(bytes) = fs::read(&path) else { continue };
-            let Ok(text) = String::from_utf8(bytes) else {
+            let Ok(text) = self.read(&rel, 256 * 1024) else {
                 continue;
             };
             for (i, line) in text.lines().enumerate() {
@@ -349,12 +346,17 @@ impl Workspace {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let ty = entry.file_type()?;
-                if ty.is_symlink() || sensitive_name(&name) || name == ".git" {
+                let metadata = fs::symlink_metadata(entry.path())?;
+                if ty.is_symlink()
+                    || is_reparse_metadata(&metadata)
+                    || sensitive_name(&name)
+                    || name == ".git"
+                {
                     continue;
                 }
                 if ty.is_dir() {
                     stack.push(entry.path());
-                } else if ty.is_file() && entry.metadata()?.len() <= MAX_FILE_BYTES {
+                } else if ty.is_file() && metadata.len() <= MAX_FILE_BYTES {
                     if out.len() >= MAX_SNAPSHOT_FILES {
                         return Err(WsError::TooLarge);
                     }
@@ -364,7 +366,8 @@ impl Workspace {
                             .strip_prefix(&self.root)
                             .unwrap_or(Path::new(&name)),
                     );
-                    let digest = Sha256::digest(fs::read(entry.path())?);
+                    let bytes = read_bounded_file(&entry.path(), MAX_FILE_BYTES)?;
+                    let digest = Sha256::digest(bytes);
                     out.insert(rel, digest.iter().map(|b| format!("{b:02x}")).collect());
                 }
             }
