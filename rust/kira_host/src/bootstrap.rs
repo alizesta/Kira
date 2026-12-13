@@ -30,6 +30,8 @@ use kira_app::diagnostics::{
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::SessionRuntimeService;
+use kira_app::research::ResearchStore;
+use crate::research_store::SqliteResearchRepository;
 use kira_app::settings::{SettingsChangeSink, SettingsRuntimeService};
 use crate::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::voice::VoiceRuntimeService;
@@ -105,6 +107,7 @@ pub struct Host {
     startup_health: StartupHealthHandle,
     console: Arc<crate::device::ConsoleLog>,
     kode: Arc<crate::kode::KodeService>,
+    research: Option<Arc<ResearchStore>>,
 }
 
 /// The canonical baseline trait set Emotion requires for every character.
@@ -121,6 +124,14 @@ impl Host {
         sink: Arc<dyn CrashEvidenceSink>,
     ) -> Result<(Self, Runtime), String> {
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| e.to_string())?;
+        // Research persistence is Host-owned; failure disables only the optional Research store.
+        let research = SqliteResearchRepository::open(cfg.data_dir.join("research.sqlite3"))
+            .ok()
+            .map(|repository| Arc::new(ResearchStore::new(
+                Arc::new(repository),
+                Arc::new(SystemClock),
+                Arc::new(SystemMonotonic::new()),
+            )));
         // Settings recovery publishes into the same event authority consumed by the shell.
         let hub = Arc::new(EventHub::new(2048));
         let registry = Arc::new(RequestRegistry::new(32));
@@ -545,6 +556,7 @@ impl Host {
                 startup_health,
                 console,
                 kode,
+                research,
             },
             runtime,
         ))
@@ -654,6 +666,11 @@ impl Host {
     /// Kode task runner (one Harness run per task; elevated actions need the caller's approval).
     pub fn kode(&self) -> Arc<crate::kode::KodeService> {
         self.kode.clone()
+    }
+
+    /// Host-owned durable Research state, unavailable when its optional SQLite store failed to open.
+    pub fn research_store(&self) -> Option<&Arc<ResearchStore>> {
+        self.research.as_ref()
     }
 
     pub fn close(&self) {
