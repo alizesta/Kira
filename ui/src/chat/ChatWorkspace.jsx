@@ -583,6 +583,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (previousCharacterId !== characterId || (previousConversationId && previousConversationId !== selectedId)) {
         setAttachments([]);
         setDraft("");
+        setPendingEditTurn(null);
         setKodeOutputs([]);
         setLocalMessages([]);
       }
