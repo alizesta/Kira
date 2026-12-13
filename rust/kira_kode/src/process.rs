@@ -2,6 +2,7 @@
 //! tail, deadline + cancel polling, whole process-tree termination.
 use std::collections::VecDeque;
 use std::io::{self, Read};
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -137,6 +138,17 @@ pub fn run(
     )
 }
 
+/// Build the child environment from an explicit allow-list. The lookup is injectable so
+/// tests can prove that ambient credentials are never inherited without mutating process env.
+fn allowed_environment(
+    lookup: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(OsString, OsString)> {
+    ENV_ALLOW
+        .iter()
+        .filter_map(|key| lookup(key).map(|value| (OsString::from(key), value)))
+        .collect()
+}
+
 pub fn run_with_exit_observer(
     program: &str,
     args: &[String],
@@ -153,11 +165,7 @@ pub fn run_with_exit_observer(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for key in ENV_ALLOW {
-        if let Ok(v) = std::env::var(key) {
-            cmd.env(key, v);
-        }
-    }
+    cmd.envs(allowed_environment(|key| std::env::var_os(key)));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -244,6 +252,31 @@ pub fn run_with_exit_observer(
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn child_environment_inherits_only_the_explicit_allowlist() {
+        let parent = [
+            ("PATH", OsString::from("/safe/bin")),
+            ("SYSTEMROOT", OsString::from("C:\\Windows")),
+            ("OPENAI_API_KEY", OsString::from("canary-openai-secret")),
+            ("AWS_SECRET_ACCESS_KEY", OsString::from("canary-aws-secret")),
+            ("GEMINI_API_KEY", OsString::from("canary-gemini-secret")),
+            ("CUSTOM_TOKEN", OsString::from("canary-custom-secret")),
+        ];
+        let child = allowed_environment(|key| {
+            parent.iter().find(|(name, _)| *name == key).map(|(_, value)| value.clone())
+        });
+        let names: Vec<String> = child.iter().map(|(key, _)| key.to_string_lossy().into_owned()).collect();
+        assert!(names.iter().any(|name| name == "PATH"));
+        assert!(names.iter().any(|name| name == "SYSTEMROOT"));
+        for forbidden in ["OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "GEMINI_API_KEY", "CUSTOM_TOKEN"] {
+            assert!(!names.iter().any(|name| name == forbidden), "inherited {forbidden}");
+        }
+        let values = child.iter().map(|(_, value)| value.to_string_lossy()).collect::<Vec<_>>().join("|");
+        for canary in ["canary-openai-secret", "canary-aws-secret", "canary-gemini-secret", "canary-custom-secret"] {
+            assert!(!values.contains(canary), "leaked {canary}");
+        }
+    }
 
     #[test]
     fn process_runner_reports_child_and_pipe_worker_exits() {
