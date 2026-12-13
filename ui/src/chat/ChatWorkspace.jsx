@@ -807,6 +807,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setConversations(current => [item, ...current.filter(row => conversationIdOf(row) !== id)]);
       setActiveConversationId(id);
       activeConversationRef.current = id;
+      setPendingEditTurn(null);
+      setDraft("");
+      setAttachments([]);
       setMessages([]);
       setKodeOutputs([]);
       setLocalMessages([]);
@@ -840,6 +843,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (!nextSessionId) throw new Error(fa ? "نشست شخصیت فعال نشد." : "Could not activate the character session.");
       setActiveCharacterId(characterId);
       activeCharacterRef.current = characterId;
+      setPendingEditTurn(null);
+      setDraft("");
+      setAttachments([]);
       setSessionId(nextSessionId);
       activeSessionRef.current = nextSessionId;
       const result = await call("chat.list_conversations", { character_id: characterId }, characterId);
