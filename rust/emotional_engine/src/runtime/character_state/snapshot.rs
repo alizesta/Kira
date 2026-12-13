@@ -53,7 +53,13 @@ impl CharacterState {
     ) -> Result<(), SnapshotError> {
         snapshot.repair_invalid_self_model(expected_id);
         snapshot.validate_for(expected_id, now)?;
-        if snapshot.profile != self.profile {
+        // Display name and baseline traits are mutable profile metadata. A persisted
+        // emotion aggregate must not roll those edits back or fail recovery because they
+        // changed after the last checkpoint. The stable identity is the character ID plus
+        // its explicit identity version; the live profile remains authoritative below.
+        if snapshot.profile.id != self.profile.id
+            || snapshot.profile.identity_version != self.profile.identity_version
+        {
             return Err(SnapshotError::IdentityChanged);
         }
         let self_model = snapshot.self_model.clone();
