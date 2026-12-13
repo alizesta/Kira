@@ -1,6 +1,6 @@
-//! Reads `kira_mcp.json` (KRP-024). Ports `kira/mcp/config.py`. The file is written and edited ONLY by the
-//! user: no tool lets a model register a server or an agent. Secrets are never stored here: header and
-//! token values are read from the *named* environment variables at call time (by the MCP adapter).
+//! MCP configuration schema and parser (KRP-024). The Host owns file access; this module owns the
+//! validated, transport-neutral configuration model. Secrets are never stored here: header and token
+//! values are read from the named environment variables at call time by the Host adapter.
 //!
 //! A missing file is normal (feature unused). A broken file never panics; it yields an empty, fail-closed
 //! configuration plus an `error` string. Deliberate tightenings over the Python reader: a structurally
@@ -10,8 +10,6 @@
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::path::Path;
 
 pub const FILE_NAME: &str = "kira_mcp.json";
 pub const MAX_SERVERS: usize = 12;
@@ -293,30 +291,3 @@ pub fn parse(text: &str) -> McpConfig {
     out
 }
 
-/// Load `<data_dir>/kira_mcp.json`. A missing file is normal; an unreadable or oversized one is an error.
-pub fn load(data_dir: &Path) -> McpConfig {
-    let path = data_dir.join(FILE_NAME);
-    let meta = match fs::symlink_metadata(&path) {
-        Ok(meta) => meta,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return McpConfig::default();
-        }
-        Err(error) => return fail_closed(error.kind().to_string()),
-    };
-    // The configuration is user-authored inside the app-data directory. Do not follow a
-    // symlink to an arbitrary external file, even when its target is otherwise readable.
-    if meta.file_type().is_symlink() {
-        return fail_closed("configuration path must not be a symbolic link".into());
-    }
-    if !meta.is_file() {
-        return fail_closed("configuration path is not a regular file".into());
-    }
-    if meta.len() > MAX_FILE_BYTES {
-        return fail_closed("file is larger than 1 MiB".into());
-    }
-    match fs::read(&path).map(String::from_utf8) {
-        Ok(Ok(text)) => parse(&text),
-        Ok(Err(_)) => fail_closed("file is not valid UTF-8".into()),
-        Err(e) => fail_closed(e.kind().to_string()),
-    }
-}
