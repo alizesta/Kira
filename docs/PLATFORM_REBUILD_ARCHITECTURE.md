@@ -2,7 +2,7 @@
 
 **Owner direction:** 2026-12-08  
 **Status:** Approved target architecture; implementation and acceptance are tracked separately.  
-**Active tracker:** [Kira Platform Rebuild Tracker](../rust/PROJECT_TRACKER.md)  
+**Active tracker:** [Kira Optimization Tracker](../PROJECT_TRACKER.md)  
 **Architecture decision record:** [KRP-003 — Platform Architecture Decision Record](PLATFORM_ARCHITECTURE_DECISION_RECORD_2026-12-08.md)  
 **Harness history:** [Archived Harness implementation tracker](HARNESS_IMPLEMENTATION_TRACKER_ARCHIVE_2026-12-08.md)
 

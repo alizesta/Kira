@@ -18,7 +18,7 @@ See:
 - [Cross-domain contract](CROSS_DOMAIN_CONTRACT.md) for versioned DTO and event rules.
 - [Parity matrix](PARITY_MATRIX.md) for authored parity coverage and owner acceptance gates.
 - [Unified Harness architecture](../docs/KIRA_HARNESS_ARCHITECTURE.md) for the single run/runtime ownership design.
-- [Active project tracker](PROJECT_TRACKER.md) for the Rust Core, complete Web UI, Tauri host and full Qt/Python runtime retirement.
+- [Active project tracker](../PROJECT_TRACKER.md) for the Kira Optimization program (40 evidence-gated architecture, reliability, security and performance tasks).
 
 ## Toolchain
 

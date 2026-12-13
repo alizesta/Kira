@@ -11,7 +11,7 @@ This file is the short repository-level entry point. It intentionally contains n
 1. [Kira Harness Architecture](docs/KIRA_HARNESS_ARCHITECTURE.md) · [Persian](docs/KIRA_HARNESS_ARCHITECTURE_FA.md) — the single target architecture for run lifecycle, context, model access, tools/ACI, policy, approvals, execution, persistence and recovery.
 2. [Architecture Master](docs/ARCHITECTURE_MASTER.md) — observed/implemented subsystem structure and current ownership; it is not a second Harness target.
 3. [Module Ownership](docs/MODULE_OWNERSHIP.md) — current module owners, public contracts, allowed dependencies and forbidden coupling.
-4. [Unified Harness Tracker](rust/PROJECT_TRACKER.md) — the only active Harness implementation plan (100 ordered tasks); prior KSE tasks are archived.
+4. [Kira Optimization Tracker](PROJECT_TRACKER.md) — the active 40-task architecture, reliability, security and performance plan; previous platform rebuild work is archived in docs.
 5. [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md) — historical subsystem debt and previous migration evidence.
 6. [Architecture Implementation Handoff](docs/ARCHITECTURE_IMPLEMENTATION_HANDOFF_2026-11-18.md) — historical implementation evidence and reviewer checklist.
 

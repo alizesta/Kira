@@ -3,7 +3,7 @@
 **Active implementation branch:** `new-main`  
 **Status:** historical implementation description; owner build, import, test and real-data acceptance in this snapshot remain unverified.
 
-**Current product target:** [Rust Core + one Web UI + Tauri, with complete Qt/Python-runtime retirement](../docs/PLATFORM_REBUILD_ARCHITECTURE.md). The active work queue is [Kira Platform Rebuild Tracker](PROJECT_TRACKER.md). This older file records the Rust domain baseline, not the final application architecture.
+**Current product target:** [Rust Core + one Web UI + Tauri, with complete Qt/Python-runtime retirement](../docs/PLATFORM_REBUILD_ARCHITECTURE.md). The active work queue is [Kira Optimization Tracker](../PROJECT_TRACKER.md). This older file records the Rust domain baseline, not the final application architecture.
 
 ## Purpose and ownership
 
