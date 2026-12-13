@@ -75,12 +75,16 @@ impl ModelProvider for OllamaProvider {
                 })
                 .collect();
         }
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(3)))
-            .timeout_read(q.timeout)
-            .build();
+        let endpoint = format!("{}/api/chat", self.base_url);
+        let agent = guarded_agent(
+            &endpoint,
+            q.timeout.min(std::time::Duration::from_secs(3)),
+            q.timeout,
+            true,
+            false,
+        )?;
         let resp = agent
-            .post(&format!("{}/api/chat", self.base_url))
+            .post(&endpoint)
             .send_json(body)
             .map_err(map_error)?;
         let mut full = String::new();

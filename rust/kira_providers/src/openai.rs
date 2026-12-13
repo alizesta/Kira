@@ -106,10 +106,13 @@ impl ModelProvider for OpenAiProvider {
                 })
                 .collect();
         }
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(5)))
-            .timeout_read(q.timeout)
-            .build();
+        let agent = guarded_agent(
+            &self.endpoint(),
+            q.timeout.min(std::time::Duration::from_secs(5)),
+            q.timeout,
+            true,
+            true,
+        )?;
         let mut request = agent.post(&self.endpoint());
         if let Some(k) = &key {
             request = request.set("Authorization", &format!("Bearer {k}"));

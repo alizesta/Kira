@@ -71,6 +71,8 @@ fn public_v6(v: Ipv6Addr) -> bool {
         || v.is_multicast()
         || (s[0] & 0xfe00) == 0xfc00
         || (s[0] & 0xffc0) == 0xfe80
+        || (s[0] & 0xe000) != 0x2000
+        || s[0] == 0x2002 // 6to4 embeds IPv4 destinations and can tunnel into private ranges.
         || (s[0] == 0x2001 && s[1] == 0x0db8))
 }
 
@@ -128,6 +130,7 @@ pub fn fetch(
     }
     let agent = ureq::AgentBuilder::new()
         .resolver(FilteredResolver(guard))
+        .try_proxy_from_env(false)
         .redirects(0)
         .timeout_connect(Duration::from_secs(5))
         .timeout_read(timeout)

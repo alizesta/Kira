@@ -104,12 +104,16 @@ impl ModelProvider for AnthropicProvider {
                 })
                 .collect();
         }
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(5)))
-            .timeout_read(q.timeout)
-            .build();
+        let endpoint = format!("{}/v1/messages", self.base_url);
+        let agent = guarded_agent(
+            &endpoint,
+            q.timeout.min(std::time::Duration::from_secs(5)),
+            q.timeout,
+            true,
+            true,
+        )?;
         let resp = agent
-            .post(&format!("{}/v1/messages", self.base_url))
+            .post(&endpoint)
             .set("x-api-key", &key)
             .set("anthropic-version", "2023-06-01")
             .send_json(body)

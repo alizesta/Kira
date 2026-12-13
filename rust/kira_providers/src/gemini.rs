@@ -100,10 +100,13 @@ impl ModelProvider for GeminiProvider {
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
             self.base_url, route.model
         );
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(5)))
-            .timeout_read(q.timeout)
-            .build();
+        let agent = guarded_agent(
+            &url,
+            q.timeout.min(std::time::Duration::from_secs(5)),
+            q.timeout,
+            true,
+            true,
+        )?;
         // header, never the query string: URLs end up in logs and error text
         let resp = agent
             .post(&url)
