@@ -55,7 +55,7 @@
     "active": true,
     "icon": [
       "../../assets/kira_icon.png",
-      "icons/icon.ico"
+      "../../assets/kira_icon.ico"
     ],
     "targets": [
       "nsis"
