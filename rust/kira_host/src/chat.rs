@@ -596,6 +596,7 @@ impl ChatService {
             .track_request(&scope, request_id.clone())
             .is_err()
         {
+            let _ = self.registry.begin_finalizing(&request_id);
             let _ = self.registry.finish(&request_id, Outcome::Failed);
             return Err(bad("Unknown session or character"));
         }
@@ -633,6 +634,7 @@ impl ChatService {
         let verdict = lock(&self.queues).submit(chat_req);
         match verdict {
             Ok(Submission::Dispatched) => {
+                let _ = self.registry.mark_running(&request_id);
                 self.emit(
                     "request_submitted",
                     &job,
@@ -655,6 +657,7 @@ impl ChatService {
                 Ok(json!({"request_id": rid_text, "status": "dispatched"}))
             }
             Ok(Submission::Queued) => {
+                let _ = self.registry.mark_queued(&request_id);
                 self.emit(
                     "request_submitted",
                     &job,
@@ -664,6 +667,7 @@ impl ChatService {
                 Ok(json!({"request_id": rid_text, "status": "queued"}))
             }
             Ok(Submission::Full) | Err(_) => {
+                let _ = self.registry.begin_finalizing(&request_id);
                 let _ = self.registry.finish(&request_id, Outcome::Failed);
                 let _ = self.registry.reap_finished_over(1024);
                 let _ = self.sessions.untrack_request(&scope, &request_id);
@@ -682,6 +686,7 @@ impl ChatService {
             let rid = job.request_id.as_str().to_string();
             let session = job.scope.session.as_str().to_string();
             self.registry.expire(&self.clock);
+            let _ = self.registry.mark_running(&job.request_id);
             self.run_guarded(&job);
             current = lock(&self.queues)
                 .finish(&session, &rid)
@@ -721,6 +726,7 @@ impl ChatService {
                 );
             }));
         }
+        let _ = self.registry.begin_finalizing(&job.request_id);
         let _ = self.registry.finish(&job.request_id, Outcome::Failed);
         let _ = self.registry.reap_finished_over(1024);
         let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
@@ -735,6 +741,7 @@ impl ChatService {
         lock(&self.tracker).begin(&rid, session);
         let finish =
             |status: Status, kind: &'static str, payload: Value, outcome: Outcome, text: &str| {
+                let _ = self.registry.begin_finalizing(&job.request_id);
                 let status_name = match status {
                     Status::Completed => "completed",
                     Status::Failed => "failed",
