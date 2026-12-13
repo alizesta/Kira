@@ -903,11 +903,12 @@ mod path_selection_tests {
         drop(store);
         {
             let migrated = Connection::open(&path).expect("reopen migrated database");
-            let (version, character, conversation, content, created_at): (i64, String, String, String, String) =
+            let version: i64 = migrated.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+            let (character, conversation, content, created_at): (String, String, String, String) =
                 migrated.query_row(
-                    "SELECT (SELECT user_version FROM pragma_user_version), character_id, conversation_id, content, created_at FROM messages",
+                    "SELECT character_id, conversation_id, content, created_at FROM messages",
                     [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 ).expect("read migrated message");
             assert_eq!(version, 2);
             assert_eq!(character, "ren");
@@ -979,7 +980,10 @@ mod path_selection_tests {
             let unknown = Connection::open(&path).expect("unknown database");
             unknown.execute_batch("CREATE TABLE messages (id INTEGER PRIMARY KEY, content TEXT); PRAGMA user_version=0;").unwrap();
         }
-        let error = SqliteChatStore::open(&path).expect_err("unknown schema must fail closed");
+        let error = match SqliteChatStore::open(&path) {
+            Ok(_) => panic!("unknown schema must fail closed"),
+            Err(error) => error,
+        };
         assert!(error.contains("messages.role"));
         let unchanged = Connection::open(&path).expect("reopen untouched database");
         let columns: i64 = unchanged.query_row("SELECT count(*) FROM pragma_table_info('messages')", [], |row| row.get(0)).unwrap();
