@@ -147,11 +147,13 @@ fn find<'a>(v: &'a mut Value, list: &str, key: &str, id: &str) -> Option<&'a mut
 }
 
 type ProviderRegistrar = Arc<dyn Fn(&str) -> Result<(), IpcError> + Send + Sync>;
+type ProviderRetirer = Arc<dyn Fn(&str) -> Result<(), IpcError> + Send + Sync>;
 
 fn register_crud(
     d: &mut Dispatcher,
     reg: Arc<RouteRegistry>,
     registrar: ProviderRegistrar,
+    retirer: ProviderRetirer,
 ) -> Result<(), String> {
     let g = reg.clone();
     d.register(
@@ -205,19 +207,25 @@ fn register_crud(
         }),
     )?;
     let g = reg.clone();
+    let remove_secret = retirer.clone();
     d.register(
         "providers.remove_provider",
         Box::new(move |r| {
             let id = s(r, "provider_id").to_owned();
             g.with(|v| {
+                let providers = v["providers"]
+                    .as_array()
+                    .ok_or_else(|| bad("registry unavailable"))?;
+                if !providers.iter().any(|p| p["provider_id"] == id.as_str()) {
+                    return Err(bad("unknown or built-in provider"));
+                }
+                // Retire the encrypted credential before committing registry removal. If
+                // Settings persistence fails, the provider remains registered and retryable.
+                remove_secret(&id)?;
                 let a = v["providers"]
                     .as_array_mut()
                     .ok_or_else(|| bad("registry unavailable"))?;
-                let before = a.len();
                 a.retain(|p| p["provider_id"] != id.as_str());
-                if a.len() == before {
-                    return Err(bad("unknown or built-in provider"));
-                }
                 if let Some(rs) = v["routes"].as_array_mut() {
                     rs.retain(|x| x["provider_id"] != id.as_str());
                 }
@@ -407,7 +415,13 @@ where
         hs.with(|st| st.register_provider(id))
             .map_err(|_| IpcError::new("internal_error", "could not register the provider", true))
     });
-    register_crud(d, reg.clone(), registrar)?;
+    let hs_remove = h.clone();
+    let retirer: ProviderRetirer = Arc::new(move |id| {
+        hs_remove.with(|st| st.remove_provider(id))
+            .map(|_| ())
+            .map_err(|_| IpcError::new("internal_error", "could not retire provider credentials", true))
+    });
+    register_crud(d, reg.clone(), registrar, retirer)?;
     let table = reg;
     let get = {
         let h = h.clone();
