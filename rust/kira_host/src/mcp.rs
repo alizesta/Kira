@@ -5,7 +5,8 @@
 //! and listing their tools lives in `mcp_runtime`; ready tools are exposed to Chat through the
 //! existing Capability Broker and the shared `coding.approve` owner-approval path.
 
-use kira_app::mcp_config::{self, McpConfig, LEVEL_ACTION, LEVEL_READ};
+use kira_app::mcp_config::{McpConfig, LEVEL_ACTION, LEVEL_READ};
+use crate::mcp_config_store;
 use kira_ipc::dispatch::{Dispatcher, Handler};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -57,7 +58,7 @@ fn snapshot(config: McpConfig) -> Value {
 }
 
 pub fn list_configured(data_dir: &Path) -> Value {
-    snapshot(mcp_config::load(data_dir))
+    snapshot(mcp_config_store::load(data_dir))
 }
 
 pub fn register(dispatcher: &mut Dispatcher, data_dir: std::path::PathBuf) -> Result<std::sync::Arc<crate::mcp_runtime::McpRuntime>, String> {
@@ -79,7 +80,7 @@ mod tests {
     fn list_reports_safe_metadata_without_exposing_secrets_or_launch_details() {
         let directory = tempfile::tempdir().expect("temporary data directory");
         fs::write(
-            directory.path().join(mcp_config::FILE_NAME),
+            directory.path().join(mcp_config_store::FILE_NAME),
             r#"{
                 "servers": {
                     "notes": {
