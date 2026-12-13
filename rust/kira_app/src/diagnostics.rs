@@ -1254,6 +1254,25 @@ mod tests {
     }
 
     #[test]
+    fn diagnostic_probe_rejects_secret_canary_reason_text_and_emits_only_safe_codes() {
+        const CANARY: &str = "OPENAI_API_KEY_CANARY_SECRET";
+        let (handle, mut runtime) = ready_service();
+        handle.register_probe("provider", Duration::from_secs(1), true, || ProbeResult {
+            status: HealthStatus::Unhealthy,
+            reason_code: CANARY.to_owned(),
+            confidence_milli: 1000,
+            severity: Some(Severity::High),
+        }).expect("register probe");
+        let run = handle.check_health(None).expect("health run");
+        let history = handle.event_history().expect("event history");
+        let serialized = format!("{run:?}{history:?}");
+        assert!(!serialized.contains(CANARY));
+        assert_eq!(run.observations[0].reason_code, "INVALID_PROBE_RESULT");
+        assert!(history.iter().all(|event| event.reason_code != CANARY));
+        runtime.shutdown();
+    }
+
+    #[test]
     fn registered_probe_is_not_executed_until_health_check() {
         let (handle, mut runtime) = ready_service();
         let calls = Arc::new(AtomicUsize::new(0));
