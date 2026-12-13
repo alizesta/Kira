@@ -742,6 +742,20 @@ mod tool_schema_tests {
     }
 
     #[test]
+    fn approval_preview_redacts_secret_fields_and_hides_nested_values() {
+        let preview = approval_arguments(&json!({
+            "query": "search terms",
+            "api_key": "do-not-show",
+            "filters": {"token": "nested-secret"}
+        }));
+        assert!(preview.contains("search terms"));
+        assert!(preview.contains("api_key=[REDACTED]"));
+        assert!(preview.contains("filters={object}"));
+        assert!(!preview.contains("do-not-show"));
+        assert!(!preview.contains("nested-secret"));
+    }
+
+    #[test]
     fn rejects_unbounded_or_unsupported_server_schemas() {
         assert!(!validate_tool_schema(&json!({"type": "object", "properties": {"q": {"type": "string", "pattern": ".*"}}})));
         assert!(!validate_tool_schema(&json!({"type": "array", "items": {"type": "string"}})));
