@@ -68,7 +68,9 @@ fn companion_active_character(host: &Host) -> Option<String> {
 
 fn window_denied(raw_json: &str) -> String {
     let request_id = serde_json::from_str::<Value>(raw_json).ok()
-        .and_then(|value| value.get("request_id").and_then(Value::as_str).map(str::to_owned))
+        .and_then(|value| value.get("request_id").and_then(Value::as_str)
+            .filter(|id| !id.is_empty() && id.chars().count() <= 256)
+            .map(str::to_owned))
         .unwrap_or_default();
     let error = IpcError::new(
         "window_forbidden",
@@ -84,6 +86,9 @@ fn kira_host_dispatch(
     window: tauri::WebviewWindow,
     raw_json: String,
 ) -> String {
+    if raw_json.len() > 16 * 1024 * 1024 {
+        return window_denied("");
+    }
     match window.label() {
         "main" => host.handle(&raw_json),
         "companion" => {
