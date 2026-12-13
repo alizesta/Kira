@@ -101,6 +101,25 @@ pub trait ChatStore: Send + Sync {
     ) -> Result<Option<String>, String> {
         Err("rewind is not supported by this store".into())
     }
+    /// Atomically rewind the chosen turn and append its replacement user message.
+    /// Stores should override this with a transaction; the default preserves compatibility.
+    fn replace_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+        new_text: &str,
+        new_turn_id: &str,
+    ) -> Result<(String, u64), String> {
+        let original = self.rewind_turn(character, conversation, turn)?;
+        let text = if new_text.trim().is_empty() {
+            original.unwrap_or_default()
+        } else {
+            new_text.to_owned()
+        };
+        let id = self.append_turn(character, conversation, "user", &text, new_turn_id)?;
+        Ok((text, id))
+    }
 }
 
 /// Owner approvals the chat tool loop is waiting for, keyed by request id. `coding.approve`
@@ -642,50 +661,49 @@ impl ChatService {
             );
         }
         let mut user_text = job.text.clone();
-        if let Some(turn) = &job.replaces {
-            match self.store.rewind_turn(character, &job.conversation, turn) {
-                Ok(original) => {
-                    if user_text.trim().is_empty() {
-                        user_text = original.unwrap_or_default();
-                    }
-                }
-                Err(_) => {
-                    return finish(
-                        Status::Failed,
-                        "request_failed",
-                        json!({"code": "unknown_turn"}),
-                        Outcome::Failed,
-                        "",
-                    )
-                }
-            }
-            if user_text.trim().is_empty() && job.files.is_empty() && job.images.is_empty() {
-                return finish(
-                    Status::Failed,
-                    "request_failed",
-                    json!({"code": "unknown_turn"}),
-                    Outcome::Failed,
-                    "",
-                );
-            }
+        if job.replaces.is_some()
+            && user_text.trim().is_empty()
+            && job.files.is_empty()
+            && job.images.is_empty()
+        {
+            return finish(
+                Status::Failed,
+                "request_failed",
+                json!({"code": "unknown_turn"}),
+                Outcome::Failed,
+                "",
+            );
         }
-        let saved = self
-            .store
-            .append_turn(character, &job.conversation, "user", &user_text, &rid);
+        let saved = if let Some(turn) = &job.replaces {
+            match self.store.replace_turn(character, &job.conversation, turn, &user_text, &rid) {
+                Ok((replacement_text, id)) => {
+                    user_text = replacement_text;
+                    Ok(id)
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            self.store.append_turn(character, &job.conversation, "user", &user_text, &rid)
+        };
         match saved {
             Ok(id) => self.emit(
                 "message_saved",
                 job,
                 json!({"request_id": rid, "role": "user", "message_id": id}),
             ),
-            Err(_) => {
+            Err(error) => {
+                let code = if error == "unknown turn" || error == "unknown conversation" {
+                    "unknown_turn"
+                } else {
+                    "storage_unavailable"
+                };
                 return finish(
                     Status::Failed,
                     "request_failed",
-                    json!({"code": "storage_unavailable"}),
+                    json!({"code": code}),
                     Outcome::Failed,
                     "",
-                )
+                );
             }
         }
         let mut history = self
