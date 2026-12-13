@@ -3,7 +3,7 @@
 //! same-target retry, alternate-route failover, cancellation and late-chunk suppression.
 //! Provider drivers are adapters behind `ModelProvider`; they own no route manager.
 use crate::context::Message;
-use crate::retry::{decide, ProviderError};
+use crate::retry::{decide_with_policy, ProviderError, ReplayPolicy};
 use crate::route::Route;
 use crate::state::{ProviderRuntimeState, QuotaBlock};
 use kira_core::kernel::MonotonicClock;
@@ -16,7 +16,7 @@ pub struct ModelRequest {
     pub system_prompt: String,
     pub messages: Vec<Message>,
     /// True only when the caller guarantees a replay cannot double-apply effects.
-    pub repeatable: bool,
+    pub replay_policy: ReplayPolicy,
     pub timeout: Duration,
 }
 
@@ -228,7 +228,7 @@ impl ModelGateway {
     ) -> (Outcome, Vec<Attempt>) {
         let (outcome, attempts) = self.drive(
             plan,
-            request.repeatable,
+            request.replay_policy,
             cancel,
             emit,
             &mut |route, sink| {
@@ -264,7 +264,7 @@ impl ModelGateway {
     ) -> (TurnOutcome, Vec<Attempt>) {
         self.drive(
             plan,
-            request.repeatable,
+            request.replay_policy,
             cancel,
             emit,
             &mut |route, sink| {
@@ -278,7 +278,7 @@ impl ModelGateway {
     fn drive(
         &self,
         plan: &[Route],
-        repeatable: bool,
+        replay_policy: ReplayPolicy,
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
         call: &mut dyn FnMut(&Route, &mut dyn FnMut(&str)) -> Result<TurnOutput, ProviderError>,
@@ -334,7 +334,7 @@ impl ModelGateway {
                         );
                     }
                     Err(err) => {
-                        let verdict = decide(&err, repeatable, !partial.is_empty(), false);
+                        let verdict = decide_with_policy(&err, replay_policy, !partial.is_empty(), false);
                         attempts.push(Attempt {
                             route_id: route.id.clone(),
                             result: verdict.reason.clone(),
