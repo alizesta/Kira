@@ -585,7 +585,7 @@ fn monitor_device_name(
             return Err(CaptureError::CaptureFailed);
         }
         let mut info: MONITORINFOEXW = std::mem::zeroed();
-        info.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
         if GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast::<MONITORINFO>()) == 0 {
             return Err(CaptureError::CaptureFailed);
         }
