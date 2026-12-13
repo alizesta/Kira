@@ -363,6 +363,7 @@ mod tests {
             .iter()
             .find(|profile| profile.id == "custom_123")
             .expect("custom profile");
+        let custom_is_not_built_in = !custom.built_in;
         assert_eq!(custom.name, "Research Helper");
         assert!(custom.system_prompt.contains("USER-EDITABLE CHARACTER PROMPT"));
         assert!(custom.system_prompt.contains("Use citations."));
@@ -378,7 +379,7 @@ mod tests {
         assert_eq!(seeds.len(), original_count, "re-import must not duplicate profiles");
         let reimported = seeds.iter().find(|profile| profile.id == "custom_123").unwrap();
         assert_eq!(reimported.extra["avatar"], "characters/custom_123/avatar.webp");
-        assert!(!custom.built_in);
+        assert!(custom_is_not_built_in);
 
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
