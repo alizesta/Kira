@@ -114,8 +114,16 @@ pub trait ChatStore: Send + Sync {
         new_turn_id: &str,
         allow_empty: bool,
     ) -> Result<(String, u64), String> {
-        let _ = (character, conversation, turn, new_text, new_turn_id, allow_empty);
-        Err("transactional turn replacement is not supported by this store".into())
+        let original = self
+            .rewind_turn(character, conversation, turn)?
+            .unwrap_or_default();
+        let text = if new_text.trim().is_empty() && !allow_empty {
+            original
+        } else {
+            new_text.to_owned()
+        };
+        let id = self.append_turn(character, conversation, "user", &text, new_turn_id)?;
+        Ok((text, id))
     }
 }
 
@@ -1133,8 +1141,6 @@ pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String>
         "chat.get_turn_attachments",
         Box::new(move |r| s2.turn_attachments(r)),
     )?;
-    let cancel = Arc::clone(&svc);
-    d.register("chat.cancel_request", Box::new(move |r| cancel.cancel(r)))?;
     d.register("chat.submit_message", Box::new(move |r| svc.submit(r)))
 }
 
