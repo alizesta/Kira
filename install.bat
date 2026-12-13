@@ -50,9 +50,6 @@ set "HUGGINGFACE_HUB_CACHE=%KIRA_DATA_DIR%\huggingface\hub"
 set "HF_HUB_CACHE=%KIRA_DATA_DIR%\huggingface\hub"
 set "TORCH_HOME=%KIRA_DATA_DIR%\cache\torch"
 set "XDG_CACHE_HOME=%KIRA_DATA_DIR%\cache"
-set "PIP_CACHE_DIR=%KIRA_DATA_DIR%\cache\pip"
-rem Silence the harmless "new pip release available" notice in every pip call below.
-set "PIP_DISABLE_PIP_VERSION_CHECK=1"
 if not exist "%HF_HOME%" mkdir "%HF_HOME%"
 if not exist "%KIRA_DATA_DIR%\cache" mkdir "%KIRA_DATA_DIR%\cache"
 echo.
@@ -66,19 +63,9 @@ call build_kira.bat
 if errorlevel 1 goto fail
 
 echo.
-echo [2/2] Optional local voice (Python is used only for the Piper speech host)...
-set "PY="
-py -3.12 -c "import sys" >nul 2>nul && set "PY=py -3.12"
-if not defined PY py -3.11 -c "import sys" >nul 2>nul && set "PY=py -3.11"
-if defined PY (
-  if not exist .venv\Scripts\python.exe %PY% -m venv .venv
-  if exist .venv\Scripts\python.exe (
-    .venv\Scripts\python.exe scripts\setup_local_voice.py --install --prepare-models
-    if errorlevel 1 set "VOICE_SETUP_FAILED=1"
-  )
-) else (
-  echo Python 3.11/3.12 not found; local voice stays unavailable. Kira itself does not need Python.
-)
+echo [2/2] Optional local voice (Piper, no Python)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install_local_voice.ps1" -DataDir "%KIRA_DATA_DIR%"
+if errorlevel 1 set "VOICE_SETUP_FAILED=1"
 
 echo.
 echo ============================================================

@@ -159,22 +159,22 @@ fn setting_string<A: SettingsAuthorizer + 'static>(
 fn project_root() -> Result<PathBuf, IpcError> {
     if let Some(value) = std::env::var_os("KIRA_PROJECT_ROOT") {
         let path = PathBuf::from(value);
-        if path.join("kira").join("piper_tts_host.py").is_file() {
+        if path.join("rust").join("Cargo.toml").is_file() {
             return path.canonicalize().map_err(|_| voice_configuration_error());
         }
         return Err(voice_configuration_error());
     }
     let executable = std::env::current_exe().map_err(|_| voice_configuration_error())?;
     for ancestor in executable.ancestors() {
-        if ancestor.join("kira").join("piper_tts_host.py").is_file() {
+        if ancestor.join("rust").join("Cargo.toml").is_file() {
             return ancestor.canonicalize().map_err(|_| voice_configuration_error());
         }
     }
     Err(voice_configuration_error())
 }
 
-fn python_runtime(root: &Path) -> Result<PathBuf, IpcError> {
-    if let Some(value) = std::env::var_os("KIRA_PYTHON") {
+fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
+    if let Some(value) = std::env::var_os("KIRA_PIPER") {
         let path = PathBuf::from(value);
         if path.is_file() {
             return path.canonicalize().map_err(|_| voice_configuration_error());
@@ -182,29 +182,39 @@ fn python_runtime(root: &Path) -> Result<PathBuf, IpcError> {
         return Err(voice_configuration_error());
     }
     #[cfg(windows)]
-    let candidates = [
-        root.join(".venv").join("Scripts").join("python.exe"),
-        root.join("venv").join("Scripts").join("python.exe"),
-    ];
+    let name = "piper.exe";
     #[cfg(not(windows))]
-    let candidates = [
-        root.join(".venv").join("bin").join("python"),
-        root.join("venv").join("bin").join("python"),
-    ];
-    for candidate in candidates {
-        if candidate.is_file() {
-            return candidate.canonicalize().map_err(|_| voice_configuration_error());
-        }
+    let name = "piper";
+    let candidate = data_dir.join("voice").join("piper").join(name);
+    if candidate.is_file() {
+        return candidate.canonicalize().map_err(|_| voice_configuration_error());
     }
-    for directory in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
-        #[cfg(windows)]
-        let names = ["python.exe", "python3.exe"];
-        #[cfg(not(windows))]
-        let names = ["python3", "python"];
-        for name in names {
-            let candidate = directory.join(name);
+    Err(voice_configuration_error())
+}
+
+fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> {
+    const FILE: &str = "fa_IR-mana-medium.onnx";
+    if let Some(value) = std::env::var_os("KIRA_PIPER_MODEL") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Ok(path);
+        }
+        return Err(voice_configuration_error());
+    }
+    let installed = data_dir.join("voice").join("models").join(FILE);
+    if installed.is_file() {
+        return Ok(installed);
+    }
+    // Reuse a voice downloaded by earlier releases into the shared Hugging Face cache.
+    let cache = std::env::var_os("HF_HUB_CACHE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir.join("huggingface").join("hub"));
+    let snapshots = cache.join("models--MahtaFetrat--Mana-Persian-Piper").join("snapshots");
+    if let Ok(entries) = fs::read_dir(snapshots) {
+        for entry in entries.filter_map(Result::ok) {
+            let candidate = entry.path().join(FILE);
             if candidate.is_file() {
-                return candidate.canonicalize().map_err(|_| voice_configuration_error());
+                return Ok(candidate);
             }
         }
     }
@@ -311,7 +321,8 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
         return Err(voice_configuration_error());
     }
     let root = project_root()?;
-    let python = python_runtime(&root)?;
+    let piper = piper_executable(data_dir)?;
+    let default_model = default_piper_model(data_dir)?;
     let host = asr_host(&root)?;
     let model_id = setting_string(settings, "local_voice_asr_model")?;
     let (model, tokens) = resolve_asr_model(data_dir, &model_id)?;
@@ -332,8 +343,8 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
         asr_host_path: host,
         asr_model_path: model,
         asr_tokens_path: tokens,
-        python_path: python,
-        project_root: root,
+        piper_path: piper,
+        default_voice_model: default_model,
         temp_dir: std::env::temp_dir().join("kira_local_voice_native"),
         input_device: setting_string(settings, "mic_device")?,
         output_device: setting_string(settings, "output_device")?,

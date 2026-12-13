@@ -21,7 +21,7 @@ This file is the short repository-level entry point. It intentionally contains n
 
 - Product entry point: `start_kira.bat` / `start_kira.vbs` launches the Tauri 2 + WebView2 app (`ui-spike/src-tauri`), which embeds the Rust Host (`rust/kira_host`) and serves the Web UI (`ui/`).
 - Build/update/rollback: `build_kira.bat`, `install.bat`, `update_kira.bat`, `rollback.bat`. Qt and the Python application core were removed (KRP-066/067/068); history keeps them.
-- Python remains only as an isolated voice adapter: `kira/piper_tts_host.py` plus `scripts/setup_local_voice.py` (Piper/Shenava setup). The UI contract schema lives in `kira/ui_bridge/ui-bridge-v1.schema.json` (`python3 kira/ui_bridge/codegen.py` regenerates `ui-spike/src/bridge/contracts.ts`).
+- No Python remains. Local TTS is a Rust adapter (`rust/kira_voice_runtime/src/piper_host.rs`) that spawns the `piper` executable directly; `scripts/install_local_voice.ps1` installs Piper and the default Mana voice. The UI contract schema lives in `kira/ui_bridge/ui-bridge-v1.schema.json` (`node ui/scripts/generate-bridge-contracts.mjs` regenerates `ui/src/bridge/contracts.ts`).
 - Chat domain/application services are under `kira/chat`, `kira/domain`, `kira/core/interfaces` and `kira/app`.
 - The shared EventBus carries notifications; direct request/response work uses explicit service contracts.
 - Durable Chat persistence is owned by the Chat persistence/repository boundary. Runtime Session state is separate from durable Conversation state.

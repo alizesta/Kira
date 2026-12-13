@@ -10,7 +10,7 @@ const MAX_CAPTURE_FRAMES_PER_POLL:usize=128;
 #[derive(Debug,Clone)]
 pub struct LocalVoiceConfig{
  pub asr_host_path:PathBuf,pub asr_model_path:PathBuf,pub asr_tokens_path:PathBuf,
- pub python_path:PathBuf,pub project_root:PathBuf,pub temp_dir:PathBuf,
+ pub piper_path:PathBuf,pub default_voice_model:PathBuf,pub temp_dir:PathBuf,
  pub input_device:String,pub output_device:String,pub sensitivity:u16,pub barge_in_enabled:bool,
  pub mic_gain:f32,pub asr_threads:u8,pub asr_timeout_seconds:u64,pub tts_timeout_seconds:u64,
  pub initial_turn_epoch:u64,
@@ -51,14 +51,14 @@ impl LocalVoiceConfig {
     pub fn validate(&self) -> AudioResult<()> {
         self.validate_common()?;
         for (name, path) in [
-            ("Python runtime", self.python_path.as_path()),
-            ("project root", self.project_root.as_path()),
+            ("Piper executable", self.piper_path.as_path()),
+            ("default voice model", self.default_voice_model.as_path()),
             ("temporary directory", self.temp_dir.as_path()),
         ] {
             if path.as_os_str().is_empty() {
                 return Err(AudioError::InvalidConfiguration(match name {
-                    "Python runtime" => "Python runtime path is empty",
-                    "project root" => "project root path is empty",
+                    "Piper executable" => "Piper executable path is empty",
+                    "default voice model" => "default voice model path is empty",
                     _ => "temporary directory path is empty",
                 }));
             }
@@ -138,10 +138,9 @@ impl LocalVoiceRuntime{
  pub fn open(config: LocalVoiceConfig) -> AudioResult<Self> {
   config.validate()?;
   let piper = PiperProcessBackend::new(
-   config.python_path.clone(),
-   config.project_root.clone(),
+   config.piper_path.clone(),
+   config.default_voice_model.clone(),
    config.temp_dir.clone(),
-   Duration::from_secs(120),
    Duration::from_secs(config.tts_timeout_seconds),
   )?;
   Self::open_with_tts_engine(config, move |output_spec| PiperWavAdapter::new(piper, output_spec))
@@ -158,10 +157,9 @@ impl LocalVoiceRuntime{
  {
   config.validate()?;
   let piper = PiperProcessBackend::new(
-   config.python_path.clone(),
-   config.project_root.clone(),
+   config.piper_path.clone(),
+   config.default_voice_model.clone(),
    config.temp_dir.clone(),
-   Duration::from_secs(120),
    Duration::from_secs(config.tts_timeout_seconds),
   )?
   .with_exit_observer(observer);
@@ -179,10 +177,9 @@ impl LocalVoiceRuntime{
  {
   config.validate()?;
   let piper = PiperProcessBackend::new(
-   config.python_path.clone(),
-   config.project_root.clone(),
+   config.piper_path.clone(),
+   config.default_voice_model.clone(),
    config.temp_dir.clone(),
-   Duration::from_secs(120),
    Duration::from_secs(config.tts_timeout_seconds),
   )?
   .with_exit_observer(piper_observer);
@@ -819,9 +816,9 @@ impl Drop for LocalVoiceRuntime{fn drop(&mut self){self.shutdown();}}
 #[cfg(test)]
 mod tests{
  use super::*;
- fn valid_config()->LocalVoiceConfig{LocalVoiceConfig{asr_host_path:PathBuf::from("host.exe"),asr_model_path:PathBuf::from("model.onnx"),asr_tokens_path:PathBuf::from("tokens.txt"),python_path:PathBuf::from("python.exe"),project_root:PathBuf::from("."),temp_dir:PathBuf::from("tmp"),input_device:String::new(),output_device:String::new(),sensitivity:100,barge_in_enabled:true,mic_gain:1.0,asr_threads:4,asr_timeout_seconds:30,tts_timeout_seconds:120,initial_turn_epoch:1}}
+ fn valid_config()->LocalVoiceConfig{LocalVoiceConfig{asr_host_path:PathBuf::from("host.exe"),asr_model_path:PathBuf::from("model.onnx"),asr_tokens_path:PathBuf::from("tokens.txt"),piper_path:PathBuf::from("piper.exe"),default_voice_model:PathBuf::from("voice.onnx"),temp_dir:PathBuf::from("tmp"),input_device:String::new(),output_device:String::new(),sensitivity:100,barge_in_enabled:true,mic_gain:1.0,asr_threads:4,asr_timeout_seconds:30,tts_timeout_seconds:120,initial_turn_epoch:1}}
  #[test]fn local_voice_config_accepts_bounded_defaults(){assert!(valid_config().validate().is_ok());}
- #[test]fn non_piper_voice_backends_do_not_require_python_or_piper_paths(){let mut c=valid_config();c.python_path=PathBuf::new();c.project_root=PathBuf::new();c.temp_dir=PathBuf::new();assert!(c.validate_common().is_ok());assert!(c.validate().is_err());}
+ #[test]fn non_piper_voice_backends_do_not_require_piper_paths(){let mut c=valid_config();c.piper_path=PathBuf::new();c.default_voice_model=PathBuf::new();c.temp_dir=PathBuf::new();assert!(c.validate_common().is_ok());assert!(c.validate().is_err());}
  #[test]fn local_voice_config_rejects_invalid_epoch_threads_sensitivity_and_timeouts(){let mut c=valid_config();c.initial_turn_epoch=0;assert!(c.validate().is_err());c=valid_config();c.asr_threads=0;assert!(c.validate().is_err());c=valid_config();c.sensitivity=201;assert!(c.validate().is_err());c=valid_config();c.asr_timeout_seconds=4;assert!(c.validate().is_err());c=valid_config();c.tts_timeout_seconds=121;assert!(c.validate().is_err());}
  #[test]fn local_voice_config_rejects_missing_process_paths(){let mut c=valid_config();c.asr_tokens_path=PathBuf::new();assert!(c.validate().is_err());}
 }

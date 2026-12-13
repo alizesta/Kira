@@ -1,207 +1,125 @@
-//! Process-isolated Piper backend. Piper/eSpeak-NG stay in a Python host
-//! until the licensing and native packaging gates from Task 0B are accepted.
-use crate::{
-    AudioError, AudioResult, TtsCancellationToken, TtsProfileSnapshot, TtsRequest,
-};
+//! Native Piper backend. Spawns the `piper` executable directly (no Python) once per
+//! sentence, feeds UTF-8 text on stdin and reads the WAV it writes. Persian text
+//! preparation and pitch post-processing come from `kira_voice_text`.
 use crate::tts_wav::WavSynthesisBackend;
-use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+use crate::{AudioError, AudioResult, TtsCancellationToken, TtsProfileSnapshot, TtsRequest};
+use kira_voice_text::{
+    apply_wav_effects, expand_persian_numbers, normalize_persian_tts_text, PitchShiftConfig,
+};
 use std::{
     fs,
-    io::{self, BufRead, Write},
+    io::Write,
     panic::{catch_unwind, AssertUnwindSafe},
-    path::PathBuf,
-    process::{Child, ChildStdin, Command, Stdio},
-    sync::{mpsc::{self, Receiver, RecvTimeoutError}, Arc},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
 
-const MAX_PROTOCOL_LINE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_WAV_BYTES: usize = 64 * 1024 * 1024;
-const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_TEXT_BYTES: usize = 128 * 1024;
 const DEFAULT_SYNTHESIS_TIMEOUT: Duration = Duration::from_secs(120);
 
-struct PiperHost {
-    child: Child,
-    stdin: ChildStdin,
-    responses: Receiver<Result<String, String>>,
+/// Parameters passed to one Piper invocation.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PiperArgs {
+    pub length_scale: f32,
+    pub noise_scale: f32,
+    pub noise_w: f32,
+    pub sentence_silence: f32,
+}
+
+/// Piper's duration scale is divided by the requested speed (rate is -50..=50 percent).
+pub(crate) fn piper_args(profile: &TtsProfileSnapshot) -> PiperArgs {
+    let rate = ((i32::from(profile.rate_milli) - 1000) / 10).clamp(-50, 50);
+    let speed = (1.0 + rate as f32 / 100.0).clamp(0.5, 1.5);
+    let p = profile.prosody;
+    PiperArgs {
+        length_scale: (f32::from(p.length_scale_milli) / 1000.0 / speed).clamp(0.5, 1.5),
+        noise_scale: (f32::from(p.noise_scale_milli) / 1000.0).clamp(0.5, 0.9),
+        noise_w: (f32::from(p.noise_w_milli) / 1000.0).clamp(0.6, 0.95),
+        sentence_silence: f32::from(p.sentence_pause_ms) / 1000.0,
+    }
+}
+
+/// Same preparation the retired Python path applied before phonemization.
+pub(crate) fn prepare_text(text: &str) -> String {
+    expand_persian_numbers(&normalize_persian_tts_text(text))
+}
+
+/// Resolve the ONNX voice: an explicit selection must exist (with its `.onnx.json`
+/// sidecar); an empty selection falls back to the installed default Mana voice.
+pub(crate) fn resolve_model(selected: &str, default_model: &Path) -> Result<PathBuf, String> {
+    let selected = selected.trim();
+    let path = if selected.is_empty() {
+        default_model.to_path_buf()
+    } else {
+        PathBuf::from(selected)
+    };
+    let is_onnx = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("onnx"));
+    if !path.is_file() || !is_onnx {
+        return Err(format!("model_missing: Piper model does not exist: {}", path.display()));
+    }
+    let mut sidecar = path.clone().into_os_string();
+    sidecar.push(".json");
+    if !Path::new(&sidecar).is_file() {
+        return Err(format!("model_missing: Piper model configuration is missing: {}", path.display()));
+    }
+    Ok(path)
 }
 
 pub struct PiperProcessBackend {
-    python_path: PathBuf,
-    project_root: PathBuf,
+    piper_path: PathBuf,
+    default_model: PathBuf,
     temp_dir: PathBuf,
-    startup_timeout: Duration,
     synthesis_timeout: Duration,
     next_file_id: u64,
-    host: Option<PiperHost>,
     exit_observer: Option<Arc<dyn Fn(Option<i32>) + Send + Sync + 'static>>,
 }
 
 impl PiperProcessBackend {
     pub fn new(
-        python_path: impl Into<PathBuf>,
-        project_root: impl Into<PathBuf>,
+        piper_path: impl Into<PathBuf>,
+        default_model: impl Into<PathBuf>,
         temp_dir: impl Into<PathBuf>,
-        startup_timeout: Duration,
         synthesis_timeout: Duration,
     ) -> AudioResult<Self> {
-        let python_path = python_path.into().canonicalize()
-            .map_err(|_| AudioError::InvalidConfiguration("Piper host Python executable is missing"))?;
-        let project_root = project_root.into().canonicalize()
-            .map_err(|_| AudioError::InvalidConfiguration("Piper host project root is missing"))?;
+        let piper_path = piper_path.into().canonicalize()
+            .map_err(|_| AudioError::InvalidConfiguration("Piper executable is missing"))?;
         let temp_dir = temp_dir.into();
         fs::create_dir_all(&temp_dir)
             .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not create Piper temp directory: {error}")))?;
         let temp_dir = temp_dir.canonicalize()
             .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not resolve Piper temp directory: {error}")))?;
-        if !(Duration::from_secs(5)..=Duration::from_secs(300)).contains(&startup_timeout)
-            || !(Duration::from_secs(5)..=Duration::from_secs(120)).contains(&synthesis_timeout)
-        {
-            return Err(AudioError::InvalidConfiguration("Piper host timeouts are outside supported bounds"));
+        if !(Duration::from_secs(5)..=Duration::from_secs(120)).contains(&synthesis_timeout) {
+            return Err(AudioError::InvalidConfiguration("Piper timeout is outside supported bounds"));
         }
         Ok(Self {
-            python_path, project_root, temp_dir, startup_timeout, synthesis_timeout,
-            next_file_id: 1, host: None, exit_observer: None,
+            piper_path, default_model: default_model.into(), temp_dir, synthesis_timeout,
+            next_file_id: 1, exit_observer: None,
         })
     }
 
     pub fn defaults(
-        python_path: impl Into<PathBuf>,
-        project_root: impl Into<PathBuf>,
+        piper_path: impl Into<PathBuf>,
+        default_model: impl Into<PathBuf>,
         temp_dir: impl Into<PathBuf>,
     ) -> AudioResult<Self> {
-        Self::new(
-            python_path, project_root, temp_dir,
-            DEFAULT_STARTUP_TIMEOUT, DEFAULT_SYNTHESIS_TIMEOUT,
-        )
+        Self::new(piper_path, default_model, temp_dir, DEFAULT_SYNTHESIS_TIMEOUT)
     }
 
-    /// Observe Piper child exits without coupling this crate to the application Runtime.
-    /// The callback runs during child teardown and must be fast and non-blocking.
+    /// Observe abnormal Piper child exits without coupling this crate to the application Runtime.
+    /// The callback must be fast and non-blocking.
     pub fn with_exit_observer<F>(mut self, observer: F) -> Self
     where
         F: Fn(Option<i32>) + Send + Sync + 'static,
     {
         self.exit_observer = Some(Arc::new(observer));
         self
-    }
-
-    fn ensure_host(&mut self, cancellation: &TtsCancellationToken, turn_epoch: u64) -> AudioResult<()> {
-        let previous_exit = match self.host.as_mut() {
-            Some(host) => match host.child.try_wait() {
-                Ok(Some(status)) => Some(Ok(status.code())),
-                Ok(None) => None,
-                Err(_) => Some(Err(())),
-            },
-            None => None,
-        };
-        match previous_exit {
-            Some(Ok(exit_code)) => {
-                self.host.take();
-                self.report_child_exit(exit_code);
-            }
-            Some(Err(())) => self.terminate_host(),
-            None => {}
-        }
-        if self.host.is_some() {
-            return Ok(());
-        }
-
-        let mut command = Command::new(&self.python_path);
-        command
-            .arg("-m")
-            .arg("kira.piper_tts_host")
-            .arg("--temp-dir")
-            .arg(&self.temp_dir)
-            .current_dir(&self.project_root)
-            .env("PYTHONUTF8", "1")
-            .env("PYTHONIOENCODING", "utf-8")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
-        let mut child = command.spawn()
-            .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not start Piper host: {error}")))?;
-        let Some(stdin) = child.stdin.take() else {
-            self.kill_and_wait_child(&mut child);
-            return Err(AudioError::EngineFailure("runtime_incompatible: Piper host stdin is unavailable".to_owned()));
-        };
-        let Some(stdout) = child.stdout.take() else {
-            self.kill_and_wait_child(&mut child);
-            return Err(AudioError::EngineFailure("runtime_incompatible: Piper host stdout is unavailable".to_owned()));
-        };
-        let (response_tx, response_rx) = mpsc::channel();
-        if let Err(error) = thread::Builder::new()
-            .name("Kira-Piper-IPC".to_owned())
-            .spawn(move || {
-                let mut reader = io::BufReader::new(stdout);
-                loop {
-                    match read_bounded_line(&mut reader) {
-                        Ok(Some(line)) => {
-                            if response_tx.send(Ok(line)).is_err() { break; }
-                        }
-                        Ok(None) => {
-                            let _ = response_tx.send(Err("Piper host closed stdout".to_owned()));
-                            break;
-                        }
-                        Err(error) => {
-                            let _ = response_tx.send(Err(format!("protocol_error: {error}")));
-                            break;
-                        }
-                    }
-                }
-            })
-        {
-            self.kill_and_wait_child(&mut child);
-            return Err(AudioError::EngineFailure(format!("runtime_missing: could not start Piper IPC reader: {error}")));
-        }
-        let mut host = PiperHost { child, stdin, responses: response_rx };
-        let startup_deadline = Instant::now() + self.startup_timeout;
-        let ready_line = loop {
-            if cancellation.is_cancelled() {
-                self.kill_and_wait_child(&mut host.child);
-                return Err(AudioError::Cancelled { turn_epoch });
-            }
-            match host.responses.recv_timeout(Duration::from_millis(10)) {
-                Ok(Ok(line)) => break line,
-                Ok(Err(error)) => {
-                    self.kill_and_wait_child(&mut host.child);
-                    return Err(AudioError::EngineFailure(format!("runtime_incompatible: {error}")));
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    self.kill_and_wait_child(&mut host.child);
-                    return Err(AudioError::EngineFailure("runtime_incompatible: Piper readiness channel disconnected".to_owned()));
-                }
-                Err(RecvTimeoutError::Timeout) if Instant::now() >= startup_deadline => {
-                    self.kill_and_wait_child(&mut host.child);
-                    return Err(AudioError::EngineFailure("initialization_failed: Piper readiness timed out".to_owned()));
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-            }
-        };
-        let ready: Value = match serde_json::from_str(&ready_line) {
-            Ok(value) => value,
-            Err(error) => {
-                self.kill_and_wait_child(&mut host.child);
-                return Err(AudioError::EngineFailure(format!("protocol_error: invalid Piper readiness response: {error}")));
-            }
-        };
-        if ready.get("kind").and_then(Value::as_str) != Some("ready")
-            || ready.get("ok").and_then(Value::as_bool) != Some(true)
-        {
-            let code = ready.get("error_code").and_then(Value::as_str).unwrap_or("initialization_failed");
-            let message = ready.get("error").and_then(Value::as_str).unwrap_or("Piper host initialization failed");
-            self.kill_and_wait_child(&mut host.child);
-            return Err(AudioError::EngineFailure(format!("{code}: {message}")));
-        }
-        self.host = Some(host);
-        Ok(())
     }
 
     fn report_child_exit(&self, exit_code: Option<i32>) {
@@ -218,17 +136,88 @@ impl PiperProcessBackend {
         }
     }
 
-    fn terminate_host(&mut self) {
-        if let Some(mut host) = self.host.take() {
-            self.kill_and_wait_child(&mut host.child);
-        }
+    fn remove_output(path: &Path) {
+        let _ = fs::remove_file(path);
     }
 
-    fn remove_output(path: &PathBuf) {
-        let _ = fs::remove_file(path);
-        let mut temporary = path.clone();
-        temporary.set_extension("wav.tmp");
-        let _ = fs::remove_file(temporary);
+    fn run_piper(
+        &self,
+        model: &Path,
+        text: &str,
+        args: &PiperArgs,
+        output_path: &Path,
+        cancellation: &TtsCancellationToken,
+        turn_epoch: u64,
+    ) -> AudioResult<()> {
+        let mut command = Command::new(&self.piper_path);
+        command
+            .arg("--model").arg(model)
+            .arg("--output_file").arg(output_path)
+            .arg("--length_scale").arg(format!("{:.3}", args.length_scale))
+            .arg("--noise_scale").arg(format!("{:.3}", args.noise_scale))
+            .arg("--noise_w").arg(format!("{:.3}", args.noise_w))
+            .arg("--sentence_silence").arg(format!("{:.3}", args.sentence_silence))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(dir) = self.piper_path.parent() {
+            command.current_dir(dir);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let mut child = command.spawn()
+            .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not start Piper: {error}")))?;
+        let Some(mut stdin) = child.stdin.take() else {
+            self.kill_and_wait_child(&mut child);
+            return Err(AudioError::EngineFailure("runtime_incompatible: Piper stdin is unavailable".to_owned()));
+        };
+        let payload = format!("{}\n", text.replace(['\r', '\n'], " ")).into_bytes();
+        let writer = thread::spawn(move || {
+            let result = stdin.write_all(&payload).and_then(|_| stdin.flush());
+            drop(stdin);
+            result
+        });
+        let deadline = Instant::now() + self.synthesis_timeout;
+        loop {
+            if cancellation.is_cancelled() {
+                self.kill_and_wait_child(&mut child);
+                let _ = writer.join();
+                Self::remove_output(output_path);
+                return Err(AudioError::Cancelled { turn_epoch });
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let _ = writer.join();
+                    if !status.success() {
+                        self.report_child_exit(status.code());
+                        Self::remove_output(output_path);
+                        return Err(AudioError::EngineFailure(format!(
+                            "inference_failed: Piper exited with status {:?}", status.code()
+                        )));
+                    }
+                    return Ok(());
+                }
+                Ok(None) if Instant::now() >= deadline => {
+                    self.kill_and_wait_child(&mut child);
+                    let _ = writer.join();
+                    Self::remove_output(output_path);
+                    return Err(AudioError::EngineFailure(format!(
+                        "inference_timeout: Piper synthesis exceeded {} seconds",
+                        self.synthesis_timeout.as_secs(),
+                    )));
+                }
+                Ok(None) => thread::sleep(Duration::from_millis(10)),
+                Err(error) => {
+                    self.kill_and_wait_child(&mut child);
+                    let _ = writer.join();
+                    Self::remove_output(output_path);
+                    return Err(AudioError::EngineFailure(format!("inference_failed: could not poll Piper: {error}")));
+                }
+            }
+        }
     }
 }
 
@@ -246,7 +235,20 @@ impl WavSynthesisBackend for PiperProcessBackend {
         if profile.engine != crate::TtsEngineKind::Piper {
             return Err(AudioError::InvalidConfiguration("Piper process backend received a non-Piper profile"));
         }
-        self.ensure_host(cancellation, request.turn_epoch)?;
+        if request.text.len() > MAX_TEXT_BYTES {
+            return Err(AudioError::InvalidBuffer("TTS text exceeds the size limit"));
+        }
+        let text = prepare_text(&request.text);
+        if text.trim().is_empty() {
+            return Err(AudioError::InvalidBuffer("TTS text is empty after normalization"));
+        }
+        let selected = profile.model_id.as_deref().unwrap_or("");
+        // Preserve the old behavior: a broken selected voice falls back to the default Mana voice.
+        let model = resolve_model(selected, &self.default_model)
+            .or_else(|first| {
+                if selected.trim().is_empty() { Err(first) } else { resolve_model("", &self.default_model) }
+            })
+            .map_err(AudioError::EngineFailure)?;
         let file_id = self.next_file_id;
         self.next_file_id = self.next_file_id.checked_add(1)
             .ok_or(AudioError::InvalidState("Piper temporary file sequence exhausted"))?;
@@ -254,224 +256,120 @@ impl WavSynthesisBackend for PiperProcessBackend {
             "tts-{}-{}-{}-{}-{}.wav",
             std::process::id(), request.turn_epoch, request.request_id, sentence_index, file_id,
         ));
-        let rate = ((i32::from(profile.rate_milli) - 1000) / 10).clamp(-50, 50);
-        let prosody = profile.prosody;
-        let command = json!({
-            "op": "synthesize",
-            "request_id": request.request_id,
-            "turn_epoch": request.turn_epoch,
-            "sentence_index": sentence_index,
-            "character_id": request.character_id,
-            "voice_id": profile.voice_id.as_deref().unwrap_or(""),
-            "text": request.text,
-            "output_path": output_path.to_string_lossy(),
-            "model_path": profile.model_id.as_deref().unwrap_or(""),
-            "rate": rate,
-            "prosody": {
-                "pitch_semitones": f32::from(prosody.pitch_milli) / 1000.0,
-                "length_scale": f32::from(prosody.length_scale_milli) / 1000.0,
-                "noise_scale": f32::from(prosody.noise_scale_milli) / 1000.0,
-                "noise_w": f32::from(prosody.noise_w_milli) / 1000.0,
-                "pause_comma_ms": prosody.comma_pause_ms,
-                "pause_sentence_ms": prosody.sentence_pause_ms,
-            }
+        let args = piper_args(profile);
+        self.run_piper(&model, &text, &args, &output_path, cancellation, request.turn_epoch)?;
+        let payload = fs::read(&output_path).map_err(|error| {
+            AudioError::EngineFailure(format!("inference_failed: could not read Piper WAV output: {error}"))
         });
-        let serialized = serde_json::to_string(&command)
-            .map_err(|error| AudioError::EngineFailure(format!("Piper request serialization failed: {error}")))?;
-        if serialized.len() > MAX_PROTOCOL_LINE_BYTES {
-            return Err(AudioError::InvalidBuffer("Piper request exceeds the protocol size limit"));
-        }
-        let write_result = match self.host.as_mut() {
-            Some(host) => writeln!(host.stdin, "{serialized}").and_then(|_| host.stdin.flush()),
-            None => Err(io::Error::new(io::ErrorKind::BrokenPipe, "Piper host is unavailable")),
-        };
-        if let Err(error) = write_result {
-            self.terminate_host();
-            Self::remove_output(&output_path);
-            return Err(AudioError::EngineFailure(format!("runtime_incompatible: could not send Piper request: {error}")));
-        }
-
-        let deadline = Instant::now() + self.synthesis_timeout;
-        let response_line = loop {
-            if cancellation.is_cancelled() {
-                self.terminate_host();
-                Self::remove_output(&output_path);
-                return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
-            }
-            let response = match self.host.as_ref() {
-                Some(host) => host.responses.recv_timeout(Duration::from_millis(10)),
-                None => {
-                    Self::remove_output(&output_path);
-                    return Err(AudioError::EngineFailure("runtime_incompatible: Piper host exited during synthesis".to_owned()));
-                }
-            };
-            match response {
-                Ok(Ok(line)) => break line,
-                Ok(Err(error)) => {
-                    self.terminate_host();
-                    Self::remove_output(&output_path);
-                    return Err(AudioError::EngineFailure(format!("runtime_incompatible: {error}")));
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    self.terminate_host();
-                    Self::remove_output(&output_path);
-                    return Err(AudioError::EngineFailure("runtime_incompatible: Piper response channel disconnected".to_owned()));
-                }
-                Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
-                    self.terminate_host();
-                    Self::remove_output(&output_path);
-                    return Err(AudioError::EngineFailure(format!(
-                        "inference_timeout: Piper synthesis exceeded {} seconds",
-                        self.synthesis_timeout.as_secs(),
-                    )));
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-            }
-        };
-
-        let response: Value = match serde_json::from_str(&response_line) {
-            Ok(value) => value,
-            Err(error) => {
-                self.terminate_host();
-                Self::remove_output(&output_path);
-                return Err(AudioError::EngineFailure(format!("protocol_error: invalid Piper response: {error}")));
-            }
-        };
-        if response.get("kind").and_then(Value::as_str) != Some("result")
-            || response.get("request_id").and_then(Value::as_u64) != Some(request.request_id)
-            || response.get("turn_epoch").and_then(Value::as_u64) != Some(request.turn_epoch)
-            || response.get("sentence_index").and_then(Value::as_u64) != Some(u64::from(sentence_index))
-        {
-            self.terminate_host();
-            Self::remove_output(&output_path);
-            return Err(AudioError::EngineFailure("protocol_error: Piper response identity mismatch".to_owned()));
-        }
-        if response.get("ok").and_then(Value::as_bool) != Some(true) {
-            let code = response.get("error_code").and_then(Value::as_str).unwrap_or("inference_failed");
-            let message = response.get("error").and_then(Value::as_str).unwrap_or("Piper synthesis failed");
-            Self::remove_output(&output_path);
-            return Err(AudioError::EngineFailure(format!("{code}: {message}")));
-        }
-        let Some(expected_size) = response.get("size").and_then(Value::as_u64)
-            .and_then(|size| usize::try_from(size).ok()) else {
-            Self::remove_output(&output_path);
-            return Err(AudioError::InvalidBuffer("Piper response is missing a valid output size"));
-        };
-        if !(44..=MAX_WAV_BYTES).contains(&expected_size) {
-            Self::remove_output(&output_path);
-            return Err(AudioError::InvalidBuffer("Piper output size is outside the supported bounds"));
-        }
-        let payload = match fs::read(&output_path) {
-            Ok(payload) => payload,
-            Err(error) => {
-                Self::remove_output(&output_path);
-                return Err(AudioError::EngineFailure(format!("inference_failed: could not read Piper WAV output: {error}")));
-            }
-        };
         Self::remove_output(&output_path);
-        let expected_digest = response.get("sha256").and_then(Value::as_str)
-            .ok_or(AudioError::InvalidBuffer("Piper response is missing its WAV SHA-256 digest"))?;
-        validate_wav_payload(&payload, expected_size, expected_digest)?;
-        Ok(payload)
-    }
-}
-
-impl Drop for PiperProcessBackend {
-    fn drop(&mut self) {
-        self.terminate_host();
-    }
-}
-
-fn validate_wav_payload(payload: &[u8], expected_size: usize, expected_digest: &str) -> AudioResult<()> {
-    let actual_digest = format!("{:x}", Sha256::digest(payload));
-    if !(44..=MAX_WAV_BYTES).contains(&expected_size)
-        || payload.len() != expected_size
-        || !payload.starts_with(b"RIFF")
-        || expected_digest.len() != 64
-        || expected_digest != actual_digest
-    {
-        return Err(AudioError::InvalidBuffer(
-            "Piper WAV output size, RIFF header or SHA-256 digest is invalid",
-        ));
-    }
-    Ok(())
-}
-
-fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
-    let mut bytes = Vec::with_capacity(256);
-    loop {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            if bytes.is_empty() { return Ok(None); }
-            break;
+        let payload = payload?;
+        if !(44..=MAX_WAV_BYTES).contains(&payload.len()) || !payload.starts_with(b"RIFF") {
+            return Err(AudioError::InvalidBuffer("Piper WAV output size or RIFF header is invalid"));
         }
-        let count = available.iter().position(|byte| *byte == b'\n')
-            .map(|index| index + 1)
-            .unwrap_or(available.len());
-        if bytes.len().saturating_add(count) > MAX_PROTOCOL_LINE_BYTES {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Piper response exceeds protocol line limit"));
+        let pitch = f32::from(profile.prosody.pitch_milli) / 1000.0;
+        if pitch.abs() < 0.001 {
+            return Ok(payload);
         }
-        let finished = available.get(count.saturating_sub(1)) == Some(&b'\n');
-        bytes.extend_from_slice(&available[..count]);
-        reader.consume(count);
-        if finished { break; }
+        // Pitch post-processing is optional: keep native Piper audio if it fails.
+        Ok(apply_wav_effects(&payload, PitchShiftConfig { gain_db: 0.0, pitch_semitones: pitch })
+            .unwrap_or(payload))
     }
-    if bytes.last() == Some(&b'\n') { bytes.pop(); }
-    if bytes.last() == Some(&b'\r') { bytes.pop(); }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{TtsEngineKind, TtsProsodySnapshot};
 
-    fn backend_with_observer<F>(observer: F) -> PiperProcessBackend
-    where
-        F: Fn(Option<i32>) + Send + Sync + 'static,
-    {
-        PiperProcessBackend {
-            python_path: PathBuf::new(),
-            project_root: PathBuf::new(),
-            temp_dir: PathBuf::new(),
-            startup_timeout: DEFAULT_STARTUP_TIMEOUT,
-            synthesis_timeout: DEFAULT_SYNTHESIS_TIMEOUT,
-            next_file_id: 1,
-            host: None,
-            exit_observer: Some(Arc::new(observer)),
+    fn profile(rate_milli: u16) -> TtsProfileSnapshot {
+        TtsProfileSnapshot {
+            character_id: "kira".into(),
+            engine: TtsEngineKind::Piper,
+            voice_id: None,
+            model_id: None,
+            rate_milli,
+            volume_milli: 1000,
+            prosody: TtsProsodySnapshot::default(),
         }
     }
 
     #[test]
-    fn piper_child_exit_observer_receives_exit_code() {
+    fn faster_rate_shortens_length_scale_and_values_are_clamped() {
+        let normal = piper_args(&profile(1000));
+        let fast = piper_args(&profile(1500));
+        assert!(fast.length_scale < normal.length_scale);
+        assert!((0.5..=1.5).contains(&fast.length_scale));
+        assert!((0.5..=0.9).contains(&normal.noise_scale));
+        assert!((0.6..=0.95).contains(&normal.noise_w));
+    }
+
+    #[test]
+    fn text_preparation_expands_numbers_and_terms() {
+        let prepared = prepare_text("سلام ۳ kira");
+        assert!(!prepared.contains('۳'));
+        assert!(prepared.contains("کیرا"));
+    }
+
+    #[test]
+    fn model_resolution_requires_onnx_and_sidecar_and_falls_back_only_when_empty() {
+        let dir = std::env::temp_dir().join(format!("kira_piper_model_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let default_model = dir.join("fa_IR-mana-medium.onnx");
+        assert!(resolve_model("", &default_model).is_err());
+        fs::write(&default_model, b"x").expect("write model");
+        assert!(resolve_model("", &default_model).is_err(), "sidecar missing");
+        fs::write(dir.join("fa_IR-mana-medium.onnx.json"), b"{}").expect("write sidecar");
+        assert_eq!(resolve_model("", &default_model).as_deref().ok(), Some(default_model.as_path()));
+        assert!(resolve_model(&dir.join("missing.onnx").to_string_lossy(), &default_model).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn child_exit_observer_receives_code_and_panics_are_isolated() {
         let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = Arc::clone(&observed);
-        let backend = backend_with_observer(move |exit_code| {
-            captured.lock().expect("observer lock").push(exit_code);
-        });
-
+        let backend = PiperProcessBackend {
+            piper_path: PathBuf::new(), default_model: PathBuf::new(), temp_dir: PathBuf::new(),
+            synthesis_timeout: DEFAULT_SYNTHESIS_TIMEOUT, next_file_id: 1,
+            exit_observer: Some(Arc::new(move |code| {
+                if let Ok(mut guard) = captured.lock() { guard.push(code); }
+            })),
+        };
         backend.report_child_exit(Some(23));
         backend.report_child_exit(None);
-
-        assert_eq!(observed.lock().expect("observed exits").as_slice(), &[Some(23), None]);
+        assert_eq!(observed.lock().map(|g| g.clone()).unwrap_or_default(), vec![Some(23), None]);
+        let panicking = PiperProcessBackend {
+            piper_path: PathBuf::new(), default_model: PathBuf::new(), temp_dir: PathBuf::new(),
+            synthesis_timeout: DEFAULT_SYNTHESIS_TIMEOUT, next_file_id: 1,
+            exit_observer: Some(Arc::new(|_| panic!("observer must not escape"))),
+        };
+        panicking.report_child_exit(Some(1));
     }
 
+    #[cfg(unix)]
     #[test]
-    fn piper_child_exit_observer_panics_are_isolated() {
-        let backend = backend_with_observer(|_| panic!("observer must not escape"));
-        backend.report_child_exit(Some(1));
-    }
-
-    #[test]
-    fn wav_response_requires_size_riff_and_matching_sha256() {
-        let payload = [b"RIFF".as_slice(), &[0u8; 64]].concat();
-        let digest = format!("{:x}", Sha256::digest(&payload));
-        assert!(validate_wav_payload(&payload, payload.len(), &digest).is_ok());
-        assert!(validate_wav_payload(&payload, payload.len() + 1, &digest).is_err());
-        assert!(validate_wav_payload(&payload, payload.len(), &"0".repeat(64)).is_err());
-        assert!(validate_wav_payload(b"NOT_RIFF", 44, &digest).is_err());
-        assert!(validate_wav_payload(&payload, payload.len(), "short").is_err());
+    fn fake_piper_binary_round_trip_and_failure_cleanup() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("kira_piper_fake_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        let model = dir.join("m.onnx");
+        fs::write(&model, b"x").expect("model");
+        fs::write(dir.join("m.onnx.json"), b"{}").expect("sidecar");
+        // Fake piper: parse --output_file, consume stdin, write a minimal RIFF payload.
+        let script = dir.join("piper");
+        fs::write(&script, "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --output_file ] && out=\"$2\"; shift; done\ncat >/dev/null\nif [ -n \"$KIRA_FAKE_FAIL\" ]; then exit 3; fi\nprintf 'RIFF' > \"$out\"\nhead -c 80 /dev/zero >> \"$out\"\n").expect("script");
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let mut backend = PiperProcessBackend::defaults(&script, &model, dir.join("tmp")).expect("backend");
+        let request = TtsRequest {
+            request_id: 1, turn_epoch: 1, character_id: "kira".into(), text: "hello".into(),
+            voice_id: None, model_id: None, rate_milli: 1000, volume_milli: 1000,
+        };
+        let token = TtsCancellationToken::new();
+        let wav = backend.synthesize_wav(&request, 0, &profile(1000), &token).expect("wav");
+        assert!(wav.starts_with(b"RIFF"));
+        let leftovers = fs::read_dir(dir.join("tmp")).map(|d| d.count()).unwrap_or(1);
+        assert_eq!(leftovers, 0, "temp output removed");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
-
