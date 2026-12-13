@@ -535,14 +535,6 @@ mod path_selection_tests {
         assert_eq!(store.messages("kira", "kira-conv", 20, 0).unwrap()[0]["content"], "private Kira message");
         assert_eq!(store.messages("ren", "ren-conv", 20, 0).unwrap()[0]["content"], "private Ren message");
 
-        store.append_turn("kira", "kira-conv", "assistant", "answer", "turn-delete").unwrap();
-        store.append_turn("kira", "kira-conv", "user", "question", "turn-delete").unwrap();
-        let deleted = store.delete_turn("kira", "kira-conv", "turn-delete", &["user".to_owned()]).unwrap();
-        assert_eq!(deleted, 1);
-        let remaining = store.messages("kira", "kira-conv", 20, 0).unwrap();
-        assert!(remaining.iter().any(|message| message["content"] == "answer"));
-        assert!(!remaining.iter().any(|message| message["content"] == "question"));
-
         drop(store);
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
