@@ -1031,6 +1031,7 @@ mod tests {
             system_prompt: "Code-owned Kira identity".into(),
             traits: BTreeMap::from([("warmth".into(), 0.9), ("playfulness".into(), 0.8)]),
             built_in: true,
+            extra: BTreeMap::new(),
         }
     }
 
@@ -1053,6 +1054,7 @@ mod tests {
             system_prompt: "Code-owned Ren identity".into(),
             traits: BTreeMap::from([("warmth".into(), 0.7)]),
             built_in: true,
+            extra: BTreeMap::new(),
         };
         let mika = CharacterProfile {
             id: "mika".into(),
@@ -1062,6 +1064,7 @@ mod tests {
             system_prompt: "Code-owned Mika identity".into(),
             traits: BTreeMap::from([("playfulness".into(), 0.95)]),
             built_in: true,
+            extra: BTreeMap::new(),
         };
         let store = CharacterProfileStore::open_with_builtins(
             MemoryRepository::default(),
@@ -1086,6 +1089,7 @@ mod tests {
             system_prompt: legacy_prompt.into(),
             traits: BTreeMap::new(),
             built_in: true,
+            extra: BTreeMap::new(),
         };
         let repository = MemoryRepository {
             snapshot: Some(ProfileRegistrySnapshot {
@@ -1103,6 +1107,7 @@ mod tests {
             system_prompt: "Updated news-analysis specialty prompt".into(),
             traits: BTreeMap::new(),
             built_in: true,
+            extra: BTreeMap::new(),
         };
         let store = CharacterProfileStore::open_with_builtins(
             repository,
@@ -1124,6 +1129,7 @@ mod tests {
             system_prompt: "User prompt".into(),
             traits: BTreeMap::from([("warmth".into(), 0.42)]),
             built_in: false,
+            extra: BTreeMap::new(),
         };
         let repository = MemoryRepository {
             snapshot: Some(ProfileRegistrySnapshot {
@@ -1141,6 +1147,7 @@ mod tests {
             system_prompt: "Default prompt".into(),
             traits: BTreeMap::new(),
             built_in: true,
+            extra: BTreeMap::new(),
         };
         let store = CharacterProfileStore::open_with_builtins(
             repository,
