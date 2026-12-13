@@ -22,13 +22,16 @@ export function createNewsClient(callCore) {
       return callCore("settings.get", { keys });
     },
 
-    list(characterId, limit = 50) {
+    list(characterId, limit = 50, offset = 0) {
       const id = String(characterId || "").trim();
       if (!id) throw new TypeError("News requests require a character id");
-      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-        throw new RangeError("News list limit must be between 1 and 100");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw new RangeError("News list limit must be between 1 and 50");
       }
-      return callCore("news.list", { character_id: id, limit }, id);
+      if (!Number.isInteger(offset) || offset < 0 || offset > 180) {
+        throw new RangeError("News offset must be between 0 and 180");
+      }
+      return callCore("news.list", { character_id: id, limit, offset }, id);
     },
 
     refresh(characterId) {
