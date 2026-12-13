@@ -23,7 +23,6 @@ pub mod session;
 pub mod settings;
 pub mod skills;
 pub mod skills_service;
-pub mod startup_health;
 pub mod voice;
 
 use kira_core::boundary::IntoEnvelope;
