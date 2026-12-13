@@ -296,6 +296,7 @@ export interface CommandPayloadMap {
   "news.list": {
     "character_id": string;
     "limit"?: number;
+    "offset"?: number;
   };
   "news.refresh": {
     "character_id": string;
