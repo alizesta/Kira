@@ -27,7 +27,9 @@ use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 const REFLECTION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -127,14 +129,19 @@ pub struct ModelReflector {
     busy: Arc<AtomicBool>,
     active_cancel: Arc<Mutex<Option<CancelToken>>>,
     crash_evidence: Arc<Mutex<Option<CrashEvidenceHandle>>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    worker_done: Mutex<Option<Receiver<()>>>,
 }
 
-struct ReflectionWorkerExitGuard(Option<CrashEvidenceHandle>);
+struct ReflectionWorkerExitGuard {
+    evidence: Option<CrashEvidenceHandle>,
+    exit_code: Option<i32>,
+}
 
 impl Drop for ReflectionWorkerExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.0 {
-            let _ = evidence.try_record_worker_exit("brain_model_reflection", None);
+        if let Some(evidence) = &self.evidence {
+            let _ = evidence.try_record_worker_exit("brain_model_reflection", self.exit_code);
         }
     }
 }
@@ -199,6 +206,8 @@ impl ModelReflector {
             busy: Arc::new(AtomicBool::new(false)),
             active_cancel: Arc::new(Mutex::new(None)),
             crash_evidence: Arc::new(Mutex::new(None)),
+            worker: Mutex::new(None),
+            worker_done: Mutex::new(None),
         }
     }
 
@@ -246,50 +255,72 @@ impl ModelReflector {
         let crash_evidence = self.crash_evidence.lock().unwrap_or_else(|error| error.into_inner()).clone();
         let (reserve_character, reserve_decision, reserve_reply) =
             (turn.character.clone(), turn.decision.clone(), turn.reply.clone());
+        // Reap the previous completed worker before reusing the single reflection slot.
+        let mut worker_slot = self.worker.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(previous) = worker_slot.take() {
+            if previous.is_finished() {
+                let _ = previous.join();
+                self.worker_done.lock().unwrap_or_else(|error| error.into_inner()).take();
+            } else {
+                *worker_slot = Some(previous);
+                self.busy.store(false, Ordering::Release);
+                return false;
+            }
+        }
+
+        let (done_tx, done_rx) = sync_channel(1);
         let spawned = std::thread::Builder::new()
             .name("kira-brain-reflection".into())
             .spawn(move || {
-                let _exit_guard = ReflectionWorkerExitGuard(crash_evidence);
+                let mut exit_guard = ReflectionWorkerExitGuard { evidence: crash_evidence, exit_code: None };
                 let _guard = guard;
-                if !matches!(start_rx.recv(), Ok(true))
-                    || worker_cancel_for_thread.is_cancelled()
-                {
-                    return;
-                }
-                let facts: Vec<String> = memory
-                    .current_user_name(&turn.character)
-                    .ok()
-                    .flatten()
-                    .filter(|name| !name.trim().is_empty())
-                    .map(|name| vec![format!("the user's name is {name}")])
-                    .unwrap_or_default();
-                let body = build_model_reflection_body(&turn.user_text, &turn.reply, &facts);
-                let request = ModelRequest {
-                    system_prompt: MODEL_REFLECTION_PROMPT.to_owned(),
-                    messages: vec![Message::new("user", &body)],
-                    replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,
-                    timeout: REFLECTION_TIMEOUT,
-                };
-                let (outcome, _) = gateway.run(
-                    &turn.plan,
-                    &request,
-                    &worker_flag_for_thread,
-                    &mut |_| {},
-                );
-                if let Outcome::Completed { text, .. } = outcome {
-                    if let Some(result) = parse_model_reflection_response(&text) {
-                        let _ = worker_handle.store_model_reflection_result(
-                            turn.character.clone(),
-                            &turn.decision,
-                            &result,
-                            unix_now(),
-                        );
+                let outcome = catch_unwind(AssertUnwindSafe(|| {
+                    if !matches!(start_rx.recv(), Ok(true))
+                        || worker_cancel_for_thread.is_cancelled()
+                    {
+                        return;
                     }
-                }
+                    let facts: Vec<String> = memory
+                        .current_user_name(&turn.character)
+                        .ok()
+                        .flatten()
+                        .filter(|name| !name.trim().is_empty())
+                        .map(|name| vec![format!("the user's name is {name}")])
+                        .unwrap_or_default();
+                    let body = build_model_reflection_body(&turn.user_text, &turn.reply, &facts);
+                    let request = ModelRequest {
+                        system_prompt: MODEL_REFLECTION_PROMPT.to_owned(),
+                        messages: vec![Message::new("user", &body)],
+                        replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,
+                        timeout: REFLECTION_TIMEOUT,
+                    };
+                    let (outcome, _) = gateway.run(
+                        &turn.plan,
+                        &request,
+                        &worker_flag_for_thread,
+                        &mut |_| {},
+                    );
+                    if let Outcome::Completed { text, .. } = outcome {
+                        if let Some(result) = parse_model_reflection_response(&text) {
+                            let _ = worker_handle.store_model_reflection_result(
+                                turn.character.clone(),
+                                &turn.decision,
+                                &result,
+                                unix_now(),
+                            );
+                        }
+                    }
+                }));
+                exit_guard.exit_code = Some(if outcome.is_ok() { 0 } else { 1 });
+                let _ = done_tx.send(());
             });
-        if spawned.is_err() {
-            return false;
-        }
+        let worker = match spawned {
+            Ok(worker) => worker,
+            Err(_) => return false,
+        };
+        *worker_slot = Some(worker);
+        *self.worker_done.lock().unwrap_or_else(|error| error.into_inner()) = Some(done_rx);
+        drop(worker_slot);
 
         // No provider call can start until the durable per-character budget commits.
         let reserved = !worker_cancel.is_cancelled()
@@ -320,6 +351,18 @@ impl Drop for ModelReflector {
             .take();
         if let Some(active) = active {
             active.cancel();
+        }
+        const STOP_TIMEOUT: Duration = Duration::from_millis(500);
+        let worker = self.worker.get_mut().unwrap_or_else(|error| error.into_inner()).take();
+        let done = self.worker_done.get_mut().unwrap_or_else(|error| error.into_inner()).take();
+        if let Some(worker) = worker {
+            let finished = done.is_some_and(|done| done.recv_timeout(STOP_TIMEOUT).is_ok());
+            if finished {
+                let _ = worker.join();
+            } else {
+                // Provider adapters are cooperative; never let Host teardown wait indefinitely.
+                drop(worker);
+            }
         }
     }
 }
