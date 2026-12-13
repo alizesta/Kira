@@ -350,6 +350,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState("");
   const [messages, setMessages] = useState([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [find, setFind] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
@@ -469,13 +471,43 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const loadMessages = useCallback(async (characterId, conversationId) => {
     if (!characterId || !conversationId) {
       setMessages([]);
+      setHasMoreMessages(false);
+      setLoadingOlderMessages(false);
       return;
     }
     const result = await call("chat.get_messages", {
       character_id: characterId, conversation_id: conversationId, limit: 2000
     }, characterId);
-    setMessages(listOf(result).map(normalizeMessage));
+    const loaded = listOf(result).map(normalizeMessage);
+    setMessages(loaded);
+    setHasMoreMessages(loaded.length === 2000);
+    setLoadingOlderMessages(false);
   }, [call]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (loadingOlderMessages || !hasMoreMessages || !activeCharacterRef.current || !activeConversationRef.current) return;
+    const beforeId = Number(messages[0]?.id);
+    if (!Number.isSafeInteger(beforeId) || beforeId <= 0) {
+      setHasMoreMessages(false);
+      return;
+    }
+    setLoadingOlderMessages(true);
+    try {
+      const result = await call("chat.get_messages", {
+        character_id: activeCharacterRef.current,
+        conversation_id: activeConversationRef.current,
+        limit: 2000,
+        before_id: beforeId
+      }, activeCharacterRef.current);
+      const older = listOf(result).map(normalizeMessage);
+      setMessages(current => [...older, ...current]);
+      setHasMoreMessages(older.length === 2000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "بارگذاری پیام‌های قدیمی‌تر ناموفق بود." : "Could not load older messages."));
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  }, [call, hasMoreMessages, loadingOlderMessages, messages]);
 
   const loadConversations = useCallback(async (characterId, preferredId) => {
     if (!characterId) return [];
@@ -1472,8 +1504,13 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             <button type="button" title={(fa ? "جستجو" : "Search") + " (Ctrl+F)"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}><Icon name="search" /></button>
             <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
           </div>
+          {hasMoreMessages && <div className="kira-history-load-older">
+            <button type="button" disabled={loadingOlderMessages} onClick={() => void loadOlderMessages()}>
+              {loadingOlderMessages ? (fa ? "در حال بارگذاری…" : "Loading…") : (fa ? "بارگذاری پیام‌های قدیمی‌تر" : "Load older messages")}
+            </button>
+          </div>}
           {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages.filter(item => (!roleFilter || item.role === roleFilter) && String(item.text || "").toLowerCase().includes(find.trim().toLowerCase()))} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+            <VirtualMessageList messages={messages.filter(item => (!roleFilter || item.role === "user" || item.role === "assistant") && (!roleFilter || item.role === roleFilter) && String(item.text || "").toLowerCase().includes(find.trim().toLowerCase()))} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {isBusy && <div className="kira-typing">{characterName} {fa ? "در حال نوشتن" : "is typing"}<i>●●●</i></div>}
           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
           {attachments.length > 0 && <div className="kira-pending-attachments">
