@@ -873,3 +873,45 @@ mod tests {
         let _ = request.join();
     }
 }
+
+
+#[cfg(test)]
+mod panic_supervision_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    struct PanicAdapter;
+
+    impl CaptureAdapter for PanicAdapter {
+        fn available(&self) -> bool { true }
+
+        fn capture(
+            &self,
+            _profile: &str,
+            _monitor_id: &str,
+            _allowlist: &[String],
+            _blocklist: &[String],
+        ) -> Result<CaptureResult, CaptureError> {
+            panic!("simulated native capture panic");
+        }
+    }
+
+    #[test]
+    fn capture_worker_panic_marks_service_unavailable_and_unblocks_callers() {
+        let mut service = CaptureWorkerService::with_adapter(Arc::new(PanicAdapter));
+        Service::start(&mut service).expect("capture worker starts");
+        let handle = service.handle();
+        let result = handle.capture(
+            "session-1",
+            "story",
+            "",
+            Vec::new(),
+            Vec::new(),
+            10,
+            Duration::from_secs(1),
+        );
+        assert!(matches!(result, Err(CaptureError::Unavailable)));
+        assert!(!handle.available(), "a panicked worker must not advertise availability");
+        Service::stop(&mut service);
+    }
+}
