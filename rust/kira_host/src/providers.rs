@@ -491,3 +491,82 @@ where
         }),
     )
 }
+
+
+#[cfg(test)]
+mod provider_secret_retirement_tests {
+    use super::*;
+    use kira_ipc::schema::Registry;
+    use std::sync::Mutex;
+
+    fn request(id: &str, command: &str, payload: Value) -> String {
+        json!({
+            "protocol_version": 1,
+            "request_id": id,
+            "command": command,
+            "payload": payload
+        }).to_string()
+    }
+
+    #[test]
+    fn removing_custom_provider_retires_its_secret_and_routes() {
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let path = directory.path().join("providers_user.json");
+        let registry = Arc::new(RouteRegistry::open(Vec::new(), path));
+        let retired = Arc::new(Mutex::new(Vec::<String>::new()));
+        let retired_by_callback = Arc::clone(&retired);
+        let registrar: ProviderRegistrar = Arc::new(|_| Ok(()));
+        let retirer: ProviderRetirer = Arc::new(move |id| {
+            retired_by_callback.lock().unwrap().push(id.to_owned());
+            Ok(())
+        });
+        let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer)
+            .expect("register provider CRUD");
+
+        let added: Value = serde_json::from_str(&dispatcher.dispatch(&request(
+            "add-1",
+            "providers.add_provider",
+            json!({
+                "label": "Test Provider",
+                "base_url": "https://provider.example/v1",
+                "local": false,
+                "first_model": "model-a"
+            }),
+        ))).unwrap();
+        assert_eq!(added["ok"], true);
+        let provider_id = added["payload"]["provider_id"].as_str().unwrap().to_owned();
+
+        let removed: Value = serde_json::from_str(&dispatcher.dispatch(&request(
+            "remove-1",
+            "providers.remove_provider",
+            json!({"provider_id": provider_id}),
+        ))).unwrap();
+        assert_eq!(removed["ok"], true);
+        assert_eq!(*retired.lock().unwrap(), vec![provider_id]);
+        let snapshot = registry.snapshot();
+        assert_eq!(snapshot["providers"].as_array().unwrap().len(), 0);
+        assert_eq!(snapshot["routes"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn secret_retirement_failure_keeps_provider_and_routes_registered() {
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let registry = Arc::new(RouteRegistry::open(Vec::new(), directory.path().join("providers_user.json")));
+        let registrar: ProviderRegistrar = Arc::new(|_| Ok(()));
+        let retirer: ProviderRetirer = Arc::new(|_| Err(IpcError::new("internal_error", "credential retirement failed", true)));
+        let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer).unwrap();
+
+        let added: Value = serde_json::from_str(&dispatcher.dispatch(&request(
+            "add-2", "providers.add_provider",
+            json!({"label":"Test","base_url":"https://provider.example","local":false,"first_model":"model-a"}),
+        ))).unwrap();
+        let provider_id = added["payload"]["provider_id"].as_str().unwrap().to_owned();
+        let failed: Value = serde_json::from_str(&dispatcher.dispatch(&request(
+            "remove-2", "providers.remove_provider", json!({"provider_id":provider_id}),
+        ))).unwrap();
+        assert_eq!(failed["ok"], false);
+        assert_eq!(registry.snapshot()["providers"].as_array().unwrap().len(), 1);
+    }
+}
