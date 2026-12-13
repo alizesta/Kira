@@ -272,7 +272,7 @@ mod tests {
         for forbidden in ["OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "GEMINI_API_KEY", "CUSTOM_TOKEN"] {
             assert!(!names.iter().any(|name| name == forbidden), "inherited {forbidden}");
         }
-        let values = child.iter().map(|(_, value)| value.to_string_lossy()).collect::<Vec<_>>().join("|");
+        let values = child.iter().map(|(_, value)| value.to_string_lossy().into_owned()).collect::<Vec<_>>().join("|");
         for canary in ["canary-openai-secret", "canary-aws-secret", "canary-gemini-secret", "canary-custom-secret"] {
             assert!(!values.contains(canary), "leaked {canary}");
         }
