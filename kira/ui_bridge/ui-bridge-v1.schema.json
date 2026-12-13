@@ -331,7 +331,7 @@
         },
         "metadata": {
           "type": "object",
-          "additionalProperties": true,
+          "additionalProperties": false,
           "properties": {
             "action": {
               "type": "string",
