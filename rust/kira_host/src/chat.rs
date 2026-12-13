@@ -156,13 +156,22 @@ impl ApprovalBoard {
 }
 
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
+const MAX_ATTACHMENTS_PER_TURN: usize = 8;
 const MAX_IMAGES_PER_TURN: usize = 8;
 const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
-#[allow(dead_code)]
 const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
-#[allow(dead_code)]
 const MAX_TURN_FILE_TEXT_BYTES: usize = 3 * 1024 * 1024;
+const MAX_ATTACHMENT_JSON_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ATTACHMENT_NAME_BYTES: usize = 255;
+const SUPPORTED_TEXT_EXTENSIONS: &[&str] = &[
+    ".txt", ".md", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".log", ".py", ".pyi",
+    ".js", ".jsx", ".ts", ".tsx", ".html", ".htm", ".css", ".scss", ".xml", ".yaml",
+    ".yml", ".toml", ".ini", ".cfg", ".conf", ".bat", ".cmd", ".ps1", ".sh", ".sql",
+    ".java", ".kt", ".kts", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".php",
+    ".rb", ".swift", ".dart", ".vue", ".svelte", ".gradle", ".properties",
+];
+const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &[".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
 /// Mime type from the decoded bytes' magic number; only these four are ever sent to a provider.
 fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -179,18 +188,44 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-#[allow(dead_code)]
-fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<String, IpcError> {
-    let text = a.get("text").and_then(Value::as_str).unwrap_or_default();
+fn checked_attachment_name(value: &str) -> Result<String, IpcError> {
+    let name = value.trim();
+    if name.is_empty()
+        || name.len() > MAX_ATTACHMENT_NAME_BYTES
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\\\')
+        || name.chars().any(char::is_control)
+    {
+        return Err(bad("Invalid attachment filename"));
+    }
+    Ok(name.to_owned())
+}
+
+fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<AttachedFile, IpcError> {
+    let name = checked_attachment_name(a.get("name").and_then(Value::as_str).unwrap_or_default())?;
+    let extension = name.rsplit_once('.').map(|(_, extension)| format!(".{}", extension.to_ascii_lowercase()))
+        .ok_or_else(|| bad("Unsupported text attachment type"))?;
+    if !SUPPORTED_TEXT_EXTENSIONS.contains(&extension.as_str()) {
+        return Err(bad("Unsupported text attachment type"));
+    }
+    let text = a.get("text").and_then(Value::as_str).ok_or_else(|| bad("Text attachment content is missing"))?;
+    if text.is_empty() {
+        return Err(bad("Empty text attachments are not supported"));
+    }
+    if text.chars().any(|ch| ch == '\\0' || (ch.is_control() && !matches!(ch, '\\n' | '\\r' | '\\t' | '\\u{000C}'))) {
+        return Err(bad("Text attachment contains binary control characters"));
+    }
     let bytes = text.len();
     if bytes > MAX_FILE_TEXT_BYTES {
         return Err(bad("Attached text file exceeds the 2 MiB per-file limit"));
     }
-    *total_bytes = total_bytes.saturating_add(bytes);
+    *total_bytes = total_bytes.checked_add(bytes).ok_or_else(|| bad("Attachment size overflow"))?;
     if *total_bytes > MAX_TURN_FILE_TEXT_BYTES {
-        return Err(bad("Combined attached text exceeds the 2 MiB per-message limit"));
+        return Err(bad("Combined attached text exceeds the 3 MiB per-message limit"));
     }
-    Ok(text.to_owned())
+    Ok(AttachedFile { name, text: text.to_owned(), truncated: false })
 }
 
 /// Validate an attachment's base64 and return the inline `data:` URI for the provider.
@@ -531,7 +566,7 @@ impl ChatService {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        if regenerate && raw.is_empty() {
+        if regenerate && raw.is_empty() && r.payload.get("attachments").is_none() {
             if let Some(turn) = &replaces {
                 raw = lock(&self.turn_attachments)
                     .iter()
@@ -545,39 +580,55 @@ impl ChatService {
                     .unwrap_or_default();
             }
         }
+        if raw.len() > MAX_ATTACHMENTS_PER_TURN {
+            return Err(bad("Too many attachments"));
+        }
         let (mut files, mut images, mut image_data) = (Vec::new(), Vec::new(), Vec::new());
-        let mut image_b64_total = 0usize;
-        for a in raw.iter() {
-            let name = a
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("attachment")
-                .to_string();
-            match a.get("kind").and_then(Value::as_str) {
-                Some("image") => {
-                    if let Some(b64) = a.get("b64").and_then(Value::as_str).filter(|b| !b.is_empty()) {
-                        if image_data.len() >= MAX_IMAGES_PER_TURN {
-                            return Err(bad("Too many images"));
-                        }
-                        image_b64_total += b64.len();
-                        if image_b64_total > MAX_TURN_IMAGE_B64 {
-                            return Err(bad("Images are too large"));
-                        }
-                        image_data.push(image_data_uri(b64).map_err(bad)?);
+        let (mut image_b64_total, mut file_text_total) = (0usize, 0usize);
+        let mut normalized_raw = Vec::with_capacity(raw.len());
+        for attachment in &raw {
+            let name = checked_attachment_name(
+                attachment.get("name").and_then(Value::as_str).unwrap_or_default(),
+            )?;
+            let kind = attachment.get("kind").and_then(Value::as_str).unwrap_or_else(|| {
+                if attachment.get("b64").is_some() { "image" } else { "file" }
+            });
+            match kind {
+                "image" => {
+                    let extension = name.rsplit_once('.').map(|(_, ext)| format!(".{}", ext.to_ascii_lowercase()))
+                        .ok_or_else(|| bad("Unsupported image attachment type"))?;
+                    if !SUPPORTED_IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+                        return Err(bad("Unsupported image attachment type"));
                     }
-                    images.push(name);
+                    let b64 = attachment.get("b64").and_then(Value::as_str).filter(|value| !value.is_empty())
+                        .ok_or_else(|| bad("Image attachment data is missing"))?;
+                    if image_data.len() >= MAX_IMAGES_PER_TURN {
+                        return Err(bad("Too many images"));
+                    }
+                    image_b64_total = image_b64_total.checked_add(b64.len()).ok_or_else(|| bad("Image size overflow"))?;
+                    if image_b64_total > MAX_TURN_IMAGE_B64 {
+                        return Err(bad("Images are too large"));
+                    }
+                    image_data.push(image_data_uri(b64).map_err(bad)?);
+                    images.push(name.clone());
+                    normalized_raw.push(json!({"kind":"image","name":name,"b64":b64}));
                 }
-                _ => files.push(AttachedFile {
-                    name,
-                    text: a
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
-                    truncated: false,
-                }),
+                "file" | "text" => {
+                    if attachment.get("b64").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) {
+                        return Err(bad("Text attachment must not contain binary image data"));
+                    }
+                    let file = checked_file_text(attachment, &mut file_text_total)?;
+                    normalized_raw.push(json!({"kind":"file","name":file.name,"text":file.text}));
+                    files.push(file);
+                }
+                _ => return Err(bad("Unsupported attachment kind")),
             }
         }
+        let attachment_json_bytes = serde_json::to_vec(&normalized_raw).map_err(|_| bad("Attachment encoding failed"))?.len();
+        if attachment_json_bytes > MAX_ATTACHMENT_JSON_BYTES {
+            return Err(bad("Encoded attachments exceed the storage limit"));
+        }
+        raw = normalized_raw;
         if !regenerate && text.trim().is_empty() && files.is_empty() && images.is_empty() {
             return Err(bad("Empty message"));
         }
