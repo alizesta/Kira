@@ -337,6 +337,36 @@ mod worker_lifecycle_tests {
     }
 
     #[test]
+    fn due_surfaces_news_database_read_failures() {
+        let directory = tempfile::tempdir().expect("temporary news data directory");
+        let service = NewsService::open(
+            directory.path(),
+            Guard::offline(),
+            Arc::new(EmptyGenerator),
+            Arc::new(|| 1_000.0),
+        ).expect("open news service");
+        std::fs::remove_file(directory.path().join("news_feed").join("news.sqlite3"))
+            .expect("remove news database");
+        assert!(service.due(1_000.0, 60.0).is_err());
+    }
+
+    #[test]
+    fn refresh_report_keeps_storage_errors_instead_of_silently_succeeding() {
+        let directory = tempfile::tempdir().expect("temporary news data directory");
+        let service = NewsService::open(
+            directory.path(),
+            Guard::offline(),
+            Arc::new(EmptyGenerator),
+            Arc::new(|| 1_000.0),
+        ).expect("open news service");
+        let database = directory.path().join("news_feed").join("news.sqlite3");
+        std::fs::remove_file(&database).expect("remove news database");
+        std::fs::create_dir(&database).expect("replace database with directory");
+        let report = service.refresh_character("kira");
+        assert!(report.errors.iter().any(|error| error.starts_with("store")));
+    }
+
+    #[test]
     fn dropping_news_service_wakes_and_joins_its_scheduler_without_waiting_for_tick() {
         let directory = tempfile::tempdir().expect("temporary news data directory");
         let service = NewsService::open(
