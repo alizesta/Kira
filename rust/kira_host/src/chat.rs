@@ -262,6 +262,7 @@ struct Job {
     conversation: String,
     text: String,
     files: Vec<AttachedFile>,
+    attachments: Vec<Value>,
     images: Vec<String>,
     image_data: Vec<String>,
     /// Edit/regenerate: rewind history to just before this turn first.
@@ -652,24 +653,12 @@ impl ChatService {
             let _ = self.registry.finish(&request_id, Outcome::Failed);
             return Err(bad("Unknown session or character"));
         }
-        if !raw.is_empty() {
-            let mut keep = lock(&self.turn_attachments);
-            keep.push_back((
-                rid_text.clone(),
-                scope.character.as_str().into(),
-                scope.session.as_str().into(),
-                raw,
-            ));
-            while keep.len() > MAX_KEPT_TURNS {
-                keep.pop_front();
-            }
-            self.persist_attachments(&mut keep);
-        }
         let job = Job {
             scope: scope.clone(),
             conversation: conversation.clone(),
             text,
             files,
+            attachments: raw,
             images,
             image_data,
             replaces: replaces.clone(),
@@ -851,11 +840,14 @@ impl ChatService {
             self.store.append_turn(character, &job.conversation, "user", &user_text, &rid)
         };
         match saved {
-            Ok(id) => self.emit(
-                "message_saved",
-                job,
-                json!({"request_id": rid, "role": "user", "message_id": id}),
-            ),
+            Ok(id) => {
+                self.commit_turn_attachments(job, &rid);
+                self.emit(
+                    "message_saved",
+                    job,
+                    json!({"request_id": rid, "role": "user", "message_id": id}),
+                );
+            }
             Err(error) => {
                 let code = if error == "unknown turn" || error == "unknown conversation" {
                     "unknown_turn"
@@ -1189,6 +1181,36 @@ impl ChatService {
         if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
+    }
+
+    fn commit_turn_attachments(&self, job: &Job, turn_id: &str) {
+        let character = job.scope.character.as_str();
+        let session = job.scope.session.as_str();
+        let mut keep = lock(&self.turn_attachments);
+        if let Some(replaced) = &job.replaces {
+            keep.retain(|(turn, owner, owner_session, _)| {
+                !(turn == replaced
+                    && owner == character
+                    && (owner_session == session || owner_session.is_empty()))
+            });
+        }
+        keep.retain(|(turn, owner, owner_session, _)| {
+            !(turn == turn_id
+                && owner == character
+                && (owner_session == session || owner_session.is_empty()))
+        });
+        if !job.attachments.is_empty() {
+            keep.push_back((
+                turn_id.to_owned(),
+                character.to_owned(),
+                session.to_owned(),
+                job.attachments.clone(),
+            ));
+        }
+        while keep.len() > MAX_KEPT_TURNS {
+            keep.pop_front();
+        }
+        self.persist_attachments(&mut keep);
     }
 
     /// Attachments of one turn of this session, or empty when none were kept.
