@@ -809,10 +809,18 @@ impl ChatService {
                 );
             }
         }
-        let mut history = self
-            .store
-            .recent(character, &job.conversation, 50)
-            .unwrap_or_default();
+        let mut history = match self.store.recent(character, &job.conversation, 50) {
+            Ok(history) => history,
+            Err(_) => {
+                return finish(
+                    Status::Failed,
+                    "request_failed",
+                    json!({"code": "history_unavailable", "retryable": true}),
+                    Outcome::Failed,
+                    "",
+                );
+            }
+        };
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             history.push(Message::new("user", &user_text));
         }

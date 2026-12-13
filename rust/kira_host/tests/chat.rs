@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Mem(Mutex<Vec<(String, String, String, String)>>, Mutex<Vec<String>>);
+struct Mem(Mutex<Vec<(String, String, String, String)>>, Mutex<Vec<String>>, AtomicBool);
 impl ChatStore for Mem {
     fn append_turn(&self, c: &str, conv: &str, role: &str, text: &str, turn: &str) -> Result<u64, String> {
         let id = self.append(c, conv, role, text)?;
@@ -46,6 +46,9 @@ impl ChatStore for Mem {
         Ok(g.len() as u64)
     }
     fn recent(&self, c: &str, conv: &str, n: usize) -> Result<Vec<Message>, String> {
+        if self.2.load(Ordering::SeqCst) {
+            return Err("history read failed".into());
+        }
         let g = self.0.lock().unwrap();
         let v: Vec<Message> = g
             .iter()
@@ -390,6 +393,22 @@ fn provider_failure_is_a_typed_terminal_and_keeps_the_user_message() {
         ("request_failed", json!("auth"))
     );
     assert_eq!(r.store.0.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn history_read_failure_is_a_single_typed_terminal_not_an_empty_context() {
+    let r = rig(4);
+    let sid = open(&r);
+    r.store.2.store(true, Ordering::SeqCst);
+    submit(&r, &sid, "hello");
+    let ev = events_until(&r, 1);
+    let terminals: Vec<_> = ev
+        .iter()
+        .filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled"))
+        .collect();
+    assert_eq!(terminals.len(), 1, "{ev:?}");
+    assert_eq!((terminals[0].0, terminals[0].1["code"].clone()), ("request_failed", json!("history_unavailable")));
+    assert!(!kinds(&ev).contains(&"token"), "{ev:?}");
 }
 
 #[test]
