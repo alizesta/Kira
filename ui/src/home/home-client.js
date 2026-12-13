@@ -32,11 +32,14 @@ export function createHomeClient(callCore) {
       }
       return callCore("news.list", { character_id: id, limit }, id);
     },
-    getMessages(characterId, conversationId) {
+    getMessages(characterId, conversationId, limit = 200) {
       const id = character(characterId);
       const conversation = String(conversationId || "").trim();
       if (!conversation) throw new TypeError("Conversation id is required");
-      return callCore("chat.get_messages", { character_id: id, conversation_id: conversation }, id);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        throw new RangeError("Home message limit must be between 1 and 500");
+      }
+      return callCore("chat.get_messages", { character_id: id, conversation_id: conversation, limit }, id);
     },
     speak(characterId, text) {
       const id = character(characterId);
