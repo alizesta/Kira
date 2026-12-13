@@ -1409,7 +1409,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             character_id: activeCharacterRef.current,
             conversation_id: id
           }, activeCharacterRef.current);
-          if (bound === true) {
+          if (sessionActivationSucceeded(bound, activeSessionRef.current)) {
             activeConversationRef.current = id;
             setActiveConversationId(id);
             await loadMessages(activeCharacterRef.current, id);
@@ -1453,7 +1453,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setLocalMessages([]);
         if (nextId) {
           const bound = await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
-          if (bound !== true) throw new Error(fa ? "گفتگوی بعدی فعال نشد." : "Could not activate the next conversation.");
+          if (!sessionActivationSucceeded(bound, activeSessionRef.current)) throw new Error(fa ? "گفتگوی بعدی فعال نشد." : "Could not activate the next conversation.");
         }
         await loadMessages(activeCharacterRef.current, nextId);
       }
