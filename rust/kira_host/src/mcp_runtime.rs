@@ -60,11 +60,14 @@ struct Entry {
     tools: Vec<Tool>,
 }
 
-type McpClientHandle = Arc<Mutex<McpClient<Box<dyn Transport>>>>;
+type McpClientHandle = Arc<Mutex<McpClient<ErasedTransport>>>;
 
-impl Transport for Box<dyn Transport> {
+/// Local newtype required by Rust's orphan rules when erasing Host-owned transports.
+struct ErasedTransport(Box<dyn Transport>);
+
+impl Transport for ErasedTransport {
     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, kira_app::mcp_client::McpError> {
-        (**self).request(method, params, timeout)
+        self.0.request(method, params, timeout)
     }
 
     fn request_cancellable(
@@ -74,23 +77,23 @@ impl Transport for Box<dyn Transport> {
         timeout: Duration,
         cancel: &AtomicBool,
     ) -> Result<Value, kira_app::mcp_client::McpError> {
-        (**self).request_cancellable(method, params, timeout, cancel)
+        self.0.request_cancellable(method, params, timeout, cancel)
     }
 
     fn notify(&mut self, method: &str, params: Value, required: bool) -> Result<(), kira_app::mcp_client::McpError> {
-        (**self).notify(method, params, required)
+        self.0.notify(method, params, required)
     }
 
     fn alive(&mut self) -> bool {
-        (**self).alive()
+        self.0.alive()
     }
 
     fn stderr_tail(&self) -> String {
-        (**self).stderr_tail()
+        self.0.stderr_tail()
     }
 
     fn close(&mut self) {
-        (**self).close();
+        self.0.close();
     }
 }
 
@@ -369,7 +372,7 @@ impl McpRuntime {
 
     fn boot(&self, server: &ServerConfig) {
         let timeout = Duration::from_secs(u64::from(server.timeout_secs.max(1)));
-        let started = (|| -> Result<(McpClient<Box<dyn Transport>>, Vec<Tool>), String> {
+        let started = (|| -> Result<(McpClient<ErasedTransport>, Vec<Tool>), String> {
             // Errors are fixed phrases: they must never echo the command line, paths or server text.
             let transport: Box<dyn Transport> = if server.command.is_empty() {
                 Box::new(HttpTransport::connect(server)
@@ -378,7 +381,7 @@ impl McpRuntime {
                 Box::new(StdioTransport::spawn(server, |key| std::env::var(key).ok())
                     .map_err(|_| "the server process could not be started".to_owned())?)
             };
-            let mut client = McpClient::new(transport);
+            let mut client = McpClient::new(ErasedTransport(transport));
             client.initialize(timeout).map_err(|_| "the server did not complete the MCP handshake".to_owned())?;
             let listed = client.list_tools(timeout).map_err(|_| "the server's tool list could not be read".to_owned())?;
             let tools = listed
