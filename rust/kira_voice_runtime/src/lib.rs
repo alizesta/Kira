@@ -1,4 +1,9 @@
-//! Foundational contracts and bounded audio-buffer primitives for Kira.
+//! Core Voice runtime: bounded audio buffers/queues, device ownership, capture/playback, routing,
+//! DSP/VAD/turn buffering, local ASR and TTS scheduling.
+//!
+//! The crate exposes typed device/audio contracts and engine adapters. It does not own user
+//! consent, character policy, provider selection policy, or UI state; those belong to App/Host.
+//! Native workers are owned by their runtime handles and must be stopped/joined during teardown.
 #![allow(unused_imports, unused_mut)]
 mod audio;
 mod asr;
