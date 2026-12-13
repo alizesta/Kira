@@ -303,7 +303,7 @@ impl StdioTransport {
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
             let (pending, stdin, ended) = (Arc::clone(&pending), Arc::clone(&stdin), Arc::clone(&ended));
-            thread::Builder::new()
+            let spawned = thread::Builder::new()
                 .name(format!("mcp-out-{}", cfg.name))
                 .spawn(move || {
                     let mut reader = BufReader::new(out);
@@ -418,11 +418,19 @@ impl Transport for StdioTransport {
             let deadline = Instant::now() + Duration::from_secs(3);
             let mut exited = false;
             while Instant::now() < deadline {
-                if !matches!(child.try_wait(), Ok(None)) {
-                    exited = true;
-                    break;
+                match child.try_wait() {
+                    Ok(Some(_)) => {
+                        exited = true;
+                        break;
+                    }
+                    Ok(None) => thread::sleep(Duration::from_millis(20)),
+                    Err(_) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        exited = true;
+                        break;
+                    }
                 }
-                thread::sleep(Duration::from_millis(20));
             }
             if !exited {
                 let _ = child.kill();
