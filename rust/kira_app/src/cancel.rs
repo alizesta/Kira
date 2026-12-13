@@ -57,6 +57,23 @@ pub enum Outcome {
     Cancelled,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RequestPhase {
+    Admitted,
+    Queued,
+    Running,
+    Finalizing,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl RequestPhase {
+    fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum RegistryError {
     Duplicate,
@@ -67,6 +84,7 @@ pub enum RegistryError {
 struct Entry {
     token: CancelToken,
     deadline: Option<Deadline>,
+    phase: RequestPhase,
     outcome: Option<Outcome>,
 }
 
@@ -104,6 +122,7 @@ impl RequestRegistry {
             Entry {
                 token: token.clone(),
                 deadline,
+                phase: RequestPhase::Admitted,
                 outcome: None,
             },
         );
@@ -114,7 +133,7 @@ impl RequestRegistry {
     pub fn cancel(&self, id: &RequestId) -> Result<bool, RegistryError> {
         let e = lock(&self.entries);
         let entry = e.get(id).ok_or(RegistryError::Unknown)?;
-        if entry.outcome.is_some() {
+        if entry.phase.is_terminal() || entry.phase == RequestPhase::Finalizing {
             return Ok(false);
         }
         entry.token.cancel();
@@ -128,9 +147,54 @@ impl RequestRegistry {
         if let Some(existing) = entry.outcome {
             return Ok(existing);
         }
+        entry.phase = RequestPhase::Finalizing;
         entry.outcome = Some(outcome);
+        entry.phase = match outcome {
+            Outcome::Completed => RequestPhase::Completed,
+            Outcome::Failed => RequestPhase::Failed,
+            Outcome::Cancelled => RequestPhase::Cancelled,
+        };
         lock(&self.finished_order).push_back(id.clone());
         Ok(outcome)
+    }
+
+
+    /// Current lifecycle phase, including terminal outcomes retained for bounded history.
+    pub fn phase(&self, id: &RequestId) -> Option<RequestPhase> {
+        lock(&self.entries).get(id).map(|entry| entry.phase)
+    }
+
+    /// Move an admitted request into its per-session FIFO queue.
+    pub fn mark_queued(&self, id: &RequestId) -> Result<bool, RegistryError> {
+        let mut entries = lock(&self.entries);
+        let entry = entries.get_mut(id).ok_or(RegistryError::Unknown)?;
+        if entry.phase != RequestPhase::Admitted {
+            return Ok(false);
+        }
+        entry.phase = RequestPhase::Queued;
+        Ok(true)
+    }
+
+    /// Admit execution from either the direct-dispatch or queued path.
+    pub fn mark_running(&self, id: &RequestId) -> Result<bool, RegistryError> {
+        let mut entries = lock(&self.entries);
+        let entry = entries.get_mut(id).ok_or(RegistryError::Unknown)?;
+        if !matches!(entry.phase, RequestPhase::Admitted | RequestPhase::Queued) {
+            return Ok(false);
+        }
+        entry.phase = RequestPhase::Running;
+        Ok(true)
+    }
+
+    /// Atomically claim finalization. Once this succeeds, cancellation can no longer win.
+    pub fn begin_finalizing(&self, id: &RequestId) -> Result<bool, RegistryError> {
+        let mut entries = lock(&self.entries);
+        let entry = entries.get_mut(id).ok_or(RegistryError::Unknown)?;
+        if entry.phase.is_terminal() || entry.phase == RequestPhase::Finalizing {
+            return Ok(false);
+        }
+        entry.phase = RequestPhase::Finalizing;
+        Ok(true)
     }
 
     /// True only for a known request that has not reached a terminal outcome.
@@ -150,6 +214,7 @@ impl RequestRegistry {
         let mut n = 0;
         for entry in e.values() {
             if entry.outcome.is_none()
+                && entry.phase != RequestPhase::Finalizing
                 && !entry.token.is_cancelled()
                 && entry.deadline.is_some_and(|d| d.expired(clock))
             {
