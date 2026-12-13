@@ -21,7 +21,15 @@ export default defineConfig({
       "@kira/tokens": path.join(uiRoot, "packages/tokens/src/index.ts")
     }
   },
-  server: { host: "127.0.0.1", strictPort: true, port: 5173, fs: { allow: [uiRoot] } },
+  server: {
+    host: "127.0.0.1",
+    strictPort: true,
+    port: 5173,
+    fs: { allow: [uiRoot] },
+    // Rust/Tauri build outputs contain locked executables and PDBs on Windows.
+    // They are not frontend sources and must never enter Vite's file watcher.
+    watch: { ignored: ["**/src-tauri/target/**"] }
+  },
   preview: { host: "127.0.0.1", strictPort: true, port: 4173 },
   build: { target: "chrome120", sourcemap: false }
 });
