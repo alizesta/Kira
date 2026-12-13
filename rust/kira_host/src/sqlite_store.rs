@@ -498,6 +498,16 @@ mod path_selection_tests {
         assert_eq!(after.len(), 1);
         assert_eq!(after[0]["content"], "edited prompt");
 
+        // An empty-text turn with no attachments cannot be replaced; the transaction
+        // must roll back without deleting that turn or later messages.
+        store.append_turn("kira", "conv-1", "user", "", "image-only-turn").unwrap();
+        store.append_turn("kira", "conv-1", "assistant", "image answer", "image-only-turn").unwrap();
+        assert!(store.replace_turn("kira", "conv-1", "image-only-turn", "", "turn-6", false).is_err());
+        let unchanged = store.messages("kira", "conv-1", 20, 0).unwrap();
+        assert_eq!(unchanged.len(), 3);
+        assert_eq!(unchanged[1]["content"], "");
+        assert_eq!(unchanged[2]["content"], "image answer");
+
         drop(store);
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
