@@ -160,6 +160,16 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
     if !conversation_columns.contains("id") {
         return Err("legacy chat database is missing conversations.id".into());
     }
+    let (conversation_id_type, conversation_id_primary_key): (String, i64) = tx
+        .query_row(
+            "SELECT type, pk FROM pragma_table_info('conversations') WHERE lower(name)='id'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(e)?;
+    if !conversation_id_type.to_ascii_uppercase().contains("TEXT") || conversation_id_primary_key != 1 {
+        return Err("legacy conversation IDs are not text primary keys".into());
+    }
     let has_legacy_conversation_character = conversation_columns.contains("character");
     let conversation_character_added = add_column_if_missing(
         &tx,
