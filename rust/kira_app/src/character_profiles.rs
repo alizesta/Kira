@@ -49,6 +49,10 @@ pub struct CharacterProfile {
     pub system_prompt: String,
     pub traits: BTreeMap<String, f64>,
     pub built_in: bool,
+    /// Bounded legacy/extension metadata (avatar, image, gender, resources, initiative, etc.).
+    /// These values are preserved as data only and never interpreted as instructions or paths.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 impl CharacterProfile {
@@ -67,6 +71,7 @@ impl Default for CharacterProfile {
             system_prompt: String::new(),
             traits: BTreeMap::new(),
             built_in: false,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -491,6 +496,7 @@ where
             system_prompt: String::new(),
             traits: self.default_traits.clone(),
             built_in: false,
+            extra: BTreeMap::new(),
         })?;
         let mut next = self.profile_values();
         next.push(profile.clone());
@@ -751,6 +757,23 @@ fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -> Result<Ch
             .collect(),
         _ => BTreeMap::new(),
     };
+    const KNOWN_FIELDS: &[&str] = &[
+        "id", "name", "description", "notes", "system_prompt", "traits", "built_in",
+    ];
+    let mut extra = BTreeMap::new();
+    let mut extra_bytes = 0usize;
+    for (key, value) in object {
+        if KNOWN_FIELDS.contains(&key.as_str()) || extra.len() >= 64 || key.len() > 64 {
+            continue;
+        }
+        let value_bytes = serde_json::to_vec(value).map_err(|_| ProfileError::Serialization)?;
+        let cost = key.len().saturating_add(value_bytes.len());
+        if value_bytes.len() > 16 * 1024 || extra_bytes.saturating_add(cost) > 64 * 1024 {
+            continue;
+        }
+        extra_bytes = extra_bytes.saturating_add(cost);
+        extra.insert(key.clone(), value.clone());
+    }
     normalize_profile(CharacterProfile {
         id,
         name: field("name"),
@@ -759,6 +782,7 @@ fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -> Result<Ch
         system_prompt: field("system_prompt"),
         traits,
         built_in: object.get("built_in").and_then(Value::as_bool).unwrap_or(false),
+        extra,
     })
 }
 
@@ -788,6 +812,22 @@ fn normalize_profile(mut profile: CharacterProfile) -> Result<CharacterProfile, 
         }
     }
     profile.traits = traits;
+    let mut extra = BTreeMap::new();
+    let mut extra_bytes = 0usize;
+    for (key, value) in std::mem::take(&mut profile.extra) {
+        let key = truncate_chars(key.trim(), 64);
+        if key.is_empty() || extra.len() >= 64 {
+            continue;
+        }
+        let value_bytes = serde_json::to_vec(&value).map_err(|_| ProfileError::Serialization)?;
+        let cost = key.len().saturating_add(value_bytes.len());
+        if value_bytes.len() > 16 * 1024 || extra_bytes.saturating_add(cost) > 64 * 1024 {
+            continue;
+        }
+        extra_bytes = extra_bytes.saturating_add(cost);
+        extra.insert(key, value);
+    }
+    profile.extra = extra;
     Ok(profile)
 }
 
@@ -1219,6 +1259,39 @@ mod tests {
         assert_eq!(validate_profile_id("../outside"), Err(ProfileError::InvalidProfile));
         assert_eq!(validate_profile_id("a".repeat(81).as_str()), Err(ProfileError::InvalidProfile));
         assert!(validate_profile_id("custom_character-1").is_ok());
+    }
+
+    #[test]
+    fn legacy_avatar_gender_resource_and_initiative_fields_survive_profile_roundtrip() {
+        let raw = serde_json::json!({
+            "id": "custom_1",
+            "name": "Custom",
+            "avatar": "characters/custom_1/avatar.webp",
+            "image": {"path": "characters/custom_1/portrait.png", "kind": "portrait"},
+            "gender": "female",
+            "resources": [{"id": "voice", "path": "characters/custom_1/voice.json"}],
+            "initiative": {"enabled": true, "priority": 3}
+        });
+        let profile = normalize_profile_value(raw, None).expect("legacy profile");
+        let saved = serde_json::to_value(profile).expect("serialize profile");
+        assert_eq!(saved["avatar"], "characters/custom_1/avatar.webp");
+        assert_eq!(saved["gender"], "female");
+        assert_eq!(saved["resources"][0]["id"], "voice");
+        assert_eq!(saved["initiative"]["priority"], 3);
+        assert_eq!(saved["image"]["kind"], "portrait");
+    }
+
+    #[test]
+    fn legacy_profile_extension_metadata_is_bounded() {
+        let mut raw = serde_json::json!({"id": "custom_2", "name": "Custom"});
+        let object = raw.as_object_mut().unwrap();
+        for index in 0..100 {
+            object.insert(format!("legacy_{index}"), serde_json::json!("x".repeat(2_000)));
+        }
+        let profile = normalize_profile_value(raw, None).expect("bounded legacy profile");
+        assert!(profile.extra.len() <= 64);
+        let serialized = serde_json::to_vec(&profile).expect("serialize bounded profile");
+        assert!(serialized.len() < 70 * 1024);
     }
 
     #[test]
