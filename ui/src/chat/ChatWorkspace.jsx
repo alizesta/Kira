@@ -671,6 +671,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       }
       if (envelope?.kind !== "event") return;
       const event = envelope.event || {};
+      if (event.event_id === "evt-lagged") {
+        setBusy(false);
+        setActiveRequestId("");
+        requestIdRef.current = "";
+        setStreamingText("");
+        // EventHub dropped events; reload all active read models instead of trusting partial deltas.
+        void loadWorkspace();
+        return;
+      }
       const eventCharacter = event.character_id || event.payload?.character_id;
       if (eventCharacter && activeCharacterRef.current && eventCharacter !== activeCharacterRef.current) return;
       const eventSession = event.session_id || event.payload?.session_id;
@@ -752,7 +761,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       cancelled = true;
       unlisten?.();
     };
-  }, [fa, appendStreamChunk, setStreamingText, refreshActiveConversation, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
+  }, [fa, appendStreamChunk, setStreamingText, refreshActiveConversation, loadWorkspace, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
 
   const selectConversation = async item => {
     const id = conversationIdOf(item);
