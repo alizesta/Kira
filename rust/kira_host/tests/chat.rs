@@ -196,6 +196,7 @@ fn rig(max_pending: usize) -> Rig {
             system_prompt: "p".into(),
             traits: BTreeMap::new(),
             built_in: true,
+            extra: BTreeMap::new(),
         },
         None,
     );
