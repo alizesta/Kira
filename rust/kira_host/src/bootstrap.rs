@@ -427,10 +427,11 @@ impl Host {
         );
         chat.attach_crash_evidence(crash_evidence.clone());
         kode.attach_chat_approvals(chat.approvals());
+        let mut tool_factories: Vec<Arc<dyn crate::chat_tools::ToolFactory>> = Vec::new();
         {
             let ws = cfg.data_dir.join("workspace");
             if std::fs::create_dir_all(&ws).is_ok() {
-                chat.set_tools(Arc::new(crate::chat_tools::WorkspaceTools::new(ws)));
+                tool_factories.push(Arc::new(crate::chat_tools::WorkspaceTools::new(ws)));
             }
         }
         chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
@@ -490,7 +491,7 @@ impl Host {
             Some(Arc::new(move |s: &str| kode_stop.stop_session(s))),
         )?;
         crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
-        crate::chat::register(&mut dispatcher, chat)?;
+        crate::chat::register(&mut dispatcher, chat.clone())?;
         let console = Arc::new(crate::device::ConsoleLog::default());
         crate::device::register_with_mic_factory_and_crash_evidence(
             &mut dispatcher,
@@ -516,7 +517,9 @@ impl Host {
                 .map_err(|e| e.to_string())?,
         );
         crate::skills::register(&mut dispatcher, skills, cfg.data_dir.clone())?;
-        crate::mcp::register(&mut dispatcher, cfg.data_dir.clone())?;
+        let mcp_runtime = crate::mcp::register(&mut dispatcher, cfg.data_dir.clone())?;
+        tool_factories.push(Arc::new(crate::mcp_runtime::McpToolFactory::new(mcp_runtime)));
+        chat.set_tools(Arc::new(crate::chat_tools::CompositeToolFactory::new(tool_factories)));
         let active_profiles = profiles.clone();
         crate::settings::register(
             &mut dispatcher,
