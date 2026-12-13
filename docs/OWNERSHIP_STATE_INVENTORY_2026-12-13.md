@@ -48,19 +48,17 @@ The [JSON inventory](OWNERSHIP_STATE_INVENTORY_2026-12-13.json) carries detailed
 
 ## Findings requiring reconciliation
 
-### OWN-001 — Active character selection has two persisted sources (medium)
+### OWN-001 — Active character selection: source-level split corrected (medium)
 
-`CharacterProfileStore.active_id` is committed with `characters/profiles.json` and is changed by `character.set_active`. The Settings schema independently declares global `active_character_id` in `settings.json`. Bootstrap reads that setting as a requested initial profile, while ChatWorkspace and CompanionWindow read Settings to choose a displayed character; VoicePage uses the active flag from `character.list`. The ChatWorkspace character-switch path calls `character.set_active` but does not write `settings.active_character_id`.
+The follow-up implementation recorded under OPT-043 makes `CharacterProfileStore.active_id` the sole durable owner. Host `settings.get(active_character_id)` projects the profile registry value and fails closed if it cannot be read; `settings.set(active_character_id)` is rejected and directs callers to `character.set_active`. The legacy Settings value is retained only as a one-time bootstrap seed when the profile registry does not yet exist. ChatWorkspace and CompanionWindow may read the projected value, but do not own or persist it.
 
-This is a real source-level split. It can cause the profile registry’s active character and the character restored by Chat/Companion to differ after a restart.
+Regression evidence recorded in `PROJECT_TRACKER.md`: Host settings test `active_character_is_a_registry_projection_not_a_second_setting`, plus bootstrap/profile tests. These results are historical recorded test evidence; this session did not rerun them. Remaining: verify external cache invalidation and cross-character behavior on the current checkout.
 
-**Correction direction:** make the profile registry the sole durable owner, migrate the legacy Settings value once and have all UI surfaces consume the Core active-profile projection. Avoid dual writes.
+### OWN-002 — Font scale: duplicate persistence removed (low)
 
-### OWN-002 — Font scale has two persisted writers (low)
+The current `App.jsx` source no longer reads or writes `localStorage["kira.ui.fontScale"]`. `settings.ui_font_scale` is the only durable owner; the text-size control updates React presentation state and persists through `settings.set`. `kira.ui.activePage` remains a separate UI-navigation preference and is not a domain-state duplicate.
 
-`App.jsx` persists `localStorage["kira.ui.fontScale"]`, while `settings.ui_font_scale` is also durable and asynchronously hydrated. Stale browser data can seed the first render before Settings replaces it.
-
-**Correction direction:** keep Settings canonical; remove the second durable writer or make localStorage an explicitly versioned cache.
+OPT-043 records UI build/typecheck results, but this session did not rerun them.
 
 ### OWN-003 — Attachments and transcripts have separate commit/retention boundaries (medium)
 
@@ -74,9 +72,9 @@ Chat commits first; Memory observation is enqueued afterward. Queue pressure doe
 
 Selected device IDs are durable Settings. Available endpoints are enumerated by one worker and cached in memory. Keep selection as configuration and inventory as an OS-derived read model.
 
-### OWN-006 — Character Voice profile setting key requires reconciliation (medium)
+### OWN-006 — Character Voice profile key: source-level mismatch corrected (medium)
 
-VoicePage requests `character_tts_profiles` through Settings, but the inspected v11 schema declares `character_voice` as the character-scoped voice bucket and does not list `character_tts_profiles`. Confirm the actual runtime contract and align UI, schema and Voice profile provider.
+The current schema v12 and `VoicePage.jsx` use the character-scoped `character_voice` key. The Voice runtime resolves the same bucket. OPT-043 records an additive v11→v12 migration that merges legacy `character_tts_profiles` into `character_voice`, with existing canonical fields taking precedence. The recorded migration test is `v11_voice_profiles_merge_into_character_voice_without_losing_fields`; it was not rerun in this session.
 
 ### OWN-007 / OWN-008 — Two boundaries are correctly separated
 
@@ -86,10 +84,10 @@ ProjectStore is the sole writer of `projects.json`; Kode checks registry members
 
 React state holds character lists, session/conversation selection, message arrays, stream buffers, active request IDs, pending attachments, Voice status/devices/events/levels, mood, activity and companion snapshots. These are reloaded from Core commands/events and must not become independent domain writers.
 
-The explicit App-level localStorage keys observed are `kira.ui.activePage` (UI navigation) and `kira.ui.fontScale` (duplicate of Settings font scale). No session, conversation, Memory, Emotion, Provider credential, project or device inventory persistence was found in the inspected UI paths.
+The explicit App-level localStorage key observed in the current source is `kira.ui.activePage` (UI navigation only). The former `kira.ui.fontScale` duplicate has been removed. No session, conversation, Memory, Emotion, Provider credential, project or device inventory persistence was found in the inspected UI paths.
 
 ## Verification limits
 
 This is a source-level inventory at `387c6595e172960f48f58b1e37a26ea00e42ade4`. The live application data directory was not accessible. Rust tests, Cargo metadata, npm tests/typecheck/build, Windows DPAPI, WebView2, audio devices and persistence recovery drills were not executed.
 
-**Disposition:** OPT-003 remains `[~]`. The inventory is recorded, but OWN-001, OWN-002 and OWN-006 need source-of-truth reconciliation; runtime isolation and migration tests are also still required.
+**Disposition:** OPT-003 remains `[~]`. Source inspection confirms the three P0/P1 ownership corrections recorded under OPT-043 are present in current UI/Core sources. Remaining acceptance work is cache invalidation and cross-character isolation verification, broader owner/writer reconciliation, and rerunning migration/runtime tests on the current checkout. No tests were executed in this session.
