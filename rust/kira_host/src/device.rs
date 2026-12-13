@@ -32,6 +32,17 @@ fn game_mode_permissions() -> Value {
         "reason": "no_game_mode_owner"
     })
 }
+fn require_eye_mode_enabled(value: &Value) -> Result<(), IpcError> {
+    if value.as_bool() == Some(true) {
+        Ok(())
+    } else {
+        Err(IpcError::new(
+            "vision.eye_disabled",
+            "Eye mode is turned off in settings.",
+            false,
+        ))
+    }
+}
 
 #[cfg(test)]
 mod vision_rule_tests {
@@ -800,13 +811,8 @@ where
                     false,
                 ));
             }
-            if setting_value(&capture_settings, "desktop_vision_enabled")?.as_bool() != Some(true) {
-                return Err(IpcError::new(
-                    "vision.eye_disabled",
-                    "Eye mode is turned off in settings.",
-                    false,
-                ));
-            }
+            let eye_enabled = setting_value(&capture_settings, "desktop_vision_enabled")?;
+            require_eye_mode_enabled(&eye_enabled)?;
             let allowlist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_allowlist")?);
             let blocklist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_blocklist")?);
             let profile = setting_string(&capture_settings, "eye_mode_profile")
@@ -1491,6 +1497,19 @@ where
     )
 }
 
+
+#[cfg(test)]
+mod eye_capture_policy_tests {
+    use super::*;
+
+    #[test]
+    fn one_shot_capture_requires_eye_mode_to_be_enabled() {
+        assert!(require_eye_mode_enabled(&json!(true)).is_ok());
+        let error = require_eye_mode_enabled(&json!(false)).unwrap_err();
+        assert_eq!(error.code(), "vision.eye_disabled");
+        assert!(require_eye_mode_enabled(&Value::Null).is_err());
+    }
+}
 
 #[cfg(test)]
 mod game_mode_policy_tests {
