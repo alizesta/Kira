@@ -8,7 +8,6 @@ export type DomainCommand =
   | "settings.get" | "settings.set" | "settings.set_secret"
   | "vision.set_mode" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile"
   | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "game_mode.permissions"
-  | "vision.cancel_session" | "eye_stream.start" | "eye_stream.stop" | "eye_stream.state"
   | "game_audio.start" | "game_audio.stop" | "game_audio.level"
   | "emotion.activate_character" | "emotion.set_traits"
   | "console.snapshot" | "console.clear" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
