@@ -122,17 +122,20 @@ impl McpRuntime {
     }
 
     fn finish(&self, name: &str, outcome: Result<Vec<Tool>, String>) {
-        if let Some(entry) = self.entries().get_mut(name) {
-            match outcome {
-                Ok(tools) => {
+        match outcome {
+            Ok(tools) => {
+                if let Some(entry) = self.entries().get_mut(name) {
                     entry.status = Status::Ready;
                     entry.tools = tools;
                 }
-                Err(why) => {
-                    // A worker panic after inserting a client must also terminate that child.
-                    self.clients.lock().unwrap_or_else(|p| p.into_inner()).remove(name);
+            }
+            Err(why) => {
+                // Keep lock order consistent with boot's clients-then-entries path.
+                // A worker panic after inserting a client must also terminate that child.
+                self.clients.lock().unwrap_or_else(|p| p.into_inner()).remove(name);
+                if let Some(entry) = self.entries().get_mut(name) {
                     entry.status = Status::Failed(why);
-                },
+                }
             }
         }
     }
