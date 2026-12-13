@@ -54,7 +54,11 @@ impl NewsService {
     }
 
     pub fn list_posts(&self, character: &str, limit: usize) -> Result<Vec<Post>, String> {
-        self.store.list_posts(character, limit, (self.clock)())
+        self.list_posts_page(character, limit, 0)
+    }
+
+    pub fn list_posts_page(&self, character: &str, limit: usize, offset: usize) -> Result<Vec<Post>, String> {
+        self.store.list_posts_page(character, limit, offset, (self.clock)())
     }
 
     pub fn is_refreshing(&self, character: &str) -> bool {
