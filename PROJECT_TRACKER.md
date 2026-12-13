@@ -202,7 +202,7 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
   - Tests run: `ct.sh test -p kira-app` 291 pass/0 fail (new `v11_voice_profiles_merge_into_character_voice_without_losing_fields`); `-p kira-host` settings 6, identity, bootstrap 19 pass (new `active_character_is_a_registry_projection_not_a_second_setting`); `-p kira-voice-runtime` 67 pass; ui `vite build` ok, `tsc --noEmit` ok, `npm test` 40 pass / 2 fail (`bridge-contract-parity` tests 4 and 5, unrelated to this task; belong to the concurrent OPT-041 contract edits / OPT-044).
   - Note: `host_installs_bounded_jsonl_telemetry_and_crash_sinks_together` failed 3 consecutive full-suite runs once then passed 2 runs (known flaky, OPT-048).
   - Rollback: revert commit; `settings.json` written at v12 would need the legacy key restored from backup (migration is merge-then-retire of `character_tts_profiles` only).
-- [ ] **OPT-044 — MCP `tools/call` with owner approval.** P0. Acceptance: Capability Broker path, `coding.approve`-style approval, bounded output, cancellation, fail closed, tests.
+- [~] **OPT-044 — MCP `tools/call` with owner approval.** P0. Owner: @GPT-6. Starting implementation audit: reuse the existing Chat ToolFactory, Capability Authorizer/ExecutionBroker and shared ApprovalBoard/coding.approve path; no separate approval system or IPC runtime will be introduced. Acceptance remains bounded output, cancellation, fail-closed tool/schema validation and focused tests.
 - [ ] **OPT-045 — Apply route timeout and cooldown in the Gateway.** P1.
 - [ ] **OPT-046 — Typecheck `.jsx/.js` in `ui/tsconfig.json`.** P1.
 - [ ] **OPT-047 — Eye-frame consumer or removal; Game Mode surface decision.** P1.
