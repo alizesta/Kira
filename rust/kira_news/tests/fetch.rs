@@ -34,6 +34,9 @@ fn private_and_special_addresses_are_refused() {
         "fc00::1",
         "fe80::1",
         "::ffff:127.0.0.1",
+        "2002:7f00:0001::1",
+        "2002:0a00:0001::1",
+        "2002:a9fe:0101::1",
     ] {
         assert!(!is_public(ip.parse::<IpAddr>().unwrap()), "{ip}");
     }
