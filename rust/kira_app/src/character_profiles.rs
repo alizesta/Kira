@@ -407,6 +407,14 @@ where
                         existing.system_prompt = seed.system_prompt.clone();
                         changed = true;
                     }
+                    // Import legacy metadata only when the current profile has no value.
+                    // This makes repeated startup migration idempotent and preserves user edits.
+                    for (key, value) in &seed.extra {
+                        if !existing.extra.contains_key(key) {
+                            existing.extra.insert(key.clone(), value.clone());
+                            changed = true;
+                        }
+                    }
                 }
                 None => {
                     profiles.insert(seed.id.clone(), seed);
@@ -1042,6 +1050,51 @@ mod tests {
             default_kira(),
             None,
         ).expect("profile store")
+    }
+
+    #[test]
+    fn repeated_legacy_seed_import_fills_missing_metadata_without_overwriting_user_values() {
+        let existing = CharacterProfile {
+            id: "custom".into(),
+            name: "Custom".into(),
+            description: String::new(),
+            notes: String::new(),
+            system_prompt: "User-edited prompt".into(),
+            traits: BTreeMap::new(),
+            built_in: false,
+            extra: BTreeMap::from([("avatar".into(), serde_json::json!("user-avatar.png"))]),
+        };
+        let snapshot = ProfileRegistrySnapshot {
+            profiles: vec![serde_json::to_value(existing).unwrap()],
+            active_id: "custom".into(),
+            revision: 1,
+        };
+        let seed = CharacterProfile {
+            id: "custom".into(),
+            name: "Legacy Custom".into(),
+            description: "Legacy description".into(),
+            notes: String::new(),
+            system_prompt: "Legacy prompt".into(),
+            traits: BTreeMap::new(),
+            built_in: false,
+            extra: BTreeMap::from([
+                ("avatar".into(), serde_json::json!("legacy-avatar.png")),
+                ("gender".into(), serde_json::json!("female")),
+                ("initiative".into(), serde_json::json!({"enabled": true})),
+            ]),
+        };
+        let store = CharacterProfileStore::open_with_seed_profiles(
+            MemoryRepository { snapshot: Some(snapshot), revision: 1 },
+            MemoryCleaner::default(),
+            default_kira(),
+            vec![seed.clone()],
+            Some("custom"),
+        ).expect("idempotent profile migration");
+        let migrated = store.get("custom").expect("custom profile");
+        assert_eq!(migrated.extra["avatar"], "user-avatar.png");
+        assert_eq!(migrated.extra["gender"], "female");
+        assert_eq!(migrated.extra["initiative"]["enabled"], true);
+        assert_eq!(migrated.system_prompt, "User-edited prompt");
     }
 
     #[test]
