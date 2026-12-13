@@ -31,18 +31,18 @@ Failure transitions:
 - Worker panic → Capture/Audio workers mark failure and stop; MCP and Kode reader workers are separately supervised.
 - Echo/underrun/overrun and long-call behavior are not certified on target hardware in this session.
 
-## 3. Vision capture / Eye stream / Game Audio
+## 3. Vision capture / Game Mode
 
-1. Vision UI requests capture through Host; UI maps the actual `desktop_vision_*` Settings fields and does not infer missing permissions.
-2. `rust/kira_host/src/capture.rs` routes one-shot capture through `CaptureWorker` and the capture adapter; the operation is measured with shared telemetry.
-3. EyeStream start/stop/status owns a bounded one-slot frame mailbox. No production frame-to-Core/Brain consumer currently drains `EyeStream::take_frame`.
-4. Game Audio is a consent-gated peak-level meter. CPAL callbacks reduce input blocks to a scalar peak; no sample blocks are retained or sent to transcription.
+1. ChatWorkspace refreshes `vision.get_state` immediately before capture and requires both Host capture availability and `eye_mode_enabled`.
+2. `rust/kira_host/src/device.rs` independently enforces `desktop_vision_enabled`; `capture.rs` performs bounded one-shot capture through CaptureWorker, applying the existing explicit-confirmation, allow/block and frame-budget rules.
+3. The resulting image is returned to ChatWorkspace as a normal Chat attachment. Drag/drop and paste remain separate attachment paths. No continuous frame mailbox or background Eye stream remains.
+4. Settings reads `game_mode.permissions`. Game Mode is status-only with `reason=no_game_mode_owner`; capture/OCR/commentary/audio-loopback permissions are denied. `game_audio.start` is rejected by Host while that policy remains false.
 
 Failure transitions:
+- Eye Mode disabled → typed `vision.eye_disabled` rejection before capture.
 - Capture unavailable/denied → typed unavailable/denied state.
 - Capture worker panic → worker marks unavailable/stopped and unblocks waiters.
-- Game Audio worker panic → failed/stopped state and typed startup failure.
-- Game Mode permissions remain default-deny; frame-to-context purpose, consent and freshness contract are still blocked under OPT-024.
+- Game Audio start → `game_mode_unavailable`; no system-audio loopback is opened while Game Mode has no owner.
 
 ## 4. News refresh → retained store → AIWU feed
 
@@ -61,8 +61,9 @@ Failure transitions:
 
 1. Host reads `kira_mcp.json` through the MCP configuration owner.
 2. `McpRuntime` starts configured stdio servers with `McpClient`; child environments are cleared and rebuilt from an explicit system allowlist plus per-server configured values.
-3. MCP initialize/list-tools results are exposed as metadata through `mcp.list`.
-4. Host-side `tools/call`, owner approval and HTTP transport are not implemented. Tool metadata is not authority to execute.
+3. Initialize/list-tools results appear in `mcp.list`; only ready allow-listed tools with supported bounded object schemas are exposed through the existing Chat ToolFactory.
+4. Calls pass the Capability Authorizer and ExecutionBroker. Read-level tools remain read-only; action/sensitive tools require the shared ApprovalBoard and `coding.approve` flow. Arguments/results are bounded, external results are tainted, and stdio calls support cancellation.
+5. HTTP MCP transport remains unsupported. Tool metadata is never treated as execution authority.
 
 Failure transitions:
 - Invalid config/unsupported HTTP → explicit failure state.
