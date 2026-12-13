@@ -57,6 +57,19 @@ fn short(s: &str) -> String {
 /// One MCP connection. Implementations must bound every wait by the given timeout.
 pub trait Transport {
     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpError>;
+    /// A cancellable request. Transports should interrupt the wait and notify the server when possible.
+    fn request_cancellable(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, McpError> {
+        if cancel.load(Ordering::SeqCst) {
+            return fail("request cancelled");
+        }
+        self.request(method, params, timeout)
+    }
     /// A notification. A failure matters only when `required`.
     fn notify(&mut self, method: &str, params: Value, required: bool) -> Result<(), McpError>;
     fn alive(&mut self) -> bool;
@@ -143,8 +156,23 @@ impl<T: Transport> McpClient<T> {
     }
 
     pub fn call_tool(&mut self, name: &str, arguments: Value, timeout: Duration) -> Result<Map<String, Value>, McpError> {
+        self.call_tool_cancellable(name, arguments, timeout, &AtomicBool::new(false))
+    }
+
+    pub fn call_tool_cancellable(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Map<String, Value>, McpError> {
         let arguments = if arguments.is_null() { json!({}) } else { arguments };
-        let result = self.transport.request("tools/call", json!({"name": name, "arguments": arguments}), timeout)?;
+        let result = self.transport.request_cancellable(
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+            timeout,
+            cancel,
+        )?;
         let Value::Object(result) = result else {
             return fail("tools/call returned a malformed result");
         };
@@ -364,13 +392,13 @@ impl StdioTransport {
         Ok(Self { child: Some(child), stdin, pending, next_id: 0, stderr, ended, name: cfg.name.clone(), readers })
     }
 
-    pub fn server_name(&self) -> &str {
-        &self.name
-    }
-}
-
-impl Transport for StdioTransport {
-    fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpError> {
+    fn request_inner(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Value, McpError> {
         self.next_id += 1;
         let id = self.next_id;
         let (tx, rx): (Sender<_>, Receiver<_>) = mpsc::channel();
@@ -380,18 +408,47 @@ impl Transport for StdioTransport {
                 return fail("server process ended");
             }
             send(&self.stdin, &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
-            match rx.recv_timeout(timeout) {
-                Ok(Ok(result)) => Ok(result),
-                Ok(Err(message)) => fail(message),
-                Err(RecvTimeoutError::Timeout) => {
-                    let _ = send(&self.stdin, &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "timeout"}}));
-                    fail(format!("no answer within {} s", timeout.as_secs()))
+            let deadline = Instant::now() + timeout;
+            loop {
+                if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+                    let _ = send(&self.stdin, &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "cancelled"}}));
+                    return fail("request cancelled");
                 }
-                Err(RecvTimeoutError::Disconnected) => fail("server process ended"),
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    let _ = send(&self.stdin, &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "timeout"}}));
+                    return fail(format!("no answer within {} s", timeout.as_secs()));
+                }
+                match rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
+                    Ok(Ok(result)) => return Ok(result),
+                    Ok(Err(message)) => return fail(message),
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => return fail("server process ended"),
+                }
             }
         })();
         self.pending.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
         outcome
+    }
+
+    pub fn server_name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl Transport for StdioTransport {
+    fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpError> {
+        self.request_inner(method, params, timeout, None)
+    }
+
+    fn request_cancellable(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, McpError> {
+        self.request_inner(method, params, timeout, Some(cancel))
     }
 
     fn notify(&mut self, method: &str, params: Value, required: bool) -> Result<(), McpError> {
