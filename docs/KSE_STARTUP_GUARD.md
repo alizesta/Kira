@@ -1,7 +1,20 @@
 # KSE-04A — Minimal Windows Startup Guard
 
-**Status:** Implementation complete — owner Windows verification pending  
-**Entry points:** `start_kira.bat` → `scripts/startup_guard.ps1` → `.venv/Scripts/pythonw.exe -m kira.main`
+<badge>Historical specification — not integrated with the current Rust/Tauri launcher</badge>
+
+**Status (2026-12-13): NOT ACTIVE for the current desktop executable.** The detailed health/rollback contract below describes the former Python/Qt startup design. It must not be treated as evidence that the current Rust/Tauri launcher is guarded or that rollback is automatic.
+
+## Current source-of-truth entry points
+
+- `start_kira.vbs` launches `start_kira.bat`; `start_kira.bat` directly starts `rust/target/release/kira-desktop.exe`. It does not invoke a PowerShell startup guard or KSE.
+- `update_kira.bat` directly fetches and fast-forwards `origin/new-main`, then calls `build_kira.bat`. It does not create the documented verified snapshot, wait for a startup-health signal, or enforce `BLOCKED.json`.
+- `ui/src-tauri/src/main.rs` creates the single Rust Host/Runtime and performs local startup rollback for failures during its own setup, but it does not activate the independent KSE supervisor.
+- `rust/kse-supervisor` is a separate CLI/service implementation; no invocation from the standard launcher or Tauri main was found.
+- The documented files `scripts/startup_guard.ps1`, `scripts/backup_update.ps1`, `scripts/rollback_update.ps1`, `kira/main.py` and `kira/startup_health.py` are not present at those paths on `new-main`.
+
+**Current impact:** the standard Rust/Tauri launch has no external nonce-bound startup health gate, no startup timeout rollback, and no persistent block-marker enforcement. The historical contract below is retained as a design reference only.
+
+**Required integration:** define the Rust/Tauri health signal and process identity contract, make the launcher wait for it with a bounded deadline, align update/rollback scripts with the actual executable and branch state, and verify KSE activation/absence and recovery on Windows in a disposable clone.
 
 ## Startup health contract
 
