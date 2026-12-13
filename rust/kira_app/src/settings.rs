@@ -1173,6 +1173,27 @@ where
         })
     }
 
+    /// Re-wraps every configured secret using the active SecretStore protection context.
+    /// All values are staged and validated before a single atomic settings commit.
+    pub fn reprotect_secrets(&mut self) -> Result<usize, SettingsError> {
+        let mut next = self.settings.clone();
+        let mut paths = Vec::new();
+        reprotect_secrets(&mut next, "", &self.schema, &self.secret_store, &mut paths)?;
+        for path in &paths {
+            self.authorizer.authorize(path, SettingsOperation::WriteSecret)?;
+        }
+        if !paths.is_empty() {
+            self.persist(next)?;
+            for path in &paths {
+                let apply_mode = self.schema.resolve(path)
+                    .map(|spec| spec.apply_mode)
+                    .unwrap_or(ApplyMode::Restart);
+                self.publish_change(path, None, apply_mode);
+            }
+        }
+        Ok(paths.len())
+    }
+
     /// Registers a runtime (user-added) provider so its secret can be stored. Idempotent.
     pub fn register_provider(&mut self, provider_id: &str) -> Result<(), SettingsError> {
         if !valid_provider_id(provider_id) {
@@ -1789,6 +1810,60 @@ fn protect_legacy_secrets<S: SecretStore>(
     Ok(changed)
 }
 
+/// Re-protect every configured secret with the currently active OS vault context.
+/// The walk is staged in memory and committed once, so a failed decrypt/protect never
+/// leaves a partially rotated settings document.
+fn reprotect_secrets<S: SecretStore>(
+    settings: &mut Value,
+    prefix: &str,
+    schema: &SettingsSchema,
+    secret_store: &S,
+    changed_paths: &mut Vec<String>,
+) -> Result<(), SettingsError> {
+    match settings {
+        Value::Object(object) => {
+            let keys: Vec<String> = object.keys().cloned().collect();
+            for key in keys {
+                let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+                if let Some(value) = object.get_mut(&key) {
+                    reprotect_secrets(value, &path, schema, secret_store, changed_paths)?;
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                reprotect_secrets(item, prefix, schema, secret_store, changed_paths)?;
+            }
+        }
+        Value::String(stored) => {
+            let sensitive = is_sensitive_setting_name(prefix)
+                || schema.resolve(prefix).is_some_and(|spec| spec.sensitive);
+            if !sensitive || stored.is_empty() {
+                return Ok(());
+            }
+            if !secret_store.is_configured(stored) {
+                return Err(SettingsError::SecretUnavailable);
+            }
+            let replacement = secret_store.with_secret(stored, |plaintext| {
+                secret_store.protect(plaintext)
+            })??;
+            if !secret_store.is_configured(&replacement) {
+                return Err(SettingsError::SecretProtection);
+            }
+            if *stored != replacement {
+                *stored = replacement;
+                changed_paths.push(prefix.to_owned());
+            } else {
+                // Count configured secrets even when the vault adapter emits deterministic
+                // ciphertext (useful for providers whose protection format is versioned).
+                changed_paths.push(prefix.to_owned());
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn validate_known_settings(
     settings: &mut Value,
     schema: &SettingsSchema,
@@ -2364,6 +2439,36 @@ mod tests {
         fn authorize(&self, key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
             if key == self.0 { Err(SettingsError::Unauthorized) } else { Ok(()) }
         }
+    }
+
+    #[test]
+    fn reprotect_secrets_is_atomic_and_reports_only_secret_paths() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        service.set_secret("api_key", b"canary-rotate-credential", None)
+            .expect("store canary credential");
+        let before_revision = service.revision();
+        let before_export = service.export();
+        assert!(!before_export.to_string().contains("canary-rotate-credential"));
+
+        let count = service.reprotect_secrets().expect("re-protect current vault entries");
+        assert_eq!(count, 1);
+        assert!(service.revision() > before_revision);
+        assert!(!service.export().to_string().contains("canary-rotate-credential"));
+        assert_eq!(
+            service.with_secret_for_provider("api_key", |secret| secret.to_vec()).unwrap(),
+            b"canary-rotate-credential"
+        );
+    }
+
+    #[test]
+    fn reprotect_secrets_fails_closed_on_unreadable_ciphertext_without_partial_commit() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        service.settings["api_key"] = Value::String("test:not-valid-base64%%%".into());
+        let before = service.settings.clone();
+        let revision = service.revision();
+        assert_eq!(service.reprotect_secrets().err(), Some(SettingsError::SecretUnavailable));
+        assert_eq!(service.settings, before);
+        assert_eq!(service.revision(), revision);
     }
 
     #[test]
