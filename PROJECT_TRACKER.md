@@ -194,7 +194,7 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
 ## Phase 8 — Triage fixes (OPT-041–OPT-048)
 
 - [ ] **OPT-041 — UI edit/regenerate on the Core contract; delete `chat.delete_turn_messages`.** P0. Acceptance: edit and regenerate work through `metadata {action, replaces_turn_id}`; attachments read as `{attachments}`; legacy command removed from schema/Host/contracts; UI tests added.
-- [ ] **OPT-042 — Typed error on Chat history read failure.** P0. Acceptance: no `unwrap_or_default` on history; request fails with one terminal event; test with failing store.
+- [x] **OPT-042 — Typed error on Chat history read failure.** P0. Acceptance: no `unwrap_or_default` on history; request fails with one terminal event; test with failing store. Evidence 2026-12-13: `ChatService::run` returns a typed `request_failed {code:"history_unavailable"}` terminal on history read error; test `history_read_failure_is_a_single_typed_terminal_not_an_empty_context`; `cargo test -p kira-host --test chat` 11 pass, `--lib` 49 pass.
 - [ ] **OPT-043 — One owner for active character, font scale and Voice profile key.** P0. Acceptance: single writer/reader each, additive migration, no memory/chat data deleted, tests.
 - [ ] **OPT-044 — MCP `tools/call` with owner approval.** P0. Acceptance: Capability Broker path, `coding.approve`-style approval, bounded output, cancellation, fail closed, tests.
 - [ ] **OPT-045 — Apply route timeout and cooldown in the Gateway.** P1.
