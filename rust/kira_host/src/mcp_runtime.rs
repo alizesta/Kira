@@ -1,8 +1,9 @@
 //! MCP runtime for the Host: every stdio server named in `kira_mcp.json` is started automatically in the
 //! background, handshaken and its tools listed, so `mcp.list` reports real state instead of "unavailable".
-//! Starting a server never executes a tool: tool calls (and the owner approval they need) are a separate step.
+//! Only ready, allow-listed tools with supported bounded schemas are exposed to Chat. Calls use the shared
+//! Capability Authorizer/ExecutionBroker and the same owner-approval event handled by `coding.approve`.
 //! The client keeps the security rules of `kira_app::mcp_client` (scrubbed child environment, no shell, server
-//! requests refused, bounded waits). HTTP servers are reported as `unsupported` until that transport is wired.
+//! requests refused, bounded waits and cooperative cancellation). HTTP servers are reported as `unsupported` until that transport is wired.
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_app::mcp_client::{McpClient, StdioTransport};
 use kira_app::mcp_config::{self, ServerConfig, LEVEL_ACTION, LEVEL_READ};
