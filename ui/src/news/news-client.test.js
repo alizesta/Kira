@@ -12,7 +12,7 @@ test("News client routes list calls through the shared bridge with character sco
   await client.list("mika", 25);
   await client.refresh("mika");
   assert.deepEqual(calls, [
-    ["news.list", { character_id: "mika", limit: 25 }, "mika"],
+    ["news.list", { character_id: "mika", limit: 25, offset: 0 }, "mika"],
     ["news.refresh", { character_id: "mika" }, "mika"]
   ]);
 });
@@ -21,14 +21,16 @@ test("News client applies a bounded default list limit", async () => {
   const calls = [];
   const client = createNewsClient((...args) => { calls.push(args); });
   client.list("kira");
-  assert.deepEqual(calls, [["news.list", { character_id: "kira", limit: 50 }, "kira"]]);
+  assert.deepEqual(calls, [["news.list", { character_id: "kira", limit: 50, offset: 0 }, "kira"]]);
 });
 
 test("News client rejects invalid character scope and list limits before IPC", () => {
   const client = createNewsClient(() => assert.fail("transport must not be called"));
   assert.throws(() => client.list(""), /character id/);
-  assert.throws(() => client.list("kira", 0), /between 1 and 100/);
-  assert.throws(() => client.list("kira", 101), /between 1 and 100/);
+  assert.throws(() => client.list("kira", 0), /between 1 and 50/);
+  assert.throws(() => client.list("kira", 51), /between 1 and 50/);
+  assert.throws(() => client.list("kira", 50, -1), /between 0 and 180/);
+  assert.throws(() => client.list("kira", 50, 181), /between 0 and 180/);
   assert.throws(() => client.refresh(""), /character id/);
 });
 
@@ -51,4 +53,12 @@ test("News client exposes the expected feature command mapping", async () => {
     ["settings.set", { key: "news_health_region", value: { city: "Utrecht", country: "Netherlands" } }],
     ["voice.speak", { character_id: "mika", text: "Hello", test: false }, "mika"]
   ]);
+});
+
+
+test("News client sends bounded continuation offsets", async () => {
+  const calls = [];
+  const client = createNewsClient((...args) => { calls.push(args); });
+  await client.list("ren", 25, 50);
+  assert.deepEqual(calls, [["news.list", { character_id: "ren", limit: 25, offset: 50 }, "ren"]]);
 });
