@@ -3,6 +3,7 @@
 //! Python owner keeps migrating until the data-migration task), a newer one is never opened.
 use crate::chat::ChatStore;
 use kira_chat::context::Message;
+use kira_core::telemetry;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -233,6 +234,7 @@ impl SqliteChatStore {
         limit: usize,
         after_id: i64,
     ) -> Result<Vec<Value>, String> {
+        telemetry::measure_result("sqlite_chat", "messages", None, Vec::new(), || {
         if !self.owns(character, conversation)? {
             return Err("unknown conversation".into());
         }
@@ -247,9 +249,9 @@ impl SqliteChatStore {
             .map_err(e)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
-}
 
-impl SqliteChatStore {
+        })
+    
     /// Return the page immediately older than `before_id`, preserving chronological display order.
     pub fn messages_before(
         &self,
@@ -258,6 +260,7 @@ impl SqliteChatStore {
         limit: usize,
         before_id: i64,
     ) -> Result<Vec<Value>, String> {
+        telemetry::measure_result("sqlite_chat", "messages_before", None, Vec::new(), || {
         if before_id <= 0 || !self.owns(character, conversation)? {
             return Err("unknown conversation or invalid cursor".into());
         }
@@ -277,8 +280,9 @@ impl SqliteChatStore {
             })
             .map_err(e)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
-    }
-
+    
+        })
+    
     fn insert(
         &self,
         character: &str,
@@ -358,6 +362,7 @@ impl ChatStore for SqliteChatStore {
         text: &str,
         turn: &str,
     ) -> Result<u64, String> {
+        telemetry::measure_result("sqlite_chat", "append_turn", None, Vec::new(), || {
         self.insert(character, conversation, role, text, Some(turn))
     }
 
@@ -405,6 +410,7 @@ impl ChatStore for SqliteChatStore {
         new_turn_id: &str,
         allow_empty: bool,
     ) -> Result<(String, u64), String> {
+        telemetry::measure_result("sqlite_chat", "replace_turn", None, Vec::new(), || {
         // Rewind and replacement append are one SQLite transaction: a failed append
         // must never leave the original turn and all later messages deleted.
         let mut con = self.con();
@@ -464,8 +470,10 @@ impl ChatStore for SqliteChatStore {
         .map_err(e)?;
         tx.commit().map_err(e)?;
         Ok((replacement, id))
-    }
-
+    
+        
+        })
+    
     fn recent(
         &self,
         character: &str,
