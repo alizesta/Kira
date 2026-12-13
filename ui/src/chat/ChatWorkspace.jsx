@@ -1114,6 +1114,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       return;
     }
     if (!message.turnId || isBusy) return;
+    const characterId = activeCharacterRef.current;
+    const sessionId = activeSessionRef.current;
+    const conversationId = activeConversationRef.current;
+    if (!characterId || !sessionId || !conversationId) return;
     const userMessage = message.role === "user" ? message : messages.find(item => item.role === "user" && item.turnId === message.turnId);
     if (!userMessage) {
       setError(fa ? "پیام کاربر برای این نوبت در تاریخچه پیدا نشد." : "The user message for this turn was not found.");
@@ -1123,11 +1127,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       let restoredAttachments = [];
       if (userMessage.attachmentCount > 0) {
         const payload = await call("chat.get_turn_attachments", {
-          session_id: activeSessionRef.current,
-          character_id: activeCharacterRef.current,
-          conversation_id: activeConversationRef.current,
+          session_id: sessionId,
+          character_id: characterId,
+          conversation_id: conversationId,
           turn_id: message.turnId
-        }, activeCharacterRef.current);
+        }, characterId);
         let storedAttachments;
         try { storedAttachments = readTurnAttachments(payload); }
         catch {
@@ -1170,13 +1174,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         }
       }
 
+      if (activeCharacterRef.current !== characterId || activeConversationRef.current !== conversationId) return;
       if (action === "edit") {
         setDraft(userMessage.text);
         setAttachments(restoredAttachments);
         setPendingEditTurn({
           turnId: message.turnId,
-          characterId: activeCharacterRef.current,
-          conversationId: activeConversationRef.current
+          characterId,
+          conversationId
         });
         setStatusMessage(fa
           ? "متن و پیوست‌ها آمادهٔ ویرایش‌اند؛ تاریخچه تا زمان ارسال تغییر نمی‌کند."
@@ -1188,9 +1193,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setStreamingText("");
       streamSequence.current = 0;
       const result = await call("chat.submit_message", {
-        session_id: activeSessionRef.current,
-        character_id: activeCharacterRef.current,
-        conversation_id: activeConversationRef.current,
+        session_id: sessionId,
+        character_id: characterId,
+        conversation_id: conversationId,
         text: userMessage.text,
         voice: false,
         attachments: restoredAttachments.map(({ kind, name, b64, text }) => ({
