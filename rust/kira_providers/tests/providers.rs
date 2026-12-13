@@ -214,7 +214,7 @@ fn openai_keyless_local_server_works_but_cloud_requires_a_key() {
         Arc::new(Key(None)),
         true,
     ));
-    assert_eq!(r.unwrap_err().kind.as_str(), "auth");
+    assert_eq!(r.unwrap_err().kind.as_str(), "missing_api_key");
 }
 
 const CLAUDE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Sa\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"lam\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n";
