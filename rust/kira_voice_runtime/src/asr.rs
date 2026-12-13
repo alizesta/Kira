@@ -320,11 +320,15 @@ struct HostProcess {
     stdin: ChildStdin,
     responses: Receiver<Result<String, String>>,
     exit_observer: AsrExitObserver,
+    ipc_reader: Option<JoinHandle<()>>,
 }
 
 impl Drop for HostProcess {
     fn drop(&mut self) {
         terminate_unmanaged_child(&mut self.child, &self.exit_observer);
+        if let Some(reader) = self.ipc_reader.take() {
+            let _ = reader.join();
+        }
     }
 }
 
@@ -405,39 +409,47 @@ fn spawn_host(config: &SherpaAsrConfig, exit_observer: AsrExitObserver) -> Resul
     // Keep child output bounded even if a faulty host emits more than one response per job.
     let (response_tx, response_rx) = mpsc::sync_channel(2);
     let ipc_exit_observer = Arc::clone(&exit_observer);
-    if let Err(error) = thread::Builder::new()
+    let ipc_reader = match thread::Builder::new()
         .name("Kira-Sherpa-ASR-IPC".to_owned())
         .spawn(move || {
             let _exit_guard = AsrWorkerExitGuard {
                 observer: ipc_exit_observer,
                 worker_name: "sherpa_asr_ipc_reader",
             };
-            let mut reader = io::BufReader::new(stdout);
-            loop {
-                match read_bounded_line(&mut reader) {
-                    Ok(Some(line)) => {
-                        if response_tx.send(Ok(line)).is_err() { break; }
-                    }
-                    Ok(None) => {
-                        let _ = response_tx.send(Err("Sherpa host closed stdout".to_owned()));
-                        break;
-                    }
-                    Err(error) => {
-                        let _ = response_tx.send(Err(format!("protocol_error: {error}")));
-                        break;
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                let mut reader = io::BufReader::new(stdout);
+                loop {
+                    match read_bounded_line(&mut reader) {
+                        Ok(Some(line)) => {
+                            if response_tx.send(Ok(line)).is_err() { break; }
+                        }
+                        Ok(None) => {
+                            let _ = response_tx.send(Err("Sherpa host closed stdout".to_owned()));
+                            break;
+                        }
+                        Err(error) => {
+                            let _ = response_tx.send(Err(format!("protocol_error: {error}")));
+                            break;
+                        }
                     }
                 }
+            }));
+            if outcome.is_err() {
+                let _ = response_tx.send(Err("Sherpa IPC reader failed unexpectedly".to_owned()));
             }
-        })
-    {
-        terminate_unmanaged_child(&mut child, &exit_observer);
-        return Err(format!("runtime_missing: could not start Sherpa IPC reader: {error}"));
-    }
+        }) {
+        Ok(reader) => reader,
+        Err(error) => {
+            terminate_unmanaged_child(&mut child, &exit_observer);
+            return Err(format!("runtime_missing: could not start Sherpa IPC reader: {error}"));
+        }
+    };
     let mut host = HostProcess {
         child,
         stdin,
         responses: response_rx,
         exit_observer,
+        ipc_reader: Some(ipc_reader),
     };
     let ready_line = match host.responses.recv_timeout(READY_TIMEOUT) {
         Ok(Ok(line)) => line,
