@@ -1305,7 +1305,7 @@ mod attachment_bound_tests {
         let mut total = 0;
         assert!(checked_file_text(&json!({"name":"payload.exe","text":"hello"}), &mut total).is_err());
         assert!(checked_file_text(&json!({"name":"../notes.txt","text":"hello"}), &mut total).is_err());
-        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello\\0world"}), &mut total).is_err());
+        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello\u{0000}world"}), &mut total).is_err());
         assert!(checked_attachment_name("C:\\temp\\notes.txt").is_err());
         assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut total).is_ok());
     }
