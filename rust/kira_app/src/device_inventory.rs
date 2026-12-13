@@ -243,12 +243,13 @@ impl Service for DeviceInventoryService {
                             snapshot.last_error = None;
                         }
                         Err(()) => {
-                            if snapshot.available || snapshot.last_error != Some("device_enumeration_failed") {
+                            let error_code = if panicked { "device_enumerator_panicked" } else { "device_enumeration_failed" };
+                            if snapshot.available || snapshot.last_error != Some(error_code) {
                                 snapshot.generation = snapshot.generation.saturating_add(1);
                             }
                             snapshot.available = false;
                             snapshot.stale = !snapshot.devices.is_empty();
-                            snapshot.last_error = Some(if panicked { "device_enumerator_panicked" } else { "device_enumeration_failed" });
+                            snapshot.last_error = Some(error_code);
                         }
                     }
                     shared.changed.notify_all();
