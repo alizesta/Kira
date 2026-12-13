@@ -165,8 +165,6 @@ impl CrashEvidenceSink for JsonlCrashEvidenceFileSink {
 mod tests {
     use super::*;
     use kira_app::crash_evidence::{CrashEvidenceKind, PanicPayloadKind};
-    use std::fs::{self, OpenOptions};
-    use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
