@@ -576,7 +576,7 @@ fn open_test_settings(path: &Path) -> SettingsService<
     TestSecretStore,
     AllowSettingsMutations,
 > {
-    let schema = SettingsSchema::from_json(include_str!("../settings_schema_v11.json")).unwrap();
+    let schema = SettingsSchema::from_json(include_str!("../settings_schema_v12.json")).unwrap();
     SettingsService::open(
         JsonFileSettingsRepository::new(path),
         TestSecretStore,

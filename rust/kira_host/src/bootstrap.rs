@@ -517,7 +517,12 @@ impl Host {
         );
         crate::skills::register(&mut dispatcher, skills, cfg.data_dir.clone())?;
         crate::mcp::register(&mut dispatcher, cfg.data_dir.clone())?;
-        crate::settings::register(&mut dispatcher, settings_handle)?;
+        let active_profiles = profiles.clone();
+        crate::settings::register(
+            &mut dispatcher,
+            settings_handle,
+            Arc::new(move || active_profiles.with(|st| Ok(st.active_id().to_owned())).ok()),
+        )?;
         crate::brain_reflection::register(&mut dispatcher, brain_handle, profiles.clone())?;
         Ok((
             Self {

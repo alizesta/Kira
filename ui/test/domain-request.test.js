@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createDomainRequest } from "../packages/settings/src/domain-request.js";
 
 test("domain requests propagate a character scope into the IPC envelope", () => {
-  const payload = { keys: ["character_tts_profiles"], character_id: "mika" };
+  const payload = { keys: ["character_voice"], character_id: "mika" };
   const request = createDomainRequest("settings.get", payload, "test-1");
 
   assert.equal(request.character_id, "mika");

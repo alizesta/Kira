@@ -198,7 +198,7 @@ where
             self.settings
                 .with(|settings| {
                     Ok((
-                        settings.get("character_tts_profiles", Some(&character_id))?,
+                        settings.get("character_voice", Some(&character_id))?,
                         settings.get("default_tts_backend", None)?,
                         settings.get("tts_engine", None)?,
                         settings.get("voice_rate", None)?,

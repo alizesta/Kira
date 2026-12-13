@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AvatarSlot } from "./components/AvatarSlot.jsx";
 import { NAVIGATION_ITEMS, resolvePage } from "./navigation/pageRegistry.js";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
@@ -25,15 +25,6 @@ function readStoredPage() {
     return resolvePage(stored)?.id ?? "chat";
   } catch {
     return "chat";
-  }
-}
-
-function readStoredFontScale() {
-  try {
-    const stored = Number(window.localStorage.getItem("kira.ui.fontScale"));
-    return [100, 110, 125, 150].includes(stored) ? stored : 100;
-  } catch {
-    return 100;
   }
 }
 
@@ -111,9 +102,11 @@ function AppContent() {
     try { window.localStorage.setItem("kira.ui.activePage", activePage); } catch { /* Storage can be unavailable in restricted WebViews. */ }
   }, [activePage]);
 
-  useEffect(() => {
-    try { window.localStorage.setItem("kira.ui.fontScale", String(fontScale)); } catch { /* Storage can be unavailable in restricted WebViews. */ }
-  }, [fontScale]);
+  // Settings (`ui_font_scale`) is the only durable owner; the browser keeps no copy.
+  const changeFontScale = useCallback(value => {
+    setFontScale(value);
+    void callCore("settings.set", { key: "ui_font_scale", value }).catch(() => {});
+  }, [setFontScale]);
 
   useEffect(() => {
     let active = true;
@@ -221,7 +214,7 @@ function AppContent() {
         activePage === "settings" ? <Suspense fallback={<PageLoading fa={fa} />}><div className="kira-settings-wrap">
           <div className="kira-ui-prefs">
             <GlassSegmented label={fa ? "زبان" : "Language"} value={locale} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} onChange={setLocale} />
-            <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} options={fontScaleOptions} onChange={value => setFontScale(Number(value))} />
+            <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} options={fontScaleOptions} onChange={value => changeFontScale(Number(value))} />
           </div>
           <SettingsPage lang={locale} /></div></Suspense> :
         activePage === "voice" ? <Suspense fallback={<PageLoading fa={fa} />}><VoicePage /></Suspense> :
@@ -234,7 +227,7 @@ const isCompanionWindow = typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("window") === "companion";
 
 export default function App() {
-  return <I18nProvider initialLocale="fa" initialFontScale={readStoredFontScale()}>
+  return <I18nProvider initialLocale="fa">
     <ShellErrorBoundary>{isCompanionWindow ? <Suspense fallback={null}><CompanionWindow /></Suspense> : <AppContent />}</ShellErrorBoundary>
   </I18nProvider>;
 }

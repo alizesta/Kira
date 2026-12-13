@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 11;
+pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 12;
 pub const MAX_SETTING_KEY_LEN: usize = 256;
 pub const MAX_SECRET_LEN: usize = 4096;
 pub const MAX_READ_KEYS: usize = 128;
@@ -866,7 +866,7 @@ where
         if self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?.is_some() {
             return Ok(());
         }
-        let schema = SettingsSchema::from_json(include_str!("../settings_schema_v11.json"))
+        let schema = SettingsSchema::from_json(include_str!("../settings_schema_v12.json"))
         .map_err(|error| error.to_string())?;
         let repository = JsonFileSettingsRepository::new(self.path.clone());
         // Keep the injected authority owned by the Runtime service as well as the recovered
@@ -1859,6 +1859,7 @@ fn migrate_settings(
             8 => migrate_v8_to_v9(settings, schema),
             9 => migrate_v9_to_v10(settings, schema),
             10 => write_path(settings, "ui_engine", Value::String("web".into()))?,
+            11 => migrate_v11_to_v12(settings),
             _ => return Err(SettingsError::InvalidSchema),
         }
         set_schema_version(settings, version + 1);
@@ -2024,6 +2025,39 @@ fn migrate_v8_to_v9(settings: &mut Value, schema: &SettingsSchema) {
         _ => default,
     };
     let _ = write_path(settings, "news_health_region", merged);
+}
+
+/// OWN-006: the Voice profile bucket has one key, `character_voice`. A legacy
+/// `character_tts_profiles` object is merged in (existing `character_voice` fields win), then retired.
+fn migrate_v11_to_v12(settings: &mut Value) {
+    let Some(object) = settings.as_object_mut() else {
+        return;
+    };
+    let Some(legacy) = object.remove("character_tts_profiles") else {
+        return;
+    };
+    let Some(legacy) = legacy.as_object() else {
+        return;
+    };
+    let target = object
+        .entry("character_voice")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(target) = target.as_object_mut() else {
+        return;
+    };
+    for (character, profile) in legacy {
+        match (target.get_mut(character), profile.as_object()) {
+            (None, _) => {
+                target.insert(character.clone(), profile.clone());
+            }
+            (Some(Value::Object(existing)), Some(old)) => {
+                for (field, value) in old {
+                    existing.entry(field.clone()).or_insert_with(|| value.clone());
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn migrate_v9_to_v10(settings: &mut Value, schema: &SettingsSchema) {
@@ -2499,7 +2533,7 @@ mod tests {
 
     #[test]
     fn generated_schema_projection_matches_v11_sensitive_and_default_contracts() {
-        let generated = include_str!("../settings_schema_v11.json");
+        let generated = include_str!("../settings_schema_v12.json");
         let schema = SettingsSchema::from_json(generated).expect("generated v11 schema");
 
         assert_eq!(schema.version(), CURRENT_SETTINGS_SCHEMA_VERSION);
@@ -2520,9 +2554,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn v11_voice_profiles_merge_into_character_voice_without_losing_fields() {
+        let mut settings = serde_json::json!({
+            "settings_version": 11,
+            "character_voice": {"ren": {"voice_id": "keep", "engine": "piper"}},
+            "character_tts_profiles": {
+                "ren": {"voice_id": "legacy", "rate": 5},
+                "mika": {"voice_id": "mika-voice"}
+            }
+        });
+        let schema = SettingsSchema::from_json(include_str!("../settings_schema_v12.json")).unwrap();
+        let mut warnings = Vec::new();
+        migrate_settings(&mut settings, 11, &schema, &mut warnings).unwrap();
+        assert!(settings.get("character_tts_profiles").is_none());
+        assert_eq!(settings["character_voice"]["ren"]["voice_id"], "keep");
+        assert_eq!(settings["character_voice"]["ren"]["rate"], 5);
+        assert_eq!(settings["character_voice"]["mika"]["voice_id"], "mika-voice");
+    }
+
     fn schema() -> SettingsSchema {
         let defaults = serde_json::json!({
-            "settings_version": 11,
+            "settings_version": 12,
             "enabled": true,
             "temperature": 0.7,
             "character_notes": {},
@@ -2545,7 +2598,7 @@ mod tests {
         temperature.maximum = Some(2.0);
         let mut font = spec("ui_font_scale", SettingValueType::Integer, Value::from(100), SettingScope::Global, "appearance", false);
         font.choices = vec![100.into(), 110.into(), 125.into(), 150.into()];
-        SettingsSchema::new(11, defaults, vec![
+        SettingsSchema::new(12, defaults, vec![
             spec("enabled", SettingValueType::Boolean, true.into(), SettingScope::Global, "preferences", false),
             temperature,
             spec("character_notes", SettingValueType::String, "".into(), SettingScope::Character, "characters", false),
@@ -2661,7 +2714,7 @@ mod tests {
         );
         runtime.start().expect("settings recovery and startup");
         assert_eq!(runtime.phase(), crate::Phase::Ready);
-        assert_eq!(handle.with(|service| Ok(service.schema_version())), Ok(11));
+        assert_eq!(handle.with(|service| Ok(service.schema_version())), Ok(12));
         runtime.shutdown();
         assert_eq!(runtime.phase(), crate::Phase::Stopped);
         assert_eq!(
@@ -2860,7 +2913,7 @@ mod tests {
     }
 
     #[test]
-    fn every_legacy_schema_version_migrates_to_v11_without_losing_unknown_data() {
+    fn every_legacy_schema_version_migrates_to_v12_without_losing_unknown_data() {
         for version in 0..CURRENT_SETTINGS_SCHEMA_VERSION {
             let mut settings = serde_json::json!({
                 "settings_version": version,
@@ -2872,10 +2925,10 @@ mod tests {
             assert_eq!(settings["settings_version"], CURRENT_SETTINGS_SCHEMA_VERSION);
             assert_eq!(settings["custom_extension"]["preserve"], true);
         }
-        let mut future = serde_json::json!({"settings_version": 12});
+        let mut future = serde_json::json!({"settings_version": 13});
         assert_eq!(
-            migrate_settings(&mut future, 12, &schema(), &mut Vec::new()),
-            Err(SettingsError::FutureSchema(12))
+            migrate_settings(&mut future, 13, &schema(), &mut Vec::new()),
+            Err(SettingsError::FutureSchema(13))
         );
     }
 
@@ -2924,7 +2977,7 @@ mod tests {
         migrate_settings(&mut old, 6, &schema, &mut warnings).expect("migration");
         assert_eq!(old["network_policy"], "cloud_permitted");
         assert_eq!(old["custom_extension"]["kept"], true);
-        assert_eq!(old["settings_version"], 11);
+        assert_eq!(old["settings_version"], 12);
         assert!(old.get("route_notes").is_none());
     }
 

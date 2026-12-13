@@ -319,12 +319,12 @@ export default function VoicePage() {
     setProfileError("");
     setProfileMessage("");
     void call("settings.get", {
-      keys: ["character_tts_profiles"],
+      keys: ["character_voice"],
       character_id: selectedCharacterId
     }).then(result => {
       if (!active) return;
       const values = record(record(result).values);
-      const scoped = record(values.character_tts_profiles);
+      const scoped = record(values.character_voice);
       const profile = record(scoped[selectedCharacterId] || scoped);
       setProfileDraft({
         engine: String(profile.engine || profile.backend || ""),
@@ -520,13 +520,13 @@ export default function VoicePage() {
     if (model) value.model = model;
     try {
       await call("settings.set", {
-        key: "character_tts_profiles",
+        key: "character_voice",
         value,
         character_id: selectedCharacterId
       });
       setProfileDraft({ engine, voice_id: voiceId, model });
       setProfileMessage(t.profileSaved);
-      setLastSaved("character_tts_profiles");
+      setLastSaved("character_voice");
     } catch {
       setProfileError(t.profileSaveError);
     } finally {

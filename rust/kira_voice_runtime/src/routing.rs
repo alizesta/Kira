@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn versioned_snapshot_filters_non_voice_and_character_data() {
         let snapshot = VoiceSettingsSnapshot::from_legacy_json(
-            r#"{"schema_version":1,"values":{"voice_rate":125,"active_character_id":"ren","character_tts_profiles":{"ren":{}}}}"#
+            r#"{"schema_version":1,"values":{"voice_rate":125,"active_character_id":"ren","character_voice":{"ren":{}}}}"#
         ).expect("snapshot");
         assert_eq!(snapshot.values.len(), 1);
         assert_eq!(snapshot.values.get("voice_rate"), Some(&Value::from(125)));

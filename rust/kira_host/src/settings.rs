@@ -86,7 +86,17 @@ fn s<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a str> {
     r.payload.get(k).and_then(Value::as_str)
 }
 
-pub fn register<A>(d: &mut Dispatcher, h: SettingsHandle<A>) -> Result<(), String>
+/// Reads the active character from its single durable owner (the profile registry).
+pub type ActiveCharacterSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+/// `active_character_id` is a projection of the profile registry, never a second persisted value.
+const ACTIVE_CHARACTER_KEY: &str = "active_character_id";
+
+pub fn register<A>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    active_character: ActiveCharacterSource,
+) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
 {
@@ -105,15 +115,29 @@ where
                 })
                 .unwrap_or_default();
             let scope = r.character_id.clone();
-            let values = hh
+            let mut values = hh
                 .with(|st| st.get_many(&keys, scope.as_deref()))
                 .map_err(map)?;
+            if keys.iter().any(|k| k == ACTIVE_CHARACTER_KEY) {
+                // fail closed: no registry answer means no stale second copy is served
+                let active = active_character().ok_or_else(|| {
+                    IpcError::new("not_ready", "Active character is unavailable", true)
+                })?;
+                values.insert(ACTIVE_CHARACTER_KEY.to_owned(), Value::String(active));
+            }
             Ok(json!({"values": values}))
         }),
     )?;
     let hh = h.clone();
     d.register("settings.set", Box::new(move |r| {
         let key = s(r, "key").unwrap_or_default().to_string();
+        if key == ACTIVE_CHARACTER_KEY {
+            return Err(IpcError::new(
+                "invalid_argument",
+                "The active character is changed with character.set_active",
+                false,
+            ));
+        }
         let value = r.payload.get("value").cloned().unwrap_or(Value::Null);
         let scope = s(r, "character_id").map(String::from).or_else(|| r.character_id.clone());
         let w = hh.with(|st| st.set(&key, value, scope.as_deref())).map_err(map)?;
