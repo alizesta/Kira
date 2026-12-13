@@ -10,3 +10,4 @@ license = "LicenseRef-Proprietary"
 kira-chat = { path = "../kira_chat" }
 serde_json = "1"
 ureq = { version = "2.10", default-features = false, features = ["tls", "json"] }
+url = "2"
