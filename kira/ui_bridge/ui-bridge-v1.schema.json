@@ -1137,20 +1137,6 @@
       ],
       "additionalProperties": false
     },
-    "vision.cancel_session": {
-      "type": "object",
-      "properties": {
-        "session_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "session_id"
-      ],
-      "additionalProperties": false
-    },
     "game_mode.permissions": {
       "type": "object",
       "properties": {
@@ -1693,30 +1679,6 @@
       "required": [
         "user_confirmed"
       ],
-      "additionalProperties": false
-    },
-    "eye_stream.start": {
-      "description": "Start continuous Eye capture through the same privacy gate, budget and consent as a single capture; requires Eye mode enabled.",
-      "type": "object",
-      "properties": {
-        "user_confirmed": {
-          "type": "boolean",
-          "const": true
-        }
-      },
-      "required": [
-        "user_confirmed"
-      ],
-      "additionalProperties": false
-    },
-    "eye_stream.stop": {
-      "description": "Stop the Eye stream immediately.",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "eye_stream.state": {
-      "description": "Return the Eye stream state: running, stopped or ended with a stable error code.",
-      "properties": {},
       "additionalProperties": false
     },
     "game_audio.start": {
