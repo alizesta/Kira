@@ -181,7 +181,7 @@ impl KodeService {
             let request = ModelRequest {
                 system_prompt: system,
                 messages: chat,
-                repeatable: false,
+                replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,
                 timeout: Duration::from_secs(120),
             };
             match gateway.run(&plan, &request, &cancel, &mut |_| {}).0 {
