@@ -28,10 +28,14 @@ impl ObservingStore {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        // Best effort by design: a full queue is recovered by the history backfill.
-        let _ = self
+        // Best effort by design: non-critical Memory failure must never roll back Chat. The
+        // durable transcript remains authoritative; report bounded diagnostics for later repair.
+        if let Err(error) = self
             .memory
-            .enqueue_observation(&cid, &id.to_string(), role, text, now, &flags(now));
+            .enqueue_observation(&cid, &id.to_string(), role, text, now, &flags(now))
+        {
+            self.memory.report_observation_failure(&cid, &id.to_string(), &error);
+        }
     }
 }
 
