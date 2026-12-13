@@ -40,6 +40,17 @@ fn clean_url(u: &str) -> Option<String> {
 
 impl RouteRegistry {
     pub fn open(base: Vec<Route>, path: PathBuf) -> Self {
+        Self::open_with_legacy(base, path, &Value::Null, &Value::Null)
+    }
+
+    /// Load the current registry when present; otherwise adapt legacy Settings routes in memory.
+    /// Credentials remain exclusively in the Settings owner's protected secret store.
+    pub fn open_with_legacy(
+        base: Vec<Route>,
+        path: PathBuf,
+        legacy_providers: &Value,
+        legacy_routes: &Value,
+    ) -> Self {
         let empty = || json!({"providers": [], "routes": []});
         let (user, load_error) = match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
@@ -51,15 +62,58 @@ impl RouteRegistry {
                 }
                 _ => (empty(), Some("provider registry is corrupt; the original file was preserved")),
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (empty(), None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                (Self::legacy_registry(legacy_providers, legacy_routes), None)
+            }
             Err(_) => (empty(), Some("provider registry could not be read; the original file was preserved")),
         };
-        Self {
-            base,
-            path,
-            user: Mutex::new(user),
-            load_error,
+        Self { base, path, user: Mutex::new(user), load_error }
+    }
+
+    fn legacy_registry(providers: &Value, routes: &Value) -> Value {
+        let mut migrated_providers = Vec::new();
+        let mut migrated_routes = Vec::new();
+        if let Some(map) = providers.as_object() {
+            for (id, provider) in map {
+                if !id.starts_with("custom-") {
+                    continue;
+                }
+                let Some(base_url) = provider.get("base_url").and_then(Value::as_str)
+                    .and_then(clean_url) else { continue };
+                migrated_providers.push(json!({
+                    "provider_id": id,
+                    "label": provider.get("label").or_else(|| provider.get("name"))
+                        .and_then(Value::as_str).unwrap_or(id),
+                    "base_url": base_url,
+                    "local": provider.get("local").and_then(Value::as_bool).unwrap_or(false),
+                    "enabled": provider.get("enabled").and_then(Value::as_bool).unwrap_or(true)
+                }));
+            }
         }
+        if let Some(items) = routes.as_array() {
+            for route in items {
+                let (Some(id), Some(provider_id), Some(model)) = (
+                    route.get("id").and_then(Value::as_str),
+                    route.get("provider").and_then(Value::as_str),
+                    route.get("model").and_then(Value::as_str),
+                ) else { continue };
+                if !provider_id.starts_with("custom-") { continue; }
+                let mut migrated = json!({
+                    "route_id": id,
+                    "provider_id": provider_id,
+                    "model": model,
+                    "enabled": route.get("enabled").and_then(Value::as_bool).unwrap_or(true)
+                });
+                if let Some(timeout) = route.get("timeout").and_then(Value::as_f64) {
+                    migrated["timeout_seconds"] = json!(timeout);
+                }
+                if let Some(cooldown) = route.get("cooldown").and_then(Value::as_f64) {
+                    migrated["cooldown_seconds"] = json!(cooldown);
+                }
+                migrated_routes.push(migrated);
+            }
+        }
+        json!({"providers": migrated_providers, "routes": migrated_routes})
     }
 
     pub fn is_valid(&self) -> bool {
