@@ -1,5 +1,4 @@
 use kira_host::mcp_config_store::load;
-use kira_host::mcp_stdio::{child_env, resolve_command};
 use kira_app::mcp_config::*;
 use serde_json::json;
 
