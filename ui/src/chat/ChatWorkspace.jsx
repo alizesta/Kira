@@ -7,6 +7,7 @@ import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
 import { formatNativeFileError } from "../platform/native-file-errors.js";
 import { call as callCore, isTauriAvailable, subscribeEvents } from "../bridge/call.js";
+import { readTurnAttachments, replacementMetadata } from "./turn-edit-contract.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
