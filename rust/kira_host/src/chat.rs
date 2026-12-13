@@ -21,6 +21,7 @@ use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, Sender};
 use base64::Engine as _;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -570,11 +571,45 @@ impl ChatService {
             let rid = job.request_id.as_str().to_string();
             let session = job.scope.session.as_str().to_string();
             self.registry.expire(&self.clock);
-            self.run(&job);
+            self.run_guarded(&job);
             current = lock(&self.queues)
                 .finish(&session, &rid)
                 .and_then(|n| lock(&self.jobs).remove(&n.request_id));
         }
+    }
+
+    /// A provider/tool panic must become the request's single failed terminal outcome.
+    /// The worker loop then continues and can dispatch the next queued request.
+    fn run_guarded(&self, job: &Job) {
+        if catch_unwind(AssertUnwindSafe(|| self.run(job))).is_err() {
+            self.fail_after_panic(job);
+        }
+    }
+
+    fn fail_after_panic(&self, job: &Job) {
+        let rid = job.request_id.as_str().to_string();
+        let session = job.scope.session.as_str();
+        let mut tracker = lock(&self.tracker);
+        // If the panic occurred before run() registered its stream, establish a terminalizable
+        // record. If it already finished, begin/finish are idempotent and emit nothing twice.
+        let _ = tracker.begin(&rid, session);
+        let frame = tracker.finish(&rid, session, Status::Failed, "");
+        drop(tracker);
+        if let Some(Frame::Final { content, .. }) = frame {
+            self.emit(
+                "request_failed",
+                job,
+                json!({
+                    "request_id": rid,
+                    "code": "worker_panic",
+                    "message": "The request worker failed unexpectedly.",
+                    "content": content
+                }),
+            );
+        }
+        let _ = self.registry.finish(&job.request_id, Outcome::Failed);
+        let _ = self.registry.reap_finished_over(1024);
+        let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
     }
 
     fn run(&self, job: &Job) {
