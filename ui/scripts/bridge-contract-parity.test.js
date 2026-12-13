@@ -57,6 +57,24 @@ test("Chat edit/regenerate uses atomic replacement and no legacy delete command"
   assert.ok(!generated.includes('"chat.delete_turn_messages"'));
 });
 
+test("ChatWorkspace uses atomic edit/regenerate and restores the original history on failure", async () => {
+  const [workspace, hostHistory, sqliteStore] = await Promise.all([
+    readFile(path.resolve(here, "../src/chat/ChatWorkspace.jsx"), "utf8"),
+    readFile(path.resolve(here, "../../rust/kira_host/src/history.rs"), "utf8"),
+    readFile(path.resolve(here, "../../rust/kira_host/src/sqlite_store.rs"), "utf8")
+  ]);
+
+  assert.ok(!workspace.includes("chat.delete_turn_messages"));
+  assert.ok(workspace.includes('replacementMetadata("edit", replacementTurnId)'));
+  assert.ok(workspace.includes('replacementMetadata("regenerate", message.turnId)'));
+  assert.ok(workspace.includes("readTurnAttachments(payload)"));
+  assert.ok(workspace.includes("await loadMessages(activeCharacterRef.current, conversationId)"));
+  assert.ok(workspace.includes("Cancel edit"));
+  assert.ok(!hostHistory.includes("chat.delete_turn_messages"));
+  assert.ok(!sqliteStore.includes("pub fn delete_turn"));
+  assert.ok(!sqliteStore.includes("store.delete_turn"));
+});
+
 test("Vision, Eye Stream, Game Audio, News and MCP contracts retain safety bounds", async () => {
   const { schema } = await loadContracts();
   const commands = schema["x-kira-commands"];
