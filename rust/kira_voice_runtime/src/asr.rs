@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::{
     env,
     io::{self, BufRead, Write},
+    panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError}},
