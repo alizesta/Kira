@@ -203,7 +203,7 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
   - Note: `host_installs_bounded_jsonl_telemetry_and_crash_sinks_together` failed 3 consecutive full-suite runs once then passed 2 runs (known flaky, OPT-048).
   - Rollback: revert commit; `settings.json` written at v12 would need the legacy key restored from backup (migration is merge-then-retire of `character_tts_profiles` only).
 - [~] **OPT-044 — MCP `tools/call` with owner approval.** P0. Owner: @GPT-6. Starting implementation audit: reuse the existing Chat ToolFactory, Capability Authorizer/ExecutionBroker and shared ApprovalBoard/coding.approve path; no separate approval system or IPC runtime will be introduced. Acceptance remains bounded output, cancellation, fail-closed tool/schema validation and focused tests.
-- [ ] **OPT-045 — Apply route timeout and cooldown in the Gateway.** P1.
+- [~] **OPT-045 — Apply route timeout and cooldown in the Gateway.** P1. Owner: @GPT-6. Gateway now supports per-route timeout/cooldown overrides via `RouteLimits` and has deterministic ManualClock tests (commits `a74b7837a478c765e2a81ba219b8617bae1fb27e`, `24589ca379255130650d245661b361d18ea1a3fa`). Remaining: wire the persisted `providers_user.json` values through `RouteRegistry` into the single Host ModelGateway, validate corrupted/out-of-range persisted values safely, and add Host integration tests.
 - [ ] **OPT-046 — Typecheck `.jsx/.js` in `ui/tsconfig.json`.** P1.
 - [ ] **OPT-047 — Eye-frame consumer or removal; Game Mode surface decision.** P1.
 - [ ] **OPT-048 — Make the capture-panic and bootstrap crash-evidence tests deterministic.** P1.
