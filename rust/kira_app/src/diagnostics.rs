@@ -1255,7 +1255,7 @@ mod tests {
 
     #[test]
     fn diagnostic_probe_rejects_secret_canary_reason_text_and_emits_only_safe_codes() {
-        const CANARY: &str = "OPENAI_API_KEY_CANARY_SECRET";
+        const CANARY: &str = "OPENAI_API_KEY_CANARY_SECRET-private";
         let (handle, mut runtime) = ready_service();
         handle.register_probe("provider", Duration::from_secs(1), true, || ProbeResult {
             status: HealthStatus::Unhealthy,
