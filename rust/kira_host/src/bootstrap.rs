@@ -14,7 +14,7 @@ use kira_app::character_profile_bootstrap::{
     requested_active_character,
 };
 use kira_app::character_profiles::{
-    CharacterProfileHandle, CharacterProfileRuntimeService,
+    CharacterProfileRuntimeService,
     FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
 };
 use kira_app::crash_evidence::{
@@ -28,7 +28,7 @@ use kira_app::diagnostics::{
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::SessionRuntimeService;
-use kira_app::settings::SettingsRuntimeService;
+use kira_app::settings::{SettingsChangeSink, SettingsRuntimeService};
 use kira_app::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::voice::VoiceRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
