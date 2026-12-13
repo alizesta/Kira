@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
 const MAX_DESCRIPTION: usize = 300;
@@ -66,7 +67,15 @@ impl McpRuntime {
                 continue;
             }
             let (rt, server) = (Arc::clone(&runtime), server.clone());
-            let spawned = std::thread::Builder::new().name(format!("kira-mcp-{name}")).spawn(move || rt.boot(&server));
+            let panic_runtime = Arc::clone(&rt);
+            let panic_name = server.name.clone();
+            let spawned = std::thread::Builder::new()
+                .name(format!("kira-mcp-{name}"))
+                .spawn(move || {
+                    if catch_unwind(AssertUnwindSafe(|| rt.boot(&server))).is_err() {
+                        panic_runtime.finish(&panic_name, Err("the server worker failed unexpectedly".into()));
+                    }
+                });
             if spawned.is_err() {
                 runtime.finish(name, Err("the server thread could not start".into()));
             }
@@ -119,7 +128,11 @@ impl McpRuntime {
                     entry.status = Status::Ready;
                     entry.tools = tools;
                 }
-                Err(why) => entry.status = Status::Failed(why),
+                Err(why) => {
+                    // A worker panic after inserting a client must also terminate that child.
+                    self.clients.lock().unwrap_or_else(|p| p.into_inner()).remove(name);
+                    entry.status = Status::Failed(why);
+                },
             }
         }
     }
