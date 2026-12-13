@@ -182,10 +182,10 @@ fn clamped_companion_position(
     )
 }
 
-fn keep_companion_visible(window: &tauri::WebviewWindow, position: PhysicalPosition<i32>) {
+fn keep_companion_visible(window: &tauri::Window, position: PhysicalPosition<i32>) {
     let Ok(Some(monitor)) = window.current_monitor() else { return; };
     let Ok(size) = window.outer_size() else { return; };
-    let clamped = clamped_companion_position(position, size, monitor.position(), monitor.size());
+    let clamped = clamped_companion_position(position, size, *monitor.position(), *monitor.size());
     if clamped != position {
         let _ = window.set_position(Position::Physical(clamped));
     }
