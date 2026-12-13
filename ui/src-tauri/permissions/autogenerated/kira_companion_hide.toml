@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kira-companion-hide"
+description = "Enables the kira_companion_hide command without any pre-configured scope."
+commands.allow = ["kira_companion_hide"]
+
+[[permission]]
+identifier = "deny-kira-companion-hide"
+description = "Denies the kira_companion_hide command without any pre-configured scope."
+commands.deny = ["kira_companion_hide"]

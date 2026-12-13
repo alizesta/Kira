@@ -13,8 +13,9 @@ use std::{
     },
     panic::{catch_unwind, AssertUnwindSafe},
     thread,
-    time::Duration,
 };
+#[cfg(test)]
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EmbeddingPurpose {
@@ -140,6 +141,7 @@ impl MemoryEmbeddingBinding {
             return Ok(None);
         }
 
+        #[allow(deprecated)]
         let reserved = self.in_flight.fetch_update(
             Ordering::AcqRel,
             Ordering::Acquire,

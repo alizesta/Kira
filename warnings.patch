@@ -1,0 +1,320 @@
+diff --git a/rust/kira_app/src/character_profiles.rs b/rust/kira_app/src/character_profiles.rs
+index 2df07f7..d6efa74 100644
+--- a/rust/kira_app/src/character_profiles.rs
++++ b/rust/kira_app/src/character_profiles.rs
+@@ -8,7 +8,7 @@ use kira_core::CharacterId;
+ use serde::Serialize;
+ use serde_json::Value;
+ use std::collections::BTreeMap;
+-use std::fs::{self, File, OpenOptions};
++use std::fs::{self, OpenOptions};
+ use std::io::Write;
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicU64, Ordering};
+@@ -208,7 +208,7 @@ impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
+             return Err(ProfileError::AtomicReplace);
+         }
+         #[cfg(unix)]
+-        if let Ok(directory) = File::open(parent) {
++        if let Ok(directory) = fs::File::open(parent) {
+             directory.sync_all().map_err(|_| ProfileError::Persistence)?;
+         }
+         Ok(revision_of(&serialized))
+diff --git a/rust/kira_app/src/diagnostics.rs b/rust/kira_app/src/diagnostics.rs
+index e788abc..42d432c 100644
+--- a/rust/kira_app/src/diagnostics.rs
++++ b/rust/kira_app/src/diagnostics.rs
+@@ -523,7 +523,7 @@ impl DiagnosticsHandle {
+     where
+         F: Fn() -> ProbeResult + Send + Sync + 'static,
+     {
+-        let mut state = self.lock_state()?;
++        let state = self.lock_state()?;
+         if !matches!(state.phase, DiagnosticsPhase::Built | DiagnosticsPhase::Ready) {
+             return Err(DiagnosticsError::Closed);
+         }
+diff --git a/rust/kira_app/src/mcp_client.rs b/rust/kira_app/src/mcp_client.rs
+index 3fca13c..316ee39 100644
+--- a/rust/kira_app/src/mcp_client.rs
++++ b/rust/kira_app/src/mcp_client.rs
+@@ -18,12 +18,6 @@ pub const PROTOCOL: &str = "2025-03-26";
+ pub const MAX_LINE: usize = 4_000_000;
+ pub const MAX_TOOLS: usize = 200;
+ const MAX_PAGES: usize = 10;
+-const MAX_ERROR_CHARS: usize = 300;
+-const STDERR_KEEP: usize = 2000;
+-const SYSTEM_ENV: [&str; 20] = [
+-    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA",
+-    "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "SYSTEMDRIVE", "LANG", "LC_ALL", "USERNAME",
+-];
+ 
+ /// A failure with a message that is safe to show.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+@@ -41,10 +35,6 @@ fn fail<T>(m: impl Into<String>) -> Result<T, McpError> {
+     Err(McpError(m.into()))
+ }
+ 
+-fn short(s: &str) -> String {
+-    s.chars().take(MAX_ERROR_CHARS).collect()
+-}
+-
+ /// One MCP connection. Implementations must bound every wait by the given timeout.
+ pub trait Transport {
+     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpError>;
+diff --git a/rust/kira_app/src/memory_embedding.rs b/rust/kira_app/src/memory_embedding.rs
+index b7b5235..4e68c06 100644
+--- a/rust/kira_app/src/memory_embedding.rs
++++ b/rust/kira_app/src/memory_embedding.rs
+@@ -13,8 +13,9 @@ use std::{
+     },
+     panic::{catch_unwind, AssertUnwindSafe},
+     thread,
+-    time::Duration,
+ };
++#[cfg(test)]
++use std::time::Duration;
+ 
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub enum EmbeddingPurpose {
+@@ -140,6 +141,7 @@ impl MemoryEmbeddingBinding {
+             return Ok(None);
+         }
+ 
++        #[allow(deprecated)]
+         let reserved = self.in_flight.fetch_update(
+             Ordering::AcqRel,
+             Ordering::Acquire,
+diff --git a/rust/kira_app/src/memory_emotion.rs b/rust/kira_app/src/memory_emotion.rs
+index db1a07b..0fd1da2 100644
+--- a/rust/kira_app/src/memory_emotion.rs
++++ b/rust/kira_app/src/memory_emotion.rs
+@@ -8,10 +8,12 @@
+ use crate::{
+     crash_evidence::CrashEvidenceHandle,
+     memory_embedding::{
+-        EmbeddingPurpose, MemoryEmbeddingBinding, MemoryEmbeddingContract, MemoryEmbeddingPort,
++        EmbeddingPurpose, MemoryEmbeddingBinding,
+     },
+     RuntimeBuilder, Service,
+ };
++#[cfg(test)]
++use crate::memory_embedding::{MemoryEmbeddingContract, MemoryEmbeddingPort};
+ use kira_core::{
+     boundary::IntoEnvelope,
+     kernel::{Clock, Deadline},
+diff --git a/rust/kira_app/src/settings.rs b/rust/kira_app/src/settings.rs
+index 4eccdf1..abb6d20 100644
+--- a/rust/kira_app/src/settings.rs
++++ b/rust/kira_app/src/settings.rs
+@@ -11,7 +11,7 @@ use kira_core::CharacterId;
+ use serde::{Deserialize, Serialize};
+ use serde_json::{Map, Number, Value};
+ use std::collections::BTreeMap;
+-use std::fs::{self, File, OpenOptions};
++use std::fs::{self, OpenOptions};
+ use std::io::Write;
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicU64, Ordering};
+@@ -469,7 +469,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
+             return Err(SettingsError::AtomicReplace);
+         }
+         #[cfg(unix)]
+-        if let Ok(directory) = File::open(parent) {
++        if let Ok(directory) = fs::File::open(parent) {
+             directory.sync_all().map_err(|_| SettingsError::Persistence)?;
+         }
+         Ok(revision_of(&serialized))
+diff --git a/rust/kira_app/src/skills.rs b/rust/kira_app/src/skills.rs
+index 75f6ec9..4e5e047 100644
+--- a/rust/kira_app/src/skills.rs
++++ b/rust/kira_app/src/skills.rs
+@@ -320,7 +320,7 @@ fn extract_zip(source: &Path, destination: &Path) -> Result<(), SkillError> {
+     let mut seen = BTreeSet::<String>::new();
+ 
+     for index in 0..archive.len() {
+-        let mut entry = archive
++        let entry = archive
+             .by_index(index)
+             .map_err(|_| SkillError::Invalid("Skill ZIP contains an unreadable entry".into()))?;
+         let raw_name = entry
+diff --git a/rust/kira_host/src/bootstrap.rs b/rust/kira_host/src/bootstrap.rs
+index 33a479f..638ab59 100644
+--- a/rust/kira_host/src/bootstrap.rs
++++ b/rust/kira_host/src/bootstrap.rs
+@@ -22,7 +22,7 @@ use kira_app::crash_evidence::{
+     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
+     CrashEvidenceSink,
+ };
+-use crate::crash_evidence_file::{JsonlCrashEvidenceFileSink, MAX_CRASH_EVIDENCE_FILE_BYTES};
++use crate::crash_evidence_file::{JsonlCrashEvidenceFileSink};
+ use kira_app::device_inventory::DeviceInventoryService;
+ use kira_app::diagnostics::{
+     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
+diff --git a/rust/kira_host/src/chat.rs b/rust/kira_host/src/chat.rs
+index 7e92afd..78b4797 100644
+--- a/rust/kira_host/src/chat.rs
++++ b/rust/kira_host/src/chat.rs
+@@ -158,7 +158,9 @@ const APPROVAL_WAIT: Duration = Duration::from_secs(600);
+ const MAX_IMAGES_PER_TURN: usize = 8;
+ const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
+ const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
++#[allow(dead_code)]
+ const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
++#[allow(dead_code)]
+ const MAX_TURN_FILE_TEXT_BYTES: usize = 3 * 1024 * 1024;
+ 
+ /// Mime type from the decoded bytes' magic number; only these four are ever sent to a provider.
+@@ -176,6 +178,7 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
+     }
+ }
+ 
++#[allow(dead_code)]
+ fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<String, IpcError> {
+     let text = a.get("text").and_then(Value::as_str).unwrap_or_default();
+     let bytes = text.len();
+diff --git a/rust/kira_host/src/chat_tools.rs b/rust/kira_host/src/chat_tools.rs
+index 9694bb4..d302686 100644
+--- a/rust/kira_host/src/chat_tools.rs
++++ b/rust/kira_host/src/chat_tools.rs
+@@ -11,7 +11,7 @@ use kira_harness_core::engine::{ActionOutcome, ActionPort, Call};
+ use kira_kode::agent::CapabilityActions;
+ use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BACKEND};
+ use kira_kode::workspace::Workspace;
+-use serde_json::{json, Map, Value};
++use serde_json::{json, Map};
+ use std::collections::HashMap;
+ use std::path::PathBuf;
+ use std::sync::atomic::{AtomicBool, Ordering};
+diff --git a/rust/kira_host/src/kode.rs b/rust/kira_host/src/kode.rs
+index 8ce235d..5c50227 100644
+--- a/rust/kira_host/src/kode.rs
++++ b/rust/kira_host/src/kode.rs
+@@ -189,7 +189,7 @@ impl KodeService {
+                 _ => Err("the model did not answer".to_owned()),
+             }
+         });
+-        let mut actions = CapabilityActions {
++        let actions = CapabilityActions {
+             authorizer: &authorizer,
+             broker: &broker,
+             context: AuthContext {
+diff --git a/rust/kira_host/src/mcp_runtime.rs b/rust/kira_host/src/mcp_runtime.rs
+index 7790527..9aa4440 100644
+--- a/rust/kira_host/src/mcp_runtime.rs
++++ b/rust/kira_host/src/mcp_runtime.rs
+@@ -512,6 +512,7 @@ pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<Arc<McpRuntime>, S
+ 
+ 
+ #[derive(Clone)]
++#[allow(dead_code)]
+ struct ToolRef {
+     server: String,
+     name: String,
+diff --git a/rust/kse-supervisor/src/supervisor.rs b/rust/kse-supervisor/src/supervisor.rs
+index 026f66f..616e09b 100644
+--- a/rust/kse-supervisor/src/supervisor.rs
++++ b/rust/kse-supervisor/src/supervisor.rs
+@@ -1,7 +1,7 @@
+ use crate::{
+     audit::AuditJournal,
+     ipc::{
+-        read_frame, read_frame_with_deadline, verify_client_hello,
++        read_frame_with_deadline, verify_client_hello,
+         write_frame_with_deadline, AuthenticatedMessage, AuthenticatedSession, ClientHello,
+         IoDeadlineControl, LaunchSecret, ServerHello,
+     },
+@@ -33,6 +33,7 @@ struct EmptyRequest {}
+ 
+ #[derive(Debug, Deserialize)]
+ #[serde(deny_unknown_fields)]
++#[allow(dead_code)]
+ struct DeploymentHealthRequest {
+     bundle_id: String,
+     source_commit: String,
+@@ -40,6 +41,7 @@ struct DeploymentHealthRequest {
+ 
+ #[derive(Debug, Deserialize)]
+ #[serde(deny_unknown_fields)]
++#[allow(dead_code)]
+ struct DeploymentActivationRequest {
+     bundle_id: String,
+ }
+diff --git a/rust/kse-supervisor/src/windows_audit.rs b/rust/kse-supervisor/src/windows_audit.rs
+index 90c2ea4..d00afd4 100644
+--- a/rust/kse-supervisor/src/windows_audit.rs
++++ b/rust/kse-supervisor/src/windows_audit.rs
+@@ -252,7 +252,7 @@ pub fn read_protected_recovery_trust_policy(
+     let raw_handle = handle_guard.release();
+     // SAFETY: CreateFileW returned a valid synchronous file handle; ownership is
+     // transferred exactly once to std::fs::File.
+-    let mut file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
++    let file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
+     let mut bytes = Vec::with_capacity(information.nFileSizeLow as usize);
+     file.take(crate::recovery::MAX_TRUST_POLICY_BYTES as u64 + 1)
+         .read_to_end(&mut bytes)?;
+diff --git a/rust/kse-supervisor/src/windows_deployment.rs b/rust/kse-supervisor/src/windows_deployment.rs
+index 0b14140..09b69f0 100644
+--- a/rust/kse-supervisor/src/windows_deployment.rs
++++ b/rust/kse-supervisor/src/windows_deployment.rs
+@@ -374,7 +374,7 @@ fn verify_deployment_validation_report(
+         ));
+     }
+     let report_path = canonical_file_under(source_root, &entry.path)?;
+-    let mut report_file = open_existing_file_read_safe(&report_path)?;
++    let report_file = open_existing_file_read_safe(&report_path)?;
+     let metadata = report_file.metadata()?;
+     if !metadata.is_file() || metadata.len() != entry.length {
+         return Err(SupervisorError::IntegrityFailure(
+@@ -1316,7 +1316,7 @@ fn available_disk_bytes(path: &Path) -> Result<u64> {
+ }
+ 
+ fn read_bounded_digest(path: &Path) -> Result<String> {
+-    let mut file = open_existing_file_read_safe(path)?;
++    let file = open_existing_file_read_safe(path)?;
+     let mut bytes = Vec::with_capacity(65);
+     file.take(65).read_to_end(&mut bytes)?;
+     if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
+@@ -1342,7 +1342,7 @@ fn is_reserved_deployment_metadata(path: &str) -> bool {
+ }
+ 
+ fn read_bounded_sidecar(path: &Path, maximum: usize) -> Result<Vec<u8>> {
+-    let mut file = open_existing_file_read_safe(path)?;
++    let file = open_existing_file_read_safe(path)?;
+     let metadata = file.metadata()?;
+     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > maximum as u64 {
+         return Err(SupervisorError::IntegrityFailure(
+@@ -1360,7 +1360,7 @@ fn read_bounded_sidecar(path: &Path, maximum: usize) -> Result<Vec<u8>> {
+ }
+ 
+ fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
+-    let mut file = open_existing_file_read_safe(path)?;
++    let file = open_existing_file_read_safe(path)?;
+     let mut bytes = Vec::with_capacity(MAX_MANIFEST_BYTES.min(64 * 1024));
+     file.take(MAX_MANIFEST_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+     if bytes.is_empty() || bytes.len() > MAX_MANIFEST_BYTES {
+diff --git a/rust/kse-supervisor/src/windows_sandbox.rs b/rust/kse-supervisor/src/windows_sandbox.rs
+index 8ce8c36..76a02fc 100644
+--- a/rust/kse-supervisor/src/windows_sandbox.rs
++++ b/rust/kse-supervisor/src/windows_sandbox.rs
+@@ -453,7 +453,7 @@ impl AppContainerWorkspace {
+             return Err(std::io::Error::last_os_error().into());
+         }
+ 
+-        let mut attributes = AttributeList::new(2)?;
++        let attributes = AttributeList::new(2)?;
+         let capabilities = SECURITY_CAPABILITIES {
+             AppContainerSid: self.package_sid,
+             Capabilities: null_mut(),
+diff --git a/ui/src-tauri/src/data_dir.rs b/ui/src-tauri/src/data_dir.rs
+index 5fd0f97..2ba3b2f 100644
+--- a/ui/src-tauri/src/data_dir.rs
++++ b/ui/src-tauri/src/data_dir.rs
+@@ -310,7 +310,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
+     use windows_sys::Win32::Security::{
+         EqualSid, GetSecurityDescriptorDacl, GetTokenInformation, ACL, DACL_SECURITY_INFORMATION,
+         OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+-        PSID, SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
++        PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenOwner, TokenUser,
+     };
+     use windows_sys::Win32::Storage::FileSystem::{
+         CreateFileW, GetFileInformationByHandle, GetFileType, BY_HANDLE_FILE_INFORMATION,

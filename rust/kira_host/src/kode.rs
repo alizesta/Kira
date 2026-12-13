@@ -189,7 +189,7 @@ impl KodeService {
                 _ => Err("the model did not answer".to_owned()),
             }
         });
-        let mut actions = CapabilityActions {
+        let actions = CapabilityActions {
             authorizer: &authorizer,
             broker: &broker,
             context: AuthContext {

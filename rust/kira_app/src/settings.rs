@@ -11,7 +11,7 @@ use kira_core::CharacterId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -469,7 +469,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
             return Err(SettingsError::AtomicReplace);
         }
         #[cfg(unix)]
-        if let Ok(directory) = File::open(parent) {
+        if let Ok(directory) = fs::File::open(parent) {
             directory.sync_all().map_err(|_| SettingsError::Persistence)?;
         }
         Ok(revision_of(&serialized))

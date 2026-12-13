@@ -1,7 +1,7 @@
 use crate::{
     audit::AuditJournal,
     ipc::{
-        read_frame, read_frame_with_deadline, verify_client_hello,
+        read_frame_with_deadline, verify_client_hello,
         write_frame_with_deadline, AuthenticatedMessage, AuthenticatedSession, ClientHello,
         IoDeadlineControl, LaunchSecret, ServerHello,
     },
@@ -33,6 +33,7 @@ struct EmptyRequest {}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)]
 struct DeploymentHealthRequest {
     bundle_id: String,
     source_commit: String,
@@ -40,6 +41,7 @@ struct DeploymentHealthRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)]
 struct DeploymentActivationRequest {
     bundle_id: String,
 }

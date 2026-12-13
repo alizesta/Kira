@@ -512,6 +512,7 @@ pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<Arc<McpRuntime>, S
 
 
 #[derive(Clone)]
+#[allow(dead_code)]
 struct ToolRef {
     server: String,
     name: String,

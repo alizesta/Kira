@@ -310,7 +310,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     use windows_sys::Win32::Security::{
         EqualSid, GetSecurityDescriptorDacl, GetTokenInformation, ACL, DACL_SECURITY_INFORMATION,
         OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        PSID, SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
+        PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenOwner, TokenUser,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, GetFileType, BY_HANDLE_FILE_INFORMATION,

@@ -158,7 +158,9 @@ const APPROVAL_WAIT: Duration = Duration::from_secs(600);
 const MAX_IMAGES_PER_TURN: usize = 8;
 const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
+#[allow(dead_code)]
 const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
+#[allow(dead_code)]
 const MAX_TURN_FILE_TEXT_BYTES: usize = 3 * 1024 * 1024;
 
 /// Mime type from the decoded bytes' magic number; only these four are ever sent to a provider.
@@ -176,6 +178,7 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+#[allow(dead_code)]
 fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<String, IpcError> {
     let text = a.get("text").and_then(Value::as_str).unwrap_or_default();
     let bytes = text.len();

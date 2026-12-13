@@ -453,7 +453,7 @@ impl AppContainerWorkspace {
             return Err(std::io::Error::last_os_error().into());
         }
 
-        let mut attributes = AttributeList::new(2)?;
+        let attributes = AttributeList::new(2)?;
         let capabilities = SECURITY_CAPABILITIES {
             AppContainerSid: self.package_sid,
             Capabilities: null_mut(),

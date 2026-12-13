@@ -22,7 +22,7 @@ use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
     CrashEvidenceSink,
 };
-use crate::crash_evidence_file::{JsonlCrashEvidenceFileSink, MAX_CRASH_EVIDENCE_FILE_BYTES};
+use crate::crash_evidence_file::{JsonlCrashEvidenceFileSink};
 use kira_app::device_inventory::DeviceInventoryService;
 use kira_app::diagnostics::{
     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,

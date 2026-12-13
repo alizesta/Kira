@@ -320,7 +320,7 @@ fn extract_zip(source: &Path, destination: &Path) -> Result<(), SkillError> {
     let mut seen = BTreeSet::<String>::new();
 
     for index in 0..archive.len() {
-        let mut entry = archive
+        let entry = archive
             .by_index(index)
             .map_err(|_| SkillError::Invalid("Skill ZIP contains an unreadable entry".into()))?;
         let raw_name = entry

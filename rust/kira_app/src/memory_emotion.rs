@@ -8,10 +8,12 @@
 use crate::{
     crash_evidence::CrashEvidenceHandle,
     memory_embedding::{
-        EmbeddingPurpose, MemoryEmbeddingBinding, MemoryEmbeddingContract, MemoryEmbeddingPort,
+        EmbeddingPurpose, MemoryEmbeddingBinding,
     },
     RuntimeBuilder, Service,
 };
+#[cfg(test)]
+use crate::memory_embedding::{MemoryEmbeddingContract, MemoryEmbeddingPort};
 use kira_core::{
     boundary::IntoEnvelope,
     kernel::{Clock, Deadline},

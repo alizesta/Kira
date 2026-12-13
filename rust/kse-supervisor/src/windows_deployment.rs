@@ -374,7 +374,7 @@ fn verify_deployment_validation_report(
         ));
     }
     let report_path = canonical_file_under(source_root, &entry.path)?;
-    let mut report_file = open_existing_file_read_safe(&report_path)?;
+    let report_file = open_existing_file_read_safe(&report_path)?;
     let metadata = report_file.metadata()?;
     if !metadata.is_file() || metadata.len() != entry.length {
         return Err(SupervisorError::IntegrityFailure(
@@ -1316,7 +1316,7 @@ fn available_disk_bytes(path: &Path) -> Result<u64> {
 }
 
 fn read_bounded_digest(path: &Path) -> Result<String> {
-    let mut file = open_existing_file_read_safe(path)?;
+    let file = open_existing_file_read_safe(path)?;
     let mut bytes = Vec::with_capacity(65);
     file.take(65).read_to_end(&mut bytes)?;
     if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
@@ -1342,7 +1342,7 @@ fn is_reserved_deployment_metadata(path: &str) -> bool {
 }
 
 fn read_bounded_sidecar(path: &Path, maximum: usize) -> Result<Vec<u8>> {
-    let mut file = open_existing_file_read_safe(path)?;
+    let file = open_existing_file_read_safe(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > maximum as u64 {
         return Err(SupervisorError::IntegrityFailure(
@@ -1360,7 +1360,7 @@ fn read_bounded_sidecar(path: &Path, maximum: usize) -> Result<Vec<u8>> {
 }
 
 fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
-    let mut file = open_existing_file_read_safe(path)?;
+    let file = open_existing_file_read_safe(path)?;
     let mut bytes = Vec::with_capacity(MAX_MANIFEST_BYTES.min(64 * 1024));
     file.take(MAX_MANIFEST_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.is_empty() || bytes.len() > MAX_MANIFEST_BYTES {

@@ -523,7 +523,7 @@ impl DiagnosticsHandle {
     where
         F: Fn() -> ProbeResult + Send + Sync + 'static,
     {
-        let mut state = self.lock_state()?;
+        let state = self.lock_state()?;
         if !matches!(state.phase, DiagnosticsPhase::Built | DiagnosticsPhase::Ready) {
             return Err(DiagnosticsError::Closed);
         }

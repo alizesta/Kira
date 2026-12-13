@@ -252,7 +252,7 @@ pub fn read_protected_recovery_trust_policy(
     let raw_handle = handle_guard.release();
     // SAFETY: CreateFileW returned a valid synchronous file handle; ownership is
     // transferred exactly once to std::fs::File.
-    let mut file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
+    let file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
     let mut bytes = Vec::with_capacity(information.nFileSizeLow as usize);
     file.take(crate::recovery::MAX_TRUST_POLICY_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;

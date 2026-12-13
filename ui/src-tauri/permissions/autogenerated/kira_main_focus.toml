@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kira-main-focus"
+description = "Enables the kira_main_focus command without any pre-configured scope."
+commands.allow = ["kira_main_focus"]
+
+[[permission]]
+identifier = "deny-kira-main-focus"
+description = "Denies the kira_main_focus command without any pre-configured scope."
+commands.deny = ["kira_main_focus"]

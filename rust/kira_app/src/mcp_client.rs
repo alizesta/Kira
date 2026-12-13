@@ -18,12 +18,6 @@ pub const PROTOCOL: &str = "2025-03-26";
 pub const MAX_LINE: usize = 4_000_000;
 pub const MAX_TOOLS: usize = 200;
 const MAX_PAGES: usize = 10;
-const MAX_ERROR_CHARS: usize = 300;
-const STDERR_KEEP: usize = 2000;
-const SYSTEM_ENV: [&str; 20] = [
-    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA",
-    "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "SYSTEMDRIVE", "LANG", "LC_ALL", "USERNAME",
-];
 
 /// A failure with a message that is safe to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,10 +33,6 @@ impl std::error::Error for McpError {}
 
 fn fail<T>(m: impl Into<String>) -> Result<T, McpError> {
     Err(McpError(m.into()))
-}
-
-fn short(s: &str) -> String {
-    s.chars().take(MAX_ERROR_CHARS).collect()
 }
 
 /// One MCP connection. Implementations must bound every wait by the given timeout.
