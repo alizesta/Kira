@@ -1058,7 +1058,8 @@ impl MemoryWorkerQueue {
             if state.diagnostics.len() >= MEMORY_WORK_DIAGNOSTICS_CAPACITY {
                 state.diagnostics.pop_front();
             }
-            state.diagnostics.push_back(error);
+            let bounded = error.chars().take(512).collect::<String>();
+            state.diagnostics.push_back(bounded);
         }
     }
 
@@ -1245,6 +1246,22 @@ impl MemoryHandle {
             timestamp,
             flags: flags.clone(),
         }))
+    }
+
+    /// Record a best-effort Chat observation that could not be queued. This path must never
+    /// propagate into the Chat transaction; diagnostics remain bounded and can be drained later.
+    pub fn report_observation_failure(
+        &self,
+        character_id: &CharacterId,
+        message_id: &str,
+        error: &MemoryEmotionError,
+    ) {
+        self.queue.record_diagnostic(format!(
+            "chat observation {} for {} was not queued: {}",
+            message_id,
+            character_id.as_str(),
+            error,
+        ));
     }
 
     /// Wait for all previously enqueued Memory observations/backfill jobs and collect diagnostics.
@@ -2825,6 +2842,15 @@ mod tests {
         runtime.shutdown();
         assert!(memory.last_error().unwrap().is_none());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn memory_worker_diagnostics_are_bounded() {
+        let queue = MemoryWorkerQueue::default();
+        queue.record_diagnostic("x".repeat(2_000));
+        let diagnostics = queue.take_diagnostics();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].chars().count(), 512);
     }
 
     #[test]
