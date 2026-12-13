@@ -340,6 +340,61 @@ mod tests {
     }
 
     #[test]
+    fn request_lifecycle_enforces_admission_queue_run_and_finalization() {
+        let registry = RequestRegistry::new(4);
+        let request = id("lifecycle");
+        registry.begin(request.clone(), None).unwrap();
+        assert_eq!(registry.phase(&request), Some(RequestPhase::Admitted));
+
+        assert!(registry.mark_queued(&request).unwrap());
+        assert_eq!(registry.phase(&request), Some(RequestPhase::Queued));
+        assert!(!registry.mark_queued(&request).unwrap());
+        assert!(registry.mark_running(&request).unwrap());
+        assert_eq!(registry.phase(&request), Some(RequestPhase::Running));
+        assert!(!registry.mark_running(&request).unwrap());
+
+        assert!(registry.begin_finalizing(&request).unwrap());
+        assert_eq!(registry.phase(&request), Some(RequestPhase::Finalizing));
+        assert!(!registry.begin_finalizing(&request).unwrap());
+        assert_eq!(registry.cancel(&request), Ok(false));
+        assert_eq!(registry.finish(&request, Outcome::Completed), Ok(Outcome::Completed));
+        assert_eq!(registry.phase(&request), Some(RequestPhase::Completed));
+        assert_eq!(registry.finish(&request, Outcome::Failed), Ok(Outcome::Completed));
+    }
+
+    #[test]
+    fn direct_dispatch_can_run_and_failed_admission_can_finalize() {
+        let registry = RequestRegistry::new(4);
+        let direct = id("direct");
+        registry.begin(direct.clone(), None).unwrap();
+        assert!(registry.mark_running(&direct).unwrap());
+        assert_eq!(registry.phase(&direct), Some(RequestPhase::Running));
+
+        let rejected = id("rejected");
+        registry.begin(rejected.clone(), None).unwrap();
+        assert!(registry.begin_finalizing(&rejected).unwrap());
+        assert_eq!(registry.finish(&rejected, Outcome::Failed), Ok(Outcome::Failed));
+        assert_eq!(registry.phase(&rejected), Some(RequestPhase::Failed));
+    }
+
+    #[test]
+    fn deadline_sweeper_does_not_cancel_a_request_already_finalizing() {
+        let clock = ManualClock::new(0);
+        let registry = RequestRegistry::new(4);
+        let request = id("finalizing");
+        let token = registry
+            .begin(
+                request.clone(),
+                Some(Deadline::after(&clock, Duration::from_secs(1))),
+            )
+            .unwrap();
+        assert!(registry.begin_finalizing(&request).unwrap());
+        clock.advance(Duration::from_secs(2));
+        assert_eq!(registry.expire(&clock), 0);
+        assert!(!token.is_cancelled());
+    }
+
+    #[test]
     fn deadlines_cancel_without_sleeping() {
         let clock = ManualClock::new(0);
         let r = RequestRegistry::new(4);
