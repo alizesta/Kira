@@ -1159,7 +1159,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           return {
             id: "restored-" + message.turnId + "-" + index,
             name, kind, b64, text, size,
-            mime: String(item?.mime || (kind === "image" ? "image/jpeg" : kind === "text" ? "text/plain" : "application/octet-stream"))
+            mime: String(item?.mime || (kind === "image" ? "application/octet-stream" : kind === "text" ? "text/plain" : "application/octet-stream"))
           };
         });
         if (restoredBytes > MAX_ATTACHMENT_TOTAL_BYTES) {
