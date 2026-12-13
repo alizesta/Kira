@@ -80,6 +80,9 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                 .get("character_id")
                 .and_then(Value::as_str)
                 .ok_or_else(|| fail("invalid_payload", "character_id required"))?;
+            if !kira_news::store::CHARACTERS.contains(&c) {
+                return Err(fail("unknown_character", "unknown news character"));
+            }
             let limit = (r.payload.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize).clamp(1, 50);
             let offset = (r.payload.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize)
                 .min(kira_news::store::MAX_ITEMS_PER_CHARACTER as usize);
@@ -98,7 +101,22 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
             let next_offset = offset.saturating_add(posts.len());
             let has_more = posts.len() == limit
                 && next_offset < kira_news::store::MAX_ITEMS_PER_CHARACTER as usize;
-            Ok(json!({"posts": posts, "offset": offset, "next_offset": next_offset, "has_more": has_more}))
+            let (last_refresh_at, last_refresh_posts, last_refresh_error) = list
+                .store()
+                .status(c)
+                .map_err(|error| fail("news_unavailable", &error))?;
+            let refresh_errors = list.last_report(c).map(|report| report.errors).unwrap_or_default();
+            Ok(json!({
+                "posts": posts,
+                "offset": offset,
+                "next_offset": next_offset,
+                "has_more": has_more,
+                "refreshing": list.is_refreshing(c),
+                "last_refresh_at": last_refresh_at,
+                "last_refresh_posts": last_refresh_posts,
+                "last_refresh_error": last_refresh_error,
+                "refresh_errors": refresh_errors
+            }))
         }),
     )?;
     d.register(
