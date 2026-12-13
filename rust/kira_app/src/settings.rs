@@ -2804,7 +2804,7 @@ mod tests {
                         "custom-google": {
                             "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
                             "enabled": true,
-                            "api_key": "dpapi:must-not-leak",
+                            "api_key": "test:bXVzdC1ub3QtbGVhaw==",
                             "private_metadata": "must-not-leak"
                         }
                     },
@@ -2815,7 +2815,7 @@ mod tests {
                         "enabled": true,
                         "timeout": 18,
                         "cooldown": 45,
-                        "api_key": "must-not-leak"
+                        "api_key": "test:bXVzdC1ub3QtbGVhaw=="
                     }]
                 })),
                 revision: 1,
@@ -3212,7 +3212,7 @@ mod tests {
 
     #[test]
     fn corrupt_known_values_are_repaired_without_deleting_unknown_values() {
-        let mut service = open_service(
+        let service = open_service(
             MemoryRepository {
                 settings: Some(serde_json::json!({
                     "settings_version": 11,
@@ -3233,7 +3233,7 @@ mod tests {
     fn malformed_object_parent_is_replaced_without_deleting_sibling_settings() {
         let schema = schema();
         let expected_providers = schema.defaults["providers"].clone();
-        let mut service = open_service(
+        let service = open_service(
             MemoryRepository {
                 settings: Some(serde_json::json!({
                     "settings_version": 11,
