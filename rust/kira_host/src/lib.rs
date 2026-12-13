@@ -24,6 +24,7 @@ pub mod memory_observer;
 pub mod mcp;
 pub mod mcp_runtime;
 pub mod mcp_stdio;
+mod mcp_http;
 pub mod mcp_config_store;
 pub mod startup_health;
 pub mod mic_test;
