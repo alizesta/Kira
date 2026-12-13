@@ -107,7 +107,7 @@ impl ModelProvider for OpenAiProvider {
                 .collect();
         }
         let agent = ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(5))
+            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(5)))
             .timeout_read(q.timeout)
             .build();
         let mut request = agent.post(&self.endpoint());
