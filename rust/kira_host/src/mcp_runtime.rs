@@ -147,6 +147,26 @@ fn validate_tool_schema(schema: &Value) -> bool {
         && schema_shape_supported(schema, 0)
 }
 
+fn sanitize_tool_schema(schema: &mut Value) {
+    let Some(object) = schema.as_object_mut() else { return };
+    for key in ["$schema", "$id", "title", "description", "default", "examples"] {
+        object.remove(key);
+    }
+    if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
+        for property in properties.values_mut() {
+            sanitize_tool_schema(property);
+        }
+    }
+    if let Some(items) = object.get_mut("items") {
+        sanitize_tool_schema(items);
+    }
+    if let Some(additional) = object.get_mut("additionalProperties") {
+        if additional.is_object() {
+            sanitize_tool_schema(additional);
+        }
+    }
+}
+
 fn validate_schema_value(schema: &Value, value: &Value, depth: usize) -> Result<(), &'static str> {
     if depth > MAX_SCHEMA_DEPTH {
         return Err("schema nesting limit exceeded");
@@ -321,12 +341,14 @@ impl McpRuntime {
                     let level = server.levels.get(&name).copied().unwrap_or(server.default_level);
                     let mut input_schema = t.get("inputSchema").cloned()
                         .unwrap_or_else(|| json!({"type": "object", "properties": {}, "additionalProperties": false}));
-                    if input_schema.get("type").and_then(Value::as_str).is_none() {
-                        input_schema["type"] = json!("object");
+                    let Some(schema_object) = input_schema.as_object_mut() else { return None };
+                    if !schema_object.contains_key("type") {
+                        schema_object.insert("type".into(), json!("object"));
                     }
                     if !validate_tool_schema(&input_schema) {
                         return None;
                     }
+                    sanitize_tool_schema(&mut input_schema);
                     let server_part = safe_component(&server.name, 20);
                     let tool_part = safe_component(&name, 20);
                     let wire_name = format!("mcp__{server_part}__{tool_part}__{index}");
@@ -611,7 +633,13 @@ impl ToolPort for McpToolPort {
         let authorized = match self.authorizer.authorize(&self.context, &tool.capability_id, &args) {
             Decision::Allow(auth) => auth,
             Decision::RequireApproval { reason, digest } => {
-                let summary = format!("MCP tool {}.{} requires owner approval ({reason}).", tool.server, tool.name);
+                let argument_names = call.arguments.as_object()
+                    .map(|values| values.keys().take(12).cloned().collect::<Vec<_>>().join(", "))
+                    .unwrap_or_else(|| "invalid".into());
+                let summary = format!(
+                    "MCP tool {}.{} requires owner approval ({reason}); argument fields: [{}].",
+                    tool.server, tool.name, argument_names
+                );
                 if cancel.load(Ordering::SeqCst) || !(self.approve)(&summary) {
                     return tool_error("the owner did not approve this MCP tool call");
                 }
