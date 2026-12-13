@@ -513,6 +513,16 @@ mod pagination_tests {
     use super::{NewItem, NewsStore};
 
     #[test]
+    fn missing_news_database_is_reported_instead_of_returning_an_empty_feed() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open news store");
+        std::fs::remove_file(directory.path().join("news_feed").join("news.sqlite3"))
+            .expect("remove news database");
+        assert!(store.list_posts_page("kira", 20, 0, 1_800_000_000.0).is_err());
+        assert!(store.list_posts_page("unknown", 20, 0, 1_800_000_000.0).is_err());
+    }
+
+    #[test]
     fn news_pages_follow_global_published_order_without_overlap() {
         let directory = tempfile::tempdir().expect("temporary news database");
         let store = NewsStore::open(directory.path()).expect("open news store");
