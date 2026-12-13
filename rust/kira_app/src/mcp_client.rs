@@ -36,7 +36,7 @@ fn fail<T>(m: impl Into<String>) -> Result<T, McpError> {
 }
 
 /// One MCP connection. Implementations must bound every wait by the given timeout.
-pub trait Transport {
+pub trait Transport: Send {
     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpError>;
     /// A cancellable request. Transports should interrupt the wait and notify the server when possible.
     fn request_cancellable(
