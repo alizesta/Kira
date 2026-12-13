@@ -12,6 +12,13 @@ if errorlevel 1 (
   if exist "%USERPROFILE%\.cargo\bin" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
   where cargo >nul 2>nul || (echo ERROR: Rust installation did not complete. & exit /b 1)
 )
+set "PYTHON=python"
+where python >nul 2>nul
+if errorlevel 1 (
+  where py >nul 2>nul || (echo ERROR: Python 3 is required for the local architecture gate. & exit /b 1)
+  set "PYTHON=py -3"
+)
+
 where npm >nul 2>nul
 if errorlevel 1 (
   echo Node.js was not found. Trying automatic installation...
@@ -20,6 +27,12 @@ if errorlevel 1 (
   if exist "%ProgramFiles%\nodejs" set "PATH=%ProgramFiles%\nodejs;%PATH%"
   where npm >nul 2>nul || (echo ERROR: Node.js installation did not complete. & exit /b 1)
 )
+
+echo [0/3] Checking dependency direction and regression fixtures...
+call %PYTHON% scripts/check_dependency_direction.py
+if errorlevel 1 (echo ERROR: Dependency-direction gate failed. & exit /b 1)
+call %PYTHON% -m unittest scripts/tests/test_check_dependency_direction.py
+if errorlevel 1 (echo ERROR: Dependency-direction fixtures failed. & exit /b 1)
 
 echo [1/3] Installing UI packages...
 pushd ui
