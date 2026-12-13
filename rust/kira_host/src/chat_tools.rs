@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct ToolContext {
     pub character: String,
     pub session: String,
@@ -157,6 +158,65 @@ impl ToolPort for CapabilityToolPort {
             ActionOutcome::Done { status, text, .. } => err(&format!("{status}: {text}")),
             ActionOutcome::NeedsConfirm { .. } => err("approval did not resolve"),
             ActionOutcome::Unknown(_) => err("the outcome of this action is unknown"),
+        }
+    }
+}
+
+/// Combines independent tool providers into one native-tool surface without creating a second
+/// execution or authorization path. Names are unique; the first provider owns a duplicate.
+pub struct CompositeToolFactory {
+    factories: Vec<Arc<dyn ToolFactory>>,
+}
+
+impl CompositeToolFactory {
+    pub fn new(factories: Vec<Arc<dyn ToolFactory>>) -> Self {
+        Self { factories }
+    }
+}
+
+struct CompositeToolPort {
+    ports: Vec<Box<dyn ToolPort>>,
+    owners: HashMap<String, usize>,
+    specs: Vec<ToolSpec>,
+}
+
+impl ToolFactory for CompositeToolFactory {
+    fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
+        let mut ports = Vec::new();
+        let mut owners = HashMap::new();
+        let mut specs = Vec::new();
+        for factory in &self.factories {
+            let Some(port) = factory.open(ctx.clone(), Arc::clone(&approve)) else {
+                continue;
+            };
+            let index = ports.len();
+            for spec in port.specs() {
+                if owners.contains_key(&spec.name) {
+                    continue;
+                }
+                owners.insert(spec.name.clone(), index);
+                specs.push(spec);
+            }
+            ports.push(port);
+        }
+        if ports.is_empty() {
+            None
+        } else {
+            specs.sort_by(|a, b| a.name.cmp(&b.name));
+            Some(Box::new(CompositeToolPort { ports, owners, specs }))
+        }
+    }
+}
+
+impl ToolPort for CompositeToolPort {
+    fn specs(&self) -> Vec<ToolSpec> {
+        self.specs.clone()
+    }
+
+    fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
+        match self.owners.get(&call.name).and_then(|index| self.ports.get(*index)) {
+            Some(port) => port.execute(call, cancel),
+            None => err("unknown tool"),
         }
     }
 }
