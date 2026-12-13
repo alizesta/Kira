@@ -180,8 +180,9 @@ fn vision_settings_are_real_but_protected_keys_need_a_grant() {
         true
     );
     assert_eq!(
-        call(&h, "vision.cancel_session", json!({"session_id":"s"}))["payload"]["cancelled"],
-        0
+        call(&h, "vision.cancel_session", json!({"session_id":"s"}))["ok"],
+        false,
+        "the unconsumed Eye stream surface was removed (OPT-047)"
     );
     let s = call(&h, "vision.get_state", json!({}));
     assert_eq!(s["payload"]["settings"]["eye_mode_profile"], "story");
@@ -401,15 +402,14 @@ fn call_lifecycle_backend_switch_and_mute_semantics() {
 }
 
 #[test]
-fn eye_stream_and_game_audio_require_explicit_consent() {
+fn eye_stream_is_removed_and_game_audio_requires_explicit_consent() {
     let (_d, h, mut rt) = host();
-    for command in ["eye_stream.start", "game_audio.start"] {
-        let denied = call(&h, command, json!({"user_confirmed": false}));
-        assert_eq!(denied["ok"], false, "{denied}");
+    for command in ["eye_stream.start", "eye_stream.state", "eye_stream.stop"] {
+        assert_eq!(call(&h, command, json!({})) ["ok"], false, "{command} must not exist");
     }
-    assert_eq!(call(&h, "eye_stream.state", json!({}))["payload"]["state"], "stopped");
+    let denied = call(&h, "game_audio.start", json!({"user_confirmed": false}));
+    assert_eq!(denied["ok"], false, "{denied}");
     assert_eq!(call(&h, "game_audio.level", json!({}))["payload"]["running"], false);
-    assert_eq!(call(&h, "eye_stream.stop", json!({}))["payload"]["stopped"], false);
     h.close();
     rt.shutdown();
 }

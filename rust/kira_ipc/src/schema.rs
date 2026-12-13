@@ -198,14 +198,17 @@ mod contract_regression_tests {
     }
 
     #[test]
-    fn eye_stream_and_game_audio_require_explicit_confirmation() {
-        for command in ["eye_stream.start", "game_audio.start"] {
+    fn game_audio_requires_explicit_confirmation_and_eye_stream_is_removed() {
+        for command in ["eye_stream.start", "eye_stream.stop", "eye_stream.state"] {
+            assert!(validate(command, json!({})).is_err(), "{command} must be removed");
+        }
+        for command in ["game_audio.start"] {
             assert!(validate(command, json!({"user_confirmed": true})).is_ok());
             assert!(validate(command, json!({"user_confirmed": false})).is_err());
             assert!(validate(command, json!({})).is_err());
             assert!(validate(command, json!({"user_confirmed": true, "force": true})).is_err());
         }
-        for command in ["eye_stream.stop", "eye_stream.state", "game_audio.stop", "game_audio.level"] {
+        for command in ["game_audio.stop", "game_audio.level"] {
             assert!(validate(command, json!({})).is_ok());
             assert!(validate(command, json!({"unexpected": true})).is_err());
         }
@@ -227,9 +230,6 @@ mod contract_regression_tests {
         for command in [
             "vision.get_state",
             "vision.capture_attachment",
-            "eye_stream.start",
-            "eye_stream.stop",
-            "eye_stream.state",
             "game_audio.start",
             "game_audio.stop",
             "game_audio.level",
