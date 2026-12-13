@@ -544,7 +544,7 @@ impl VoiceHandle {
             return Err(VoiceError::NotReady);
         }
         match state.session.as_ref().ok_or(VoiceError::NotOpen)? {
-            ActiveVoiceSession::GeminiLive(runtime) => Ok(runtime),
+            ActiveVoiceSession::GeminiLive(runtime) => Ok(runtime.as_ref()),
             ActiveVoiceSession::Local(_) => Err(VoiceError::WrongRoute),
         }
     }
@@ -859,6 +859,7 @@ pub struct VoiceRuntimeService {
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
     tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
+    live_transport_factory: Option<Arc<dyn LiveVoiceTransportFactory>>,
     crash_evidence: Option<CrashEvidenceHandle>,
     events: Arc<Mutex<VecDeque<Value>>>,
     poller_stop: Arc<(Mutex<bool>, Condvar)>,
