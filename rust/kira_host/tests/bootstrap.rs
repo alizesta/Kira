@@ -591,6 +591,24 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
                "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}),
     );
     let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    // Attachment persistence happens when the worker durably saves the user turn.
+    // Wait for that lifecycle event instead of racing the asynchronous worker.
+    let saved_at = Instant::now();
+    let mut message_saved = false;
+    while saved_at.elapsed() < Duration::from_secs(2) && !message_saved {
+        message_saved = h
+            .drain_events("test")
+            .iter()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .any(|event| {
+                event["event_type"] == "message_saved"
+                    && event["payload"]["request_id"] == turn
+            });
+        if !message_saved {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(message_saved, "submitted turn should be durably saved before reading attachments");
     let got = call(
         &h,
         "chat.get_turn_attachments",
