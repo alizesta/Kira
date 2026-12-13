@@ -493,6 +493,8 @@ Do not fill this section until OPT-040 passes.
 - Rust tests were not run. Retry/idempotency policy remains open; OPT-017 moves from blocked to in progress.
 
 ### 2026-12-13 — OPT-019 frontend resync after event overflow
-- ChatWorkspace now handles the reserved `evt-lagged` marker before character/session/request filtering (the marker uses the synthetic `event-stream` request ID and would otherwise be ignored by the current-request guard). It clears stale stream/request UI and calls `loadWorkspace` to re-read Settings, Characters, Sessions, Conversations, Chat history, activity, Vision/Game Audio state, Emotion and News.
+- ChatWorkspace now handles the reserved `evt-lagged` marker before character/session/request filtering (the marker uses the synthetic `event-stream` request ID and would otherwise be ignored by the current-request guard). It clears stale stream/request UI and calls `loadWorkspace` to re-read Settings, Characters, Sessions, Conversations, Chat history, activity, Vision/Game Audio state, Emotion and News. Same-character/same-conversation resync preserves the unsent draft and attachments; they are cleared only if the active character or conversation changes.
 - Commit: `156ca65375831e56f89006a6c5f6bf676e761a14`.
 - UI/Rust overflow stress tests not run. OPT-019 moves to in progress pending concurrent producer and repeated-navigation verification.
+
+- Composer preservation follow-up: `b7600295365ca54fabffb6323abb4a63eca63583`.
