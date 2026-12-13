@@ -1,0 +1,18 @@
+[package]
+name = "kira-dev-checks"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Developer-only repository checks (dependency direction, OPT-009)"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "kira_dev_checks"
+
+[[bin]]
+name = "check_dependency_direction"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+serde_json = "1"

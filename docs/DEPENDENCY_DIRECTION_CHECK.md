@@ -1,10 +1,10 @@
 # Dependency-direction check (OPT-009)
 
-Release-gate command (stdlib Python 3, no network, no GitHub Actions). `build_kira.bat` now runs both commands before `npm ci`/Tauri compilation and stops on any checker or fixture failure:
+Release-gate command (Rust crate `rust/kira_dev_checks`, no Python, no network, no GitHub Actions). `build_kira.bat` runs both commands before `npm ci`/Tauri compilation and stops on any checker or fixture failure:
 
 ```
-python scripts/check_dependency_direction.py        # exit 0 clean, 1 violations, 2 could not run
-python -m unittest scripts/tests/test_check_dependency_direction.py
+cargo run -p kira-dev-checks --bin check_dependency_direction   # exit 0 clean, 1 violations, 2 could not run
+cargo test -p kira-dev-checks
 ```
 
 Rules: `scripts/dependency_rules.json`.

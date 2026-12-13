@@ -6,7 +6,7 @@
       "kernel": ["kira-core", "kira-harness-core", "kira-ipc", "kira-voice-asr-protocol", "kira-voice-text"],
       "domain": ["kira-chat", "kira-emotional-engine", "kira-memory-engine", "kira-capability", "kira-vision"],
       "application": ["kira-app"],
-      "adapter": ["kira-providers", "kira-news", "kira-research", "kira-kode", "kira-voice-runtime", "kira-voice-live-bridge", "kira-voice-asr-host", "kira-voice-ezafe-host", "kse-supervisor"],
+      "adapter": ["kira-providers", "kira-news", "kira-research", "kira-kode", "kira-voice-runtime", "kira-voice-live-bridge", "kira-voice-asr-host", "kira-voice-ezafe-host", "kse-supervisor", "kira-dev-checks"],
       "composition": ["kira-host"]
     },
     "allowed_dependency_layers": {
@@ -29,9 +29,7 @@
       {"crate": "kira-core", "dependency": "rusqlite", "reason": "Kernel still hosts a concrete SQLite helper; to move into a persistence adapter.", "task": "OPT-007"},
       {"crate": "kira-harness-core", "dependency": "rusqlite", "reason": "Harness store uses SQLite directly; to move behind a persistence port.", "task": "OPT-007"},
       {"crate": "kira-emotional-engine", "dependency": "rusqlite", "reason": "Emotion persistence uses SQLite directly; to move behind a persistence port.", "task": "OPT-022"},
-      {"crate": "kira-emotional-engine", "dependency": "pyo3", "reason": "Python parity bridge is compiled into the engine crate; to move into an adapter.", "task": "OPT-022"},
       {"crate": "kira-memory-engine", "dependency": "rusqlite", "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.", "task": "OPT-022"},
-      {"crate": "kira-memory-engine", "dependency": "pyo3", "reason": "Python parity bridge is compiled into the engine crate; to move into an adapter.", "task": "OPT-022"},
       {"crate": "kira-app", "dependency": "rusqlite", "reason": "Application stores open SQLite directly; to move behind persistence ports.", "task": "OPT-007"}
     ]
   },
