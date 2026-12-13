@@ -30,7 +30,7 @@ use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::SessionRuntimeService;
 use kira_app::settings::{SettingsChangeSink, SettingsRuntimeService};
-use kira_app::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
+use crate::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::voice::VoiceRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
 use kira_chat::gateway::{GatewayConfig, ModelGateway};
