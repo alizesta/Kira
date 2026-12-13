@@ -1,26 +1,27 @@
 # Kira Platform IPC Contract — Version 1 (KRP-004)
 
-**Status:** Contract specification frozen for v1. The current production transport is the legacy Qt WebChannel bridge; the Tauri adapter is a later platform-integration task.  
+**Status (2026-12-13):** The v1 schema remains canonical. The active production bridge is now Tauri 2 → `kira_host_dispatch` → Rust `Host` / `Dispatcher`; the Qt WebChannel references below are historical migration context, not the production transport. Current frontend bridge: [tauri-ipc.js](../ui/src/bridge/tauri-ipc.js). Current native adapter: [main.rs](../ui/src-tauri/src/main.rs). Current Rust validation/dispatch: [envelope.rs](../rust/kira_ipc/src/envelope.rs) and [dispatch.rs](../rust/kira_ipc/src/dispatch.rs).  
 **Canonical machine-readable source:** [ui-bridge-v1.schema.json](../kira/ui_bridge/ui-bridge-v1.schema.json)  
-**Generator:** [codegen.py](../kira/ui_bridge/codegen.py)  
-**Generated TypeScript:** [contracts.ts](../ui-spike/src/bridge/contracts.ts)  
+**Current generator:** [generate-bridge-contracts.mjs](../ui/scripts/generate-bridge-contracts.mjs); the Python generator is retained as historical/legacy tooling.  
+**Generated TypeScript:** [contracts.ts](../ui/src/bridge/contracts.ts)  
 **Generated Python models:** [generated.py](../kira/ui_bridge/generated.py)  
-**Runtime validation and redaction:** [protocol.py](../kira/ui_bridge/protocol.py), [dispatcher.py](../kira/ui_bridge/dispatcher.py), [events.py](../kira/ui_bridge/events.py)
+**Runtime validation and redaction:** Rust [schema.rs](../rust/kira_ipc/src/schema.rs), [envelope.rs](../rust/kira_ipc/src/envelope.rs), [dispatch.rs](../rust/kira_ipc/src/dispatch.rs), and [redact.rs](../rust/kira_ipc/src/redact.rs). The Python files are legacy compatibility implementation, not the active desktop Host path.
 
 ## 1. Authority and generation
 
 The JSON Schema is the canonical v1 source. Do not hand-edit generated files. Update the schema, regenerate both language outputs, and run the generator in check mode in the same change.
 
-From the repository root:
+From the repository root, run the current UI contract generator:
 
 ```powershell
-python -m kira.ui_bridge.codegen
-python -m kira.ui_bridge.codegen --check
+cd ui
+npm run contracts:generate
+npm run contracts:check
 ```
 
-The check command must exit 0 and print no stale-file error. TypeScript and Python payload definitions are generated from the same command registry and payload schemas. Rust/Tauri DTOs must be implemented against this schema; Rust must not become a second independently-authored schema. Rust serde structs and validation are assigned to the Rust contract/kernel implementation tasks and must be mechanically checked against v1 fixtures before Tauri cutover.
+The check command must exit 0 and print no stale-file error. TypeScript payload definitions are generated from the shared command/event schema. The active Rust Host loads the same canonical schema through `kira_ipc::schema`; Rust must not become a separately authored command registry. Python-generated models remain legacy compatibility output and are not the production desktop transport.
 
-Current v1 inventory on 2026-12-08: **85 allowlisted commands** and **34 named event types**. The command registry and payload property constraints live under `x-kira-commands`; event names live under `x-kira-events`.
+Historical v1 inventory on 2026-12-08: **85 allowlisted commands** and **34 named event types**. Current inventory inspected on 2026-12-13: **103 allowlisted domain commands** and **34 event definitions**. The command registry and payload property constraints live under `x-kira-commands`; event names live under `x-kira-events`. The current counts are source inventory only until `npm run contracts:check` and Rust contract tests are executed on the current commit.
 
 ## 2. Wire envelopes
 
