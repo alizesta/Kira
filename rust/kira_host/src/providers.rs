@@ -754,6 +754,55 @@ mod route_limits_tests {
     }
 
     #[test]
+    fn update_route_command_persists_limits_consumed_by_gateway_lookup() {
+        use kira_ipc::schema::Registry;
+
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let registry = Arc::new(RouteRegistry::open(
+            Vec::new(),
+            directory.path().join("providers_user.json"),
+        ));
+        let registrar: ProviderRegistrar = Arc::new(|_| Ok(()));
+        let retirer: ProviderRetirer = Arc::new(|_| Ok(()));
+        let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer)
+            .expect("register provider commands");
+
+        let add: Value = serde_json::from_str(&dispatcher.dispatch(&json!({
+            "protocol_version":1,
+            "request_id":"add-route-limit-provider",
+            "command":"providers.add_provider",
+            "payload":{
+                "label":"Route limit test",
+                "base_url":"https://provider.example/v1",
+                "local":false,
+                "first_model":"model-a"
+            }
+        }).to_string())).unwrap();
+        assert_eq!(add["ok"], true);
+        let provider_id = add["payload"]["provider_id"].as_str().unwrap();
+        let route_id = format!("{provider_id}/model-a");
+
+        let update: Value = serde_json::from_str(&dispatcher.dispatch(&json!({
+            "protocol_version":1,
+            "request_id":"update-route-limits",
+            "command":"providers.update_route",
+            "payload":{
+                "route_id":route_id,
+                "changes":{"timeout_seconds":7.5,"cooldown_seconds":900.25}
+            }
+        }).to_string())).unwrap();
+        assert_eq!(update["ok"], true, "route update must be accepted: {update}");
+        assert_eq!(
+            registry.route_limits(&route_id),
+            RouteLimits {
+                timeout: Some(Duration::from_secs_f64(7.5)),
+                cooldown: Some(Duration::from_secs_f64(900.25)),
+            }
+        );
+    }
+
+    #[test]
     fn zero_cooldown_is_a_valid_explicit_override() {
         let directory = tempfile::tempdir().expect("temporary provider directory");
         let path = directory.path().join("providers_user.json");
