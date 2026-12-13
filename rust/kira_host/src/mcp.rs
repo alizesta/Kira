@@ -60,7 +60,7 @@ pub fn list_configured(data_dir: &Path) -> Value {
     snapshot(mcp_config::load(data_dir))
 }
 
-pub fn register(dispatcher: &mut Dispatcher, data_dir: std::path::PathBuf) -> Result<(), String> {
+pub fn register(dispatcher: &mut Dispatcher, data_dir: std::path::PathBuf) -> Result<std::sync::Arc<crate::mcp_runtime::McpRuntime>, String> {
     let handler = |dir: std::path::PathBuf| -> Handler { Box::new(move |_| Ok(list_configured(&dir))) };
     // The device handlers still ship the legacy "not connected" answer; this module owns `mcp.list`,
     // so it takes over that handler when it exists and registers its own otherwise.
