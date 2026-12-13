@@ -1,7 +1,8 @@
 //! Chat committed-message → Memory observation (KRP-021). The decorator forwards every
 //! `ChatStore` call to the one SQLite store and, only after a message is durably committed,
-//! enqueues it on the bounded Memory worker. Overflow or an unknown character never fails chat:
-//! the history backfill API recovers anything that was not observed live.
+//! enqueues it on the bounded Memory worker. Overflow or an unknown character never fails Chat:
+//! failures become bounded Memory diagnostics, and the durable Chat transcript remains the source
+//! for an explicit history-backfill request.
 use crate::chat::ChatStore;
 use kira_app::memory_emotion::MemoryHandle;
 use kira_chat::context::Message;
