@@ -164,9 +164,45 @@ fn legacy_profile_notes(value: &str) -> Option<String> {
     untrusted_profile_section("[USER-EDITED PERSONALITY NOTES — USER PREFERENCES ONLY]", "BEGIN USER-EDITED NOTES", "END USER-EDITED NOTES", value, 12_000)
 }
 
+pub fn existing_profile_ids(profiles_path: &Path) -> HashSet<String> {
+    let Ok(raw) = std::fs::read(profiles_path) else { return HashSet::new() };
+    let Ok(registry) = serde_json::from_slice::<Value>(&raw) else { return HashSet::new() };
+    registry
+        .get("profiles")
+        .and_then(Value::as_array)
+        .or_else(|| registry.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|profile| profile.get("id").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 pub fn legacy_profile_seeds(
     data_dir: &Path,
     deleted_ids: &HashSet<String>,
+    seed_profiles: &mut Vec<CharacterProfile>,
+) {
+    legacy_profile_seeds_internal(data_dir, deleted_ids, None, seed_profiles);
+}
+
+/// Import only legacy metadata for profiles that already exist in the canonical registry.
+/// This recovers metadata omitted by earlier Rust versions without resurrecting deleted profiles.
+pub fn legacy_profile_metadata_seeds(
+    data_dir: &Path,
+    deleted_ids: &HashSet<String>,
+    existing_ids: &HashSet<String>,
+    seed_profiles: &mut Vec<CharacterProfile>,
+) {
+    legacy_profile_seeds_internal(data_dir, deleted_ids, Some(existing_ids), seed_profiles);
+}
+
+fn legacy_profile_seeds_internal(
+    data_dir: &Path,
+    deleted_ids: &HashSet<String>,
+    existing_ids: Option<&HashSet<String>>,
     seed_profiles: &mut Vec<CharacterProfile>,
 ) {
     let Ok(raw) = std::fs::read(data_dir.join("settings.json")) else {
@@ -185,6 +221,11 @@ pub fn legacy_profile_seeds(
         let Some(object) = raw_profile.as_object() else { continue; };
         let Some(id) = object.get("id").and_then(Value::as_str).map(str::trim) else { continue; };
         if id.is_empty() || id == "kira" || deleted_ids.contains(id) {
+            continue;
+        }
+        if existing_ids.is_some_and(|ids| {
+            !ids.contains(id) && !seed_profiles.iter().any(|profile| profile.id == id)
+        }) {
             continue;
         }
         let name = object.get("name").and_then(Value::as_str)
