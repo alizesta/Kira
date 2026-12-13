@@ -37,6 +37,15 @@ fn python() -> Option<&'static str> {
     })
 }
 
+/// The fake server is this test binary; forward a loader preload when the build environment needs one.
+fn fake_env() -> Value {
+    let mut env = json!({"KIRA_HOST_FAKE_MCP": "1"});
+    if let Ok(preload) = std::env::var("LD_PRELOAD") {
+        env["LD_PRELOAD"] = json!(preload);
+    }
+    env
+}
+
 fn server<'a>(list: &'a Value, name: &str) -> &'a Value {
     list["payload"]["servers"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap_or(&Value::Null)
 }
@@ -139,7 +148,7 @@ fn fake_mcp_tool_server_entry() {
         };
         if let (Some(id), Some(result)) = (id, result) {
             let response = json!({"jsonrpc": "2.0", "id": id, "result": result});
-            let _ = writeln!(out, "{response}");
+            let _ = writeln!(out, "\n{response}");
             let _ = out.flush();
         }
     }
@@ -154,7 +163,7 @@ fn mcp_chat_tools_use_capability_broker_and_owner_approval() {
         "fake": {
             "command": executable,
             "args": ["--exact", "fake_mcp_tool_server_entry", "--nocapture", "--test-threads=1"],
-            "env": {"KIRA_HOST_FAKE_MCP": "1"},
+            "env": fake_env(),
             "allow": ["echo", "read"],
             "levels": {"echo": "sensitive", "read": "read"},
             "timeout": 5
