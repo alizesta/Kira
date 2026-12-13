@@ -5,8 +5,10 @@ import { isEditableKeyboardTarget } from "./native-keyboard.js";
 
 const MAX_CLIPBOARD_CHARS = 2_000_000;
 const MAX_ATTACHMENT_COUNT = 5;
-const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
-const MAX_IMAGE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+// Keep in sync with ChatWorkspace.jsx; the IPC envelope is capped at 8 MiB.
+const MAX_ATTACHMENT_TOTAL_BYTES = 3 * 1024 * 1024;
+const MAX_IMAGE_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 
 function tauriApi() {
@@ -107,7 +109,7 @@ async function filesFromNativePaths(paths) {
     const dot = name.lastIndexOf(".");
     const extension = dot >= 0 ? name.slice(dot).toLowerCase() : "";
     const size = Number(metadata.size);
-    const maxBytes = IMAGE_EXTENSIONS.has(extension) ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_ATTACHMENT_TOTAL_BYTES;
+    const maxBytes = IMAGE_EXTENSIONS.has(extension) ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_FILE_ATTACHMENT_BYTES;
     if (!Number.isSafeInteger(size) || size <= 0 || size > maxBytes || totalBytes + size > MAX_ATTACHMENT_TOTAL_BYTES) {
       window.dispatchEvent(new CustomEvent("kira-native-file-error", {
         detail: { name, reason: "size_or_total_limit" }
@@ -231,19 +233,19 @@ export function installNativePlatform() {
   const onKeyDown = event => {
     const target = event.target;
     const blockingEdit = target instanceof HTMLElement &&
-      (target.isContentEditable || /^(INPUT|SELECT)$/.test(target.tagName));
+      (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName));
     const modified = event.ctrlKey || event.metaKey;
     if (modified && !event.altKey && event.key.toLowerCase() === "l") {
       event.preventDefault();
       document.querySelector("textarea[aria-label]")?.focus();
       return;
     }
-    if (modified && !event.altKey && event.key === ",") {
+    if (modified && !event.altKey && !blockingEdit && event.key === ",") {
       event.preventDefault();
       dispatchPageShortcut("settings");
       return;
     }
-    if (modified && !event.altKey && /^[1-5]$/.test(event.key)) {
+    if (modified && !event.altKey && !blockingEdit && /^[1-5]$/.test(event.key)) {
       event.preventDefault();
       dispatchPageShortcut(PAGE_SHORTCUTS[Number(event.key) - 1]);
       return;
