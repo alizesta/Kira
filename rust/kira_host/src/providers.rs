@@ -3,7 +3,7 @@
 //! a driver for them exists (KRP-018), so adding one cannot widen network reach.
 use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
 use kira_chat::route::{Kind, Route};
-use kira_chat::gateway::{ModelProvider, ModelRequest};
+use kira_chat::gateway::{ModelProvider, ModelRequest, RouteLimits};
 use kira_chat::retry::ProviderError;
 use kira_providers::gemini::{GeminiProvider, KeySource};
 use kira_providers::ollama::OllamaProvider;
@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 fn bad(m: &str) -> IpcError {
     IpcError::new("invalid_payload", m, false)
@@ -134,6 +135,44 @@ impl RouteRegistry {
                 })
             })
             .collect()
+    }
+
+    /// Resolve bounded per-route overrides from the persisted custom-provider registry.
+    /// Built-in routes and malformed/out-of-range values retain Gateway defaults.
+    pub fn route_limits(&self, route_id: &str) -> RouteLimits {
+        if self.base.iter().any(|route| route.id == route_id) {
+            return RouteLimits::default();
+        }
+        let snapshot = self.snapshot();
+        let Some(route) = snapshot["routes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|route| route["route_id"].as_str() == Some(route_id))
+        else {
+            return RouteLimits::default();
+        };
+        let provider_id = route["provider_id"].as_str();
+        let provider_enabled = snapshot["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|provider| {
+                provider["provider_id"].as_str() == provider_id
+                    && provider["enabled"].as_bool().unwrap_or(true)
+            });
+        if !provider_enabled || !route["enabled"].as_bool().unwrap_or(true) {
+            return RouteLimits::default();
+        }
+        let bounded_duration = |key: &str, minimum: f64, maximum: f64| {
+            let seconds = route.get(key)?.as_f64()?;
+            (seconds.is_finite() && seconds >= minimum && seconds <= maximum)
+                .then(|| Duration::from_secs_f64(seconds))
+        };
+        RouteLimits {
+            timeout: bounded_duration("timeout_seconds", 1.0, 600.0),
+            cooldown: bounded_duration("cooldown_seconds", 0.0, 3600.0),
+        }
     }
 
     /// (base_url, local) of an enabled user provider.
