@@ -39,6 +39,12 @@ function conversationIdOf(item) {
   return String(item?.conversation_id || item?.id || item?.uuid || "");
 }
 
+function sessionActivationSucceeded(result, expectedSessionId) {
+  if (result === true) return true;
+  return Boolean(result && typeof result === "object"
+    && String(result.session_id || "") === String(expectedSessionId || ""));
+}
+
 function normalizeNewsRegion(value) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     return {
@@ -567,7 +573,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         session = await call("session.create", { character_id: characterId }, characterId);
       } else {
         const activated = await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
-        if (activated !== true) session = await call("session.create", { character_id: characterId }, characterId);
+        if (sessionActivationSucceeded(activated, session.session_id)) {
+          if (activated && typeof activated === "object") session = activated;
+        } else {
+          session = await call("session.create", { character_id: characterId }, characterId);
+        }
       }
       const nextSessionId = String(session?.session_id || "");
       if (!nextSessionId) throw new Error(fa ? "نشست فعال دریافت نشد." : "No active session was returned.");
@@ -591,7 +601,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       }
       if (selectedId) {
         const bound = await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: selectedId }, characterId);
-        if (bound !== true) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
+        if (!sessionActivationSucceeded(bound, nextSessionId)) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
       }
       await loadMessages(characterId, selectedId);
       try {
@@ -772,7 +782,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const activated = await call("session.activate", {
         session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: id
       }, activeCharacterRef.current);
-      if (activated !== true) throw new Error(fa ? "تغییر گفتگوی فعال ناموفق بود." : "Could not activate the selected conversation.");
+      if (!sessionActivationSucceeded(activated, activeSessionRef.current)) throw new Error(fa ? "تغییر گفتگوی فعال ناموفق بود." : "Could not activate the selected conversation.");
       setActiveConversationId(id);
       activeConversationRef.current = id;
       setPendingEditTurn(null);
@@ -795,7 +805,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const activated = await call("session.activate", {
         session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: id
       }, activeCharacterRef.current);
-      if (activated !== true) throw new Error(fa ? "گفتگوی تازه فعال نشد." : "Could not activate the new conversation.");
+      if (!sessionActivationSucceeded(activated, activeSessionRef.current)) throw new Error(fa ? "گفتگوی تازه فعال نشد." : "Could not activate the new conversation.");
       const item = { ...created, id, title: created.title || (fa ? "گفتگوی تازه" : "New conversation") };
       setConversations(current => [item, ...current.filter(row => conversationIdOf(row) !== id)]);
       setActiveConversationId(id);
@@ -834,7 +844,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (!session || !session.session_id) session = await call("session.create", { character_id: characterId }, characterId);
       else {
         const activated = await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
-        if (activated !== true) session = await call("session.create", { character_id: characterId }, characterId);
+        if (sessionActivationSucceeded(activated, session.session_id)) {
+          if (activated && typeof activated === "object") session = activated;
+        } else {
+          session = await call("session.create", { character_id: characterId }, characterId);
+        }
       }
       const nextSessionId = String(session?.session_id || "");
       if (!nextSessionId) throw new Error(fa ? "نشست شخصیت فعال نشد." : "Could not activate the character session.");
@@ -852,7 +866,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       activeConversationRef.current = id;
       if (id) {
         const bound = await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: id }, characterId);
-        if (bound !== true) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
+        if (!sessionActivationSucceeded(bound, nextSessionId)) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
       }
       await loadMessages(characterId, id);
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
@@ -1005,7 +1019,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         const bound = await call("session.activate", {
           session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: conversationId
         }, activeCharacterRef.current);
-        if (bound !== true) throw new Error(fa ? "گفتگوی تازه فعال نشد." : "Could not activate the new conversation.");
+        if (!sessionActivationSucceeded(bound, activeSessionRef.current)) throw new Error(fa ? "گفتگوی تازه فعال نشد." : "Could not activate the new conversation.");
         const item = { ...created, id: conversationId, title: messageText.slice(0, 48) || (fa ? "پیوست‌ها" : "Attachments") };
         setConversations(current => [item, ...current]);
         setActiveConversationId(conversationId);
