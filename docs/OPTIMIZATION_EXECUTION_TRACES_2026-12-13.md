@@ -72,11 +72,12 @@ Failure transitions:
 
 ## 6. MCP discovery and tool execution boundary
 
-1. Host reads `kira_mcp.json` through the MCP configuration owner.
-2. `McpRuntime` starts configured stdio servers with `McpClient`; child environments are cleared and rebuilt from an explicit system allowlist plus per-server configured values.
-3. Initialize/list-tools results appear in `mcp.list`; only ready allow-listed tools with supported bounded object schemas are exposed through the existing Chat ToolFactory.
-4. Calls pass the Capability Authorizer and ExecutionBroker. Read-level tools remain read-only; action/sensitive tools require the shared ApprovalBoard and `coding.approve` flow. Arguments/results are bounded, external results are tainted, and stdio calls support cancellation.
-5. HTTP MCP transport remains unsupported. Tool metadata is never treated as execution authority.
+1. Host `mcp_config_store` reads `kira_mcp.json`, rejecting symlinks, non-files, oversized and invalid UTF-8 input. The Application `mcp_config` module only parses and validates the resulting text into typed configuration.
+2. Host `StdioTransport` implements the Application `Transport` port. It spawns child processes without a shell, clears inherited environment, adds only the explicit system allow-list and per-server values, and owns/joins stdout/stderr reader workers.
+3. Application `McpClient` owns JSON-RPC handshake, paginated tool listing and bounded tool-call protocol logic without importing process or filesystem APIs.
+4. Initialize/list-tools results appear in `mcp.list`; only ready allow-listed tools with supported bounded object schemas are exposed through the existing Chat ToolFactory.
+5. Calls pass the Capability Authorizer and ExecutionBroker. Read-level tools remain read-only; action/sensitive tools require the shared ApprovalBoard and `coding.approve` flow. Arguments/results are bounded, external results are tainted, and stdio calls support cancellation.
+6. HTTP MCP transport remains unsupported. Tool metadata is never treated as execution authority.
 
 Failure transitions:
 - Invalid config/unsupported HTTP → explicit failure state.
