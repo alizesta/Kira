@@ -41,6 +41,9 @@ export default function AIWUPage() {
   const [characters, setCharacters] = useState([]);
   const [characterId, setCharacterId] = useState("kira");
   const [posts, setPosts] = useState([]);
+  const [newsOffset, setNewsOffset] = useState(0);
+  const [hasMorePosts, setHasMorePosts] = useState(false);
+  const [loadingMorePosts, setLoadingMorePosts] = useState(false);
   const [region, setRegion] = useState({ city: "", country: "", confirmed: false, source: "manual", confirmed_at: "" });
   const [cityDraft, setCityDraft] = useState("");
   const [countryDraft, setCountryDraft] = useState("");
@@ -95,8 +98,18 @@ export default function AIWUPage() {
     let active = true;
     setLoading(true);
     setError("");
-    newsClient.list(characterId)
-      .then(result => { if (active) setPosts(listOf(result, "posts")); })
+    setPosts([]);
+    setNewsOffset(0);
+    setHasMorePosts(false);
+    newsClient.list(characterId, 50, 0)
+      .then(result => {
+        if (!active) return;
+        const page = asRecord(result);
+        const items = listOf(page, "posts");
+        setPosts(items);
+        setNewsOffset(Number(page.next_offset) || items.length);
+        setHasMorePosts(page.has_more === true);
+      })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : (fa ? "فید خبر بارگذاری نشد." : "News feed could not be loaded.")); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -107,13 +120,33 @@ export default function AIWUPage() {
     setLoading(true);
     setError("");
     try {
-      const result = await newsClient.list(characterId);
-      setPosts(listOf(result, "posts"));
+      const result = asRecord(await newsClient.list(characterId, 50, 0));
+      const items = listOf(result, "posts");
+      setPosts(items);
+      setNewsOffset(Number(result.next_offset) || items.length);
+      setHasMorePosts(result.has_more === true);
       setStatus(fa ? "فید ذخیره‌شده دوباره خوانده شد." : "Saved feed reloaded from Core.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : (fa ? "خواندن فید ناموفق بود." : "Feed reload failed."));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMorePosts = async () => {
+    if (!characterId || loadingMorePosts || !hasMorePosts) return;
+    setLoadingMorePosts(true);
+    setError("");
+    try {
+      const result = asRecord(await newsClient.list(characterId, 50, newsOffset));
+      const items = listOf(result, "posts");
+      setPosts(current => [...current, ...items]);
+      setNewsOffset(Number(result.next_offset) || (newsOffset + items.length));
+      setHasMorePosts(result.has_more === true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "خبرهای قدیمی‌تر بارگذاری نشدند." : "Older news could not be loaded."));
+    } finally {
+      setLoadingMorePosts(false);
     }
   };
 
@@ -245,6 +278,11 @@ export default function AIWUPage() {
         </GlassPanel>;
       })}
       {!posts.length && <p className="kira-home-empty">{fa ? "برای این شخصیت خبر ذخیره‌شده‌ای وجود ندارد." : "No saved articles for this character."}</p>}
+      {hasMorePosts && <div className="kira-aiwu-feed__more">
+        <GlassButton tone="quiet" disabled={loadingMorePosts} onClick={() => void loadMorePosts()}>
+          {loadingMorePosts ? (fa ? "در حال بارگذاری…" : "Loading…") : (fa ? "خبرهای قدیمی‌تر" : "Load older news")}
+        </GlassButton>
+      </div>}
     </div>}
     <p className="kira-aiwu-note">{fa ? "به‌روزرسانی در Core انجام می‌شود؛ پس از پایان، فید ذخیره‌شده را دوباره بارگذاری کن." : "Refresh runs in Core. Reload the saved feed after it finishes to view new items."}</p>
   </section>;
