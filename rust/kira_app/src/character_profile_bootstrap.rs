@@ -246,7 +246,7 @@ mod tests {
         .expect("write legacy settings");
 
         let deleted = deleted_character_ids(&root);
-        let mut seeds = vec![seed_mika()];
+        let mut seeds = vec![default_mika()];
         legacy_profile_seeds(&root, &deleted, &mut seeds);
 
         assert!(!seeds.iter().any(|profile| profile.id == "ren"));
