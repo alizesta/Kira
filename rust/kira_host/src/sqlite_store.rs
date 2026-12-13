@@ -1,6 +1,7 @@
 //! SQLite chat history adapter, byte-compatible with the legacy Python schema (version 2).
-//! It never migrates or rewrites existing data: an older/unknown database is refused (the
-//! Python owner keeps migrating until the data-migration task), a newer one is never opened.
+//! Compatible legacy/version-1 schemas are upgraded transactionally without deleting rows or
+//! unknown columns. Unknown layouts and newer schemas fail closed; legacy and current database
+//! files are never silently merged.
 use crate::chat::ChatStore;
 use kira_chat::context::Message;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -98,7 +99,7 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
     let has_legacy_timestamp = message_columns.contains("timestamp");
     let tx = con.unchecked_transaction().map_err(e)?;
 
-    add_column_if_missing(
+    let message_character_added = add_column_if_missing(
         &tx,
         "messages",
         &mut message_columns,
@@ -127,7 +128,7 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
         "created_at",
         "TEXT NOT NULL DEFAULT ''",
     )?;
-    if has_legacy_character {
+    if message_character_added && has_legacy_character {
         tx.execute(
             "UPDATE messages SET character_id=CAST(character AS TEXT) WHERE character IS NOT NULL AND trim(CAST(character AS TEXT))<>''",
             [],
@@ -156,12 +157,17 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
         tx.execute(DDL[0], []).map_err(e)?;
     }
     let mut conversation_columns = table_columns(&tx, "conversations")?;
-    for required in ["id", "character_id"] {
-        if !conversation_columns.contains(required) {
-            return Err(format!("legacy chat database is missing conversations.{required}"));
-        }
+    if !conversation_columns.contains("id") {
+        return Err("legacy chat database is missing conversations.id".into());
     }
     let has_legacy_conversation_character = conversation_columns.contains("character");
+    let conversation_character_added = add_column_if_missing(
+        &tx,
+        "conversations",
+        &mut conversation_columns,
+        "character_id",
+        "TEXT NOT NULL DEFAULT 'kira'",
+    )?;
     let has_legacy_conversation_timestamp = conversation_columns.contains("timestamp");
     add_column_if_missing(
         &tx,
@@ -198,7 +204,7 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
         "updated_at",
         "TEXT NOT NULL DEFAULT ''",
     )?;
-    if has_legacy_conversation_character {
+    if conversation_character_added && has_legacy_conversation_character {
         tx.execute(
             "UPDATE conversations SET character_id=CAST(character AS TEXT) WHERE character IS NOT NULL AND trim(CAST(character AS TEXT))<>''",
             [],
