@@ -16,7 +16,16 @@ const KNOWN_DEBT = new Set([
 ]);
 
 const run = spawnSync("npx", ["tsc", "--noEmit", "-p", "tsconfig.js.json"], { encoding: "utf8", shell: process.platform === "win32" });
-const lines = `${run.stdout}${run.stderr}`.split(/\r?\n/).filter(line => /error TS\d+/.test(line));
+if (run.error) {
+  console.error("JS typecheck could not start:", run.error.message);
+  process.exit(1);
+}
+const output = `${run.stdout || ""}${run.stderr || ""}`;
+const lines = output.split(/\r?\n/).filter(line => /error TS\d+/.test(line));
+if (run.status !== 0 && lines.length === 0) {
+  console.error(output || `JS typecheck exited with status ${run.status ?? "unknown"}.`);
+  process.exit(run.status || 1);
+}
 const fresh = [];
 let known = 0;
 for (const line of lines) {
