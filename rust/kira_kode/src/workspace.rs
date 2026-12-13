@@ -1,8 +1,12 @@
 use kira_harness_core::path_policy::{blocked, sensitive_name};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static WORKSPACE_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 pub const MAX_FILE_BYTES: u64 = 1_000_000;
 pub const MAX_SNAPSHOT_FILES: usize = 20_000;
@@ -55,6 +59,39 @@ fn reject_windows_reparse_components(root: &Path, relative: &Path) -> Result<(),
 #[cfg(not(windows))]
 fn reject_windows_reparse_components(_root: &Path, _relative: &Path) -> Result<(), WsError> {
     Ok(())
+}
+
+fn is_reparse_metadata(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x0000_0400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn open_read_without_following_final_link(path: &Path) -> Result<fs::File, WsError> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Open the reparse point itself, not its target; reject it via handle metadata below.
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = options.open(path)?;
+    if is_reparse_metadata(&file.metadata()?) {
+        return Err(WsError::Escape);
+    }
+    Ok(file)
 }
 
 pub struct Workspace {
@@ -122,10 +159,17 @@ impl Workspace {
 
     pub fn read(&self, rel: &str, max_bytes: u64) -> Result<String, WsError> {
         let p = self.resolve(rel)?;
-        if fs::metadata(&p)?.len() > max_bytes.min(MAX_FILE_BYTES) {
+        let mut file = open_read_without_following_final_link(&p)?;
+        let limit = max_bytes.min(MAX_FILE_BYTES);
+        if file.metadata()?.len() > limit {
             return Err(WsError::TooLarge);
         }
-        Ok(String::from_utf8_lossy(&fs::read(&p)?).into_owned())
+        let mut bytes = Vec::new();
+        file.by_ref().take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit {
+            return Err(WsError::TooLarge);
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     pub fn write(&self, rel: &str, content: &str) -> Result<(), WsError> {
@@ -133,14 +177,64 @@ impl Workspace {
             return Err(WsError::TooLarge);
         }
         let p = self.resolve(rel)?;
-        if let Some(parent) = p.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        // re-check after creating parents so a new directory cannot be a link out
+        let parent = p.parent().ok_or(WsError::Escape)?;
+        fs::create_dir_all(parent)?;
+        // Re-check after creating parents so a newly introduced link cannot redirect writes.
         self.resolve(rel)?;
-        let tmp = p.with_extension("kira-tmp");
-        fs::write(&tmp, content)?;
-        fs::rename(&tmp, &p)?;
+
+        // CREATE_NEW prevents a pre-planted temp symlink/reparse point from redirecting the
+        // write. A per-process monotonic suffix avoids collisions between concurrent writers.
+        let mut temp = None;
+        for _ in 0..16 {
+            let sequence = WORKSPACE_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let candidate = parent.join(format!(
+                ".kira-write-{}-{sequence}.tmp",
+                std::process::id()
+            ));
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+            }
+            match options.open(&candidate) {
+                Ok(file) => { temp = Some((candidate, file)); break; }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(WsError::from(error)),
+            }
+        }
+        let (temporary_path, mut file) = temp.ok_or_else(|| {
+            WsError::Io("could not allocate a unique workspace temporary file".into())
+        })?;
+        let write_result = file.write_all(content.as_bytes()).and_then(|_| file.sync_all());
+        drop(file);
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temporary_path);
+            return Err(WsError::from(error));
+        }
+
+        // Revalidate immediately before the atomic replacement. Existing destination links
+        // are never opened; rename replaces the directory entry rather than writing through it.
+        if let Err(error) = self.resolve(rel) {
+            let _ = fs::remove_file(&temporary_path);
+            return Err(error);
+        }
+        if let Ok(metadata) = fs::symlink_metadata(&p) {
+            if is_reparse_metadata(&metadata) {
+                let _ = fs::remove_file(&temporary_path);
+                return Err(WsError::Escape);
+            }
+        }
+        if let Err(error) = fs::rename(&temporary_path, &p) {
+            let _ = fs::remove_file(&temporary_path);
+            return Err(WsError::from(error));
+        }
         Ok(())
     }
 
@@ -180,7 +274,9 @@ impl Workspace {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let ty = entry.file_type()?;
+                let metadata = fs::symlink_metadata(entry.path())?;
                 if ty.is_symlink()
+                    || is_reparse_metadata(&metadata)
                     || sensitive_name(&name)
                     || name == ".git"
                     || name == "target"
