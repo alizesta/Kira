@@ -18,13 +18,19 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "allowJs": true,
+    "checkJs": false
   },
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
+    "src/**/*.js",
+    "src/**/*.jsx",
     "packages/**/*.ts",
     "packages/**/*.tsx",
+    "packages/**/*.js",
+    "packages/**/*.jsx",
     "catalogue/src"
   ]
 }
