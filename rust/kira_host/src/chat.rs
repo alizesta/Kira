@@ -5,6 +5,7 @@ use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_app::brain::{BrainSettings, PromptRouteInfo, PromptRouteKind, UserNameReader};
 use kira_app::brain_runtime::BrainHandle;
 use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
+use kira_app::character_profiles::{CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
 use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_app::events::EventHub;
 use kira_app::session::{SessionContext, SessionHandle};
@@ -31,6 +32,35 @@ pub struct HostEvent {
     pub event_type: &'static str,
     pub scope: Scope,
     pub payload: Value,
+}
+
+/// Runtime prompt adapter backed by the character-profile owner.
+pub(crate) struct ProfilePrompt<R, C> {
+    profiles: CharacterProfileHandle<R, C>,
+}
+
+impl<R, C> ProfilePrompt<R, C> {
+    pub(crate) fn new(profiles: CharacterProfileHandle<R, C>) -> Self {
+        Self { profiles }
+    }
+}
+
+impl<R, C> PromptPort for ProfilePrompt<R, C>
+where
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
+    fn base_prompt(&self, request: &ContextRequest, _memory: &str, _mood: &str) -> String {
+        self.profiles
+            .with(|profiles| Ok(profiles.get(&request.character_id).map(|profile| profile.system_prompt)))
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    fn design_guidance(&self, _latest_user_text: &str) -> String {
+        String::new()
+    }
 }
 
 /// Durable history port; the real adapter is the SQLite chat repository.
