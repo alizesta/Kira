@@ -905,7 +905,7 @@ mod route_limits_tests {
         let request = ModelRequest {
             system_prompt: "system".into(),
             messages: Vec::new(),
-            repeatable: false,
+            replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,
             timeout: Duration::from_secs(120),
         };
         gateway.run(&[route], &request, &AtomicBool::new(false), &mut |_| {});
