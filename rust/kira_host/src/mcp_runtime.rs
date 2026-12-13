@@ -444,12 +444,13 @@ impl McpRuntime {
         // Never hold the global connection-map lock while waiting on a server response.
         // Calls to different MCP servers can proceed independently; one server's JSON-RPC
         // transport remains serialized by its own client mutex.
-        client
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+        let mut guard = client.lock().unwrap_or_else(|p| p.into_inner());
+        let result = guard
             .call_tool_cancellable(tool, arguments, timeout, cancel)
             .map(Value::Object)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string());
+        drop(guard);
+        result
     }
 
     /// Runtime fields for one server, merged into its `mcp.list` row.

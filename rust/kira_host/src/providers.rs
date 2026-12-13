@@ -160,7 +160,7 @@ impl RouteRegistry {
             .into_iter()
             .flatten()
             .any(|provider| {
-                provider["provider_id"].as_str() == provider_id
+                provider["provider_id"].as_str() == Some(provider_id)
                     && provider["enabled"].as_bool().unwrap_or(true)
             });
         if !provider_enabled || !route["enabled"].as_bool().unwrap_or(true) {

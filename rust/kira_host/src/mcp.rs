@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(missing["configuration_valid"], true);
         assert_eq!(missing["configured_server_count"], 0);
 
-        fs::write(directory.path().join(mcp_config::FILE_NAME), "{invalid")
+        fs::write(directory.path().join(mcp_config_store::FILE_NAME), "{invalid")
             .expect("write invalid configuration");
         let invalid = list_configured(directory.path());
         assert_eq!(invalid["configuration_valid"], false);

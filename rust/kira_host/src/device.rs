@@ -1466,7 +1466,7 @@ where
                 .with(|st| st.get("mcp_mode", None))
                 .ok()
                 .unwrap_or(Value::Null);
-            let cfg = kira_app::mcp_config::load(&mcp_dir);
+            let cfg = crate::mcp_config_store::load(&mcp_dir);
             let lvl = |n: u8| match n {
                 kira_app::mcp_config::LEVEL_READ => "read",
                 kira_app::mcp_config::LEVEL_ACTION => "action",
@@ -1506,7 +1506,7 @@ mod eye_capture_policy_tests {
     fn one_shot_capture_requires_eye_mode_to_be_enabled() {
         assert!(require_eye_mode_enabled(&json!(true)).is_ok());
         let error = require_eye_mode_enabled(&json!(false)).unwrap_err();
-        assert_eq!(error.code(), "vision.eye_disabled");
+        assert_eq!(error.code, "vision.eye_disabled");
         assert!(require_eye_mode_enabled(&Value::Null).is_err());
     }
 }

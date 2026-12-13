@@ -496,7 +496,7 @@ fn parent_process_id() -> Option<u32> { None }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::RuntimeBuilder;
+    use kira_app::RuntimeBuilder;
 
     fn guard(directory: &Path) -> StartupGuard {
         fs::create_dir_all(directory).expect("guard directory");
