@@ -267,7 +267,7 @@ impl ModelReflector {
                 let request = ModelRequest {
                     system_prompt: MODEL_REFLECTION_PROMPT.to_owned(),
                     messages: vec![Message::new("user", &body)],
-                    repeatable: false,
+                    replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,
                     timeout: REFLECTION_TIMEOUT,
                 };
                 let (outcome, _) = gateway.run(
