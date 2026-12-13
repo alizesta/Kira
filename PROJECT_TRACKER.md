@@ -208,6 +208,74 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
 - [~] **OPT-047 — Eye-frame consumer or removal; Game Mode surface decision.** P1. Owner: @GPT-6. Decision implemented: remove the unconsumed continuous Eye stream and its IPC/UI/schema surface; retain the existing one-shot capture-to-chat-attachment path and require Eye Mode enabled in both UI preflight and Host. Game Mode is status-only and fail-closed; Game Audio loopback cannot start without an owner permission policy. Added policy and bridge-contract tests. Source-level verification passed 12/12. Remaining: run Rust/UI tests and app smoke test.
 - [~] **OPT-048 — Make the capture-panic and bootstrap crash-evidence tests deterministic.** P1. Owner: @GPT-6. Capture panic test now synchronizes on adapter entry before joining the blocked caller and checking worker unavailability. Combined telemetry/crash sink test now queues a deterministic worker-exit record and verifies it after shutdown instead of polling for asynchronously started Host worker names. 8/8 source-level assertions passed. Remaining: run focused Rust tests repeatedly and full host suite.
 
+## Canonical dependency execution order (authoritative)
+
+The numbered Phase sections above are architectural groupings, not a command to execute strictly by OPT number. **Use this dependency order as the canonical queue.** A task may be pulled forward only when its listed prerequisites are satisfied and doing so does not violate an owner gate. A task marked `[!]` remains blocked even when it appears in the queue; record the external evidence needed rather than pretending it is executable.
+
+### Already completed prerequisites
+
+- **OPT-042** — completed; typed Chat history-read failure.
+- **OPT-043** — completed; single owner for active character, font scale and Voice profile key.
+
+### Ordered remaining queue
+
+| Order | Task | Must follow / prerequisite | Reason for placement |
+|---:|---|---|---|
+| 1 | OPT-001 | — | Establish target environment and baseline before claiming improvements. |
+| 2 | OPT-002 | OPT-001 | Resolve the actual dependency/layering graph before boundary changes. |
+| 3 | OPT-003 | OPT-001, OPT-002, OPT-043 | State ownership depends on the real dependency graph and completed identity-owner decision. |
+| 4 | OPT-004 | OPT-002, OPT-003 | Trace paths against known owners and package boundaries. |
+| 5 | OPT-005 | OPT-003, OPT-004 | Owner ratification of architecture, threat model, supported target and SLOs; this is an explicit owner gate. |
+| 6 | OPT-006 | OPT-002, OPT-003 | Host composition-root work depends on the package and state map. |
+| 7 | OPT-007 | OPT-006 | Move concrete infrastructure behind application-owned ports after composition boundaries are known. |
+| 8 | OPT-009 | OPT-002, OPT-007 | Enforce the agreed dependency direction after the boundary decisions. |
+| 9 | OPT-010 | OPT-007, OPT-009 | Narrow public APIs only after callers and dependency direction are mapped. |
+| 10 | OPT-012 | OPT-006, OPT-007, OPT-009 | Stabilize the canonical contract after Host ownership and IPC boundaries are established. |
+| 11 | OPT-011 | OPT-009, OPT-012 | Extract UI clients against the canonical contract and allowed dependency direction. |
+| 12 | OPT-013 | OPT-012 | Enforce per-window/native authorization against the canonical command surface. |
+| 13 | OPT-014 | OPT-011, OPT-012, OPT-013 | Unify UI state and mutation behavior after clients, contracts and authorization are defined. |
+| 14 | OPT-046 | OPT-011, OPT-012, OPT-014 | Turn on JS/JSX typechecking after client contracts and state semantics have stabilized; then use it as a regression gate. |
+| 15 | OPT-015 | OPT-013, OPT-014 | Make page/transport lifecycles deterministic after command permissions and UI state semantics. |
+| 16 | OPT-016 | OPT-006, OPT-007, OPT-012 | Define the request lifecycle on top of the single Host Runtime and stable request contract. |
+| 17 | OPT-017 | OPT-016 | Add deadline, cancellation, retry and idempotency policy to the explicit lifecycle. |
+| 18 | OPT-018 | OPT-016, OPT-017 | Make panic/task cleanup obey the lifecycle and terminal-state rules. |
+| 19 | OPT-019 | OPT-016, OPT-017 | Guarantee event/stream ordering and terminal delivery for the defined request lifecycle. |
+| 20 | OPT-021 | OPT-006, OPT-007, OPT-012 | Isolate Chat/session/conversation ownership on the established Host, app and IPC boundaries. |
+| 21 | OPT-022 | OPT-007, OPT-021 | Isolate Memory/Emotion after the domain and character ownership model is explicit. |
+| 22 | OPT-023 | OPT-007, OPT-013, OPT-015 | Isolate Voice/audio/device resources after Host, permission and lifecycle boundaries. |
+| 23 | OPT-024 | OPT-007, OPT-013, OPT-015 | Isolate Vision/Capture/Game Mode after the same infrastructure and permission boundaries. |
+| 24 | OPT-025 | OPT-007, OPT-012 | Unify Providers/Research/News/MCP/Skills/Kode after app ports and IPC contracts exist. |
+| 25 | OPT-047 | OPT-013, OPT-015, OPT-024 | Finalize the Eye/Game Mode surface only after Vision ownership, permissions and lifecycle are settled. |
+| 26 | OPT-026 | OPT-003, OPT-021, OPT-022, OPT-023, OPT-024, OPT-025 | Validate the state map against all domain owners, not before those owners exist. |
+| 27 | OPT-027 | OPT-026 | Harden migrations and schemas after durable state ownership is agreed. |
+| 28 | OPT-029 | OPT-012, OPT-021, OPT-027 | Complete attachment persistence/validation after IPC, Chat transaction and storage rules. |
+| 29 | OPT-041 | OPT-012, OPT-021, OPT-029 | Finish UI edit/regenerate and attachment restoration against the final Core/Host contract and persistence semantics. |
+| 30 | OPT-030 | OPT-019, OPT-027, OPT-029 | Add retention, pagination, contention and observability after event, storage and attachment foundations. |
+| 31 | OPT-031 | OPT-013, OPT-025 | Verify authorization and Capability Broker after native permissions and tool/domain integration. |
+| 32 | OPT-032 | OPT-025, OPT-027 | Harden credential and privacy lifecycle after provider/storage ownership is settled. |
+| 33 | OPT-033 | OPT-025, OPT-027, OPT-031 | Enforce filesystem/process/network/device policy after ownership and authorization are explicit. |
+| 34 | OPT-044 | OPT-012, OPT-025, OPT-031, OPT-032, OPT-033 | MCP tools/call depends on canonical IPC, MCP transport, broker authorization, secret handling and process policy. |
+| 35 | OPT-045 | OPT-025, OPT-032 | Gateway route overrides depend on Provider ownership and protected persisted configuration. |
+| 36 | OPT-020 | OPT-006, OPT-007, OPT-013, OPT-033 | Startup/health/supervisor integration depends on Host composition, native boundary and process policy. |
+| 37 | OPT-028 | OPT-020, OPT-027, OPT-032, OPT-033 | Backup/restore/crash consistency depends on deterministic startup, durable storage and safe filesystem/process operations. |
+| 38 | OPT-034 | OPT-018, OPT-020, OPT-023, OPT-033 | Prove supervised recovery after worker cleanup, startup lifecycle and device/process containment exist. |
+| 39 | OPT-048 | OPT-007, OPT-018, OPT-020 | Deterministic crash-evidence tests depend on Host sink ownership, worker supervision and startup/shutdown lifecycle. |
+| 40 | OPT-008 | OPT-016, OPT-017, OPT-019, OPT-020, OPT-021, OPT-027, OPT-030 | Headless proof must exercise the real request lifecycle, persistence, event delivery and deterministic shutdown together. |
+| 41 | OPT-035 | OPT-031, OPT-032, OPT-033, OPT-034, OPT-028 | Run the adversarial campaign after security controls, failure containment and recovery paths are implemented. |
+| 42 | OPT-036 | OPT-016, OPT-019, OPT-023, OPT-024 | Complete instrumentation after request/event and Voice/Vision measurement points exist. |
+| 43 | OPT-037 | OPT-001, OPT-036 | Optimize only after reproducible target-hardware baselines and instrumentation exist. |
+| 44 | OPT-038 | OPT-016, OPT-017, OPT-018, OPT-019, OPT-021, OPT-022, OPT-023, OPT-024, OPT-027, OPT-030, OPT-034 | Long-session/concurrency/resource acceptance depends on stable lifecycle, domains, persistence and recovery. |
+| 45 | OPT-039 | OPT-008, OPT-013, OPT-015, OPT-020, OPT-023, OPT-024, OPT-028, OPT-035, OPT-038 | Full product/Windows acceptance is the integrated validation of runtime, security, recovery and stress work. |
+| 46 | OPT-040 | OPT-005, OPT-037, OPT-038, OPT-039 | Final 10/10 certification follows owner architecture ratification, performance, stress and Windows acceptance plus independent review. |
+
+### Queue rules
+
+1. Do not start a task while a prerequisite is unresolved unless the task is explicitly an investigation that produces the missing prerequisite; record that exception in the task row.
+2. A completed prerequisite remains completed; do not reopen it merely because its downstream task is still pending.
+3. `[!]` means externally blocked, not lower priority. Capture the required owner/Windows/toolchain evidence and continue with the next dependency-ready task.
+4. `[~]` means implementation exists but acceptance evidence is incomplete. Prefer closing its tests/verification before expanding dependent scope.
+5. The next executable task is the earliest dependency-ready task in this table, not simply the lowest numeric OPT ID.
+
 ## Definition of a completed task
 
 Every task completion entry must contain:
