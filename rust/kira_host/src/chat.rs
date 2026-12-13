@@ -146,8 +146,10 @@ impl ApprovalBoard {
 
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
 const MAX_IMAGES_PER_TURN: usize = 8;
-const MAX_IMAGE_B64: usize = 20 * 1024 * 1024;
-const MAX_TURN_IMAGE_B64: usize = 40 * 1024 * 1024;
+const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
+const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
+const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_TURN_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
 
 /// Mime type from the decoded bytes' magic number; only these four are ever sent to a provider.
 fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -162,6 +164,19 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<String, IpcError> {
+    let text = a.get("text").and_then(Value::as_str).unwrap_or_default();
+    let bytes = text.len();
+    if bytes > MAX_FILE_TEXT_BYTES {
+        return Err(bad("Attached text file exceeds the 2 MiB per-file limit"));
+    }
+    *total_bytes = total_bytes.saturating_add(bytes);
+    if *total_bytes > MAX_TURN_FILE_TEXT_BYTES {
+        return Err(bad("Combined attached text exceeds the 2 MiB per-message limit"));
+    }
+    Ok(text.to_owned())
 }
 
 /// Validate an attachment's base64 and return the inline `data:` URI for the provider.
@@ -1058,5 +1073,27 @@ mod worker_spawn_tests {
         assert!(spawned);
         rx.recv_timeout(std::time::Duration::from_secs(2))
             .expect("spawned worker should execute");
+    }
+}
+
+
+#[cfg(test)]
+mod attachment_bound_tests {
+    use super::{checked_file_text, MAX_FILE_TEXT_BYTES, MAX_TURN_FILE_TEXT_BYTES};
+    use serde_json::json;
+
+    #[test]
+    fn text_attachments_are_bounded_per_file_and_per_message() {
+        let mut total = 0;
+        assert_eq!(checked_file_text(&json!({"text":"hello"}), &mut total).unwrap(), "hello");
+        assert_eq!(total, 5);
+
+        let oversized = json!({"text": "x".repeat(MAX_FILE_TEXT_BYTES + 1)});
+        assert!(checked_file_text(&oversized, &mut 0usize).is_err());
+
+        let mut total = 0;
+        let chunk = "x".repeat(MAX_TURN_FILE_TEXT_BYTES / 2 + 1);
+        assert!(checked_file_text(&json!({"text":chunk.clone()}), &mut total).is_ok());
+        assert!(checked_file_text(&json!({"text":chunk}), &mut total).is_err());
     }
 }
