@@ -1160,17 +1160,17 @@ impl ChatService {
         if within_limit {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text) {
-                let mut keep = lock(&self.turn_attachments);
-                for r in rows.iter().take(MAX_KEPT_TURNS) {
-                    let f = |i: &str| r.get(i).and_then(Value::as_str).map(str::to_owned);
-                    if let (Some(t), Some(c), Some(s), Some(Value::Array(a))) =
-                        (f("turn_id"), f("character_id"), f("session_id"), r.get("attachments"))
-                    {
-                        let _ = s; // sessions do not survive a restart: reloaded turns match any session of the character
-                        keep.push_back((t, c, String::new(), a.clone()));
+                    let mut keep = lock(&self.turn_attachments);
+                    for row in rows.iter().take(MAX_KEPT_TURNS) {
+                        let field = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
+                        if let (Some(turn), Some(character), Some(session), Some(Value::Array(attachments))) =
+                            (field("turn_id"), field("character_id"), field("session_id"), row.get("attachments"))
+                        {
+                            let _ = session; // Sessions do not survive restart; match reloaded turns by character.
+                            keep.push_back((turn, character, String::new(), attachments.clone()));
+                        }
                     }
                 }
-            }
             }
         }
         *lock(&self.attachments_file) = Some(path);
@@ -1193,8 +1193,15 @@ impl ChatService {
             keep.pop_front();
             text = render(keep);
         }
+        if text.len() > MAX_KEPT_BYTES {
+            return;
+        }
         let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+        if std::fs::write(&tmp, text).is_ok() {
+            if std::fs::rename(&tmp, &path).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        } else {
             let _ = std::fs::remove_file(&tmp);
         }
     }
