@@ -27,6 +27,7 @@ const MAX_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 const MAX_TOOL_ARGUMENT_BYTES: usize = 64 * 1024;
 const MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024;
 const MAX_SCHEMA_DEPTH: usize = 16;
+const MAX_EXPOSED_MCP_TOOLS: usize = 64;
 const MCP_BACKEND: &str = "mcp";
 
 #[derive(Clone)]
@@ -78,6 +79,10 @@ fn safe_component(text: &str, limit: usize) -> String {
         .take(limit)
         .collect();
     if value.is_empty() { "tool".into() } else { value }
+}
+
+fn stable_suffix(text: &str) -> u32 {
+    text.bytes().fold(2_166_136_261u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(16_777_619))
 }
 
 fn schema_shape_supported(schema: &Value, depth: usize) -> bool {
@@ -349,9 +354,10 @@ impl McpRuntime {
                         return None;
                     }
                     sanitize_tool_schema(&mut input_schema);
-                    let server_part = safe_component(&server.name, 20);
-                    let tool_part = safe_component(&name, 20);
-                    let wire_name = format!("mcp__{server_part}__{tool_part}__{index}");
+                    let server_part = safe_component(&server.name, 32);
+                    let tool_part = safe_component(&name, 32);
+                    let suffix = stable_suffix(&format!("{}\\0{}\\0{}", server.name, name, index));
+                    let wire_name = format!("mcp__{}__{}_{suffix:08x}", safe_component(&server.name, 16), safe_component(&name, 16));
                     let capability_id = format!("mcp.{server_part}.{tool_part}.{index}");
                     let description = clean(t.get("description").and_then(Value::as_str).unwrap_or(""));
                     Some(Tool {
@@ -402,6 +408,7 @@ impl McpRuntime {
             .iter()
             .filter(|(_, entry)| matches!(&entry.status, Status::Ready))
             .flat_map(|(server, entry)| entry.tools.iter().cloned().map(|tool| (server.clone(), tool)))
+            .take(MAX_EXPOSED_MCP_TOOLS)
             .collect()
     }
 
