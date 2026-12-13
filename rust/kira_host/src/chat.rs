@@ -151,7 +151,7 @@ const MAX_IMAGES_PER_TURN: usize = 8;
 const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
-const MAX_TURN_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_TURN_FILE_TEXT_BYTES: usize = 3 * 1024 * 1024;
 
 /// Mime type from the decoded bytes' magic number; only these four are ever sent to a provider.
 fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
