@@ -44,6 +44,17 @@ test("generated TypeScript command and event unions cover the canonical schema e
   }
 });
 
+test("Chat edit/regenerate uses atomic replacement and no legacy delete command", async () => {
+  const { schema, generated } = await loadContracts();
+  const commands = schema["x-kira-commands"];
+  assert.equal(commands["chat.delete_turn_messages"], undefined);
+  assert.deepEqual(commands["chat.submit_message"].properties.metadata.properties.action.enum, ["edit", "regenerate"]);
+  assert.equal(commands["chat.submit_message"].properties.metadata.properties.replaces_turn_id.type, "string");
+  assert.ok(commands["chat.get_turn_attachments"], "attachment retrieval remains a supported command");
+  assert.ok(generated.includes('"chat.get_turn_attachments"'));
+  assert.ok(!generated.includes('"chat.delete_turn_messages"'));
+});
+
 test("Vision, Eye Stream, Game Audio, News and MCP contracts retain safety bounds", async () => {
   const { schema } = await loadContracts();
   const commands = schema["x-kira-commands"];
