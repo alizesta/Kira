@@ -16,6 +16,7 @@ use std::time::Duration;
 const POLL: Duration = Duration::from_millis(25);
 const START_TIMEOUT: Duration = Duration::from_secs(3);
 static TIMED_OUT_WORKERS: OnceLock<Mutex<Vec<JoinHandle<()>>>> = OnceLock::new();
+static START_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 const MAX_TIMED_OUT_WORKERS: usize = 1;
 
 fn timed_out_workers() -> &'static Mutex<Vec<JoinHandle<()>>> {
@@ -44,12 +45,8 @@ pub fn reap_timed_out_workers() -> usize {
 fn retain_timed_out_worker(worker: JoinHandle<()>) {
     let mut workers = timed_out_workers().lock().unwrap_or_else(|p| p.into_inner());
     reap_finished_workers(&mut workers);
-    if workers.len() < MAX_TIMED_OUT_WORKERS {
-        workers.push(worker);
-    } else {
-        // The caller prevents a second timed-out worker; retain defensively rather than detach.
-        workers.push(worker);
-    }
+    debug_assert!(workers.len() < MAX_TIMED_OUT_WORKERS);
+    workers.push(worker);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +97,9 @@ fn publish(shared: &Shared, peak: f32) {
 
 impl GameAudioLoopback {
     pub fn start() -> Result<Self, GameAudioError> {
+        let _start_guard = START_LOCK.get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         if reap_timed_out_workers() >= MAX_TIMED_OUT_WORKERS {
             return Err(GameAudioError::Timeout);
         }
