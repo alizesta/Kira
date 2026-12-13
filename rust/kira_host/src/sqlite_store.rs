@@ -5,7 +5,7 @@ use crate::chat::ChatStore;
 use kira_chat::context::Message;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 pub const SCHEMA_VERSION: i64 = 2;
@@ -29,6 +29,21 @@ const DDL: [&str; 7] = [
 ];
 
 impl SqliteChatStore {
+    /// Resolve the existing transcript database without hiding user history behind a new file.
+    /// Prefer the legacy Python-compatible name when both stores exist; retain chat.db as the
+    /// fallback for installations created by the earlier Tauri host.
+    pub fn preferred_path(data_dir: &Path) -> PathBuf {
+        let legacy = data_dir.join("kira_memory.sqlite3");
+        if legacy.is_file() {
+            return legacy;
+        }
+        let tauri = data_dir.join("chat.db");
+        if tauri.is_file() {
+            return tauri;
+        }
+        legacy
+    }
+
     pub fn open(path: &Path) -> Result<Self, String> {
         let existed = path.exists();
         let con = Connection::open(path).map_err(e)?;
@@ -370,5 +385,43 @@ impl ChatStore for SqliteChatStore {
         Ok(v.iter()
             .filter_map(|m| Some(Message::new(m["role"].as_str()?, m["content"].as_str()?)))
             .collect())
+    }
+}
+
+
+#[cfg(test)]
+mod path_selection_tests {
+    use super::SqliteChatStore;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn prefers_legacy_database_then_existing_tauri_database_without_creating_files() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "kira-chat-path-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("temporary data directory");
+
+        let legacy = root.join("kira_memory.sqlite3");
+        let tauri = root.join("chat.db");
+
+        // A fresh install selects the legacy-compatible path but does not create it.
+        assert_eq!(SqliteChatStore::preferred_path(&root), legacy);
+        assert!(!legacy.exists());
+
+        // Existing Tauri-only installations retain their transcript database.
+        fs::write(&tauri, b"existing Tauri database").expect("write Tauri database");
+        assert_eq!(SqliteChatStore::preferred_path(&root), tauri);
+
+        // When both are present, retain the legacy database as the canonical transcript store.
+        fs::write(&legacy, b"legacy Python database").expect("write legacy database");
+        assert_eq!(SqliteChatStore::preferred_path(&root), legacy);
+
+        fs::remove_dir_all(root).expect("remove temporary data directory");
     }
 }
