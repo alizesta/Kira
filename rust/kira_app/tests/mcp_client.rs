@@ -3,6 +3,8 @@ use kira_app::mcp_config::{parse, ServerConfig};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 const SEC: Duration = Duration::from_secs(5);
@@ -172,6 +174,28 @@ fn a_silent_server_times_out_and_is_told_to_cancel() {
     std::thread::sleep(Duration::from_millis(400));
     assert!(c.transport.stderr_tail().contains("cancel seen"), "{}", c.transport.stderr_tail());
     c.close();
+}
+
+#[test]
+fn a_tool_call_can_be_cancelled_before_its_server_replies() {
+    let mut client = connect("silent");
+    client.initialize(SEC).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let signal = Arc::clone(&cancel);
+    let worker = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        signal.store(true, Ordering::SeqCst);
+    });
+    let started = std::time::Instant::now();
+    let error = client
+        .call_tool_cancellable("slow", json!({}), Duration::from_secs(5), &cancel)
+        .unwrap_err();
+    worker.join().unwrap();
+    assert_eq!(error.0, "request cancelled");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(client.transport.stderr_tail().contains("cancel seen"));
+    client.close();
 }
 
 #[test]
