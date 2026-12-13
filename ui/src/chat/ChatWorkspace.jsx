@@ -718,13 +718,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           const approved = window.confirm(outputText || "Kode approval");
           const approvalCharacter = String(eventCharacter || activeCharacterRef.current || "kira");
           const approvalSession = String(eventSession || activeSessionRef.current || "");
-          if (!approvalSession) return;
-          void call("coding.approve", {
-            session_id: approvalSession,
-            character_id: approvalCharacter,
-            run_id: String(payload.run_id),
-            approved
-          }, approvalCharacter).catch(() => {});
+          if (approvalSession) {
+            void call("coding.approve", {
+              session_id: approvalSession,
+              character_id: approvalCharacter,
+              run_id: String(payload.run_id),
+              approved
+            }, approvalCharacter).catch(() => {});
+          }
         }
         if (outputText) {
           setKodeOutputs(current => [...current, {
