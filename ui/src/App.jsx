@@ -117,7 +117,7 @@ function AppContent() {
         if (!active) return;
         if (["kira", "ren", "mika"].includes(String(values.active_character_id || "").toLowerCase())) setActiveCharacterId(String(values.active_character_id).toLowerCase());
         if (values.ui_lang === "fa" || values.ui_lang === "en") setLocale(values.ui_lang);
-        if ([100, 110, 125, 150].includes(Number(values.ui_font_scale))) setFontScale(Number(values.ui_font_scale));
+        if ([100, 110, 125, 150].includes(Number(values.ui_font_scale))) setFontScale(/** @type {any} */ (Number(values.ui_font_scale)));
         if (typeof values.ui_high_contrast === "boolean") setHighContrast(values.ui_high_contrast);
         if (typeof values.ui_reduce_transparency === "boolean") setReduceTransparency(values.ui_reduce_transparency);
         if (typeof values.ui_reduce_motion === "boolean") setReduceMotion(values.ui_reduce_motion);
@@ -186,9 +186,9 @@ function AppContent() {
             className={item.kind === "page" && activeNavigationPage === item.id ? "selected" : ""}
             aria-current={item.kind === "page" && activeNavigationPage === item.id ? "page" : undefined}
             onClick={() => {
-              if (item.kind === "chat-action") {
+              if (/** @type {string} */ (item.kind) === "chat-action") {
                 navigate("chat");
-                setPendingChatCommand({ eventName: item.eventName });
+                setPendingChatCommand({ eventName: /** @type {any} */ (item).eventName });
               } else {
                 navigate(item.id);
               }
