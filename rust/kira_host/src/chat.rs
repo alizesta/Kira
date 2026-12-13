@@ -135,13 +135,13 @@ pub struct ApprovalBoard {
 }
 
 impl ApprovalBoard {
-    fn open(&self, request: &str, session: &str) -> std::sync::mpsc::Receiver<bool> {
+    pub(crate) fn open(&self, request: &str, session: &str) -> std::sync::mpsc::Receiver<bool> {
         let (tx, rx) = channel();
         lock(&self.waiting).insert(request.to_owned(), (session.to_owned(), tx));
         rx
     }
 
-    fn close(&self, request: &str) {
+    pub(crate) fn close(&self, request: &str) {
         lock(&self.waiting).remove(request);
     }
 
