@@ -19,6 +19,15 @@ function asRecord(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
+function refreshErrorsOf(value) {
+  const page = asRecord(value);
+  const persisted = String(page.last_refresh_error || "").split(";").map(item => item.trim()).filter(Boolean);
+  const transient = Array.isArray(page.refresh_errors)
+    ? page.refresh_errors.map(item => String(item || "").trim()).filter(Boolean)
+    : [];
+  return [...new Set([...persisted, ...transient])].slice(0, 5);
+}
+
 function safeExternalUrl(value) {
   try {
     const url = new URL(String(value || ""));
