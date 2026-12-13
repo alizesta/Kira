@@ -1187,6 +1187,20 @@ where
         self.persist(next)
     }
 
+    /// Retires a custom provider and its encrypted credentials from persistent settings.
+    /// Built-in/invalid provider IDs are never accepted.
+    pub fn remove_provider(&mut self, provider_id: &str) -> Result<bool, SettingsError> {
+        if !valid_provider_id(provider_id) {
+            return Err(SettingsError::InvalidProvider);
+        }
+        let mut next = self.settings.clone();
+        let removed = remove_path(&mut next, &format!("providers.{provider_id}"))?;
+        if removed {
+            self.persist(next)?;
+        }
+        Ok(removed)
+    }
+
     /// Provider-only access: for provider drivers in the host; never expose it as an IPC/Tauri command.
     pub fn with_secret_for_provider<T>(
         &self,
@@ -1660,6 +1674,22 @@ fn write_character_value(
         .ok_or(SettingsError::InvalidSchema)?
         .insert(character.into(), value);
     write_path(settings, key, profiles)
+}
+
+fn remove_path(root: &mut Value, path: &str) -> Result<bool, SettingsError> {
+    let parts: Vec<&str> = path.split('.').collect();
+    if parts.is_empty() || parts.iter().any(|part| part.is_empty()) {
+        return Err(SettingsError::InvalidSchema);
+    }
+    let mut current = root.as_object_mut().ok_or(SettingsError::InvalidSchema)?;
+    for part in &parts[..parts.len() - 1] {
+        let Some(child) = current.get_mut(*part) else { return Ok(false) };
+        let Some(object) = child.as_object_mut() else {
+            return Err(SettingsError::InvalidValue { key: path.into(), reason: "path" });
+        };
+        current = object;
+    }
+    Ok(current.remove(parts[parts.len() - 1]).is_some())
 }
 
 fn remove_character_value(
@@ -2776,6 +2806,21 @@ mod tests {
             service.get("providers.custom-demo.api_key", None).expect("status"),
             serde_json::json!({"configured": true})
         );
+    }
+
+    #[test]
+    fn removing_custom_provider_retires_its_secret_and_is_idempotent() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        service.register_provider("runtime-custom").unwrap();
+        service.set_secret("provider_api_key", b"runtime-token", Some("runtime-custom")).unwrap();
+        assert!(service.with_secret_for_provider("providers.runtime-custom.api_key", |secret| secret == b"runtime-token").unwrap());
+        assert!(service.remove_provider("runtime-custom").unwrap());
+        assert!(!service.remove_provider("runtime-custom").unwrap());
+        assert_eq!(
+            service.with_secret_for_provider("providers.runtime-custom.api_key", |_| ()),
+            Err(SettingsError::SecretUnavailable)
+        );
+        assert_eq!(service.remove_provider("../runtime-custom"), Err(SettingsError::InvalidProvider));
     }
 
     #[test]
