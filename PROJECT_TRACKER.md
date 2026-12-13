@@ -17,6 +17,46 @@ At completion, Kira must have one authoritative Rust application Core, a replace
 
 The objective is not to create more layers, crates, processes or abstractions. Keep a modular monolith unless measurements prove process isolation is necessary. Preserve existing features, user data, Kira/Ren/Mika separation, offline behavior and the current single Runtime/dispatcher/event authority.
 
+## Triage 2026-12-13 (owner review, Claude 2) — what really matters
+
+Environment changed: Rust/Node toolchains now run locally, Python and Qt are fully removed (KRP-070), `chat.cancel_request` duplicate fixed. Every `[!]` whose blocker says "no local checkout / no toolchain / checker is Python" is stale and must be re-run, not left blocked. Windows acceptance stays assumed-passed by owner directive (2026-12-11).
+
+**P0 — real defects, fix now**
+- OPT-021/#3-#4: `ui/src/chat/ChatWorkspace.jsx` still uses the removed edit/regenerate contract (`chat.delete_turn_messages`, `metadata {replace_user}`) and expects a bare array from `chat.get_turn_attachments`. Core contract is `metadata {action, replaces_turn_id}` and `{attachments}`. Edit/regenerate is broken from the UI. Replace, then delete `chat.delete_turn_messages` from schema, Host and contracts.
+- OPT-021/#10: `ChatService::run` falls back to empty history on a read error (`unwrap_or_default`). Must fail the request with a typed error instead of silently answering with no context.
+- OPT-003 OWN-001..003: active character read from two places (profile registry and Settings), font scale persisted twice, Voice key mismatch `character_tts_profiles` vs `character_voice`. One owner each; migrate without deleting memory/chat data.
+- OPT-031/OPT-025: MCP has discovery only; add `tools/call` through the Capability Broker with owner approval (reuse the `coding.approve` flow), bounded output, fail closed.
+- OPT-020: standard start/update never invokes KSE. Decide once: KSE is not part of the product launcher, so delete the stale KSE startup-guard docs/tests that describe Python/Qt/PowerShell, or wire it. Default: remove, keep the safe update/rollback scripts already hardened.
+
+**P1 — important, do next**
+- #8 per-route `timeout_seconds`/`cooldown_seconds` stored but not applied by the Gateway.
+- #15 `ui/tsconfig.json` excludes `.jsx/.js`; typecheck proves little. Include them (allowJs/checkJs gradual) and fix what surfaces.
+- OPT-024 Eye frames have no production consumer; wire frames to Vision or remove the unused stream. Game Mode permissions are all false: either implement or remove the surface (default: remove from UI until built).
+- OPT-027 dual chat databases not merged; profile parity incomplete (no data deletion; backup first).
+- OPT-008 headless integration test for `kira-hostd` (start, chat turn, cancel, persist, shutdown) now runnable locally.
+- OPT-002/009: dependency checker now lives in `rust/kira_dev_checks` (Rust); update docs, run it on HEAD, add to local gate.
+- Flaky tests: capture panic-supervision lib test (shared panic hook) and the bootstrap crash-evidence test; make them deterministic.
+- Piper: pin hashes for Mana voices, run `install_local_voice.ps1` once, re-add the WAV cache only if profiling shows need.
+
+**P2 — low / accept or drop**
+- #11 pagination beyond newest 2000 messages: `before_id` paging already exists; close.
+- #13 resolved by #3. OPT-001 baseline refresh and OPT-036 perf budgets: measure once on the owner machine, no formal SLO ceremony.
+- Public API narrowing (OPT-010) and further Host line-count reduction (OPT-006/007): do only when a concrete change needs it. Do not add crates or layers.
+
+**Remove / drop from scope**
+- The 10/10 scorecard, certification table, "independent architecture review" and OPT-037/038/039/040 as gates: not runnable by agents and not needed to ship. Keep OPT-038 (soak) and OPT-039 (Windows smoke) as owner-run checklists, not blockers.
+- Stale blocker text mentioning missing checkout/toolchain; Python/Qt/PyO3 references (DEP-001 is done); `chat.delete_turn_messages`.
+
+**Add**
+- OPT-041 — Replace the UI edit/regenerate flow and delete the legacy command (P0).
+- OPT-042 — Chat history read failure must be a typed error (P0).
+- OPT-043 — Single owner for active character, font scale and Voice profile key (P0).
+- OPT-044 — MCP `tools/call` with owner approval (P0).
+- OPT-045 — Apply route timeout/cooldown in the Gateway (P1).
+- OPT-046 — Typecheck `.jsx/.js` (P1).
+- OPT-047 — Remove or wire Eye-frame consumer and Game Mode surface (P1).
+- OPT-048 — Deterministic flaky tests (P1).
+
 ## Historical status and carried scope
 
 The previous tracker contained 62 task rows: 53 marked `[x]` and 9 marked `[!]` at the archived snapshot. Those markers are immutable historical status, not proof that no implementation existed. A current code-level reconciliation is recorded in [Archived Blocker Reconciliation](docs/OPTIMIZATION_BLOCKER_RECONCILIATION_2026-12-13.md). The archive was not edited.
@@ -149,6 +189,18 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
 - [!] **OPT-038 — Pass long-session, concurrency and resource-stability tests.** Focused regression fixtures were added for queue ownership, transactional Chat paging/replacement, event lag, process cleanup and per-character scope, but no sustained stress suite has been executed. **Blocker:** requires local Rust/UI runtime, audio/capture devices and multi-hour resource sampling unavailable in this session. **Next action:** run the dedicated stress matrix on Windows and capture memory/thread/handle/latency distributions.
 - [!] **OPT-039 — Complete the full product, compatibility and Windows acceptance matrix.** Source-level updater/rollback safeguards were improved, but no Windows installer, native service, audio/capture, DPI/RTL or offline smoke test was run. `ui/src-tauri/Cargo.lock` is not present and cannot be generated without Cargo; bundle/release and KSE integration remain unresolved. **Blocker:** Windows/Rust toolchain and target hardware are unavailable in this session. **Next action:** generate/commit the Tauri lockfile from the supported Windows toolchain, then execute clean install/update/rollback/offline/native-service matrix.
 - [!] **OPT-040 — Obtain independent architecture review and certify the 10/10 gate.** This is a final certification task and cannot be self-certified from source edits alone. **Blocker:** OPT-037/038/039, KRP-061 supersession proof, archived-blocker mapping and independent reviewer/owner sign-off are incomplete. **Next action:** complete runtime/performance/Windows gates and commission an independent architecture review.
+
+
+## Phase 8 — Triage fixes (OPT-041–OPT-048)
+
+- [ ] **OPT-041 — UI edit/regenerate on the Core contract; delete `chat.delete_turn_messages`.** P0. Acceptance: edit and regenerate work through `metadata {action, replaces_turn_id}`; attachments read as `{attachments}`; legacy command removed from schema/Host/contracts; UI tests added.
+- [ ] **OPT-042 — Typed error on Chat history read failure.** P0. Acceptance: no `unwrap_or_default` on history; request fails with one terminal event; test with failing store.
+- [ ] **OPT-043 — One owner for active character, font scale and Voice profile key.** P0. Acceptance: single writer/reader each, additive migration, no memory/chat data deleted, tests.
+- [ ] **OPT-044 — MCP `tools/call` with owner approval.** P0. Acceptance: Capability Broker path, `coding.approve`-style approval, bounded output, cancellation, fail closed, tests.
+- [ ] **OPT-045 — Apply route timeout and cooldown in the Gateway.** P1.
+- [ ] **OPT-046 — Typecheck `.jsx/.js` in `ui/tsconfig.json`.** P1.
+- [ ] **OPT-047 — Eye-frame consumer or removal; Game Mode surface decision.** P1.
+- [ ] **OPT-048 — Make the capture-panic and bootstrap crash-evidence tests deterministic.** P1.
 
 ## Definition of a completed task
 
