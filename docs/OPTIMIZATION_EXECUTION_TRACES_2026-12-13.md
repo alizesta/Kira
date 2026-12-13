@@ -16,7 +16,7 @@ Failure transitions:
 - Queue rejection/expired request/cancel → terminal failure/cancel path and session request untracking.
 - Provider error/panic → failed terminal outcome; worker continues to next queued request.
 - Persistence error during replacement → SQLite transaction rolls back; old turn remains.
-- Event overflow → EventHub emits a lag marker; frontend full-state resync after lag still needs an end-to-end test.
+- Event overflow → EventHub emits a lag marker; ChatWorkspace recognizes `evt-lagged` before scope/request filters and reloads all active read models. End-to-end overflow/resync stress test remains pending.
 - Attachment support is intentionally text/code + image only. PDF/DOCX/ZIP are rejected until a real extractor exists.
 
 ## 2. Voice → device owner → ASR/Chat → TTS
