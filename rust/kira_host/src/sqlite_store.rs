@@ -1017,14 +1017,17 @@ mod path_selection_tests {
         // A fresh install selects the legacy-compatible path but does not create it.
         assert_eq!(SqliteChatStore::preferred_path(&root), legacy);
         assert!(!legacy.exists());
+        assert!(!SqliteChatStore::has_dual_database_conflict(&root));
 
         // Existing Tauri-only installations retain their transcript database.
         fs::write(&tauri, b"existing Tauri database").expect("write Tauri database");
         assert_eq!(SqliteChatStore::preferred_path(&root), tauri);
+        assert!(!SqliteChatStore::has_dual_database_conflict(&root));
 
         // When both are present, retain the legacy database as the canonical transcript store.
         fs::write(&legacy, b"legacy Python database").expect("write legacy database");
         assert_eq!(SqliteChatStore::preferred_path(&root), legacy);
+        assert!(SqliteChatStore::has_dual_database_conflict(&root));
 
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
