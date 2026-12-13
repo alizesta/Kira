@@ -12,6 +12,7 @@ New-Item -ItemType Directory -Force -Path $piperDir, $modelDir | Out-Null
 
 $piperExe = Join-Path $piperDir 'piper.exe'
 $piperUrl = 'https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip'
+$piperSha256 = 'f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea'
 $modelBase = 'https://huggingface.co/MahtaFetrat/Mana-Persian-Piper/resolve/main'
 $modelName = 'fa_IR-mana-medium.onnx'
 
@@ -26,6 +27,8 @@ try {
         Write-Host 'Downloading Piper...'
         $zip = Join-Path $voiceRoot 'piper.zip'
         Get-Atomic $piperUrl $zip
+        $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+        if ($actual -ne $piperSha256) { Remove-Item -Force $zip; throw "Piper archive SHA-256 mismatch: $actual" }
         $extract = Join-Path $voiceRoot 'piper_extract'
         if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
         Expand-Archive -Path $zip -DestinationPath $extract -Force

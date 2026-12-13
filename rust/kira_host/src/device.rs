@@ -640,7 +640,7 @@ struct DeviceWorkerExitGuard {
 impl Drop for DeviceWorkerExitGuard {
     fn drop(&mut self) {
         if let Some(evidence) = &self.evidence {
-            let _ = evidence.try_record_worker_exit(self.worker_name, None);
+            let _ = evidence.record_worker_exit_bounded(self.worker_name, None);
         }
     }
 }

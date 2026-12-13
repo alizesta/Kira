@@ -95,7 +95,7 @@ struct DeviceInventoryExitGuard(Option<CrashEvidenceHandle>);
 impl Drop for DeviceInventoryExitGuard {
     fn drop(&mut self) {
         if let Some(evidence) = &self.0 {
-            let _ = evidence.try_record_worker_exit("audio_device_inventory", None);
+            let _ = evidence.record_worker_exit_bounded("audio_device_inventory", None);
         }
     }
 }

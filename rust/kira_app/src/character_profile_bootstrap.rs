@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-fn canonical_traits() -> BTreeMap<String, f64> {
+pub fn canonical_traits() -> BTreeMap<String, f64> {
     kira_emotional_engine::learning::DEFAULT_BASELINE
         .iter()
         .map(|(k, v)| ((*k).to_owned(), *v))

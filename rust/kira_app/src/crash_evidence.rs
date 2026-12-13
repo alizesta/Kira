@@ -622,6 +622,22 @@ impl CrashEvidenceHandle {
         Ok(queue.try_record_worker_exit(worker_name, exit_code))
     }
 
+    /// Records a worker exit from a terminating thread. A busy queue lock or a momentarily
+    /// full queue is retried for a short bounded time (never blocking indefinitely), so the
+    /// exit evidence is not lost to a transient race with another recorder.
+    pub fn record_worker_exit_bounded(&self, worker_name: &str, exit_code: Option<i32>) -> bool {
+        for _ in 0..100 {
+            match self.try_record_worker_exit(worker_name, exit_code) {
+                Ok(true) => return true,
+                Ok(false) | Err(CrashEvidenceError::QueueBusy) => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
     pub fn try_record_process_exit(
         &self,
         process_name: &str,

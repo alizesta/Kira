@@ -10,7 +10,8 @@ use crate::providers::ProviderSwitch;
 use crate::identity::RequestRegistryCanceller;
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profile_bootstrap::{
-    default_kira, default_mika, default_ren, deleted_character_ids, legacy_profile_seeds,
+    canonical_traits, default_kira, default_mika, default_ren, deleted_character_ids,
+    legacy_profile_seeds,
     requested_active_character,
 };
 use kira_app::character_profiles::{
