@@ -104,6 +104,15 @@ impl Default for GatewayConfig {
     }
 }
 
+/// Per-route overrides of the gateway defaults (from the user's route settings).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RouteLimits {
+    pub timeout: Option<Duration>,
+    pub cooldown: Option<Duration>,
+}
+
+pub type RouteLimitsFn = Arc<dyn Fn(&str) -> RouteLimits + Send + Sync>;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Outcome {
     Completed {
@@ -146,6 +155,7 @@ pub struct ModelGateway {
     state: Arc<ProviderRuntimeState>,
     clock: Arc<dyn MonotonicClock>,
     config: GatewayConfig,
+    limits: Option<RouteLimitsFn>,
 }
 
 impl ModelGateway {
@@ -160,7 +170,27 @@ impl ModelGateway {
             state,
             clock,
             config,
+            limits: None,
         }
+    }
+
+    /// Applies per-route timeout/cooldown; routes without an override keep the defaults.
+    pub fn with_route_limits(mut self, limits: RouteLimitsFn) -> Self {
+        self.limits = Some(limits);
+        self
+    }
+
+    fn limits_for(&self, route_id: &str) -> RouteLimits {
+        self.limits.as_ref().map(|f| f(route_id)).unwrap_or_default()
+    }
+
+    /// The request with this route's timeout override applied.
+    fn request_for(&self, route: &Route, request: &ModelRequest) -> ModelRequest {
+        let mut routed = request.clone();
+        if let Some(timeout) = self.limits_for(&route.id).timeout {
+            routed.timeout = timeout;
+        }
+        routed
     }
 
     pub fn state(&self) -> &ProviderRuntimeState {
@@ -202,8 +232,9 @@ impl ModelGateway {
             cancel,
             emit,
             &mut |route, sink| {
+                let routed = self.request_for(route, request);
                 self.provider
-                    .stream(route, request, cancel, sink)
+                    .stream(route, &routed, cancel, sink)
                     .map(|text| TurnOutput {
                         text,
                         calls: Vec::new(),
@@ -237,8 +268,9 @@ impl ModelGateway {
             cancel,
             emit,
             &mut |route, sink| {
+                let routed = self.request_for(route, request);
                 self.provider
-                    .stream_turn(route, request, tools, history, cancel, sink)
+                    .stream_turn(route, &routed, tools, history, cancel, sink)
             },
         )
     }
@@ -332,8 +364,10 @@ impl ModelGateway {
                                 },
                             );
                         } else {
-                            self.state
-                                .set_cooldown(&route.id, now + self.config.cooldown);
+                            self.state.set_cooldown(
+                                &route.id,
+                                now + self.limits_for(&route.id).cooldown.unwrap_or(self.config.cooldown),
+                            );
                         }
                         last = Some(err);
                         break;
