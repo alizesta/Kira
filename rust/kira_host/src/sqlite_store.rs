@@ -513,6 +513,37 @@ mod path_selection_tests {
     }
 
     #[test]
+    fn conversation_and_turn_mutations_are_character_scoped() {
+        use serde_json::json;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-scope-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let path = root.join("chat.db");
+        let store = SqliteChatStore::open(&path).expect("open test database");
+        store.create_conversation("kira", "kira-conv", "", &json!({})).unwrap();
+        store.create_conversation("ren", "ren-conv", "", &json!({})).unwrap();
+        store.append_turn("kira", "kira-conv", "user", "private Kira message", "turn-1").unwrap();
+        store.append_turn("ren", "ren-conv", "user", "private Ren message", "turn-1").unwrap();
+
+        assert!(store.messages("ren", "kira-conv", 20, 0).is_err());
+        assert!(store.replace_turn("ren", "kira-conv", "turn-1", "cross-scope", "turn-2", false).is_err());
+        assert_eq!(store.messages("kira", "kira-conv", 20, 0).unwrap()[0]["content"], "private Kira message");
+        assert_eq!(store.messages("ren", "ren-conv", 20, 0).unwrap()[0]["content"], "private Ren message");
+
+        store.append_turn("kira", "kira-conv", "assistant", "answer", "turn-delete").unwrap();
+        store.append_turn("kira", "kira-conv", "user", "question", "turn-delete").unwrap();
+        let deleted = store.delete_turn("kira", "kira-conv", "turn-delete", &["user".to_owned()]).unwrap();
+        assert_eq!(deleted, 1);
+        let remaining = store.messages("kira", "kira-conv", 20, 0).unwrap();
+        assert!(remaining.iter().any(|message| message["content"] == "answer"));
+        assert!(!remaining.iter().any(|message| message["content"] == "question"));
+
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
+    #[test]
     fn prefers_legacy_database_then_existing_tauri_database_without_creating_files() {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
