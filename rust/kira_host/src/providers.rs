@@ -149,6 +149,22 @@ impl RouteRegistry {
         ))
     }
 
+    /// (timeout, cooldown) in seconds of a user route, clamped to the ranges the Settings UI allows.
+    /// Built-in routes and unset values return `None` so the gateway defaults apply.
+    pub fn route_limits(&self, id: &str) -> (Option<u64>, Option<u64>) {
+        let v = self.snapshot();
+        let Some(route) = v["routes"]
+            .as_array()
+            .and_then(|a| a.iter().find(|r| r["route_id"] == id))
+        else {
+            return (None, None);
+        };
+        let secs = |key: &str, lo: u64, hi: u64| {
+            route[key].as_u64().map(|n| n.clamp(lo, hi))
+        };
+        (secs("timeout_seconds", 5, 600), secs("cooldown_seconds", 0, 3600))
+    }
+
     pub fn route_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.base.iter().map(|r| r.id.clone()).collect();
         if let Some(a) = self.snapshot()["routes"].as_array() {
