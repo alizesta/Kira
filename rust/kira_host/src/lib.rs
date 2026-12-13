@@ -1,5 +1,11 @@
 //! The single place where IPC commands meet Rust use cases. A Tauri `#[tauri::command]` only
 //! forwards the raw JSON string to `Dispatcher::dispatch`; no policy lives in the shim.
+//!
+//! `bootstrap` is the supported production composition entry point used by the Tauri desktop
+//! shell and the headless `kira-hostd` binary. The remaining public modules are currently exposed
+//! as workspace integration seams (including integration-test fixtures); they are not a promise
+//! that every adapter type is a stable external API. New production consumers should prefer
+//! `bootstrap::Host` and its typed command/event surface instead of depending on an adapter module.
 pub mod capture;
 pub mod bootstrap;
 pub mod crash_evidence_file;
