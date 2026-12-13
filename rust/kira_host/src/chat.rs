@@ -15,7 +15,7 @@ use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
 use kira_chat::gateway::ToolCall;
 use kira_chat::queue::{ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission};
 use kira_chat::route::Route;
-use kira_core::kernel::{ConversationId, RequestId, SessionId};
+use kira_core::kernel::{ConversationId, Deadline, RequestId, SessionId, SystemMonotonic};
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
@@ -224,6 +224,7 @@ pub struct ChatService {
     /// Optional durable copy of `turn_attachments` (bounded, atomically replaced).
     attachments_file: Mutex<Option<std::path::PathBuf>>,
     counter: AtomicU64,
+    clock: SystemMonotonic,
     timeout: Duration,
     tools: Mutex<Option<Arc<dyn ToolFactory>>>,
     approvals: Arc<ApprovalBoard>,
@@ -310,6 +311,7 @@ impl ChatService {
             attachments_file: Mutex::new(None),
             // Request ids are also turn ids in durable history: never reuse one after a restart.
             counter: AtomicU64::new(unix_now_ms()),
+            clock: SystemMonotonic::new(),
             timeout: Duration::from_secs(120),
             tools: Mutex::new(None),
             approvals: Arc::new(ApprovalBoard::default()),
@@ -470,9 +472,13 @@ impl ChatService {
         let rid_text = format!("req-{}", self.counter.fetch_add(1, Ordering::SeqCst) + 1);
         let request_id = RequestId::new(rid_text.clone())
             .map_err(|_| IpcError::new("internal_error", "Internal error", true))?;
+        self.registry.expire(&self.clock);
         let token = self
             .registry
-            .begin(request_id.clone(), None)
+            .begin(
+                request_id.clone(),
+                Some(Deadline::after(&self.clock, self.timeout)),
+            )
             .map_err(|_| IpcError::new("rate_limited", "Too many active requests", true))?;
         if self
             .sessions
@@ -563,6 +569,7 @@ impl ChatService {
         while let Some(job) = current.take() {
             let rid = job.request_id.as_str().to_string();
             let session = job.scope.session.as_str().to_string();
+            self.registry.expire(&self.clock);
             self.run(&job);
             current = lock(&self.queues)
                 .finish(&session, &rid)
