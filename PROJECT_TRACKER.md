@@ -76,7 +76,7 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
 
 ## Phase 0 — Forensics, baseline and architecture decisions (OPT-001–OPT-005)
 
-- [ ] **OPT-001 — Freeze the optimization baseline and acceptance environment.** Record the exact source commit, Rust/Node/npm/Tauri/WebView2 versions, workspace/package layout, supported Windows target, current test inventory, known failures and reproducible build commands. Capture startup, idle CPU/RAM, UI responsiveness, Chat first-token/stream latency, Voice input-to-output latency, memory growth and representative long-session behavior. Define measurement methodology and provisional budgets with the owner; do not invent targets after seeing results. **Acceptance:** versioned baseline report, reproducible commands, raw measurements and a list of unavailable hardware/environment checks.
+- [~] **OPT-001 — Freeze the optimization baseline and acceptance environment.** [Initial static baseline](docs/OPTIMIZATION_BASELINE_2026-12-13.md) recorded at source commit `0e929c529d368738cd5741b14cc03f627f3b3aa8`; target-machine tool versions, execution results and performance measurements remain pending. Record the exact source commit, Rust/Node/npm/Tauri/WebView2 versions, workspace/package layout, supported Windows target, current test inventory, known failures and reproducible build commands. Capture startup, idle CPU/RAM, UI responsiveness, Chat first-token/stream latency, Voice input-to-output latency, memory growth and representative long-session behavior. Define measurement methodology and provisional budgets with the owner; do not invent targets after seeing results. **Acceptance:** versioned baseline report, reproducible commands, raw measurements and a list of unavailable hardware/environment checks.
 - [ ] **OPT-002 — Build the complete dependency and layering graph.** Generate Cargo crate/module, React package, UI import, Tauri command, Python-adapter and external-process dependency graphs. Detect cycles, reverse dependencies, hidden dynamic imports, duplicate implementations and unowned edges. Distinguish production runtime dependencies from developer tools and approved external adapters. **Acceptance:** machine-readable graph plus reviewed violation report; every production dependency has a named owner and purpose.
 - [ ] **OPT-003 — Establish the ownership and state inventory.** Map ownership for character/profile, session, conversation, turn, request, Memory, Emotion, Voice, Vision, Provider, Settings, tools, files, devices and persisted data. Identify every mutable state copy, cache, writer, synchronization mechanism and UI mirror. **Acceptance:** one authoritative owner and write path for every state item; documented read models, cache invalidation and cross-character isolation rules.
 - [ ] **OPT-004 — Trace critical end-to-end execution paths.** Trace Chat, streaming, Voice, Vision/capture, Memory retrieval/write, Provider routing, MCP/Kode/tool approval, file attachments, startup and shutdown from UI interaction to Rust domain service and infrastructure adapter. Include normal, failure, cancellation and recovery paths. **Acceptance:** sequence diagrams or equivalent traces with exact source locations, contracts and ownership at every boundary; all unhandled transitions listed.
@@ -168,3 +168,14 @@ Do not fill this section until OPT-040 passes.
 | Performance and verification | —/10 | Pending |
 
 **Final result:** NOT CERTIFIED. No 10/10 claim is valid until independent review and owner acceptance are recorded.
+
+
+## Execution log
+
+### 2026-12-13 — OPT-001 started
+- Owner: ChatGPT implementation session; branch: `new-main`.
+- Baseline report: [docs/OPTIMIZATION_BASELINE_2026-12-13.md](docs/OPTIMIZATION_BASELINE_2026-12-13.md).
+- Static source baseline captured from commit `0e929c529d368738cd5741b14cc03f627f3b3aa8`: 21 Rust workspace members, 50 Rust integration-test source files, 6 UI JavaScript test files; declared Node 22.15.0/npm 10.9.2/Tauri CLI 2.13.0/Tauri 2.8.0.
+- No local checkout or Windows runtime was available. No tests, builds, benchmarks or GitHub Actions were run or claimed as passing.
+- Remaining exit evidence: actual target toolchain/WebView2 versions; local Rust/UI tests and Tauri build; startup/CPU/RAM/UI/Chat/Voice/long-session measurements; owner-approved budgets.
+- Status remains `[~]`; do not mark complete until the remaining evidence is recorded.
