@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AvatarSlot } from "../components/AvatarSlot.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { call, isTauriAvailable } from "../bridge/call.js";
+import { createHomeClient } from "../home/home-client.js";
 import { GlassButton, GlassPanel } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
+
+const homeClient = createHomeClient(call);
 
 function listOf(value) {
   if (Array.isArray(value)) return value;
@@ -48,17 +51,17 @@ export default function HomePage({ onSelectCharacter }) {
     try {
       if (!isTauriAvailable()) throw new Error(fa ? "اتصال هسته در دسترس نیست." : "Kira Core is not connected.");
       const [characterResult, sessionResult] = await Promise.all([
-        call("character.list", {}),
-        call("session.list", {})
+        homeClient.listCharacters(),
+        homeClient.listSessions()
       ]);
       const sessions = listOf(sessionResult);
       const characters = await Promise.all(listOf(characterResult).map(async character => {
         const id = characterIdOf(character);
         if (!id) return null;
         const [emotionResult, conversationResult, newsResult] = await Promise.allSettled([
-          call("emotion.current", { character_id: id }, id),
-          call("chat.list_conversations", { character_id: id, statuses: ["active", "closed"] }, id),
-          call("news.list", { character_id: id, limit: 3 }, id)
+          homeClient.currentEmotion(id),
+          homeClient.listConversations(id),
+          homeClient.listNews(id, 3)
         ]);
         return {
           ...character,
@@ -94,25 +97,18 @@ export default function HomePage({ onSelectCharacter }) {
   const readLatest = async character => {
     setActionMessage("");
     try {
-      const conversations = await call("chat.list_conversations", {
-        character_id: character.id,
-        statuses: ["active", "closed"]
-      }, character.id);
+      const conversations = await homeClient.listConversations(character.id);
       const latest = listOf(conversations)[0];
       const conversationId = String(latest?.conversation_id || latest?.id || latest?.uuid || "");
       if (!conversationId) throw new Error(fa ? "گفتگویی برای خواندن وجود ندارد." : "No conversation is available to read.");
-      const messages = await call("chat.get_messages", {
-        character_id: character.id,
-        conversation_id: conversationId,
-        limit: 200
-      }, character.id);
+      const messages = await homeClient.getMessages(character.id, conversationId, 200);
       const latestReply = listOf(messages).reverse().find(message =>
         String(message.role || "").toLowerCase() === "assistant" &&
         String(message.text || message.content || "").trim()
       );
       const text = String(latestReply?.text || latestReply?.content || "").trim();
       if (!text) throw new Error(fa ? "پاسخ قابل‌خواندنی پیدا نشد." : "No assistant reply was found.");
-      await call("voice.speak", { character_id: character.id, text, test: false }, character.id);
+      await homeClient.speak(character.id, text);
       setActionMessage((fa ? "خواندن پاسخ " : "Read-aloud started for ") + character.name + (fa ? " شروع شد." : "."));
     } catch (cause) {
       setActionMessage(cause instanceof Error ? cause.message : (fa ? "خواندن پاسخ ناموفق بود." : "Read-aloud failed."));
