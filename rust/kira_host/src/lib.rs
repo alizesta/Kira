@@ -8,6 +8,8 @@ pub mod chat_tools;
 pub mod device;
 pub mod diagnostics;
 pub mod emotion;
+pub mod eye_stream;
+pub mod game_audio;
 pub mod history;
 pub mod identity;
 pub mod kode;

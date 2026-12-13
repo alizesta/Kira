@@ -1128,6 +1128,7 @@ name = "kira-host"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cpal",
  "crc32fast",
  "flate2",
  "kira-app",

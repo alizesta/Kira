@@ -12,6 +12,7 @@ kira-app = { path = "../kira_app" }
 kira-voice-runtime = { path = "../kira_voice_runtime" }
 kira-vision = { path = "../kira_vision" }
 base64 = "0.22.1"
+cpal = { version = "0.16.0", default-features = true }
 crc32fast = "1.5.6"
 flate2 = "1.1.11"
 kira-emotional-engine = { path = "../emotional_engine" }
