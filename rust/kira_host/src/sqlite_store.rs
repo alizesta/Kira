@@ -462,6 +462,7 @@ impl ChatStore for SqliteChatStore {
 #[cfg(test)]
 mod path_selection_tests {
     use super::SqliteChatStore;
+    use crate::chat::ChatStore;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
