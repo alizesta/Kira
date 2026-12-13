@@ -47,6 +47,7 @@ export default function AIWUPage() {
   const [regionConfirmed, setRegionConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingRegion, setSavingRegion] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [readingId, setReadingId] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -116,6 +117,28 @@ export default function AIWUPage() {
     }
   };
 
+  const refreshFeed = async () => {
+    if (!characterId || refreshing) return;
+    setRefreshing(true);
+    setError("");
+    setStatus("");
+    try {
+      const result = asRecord(await newsClient.refresh(characterId));
+      const payload = asRecord(result.payload);
+      const started = result.started === true || payload.started === true;
+      const inProgress = result.refreshing === true || payload.refreshing === true;
+      setStatus(started
+        ? (fa ? "به‌روزرسانی خبرها در Core آغاز شد." : "Core started the News refresh.")
+        : inProgress
+          ? (fa ? "به‌روزرسانی این شخصیت از قبل در حال اجراست." : "A News refresh is already running for this character.")
+          : (fa ? "به‌روزرسانی خبرها آغاز نشد." : "Core did not start a News refresh."));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "شروع به‌روزرسانی خبرها ناموفق بود." : "Could not start the News refresh."));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const saveRegion = async () => {
     const city = cityDraft.trim().replace(/\s+/g, " ");
     const country = countryDraft.trim().replace(/\s+/g, " ");
@@ -164,7 +187,10 @@ export default function AIWUPage() {
       </div>
       <div className="kira-aiwu-toolbar">
         <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={characterOptions} disabled={loading || !characterOptions.length} onChange={setCharacterId} />
-        <GlassButton tone="neutral" disabled={loading || !characterId} onClick={() => void reloadSavedFeed()}>
+        <GlassButton tone="accent" disabled={loading || refreshing || !characterId} onClick={() => void refreshFeed()}>
+          <Icon name="refresh" size={16} /> {refreshing ? (fa ? "در حال شروع…" : "Starting…") : (fa ? "به‌روزرسانی خبرها" : "Refresh news")}
+        </GlassButton>
+        <GlassButton tone="neutral" disabled={loading || refreshing || !characterId} onClick={() => void reloadSavedFeed()}>
           <Icon name="refresh" size={16} /> {fa ? "بازخوانی ذخیره‌ها" : "Reload saved feed"}
         </GlassButton>
       </div>
@@ -220,6 +246,6 @@ export default function AIWUPage() {
       })}
       {!posts.length && <p className="kira-home-empty">{fa ? "برای این شخصیت خبر ذخیره‌شده‌ای وجود ندارد." : "No saved articles for this character."}</p>}
     </div>}
-    <p className="kira-aiwu-note">{fa ? "به‌روزرسانی زنده هنوز در Host فعال نیست؛ این صفحه فقط محتوای ذخیره‌شده را می‌خواند." : "Live refresh is not enabled in the Host yet; this page reads saved content only."}</p>
+    <p className="kira-aiwu-note">{fa ? "به‌روزرسانی در Core انجام می‌شود؛ پس از پایان، فید ذخیره‌شده را دوباره بارگذاری کن." : "Refresh runs in Core. Reload the saved feed after it finishes to view new items."}</p>
   </section>;
 }
