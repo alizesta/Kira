@@ -163,8 +163,8 @@ impl RequestRegistry {
     /// Drops finished entries once more than `limit` of them pile up. Recent outcomes stay
     /// queryable; a long-running Host no longer grows without bound.
     pub fn reap_finished_over(&self, limit: usize) -> usize {
-        let mut order = lock(&self.finished_order);
         let mut entries = lock(&self.entries);
+        let mut order = lock(&self.finished_order);
         let mut removed = 0;
         while order.len() > limit {
             let Some(oldest) = order.pop_front() else { break };
