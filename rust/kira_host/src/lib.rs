@@ -16,6 +16,7 @@ pub mod memory;
 pub mod memory_observer;
 pub mod mcp;
 pub mod mcp_runtime;
+pub mod mcp_stdio;
 pub mod mic_test;
 pub mod model_install;
 pub mod news;
