@@ -610,7 +610,18 @@ impl ChatService {
                     if image_b64_total > MAX_TURN_IMAGE_B64 {
                         return Err(bad("Images are too large"));
                     }
-                    image_data.push(image_data_uri(b64).map_err(bad)?);
+                    let data_uri = image_data_uri(b64).map_err(bad)?;
+                    let expected_mime = match extension.as_str() {
+                        ".png" => "image/png",
+                        ".jpg" | ".jpeg" => "image/jpeg",
+                        ".gif" => "image/gif",
+                        ".webp" => "image/webp",
+                        _ => return Err(bad("Unsupported image attachment type")),
+                    };
+                    if !data_uri.starts_with(&format!("data:{expected_mime};")) {
+                        return Err(bad("Image filename does not match its content type"));
+                    }
+                    image_data.push(data_uri);
                     images.push(name.clone());
                     normalized_raw.push(json!({"kind":"image","name":name,"b64":b64}));
                 }
