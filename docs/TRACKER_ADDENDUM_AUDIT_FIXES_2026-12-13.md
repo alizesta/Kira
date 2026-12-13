@@ -8,7 +8,7 @@ Source: static audit of `new-main` (Core/UI contract mismatches). Another sessio
 - Already fixed by other sessions before this pass: #2/#5 (text attachments + limits under the 8 MiB IPC cap), #6 (provider secret retired on removal), #7 (corrupt registry preserved, fails closed), #9, #12, #16.
 
 ## Still open
-- #3 / #4 (UI): `ui/src/chat/ChatWorkspace.jsx` still uses `chat.delete_turn_messages` + `metadata {replace_user, turn_id}` for edit/regenerate and expects `chat.get_turn_attachments` to be a bare array. Core contract is `metadata {action: "edit"|"regenerate", replaces_turn_id}` (rewind) and `{attachments: [...]}`. Prepared fix (not pushed: 100 KB single-file write) is in the working notes of this session; apply in a dedicated task.
+- #3 / #4 (UI): `ui/src/chat/ChatWorkspace.jsx` still uses `chat.delete_turn_messages` + `metadata {replace_user, turn_id}` for edit/regenerate and expects `chat.get_turn_attachments` to be a bare array. Core contract is `metadata {action: "edit"|"regenerate", replaces_turn_id}` (rewind) and `{attachments: [...]}`. A ready 119-line patch exists (edit keeps the turn until send and submits `action: "edit"`; regenerate submits `action: "regenerate"`; attachments are unwrapped) but could not be pushed through the 100 KB single-file write; apply it with `git apply` or redo it as a dedicated task.
 - #8 (runtime): per-route `timeout_seconds` / `cooldown_seconds` are stored but not applied by the Gateway (needs `kira_chat::route::Route` + gateway wiring).
 - #10: history read failure in `ChatService::run` still falls back to empty history (`unwrap_or_default`).
 - #11: no pagination beyond the newest 2000 messages.
