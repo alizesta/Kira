@@ -788,7 +788,7 @@ mod route_limits_tests {
             "request_id":"update-route-limits",
             "command":"providers.update_route",
             "payload":{
-                "route_id":route_id,
+                "route_id":route_id.clone(),
                 "changes":{"timeout_seconds":7.5,"cooldown_seconds":900.25}
             }
         }).to_string())).unwrap();
