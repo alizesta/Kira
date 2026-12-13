@@ -20,6 +20,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+const GAME_AUDIO_LOOPBACK_ALLOWED: bool = false;
+
+fn game_mode_permissions() -> Value {
+    json!({
+        "allowed": false,
+        "capture": false,
+        "ocr": false,
+        "commentary": false,
+        "game_audio_loopback": GAME_AUDIO_LOOPBACK_ALLOWED,
+        "reason": "no_game_mode_owner"
+    })
+}
+
 #[cfg(test)]
 mod vision_rule_tests {
     use super::*;
@@ -749,8 +762,15 @@ where
             let values = hh.with(|st| st.get_many(&keys, None)).map_err(|_| {
                 IpcError::new("internal_error", "vision settings unavailable", true)
             })?;
-            Ok(json!({"settings": values, "capture_available": capture_state.available(),
-                      "vision_mode": read_vision_mode(&state_dir)}))
+            let eye_mode_enabled = values.get("desktop_vision_enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            Ok(json!({
+                "settings": values,
+                "capture_available": capture_state.available(),
+                "eye_mode_enabled": eye_mode_enabled,
+                "vision_mode": read_vision_mode(&state_dir)
+            }))
         }),
     )?;
     // vision.snapshot is the read-only state snapshot (legacy adapter's `snapshot`), not a capture.
@@ -777,6 +797,13 @@ where
                 return Err(IpcError::new(
                     "vision.consent_required",
                     "Screen capture requires an explicit user action.",
+                    false,
+                ));
+            }
+            if setting_value(&capture_settings, "desktop_vision_enabled")?.as_bool() != Some(true) {
+                return Err(IpcError::new(
+                    "vision.eye_disabled",
+                    "Eye mode is turned off in settings.",
                     false,
                 ));
             }
@@ -853,112 +880,19 @@ where
             Ok(json!({"mode": mode}))
         }),
     )?;
-    // One-shot captures are bounded (5 s); the only long-lived vision session is the consented Eye stream.
-    let eye: Arc<std::sync::Mutex<Option<(String, crate::eye_stream::EyeStream)>>> =
-        Arc::new(std::sync::Mutex::new(None));
-    let cancel_eye = eye.clone();
-    d.register(
-        "vision.cancel_session",
-        Box::new(move |r| {
-            let wanted = p(r, "session_id").and_then(Value::as_str).unwrap_or_default();
-            let mut slot = cancel_eye.lock().unwrap_or_else(|e| e.into_inner());
-            let mut cancelled = 0;
-            if slot.as_ref().is_some_and(|(id, _)| id == wanted) {
-                if let Some((_, mut stream)) = slot.take() {
-                    stream.stop();
-                    cancelled = 1;
-                }
-            }
-            Ok(json!({"session_id": p(r, "session_id"), "cancelled": cancelled}))
-        }),
-    )?;
-    let (start_eye, start_capture, start_settings) = (eye.clone(), capture.clone(), h.clone());
-    d.register(
-        "eye_stream.start",
-        Box::new(move |r| {
-            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
-                return Err(IpcError::new(
-                    "vision.consent_required",
-                    "Continuous screen capture requires an explicit user action.",
-                    false,
-                ));
-            }
-            if setting_value(&start_settings, "desktop_vision_enabled")?.as_bool() != Some(true) {
-                return Err(IpcError::new(
-                    "vision.eye_disabled",
-                    "Eye mode is turned off in settings.",
-                    false,
-                ));
-            }
-            let mut slot = start_eye.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((_, stream)) = slot.as_ref() {
-                if stream.state() == crate::eye_stream::StreamState::Running {
-                    return Err(IpcError::new("vision.stream_active", "An Eye stream is already running.", false));
-                }
-            }
-            let allowlist = parse_vision_rules(setting_value(&start_settings, "desktop_vision_allowlist")?);
-            let blocklist = parse_vision_rules(setting_value(&start_settings, "desktop_vision_blocklist")?);
-            let profile = setting_string(&start_settings, "eye_mode_profile")
-                .unwrap_or_else(|_| "economic".to_owned());
-            let monitor_id = setting_string(&start_settings, "desktop_vision_monitor_id")?;
-            let session_id = r.character_id.clone().unwrap_or_else(|| "kira".to_owned());
-            let max_frames_per_minute = setting_value(&start_settings, "eye_live_max_frames_per_minute")
-                .ok().and_then(|value| value.as_u64()).unwrap_or(10).min(120) as usize;
-            let seconds = setting_value(&start_settings, "eye_live_min_interval_seconds")
-                .ok().and_then(|value| value.as_f64()).unwrap_or(1.0).clamp(0.25, 60.0);
-            let config = crate::eye_stream::StreamConfig {
-                session_id: session_id.clone(),
-                profile,
-                monitor_id,
-                allowlist,
-                blocklist,
-                max_frames_per_minute,
-                interval: std::time::Duration::from_secs_f64(seconds),
-            };
-            if let Some((_, mut old)) = slot.take() {
-                old.stop();
-            }
-            let stream = crate::eye_stream::EyeStream::start(start_capture.clone(), config)
-                .map_err(|error| IpcError::new(error.code(), error.safe_message(), false))?;
-            *slot = Some((session_id.clone(), stream));
-            Ok(json!({"session_id": session_id, "state": "running"}))
-        }),
-    )?;
-    let stop_eye = eye.clone();
-    d.register(
-        "eye_stream.stop",
-        Box::new(move |_| {
-            let mut slot = stop_eye.lock().unwrap_or_else(|e| e.into_inner());
-            let stopped = match slot.take() {
-                Some((_, mut stream)) => {
-                    stream.stop();
-                    true
-                }
-                None => false,
-            };
-            Ok(json!({"stopped": stopped, "state": "stopped"}))
-        }),
-    )?;
-    let state_eye = eye.clone();
-    d.register(
-        "eye_stream.state",
-        Box::new(move |_| {
-            let slot = state_eye.lock().unwrap_or_else(|e| e.into_inner());
-            Ok(match slot.as_ref().map(|(id, stream)| (id, stream.state())) {
-                None | Some((_, crate::eye_stream::StreamState::Stopped)) => json!({"state": "stopped"}),
-                Some((id, crate::eye_stream::StreamState::Running)) => json!({"state": "running", "session_id": id}),
-                Some((id, crate::eye_stream::StreamState::Ended(code))) => {
-                    json!({"state": "ended", "session_id": id, "error_code": code})
-                }
-            })
-        }),
-    )?;
     let audio: Arc<std::sync::Mutex<Option<crate::game_audio::GameAudioLoopback>>> =
         Arc::new(std::sync::Mutex::new(None));
     let start_audio = audio.clone();
     d.register(
         "game_audio.start",
         Box::new(move |r| {
+            if !GAME_AUDIO_LOOPBACK_ALLOWED {
+                return Err(IpcError::new(
+                    "game_mode_unavailable",
+                    "Game audio is disabled until a Game Mode owner and permission policy are configured.",
+                    false,
+                ));
+            }
             if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
                 return Err(IpcError::new(
                     "audio.consent_required",
@@ -1515,12 +1449,8 @@ where
             Ok(json!({"cleared": true}))
         }),
     )?;
-    // fail closed: nothing is permitted until a Game Mode owner exists
-    fixed(
-        d,
-        "game_mode.permissions",
-        json!({"allowed": false, "capture": false, "ocr": false, "commentary": false}),
-    )?;
+    // Status-only surface: all Game Mode capabilities remain denied until an owner exists.
+    fixed(d, "game_mode.permissions", game_mode_permissions())?;
     let hh = h;
     let mcp_dir = data_dir.clone();
     d.register(
@@ -1559,4 +1489,20 @@ where
             Ok(json!({"available": false, "reason": "mcp_runtime_unavailable", "mode": mode, "servers": servers, "agents": agents, "error": error}))
         }),
     )
+}
+
+
+#[cfg(test)]
+mod game_mode_policy_tests {
+    use super::*;
+
+    #[test]
+    fn game_mode_remains_fail_closed_without_an_owner() {
+        let permissions = game_mode_permissions();
+        for key in ["allowed", "capture", "ocr", "commentary", "game_audio_loopback"] {
+            assert_eq!(permissions[key], false, "{key} must remain denied");
+        }
+        assert_eq!(permissions["reason"], "no_game_mode_owner");
+        assert!(!GAME_AUDIO_LOOPBACK_ALLOWED);
+    }
 }
