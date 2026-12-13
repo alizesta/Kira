@@ -596,16 +596,19 @@ impl ChatService {
         let frame = tracker.finish(&rid, session, Status::Failed, "");
         drop(tracker);
         if let Some(Frame::Final { content, .. }) = frame {
-            self.emit(
-                "request_failed",
-                job,
-                json!({
-                    "request_id": rid,
-                    "code": "worker_panic",
-                    "message": "The request worker failed unexpectedly.",
-                    "content": content
-                }),
-            );
+            // Event delivery is best-effort during panic recovery; cleanup must still run.
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                self.emit(
+                    "request_failed",
+                    job,
+                    json!({
+                        "request_id": rid,
+                        "code": "worker_panic",
+                        "message": "The request worker failed unexpectedly.",
+                        "content": content
+                    }),
+                );
+            }));
         }
         let _ = self.registry.finish(&job.request_id, Outcome::Failed);
         let _ = self.registry.reap_finished_over(1024);
