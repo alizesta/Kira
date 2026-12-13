@@ -10,7 +10,11 @@ test("News client routes list calls through the shared bridge with character sco
   });
 
   await client.list("mika", 25);
-  assert.deepEqual(calls, [["news.list", { character_id: "mika", limit: 25 }, "mika"]]);
+  await client.refresh("mika");
+  assert.deepEqual(calls, [
+    ["news.list", { character_id: "mika", limit: 25 }, "mika"],
+    ["news.refresh", { character_id: "mika" }, "mika"]
+  ]);
 });
 
 test("News client applies a bounded default list limit", async () => {
@@ -25,6 +29,7 @@ test("News client rejects invalid character scope and list limits before IPC", (
   assert.throws(() => client.list(""), /character id/);
   assert.throws(() => client.list("kira", 0), /between 1 and 100/);
   assert.throws(() => client.list("kira", 101), /between 1 and 100/);
+  assert.throws(() => client.refresh(""), /character id/);
 });
 
 test("News client validates settings keys and read-aloud payloads", () => {
