@@ -1,5 +1,5 @@
-//! Transport-neutral MCP client (JSON-RPC 2.0). Concrete process/stdio transport belongs to Host.
-//! HTTP remains a separate, dependency-gated transport implementing the same `Transport` port.
+//! Transport-neutral MCP client (JSON-RPC 2.0). Concrete stdio and SSRF-pinned Streamable HTTP
+//! transports belong to Host and implement the same bounded `Transport` port.
 //!
 //! Security rules kept here:
 //! * the child process gets ONLY the variables written in `kira_mcp.json` plus a short allow-list of system
