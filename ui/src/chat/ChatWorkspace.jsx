@@ -717,8 +717,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         if (payload.kind === "approval" && payload.run_id) {
           const approved = window.confirm(outputText || "Kode approval");
           const approvalCharacter = String(eventCharacter || activeCharacterRef.current || "kira");
+          const approvalSession = String(eventSession || activeSessionRef.current || "");
+          if (!approvalSession) return;
           void call("coding.approve", {
-            session_id: activeSessionRef.current,
+            session_id: approvalSession,
             character_id: approvalCharacter,
             run_id: String(payload.run_id),
             approved
