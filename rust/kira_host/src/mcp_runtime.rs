@@ -3,18 +3,31 @@
 //! Starting a server never executes a tool: tool calls (and the owner approval they need) are a separate step.
 //! The client keeps the security rules of `kira_app::mcp_client` (scrubbed child environment, no shell, server
 //! requests refused, bounded waits). HTTP servers are reported as `unsupported` until that transport is wired.
+use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_app::mcp_client::{McpClient, StdioTransport};
 use kira_app::mcp_config::{self, ServerConfig, LEVEL_ACTION, LEVEL_READ};
+use kira_capability::authorize::{AuthContext, Authorizer, Decision, Deny};
+use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker, Status as BrokerStatus};
+use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
+use kira_chat::gateway::{ToolCall, ToolSpec};
+use kira_chat::tools::{ToolPort, ToolResult};
+use kira_core::kernel::SystemMonotonic;
 use kira_ipc::dispatch::{Dispatcher, Handler};
 use kira_ipc::envelope::IpcError;
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
 const MAX_DESCRIPTION: usize = 300;
+const MAX_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
+const MAX_TOOL_ARGUMENT_BYTES: usize = 64 * 1024;
+const MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024;
+const MAX_SCHEMA_DEPTH: usize = 16;
+const MCP_BACKEND: &str = "mcp";
 
 #[derive(Clone)]
 enum Status {
@@ -28,7 +41,11 @@ enum Status {
 struct Tool {
     name: String,
     description: String,
-    level: &'static str,
+    level: u8,
+    input_schema: Value,
+    wire_name: String,
+    capability_id: String,
+    timeout_secs: u32,
 }
 
 struct Entry {
@@ -52,6 +69,116 @@ fn level_name(level: u8) -> &'static str {
 
 fn clean(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(MAX_DESCRIPTION).collect()
+}
+
+fn safe_component(text: &str, limit: usize) -> String {
+    let value: String = text
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .take(limit)
+        .collect();
+    if value.is_empty() { "tool".into() } else { value }
+}
+
+fn validate_tool_schema(schema: &Value) -> bool {
+    schema.as_object().is_some_and(|object| {
+        object.get("type").and_then(Value::as_str).is_none_or(|kind| kind == "object")
+            && serde_json::to_vec(schema).is_ok_and(|bytes| bytes.len() <= MAX_TOOL_SCHEMA_BYTES)
+    })
+}
+
+fn validate_schema_value(schema: &Value, value: &Value, depth: usize) -> Result<(), &'static str> {
+    if depth > MAX_SCHEMA_DEPTH {
+        return Err("schema nesting limit exceeded");
+    }
+    let object = schema.as_object().ok_or("invalid tool schema")?;
+    if let Some(values) = object.get("enum").and_then(Value::as_array) {
+        if !values.contains(value) {
+            return Err("argument value is not allowed");
+        }
+    }
+    let kind = object.get("type").and_then(Value::as_str).unwrap_or("object");
+    match kind {
+        "object" => {
+            let args = value.as_object().ok_or("arguments must be an object")?;
+            if args.len() > 64 {
+                return Err("too many argument properties");
+            }
+            if let Some(required) = object.get("required").and_then(Value::as_array) {
+                for key in required {
+                    let key = key.as_str().ok_or("invalid required property")?;
+                    if !args.contains_key(key) {
+                        return Err("a required argument is missing");
+                    }
+                }
+            }
+            let properties = object.get("properties").and_then(Value::as_object);
+            let additional = object.get("additionalProperties");
+            for (key, item) in args {
+                match properties.and_then(|props| props.get(key)) {
+                    Some(property_schema) => validate_schema_value(property_schema, item, depth + 1)?,
+                    None if additional == Some(&Value::Bool(false)) => return Err("unknown argument property"),
+                    None => {
+                        if let Some(additional_schema) = additional.filter(Value::is_object) {
+                            validate_schema_value(additional_schema, item, depth + 1)?;
+                        }
+                    }
+                }
+            }
+        }
+        "array" => {
+            let items = value.as_array().ok_or("argument must be an array")?;
+            if items.len() > 256 {
+                return Err("argument array is too large");
+            }
+            if let Some(item_schema) = object.get("items") {
+                for item in items {
+                    validate_schema_value(item_schema, item, depth + 1)?;
+                }
+            }
+        }
+        "string" => {
+            let text = value.as_str().ok_or("argument must be a string")?;
+            let length = text.chars().count() as u64;
+            if length > 65_536
+                || object.get("minLength").and_then(Value::as_u64).is_some_and(|min| length < min)
+                || object.get("maxLength").and_then(Value::as_u64).is_some_and(|max| length > max)
+            {
+                return Err("string argument length is outside the allowed range");
+            }
+        }
+        "integer" => {
+            if !(value.is_i64() || value.is_u64()) {
+                return Err("argument must be an integer");
+            }
+        }
+        "number" => {
+            if !value.is_number() {
+                return Err("argument must be a number");
+            }
+        }
+        "boolean" => {
+            if !value.is_boolean() {
+                return Err("argument must be a boolean");
+            }
+        }
+        _ => return Err("tool schema uses an unsupported type"),
+    }
+    if let Some(number) = value.as_f64().filter(|_| value.is_number()) {
+        if object.get("minimum").and_then(Value::as_f64).is_some_and(|min| number < min)
+            || object.get("maximum").and_then(Value::as_f64).is_some_and(|max| number > max)
+        {
+            return Err("numeric argument is outside the allowed range");
+        }
+    }
+    Ok(())
+}
+
+fn validate_tool_arguments(schema: &Value, arguments: &Value) -> Result<(), &'static str> {
+    if serde_json::to_vec(arguments).map_err(|_| "arguments could not be encoded")?.len() > MAX_TOOL_ARGUMENT_BYTES {
+        return Err("tool arguments exceed the size limit");
+    }
+    validate_schema_value(schema, arguments, 0)
 }
 
 impl McpRuntime {
@@ -98,15 +225,36 @@ impl McpRuntime {
             let listed = client.list_tools(timeout).map_err(|_| "the server's tool list could not be read".to_owned())?;
             let tools = listed
                 .iter()
-                .filter_map(|t| {
+                .enumerate()
+                .filter_map(|(index, t)| {
                     let name = t.get("name").and_then(Value::as_str)?.to_owned();
                     let allowed = server.allow.is_empty() || server.allow.contains(&name);
                     if !allowed || server.deny.contains(&name) {
                         return None;
                     }
                     let level = server.levels.get(&name).copied().unwrap_or(server.default_level);
+                    let mut input_schema = t.get("inputSchema").cloned()
+                        .unwrap_or_else(|| json!({"type": "object", "properties": {}, "additionalProperties": false}));
+                    if input_schema.get("type").and_then(Value::as_str).is_none() {
+                        input_schema["type"] = json!("object");
+                    }
+                    if !validate_tool_schema(&input_schema) {
+                        return None;
+                    }
+                    let server_part = safe_component(&server.name, 20);
+                    let tool_part = safe_component(&name, 20);
+                    let wire_name = format!("mcp__{server_part}__{tool_part}__{index}");
+                    let capability_id = format!("mcp.{server_part}.{tool_part}.{index}");
                     let description = clean(t.get("description").and_then(Value::as_str).unwrap_or(""));
-                    Some(Tool { name, description, level: level_name(level) })
+                    Some(Tool {
+                        name,
+                        description,
+                        level,
+                        input_schema,
+                        wire_name,
+                        capability_id,
+                        timeout_secs: server.timeout_secs.max(1),
+                    })
                 })
                 .take(server.max_tools as usize)
                 .collect();
@@ -140,6 +288,34 @@ impl McpRuntime {
         }
     }
 
+    /// Tools from servers that completed the MCP handshake and passed the configured allow/deny list.
+    fn available_tools(&self) -> Vec<(String, Tool)> {
+        self.entries()
+            .iter()
+            .filter(|(_, entry)| matches!(entry.status, Status::Ready))
+            .flat_map(|(server, entry)| entry.tools.iter().cloned().map(|tool| (server.clone(), tool)))
+            .collect()
+    }
+
+    fn execute_tool(
+        &self,
+        server: &str,
+        tool: &str,
+        arguments: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, String> {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("tool call cancelled".into());
+        }
+        let mut clients = self.clients.lock().unwrap_or_else(|p| p.into_inner());
+        let client = clients.get_mut(server).ok_or_else(|| "MCP server is unavailable".to_owned())?;
+        client
+            .call_tool_cancellable(tool, arguments, timeout, cancel)
+            .map(Value::Object)
+            .map_err(|error| error.to_string())
+    }
+
     /// Runtime fields for one server, merged into its `mcp.list` row.
     fn view(&self, name: &str) -> Map<String, Value> {
         let mut out = Map::new();
@@ -156,7 +332,7 @@ impl McpRuntime {
         let tools: Vec<Value> = entry
             .tools
             .iter()
-            .map(|t| json!({"name": t.name, "description": t.description, "level": t.level}))
+            .map(|t| json!({"name": t.name, "description": t.description, "level": level_name(t.level)}))
             .collect();
         out.insert("tools".into(), Value::Array(tools));
         out
@@ -164,10 +340,10 @@ impl McpRuntime {
 }
 
 /// Wraps the existing `mcp.list` so its configuration rows gain live status and tools.
-pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<(), String> {
+pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<Arc<McpRuntime>, String> {
     let runtime = McpRuntime::start(data_dir);
     let previous: Arc<OnceLock<Handler>> = Arc::new(OnceLock::new());
-    let (prev, rt) = (Arc::clone(&previous), runtime);
+    let (prev, rt) = (Arc::clone(&previous), Arc::clone(&runtime));
     let old = d.replace(
         "mcp.list",
         Box::new(move |request| {
@@ -193,5 +369,184 @@ pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<(), String> {
             Ok(value)
         }),
     )?;
-    previous.set(old).map_err(|_| "mcp.list wrapper installed twice".to_owned())
+    previous.set(old).map_err(|_| "mcp.list wrapper installed twice".to_owned())?;
+    Ok(runtime)
+}
+
+
+#[derive(Clone)]
+struct ToolRef {
+    server: String,
+    name: String,
+    capability_id: String,
+    input_schema: Value,
+}
+
+struct McpAdapter {
+    runtime: Arc<McpRuntime>,
+    bindings: HashMap<String, (String, String, Duration)>,
+}
+
+impl Adapter for McpAdapter {
+    fn execute(
+        &self,
+        capability: &str,
+        args: &kira_capability::authorize::Args,
+        cancel: &AtomicBool,
+    ) -> Result<String, AdapterError> {
+        let (server, tool, timeout) = self.bindings.get(capability)
+            .ok_or_else(|| AdapterError::Failed("unknown MCP capability".into()))?;
+        let raw = args.get("arguments_json").and_then(Value::as_str)
+            .ok_or_else(|| AdapterError::Failed("invalid MCP arguments".into()))?;
+        let arguments: Value = serde_json::from_str(raw)
+            .map_err(|_| AdapterError::Failed("invalid MCP arguments".into()))?;
+        let result = self.runtime.execute_tool(server, tool, arguments, *timeout, cancel)
+            .map_err(AdapterError::Failed)?;
+        serde_json::to_string(&result).map_err(|_| AdapterError::Failed("MCP result could not be encoded".into()))
+    }
+}
+
+/// Exposes only allow-listed, ready MCP tools through the existing Chat ToolFactory contract.
+/// Each tool call is authorized and executed by the shared Capability Authorizer/ExecutionBroker.
+pub struct McpToolFactory {
+    runtime: Arc<McpRuntime>,
+}
+
+impl McpToolFactory {
+    pub fn new(runtime: Arc<McpRuntime>) -> Self {
+        Self { runtime }
+    }
+}
+
+struct McpToolPort {
+    authorizer: Authorizer,
+    broker: ExecutionBroker,
+    context: AuthContext,
+    approve: Approver,
+    specs: Vec<ToolSpec>,
+    tools: HashMap<String, ToolRef>,
+}
+
+fn tool_error(text: &str) -> ToolResult {
+    ToolResult { text: text.into(), is_error: true }
+}
+
+impl ToolFactory for McpToolFactory {
+    fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
+        let available = self.runtime.available_tools();
+        if available.is_empty() {
+            return None;
+        }
+        let mut catalogue = Catalogue::new();
+        let mut specs = Vec::new();
+        let mut tools = HashMap::new();
+        let mut bindings = HashMap::new();
+        for (server, tool) in available {
+            let permission = match tool.level {
+                LEVEL_READ => Permission::Read,
+                LEVEL_ACTION => Permission::Control,
+                _ => Permission::Elevated,
+            };
+            let mut capability = Capability::new(&tool.capability_id, permission, MCP_BACKEND);
+            capability.domain = "mcp".into();
+            capability.external = true;
+            capability.timeout = Duration::from_secs(u64::from(tool.timeout_secs));
+            capability.max_output = MAX_TOOL_OUTPUT_BYTES;
+            let mut arguments = ArgSpec::new("arguments_json", ArgType::Str, true);
+            arguments.max_len = MAX_TOOL_ARGUMENT_BYTES;
+            capability.args.push(arguments);
+            if catalogue.register(capability).is_err() {
+                continue;
+            }
+            specs.push(ToolSpec {
+                name: tool.wire_name.clone(),
+                description: format!("MCP {}.{} — {}", server, tool.name, tool.description),
+                schema: tool.input_schema.clone(),
+            });
+            tools.insert(tool.wire_name.clone(), ToolRef {
+                server: server.clone(),
+                name: tool.name.clone(),
+                capability_id: tool.capability_id.clone(),
+                input_schema: tool.input_schema.clone(),
+            });
+            bindings.insert(
+                tool.capability_id,
+                (server, tool.name, Duration::from_secs(u64::from(tool.timeout_secs))),
+            );
+        }
+        if specs.is_empty() {
+            return None;
+        }
+        specs.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut broker = ExecutionBroker::new(Arc::new(SystemMonotonic::new()));
+        if !broker.register(MCP_BACKEND, Arc::new(McpAdapter { runtime: Arc::clone(&self.runtime), bindings })) {
+            return None;
+        }
+        Some(Box::new(McpToolPort {
+            authorizer: Authorizer::new(catalogue, 1),
+            broker,
+            context: AuthContext {
+                character_id: ctx.character,
+                session_id: ctx.session,
+                run_id: ctx.run_id,
+                workspace: None,
+                user_text: ctx.user_text,
+            },
+            approve,
+            specs,
+            tools,
+        }))
+    }
+}
+
+impl ToolPort for McpToolPort {
+    fn specs(&self) -> Vec<ToolSpec> {
+        self.specs.clone()
+    }
+
+    fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
+        let Some(tool) = self.tools.get(&call.name) else {
+            return tool_error("unknown MCP tool");
+        };
+        if cancel.load(Ordering::SeqCst) {
+            return tool_error("MCP tool call cancelled");
+        }
+        if validate_tool_arguments(&tool.input_schema, &call.arguments).is_err() {
+            return tool_error("MCP tool arguments do not match the advertised input schema");
+        }
+        let Ok(arguments_json) = serde_json::to_string(&call.arguments) else {
+            return tool_error("MCP tool arguments could not be encoded");
+        };
+        if arguments_json.len() > MAX_TOOL_ARGUMENT_BYTES {
+            return tool_error("MCP tool arguments exceed the size limit");
+        }
+        let mut args = Map::new();
+        args.insert("arguments_json".into(), Value::String(arguments_json));
+        let authorized = match self.authorizer.authorize(&self.context, &tool.capability_id, &args) {
+            Decision::Allow(auth) => auth,
+            Decision::RequireApproval { reason, digest } => {
+                let summary = format!("MCP tool {}.{} requires owner approval ({reason}).", tool.server, tool.name);
+                if cancel.load(Ordering::SeqCst) || !(self.approve)(&summary) {
+                    return tool_error("the owner did not approve this MCP tool call");
+                }
+                self.authorizer.grant(&self.context.session_id, &digest);
+                match self.authorizer.authorize(&self.context, &tool.capability_id, &args) {
+                    Decision::Allow(auth) => auth,
+                    Decision::RequireApproval { .. } | Decision::Deny(_) => {
+                        return tool_error("MCP tool authorization did not resolve");
+                    }
+                }
+            }
+            Decision::Deny(Deny::BadArgs(_)) => return tool_error("MCP tool arguments were rejected"),
+            Decision::Deny(_) => return tool_error("MCP tool call was denied by capability policy"),
+        };
+        let result = self.broker.execute(&authorized, cancel);
+        self.authorizer.record_result(&authorized, result.status == BrokerStatus::Ok);
+        let is_error = result.status != BrokerStatus::Ok
+            || serde_json::from_str::<Value>(&result.text)
+                .ok()
+                .and_then(|value| value.get("isError").and_then(Value::as_bool))
+                .unwrap_or(false);
+        ToolResult { text: result.text, is_error }
+    }
 }
