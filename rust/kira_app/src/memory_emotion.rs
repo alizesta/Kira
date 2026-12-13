@@ -1257,12 +1257,19 @@ impl MemoryHandle {
         message_id: &str,
         error: &MemoryEmotionError,
     ) {
-        self.queue.record_diagnostic(format!(
+        let diagnostic = format!(
             "chat observation {} for {} was not queued: {}",
             message_id,
             character_id.as_str(),
             error,
-        ));
+        )
+        .chars()
+        .take(512)
+        .collect::<String>();
+        self.queue.record_diagnostic(diagnostic.clone());
+        if let Ok(mut state) = self.state.lock() {
+            state.last_error = Some(diagnostic);
+        }
     }
 
     /// Wait for all previously enqueued Memory observations/backfill jobs and collect diagnostics.
