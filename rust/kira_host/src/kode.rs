@@ -12,10 +12,6 @@ use kira_harness_core::store::RunStore;
 use kira_harness_core::Status;
 use kira_kode::agent::{CapabilityActions, TextModel};
 use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BACKEND};
-use crate::supervisor::{
-    register_capabilities as register_supervisor_capabilities, SupervisorAdapter,
-    SUPERVISOR_BACKEND,
-};
 use kira_kode::process::{ProcessExitKind, ProcessExitObserver};
 use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_kode::workspace::Workspace;
@@ -139,7 +135,6 @@ impl KodeService {
         };
         let mut cat = Catalogue::new();
         if register_capabilities(&mut cat).is_err()
-            || register_supervisor_capabilities(&mut cat).is_err()
         {
             return KodeOutcome::Failed("capabilities could not be registered".into());
         }
@@ -150,8 +145,7 @@ impl KodeService {
                 workspace,
                 self.process_exit_observer(),
             )),
-        ) || !broker.register(SUPERVISOR_BACKEND, Arc::new(SupervisorAdapter))
-        {
+        ) {
             return KodeOutcome::Failed("capability backends could not be registered".into());
         }
         let authorizer = Authorizer::new(cat, 1);
@@ -240,9 +234,6 @@ impl KodeService {
                 "kode.write".into(),
                 "kode.replace".into(),
                 "kode.run".into(),
-                "supervisor.health".into(),
-                "supervisor.rollback".into(),
-                "supervisor.activate".into(),
             ]),
             triage: false,
             escalate_on: vec![],
