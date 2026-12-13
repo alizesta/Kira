@@ -195,7 +195,7 @@ fn checked_attachment_name(value: &str) -> Result<String, IpcError> {
         || name == "."
         || name == ".."
         || name.contains('/')
-        || name.contains('\\\\')
+        || name.contains('\\')
         || name.chars().any(char::is_control)
     {
         return Err(bad("Invalid attachment filename"));
@@ -214,7 +214,7 @@ fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<AttachedFile,
     if text.is_empty() {
         return Err(bad("Empty text attachments are not supported"));
     }
-    if text.chars().any(|ch| ch == '\\0' || (ch.is_control() && !matches!(ch, '\\n' | '\\r' | '\\t' | '\\u{000C}'))) {
+    if text.chars().any(|ch| ch == '\0' || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t' | '\u{000C}'))) {
         return Err(bad("Text attachment contains binary control characters"));
     }
     let bytes = text.len();
