@@ -14,6 +14,7 @@ tauri-build = { version = "=2.4.0", features = [] }
 tauri = { version = "=2.8.0", features = ["tray-icon", "image-png"] }
 kira-host = { path = "../../rust/kira_host" }
 kira-app = { path = "../../rust/kira_app" }
+kira-ipc = { path = "../../rust/kira_ipc" }
 tauri-plugin-clipboard-manager = "=2.2.3"
 tauri-plugin-dialog = "=2.2.2"
 tauri-plugin-fs = "=2.3.0"
