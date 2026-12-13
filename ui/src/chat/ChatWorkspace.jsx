@@ -1173,8 +1173,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           conversationId: activeConversationRef.current
         });
         setStatusMessage(fa
-          ? "نوبت قبلی حذف شد؛ متن و پیوست‌ها برای ویرایش در کادر پیام قرار گرفتند."
-          : "Previous turn removed; its text and attachments are ready to edit.");
+          ? "متن و پیوست‌ها آمادهٔ ویرایش‌اند؛ تاریخچه تا زمان ارسال تغییر نمی‌کند."
+          : "Text and attachments are ready to edit; history stays unchanged until you send.");
         return;
       }
       setPendingEditTurn(null);
@@ -1594,7 +1594,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button> :
               <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
           </form>
-          {statusMessage && <div className="kira-composer-footer"><span>{statusMessage}</span>{restorableId && <button type="button" className="kira-dialog-action" disabled={isBusy} onClick={() => void restoreConversation(restorableId)}>{fa ? "واگرد" : "Undo"}</button>}</div>}
+          {(statusMessage || pendingEditTurn || restorableId) && <div className="kira-composer-footer">
+            <span>{statusMessage}</span>
+            {pendingEditTurn && <button type="button" className="kira-dialog-action" disabled={isBusy} onClick={() => {
+              setPendingEditTurn(null);
+              setStatusMessage(fa ? "ویرایش لغو شد؛ متن به‌عنوان پیام تازه ارسال می‌شود." : "Edit cancelled; the draft will be sent as a new message.");
+            }}>{fa ? "لغو ویرایش" : "Cancel edit"}</button>}
+            {restorableId && <button type="button" className="kira-dialog-action" disabled={isBusy} onClick={() => void restoreConversation(restorableId)}>{fa ? "واگرد" : "Undo"}</button>}
+          </div>}
         </GlassSurface>
       }
     </main>
