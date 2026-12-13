@@ -79,9 +79,11 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                 .get("character_id")
                 .and_then(Value::as_str)
                 .ok_or_else(|| fail("invalid_payload", "character_id required"))?;
-            let limit = r.payload.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+            let limit = (r.payload.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize).clamp(1, 50);
+            let offset = (r.payload.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize)
+                .min(kira_news::store::MAX_ITEMS_PER_CHARACTER as usize);
             let posts = list
-                .list_posts(c, limit)
+                .list_posts_page(c, limit, offset)
                 .map_err(|e| fail("news_unavailable", &e))?;
             let posts: Vec<Value> = posts
                 .into_iter()
@@ -92,7 +94,10 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                            "expires_at": p.expires_at, "region": p.region})
                 })
                 .collect();
-            Ok(json!({"posts": posts}))
+            let next_offset = offset.saturating_add(posts.len());
+            let has_more = posts.len() == limit
+                && next_offset < kira_news::store::MAX_ITEMS_PER_CHARACTER as usize;
+            Ok(json!({"posts": posts, "offset": offset, "next_offset": next_offset, "has_more": has_more}))
         }),
     )?;
     d.register(
