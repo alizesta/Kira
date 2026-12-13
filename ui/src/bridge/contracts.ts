@@ -96,6 +96,7 @@ export interface CommandPayloadMap {
     "conversation_id": string;
     "limit"?: number;
     "after_id"?: number;
+    "before_id"?: number;
   };
   "chat.delete_turn_messages": {
     "session_id": string;
