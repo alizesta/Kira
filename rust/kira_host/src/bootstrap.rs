@@ -309,18 +309,6 @@ pub fn default_mika() -> CharacterProfile {
     }
 }
 
-fn chat_database_path(data_dir: &Path) -> PathBuf {
-    let legacy = data_dir.join("kira_memory.sqlite3");
-    if legacy.is_file() {
-        return legacy;
-    }
-    let tauri = data_dir.join("chat.db");
-    if tauri.is_file() {
-        return tauri;
-    }
-    legacy
-}
-
 fn requested_active_character(data_dir: &Path) -> Option<String> {
     let raw = std::fs::read(data_dir.join("settings.json")).ok()?;
     let settings: Value = serde_json::from_slice(&raw).ok()?;
@@ -662,7 +650,7 @@ impl Host {
 
         // Share the legacy Python chat/memory database (schema v2) instead of creating a
         // parallel empty chat.db that would hide the user's existing conversations.
-        let store = Arc::new(SqliteChatStore::open(&chat_database_path(&cfg.data_dir))?);
+        let store = Arc::new(SqliteChatStore::open(&SqliteChatStore::preferred_path(&cfg.data_dir))?);
         let events = hub.subscribe();
         let table = Arc::new(vec![
             Route {
@@ -1039,25 +1027,9 @@ pub fn parse_value(s: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod legacy_profile_migration_tests {
-    use super::{chat_database_path, default_mika, deleted_character_ids, legacy_profile_seeds};
+    use super::{default_mika, deleted_character_ids, legacy_profile_seeds};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn chat_store_prefers_legacy_database_but_preserves_existing_tauri_store_as_fallback() {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("kira-chat-path-{}-{nonce}", std::process::id()));
-        fs::create_dir_all(&root).expect("temp data dir");
-        let legacy = root.join("kira_memory.sqlite3");
-        let tauri = root.join("chat.db");
-
-        fs::write(&tauri, b"existing Tauri database").expect("write Tauri database");
-        assert_eq!(chat_database_path(&root), tauri);
-        fs::write(&legacy, b"legacy Python database").expect("write legacy database");
-        assert_eq!(chat_database_path(&root), legacy);
-
-        fs::remove_dir_all(root).expect("remove temp data dir");
-    }
 
     #[test]
     fn imports_custom_profiles_and_honors_hidden_builtin_ids() {
