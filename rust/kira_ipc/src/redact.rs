@@ -66,3 +66,54 @@ pub fn redact(v: &mut Value) {
         _ => {}
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::{redact, is_secret_key, looks_like_local_path, LOCAL_PATH, REDACTED};
+    use serde_json::json;
+
+    #[test]
+    fn recursively_redacts_secret_keys_but_preserves_presence_flags() {
+        let mut value = json!({
+            "api_key": "canary-api-key",
+            "Authorization": "Bearer canary-token",
+            "nested": [{"refresh_token": "canary-refresh", "password": "canary-password"}],
+            "token_present": true,
+            "credential_configured": true,
+            "ordinary": "visible"
+        });
+        redact(&mut value);
+        assert_eq!(value["api_key"], REDACTED);
+        assert_eq!(value["Authorization"], REDACTED);
+        assert_eq!(value["nested"][0]["refresh_token"], REDACTED);
+        assert_eq!(value["nested"][0]["password"], REDACTED);
+        assert_eq!(value["token_present"], true);
+        assert_eq!(value["credential_configured"], true);
+        assert_eq!(value["ordinary"], "visible");
+    }
+
+    #[test]
+    fn local_paths_are_redacted_inside_nested_event_values() {
+        let mut value = json!({
+            "path": "A:\\Users\\Kira\\private.db",
+            "nested": ["/home/alize/private.txt"],
+            "unc": "\\\\server\\share\\secret"
+        });
+        redact(&mut value);
+        assert_eq!(value["path"], LOCAL_PATH);
+        assert_eq!(value["nested"][0], LOCAL_PATH);
+        assert_eq!(value["unc"], LOCAL_PATH);
+    }
+
+    #[test]
+    fn secret_key_normalization_handles_casing_and_separators() {
+        assert!(is_secret_key("api-key"));
+        assert!(is_secret_key("OPENAI_API_KEY"));
+        assert!(is_secret_key("refreshToken"));
+        assert!(!is_secret_key("api_key_present"));
+        assert!(!is_secret_key("token_masked"));
+        assert!(looks_like_local_path("C:\\Users\\someone\\file.txt"));
+        assert!(!looks_like_local_path("https://example.com/path"));
+    }
+}
