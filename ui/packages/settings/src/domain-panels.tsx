@@ -1112,8 +1112,8 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         <strong>{state.game_audio_active === true ? (fa ? "در حال اجرا" : "Running") : permissions.game_audio_loopback === true ? (fa ? "مجاز، غیرفعال" : "Allowed, idle") : permissions.game_audio_loopback === false ? (fa ? "غیرفعال طبق پروفایل" : "Disabled by profile") : (fa ? "نامشخص" : "Unavailable")}</strong>
       </div>
       <div className="kira-domain-stat">
-        <small>{fa ? "دریافت تصویر دسکتاپ" : "Desktop capture"}</small>
-        <strong>{state.capture_available === false ? (fa ? "در دسترس نیست" : "Unavailable") : state.capture_enabled === true ? (fa ? "فعال" : "Enabled") : (fa ? "غیرفعال" : "Disabled")}</strong>
+        <small>{fa ? "سرویس دریافت تصویر" : "Capture service"}</small>
+        <strong>{state.capture_available === true ? (fa ? "در دسترس" : "Available") : (fa ? "در دسترس نیست" : "Unavailable")}</strong>
       </div>
       <div className="kira-domain-stat">
         <small>Game Mode</small>
