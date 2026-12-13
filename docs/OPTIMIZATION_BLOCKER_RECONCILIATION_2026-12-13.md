@@ -27,9 +27,9 @@ The source branch was changing during this review. Concurrent changes were prese
 |---|---|---|---|---|
 | **KRP-032 — Qt window and OS services** | Implemented slices; Windows acceptance open | Tauri 2 native host, window/tray controls, clipboard, dialogs/filesystem, notifications, shortcuts and per-window capability manifests. | Full Tauri/UI build and real Windows validation of tray, DPI, drag/drop, clipboard, notifications and window lifecycle. | OPT-012–015, OPT-039 |
 | **KRP-035 — Tauri capabilities and release plumbing** | Partial; release infrastructure blocked | Capability hardening and restricted native surfaces exist. | `bundle.active` remains false; no verified signed updater endpoint/key/rollback flow. Normal install/start/update does not activate the documented KSE Supervisor path; documented startup guard script is absent. | OPT-013, OPT-020, OPT-031–035, OPT-039 |
-| **KRP-047 — Eye Vision, Perception and Game Mode** | Partial; integration gaps | One-shot capture, Eye stream worker/state/start/stop and a one-slot latest-frame mailbox; Game Audio loopback peak meter; matching IPC declarations and Settings controls. | No production consumer drains Eye frames into Core context; Vision UI state shape differs from Host response; Game Mode permissions are explicitly all false. Audio meter is not transcription/OCR/commentary. | OPT-012, OPT-014–015, OPT-023–024, OPT-033, OPT-039 |
+| **KRP-047 — Eye Vision, Perception and Game Mode** | Partial; active capture path bounded | One-shot capture is the only Vision input and is delivered as an explicit Chat attachment; Host enforces Eye Mode and privacy rules. The unconsumed EyeStream worker/IPC/UI was removed. Game Mode is status-only/default-deny and Game Audio cannot start without an owner. | Full model/Brain vision semantics and Windows capture acceptance remain open; Game Mode needs a reviewed owner/policy before any capability is enabled. | OPT-012, OPT-014–015, OPT-023–024, OPT-033, OPT-039 |
 | **KRP-048 — AIWU, News and Journal** | Backend implemented; AIWU UI parity incomplete | Guarded News collection, model-authored posts, scheduled refresh, `news.list` and `news.refresh`; refresh controls in Settings and Chat. | AIWU page only reloads stored items and still says live refresh is unavailable; Host list uses limit rather than cursor; article detail/body and full paging flow are not evidenced. | OPT-012, OPT-014–015, OPT-025, OPT-030, OPT-039 |
-| **KRP-049 — Kode, tools, projects and diagnostics** | Project/Kode/Provider slices implemented; MCP execution partial | Project CRUD/selection, Kode scoped execution and approval, diagnostics; Provider/route registry CRUD and switching for Ollama/Gemini plus custom OpenAI-compatible/Anthropic drivers. MCP stdio launch/handshake/tool discovery and allow/deny filtering exist. | Host MCP tool invocation and owner approval remain unavailable; HTTP MCP unsupported. Corrupt Provider registry silently falls back to empty state; provider deletion must prove secret retirement; route/provider ID contracts need tests. | OPT-012–013, OPT-015, OPT-025, OPT-031–033, OPT-039 |
+| **KRP-049 — Kode, tools, projects and diagnostics** | Project/Kode/Provider slices implemented; MCP execution integrated for stdio | Project CRUD/selection, Kode scoped execution and approval, diagnostics; Provider/route registry CRUD and switching for Ollama/Gemini plus custom OpenAI-compatible/Anthropic drivers. MCP stdio launch/handshake/tool discovery and allow/deny filtering; Chat ToolFactory tools/call now uses Capability Broker and shared owner approval. | HTTP MCP unsupported; full Rust/UI/Windows verification and malicious-server/replay/stale-grant tests remain open. Provider secret lifecycle and ID contract tests remain part of OPT-025/031–033. | OPT-012–013, OPT-015, OPT-025, OPT-031–033, OPT-039 |
 | **KRP-050 — Memory, Gallery and routes** | Memory slice implemented; Gallery partial | Core-backed Memory list/add/update/delete/forget; static portrait lightbox. | Gallery is a fixed list of three bundled portraits, not a dynamic user-media Gallery/API. Memory “load more” is client-side slicing, not server pagination. | OPT-011–012, OPT-021–022, OPT-026, OPT-030, OPT-039 |
 | **KRP-053 — Deterministic/offline Web UI** | Partial; Tauri reproducibility open | UI lockfile, pinned Node/npm metadata, relative Vite assets, local fonts and restrictive CSP. | Separate `ui/src-tauri/Cargo.lock` is absent; bundle is disabled; clean/offline install/build/launch acceptance not demonstrated. | OPT-001, OPT-009, OPT-013, OPT-027, OPT-039 |
 | **KRP-061 — Remaining legacy UI slice** | **Superseded** | Later KRP-066–069 cutover removed the former Qt/PySide application UI/runtime from the current product tree. Remaining Python is the narrow optional Piper adapter/setup and tooling, not a second application Core. | Keep final installed-package proof that Qt/PySide is absent and Python is not a required application Core dependency. | OPT-002, OPT-007, OPT-039–040 |
@@ -37,18 +37,15 @@ The source branch was changing during this review. Concurrent changes were prese
 
 ## Concrete source findings
 
-### Vision, Eye Stream and Game Mode
+### Vision capture and Game Mode — superseding update 2026-12-13
 
-- `rust/kira_host/src/capture.rs`: consent-gated, bounded one-shot foreground-window capture.
-- `rust/kira_host/src/eye_stream.rs`: worker, freshness/privacy/budget controls, start/stop/state and latest-frame mailbox.
-- `rust/kira_host/src/game_audio.rs`: CPAL/WASAPI loopback that retains a peak level, not audio samples.
-- `rust/kira_host/src/device.rs`: registers capture, Eye stream and Game Audio commands.
-- `ui/src/bridge/contracts.ts` and `ui/packages/settings/src/domain-panels.tsx`: corresponding UI contracts/controls.
+- `rust/kira_host/src/capture.rs` remains the bounded one-shot foreground-window capture adapter.
+- The unused `rust/kira_host/src/eye_stream.rs` worker and `eye_stream.*` / `vision.cancel_session` IPC/UI/schema surface were removed because no production consumer drained its latest-frame mailbox.
+- `vision.capture_attachment` now requires `desktop_vision_enabled=true`, explicit user confirmation, and existing allow/block/freshness budget checks. ChatWorkspace refreshes Host state before capture and sends the result as a Chat attachment.
+- `vision.get_state` now includes `eye_mode_enabled`; Settings derives the Vision capture permission from service availability plus the Eye Mode setting.
+- Game Mode remains status-only/default-deny with `reason=no_game_mode_owner`; Host rejects `game_audio.start` and the Settings panel exposes no audio start control while denied.
 
-Three gaps remain:
-1. `EyeStream::take_frame` is defined and unit-tested, but no production caller drains the mailbox. The Host exposes stream state/start/stop, not delivery to Brain/Chat/Vision context.
-2. Host `vision.get_state` returns `settings`, `capture_available` and `vision_mode`. The Settings `VisionPanel` expects fields such as `eye_mode_enabled`, nested `permissions`, `monitor_id`, `interval_seconds` and `frames_per_minute`. Host persistence uses keys such as `desktop_vision_enabled`, `desktop_vision_monitor_id` and `eye_live_min_interval_seconds`; no normalization into the UI shape was found. Reload/remount can therefore show stale or unavailable state.
-3. `game_mode.permissions` returns `allowed:false`, `capture:false`, `ocr:false`, `commentary:false`. Keep Game Mode unavailable until the real policy and workflow exist.
+Remaining gaps are full model/Brain vision semantics, supported-Windows capture validation and a future reviewed Game Mode owner/policy. The old EyeStream mailbox gap is closed by removal, not by introducing a second frame-delivery path.
 
 The commit message for `e03ce913bbf362a74f1ef3e04784d9d61bfb5782` records 38 Host library tests passing, including six new tests. This is historical commit evidence, not a current rerun. No Windows capture/loopback test was executed here.
 
@@ -62,6 +59,7 @@ The commit message for `e03ce913bbf362a74f1ef3e04784d9d61bfb5782` records 38 Hos
 
 ### Providers, Kode and MCP
 
+- 2026-12-13 superseding update: MCP stdio `tools/call` is now exposed through Chat's existing ToolFactory and routed through the Capability Authorizer/ExecutionBroker. Action/sensitive tools require the shared ApprovalBoard/`coding.approve` path; read tools remain read-only. Input schemas/arguments/results are bounded, invalid schemas fail closed, external results are tainted and requests support cancellation. HTTP transport remains unsupported.
 - `rust/kira_host/src/providers.rs` now owns a persistent user route registry, Provider/route CRUD, planner routes and runtime switching for built-in Ollama/Gemini and custom OpenAI-compatible/Anthropic drivers.
 - `RouteRegistry::open` falls back to an empty registry if JSON is malformed; a later save risks overwriting the old registry. This must become explicit recoverable corruption handling.
 - `providers.remove_provider` removes the registry item and routes; deletion/retirement of that Provider's Settings secret must be verified as part of the same lifecycle.
