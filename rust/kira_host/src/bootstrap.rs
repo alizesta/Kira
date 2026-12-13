@@ -184,6 +184,9 @@ impl Host {
         // audio devices during startup; a session opens only after an explicit request.
         let voice_service = VoiceRuntimeService::new()
             .with_settings(settings_handle.clone())
+            .with_live_transport_factory(Arc::new(
+                crate::voice_live::HostGeminiLiveTransportFactory,
+            ))
             .with_crash_evidence(crash_evidence.clone());
         let voice = voice_service.handle();
         let device_inventory_service =
