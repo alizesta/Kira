@@ -937,6 +937,7 @@ mod path_selection_tests {
         let messages: i64 = migrated.query_row("SELECT count(*) FROM messages", [], |row| row.get(0)).unwrap();
         let conversations: i64 = migrated.query_row("SELECT count(*) FROM conversations", [], |row| row.get(0)).unwrap();
         assert_eq!((messages, conversations), (1, 1));
+        drop(migrated);
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
 
@@ -977,6 +978,7 @@ mod path_selection_tests {
         assert_eq!(version, 2);
         assert_eq!(receipt_table, 1);
         assert_eq!(content, "v1 message");
+        drop(upgraded);
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
 
@@ -1002,6 +1004,7 @@ mod path_selection_tests {
         let version: i64 = unchanged.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
         assert_eq!(columns, 2);
         assert_eq!(version, 0);
+        drop(unchanged);
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
 
