@@ -2442,6 +2442,40 @@ mod tests {
     }
 
     #[test]
+    fn secret_canary_never_appears_in_settings_reads_exports_events_or_errors() {
+        const CANARY: &[u8] = b"kira-secret-canary-7f3c2a";
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(MemoryRepository::default(), Some(events));
+        service.set_secret("tavily_api_key", CANARY, None).expect("store canary");
+
+        let read = service.get("tavily_api_key", None).expect("read presence only");
+        assert_eq!(read, serde_json::json!({"configured": true}));
+        let export = service.export();
+        let events = log.0.lock().expect("event log").clone();
+        let surfaces = [
+            read.to_string(),
+            export.to_string(),
+            serde_json::to_string(&events).expect("serialize settings events"),
+            service.catalog().to_string(),
+        ];
+        for surface in surfaces {
+            assert!(!surface.contains(std::str::from_utf8(CANARY).unwrap()));
+        }
+
+        let mut denied = SettingsService::open(
+            MemoryRepository::default(),
+            TestSecrets,
+            DenyAll,
+            schema(),
+            None,
+        ).expect("denied service");
+        let error = denied.set_secret("tavily_api_key", CANARY, None).unwrap_err();
+        assert_eq!(error, SettingsError::Unauthorized);
+        assert!(!format!("{error:?}").contains(std::str::from_utf8(CANARY).unwrap()));
+    }
+
+    #[test]
     fn reprotect_secrets_is_atomic_and_reports_only_secret_paths() {
         let mut service = open_service(MemoryRepository::default(), None);
         service.set_secret("tavily_api_key", b"canary-rotate-credential", None)
