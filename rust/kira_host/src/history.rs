@@ -148,19 +148,15 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
                 .get("limit")
                 .and_then(Value::as_u64)
                 .unwrap_or(200) as usize;
-            let after = r
-                .payload
-                .get("after_id")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let msgs = store
-                .messages(
-                    text(r, "character_id")?,
-                    text(r, "conversation_id")?,
-                    limit,
-                    after,
-                )
-                .map_err(|_| bad("Unknown conversation"))?;
+            let character = text(r, "character_id")?;
+            let conversation = text(r, "conversation_id")?;
+            let msgs = if let Some(before) = r.payload.get("before_id").and_then(Value::as_i64) {
+                store.messages_before(character, conversation, limit, before)
+            } else {
+                let after = r.payload.get("after_id").and_then(Value::as_i64).unwrap_or(0);
+                store.messages(character, conversation, limit, after)
+            }
+            .map_err(|_| bad("Unknown conversation"))?;
             Ok(json!({"messages": msgs}))
         }),
     )
