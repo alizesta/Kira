@@ -283,9 +283,43 @@ fn legacy_profile_seeds_internal(
 
 #[cfg(test)]
 mod tests {
-    use super::{default_mika, deleted_character_ids, legacy_profile_seeds};
+    use super::{default_mika, default_ren, deleted_character_ids, existing_profile_ids, legacy_profile_metadata_seeds, legacy_profile_seeds};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn metadata_only_migration_updates_existing_profiles_without_resurrecting_deleted_ones() {
+        use std::collections::HashSet;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-profile-metadata-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        fs::write(
+            root.join("settings.json"),
+            r#"{
+                "characters": [
+                    {"id": "ren", "name": "Ren", "avatar": "characters/ren/avatar.webp"},
+                    {"id": "custom_123", "name": "Research Helper", "avatar": "characters/custom_123/avatar.webp", "gender": "female"},
+                    {"id": "new_legacy", "name": "Should Not Reappear", "avatar": "legacy.png"}
+                ]
+            }"#,
+        ).expect("write legacy settings");
+        let existing = HashSet::from(["ren".to_owned(), "custom_123".to_owned()]);
+        let deleted = HashSet::from(["ren".to_owned()]);
+        let mut seeds = vec![default_ren(), default_mika()];
+        legacy_profile_metadata_seeds(&root, &deleted, &existing, &mut seeds);
+
+        assert!(!seeds.iter().any(|profile| profile.id == "new_legacy"));
+        assert!(seeds.iter().any(|profile| profile.id == "custom_123"));
+        let custom = seeds.iter().find(|profile| profile.id == "custom_123").unwrap();
+        assert_eq!(custom.extra["avatar"], "characters/custom_123/avatar.webp");
+        assert_eq!(custom.extra["gender"], "female");
+
+        let profiles_path = root.join("profiles.json");
+        fs::write(&profiles_path, r#"{"profiles":[{"id":"kira"},{"id":"custom_123"}]}"#).unwrap();
+        assert_eq!(existing_profile_ids(&profiles_path), existing);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
 
     #[test]
     fn imports_custom_profiles_and_honors_hidden_builtin_ids() {
