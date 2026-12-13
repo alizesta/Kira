@@ -1,6 +1,10 @@
-//! Nonce-bound startup health and clean-shutdown acknowledgement for the
-//! Windows startup guard. The Tauri host calls mark_healthy only after its
-//! first event-loop health point and mark_clean_shutdown after Runtime teardown.
+//! Optional nonce-bound startup health and clean-shutdown acknowledgement.
+//!
+//! Tauri calls `mark_healthy` after its first event-loop health point and
+//! `mark_clean_shutdown` after Runtime teardown. A launcher activates the external
+//! handshake only by supplying all `KIRA_STARTUP_*` environment values. The standard
+//! `start_kira.bat` launcher supplies none and does not wait for a health file; in that
+//! supported path these calls only advance the in-process lifecycle and return `false`.
 
 use kira_app::Service;
 use kira_core::boundary::IntoEnvelope;
