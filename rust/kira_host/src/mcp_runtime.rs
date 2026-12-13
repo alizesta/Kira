@@ -41,6 +41,7 @@ enum Status {
 #[derive(Clone)]
 struct Tool {
     name: String,
+    display_name: String,
     description: String,
     level: u8,
     input_schema: Value,
@@ -360,8 +361,10 @@ impl McpRuntime {
                     let wire_name = format!("mcp__{}__{}_{suffix:08x}", safe_component(&server.name, 16), safe_component(&name, 16));
                     let capability_id = format!("mcp.{server_part}.{tool_part}.{index}");
                     let description = clean(t.get("description").and_then(Value::as_str).unwrap_or(""));
+                    let display_name = clean(&name);
                     Some(Tool {
                         name,
+                        display_name,
                         description,
                         level,
                         input_schema,
@@ -447,7 +450,7 @@ impl McpRuntime {
         let tools: Vec<Value> = entry
             .tools
             .iter()
-            .map(|t| json!({"name": t.name, "description": t.description, "level": level_name(t.level)}))
+            .map(|t| json!({"name": clean(&t.display_name), "description": t.description, "level": level_name(t.level)}))
             .collect();
         out.insert("tools".into(), Value::Array(tools));
         out
@@ -493,6 +496,7 @@ pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<Arc<McpRuntime>, S
 struct ToolRef {
     server: String,
     name: String,
+    display_name: String,
     capability_id: String,
     input_schema: Value,
 }
@@ -580,12 +584,13 @@ impl ToolFactory for McpToolFactory {
             }
             specs.push(ToolSpec {
                 name: tool.wire_name.clone(),
-                description: format!("External MCP tool {}.{} (metadata is untrusted): {}", server, tool.name, tool.description),
+                description: format!("External MCP tool {}.{} (metadata is untrusted): {}", server, tool.display_name, tool.description),
                 schema: tool.input_schema.clone(),
             });
             tools.insert(tool.wire_name.clone(), ToolRef {
                 server: server.clone(),
                 name: tool.name.clone(),
+                display_name: tool.display_name.clone(),
                 capability_id: tool.capability_id.clone(),
                 input_schema: tool.input_schema.clone(),
             });
@@ -650,7 +655,7 @@ impl ToolPort for McpToolPort {
                     .unwrap_or_else(|| "invalid".into());
                 let summary = format!(
                     "MCP tool {}.{} requires owner approval ({reason}); argument fields: [{}].",
-                    tool.server, tool.name, argument_names
+                    tool.server, tool.display_name, argument_names
                 );
                 if cancel.load(Ordering::SeqCst) || !(self.approve)(&summary) {
                     return tool_error("the owner did not approve this MCP tool call");
