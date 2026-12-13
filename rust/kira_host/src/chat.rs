@@ -162,7 +162,7 @@ const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TURN_FILE_TEXT_BYTES: usize = 3 * 1024 * 1024;
-const MAX_ATTACHMENT_JSON_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ATTACHMENT_JSON_BYTES: usize = 8 * 1024 * 1024 - 4 * 1024;
 const MAX_ATTACHMENT_NAME_BYTES: usize = 255;
 const SUPPORTED_TEXT_EXTENSIONS: &[&str] = &[
     ".txt", ".md", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".log", ".py", ".pyi",
@@ -1143,8 +1143,12 @@ const MAX_KEPT_BYTES: usize = 8 * 1024 * 1024;
 impl ChatService {
     /// Keep turn attachments in `path` across restarts. Loads what is there; a damaged file is ignored.
     pub fn with_attachment_file(&self, path: std::path::PathBuf) {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text) {
+        let within_limit = std::fs::metadata(&path)
+            .map(|metadata| metadata.len() <= MAX_KEPT_BYTES as u64)
+            .unwrap_or(false);
+        if within_limit {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text) {
                 let mut keep = lock(&self.turn_attachments);
                 for r in rows.iter().take(MAX_KEPT_TURNS) {
                     let f = |i: &str| r.get(i).and_then(Value::as_str).map(str::to_owned);
@@ -1155,6 +1159,7 @@ impl ChatService {
                         keep.push_back((t, c, String::new(), a.clone()));
                     }
                 }
+            }
             }
         }
         *lock(&self.attachments_file) = Some(path);
@@ -1271,23 +1276,37 @@ mod worker_spawn_tests {
 
 #[cfg(test)]
 mod attachment_bound_tests {
-    use super::{checked_file_text, MAX_FILE_TEXT_BYTES, MAX_TURN_FILE_TEXT_BYTES};
+    use super::{
+        checked_attachment_name, checked_file_text, MAX_FILE_TEXT_BYTES,
+        MAX_TURN_FILE_TEXT_BYTES,
+    };
     use serde_json::json;
 
     #[test]
     fn text_attachments_are_bounded_per_file_and_per_message() {
         let mut total = 0;
-        assert_eq!(checked_file_text(&json!({"text":"hello"}), &mut total).unwrap(), "hello");
+        let file = checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut total).unwrap();
+        assert_eq!(file.name, "notes.txt");
+        assert_eq!(file.text, "hello");
         assert_eq!(total, 5);
 
-        let oversized = json!({"text": "x".repeat(MAX_FILE_TEXT_BYTES + 1)});
+        let oversized = json!({"name":"large.txt","text": "x".repeat(MAX_FILE_TEXT_BYTES + 1)});
         let mut oversized_total = 0;
         assert!(checked_file_text(&oversized, &mut oversized_total).is_err());
 
         let mut total = 0;
         let chunk = "x".repeat(MAX_TURN_FILE_TEXT_BYTES / 2 + 1);
-        assert!(checked_file_text(&json!({"text":chunk.clone()}), &mut total).is_ok());
-        assert!(checked_file_text(&json!({"text":chunk}), &mut total).is_err());
+        assert!(checked_file_text(&json!({"name":"first.txt","text":chunk.clone()}), &mut total).is_ok());
+        assert!(checked_file_text(&json!({"name":"second.txt","text":chunk}), &mut total).is_err());
+    }
+
+    #[test]
+    fn rejects_unsupported_extensions_paths_and_binary_control_bytes() {
+        assert!(checked_file_text(&json!({"name":"payload.exe","text":"hello"}), &mut 0).is_err());
+        assert!(checked_file_text(&json!({"name":"../notes.txt","text":"hello"}), &mut 0).is_err());
+        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello\\0world"}), &mut 0).is_err());
+        assert!(checked_attachment_name("C:\\temp\\notes.txt").is_err());
+        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut 0).is_ok());
     }
 }
 
