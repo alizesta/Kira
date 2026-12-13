@@ -50,3 +50,23 @@ impl LiveVoiceTransportFactory for HostGeminiLiveTransportFactory {
         Ok(Box::new(HostGeminiLiveTransport(transport)))
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kira_app::voice::GeminiLiveConfig;
+
+    #[test]
+    fn bridge_initialization_failure_is_mapped_to_the_safe_voice_error() {
+        let result = HostGeminiLiveTransportFactory.start(GeminiLiveConfig {
+            api_key: String::new(),
+            setup_payload: r#"{"setup":{}}"#.into(),
+            input_device: String::new(),
+            output_device: String::new(),
+            mic_gain: 1.0,
+            output_gain: 1.0,
+        });
+        assert!(matches!(result, Err(VoiceError::LiveInitializationFailed)));
+    }
+}
