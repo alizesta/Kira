@@ -315,9 +315,6 @@ impl Workspace {
         }
         let mut hits = Vec::new();
         for rel in self.list(MAX_SNAPSHOT_FILES)? {
-            let Ok(path) = self.resolve(&rel) else {
-                continue;
-            };
             let Ok(text) = self.read(&rel, 256 * 1024) else {
                 continue;
             };
