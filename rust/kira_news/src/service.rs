@@ -24,6 +24,7 @@ pub struct NewsService {
     generator: Arc<dyn PostGenerator>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     refreshing: Mutex<BTreeSet<String>>,
+    last_reports: Mutex<std::collections::BTreeMap<String, RefreshReport>>,
     /// Model inference is serialized across characters (no three simultaneous loads).
     generation: Mutex<()>,
     scheduler_stop: Arc<(Mutex<bool>, Condvar)>,
@@ -50,6 +51,7 @@ impl NewsService {
             generator,
             clock,
             refreshing: Mutex::new(BTreeSet::new()),
+            last_reports: Mutex::new(std::collections::BTreeMap::new()),
             generation: Mutex::new(()),
             scheduler_stop: Arc::new((Mutex::new(false), Condvar::new())),
             scheduler: Mutex::new(None),
@@ -77,17 +79,25 @@ impl NewsService {
     }
 
     /// Characters whose last refresh is older than `interval_secs` (never refreshed counts as due).
-    pub fn due(&self, now: f64, interval_secs: f64) -> Vec<&'static str> {
-        CHARACTERS
-            .iter()
-            .copied()
-            .filter(|c| {
-                self.store
-                    .status(c)
-                    .map(|(at, _, _)| now - at >= interval_secs)
-                    .unwrap_or(false)
-            })
-            .collect()
+    pub fn due(&self, now: f64, interval_secs: f64) -> Result<Vec<&'static str>, String> {
+        let mut due = Vec::new();
+        for character in CHARACTERS {
+            let (last_refresh, _, _) = self.store.status(character)?;
+            if now - last_refresh >= interval_secs {
+                due.push(character);
+            }
+        }
+        Ok(due)
+    }
+
+    /// Most recent completed in-process refresh report, including failures that could not be
+    /// persisted to the News database.
+    pub fn last_report(&self, character: &str) -> Option<RefreshReport> {
+        self.last_reports
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(character)
+            .cloned()
     }
 
     /// Starts one tracked scheduler. Its condition variable makes shutdown immediate instead
@@ -121,8 +131,15 @@ impl NewsService {
                     }
                     let Some(me) = weak.upgrade() else { break };
                     let now = (me.clock)();
-                    for character in me.due(now, interval_secs) {
-                        me.refresh_async(character);
+                    match me.due(now, interval_secs) {
+                        Ok(characters) => {
+                            for character in characters {
+                                me.refresh_async(character);
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("Kira News scheduler could not read refresh status: {error}");
+                        }
                     }
                 }));
                 if outcome.is_err() {
@@ -159,13 +176,21 @@ impl NewsService {
             .name(format!("kira-news-{c}"))
             .spawn(move || {
                 let outcome = catch_unwind(AssertUnwindSafe(|| me.refresh_character(&c)));
-                if outcome.is_err() {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|duration| duration.as_secs_f64())
-                        .unwrap_or(0.0);
-                    let _ = me.store.record_refresh(&c, 0, "News worker failed unexpectedly", now);
-                }
+                let report = match outcome {
+                    Ok(report) => report,
+                    Err(_) => {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|duration| duration.as_secs_f64())
+                            .unwrap_or(0.0);
+                        let _ = me.store.record_refresh(&c, 0, "News worker failed unexpectedly", now);
+                        RefreshReport {
+                            posts: 0,
+                            errors: vec!["News worker failed unexpectedly".to_owned()],
+                        }
+                    }
+                };
+                me.last_reports.lock().unwrap_or_else(|p| p.into_inner()).insert(c.clone(), report);
                 // A panic must never leave the character permanently marked refreshing.
                 me.refreshing.lock().unwrap_or_else(|p| p.into_inner()).remove(&c);
             });
@@ -226,36 +251,40 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
         }
         match self.store.unprocessed(c, PENDING_LIMIT) {
             Ok(pending) if !pending.is_empty() => {
-                let existing: Vec<(String, String)> = self
-                    .store
-                    .list_posts(c, 10, now)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|p| (p.title, p.summary))
-                    .collect();
-                let (system, user) = build_prompts(c, &pending, &existing, "");
-                let result = self
-                    .generate(c, &system, &user)
-                    .and_then(|g| prepare_posts(&pending, &g))
-                    .and_then(|posts| {
-                        let n = if posts.is_empty() {
-                            0
-                        } else {
-                            self.store.upsert_items(c, &posts, "", now)?
-                        };
-                        let urls: Vec<String> = pending.iter().map(|p| p.url.clone()).collect();
-                        self.store.mark_processed(c, &urls)?;
-                        Ok(n)
-                    });
-                match result {
-                    Ok(n) => count = n,
-                    Err(e) => errors.push(format!("Post generation: {e}")),
+                match self.store.list_posts(c, 10, now) {
+                    Ok(existing_posts) => {
+                        let existing: Vec<(String, String)> = existing_posts
+                            .into_iter()
+                            .map(|post| (post.title, post.summary))
+                            .collect();
+                        let (system, user) = build_prompts(c, &pending, &existing, "");
+                        let result = self
+                            .generate(c, &system, &user)
+                            .and_then(|generated| prepare_posts(&pending, &generated))
+                            .and_then(|posts| {
+                                let count = if posts.is_empty() {
+                                    0
+                                } else {
+                                    self.store.upsert_items(c, &posts, "", now)?
+                                };
+                                let urls: Vec<String> = pending.iter().map(|post| post.url.clone()).collect();
+                                self.store.mark_processed(c, &urls)?;
+                                Ok(count)
+                            });
+                        match result {
+                            Ok(n) => count = n,
+                            Err(error) => errors.push(format!("Post generation: {error}")),
+                        }
+                    }
+                    Err(error) => errors.push(format!("store read: {error}")),
                 }
             }
             Ok(_) => {}
             Err(e) => errors.push(format!("store: {e}")),
         }
-        let _ = self.store.record_refresh(c, count, &errors.join("; "), now);
+        if let Err(error) = self.store.record_refresh(c, count, &errors.join("; "), now) {
+            errors.push(format!("store write: {error}"));
+        }
         RefreshReport {
             posts: count,
             errors,
