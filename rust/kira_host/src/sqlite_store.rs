@@ -250,6 +250,35 @@ impl SqliteChatStore {
 }
 
 impl SqliteChatStore {
+    /// Return the page immediately older than `before_id`, preserving chronological display order.
+    pub fn messages_before(
+        &self,
+        character: &str,
+        conversation: &str,
+        limit: usize,
+        before_id: i64,
+    ) -> Result<Vec<Value>, String> {
+        if before_id <= 0 || !self.owns(character, conversation)? {
+            return Err("unknown conversation or invalid cursor".into());
+        }
+        let con = self.con();
+        let mut statement = con
+            .prepare("SELECT id, role, content, status, created_at FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id<? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
+            .map_err(e)?;
+        let rows = statement
+            .query_map(params![character, conversation, before_id, limit.clamp(1, 2000) as i64], |row| {
+                Ok(json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "role": row.get::<_, String>(1)?,
+                    "content": row.get::<_, String>(2)?,
+                    "status": row.get::<_, String>(3)?,
+                    "created_at": row.get::<_, Option<String>>(4)?
+                }))
+            })
+            .map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
     fn insert(
         &self,
         character: &str,
@@ -539,6 +568,34 @@ mod path_selection_tests {
         assert!(remaining.iter().any(|message| message["content"] == "answer"));
         assert!(!remaining.iter().any(|message| message["content"] == "question"));
 
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
+    #[test]
+    fn messages_before_cursor_pages_older_history_without_overlap() {
+        use serde_json::json;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-cursor-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let store = SqliteChatStore::open(root.join("chat.db")).expect("open test database");
+        store.create_conversation("kira", "conv-1", "", &json!({})).unwrap();
+        for index in 1..=5 {
+            store.append_turn("kira", "conv-1", "user", &format!("message-{index}"), &format!("turn-{index}")).unwrap();
+        }
+        let newest = store.messages("kira", "conv-1", 2, 0).unwrap();
+        assert_eq!(newest[0]["content"], "message-4");
+        assert_eq!(newest[1]["content"], "message-5");
+        let cursor = newest[0]["id"].as_i64().unwrap();
+        let older = store.messages_before("kira", "conv-1", 2, cursor).unwrap();
+        assert_eq!(older[0]["content"], "message-2");
+        assert_eq!(older[1]["content"], "message-3");
+        let older_cursor = older[0]["id"].as_i64().unwrap();
+        let oldest = store.messages_before("kira", "conv-1", 2, older_cursor).unwrap();
+        assert_eq!(oldest.len(), 1);
+        assert_eq!(oldest[0]["content"], "message-1");
+        assert!(store.messages_before("ren", "conv-1", 2, cursor).is_err());
         drop(store);
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
