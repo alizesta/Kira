@@ -10,8 +10,9 @@ use kira_app::settings::{
 use kira_app::RuntimeBuilder;
 use kira_app::research::{
     ResearchError, ResearchLimits, ResearchScope, ResearchStatus, ResearchStore, SearchHit,
-    SearchKind, SqliteResearchRepository,
+    SearchKind,
 };
+use kira_host::research_store::SqliteResearchRepository;
 use kira_app::skills::{SharedSkillService, SkillSettings};
 use kira_core::kernel::{
     Clock, ConversationId, ManualClock, MonotonicClock, RequestId, SessionId,
@@ -576,7 +577,7 @@ fn open_test_settings(path: &Path) -> SettingsService<
     TestSecretStore,
     AllowSettingsMutations,
 > {
-    let schema = SettingsSchema::from_json(include_str!("../settings_schema_v12.json")).unwrap();
+    let schema = SettingsSchema::from_json(include_str!("../../kira_app/settings_schema_v12.json")).unwrap();
     SettingsService::open(
         JsonFileSettingsRepository::new(path),
         TestSecretStore,
