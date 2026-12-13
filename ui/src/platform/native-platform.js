@@ -12,7 +12,7 @@ const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 
 function tauriApi() {
-  return typeof window === "undefined" ? null : window.__TAURI__ || null;
+  return typeof window === "undefined" ? null : /** @type {any} */ (window).__TAURI__ || null;
 }
 
 export function getCurrentWindow() {
@@ -81,7 +81,7 @@ function fileNameFromPath(path) {
 }
 
 function isSupportedAttachment(name) {
-  const input = document.querySelector("input.kira-file-input");
+  const input = /** @type {HTMLInputElement | null} */ (document.querySelector("input.kira-file-input"));
   const accepted = String(input?.accept || "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
   if (!accepted.length) return true;
   const dot = name.lastIndexOf(".");
@@ -124,7 +124,7 @@ async function filesFromNativePaths(paths) {
       continue;
     }
     totalBytes += size;
-    files.push(new File([bytes], name));
+    files.push(new File([/** @type {BlobPart} */ (bytes)], name));
   }
   return files;
 }
@@ -237,7 +237,7 @@ export function installNativePlatform() {
     const modified = event.ctrlKey || event.metaKey;
     if (modified && !event.altKey && event.key.toLowerCase() === "l") {
       event.preventDefault();
-      document.querySelector("textarea[aria-label]")?.focus();
+      /** @type {HTMLElement | null} */ (document.querySelector("textarea[aria-label]"))?.focus();
       return;
     }
     if (modified && !event.altKey && !blockingEdit && event.key === ",") {
@@ -254,7 +254,7 @@ export function installNativePlatform() {
       const stop = document.querySelector(".kira-send-button.is-stop");
       if (stop) {
         event.preventDefault();
-        stop.click();
+        /** @type {HTMLElement} */ (stop).click();
       }
     }
   };
