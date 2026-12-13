@@ -556,6 +556,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const characterId = chosen.id;
       setActiveCharacterId(characterId);
       activeCharacterRef.current = characterId;
+      onActiveCharacterChange?.(characterId);
 
       const sessions = listOf(sessionResult);
       let session = sessions.find(item =>
@@ -814,6 +815,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     try {
       const activatedCharacter = await call("character.set_active", { character_id: characterId }, characterId);
       if (activatedCharacter === false || activatedCharacter?.success === false) throw new Error(fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
+      // Host is the durable owner; synchronize both UI read models as soon as it confirms.
+      setActiveCharacterId(characterId);
+      activeCharacterRef.current = characterId;
+      onActiveCharacterChange?.(characterId);
       const sessionResult = await call("session.list", {});
       const sessions = listOf(sessionResult);
       let session = sessions.find(item =>
@@ -827,8 +832,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       }
       const nextSessionId = String(session?.session_id || "");
       if (!nextSessionId) throw new Error(fa ? "نشست شخصیت فعال نشد." : "Could not activate the character session.");
-      setActiveCharacterId(characterId);
-      activeCharacterRef.current = characterId;
       setPendingEditTurn(null);
       setDraft("");
       setAttachments([]);
