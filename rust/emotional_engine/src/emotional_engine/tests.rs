@@ -95,6 +95,17 @@ fn epoch_state_with_empty_maps_still_recovers_energy_and_relationship() {
 }
 
 #[test]
+fn snapshot_restore_clamps_small_future_clock_skew_and_rejects_large_skew() {
+    let source = EmotionalEngine::new(100.0005).unwrap();
+    let payload = source.to_state_json().unwrap();
+    let restored = EmotionalEngine::from_state_json(&payload, 100.0).unwrap();
+    assert_eq!(restored.state_updated_at(), 100.0);
+
+    let too_far = EmotionalEngine::new(100.01).unwrap().to_state_json().unwrap();
+    assert!(EmotionalEngine::from_state_json(&too_far, 100.0).is_err());
+}
+
+#[test]
 fn constructor_rejects_invalid_timestamps_instead_of_defaulting_to_epoch() {
     for invalid in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(EmotionalEngine::new(invalid).is_err(), "{invalid}");
