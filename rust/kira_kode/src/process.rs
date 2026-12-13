@@ -1,7 +1,7 @@
 //! One bounded process runner: scrubbed environment, no stdin, merged output kept as a bounded
 //! tail, deadline + cancel polling, whole process-tree termination.
 use std::collections::VecDeque;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -82,8 +82,8 @@ fn drain(
     cap: usize,
     observer: ProcessExitObserver,
     worker_name: &'static str,
-) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
+) -> io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new().name(worker_name.to_owned()).spawn(move || {
         let _exit_guard = ProcessWorkerExitGuard { observer, worker_name };
         let mut block = [0u8; 8192];
         while let Ok(n) = r.read(&mut block) {
@@ -181,10 +181,26 @@ pub fn run_with_exit_observer(
     let ring = Arc::new(Mutex::new(Ring::default()));
     let mut readers = Vec::new();
     if let Some(o) = child.stdout.take() {
-        readers.push(drain(o, ring.clone(), max_capture, Arc::clone(&observer), "kode_stdout_reader"));
+        match drain(o, ring.clone(), max_capture, Arc::clone(&observer), "kode_stdout_reader") {
+            Ok(reader) => readers.push(reader),
+            Err(error) => {
+                let code = kill_tree(&mut child);
+                report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
+                for reader in readers.drain(..) { let _ = reader.join(); }
+                return Output { exit: Exit::SpawnFailed(error.kind().to_string()), tail: String::new(), truncated: false };
+            }
+        }
     }
     if let Some(e) = child.stderr.take() {
-        readers.push(drain(e, ring.clone(), max_capture, Arc::clone(&observer), "kode_stderr_reader"));
+        match drain(e, ring.clone(), max_capture, Arc::clone(&observer), "kode_stderr_reader") {
+            Ok(reader) => readers.push(reader),
+            Err(error) => {
+                let code = kill_tree(&mut child);
+                report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
+                for reader in readers.drain(..) { let _ = reader.join(); }
+                return Output { exit: Exit::SpawnFailed(error.kind().to_string()), tail: String::new(), truncated: false };
+            }
+        }
     }
     let start = Instant::now();
     let exit = loop {
