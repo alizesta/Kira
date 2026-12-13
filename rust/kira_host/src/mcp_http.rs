@@ -10,6 +10,7 @@ use kira_app::research::netguard::{
     NetworkLimits, ResearchNetworkPolicy, SystemResearchResolver,
 };
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -47,6 +48,13 @@ fn reserved_header(name: &str) -> bool {
             | "accept"
             | "mcp-session-id"
             | "mcp-protocol-version"
+            | "transfer-encoding"
+            | "upgrade"
+            | "proxy-authorization"
+            | "proxy-connection"
+            | "te"
+            | "trailer"
+            | "expect"
     )
 }
 
@@ -55,10 +63,11 @@ fn configured_headers(server: &ServerConfig) -> Result<Vec<(String, String)>, Mc
         return Err(fail("HTTP MCP server has too many configured headers"));
     }
     let mut total = 0usize;
+    let mut seen = BTreeSet::new();
     let mut headers = Vec::with_capacity(server.headers_env.len());
     for (name, env_name) in &server.headers_env {
-        if !valid_header_name(name) || reserved_header(name) {
-            return Err(fail("HTTP MCP server has an invalid or reserved header name"));
+        if !valid_header_name(name) || reserved_header(name) || !seen.insert(name.to_ascii_lowercase()) {
+            return Err(fail("HTTP MCP server has an invalid, duplicate or reserved header name"));
         }
         if env_name.is_empty() || env_name.len() > 128 {
             return Err(fail("HTTP MCP server has an invalid header environment key"));
@@ -347,6 +356,32 @@ impl Transport for HttpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn server(url: &str) -> ServerConfig {
+        ServerConfig {
+            name: "remote".into(),
+            command: String::new(),
+            url: url.into(),
+            args: Vec::new(),
+            env: Default::default(),
+            cwd: String::new(),
+            headers_env: Default::default(),
+            allow: Vec::new(),
+            deny: Vec::new(),
+            levels: Default::default(),
+            default_level: kira_app::mcp_config::LEVEL_READ,
+            timeout_secs: 5,
+            max_tools: 8,
+            keywords: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn rejects_private_and_local_http_destinations_before_connecting() {
+        assert!(HttpTransport::connect(&server("http://127.0.0.1:8080/mcp")).is_err());
+        assert!(HttpTransport::connect(&server("http://localhost:8080/mcp")).is_err());
+        assert!(HttpTransport::connect(&server("http://192.168.1.5:8080/mcp")).is_err());
+    }
 
     #[test]
     fn rejects_header_injection_and_reserved_headers() {
