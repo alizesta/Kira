@@ -25,14 +25,14 @@ test("generated TypeScript command and event unions cover the canonical schema e
   assert.ok(events.length > 0, "canonical schema must declare events");
 
   const mapStart = generated.indexOf("export interface CommandPayloadMap {");
-  const mapEnd = generated.indexOf("\\n}\\n", mapStart);
+  const mapEnd = generated.indexOf("\n}\n", mapStart);
   assert.ok(mapStart >= 0 && mapEnd > mapStart, "generated payload map must be present");
   const payloadMap = generated.slice(mapStart, mapEnd);
   for (const command of commands) {
     assert.ok(generated.includes(JSON.stringify(command)), `generated command union is missing ${command}`);
     const entryStart = payloadMap.indexOf(`  ${JSON.stringify(command)}: {`);
     assert.ok(entryStart >= 0, `generated payload map is missing ${command}`);
-    const entryEnd = payloadMap.indexOf("\\n  };", entryStart);
+    const entryEnd = payloadMap.indexOf("\n  };", entryStart);
     const entry = payloadMap.slice(entryStart, entryEnd < 0 ? payloadMap.length : entryEnd);
     for (const property of Object.keys(schema["x-kira-commands"][command].properties || {})) {
       assert.ok(entry.includes(`${JSON.stringify(property)}:`) || entry.includes(`${JSON.stringify(property)}?:`),
