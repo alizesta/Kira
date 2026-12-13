@@ -209,10 +209,13 @@ fn checked_text_mime(a: &Value) -> Result<String, IpcError> {
         return Err(bad("Invalid text attachment MIME type"));
     }
     let mime = raw.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    let extension = a.get("name").and_then(Value::as_str).and_then(|name| name.rsplit_once('.'))
+        .map(|(_, extension)| format!(".{}", extension.to_ascii_lowercase()));
+    let typescript_transport_mime = mime == "video/mp2t" && extension.as_deref() == Some(".ts");
     if mime.is_empty()
         || mime.starts_with("image/")
         || mime.starts_with("audio/")
-        || mime.starts_with("video/")
+        || (mime.starts_with("video/") && !typescript_transport_mime)
         || matches!(
             mime.as_str(),
             "application/pdf"
