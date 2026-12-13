@@ -352,6 +352,22 @@ impl ChatService {
         });
     }
 
+    /// Cancel one request in the same registry that owns its worker token.
+    /// Queued requests retain their FIFO slot and observe cancellation before execution;
+    /// running providers/tools receive the shared cooperative cancellation flag.
+    pub fn cancel(&self, r: &CommandRequest) -> Result<Value, IpcError> {
+        let raw = r.payload.get("request_id").and_then(Value::as_str)
+            .ok_or_else(|| bad("request_id is required"))?;
+        let request_id = RequestId::new(raw.to_owned())
+            .map_err(|_| bad("Invalid request id"))?;
+        let cancelled = self.registry.cancel(&request_id).map_err(|error| match error {
+            kira_app::cancel::RegistryError::Unknown =>
+                IpcError::new("request_not_found", "Request not found", false),
+            _ => IpcError::new("request_cancel_failed", "Request could not be cancelled", true),
+        })?;
+        Ok(json!({"request_id": request_id.as_str(), "cancelled": cancelled}))
+    }
+
     pub fn submit(self: &Arc<Self>, r: &CommandRequest) -> Result<Value, IpcError> {
         let get = |k: &str| r.payload.get(k).and_then(Value::as_str);
         let character = CharacterId::new(get("character_id").unwrap_or_default().to_string())
@@ -956,6 +972,8 @@ pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String>
         "chat.get_turn_attachments",
         Box::new(move |r| s2.turn_attachments(r)),
     )?;
+    let cancel = Arc::clone(&svc);
+    d.register("chat.cancel_request", Box::new(move |r| cancel.cancel(r)))?;
     d.register("chat.submit_message", Box::new(move |r| svc.submit(r)))
 }
 
