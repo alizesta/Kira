@@ -1178,7 +1178,6 @@ name = "kira-memory-engine"
 version = "0.1.0"
 dependencies = [
  "kira-core",
- "pyo3",
  "regex",
  "rusqlite",
  "serde",

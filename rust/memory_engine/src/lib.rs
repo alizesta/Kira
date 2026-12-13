@@ -6,7 +6,6 @@ pub mod index;
 pub mod ingest;
 pub mod lifecycle;
 pub mod prompt;
-pub mod python;
 pub mod retrieve;
 pub mod store;
 pub mod text;
