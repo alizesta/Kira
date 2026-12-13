@@ -449,3 +449,29 @@ impl Drop for StdioTransport {
         self.close();
     }
 }
+
+
+#[cfg(test)]
+mod child_process_environment_tests {
+    use super::child_env;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn child_environment_excludes_host_secrets_and_uses_explicit_server_values() {
+        let config = BTreeMap::from([
+            ("OPENAI_API_KEY".to_owned(), "server-scoped-key".to_owned()),
+            ("CUSTOM_MCP_TOKEN".to_owned(), "explicit-token".to_owned()),
+        ]);
+        let environment = child_env(&config, |key| match key {
+            "PATH" => Some("C:/Windows/System32".to_owned()),
+            "GEMINI_API_KEY" => Some("host-secret".to_owned()),
+            "OPENAI_API_KEY" => Some("host-openai-secret".to_owned()),
+            _ => None,
+        });
+        let value = |key: &str| environment.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str());
+        assert_eq!(value("PATH"), Some("C:/Windows/System32"));
+        assert_eq!(value("OPENAI_API_KEY"), Some("server-scoped-key"));
+        assert_eq!(value("CUSTOM_MCP_TOKEN"), Some("explicit-token"));
+        assert_eq!(value("GEMINI_API_KEY"), None);
+    }
+}
