@@ -53,7 +53,7 @@ impl ModelProvider for GeminiProvider {
             .keys
             .key()
             .filter(|k| !k.is_empty())
-            .ok_or_else(|| ProviderError::new("auth", "no API key configured", false))?;
+            .ok_or_else(|| ProviderError::new("missing_api_key", "Google provider API key is not configured", false))?;
         let mut contents: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
             .map(|m| {
