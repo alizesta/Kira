@@ -37,3 +37,42 @@ fn fail_closed(error: String) -> McpConfig {
         ..Default::default()
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_file_is_a_valid_empty_configuration() {
+        let directory = tempfile::tempdir().expect("temporary data directory");
+        let config = load(directory.path());
+        assert!(config.error.is_empty());
+        assert!(config.servers.is_empty());
+    }
+
+    #[test]
+    fn oversized_configuration_fails_closed() {
+        let directory = tempfile::tempdir().expect("temporary data directory");
+        fs::write(directory.path().join(FILE_NAME), vec![b' '; MAX_FILE_BYTES as usize + 1])
+            .expect("write oversized configuration");
+        let config = load(directory.path());
+        assert!(config.servers.is_empty());
+        assert!(config.error.contains("larger than 1 MiB"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symbolic_link_configuration_is_rejected() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("temporary data directory");
+        let target = directory.path().join("outside.json");
+        fs::write(&target, r#"{"servers":{}}"#).expect("write target configuration");
+        symlink(&target, directory.path().join(FILE_NAME)).expect("create config symlink");
+
+        let config = load(directory.path());
+        assert!(config.servers.is_empty());
+        assert!(config.error.contains("symbolic link"));
+    }
+}
