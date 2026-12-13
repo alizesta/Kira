@@ -2444,7 +2444,7 @@ mod tests {
     #[test]
     fn reprotect_secrets_is_atomic_and_reports_only_secret_paths() {
         let mut service = open_service(MemoryRepository::default(), None);
-        service.set_secret("api_key", b"canary-rotate-credential", None)
+        service.set_secret("tavily_api_key", b"canary-rotate-credential", None)
             .expect("store canary credential");
         let before_revision = service.revision();
         let before_export = service.export();
@@ -2455,7 +2455,7 @@ mod tests {
         assert!(service.revision() > before_revision);
         assert!(!service.export().to_string().contains("canary-rotate-credential"));
         assert_eq!(
-            service.with_secret_for_provider("api_key", |secret| secret.to_vec()).unwrap(),
+            service.with_secret_for_provider("tavily_api_key", |secret| secret.to_vec()).unwrap(),
             b"canary-rotate-credential"
         );
     }
