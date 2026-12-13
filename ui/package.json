@@ -11,6 +11,7 @@
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:js": "node scripts/typecheck-js.mjs",
     "catalogue:dev": "npm run dev --workspace @kira/component-catalogue",
     "catalogue:build": "npm run build --workspace @kira/component-catalogue",
     "tauri:dev": "tauri dev",
