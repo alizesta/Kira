@@ -128,7 +128,12 @@ fn fake_mcp_tool_server_entry() {
             "tools/call" => {
                 let name = message["params"]["name"].as_str().unwrap_or("unknown");
                 let args = &message["params"]["arguments"];
-                Some(json!({"content": [{"type": "text", "text": format!("{name}: {}", args)}], "isError": false}))
+                let text = if args["text"] == "large" {
+                    "x".repeat(24_000)
+                } else {
+                    format!("{name}: {}", args)
+                };
+                Some(json!({"content": [{"type": "text", "text": text}], "isError": false}))
             }
             _ => None,
         };
@@ -157,7 +162,7 @@ fn mcp_chat_tools_use_capability_broker_and_owner_approval() {
     }});
     std::fs::write(data.path().join("kira_mcp.json"), config.to_string()).unwrap();
     let runtime = McpRuntime::start(data.path());
-    let factory = McpToolFactory::new(runtime);
+    let factory = McpToolFactory::new(Arc::clone(&runtime));
     let approvals = Arc::new(AtomicUsize::new(0));
     let approvals_for_callback = Arc::clone(&approvals);
     let approve: Approver = Arc::new(move |_| {
@@ -193,6 +198,16 @@ fn mcp_chat_tools_use_capability_broker_and_owner_approval() {
     assert!(denied.is_error, "invalid arguments must fail closed");
     assert_eq!(approvals.load(Ordering::SeqCst), 0);
 
+    let deny_factory = McpToolFactory::new(Arc::clone(&runtime));
+    let deny_approval: Approver = Arc::new(|_| false);
+    let deny_port = deny_factory.open(context(), deny_approval).unwrap();
+    let declined = deny_port.execute(&ToolCall {
+        id: "call-declined".into(),
+        name: echo.name.clone(),
+        arguments: json!({"text": "hello"}),
+    }, &cancel);
+    assert!(declined.is_error, "a declined approval must not reach the server");
+
     let write = port.execute(&ToolCall {
         id: "call-echo".into(),
         name: echo.name.clone(),
@@ -202,11 +217,19 @@ fn mcp_chat_tools_use_capability_broker_and_owner_approval() {
     assert!(write.text.contains("hello"));
     assert_eq!(approvals.load(Ordering::SeqCst), 1, "sensitive MCP tools require owner approval");
 
+    let large = port.execute(&ToolCall {
+        id: "call-large".into(),
+        name: echo.name.clone(),
+        arguments: json!({"text": "large"}),
+    }, &cancel);
+    assert!(!large.is_error);
+    assert!(large.text.chars().count() <= 16_384 + 32, "MCP output must be bounded");
+
     let read_result = port.execute(&ToolCall {
         id: "call-read".into(),
         name: read.name.clone(),
         arguments: json!({"query": "status"}),
     }, &cancel);
     assert!(!read_result.is_error, "read-only MCP tool should succeed: {}", read_result.text);
-    assert_eq!(approvals.load(Ordering::SeqCst), 1, "read-only tools do not prompt for elevated approval");
+    assert_eq!(approvals.load(Ordering::SeqCst), 2, "read-only tools do not prompt for elevated approval");
 }
