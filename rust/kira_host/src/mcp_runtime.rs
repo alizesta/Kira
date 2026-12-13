@@ -99,6 +99,26 @@ fn schema_shape_supported(schema: &Value, depth: usize) -> bool {
             return false;
         }
     }
+    if let Some(required) = object.get("required") {
+        if !required.as_array().is_some_and(|items| items.iter().all(Value::is_string)) {
+            return false;
+        }
+    }
+    if let Some(values) = object.get("enum") {
+        if !values.is_array() {
+            return false;
+        }
+    }
+    for key in ["minimum", "maximum"] {
+        if object.get(key).is_some_and(|value| !value.is_number()) {
+            return false;
+        }
+    }
+    for key in ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"] {
+        if object.get(key).is_some_and(|value| value.as_u64().is_none()) {
+            return false;
+        }
+    }
     if let Some(properties) = object.get("properties") {
         let Some(properties) = properties.as_object() else { return false };
         if properties.len() > 64 || properties.values().any(|value| !schema_shape_supported(value, depth + 1)) {
@@ -176,7 +196,7 @@ fn validate_schema_value(schema: &Value, value: &Value, depth: usize) -> Result<
                     Some(property_schema) => validate_schema_value(property_schema, item, depth + 1)?,
                     None if additional == Some(&Value::Bool(false)) => return Err("unknown argument property"),
                     None => {
-                        if let Some(additional_schema) = additional.filter(Value::is_object) {
+                        if let Some(additional_schema) = additional.filter(|value| value.is_object()) {
                             validate_schema_value(additional_schema, item, depth + 1)?;
                         }
                     }
