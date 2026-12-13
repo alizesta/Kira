@@ -317,7 +317,7 @@ mod tests {
 
         let profiles_path = root.join("profiles.json");
         fs::write(&profiles_path, r#"{"profiles":[{"id":"kira"},{"id":"custom_123"}]}"#).unwrap();
-        assert_eq!(existing_profile_ids(&profiles_path), existing);
+        assert_eq!(existing_profile_ids(&profiles_path), HashSet::from(["kira".to_owned(), "custom_123".to_owned()]));
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
 
