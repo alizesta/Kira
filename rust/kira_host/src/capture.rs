@@ -385,6 +385,7 @@ impl Service for CaptureWorkerService {
                         Budget { per_minute: 10, min_interval: Duration::from_secs(1) },
                     );
                     let clock = std::time::Instant::now();
+                    let mut adapter_panicked = false;
                     loop {
                         if worker_shared.stopped.load(Ordering::Acquire) {
                             break;
@@ -399,7 +400,19 @@ impl Service for CaptureWorkerService {
                                     const SESSION: &str = "explicit-one-shot-snapshot";
                                     consent.grant(SESSION, Purpose::Snapshot);
                                     let captured = if consent.has(SESSION, Purpose::Snapshot) {
-                                        capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &worker_shared, &clock)
+                                        // Publish "unavailable" before the caller is unblocked: a panic in the
+                                        // native adapter must never leave a window where availability is true.
+                                        match catch_unwind(AssertUnwindSafe(|| {
+                                            capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &worker_shared, &clock)
+                                        })) {
+                                            Ok(routed) => routed,
+                                            Err(_) => {
+                                                worker_shared.available.store(false, Ordering::Release);
+                                                worker_shared.stopped.store(true, Ordering::Release);
+                                                adapter_panicked = true;
+                                                Err(CaptureError::Unavailable)
+                                            }
+                                        }
                                     } else {
                                         Err(CaptureError::PrivacyDenied)
                                     };
@@ -407,13 +420,17 @@ impl Service for CaptureWorkerService {
                                     captured
                                 };
                                 let _ = request.response.send(result);
+                                if adapter_panicked {
+                                    break;
+                                }
                             }
                             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                         }
                     }
+                    adapter_panicked
                 }));
-                if outcome.is_err() {
+                if outcome.is_err() || matches!(outcome, Ok(true)) {
                     exit_guard.mark_failed();
                     shared.available.store(false, Ordering::Release);
                     shared.stopped.store(true, Ordering::Release);
