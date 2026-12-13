@@ -1,11 +1,13 @@
 //! `settings.*` handlers over the single Settings owner in `kira_app`.
-use kira_app::settings::{SettingsAuthorizer, SettingsError, SettingsHandle, SettingsOperation};
+use crate::chat::HostEvent;
+use kira_app::events::EventHub;
+use kira_app::settings::{SettingsAuthorizer, SettingsChangeSink, SettingsChanged, SettingsError, SettingsHandle, SettingsOperation};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
-use kira_ipc::envelope::{CommandRequest, IpcError};
+use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Keys that widen what Kira may do or reach. They change only with a one-shot approval
 /// recorded through `grant`; there is no permissive default.
@@ -31,6 +33,27 @@ impl HostSettingsAuthorizer {
         if let Ok(mut g) = self.grants.lock() {
             g.insert(key.into());
         }
+    }
+}
+
+pub(crate) struct HostSettingsChangeSink(pub(crate) Arc<EventHub<HostEvent>>);
+
+impl SettingsChangeSink for HostSettingsChangeSink {
+    fn publish(&self, change: SettingsChanged) {
+        let apply_mode = match change.apply_mode {
+            kira_app::settings::ApplyMode::Live => "live",
+            kira_app::settings::ApplyMode::NextUse => "next_use",
+            kira_app::settings::ApplyMode::Restart => "restart",
+        };
+        self.0.publish(HostEvent {
+            event_type: "settings_changed",
+            scope: Scope { character_id: change.character_id, session_id: None },
+            payload: serde_json::json!({
+                "key": change.key,
+                "apply_mode": apply_mode,
+                "revision": change.revision,
+            }),
+        });
     }
 }
 
