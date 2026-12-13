@@ -530,8 +530,8 @@ impl ToolFactory for McpToolFactory {
         for (server, tool) in available {
             let permission = match tool.level {
                 LEVEL_READ => Permission::Read,
-                LEVEL_ACTION => Permission::Control,
-                _ => Permission::Elevated,
+                LEVEL_ACTION => Permission::Elevated,
+                _ => Permission::Protected,
             };
             let mut capability = Capability::new(&tool.capability_id, permission, MCP_BACKEND);
             capability.domain = "mcp".into();
