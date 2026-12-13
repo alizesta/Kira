@@ -38,8 +38,5 @@ pub fn register(d: &mut Dispatcher, h: DiagnosticsHandle) -> Result<(), String> 
             }))
         }),
     )?;
-    d.register(
-        "supervisor.status",
-        Box::new(|_| Ok(crate::supervisor::health_snapshot())),
-    )
+    Ok(())
 }
