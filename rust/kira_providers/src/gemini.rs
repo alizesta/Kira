@@ -101,7 +101,7 @@ impl ModelProvider for GeminiProvider {
             self.base_url, route.model
         );
         let agent = ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(5))
+            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(5)))
             .timeout_read(q.timeout)
             .build();
         // header, never the query string: URLs end up in logs and error text
