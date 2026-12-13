@@ -421,14 +421,17 @@ fn spawn_host(config: &SherpaAsrConfig, exit_observer: AsrExitObserver) -> Resul
                 loop {
                     match read_bounded_line(&mut reader) {
                         Ok(Some(line)) => {
-                            if response_tx.send(Ok(line)).is_err() { break; }
+                            match response_tx.try_send(Ok(line)) {
+                                Ok(()) => {}
+                                Err(TrySendError::Disconnected(_)) | Err(TrySendError::Full(_)) => break,
+                            }
                         }
                         Ok(None) => {
-                            let _ = response_tx.send(Err("Sherpa host closed stdout".to_owned()));
+                            let _ = response_tx.try_send(Err("Sherpa host closed stdout".to_owned()));
                             break;
                         }
                         Err(error) => {
-                            let _ = response_tx.send(Err(format!("protocol_error: {error}")));
+                            let _ = response_tx.try_send(Err(format!("protocol_error: {error}")));
                             break;
                         }
                     }
