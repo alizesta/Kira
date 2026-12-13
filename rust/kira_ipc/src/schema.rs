@@ -172,13 +172,11 @@ pub fn validate(schema: &Value, v: &Value, path: &str) -> Result<(), String> {
 #[cfg(test)]
 mod contract_regression_tests {
     use super::Registry;
-    use serde_json::{json, Map, Value};
+    use serde_json::{json, Value};
 
     fn validate(command: &str, payload: Value) -> Result<(), String> {
-        Registry::load()?.validate_payload(
-            command,
-            payload.as_object().cloned().unwrap_or_else(Map::new).as_ref(),
-        )
+        let object = payload.as_object().expect("test payload is an object");
+        Registry::load()?.validate_payload(command, object)
     }
 
     #[test]
