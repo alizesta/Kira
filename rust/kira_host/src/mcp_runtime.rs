@@ -41,7 +41,6 @@ enum Status {
     Starting,
     Ready,
     Failed(String),
-    Unsupported,
 }
 
 #[derive(Clone)]
@@ -503,7 +502,6 @@ impl McpRuntime {
             Status::Starting => ("starting", Value::Null),
             Status::Ready => ("ready", Value::Null),
             Status::Failed(why) => ("failed", json!(why)),
-            Status::Unsupported => ("unsupported", json!("the HTTP transport is not available yet")),
         };
         out.insert("status".into(), json!(status));
         out.insert("server_error".into(), error);
