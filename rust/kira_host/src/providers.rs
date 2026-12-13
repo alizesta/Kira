@@ -840,6 +840,85 @@ mod route_limits_tests {
         assert!(route.get("cooldown_seconds").is_none());
     }
 
+    struct RouteRecorder {
+        timeouts: Mutex<Vec<Duration>>,
+    }
+
+    impl ModelProvider for RouteRecorder {
+        fn stream(
+            &self,
+            _route: &Route,
+            request: &ModelRequest,
+            _cancel: &AtomicBool,
+            _emit: &mut dyn FnMut(&str),
+        ) -> Result<String, ProviderError> {
+            self.timeouts.lock().unwrap().push(request.timeout);
+            Err(ProviderError::new("server_error", "route limit test failure", true))
+        }
+    }
+
+    #[test]
+    fn persisted_route_limits_are_consumed_by_the_gateway() {
+        use kira_chat::gateway::{GatewayConfig, ModelGateway};
+        use kira_chat::state::ProviderRuntimeState;
+        use kira_core::kernel::ManualClock;
+
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let registry = Arc::new(RouteRegistry::open(
+            Vec::new(),
+            directory.path().join("providers_user.json"),
+        ));
+        registry.with(|value| {
+            value["providers"].as_array_mut().unwrap().push(json!({
+                "provider_id": "custom", "enabled": true, "local": false
+            }));
+            value["routes"].as_array_mut().unwrap().push(json!({
+                "route_id": "custom/model",
+                "provider_id": "custom",
+                "model": "model",
+                "enabled": true,
+                "timeout_seconds": 7.5,
+                "cooldown_seconds": 900.25
+            }));
+            Ok(())
+        }).expect("persist route limits");
+
+        let provider = Arc::new(RouteRecorder { timeouts: Mutex::new(Vec::new()) });
+        let state = Arc::new(ProviderRuntimeState::new());
+        let clock = Arc::new(ManualClock::new(0));
+        let route_registry = Arc::clone(&registry);
+        let gateway = ModelGateway::new(
+            provider.clone(),
+            state.clone(),
+            clock.clone(),
+            GatewayConfig::default(),
+        ).with_route_limits(Arc::new(move |route_id| route_registry.route_limits(route_id)));
+        let route = Route {
+            id: "custom/model".into(),
+            provider: "custom".into(),
+            model: "model".into(),
+            kind: Kind::Cloud,
+            is_google: false,
+            supports_vision: false,
+            vision_enabled: false,
+        };
+        let request = ModelRequest {
+            system_prompt: "system".into(),
+            messages: Vec::new(),
+            repeatable: false,
+            timeout: Duration::from_secs(120),
+        };
+        gateway.run(&[route], &request, &AtomicBool::new(false), &mut |_| {});
+
+        let observed = provider.timeouts.lock().unwrap().clone();
+        assert!(!observed.is_empty());
+        assert!(observed.iter().all(|timeout| *timeout == Duration::from_secs_f64(7.5)));
+        assert_eq!(
+            state.cooldown_remaining("custom/model", &*clock),
+            Duration::from_secs_f64(900.25)
+        );
+    }
+
     #[test]
     fn zero_cooldown_is_a_valid_explicit_override() {
         let directory = tempfile::tempdir().expect("temporary provider directory");
