@@ -10,6 +10,7 @@ license = "LicenseRef-Proprietary"
 kira-core = { path = "../kira-core" }
 kira-app = { path = "../kira_app" }
 kira-voice-runtime = { path = "../kira_voice_runtime" }
+kira-voice-live-bridge = { path = "../kira_voice_live_bridge" }
 kira-vision = { path = "../kira_vision" }
 base64 = "0.22.1"
 cpal = { version = "0.16.0", default-features = true }
