@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { call } from "../bridge/call.js";
+import { createProjectClient } from "../projects/project-client.js";
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassField } from "@kira/glass";
 import "./projects.css";
+
+const projectClient = createProjectClient(call);
 
 export default function ProjectsPage({ lang }) {
   const fa = lang === "fa";
@@ -20,7 +23,7 @@ export default function ProjectsPage({ lang }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    try { apply(await call("project.list", {}, "kira")); setError(""); }
+    try { apply(await projectClient.list()); setError(""); }
     catch (e) { setError(e.message); }
   }, [apply]);
 
@@ -54,7 +57,7 @@ export default function ProjectsPage({ lang }) {
     const folder = path.trim();
     if (!folder) return;
     void run(async () => {
-      await call("project.add", name.trim() ? { path: folder, name: name.trim() } : { path: folder }, "kira");
+      await projectClient.add(folder, name);
       setPath(""); setName("");
     });
   };
@@ -94,11 +97,11 @@ export default function ProjectsPage({ lang }) {
           </div>
           <div className="kira-projects-actions">
             <GlassButton type="button" tone={project.id === selectedId ? "accent" : undefined} disabled={busy || !project.exists || project.id === selectedId}
-              onClick={() => void run(() => call("project.select", { project_id: project.id }, "kira"))}>
+              onClick={() => void run(() => projectClient.select(project.id))}>
               {project.id === selectedId ? (fa ? "انتخاب‌شده" : "Selected") : (fa ? "انتخاب" : "Select")}
             </GlassButton>
             <GlassButton type="button" disabled={busy} aria-label={(fa ? "حذف " : "Remove ") + project.name}
-              onClick={() => void run(() => call("project.remove", { project_id: project.id }, "kira"))}><Icon name="close" size={16} /></GlassButton>
+              onClick={() => void run(() => projectClient.remove(project.id))}><Icon name="close" size={16} /></GlassButton>
           </div>
         </li>)}
       </ul>}
