@@ -354,12 +354,12 @@ impl Host {
                 vision_enabled: true,
             },
         ]);
-        let legacy_provider_settings = settings_handle
-            .with(|st| st.get("providers", None))
-            .unwrap_or(Value::Null);
-        let legacy_route_settings = settings_handle
-            .with(|st| st.get("routes", None))
-            .unwrap_or(Value::Null);
+        // Legacy provider metadata is intentionally not exposed through generic settings.get,
+        // because these root objects are outside the public schema. Read a redacted projection
+        // from the Settings owner so custom routes and their protected credentials stay aligned.
+        let (legacy_provider_settings, legacy_route_settings) = settings_handle
+            .with(|st| Ok(st.legacy_provider_routing_settings()))
+            .unwrap_or((Value::Null, Value::Null));
         let route_registry = Arc::new(crate::providers::RouteRegistry::open_with_legacy(
             table.as_ref().clone(),
             cfg.data_dir.join("providers_user.json"),
