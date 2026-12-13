@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { call } from "../bridge/call.js";
+import { createNewsClient } from "../news/news-client.js";
+
+const newsClient = createNewsClient(call);
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
@@ -53,8 +56,8 @@ export default function AIWUPage() {
     setError("");
     try {
       const [characterResult, settingsResult] = await Promise.all([
-        call("character.list", {}),
-        call("settings.get", { keys: ["active_character_id", "news_health_region"] })
+        newsClient.listCharacters(),
+        newsClient.getSettings(["active_character_id", "news_health_region"])
       ]);
       const found = listOf(characterResult, "characters").map(item => ({
         id: String(item.character_id || item.id || item.cid || ""),
@@ -91,7 +94,7 @@ export default function AIWUPage() {
     let active = true;
     setLoading(true);
     setError("");
-    call("news.list", { character_id: characterId, limit: 50 }, characterId)
+    newsClient.list(characterId)
       .then(result => { if (active) setPosts(listOf(result, "posts")); })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : (fa ? "فید خبر بارگذاری نشد." : "News feed could not be loaded.")); })
       .finally(() => { if (active) setLoading(false); });
@@ -103,7 +106,7 @@ export default function AIWUPage() {
     setLoading(true);
     setError("");
     try {
-      const result = await call("news.list", { character_id: characterId, limit: 50 }, characterId);
+      const result = await newsClient.list(characterId);
       setPosts(listOf(result, "posts"));
       setStatus(fa ? "فید ذخیره‌شده دوباره خوانده شد." : "Saved feed reloaded from Core.");
     } catch (cause) {
@@ -125,7 +128,7 @@ export default function AIWUPage() {
       confirmed_at: regionConfirmed ? new Date().toISOString() : ""
     };
     try {
-      await call("settings.set", { key: "news_health_region", value: next });
+      await newsClient.saveRegion(next);
       setRegion(next);
       setStatus(fa ? "منطقه سلامت میکا ذخیره شد." : "Mika's health region was saved.");
     } catch (cause) {
@@ -142,7 +145,7 @@ export default function AIWUPage() {
     setReadingId(id);
     setStatus("");
     try {
-      await call("voice.speak", { character_id: characterId, text, test: false }, characterId);
+      await newsClient.speak(characterId, text);
       setStatus(fa ? "خواندن خبر شروع شد." : "Read-aloud started.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : (fa ? "خواندن خبر ناموفق بود." : "Could not read this article aloud."));
