@@ -536,7 +536,7 @@ fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
         .open(&evidence_path)
         .expect("create test evidence file");
     let sink = std::sync::Arc::new(
-        kira_app::crash_evidence::JsonlCrashEvidenceFileSink::new(file, 1024 * 1024)
+        kira_host::crash_evidence_file::JsonlCrashEvidenceFileSink::new(file, 1024 * 1024)
             .expect("bounded JSONL sink"),
     );
     let (host, mut runtime) =
