@@ -29,6 +29,7 @@ export default function CompanionWindow() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const refreshInFlight = useRef(false);
+  const mountedRef = useRef(false);
 
   const refresh = useCallback(async () => {
     if (refreshInFlight.current) return;
@@ -39,6 +40,7 @@ export default function CompanionWindow() {
         callHost("character.list", {}),
         callHost("voice.status", {})
       ]);
+      if (!mountedRef.current) return;
       const settings = settingsResult?.values || settingsResult || {};
       const characters = listOf(charactersResult);
       const activeId = String(settings.active_character_id || "kira").toLowerCase();
@@ -47,16 +49,22 @@ export default function CompanionWindow() {
         ? { id: activeId, name: String(active.name || active.display_name || activeId) }
         : { id: activeId, name: activeId.charAt(0).toUpperCase() + activeId.slice(1) };
       const currentMood = await callHost("emotion.current", { character_id: activeId }, activeId).catch(() => null);
+      if (!mountedRef.current) return;
       setCharacter(selected);
       setMood(currentMood);
       setVoice(voiceResult);
       setError("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (mountedRef.current) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       refreshInFlight.current = false;
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
   }, []);
 
   useEffect(() => {
