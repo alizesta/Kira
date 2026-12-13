@@ -110,8 +110,8 @@ export interface CommandPayloadMap {
     "text": string;
     "voice"?: boolean;
     "metadata"?: {
-    "action"?: "edit" | "regenerate";
-    "replaces_turn_id"?: string;
+    "action": "edit" | "regenerate";
+    "replaces_turn_id": string;
   };
     "attachments"?: Array<{
     "kind": "image" | "file" | "text";
