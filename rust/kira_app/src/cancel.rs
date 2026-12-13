@@ -178,8 +178,8 @@ impl RequestRegistry {
 
     /// Drops every finished entry so the registry can be reset during controlled teardown.
     pub fn reap(&self) -> usize {
-        let mut order = lock(&self.finished_order);
         let mut entries = lock(&self.entries);
+        let mut order = lock(&self.finished_order);
         let before = entries.len();
         entries.retain(|_, v| v.outcome.is_none());
         order.clear();
