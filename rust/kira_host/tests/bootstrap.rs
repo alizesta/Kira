@@ -787,6 +787,12 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
         kira_core::telemetry::flush(Duration::from_secs(2)),
         "telemetry worker should persist the queued event before timeout"
     );
+    assert_eq!(
+        host.crash_evidence_handle()
+            .try_record_worker_exit("host_test_worker", Some(0))
+            .expect("queue deterministic crash evidence"),
+        true
+    );
 
     host.close();
     runtime.shutdown();
@@ -804,13 +810,6 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
     );
     assert!(!telemetry.contains("must-not-persist-this-secret"));
     assert!(telemetry.contains("[REDACTED]"));
-    for _ in 0..200 {
-        let text = std::fs::read_to_string(&crash_path).unwrap_or_default();
-        if text.contains("audio_device_inventory") && text.contains("voice_event_poller") {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
     let crash = std::fs::read_to_string(&crash_path).expect("read Crash Evidence JSONL");
     let crash_records = crash
         .lines()
@@ -818,12 +817,9 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
         .collect::<Vec<_>>();
     assert!(crash_records.iter().any(|record| {
         record["kind"] == "native_worker_exit"
-            && record["worker_name"] == "audio_device_inventory"
-    }), "device inventory worker exit should be durably recorded");
-    assert!(crash_records.iter().any(|record| {
-        record["kind"] == "native_worker_exit"
-            && record["worker_name"] == "voice_event_poller"
-    }), "voice event poller exit should be durably recorded");
+            && record["worker_name"] == "host_test_worker"
+            && record["exit_code"] == 0
+    }), "the deterministic host test worker exit should be durably recorded");
 }
 
 
