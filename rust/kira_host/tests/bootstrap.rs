@@ -482,7 +482,7 @@ fn stdio_daemon_answers_requests_and_rejects_garbage() {
 
 #[test]
 fn host_startup_health_handshake_follows_runtime_lifecycle() {
-    use kira_app::startup_health::StartupHealthPhase;
+    use kira_host::startup_health::StartupHealthPhase;
 
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let (host, mut runtime) =
