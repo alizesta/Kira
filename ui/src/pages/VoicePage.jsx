@@ -207,6 +207,7 @@ export default function VoicePage() {
   const t = WORDS[locale] || WORDS.en;
   const clientRef = useRef(null);
   const deviceFingerprintRef = useRef("");
+  const deviceRefreshInFlight = useRef(false);
   const [clientReady, setClientReady] = useState(false);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
@@ -340,25 +341,33 @@ export default function VoicePage() {
 
 
   const refreshDevices = useCallback(async () => {
-    const result = await call("voice.devices");
-    const list = normalizeDeviceList(result, settings);
-    const snapshot = record(result);
-    setDeviceInventoryAvailable(snapshot.available === true);
-    const fingerprint = list
-      .map(item => String(item.direction) + "|" + String(item.endpoint?.stable_key || item.endpoint?.name || "") + "|" + String(item.setting_value || ""))
-      .sort().join(";");
-    if (deviceFingerprintRef.current && fingerprint !== deviceFingerprintRef.current) {
-      setHotplugNote(t.hotplug);
+    if (deviceRefreshInFlight.current) return;
+    deviceRefreshInFlight.current = true;
+    try {
+      const result = await call("voice.devices");
+      const list = normalizeDeviceList(result, settings);
+      const snapshot = record(result);
+      setDeviceInventoryAvailable(snapshot.available === true);
+      const fingerprint = list
+        .map(item => String(item.direction) + "|" + String(item.endpoint?.stable_key || item.endpoint?.name || "") + "|" + String(item.setting_value || ""))
+        .sort().join(";");
+      if (deviceFingerprintRef.current && fingerprint !== deviceFingerprintRef.current) {
+        setHotplugNote(t.hotplug);
+      }
+      deviceFingerprintRef.current = fingerprint;
+      setDevices(list);
+    } finally {
+      deviceRefreshInFlight.current = false;
     }
-    deviceFingerprintRef.current = fingerprint;
-    setDevices(list);
   }, [call, settings, t.hotplug]);
 
   useEffect(() => {
     if (!clientReady) return undefined;
     let active = true;
+    let pollInFlight = false;
     const pollVoice = async () => {
-      if (!active || document.visibilityState === "hidden") return;
+      if (!active || pollInFlight || document.visibilityState === "hidden") return;
+      pollInFlight = true;
       try {
         const result = await call("voice.events", { limit: 32 });
         const batch = normalizeVoiceEvents(result);
@@ -391,8 +400,9 @@ export default function VoicePage() {
         }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : t.bridgeError);
+      } finally {
+        pollInFlight = false;
       }
-
     };
     const pollTimer = window.setInterval(() => { void pollVoice(); }, 700);
     const deviceTimer = window.setInterval(() => {
