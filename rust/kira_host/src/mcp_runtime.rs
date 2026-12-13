@@ -616,3 +616,43 @@ impl ToolPort for McpToolPort {
         ToolResult { text: result.text, is_error }
     }
 }
+
+
+#[cfg(test)]
+mod tool_schema_tests {
+    use super::*;
+
+    #[test]
+    fn validates_nested_mcp_arguments_and_enforces_bounds() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 8},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 5},
+                "filters": {
+                    "type": "object",
+                    "properties": {"active": {"type": "boolean"}},
+                    "required": ["active"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+        });
+        assert!(validate_tool_schema(&schema));
+        assert!(validate_tool_arguments(&schema, &json!({"query": "hello", "limit": 3, "filters": {"active": true}})).is_ok());
+        assert!(validate_tool_arguments(&schema, &json!({"limit": 3})).is_err());
+        assert!(validate_tool_arguments(&schema, &json!({"query": "this is too long"})).is_err());
+        assert!(validate_tool_arguments(&schema, &json!({"query": "ok", "filters": {"active": true, "extra": 1}})).is_err());
+        assert!(validate_tool_arguments(&schema, &json!({"query": "ok", "limit": 9})).is_err());
+    }
+
+    #[test]
+    fn rejects_unbounded_or_unsupported_server_schemas() {
+        assert!(!validate_tool_schema(&json!({"type": "object", "properties": {"q": {"type": "string", "pattern": ".*"}}})));
+        assert!(!validate_tool_schema(&json!({"type": "array", "items": {"type": "string"}})));
+        let schema = json!({"type": "object", "properties": {"q": {"type": "string"}}, "additionalProperties": false});
+        let oversized = Value::String("x".repeat(MAX_TOOL_ARGUMENT_BYTES + 1));
+        assert!(validate_tool_arguments(&schema, &json!({"q": oversized})).is_err());
+    }
+}
