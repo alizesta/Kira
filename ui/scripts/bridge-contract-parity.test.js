@@ -25,7 +25,7 @@ test("generated TypeScript command and event unions cover the canonical schema e
   assert.ok(events.length > 0, "canonical schema must declare events");
 
   const commandUnion = generated.match(/export type BridgeCommand = ([^;]+);/)?.[1] || "";
-  const eventUnion = generated.match(/export type BridgeEventType = ([\s\S]*?);/)?.[1] || "";
+  const eventUnion = generated.match(/export type BridgeEventType =\\s*([\\s\\S]*?);/)?.[1] || "";
   const generatedCommands = [...commandUnion.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
   const generatedEvents = [...eventUnion.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
   assert.deepEqual(generatedCommands, commands, "generated command union must not contain stale commands");
