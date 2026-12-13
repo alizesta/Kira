@@ -156,8 +156,8 @@ impl ApprovalBoard {
 }
 
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
-const MAX_ATTACHMENTS_PER_TURN: usize = 8;
-const MAX_IMAGES_PER_TURN: usize = 8;
+const MAX_ATTACHMENTS_PER_TURN: usize = 5;
+const MAX_IMAGES_PER_TURN: usize = 5;
 const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
