@@ -2,9 +2,9 @@ use kira_chat::context::Message;
 use kira_chat::gateway::ToolCall;
 use kira_chat::retry::ProviderError;
 use std::io::{self, BufRead};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
-use url::Url;
+use url::{Host, Url};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Never includes response bodies or URLs (they can echo keys or prompts).
@@ -108,7 +108,11 @@ pub fn guarded_agent(
         return Err(invalid());
     }
     url.set_fragment(None);
-    let host = url.host_str().ok_or_else(invalid)?.to_owned();
+    let host = match url.host().ok_or_else(invalid)? {
+        Host::Domain(domain) => domain.to_owned(),
+        Host::Ipv4(address) => address.to_string(),
+        Host::Ipv6(address) => address.to_string(),
+    };
     let port = url.port_or_known_default().ok_or_else(invalid)?;
     let literal = host.parse::<IpAddr>().ok();
     let host_is_loopback = host.eq_ignore_ascii_case("localhost")

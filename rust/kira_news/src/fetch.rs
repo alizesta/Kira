@@ -94,13 +94,10 @@ impl ureq::Resolver for FilteredResolver {
     }
 }
 
-fn port_ok(url: &str) -> bool {
-    let rest = url.split("://").nth(1).unwrap_or("");
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    match authority.rsplit_once(':') {
-        Some((_, p)) if p.chars().all(|c| c.is_ascii_digit()) => p == "80" || p == "443",
-        _ => true,
-    }
+fn port_ok(value: &str) -> bool {
+    let Ok(url) = url::Url::parse(value) else { return false };
+    matches!(url.scheme(), "http" | "https")
+        && matches!(url.port_or_known_default(), Some(80 | 443))
 }
 
 fn resolve_location(base: &str, loc: &str) -> String {
