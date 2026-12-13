@@ -503,6 +503,22 @@ mod tests {
     }
 
     #[test]
+    fn startup_failure_details_are_written_to_the_local_diagnostics_file() {
+        let directory = tempfile::tempdir().expect("temporary diagnostics directory");
+        let path = directory.path().join("diagnostics").join("startup-error.log");
+        let cause = io::Error::new(io::ErrorKind::NotFound, "inner startup cause");
+        let error = io::Error::new(io::ErrorKind::Other, cause);
+
+        super::write_startup_failure_diagnostics(&path, &error)
+            .expect("write startup diagnostics");
+
+        let contents = std::fs::read_to_string(path).expect("read startup diagnostics");
+        assert!(contents.contains("startup failure at "));
+        assert!(contents.contains("error:"));
+        assert!(contents.contains("caused by: inner startup cause"));
+    }
+
+    #[test]
     fn redacted_panic_fallback_returns_io_errors_without_panicking() {
         assert!(write_redacted_panic_notice(&mut FailingWriter).is_err());
         assert!(write_startup_failure_notice(&mut FailingWriter).is_err());
