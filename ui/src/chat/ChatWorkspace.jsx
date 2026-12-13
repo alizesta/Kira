@@ -1161,6 +1161,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           : "Previous turn removed; its text and attachments are ready to edit.");
         return;
       }
+      setPendingEditTurn(null);
       setBusy(true);
       setStreamingText("");
       streamSequence.current = 0;
