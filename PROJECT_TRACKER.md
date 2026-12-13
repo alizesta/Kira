@@ -498,3 +498,6 @@ Do not fill this section until OPT-040 passes.
 - UI/Rust overflow stress tests not run. OPT-019 moves to in progress pending concurrent producer and repeated-navigation verification.
 
 - Composer preservation follow-up: `b7600295365ca54fabffb6323abb4a63eca63583`.
+
+- OPT-017 test follow-up: changed the terminal assertion to pattern-match the result without requiring `RegistryError: PartialEq`; commit `9858a533f3bcfc56e1f920f02ac56b4abc7768eb`.
+- OPT-004 trace follow-up: updated the Chat event-overflow branch to show the implemented `evt-lagged` full resync and pending runtime test; commit `678168d7618edb0c9d95709b8f19f6ecba3bd90f`.
