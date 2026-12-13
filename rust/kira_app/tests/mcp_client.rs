@@ -193,7 +193,12 @@ fn a_tool_call_can_be_cancelled_before_its_server_replies() {
     worker.join().unwrap();
     assert_eq!(error.0, "request cancelled");
     assert!(started.elapsed() < Duration::from_secs(2));
-    std::thread::sleep(Duration::from_millis(100));
+    let observed = std::time::Instant::now();
+    while !client.transport.stderr_tail().contains("cancel seen")
+        && observed.elapsed() < Duration::from_secs(1)
+    {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert!(client.transport.stderr_tail().contains("cancel seen"));
     client.close();
 }
