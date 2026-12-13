@@ -98,13 +98,14 @@ Failure transitions:
 - Timeout/cancel → child tree termination and bounded result.
 - Windows reparse-point/TOCTOU and network egress/SSRF adversarial coverage remain pending.
 
-## 7. Startup / update / rollback / KSE
+## 8. Startup / update / rollback / KSE
 
 1. Standard launcher is `start_kira.vbs` → `start_kira.bat` → `rust/target/release/kira-desktop.exe`; it does not start the historical Python/Qt path.
 2. `update_kira.bat` requires a clean `new-main` worktree, fast-forwards only that branch and invokes `build_kira.bat`.
 3. `build_kira.bat` now runs dependency-direction checks and fixture tests before UI install/Tauri compilation.
 4. `rollback.bat` validates the recorded ancestor revision and creates a revert commit on `new-main`; it does not detach HEAD or reset the branch.
-5. The documented KSE startup guard is not integrated into the standard Tauri launcher; no current startup-health handshake gates launch.
+5. Host now owns and registers `StartupHealthRuntimeService`; it validates nonce/revision/process identity and owns the handshake files. The standard launcher still does not require this handshake as a launch gate, and the KSE startup guard remains unintegrated.
+6. Application `CrashEvidenceRuntimeService` owns the bounded metadata queue and `CrashEvidenceSink` port; Host `JsonlCrashEvidenceFileSink` validates existing JSONL, enforces the hard size limit and syncs records to disk.
 
 Failure transitions:
 - Dirty worktree/wrong branch/invalid prior revision → update/rollback refuses to proceed.
