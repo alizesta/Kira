@@ -1,3 +1,13 @@
+//! Gemini Live audio-device bridge for the Rust Voice runtime.
+//!
+//! This adapter owns the shared capture/playback session used by the Live transport. It performs
+//! bounded packet conversion, resampling, epoch-based interruption, and bounded event/metrics
+//! buffering. It does not own provider routing, consent policy, or application-level Voice state;
+//! those remain in kira-host / kira-app.
+//!
+//! The supported transport adapter is `GeminiLiveTransport`. `LiveAudioRuntime` is the
+//! device-session primitive behind that adapter; it owns and joins its audio worker on close/drop.
+
 use kira_voice_runtime::{
     enumerate_devices, f32_to_i16, AudioBuffer, AudioDeviceRuntime, AudioError,
     AudioFrame, AudioResult, AudioSpec, DeviceDiagnosticsHandle, DeviceDiagnosticRing, DeviceMetrics, EndpointDirection, EndpointId, FrameMetadata,
