@@ -22,9 +22,10 @@ Failure transitions:
 ## 2. Voice → device owner → ASR/Chat → TTS
 
 1. Voice UI uses the bridge command client and event subscription; page/device polling is guarded against late results after deactivation.
-2. Host Voice adapter delegates device ownership to `AudioDeviceRuntime` / `DeviceOwnerGuard`; one process-wide owner is enforced, including the named Windows semaphore across extension DLLs.
-3. Capture/ASR callbacks feed bounded audio frames into the voice runtime; transcript delivery is scoped to the owning character/session before Chat submission.
-4. TTS uses the selected local/provider adapter and bounded playback queue; Voice runtime exposes local, TTS, device and queue metrics.
+2. Host composition injects `HostGeminiLiveTransportFactory` through the application-owned `LiveVoiceTransport` port. The concrete `kira_voice_live_bridge` dependency is Host-only; a missing factory fails closed.
+3. Host Voice adapter delegates device ownership to `AudioDeviceRuntime` / `DeviceOwnerGuard`; one process-wide owner is enforced, including the named Windows semaphore across extension DLLs.
+4. Capture/ASR callbacks feed bounded audio frames into the voice runtime; transcript delivery is scoped to the owning character/session before Chat submission.
+5. TTS uses the selected local/provider adapter and bounded playback queue; Voice runtime exposes local, TTS, device and queue metrics.
 
 Failure transitions:
 - Device unavailable/disconnect → unavailable state; reconnect and hardware latency still need Windows fault-injection tests.
@@ -44,7 +45,19 @@ Failure transitions:
 - Capture worker panic → worker marks unavailable/stopped and unblocks waiters.
 - Game Audio start → `game_mode_unavailable`; no system-audio loopback is opened while Game Mode has no owner.
 
-## 4. News refresh → retained store → AIWU feed
+## 4. Research session → repository port → SQLite adapter
+
+1. Application use cases own `ResearchStore`, `ResearchSession` and the `ResearchRepository` port in `kira_app::research`; the in-memory repository remains available for application tests.
+2. Host owns `SqliteResearchRepository` in `kira_host::research_store`, including rusqlite, schema migration, persisted-state validation, size bounds and cache policy.
+3. The Host integration test suite owns the SQLite adapter tests. The Application crate has no rusqlite dependency and cannot import the concrete SQLite adapter.
+4. Persisted sessions are validated through narrow `ResearchSession` accessors; Host does not reach into the application's private monotonic process clock.
+
+Failure transitions:
+- Corrupt/unsupported database schema or invalid persisted session → typed repository error; no fallback to an in-memory production store.
+- SQLite busy/IO/serialization failure → repository error returned to the application boundary.
+- Process restart clears monotonic run clocks; persisted active sessions are recovered as non-running state.
+
+## 5. News refresh → retained store → AIWU feed
 
 1. AIWU uses `ui/src/news/news-client.js` and the canonical `news.refresh` / `news.list` commands.
 2. `rust/kira_host/src/news.rs` delegates refresh to `NewsService::refresh_async`; per-character refresh ownership prevents duplicate jobs.
@@ -57,7 +70,7 @@ Failure transitions:
 - Store/fetch/generation error → returned error/status; no silent success.
 - Pagination is offset-based over the bounded retained set; insertion during paging may shift offsets, so refresh/reload resets pagination.
 
-## 5. MCP discovery and tool execution boundary
+## 6. MCP discovery and tool execution boundary
 
 1. Host reads `kira_mcp.json` through the MCP configuration owner.
 2. `McpRuntime` starts configured stdio servers with `McpClient`; child environments are cleared and rebuilt from an explicit system allowlist plus per-server configured values.
@@ -71,7 +84,7 @@ Failure transitions:
 - Reader-thread spawn failure → child is killed; already-started readers are joined.
 - Malicious-server and process-tree/pipe-hold-open tests remain pending.
 
-## 6. Kode request → approval → workspace/process → result
+## 7. Kode request → approval → workspace/process → result
 
 1. Host Kode adapter validates the invocation and asks the existing Capability Broker for scope-bound approval.
 2. `Workspace::resolve` canonicalizes the deepest existing ancestor, rejects traversal/absolute/drive paths and sensitive names, and verifies the resolved target remains under the workspace root.
