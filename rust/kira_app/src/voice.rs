@@ -844,12 +844,15 @@ impl VoiceHandle {
     }
 }
 
-struct VoicePollerExitGuard(Option<CrashEvidenceHandle>);
+struct VoicePollerExitGuard {
+    evidence: Option<CrashEvidenceHandle>,
+    exit_code: Option<i32>,
+}
 
 impl Drop for VoicePollerExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.0 {
-            let _ = evidence.try_record_worker_exit("voice_event_poller", None);
+        if let Some(evidence) = &self.evidence {
+            let _ = evidence.try_record_worker_exit("voice_event_poller", self.exit_code);
         }
     }
 }
@@ -975,8 +978,8 @@ impl VoiceRuntimeService {
         let worker = thread::Builder::new()
             .name("kira-voice-event-poller".to_owned())
             .spawn(move || {
-                let _exit_guard = VoicePollerExitGuard(crash_evidence);
-                loop {
+                let mut exit_guard = VoicePollerExitGuard { evidence: crash_evidence, exit_code: None };
+                let outcome = catch_unwind(AssertUnwindSafe(|| loop {
                     let stopped = match stop.0.lock() {
                         Ok(stopped) => *stopped,
                         Err(poisoned) => *poisoned.into_inner(),
@@ -1046,6 +1049,11 @@ impl VoiceRuntimeService {
                     if *state {
                         break;
                     }
+                }));
+                exit_guard.exit_code = Some(if outcome.is_ok() { 0 } else { 1 });
+                if outcome.is_err() {
+                    // A poller panic must not leave a live audio session behind.
+                    let _ = catch_unwind(AssertUnwindSafe(|| handle.close_active()));
                 }
                 let _ = done_tx.send(());
             })
