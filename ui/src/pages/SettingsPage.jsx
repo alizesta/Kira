@@ -91,6 +91,6 @@ export default function SettingsPage({ lang = "en" }) {
 
   return <section className="settings-page">
     {error && <p className="settings-page__error" role="alert">{error}</p>}
-    <SettingsWorkspace client={simpleClient} domainClient={domainClient} characterId={characterId} visibleGroups={VISIBLE_GROUPS} initialGroup="appearance" />
+    <SettingsWorkspace client={simpleClient} domainClient={domainClient} characterId={characterId} visibleGroups={/** @type {any} */ (VISIBLE_GROUPS)} initialGroup="appearance" />
   </section>;
 }

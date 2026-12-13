@@ -41,7 +41,7 @@ export default function CompanionWindow() {
         callHost("voice.status", {})
       ]);
       if (!mountedRef.current) return;
-      const settings = settingsResult?.values || settingsResult || {};
+      const settings = /** @type {any} */ (settingsResult)?.values || settingsResult || {};
       const characters = listOf(charactersResult);
       const activeId = String(settings.active_character_id || "kira").toLowerCase();
       const active = characters.find(item => idOf(item) === activeId);
