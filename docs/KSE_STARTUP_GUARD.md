@@ -7,7 +7,8 @@
 ## Current source-of-truth entry points
 
 - `start_kira.vbs` launches `start_kira.bat`; `start_kira.bat` directly starts `rust/target/release/kira-desktop.exe`. It does not invoke a PowerShell startup guard or KSE.
-- `update_kira.bat` directly fetches and fast-forwards `origin/new-main`, then calls `build_kira.bat`. It does not create the documented verified snapshot, wait for a startup-health signal, or enforce `BLOCKED.json`.
+- `update_kira.bat` fetches and fast-forwards `origin/new-main`, then calls `build_kira.bat`; it now refuses non-`new-main` branches and dirty worktrees. It still does not create the documented verified snapshot, wait for a startup-health signal, or enforce `BLOCKED.json`.
+- `rollback.bat` now validates the recorded revision, requires a clean `new-main` worktree, and creates a revert commit instead of checking out a detached HEAD or resetting the branch.
 - `ui/src-tauri/src/main.rs` creates the single Rust Host/Runtime and performs local startup rollback for failures during its own setup, but it does not activate the independent KSE supervisor.
 - `rust/kse-supervisor` is a separate CLI/service implementation; no invocation from the standard launcher or Tauri main was found.
 - The documented files `scripts/startup_guard.ps1`, `scripts/backup_update.ps1`, `scripts/rollback_update.ps1`, `kira/main.py` and `kira/startup_health.py` are not present at those paths on `new-main`.
