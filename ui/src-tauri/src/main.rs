@@ -199,6 +199,28 @@ fn write_startup_failure_notice(output: &mut impl Write) -> io::Result<()> {
     writeln!(output, "Kira desktop host failed to start; details redacted")
 }
 
+fn write_startup_failure_diagnostics(
+    path: &std::path::Path,
+    error: &(dyn std::error::Error + 'static),
+) -> io::Result<()> {
+    let mut output = data_dir::open_diagnostics_file(path)?;
+    writeln!(output, "startup failure at {}", iso_now())?;
+    writeln!(output, "error: {error}")?;
+    let mut source = error.source();
+    while let Some(cause) = source {
+        writeln!(output, "caused by: {cause}")?;
+        source = cause.source();
+    }
+    output.flush()
+}
+
+fn startup_diagnostics_path() -> std::path::PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("ProjectKira").join("diagnostics").join("startup-error.log")
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -429,7 +451,10 @@ fn main() -> ExitCode {
             Ok(code) => ExitCode::from(code),
             Err(_) => ExitCode::FAILURE,
         },
-        Err(_) => {
+        Err(error) => {
+            // Keep terminal output payload-free, but persist the error chain in the
+            // owner-protected local diagnostics directory for startup troubleshooting.
+            let _ = write_startup_failure_diagnostics(&startup_diagnostics_path(), error.as_ref());
             let stderr = io::stderr();
             let mut output = stderr.lock();
             let _ = write_startup_failure_notice(&mut output);
