@@ -118,6 +118,12 @@ export default function AIWUPage() {
         setPosts(items);
         setNewsOffset(Number(page.next_offset) || items.length);
         setHasMorePosts(page.has_more === true);
+        const refreshErrors = refreshErrorsOf(page);
+        setStatus(refreshErrors.length
+          ? (fa ? "آخرین به‌روزرسانی خبرها با خطا مواجه شد: " : "The latest News refresh reported errors: ") + refreshErrors.join(" · ")
+          : page.refreshing === true
+            ? (fa ? "به‌روزرسانی خبرها در Core در حال انجام است." : "Core is refreshing News.")
+            : "");
       })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : (fa ? "فید خبر بارگذاری نشد." : "News feed could not be loaded.")); })
       .finally(() => { if (active) setLoading(false); });
@@ -134,7 +140,12 @@ export default function AIWUPage() {
       setPosts(items);
       setNewsOffset(Number(result.next_offset) || items.length);
       setHasMorePosts(result.has_more === true);
-      setStatus(fa ? "فید ذخیره‌شده دوباره خوانده شد." : "Saved feed reloaded from Core.");
+      const refreshErrors = refreshErrorsOf(result);
+      setStatus(refreshErrors.length
+        ? (fa ? "آخرین به‌روزرسانی خبرها با خطا مواجه شد: " : "The latest News refresh reported errors: ") + refreshErrors.join(" · ")
+        : result.refreshing === true
+          ? (fa ? "به‌روزرسانی خبرها در Core در حال انجام است." : "Core is refreshing News.")
+          : (fa ? "فید ذخیره‌شده دوباره خوانده شد." : "Saved feed reloaded from Core."));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : (fa ? "خواندن فید ناموفق بود." : "Feed reload failed."));
     } finally {
