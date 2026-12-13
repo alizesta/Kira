@@ -1,7 +1,7 @@
 const EVENT_NAME = "kira-ipc-event";
 
 function tauriApi() {
-  return typeof window === "undefined" ? undefined : window.__TAURI__;
+  return typeof window === "undefined" ? undefined : /** @type {any} */ (window).__TAURI__;
 }
 
 export function isTauriAvailable() {

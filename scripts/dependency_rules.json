@@ -22,15 +22,13 @@
       "application": ["tauri", "windows", "windows-sys", "rusqlite", "ureq", "reqwest", "cpal", "pyo3", "sherpa-onnx", "ort", "tokio"]
     },
     "edge_exceptions": [
-      {"from": "kira-app", "to": "kira-voice-runtime", "reason": "Application voice service still links the concrete audio runtime; to be inverted behind a port.", "task": "OPT-023"},
-      {"from": "kira-app", "to": "kira-voice-live-bridge", "reason": "Application voice service still links the live bridge adapter; to be inverted behind a port.", "task": "OPT-023"}
+      {"from": "kira-app", "to": "kira-voice-runtime", "reason": "Application voice service still links the concrete audio runtime; to be inverted behind a port.", "task": "OPT-023"}
     ],
     "external_exceptions": [
       {"crate": "kira-core", "dependency": "rusqlite", "reason": "Kernel still hosts a concrete SQLite helper; to move into a persistence adapter.", "task": "OPT-007"},
       {"crate": "kira-harness-core", "dependency": "rusqlite", "reason": "Harness store uses SQLite directly; to move behind a persistence port.", "task": "OPT-007"},
       {"crate": "kira-emotional-engine", "dependency": "rusqlite", "reason": "Emotion persistence uses SQLite directly; to move behind a persistence port.", "task": "OPT-022"},
-      {"crate": "kira-memory-engine", "dependency": "rusqlite", "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.", "task": "OPT-022"},
-      {"crate": "kira-app", "dependency": "rusqlite", "reason": "Application stores open SQLite directly; to move behind persistence ports.", "task": "OPT-007"}
+      {"crate": "kira-memory-engine", "dependency": "rusqlite", "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.", "task": "OPT-022"}
     ]
   },
   "ui": {
