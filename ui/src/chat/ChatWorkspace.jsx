@@ -77,7 +77,7 @@ const MAX_ATTACHMENT_TOTAL_BYTES = 3 * 1024 * 1024;
 const MAX_IMAGE_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_WIRE_BYTES = 5 * 1024 * 1024;
-const ATTACHMENT_ACCEPT = "image/*,.txt,.md,.rst,.json,.jsonl,.csv,.tsv,.log,.py,.pyi,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.bat,.cmd,.ps1,.sh,.sql,.java,.kt,.kts,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb,.swift,.dart,.vue,.svelte,.gradle,.properties";
+const ATTACHMENT_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,.txt,.md,.rst,.json,.jsonl,.csv,.tsv,.log,.py,.pyi,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.bat,.cmd,.ps1,.sh,.sql,.java,.kt,.kts,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb,.swift,.dart,.vue,.svelte,.gradle,.properties";
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
