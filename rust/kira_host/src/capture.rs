@@ -1,6 +1,7 @@
 //! Rust-owned, consent-gated one-shot screen capture worker.
 //! Windows captures only the foreground window after the shared privacy policy approves it.
 use kira_app::Service;
+use kira_core::telemetry;
 use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_vision::consent::{Consent, Purpose};
 use kira_vision::gate::policy_for;
@@ -65,6 +66,18 @@ impl CaptureError {
 }
 
 fn capture_and_route(
+    orchestrator: &mut Orchestrator,
+    request: &CaptureRequest,
+    adapter: &dyn CaptureAdapter,
+    shared: &SharedCapture,
+    clock: &std::time::Instant,
+) -> Result<CaptureResult, CaptureError> {
+    telemetry::measure_result("vision", "capture", None, Vec::new(), || {
+        capture_and_route_inner(orchestrator, request, adapter, shared, clock)
+    })
+}
+
+fn capture_and_route_inner(
     orchestrator: &mut Orchestrator,
     request: &CaptureRequest,
     adapter: &dyn CaptureAdapter,
