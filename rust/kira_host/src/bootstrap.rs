@@ -343,12 +343,16 @@ impl Host {
                 .ok()
                 .flatten()
         });
-        let gateway = Arc::new(ModelGateway::new(
-            Arc::new(ProviderSwitch::new(&cfg.ollama_url, &cfg.gemini_url, route_registry.clone(), secret)),
-            Arc::new(ProviderRuntimeState::new()),
-            Arc::new(SystemMonotonic::default()),
-            GatewayConfig::default(),
-        ));
+        let route_limits_registry = route_registry.clone();
+        let gateway = Arc::new(
+            ModelGateway::new(
+                Arc::new(ProviderSwitch::new(&cfg.ollama_url, &cfg.gemini_url, route_registry.clone(), secret)),
+                Arc::new(ProviderRuntimeState::new()),
+                Arc::new(SystemMonotonic::default()),
+                GatewayConfig::default(),
+            )
+            .with_route_limits(Arc::new(move |route_id| route_limits_registry.route_limits(route_id))),
+        );
         let table_for_planner = table.clone();
         let planner_registry = route_registry.clone();
         let (override_policy, sh) = (cfg.network_policy.clone(), settings_handle.clone());
