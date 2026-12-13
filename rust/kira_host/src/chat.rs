@@ -15,7 +15,7 @@ use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
 use kira_chat::gateway::ToolCall;
 use kira_chat::queue::{ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission};
 use kira_chat::route::Route;
-use kira_core::kernel::{ConversationId, Deadline, RequestId, SessionId, SystemMonotonic};
+use kira_core::kernel::{ConversationId, Deadline, MonotonicClock, RequestId, SessionId, SystemMonotonic};
 use kira_core::telemetry::{self, RuntimeEvent};
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
@@ -26,7 +26,7 @@ use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, Sender};
 use base64::Engine as _;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -259,6 +259,9 @@ pub struct ChatService {
     counter: AtomicU64,
     clock: SystemMonotonic,
     timeout: Duration,
+    deadline_sweeper_stop: Arc<AtomicBool>,
+    deadline_sweeper_ready: AtomicBool,
+    deadline_sweeper: Mutex<Option<std::thread::JoinHandle<()>>>,
     tools: Mutex<Option<Arc<dyn ToolFactory>>>,
     approvals: Arc<ApprovalBoard>,
 }
@@ -313,6 +316,35 @@ fn bad(msg: &str) -> IpcError {
     IpcError::new("invalid_argument", msg, true)
 }
 
+fn spawn_deadline_sweeper(
+    registry: Arc<RequestRegistry>,
+    clock: Arc<dyn MonotonicClock>,
+    stop: Arc<AtomicBool>,
+    interval: Duration,
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name("kira-chat-deadline-sweeper".to_owned())
+        .spawn(move || {
+            while !stop.load(Ordering::Acquire) {
+                registry.expire(clock.as_ref());
+                std::thread::sleep(interval);
+            }
+        })
+}
+
+impl Drop for ChatService {
+    fn drop(&mut self) {
+        self.deadline_sweeper_stop.store(true, Ordering::Release);
+        if let Some(handle) = self.deadline_sweeper
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+        {
+            let _ = handle.join();
+        }
+    }
+}
+
 impl ChatService {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -326,7 +358,9 @@ impl ChatService {
         max_pending: usize,
     ) -> Arc<Self> {
         let reflector = ModelReflector::new(Arc::clone(&gateway));
-        Arc::new(Self {
+        let clock = SystemMonotonic::new();
+        let stop = Arc::new(AtomicBool::new(false));
+        let service = Arc::new(Self {
             sessions,
             registry,
             hub,
@@ -344,11 +378,37 @@ impl ChatService {
             attachments_file: Mutex::new(None),
             // Request ids are also turn ids in durable history: never reuse one after a restart.
             counter: AtomicU64::new(unix_now_ms()),
-            clock: SystemMonotonic::new(),
+            clock: clock.clone(),
             timeout: Duration::from_secs(120),
+            deadline_sweeper_stop: Arc::clone(&stop),
+            deadline_sweeper_ready: AtomicBool::new(false),
+            deadline_sweeper: Mutex::new(None),
             tools: Mutex::new(None),
             approvals: Arc::new(ApprovalBoard::default()),
-        })
+        });
+        let monotonic: Arc<dyn MonotonicClock> = Arc::new(clock);
+        match spawn_deadline_sweeper(
+            Arc::clone(&service.registry),
+            monotonic,
+            stop,
+            Duration::from_millis(100),
+        ) {
+            Ok(handle) => {
+                *lock(&service.deadline_sweeper) = Some(handle);
+                service.deadline_sweeper_ready.store(true, Ordering::Release);
+            }
+            Err(error) => {
+                telemetry::record(RuntimeEvent {
+                    component: "chat".to_owned(),
+                    operation: "deadline_sweeper".to_owned(),
+                    status: "unavailable".to_owned(),
+                    duration_ms: None,
+                    trace_id: None,
+                    details: vec![("error_kind".to_owned(), format!("{:?}", error.kind()))],
+                });
+            }
+        }
+        service
     }
 
     pub fn attach_crash_evidence(&self, evidence: CrashEvidenceHandle) {
@@ -404,6 +464,13 @@ impl ChatService {
     }
 
     pub fn submit(self: &Arc<Self>, r: &CommandRequest) -> Result<Value, IpcError> {
+        if !self.deadline_sweeper_ready.load(Ordering::Acquire) {
+            return Err(IpcError::new(
+                "service_unavailable",
+                "Chat deadline scheduler is unavailable.",
+                true,
+            ));
+        }
         let get = |k: &str| r.payload.get(k).and_then(Value::as_str);
         let character = CharacterId::new(get("character_id").unwrap_or_default().to_string())
             .map_err(|_| bad("Invalid character"))?;
@@ -1123,5 +1190,46 @@ mod attachment_bound_tests {
         let chunk = "x".repeat(MAX_TURN_FILE_TEXT_BYTES / 2 + 1);
         assert!(checked_file_text(&json!({"text":chunk.clone()}), &mut total).is_ok());
         assert!(checked_file_text(&json!({"text":chunk}), &mut total).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod deadline_sweeper_tests {
+    use super::spawn_deadline_sweeper;
+    use kira_app::cancel::{Outcome, RequestRegistry};
+    use kira_core::kernel::{Deadline, ManualClock, MonotonicClock, RequestId};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn deadline_sweeper_expires_requests_without_new_submissions() {
+        let clock = Arc::new(ManualClock::new(1_000));
+        let monotonic: Arc<dyn MonotonicClock> = clock.clone();
+        let registry = Arc::new(RequestRegistry::new(4));
+        let request_id = RequestId::new("sweeper-test").unwrap();
+        let token = registry.begin(
+            request_id.clone(),
+            Some(Deadline::after(clock.as_ref(), Duration::from_secs(5))),
+        ).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = spawn_deadline_sweeper(
+            Arc::clone(&registry),
+            monotonic,
+            Arc::clone(&stop),
+            Duration::from_millis(1),
+        ).unwrap();
+
+        clock.advance(Duration::from_secs(6));
+        for _ in 0..100 {
+            if token.is_cancelled() { break; }
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(token.is_cancelled());
+        assert_eq!(registry.finish(&request_id, Outcome::Cancelled), Ok(Outcome::Cancelled));
+        stop.store(true, Ordering::Release);
+        worker.join().unwrap();
     }
 }
