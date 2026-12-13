@@ -269,6 +269,7 @@ pub struct StdioTransport {
     stderr: Arc<Mutex<String>>,
     ended: Arc<AtomicBool>,
     name: String,
+    readers: Vec<thread::JoinHandle<()>>,
 }
 
 impl StdioTransport {
@@ -299,6 +300,7 @@ impl StdioTransport {
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let stderr = Arc::new(Mutex::new(String::new()));
         let ended = Arc::new(AtomicBool::new(false));
+        let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
             let (pending, stdin, ended) = (Arc::clone(&pending), Arc::clone(&stdin), Arc::clone(&ended));
             thread::Builder::new()
@@ -321,12 +323,19 @@ impl StdioTransport {
                     for tx in pending.lock().unwrap_or_else(|p| p.into_inner()).values() {
                         let _ = tx.send(Err("server process ended".into()));
                     }
-                })
-                .map_err(|_| McpError("cannot start the reader thread".into()))?;
+                });
+            match spawned {
+                Ok(reader) => readers.push(reader),
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return fail("cannot start the stdout reader thread");
+                }
+            }
         }
         if let Some(err) = child.stderr.take() {
             let keep = Arc::clone(&stderr);
-            let _ = thread::Builder::new().name(format!("mcp-err-{}", cfg.name)).spawn(move || {
+            let spawned = thread::Builder::new().name(format!("mcp-err-{}", cfg.name)).spawn(move || {
                 let mut reader = BufReader::new(err);
                 let mut buf = Vec::new();
                 while reader.by_ref().take(64 * 1024).read_until(b'\n', &mut buf).map(|n| n > 0).unwrap_or(false) {
@@ -340,8 +349,19 @@ impl StdioTransport {
                     buf.clear();
                 }
             });
+            match spawned {
+                Ok(reader) => readers.push(reader),
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    for reader in readers.drain(..) {
+                        let _ = reader.join();
+                    }
+                    return fail("cannot start the stderr reader thread");
+                }
+            }
         }
-        Ok(Self { child: Some(child), stdin, pending, next_id: 0, stderr, ended, name: cfg.name.clone() })
+        Ok(Self { child: Some(child), stdin, pending, next_id: 0, stderr, ended, name: cfg.name.clone(), readers })
     }
 
     pub fn server_name(&self) -> &str {
@@ -394,18 +414,25 @@ impl Transport for StdioTransport {
 
     fn close(&mut self) {
         self.stdin.lock().unwrap_or_else(|p| p.into_inner()).take(); // EOF on stdin asks the server to stop
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline {
-            if !matches!(child.try_wait(), Ok(None)) {
-                return;
+        if let Some(mut child) = self.child.take() {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let mut exited = false;
+            while Instant::now() < deadline {
+                if !matches!(child.try_wait(), Ok(None)) {
+                    exited = true;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
             }
-            thread::sleep(Duration::from_millis(20));
+            if !exited {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
         }
-        let _ = child.kill();
-        let _ = child.wait();
+        // Reader workers are owned by the transport and joined after the child closes its pipes.
+        for reader in self.readers.drain(..) {
+            let _ = reader.join();
+        }
     }
 }
 
