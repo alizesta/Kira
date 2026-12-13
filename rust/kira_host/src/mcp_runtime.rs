@@ -5,7 +5,8 @@
 //! The client keeps the security rules of `kira_app::mcp_client` (scrubbed child environment, no shell, server
 //! requests refused, bounded waits and cooperative cancellation). HTTP servers are reported as `unsupported` until that transport is wired.
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
-use kira_app::mcp_client::McpClient;
+use kira_app::mcp_client::{McpClient, Transport};
+use crate::mcp_http::HttpTransport;
 use crate::mcp_stdio::StdioTransport;
 use kira_app::mcp_config::{ServerConfig, LEVEL_ACTION, LEVEL_READ};
 use crate::mcp_config_store;
@@ -59,7 +60,39 @@ struct Entry {
     tools: Vec<Tool>,
 }
 
-type McpClientHandle = Arc<Mutex<McpClient<StdioTransport>>>;
+type McpClientHandle = Arc<Mutex<McpClient<Box<dyn Transport>>>>;
+
+impl Transport for Box<dyn Transport> {
+    fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, kira_app::mcp_client::McpError> {
+        (**self).request(method, params, timeout)
+    }
+
+    fn request_cancellable(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, kira_app::mcp_client::McpError> {
+        (**self).request_cancellable(method, params, timeout, cancel)
+    }
+
+    fn notify(&mut self, method: &str, params: Value, required: bool) -> Result<(), kira_app::mcp_client::McpError> {
+        (**self).notify(method, params, required)
+    }
+
+    fn alive(&mut self) -> bool {
+        (**self).alive()
+    }
+
+    fn stderr_tail(&self) -> String {
+        (**self).stderr_tail()
+    }
+
+    fn close(&mut self) {
+        (**self).close();
+    }
+}
 
 pub struct McpRuntime {
     entries: Mutex<BTreeMap<String, Entry>>,
@@ -311,12 +344,7 @@ impl McpRuntime {
             workers: Mutex::new(Vec::new()),
         });
         for (name, server) in &config.servers {
-            let stdio = server.url.is_empty();
-            let status = if stdio { Status::Starting } else { Status::Unsupported };
-            runtime.entries().insert(name.clone(), Entry { status, tools: Vec::new() });
-            if !stdio {
-                continue;
-            }
+            runtime.entries().insert(name.clone(), Entry { status: Status::Starting, tools: Vec::new() });
             let (rt, server) = (Arc::clone(&runtime), server.clone());
             let panic_runtime = Arc::clone(&rt);
             let panic_name = server.name.clone();
@@ -341,10 +369,15 @@ impl McpRuntime {
 
     fn boot(&self, server: &ServerConfig) {
         let timeout = Duration::from_secs(u64::from(server.timeout_secs.max(1)));
-        let started = (|| -> Result<(McpClient<StdioTransport>, Vec<Tool>), String> {
+        let started = (|| -> Result<(McpClient<Box<dyn Transport>>, Vec<Tool>), String> {
             // Errors are fixed phrases: they must never echo the command line, paths or server text.
-            let transport = StdioTransport::spawn(server, |key| std::env::var(key).ok())
-                .map_err(|_| "the server process could not be started".to_owned())?;
+            let transport: Box<dyn Transport> = if server.command.is_empty() {
+                Box::new(HttpTransport::connect(server)
+                    .map_err(|_| "the HTTP server could not be connected".to_owned())?)
+            } else {
+                Box::new(StdioTransport::spawn(server, |key| std::env::var(key).ok())
+                    .map_err(|_| "the server process could not be started".to_owned())?)
+            };
             let mut client = McpClient::new(transport);
             client.initialize(timeout).map_err(|_| "the server did not complete the MCP handshake".to_owned())?;
             let listed = client.list_tools(timeout).map_err(|_| "the server's tool list could not be read".to_owned())?;
