@@ -48,7 +48,7 @@ fn table_columns(con: &Connection, table: &str) -> Result<HashSet<String>, Strin
         .map_err(e)?;
     let mut columns = HashSet::new();
     for row in rows {
-        columns.insert(row.map_err(e)?);
+        columns.insert(row.map_err(e)?.to_ascii_lowercase());
     }
     Ok(columns)
 }
@@ -86,7 +86,7 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
     }
     let id_type: String = con
         .query_row(
-            "SELECT type FROM pragma_table_info('messages') WHERE name='id'",
+            "SELECT type FROM pragma_table_info('messages') WHERE lower(name)='id'",
             [],
             |row| row.get(0),
         )
