@@ -910,7 +910,9 @@ mod panic_supervision_tests {
     use super::*;
     use std::sync::Arc;
 
-    struct PanicAdapter;
+    struct PanicAdapter {
+        entered: std::sync::mpsc::SyncSender<()>,
+    }
 
     impl CaptureAdapter for PanicAdapter {
         fn available(&self) -> bool { true }
@@ -922,26 +924,38 @@ mod panic_supervision_tests {
             _allowlist: &[String],
             _blocklist: &[String],
         ) -> Result<CaptureResult, CaptureError> {
+            let _ = self.entered.send(());
             panic!("simulated native capture panic");
         }
     }
 
     #[test]
     fn capture_worker_panic_marks_service_unavailable_and_unblocks_callers() {
-        let mut service = CaptureWorkerService::with_adapter(Arc::new(PanicAdapter));
+        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+        let mut service = CaptureWorkerService::with_adapter(Arc::new(PanicAdapter {
+            entered: entered_tx,
+        }));
         Service::start(&mut service).expect("capture worker starts");
-        let handle = service.handle();
-        let result = handle.capture(
-            "session-1",
-            "story",
-            "",
-            Vec::new(),
-            Vec::new(),
-            10,
-            Duration::from_secs(1),
-        );
+        let observer = service.handle();
+        let request_handle = service.handle();
+        let request = std::thread::spawn(move || {
+            request_handle.capture(
+                "session-1",
+                "story",
+                "",
+                Vec::new(),
+                Vec::new(),
+                10,
+                Duration::from_secs(5),
+            )
+        });
+
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("worker entered the native capture adapter");
+        let result = request.join().expect("capture caller thread");
         assert!(matches!(result, Err(CaptureError::Unavailable)));
-        assert!(!handle.available(), "a panicked worker must not advertise availability");
+        assert!(!observer.available(), "a panicked worker must not advertise availability");
         Service::stop(&mut service);
     }
 }
