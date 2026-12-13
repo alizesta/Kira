@@ -4,7 +4,7 @@ use kira_app::character_profiles::{
     CharacterProfile, CharacterProfileHandle, CharacterProfilePatch, CharacterProfileRepository,
     ProfileDataCleaner, ProfileError,
 };
-use kira_app::session::{IdentityError, SessionContext, SessionHandle};
+use kira_app::session::{IdentityError, SessionContext, SessionHandle, SessionRequestCanceller};
 use kira_core::kernel::{ConversationId, RequestId, SessionId};
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
@@ -84,6 +84,16 @@ impl Ids {
 impl Default for Ids {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+pub(crate) struct RequestRegistryCanceller(pub(crate) Arc<RequestRegistry>);
+
+impl SessionRequestCanceller for RequestRegistryCanceller {
+    fn cancel_requests(&self, requests: &[RequestId]) {
+        for request in requests {
+            let _ = self.0.cancel(request);
+        }
     }
 }
 
