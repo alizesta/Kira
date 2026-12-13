@@ -503,3 +503,43 @@ impl NewsStore {
         }
     }
 }
+
+
+#[cfg(test)]
+mod pagination_tests {
+    use super::{NewItem, NewsStore};
+
+    #[test]
+    fn news_pages_follow_global_published_order_without_overlap() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open news store");
+        let now = 1_800_000_000.0;
+        let item = |title: &str, day: &str| NewItem {
+            title: title.into(),
+            summary: format!("summary for {title}"),
+            url: format!("https://news.example/{title}"),
+            image_url: String::new(),
+            published_at: format!("2027-01-{day}T00:00:00Z"),
+            category: "general".into(),
+            source_label: "test".into(),
+            is_post: true,
+            processed: true,
+        };
+        store.upsert_items(
+            "kira",
+            &[
+                item("older", "13"),
+                item("newest", "15"),
+                item("middle", "14"),
+            ],
+            "",
+            now,
+        ).unwrap();
+
+        let first = store.list_posts_page("kira", 2, 0, now).unwrap();
+        assert_eq!(first.iter().map(|post| post.title.as_str()).collect::<Vec<_>>(), vec!["newest", "middle"]);
+        let second = store.list_posts_page("kira", 2, 2, now).unwrap();
+        assert_eq!(second.iter().map(|post| post.title.as_str()).collect::<Vec<_>>(), vec!["older"]);
+        assert!(store.list_posts_page("ren", 2, 0, now).unwrap().is_empty());
+    }
+}
