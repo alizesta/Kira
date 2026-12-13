@@ -5,7 +5,6 @@
 use crate::crash_evidence::CrashEvidenceHandle;
 use crate::settings::{SettingsAuthorizer, SettingsError, SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
-use kira_voice_live_bridge::GeminiLiveTransport;
 use kira_voice_runtime::{
     resolve_voice_route, AudioError, AudioSpec, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
     LocalVoiceRuntime, RouteCapabilities, RouteDecision, TtsEngine, TtsEngineKind,
@@ -268,6 +267,22 @@ impl GeminiLiveConfig {
     }
 }
 
+/// Application-owned port for the optional live Voice transport. The concrete audio/Google
+/// bridge is supplied by the Host composition root, never imported by this crate.
+pub trait LiveVoiceTransport: Send {
+    fn send_video_frame(&self, jpeg: &[u8]) -> bool;
+    fn clear_video_frame(&self);
+    fn drain_events(&self) -> Vec<String>;
+    fn interrupt(&self) -> Result<u64, VoiceError>;
+    fn output_level(&self) -> f32;
+    fn is_stopped(&self) -> bool;
+}
+
+/// Host-owned factory for the live transport implementation.
+pub trait LiveVoiceTransportFactory: Send + Sync {
+    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError>;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceError {
     NotReady,
@@ -350,7 +365,7 @@ impl IntoEnvelope for VoiceError {
 
 enum ActiveVoiceSession {
     Local(LocalVoiceRuntime),
-    GeminiLive(GeminiLiveTransport),
+    GeminiLive(Box<dyn LiveVoiceTransport>),
 }
 
 impl ActiveVoiceSession {
@@ -392,6 +407,7 @@ pub struct VoiceHandle {
     profile_provider: Option<Arc<dyn VoiceProfileProvider>>,
     tts_engine_factory: Option<Arc<VoiceTtsEngineFactory>>,
     tts_engine_factory_with_exit_observer: Option<Arc<VoiceTtsEngineFactoryWithExitObserver>>,
+    live_transport_factory: Option<Arc<dyn LiveVoiceTransportFactory>>,
     crash_evidence: Option<CrashEvidenceHandle>,
     events: Arc<Mutex<VecDeque<Value>>>,
 }
@@ -523,7 +539,7 @@ impl VoiceHandle {
         }
     }
 
-    fn live(state: &VoiceState) -> Result<&GeminiLiveTransport, VoiceError> {
+    fn live(state: &VoiceState) -> Result<&dyn LiveVoiceTransport, VoiceError> {
         if state.phase != VoicePhase::Ready {
             return Err(VoiceError::NotReady);
         }
@@ -586,20 +602,17 @@ impl VoiceHandle {
             self.record_error(&error);
             return Err(error);
         }
+        let Some(factory) = self.live_transport_factory.as_ref().map(Arc::clone) else {
+            let error = VoiceError::LiveInitializationFailed;
+            self.record_error(&error);
+            return Err(error);
+        };
         self.begin_open()?;
-        let opened = catch_unwind(AssertUnwindSafe(|| {
-            GeminiLiveTransport::start(
-                config.api_key,
-                config.setup_payload,
-                config.input_device,
-                config.output_device,
-                config.mic_gain,
-                config.output_gain,
-            )
-        }));
+        let opened = catch_unwind(AssertUnwindSafe(|| factory.start(config)));
         let opened = match opened {
             Ok(Ok(runtime)) => Ok(ActiveVoiceSession::GeminiLive(runtime)),
-            Ok(Err(_)) | Err(_) => Err(VoiceError::LiveInitializationFailed),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(VoiceError::LiveInitializationFailed),
         };
         self.finish_open(opened)
     }
@@ -616,7 +629,7 @@ impl VoiceHandle {
         let decision = match plan_voice_route(
             requested,
             local_config.is_some(),
-            live_config.is_some(),
+            live_config.is_some() && self.live_transport_factory.is_some(),
             allow_local_fallback,
         ) {
             Ok(decision) => decision,
@@ -870,6 +883,7 @@ impl VoiceRuntimeService {
             profile_provider: None,
             tts_engine_factory: None,
             tts_engine_factory_with_exit_observer: None,
+            live_transport_factory: None,
             crash_evidence: None,
             events: Arc::new(Mutex::new(VecDeque::new())),
             poller_stop: Arc::new((Mutex::new(false), Condvar::new())),
@@ -908,6 +922,15 @@ impl VoiceRuntimeService {
         self
     }
 
+    /// Inject the Host-owned live transport implementation without importing its crate here.
+    pub fn with_live_transport_factory(
+        mut self,
+        factory: Arc<dyn LiveVoiceTransportFactory>,
+    ) -> Self {
+        self.live_transport_factory = Some(factory);
+        self
+    }
+
     /// Make Voice depend on Crash Evidence so child processes are torn down before its queue.
     pub fn with_crash_evidence(mut self, evidence: CrashEvidenceHandle) -> Self {
         self.crash_evidence = Some(evidence);
@@ -930,6 +953,7 @@ impl VoiceRuntimeService {
                 .tts_engine_factory_with_exit_observer
                 .as_ref()
                 .map(Arc::clone),
+            live_transport_factory: self.live_transport_factory.as_ref().map(Arc::clone),
             crash_evidence: self.crash_evidence.clone(),
             events: Arc::clone(&self.events),
         }
