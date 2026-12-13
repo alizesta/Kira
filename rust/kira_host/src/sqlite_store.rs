@@ -468,7 +468,6 @@ mod path_selection_tests {
 
     #[test]
     fn replace_turn_rewinds_and_appends_atomically_and_preserves_regenerate_text() {
-        use crate::chat::ChatStore;
         use serde_json::json;
 
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
