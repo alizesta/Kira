@@ -112,17 +112,8 @@ pub trait ChatStore: Send + Sync {
         new_turn_id: &str,
         allow_empty: bool,
     ) -> Result<(String, u64), String> {
-        let original = self.rewind_turn(character, conversation, turn)?;
-        let text = if new_text.trim().is_empty() {
-            original.unwrap_or_default()
-        } else {
-            new_text.to_owned()
-        };
-        if text.trim().is_empty() && !allow_empty {
-            return Err("unknown turn".into());
-        }
-        let id = self.append_turn(character, conversation, "user", &text, new_turn_id)?;
-        Ok((text, id))
+        let _ = (character, conversation, turn, new_text, new_turn_id, allow_empty);
+        Err("transactional turn replacement is not supported by this store".into())
     }
 }
 
