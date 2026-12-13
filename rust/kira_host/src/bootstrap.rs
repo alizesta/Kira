@@ -658,6 +658,7 @@ impl Host {
 
     pub fn close(&self) {
         self.dispatcher.close();
+        let _ = crate::game_audio::reap_timed_out_workers();
     }
 }
 
