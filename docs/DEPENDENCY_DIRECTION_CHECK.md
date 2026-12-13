@@ -30,8 +30,8 @@ debt: SQLite/pyo3 inside kernel/domain crates and `kira-app` (OPT-007/022), `kir
 voice runtime/live bridge (OPT-023), and direct `__TAURI__` use in `ChatWorkspace.jsx` and the
 settings package (OPT-011/013).
 
-**Verified:** on the actual repository the check reports 0 violations; 14 fixture tests (clean pass,
-inward-edge, cycle, forbidden driver, duplicate/unowned crate, stale/unreasoned exception, native
-import outside adapter, tauri-ipc bypass, package->app import, runtime vs type-only cycle, dynamic
-import, package cycle, test-file exemption) pass. Not verified: frontend module resolution of bare
-package specifiers and Tauri command graph (OPT-012/013); release-gate wiring is owner-pending.
+**Historical verification (before bare-import enforcement):** the checker reported 0 violations
+and 14 fixture tests passed. The current checker adds two fixture tests for undeclared workspace
+imports and test-only devDependencies (16 fixture tests total); these expanded tests and the
+current repository scan have not yet been executed. Also not verified: full external bare-package
+module resolution and the Tauri command graph (OPT-012/013). Release-gate wiring remains pending.
