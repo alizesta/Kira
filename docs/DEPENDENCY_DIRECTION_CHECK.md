@@ -19,7 +19,10 @@ package names/manifest directories fail. Dev-dependencies are exempt from edge/d
 `__TAURI__` are allowed only in `ui/src/platform/` and `ui/src/bridge/tauri-ipc.js` (tests
 exempt); `tauri-ipc.js` may only be imported by `bridge/call.js`; packages may not import
 `ui/src`; file-level import cycles (static, dynamic `import()`, `require`) and workspace
-package cycles fail. Type-only imports are erased at build time and are not cycle edges.
+package cycles fail. Bare imports of another workspace package must be declared by the
+importing package in dependencies/peerDependencies (or optionalDependencies); test files may
+also use devDependencies. This catches undeclared cross-package edges that a manifest-only
+graph misses. Type-only imports are erased at build time and are not cycle edges.
 
 **Exceptions** must carry a `reason` and a `task`, and a stale exception (one that no longer
 matches a violation) is itself an error, so debt can only shrink. Current exceptions record real
