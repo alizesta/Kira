@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { call } from "../bridge/call.js";
 import { createNewsClient } from "../news/news-client.js";
-
-const newsClient = createNewsClient(call);
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
+
+const newsClient = createNewsClient(call);
 
 function listOf(value, key) {
   if (Array.isArray(value)) return value;
