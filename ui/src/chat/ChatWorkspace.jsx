@@ -740,7 +740,13 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setActiveRequestId("");
         requestIdRef.current = "";
         setStreamingText("");
-        if (type === "request_failed") setError(event.payload?.message || (fa ? "پاسخ‌دهی با خطا متوقف شد." : "The request failed."));
+        if (type === "request_failed") {
+          const code = String(event.payload?.code || "").trim();
+          const fallback = fa
+            ? (code ? `پاسخ‌دهی متوقف شد (کد خطا: ${code}).` : "پاسخ‌دهی با خطا متوقف شد.")
+            : (code ? `The response failed (error code: ${code}).` : "The request failed.");
+          setError(event.payload?.message || fallback);
+        }
         void refreshActiveConversation();
       }
     };
