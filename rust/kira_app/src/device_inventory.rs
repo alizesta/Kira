@@ -7,6 +7,7 @@ use crate::crash_evidence::CrashEvidenceHandle;
 use kira_voice_runtime::{enumerate_devices, DeviceDescriptor};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -90,12 +91,15 @@ impl DeviceInventoryHandle {
     }
 }
 
-struct DeviceInventoryExitGuard(Option<CrashEvidenceHandle>);
+struct DeviceInventoryExitGuard {
+    evidence: Option<CrashEvidenceHandle>,
+    exit_code: Option<i32>,
+}
 
 impl Drop for DeviceInventoryExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.0 {
-            let _ = evidence.record_worker_exit_bounded("audio_device_inventory", None);
+        if let Some(evidence) = &self.evidence {
+            let _ = evidence.record_worker_exit_bounded("audio_device_inventory", self.exit_code);
         }
     }
 }
@@ -212,9 +216,11 @@ impl Service for DeviceInventoryService {
         let worker = thread::Builder::new()
             .name("kira-audio-device-inventory".to_owned())
             .spawn(move || {
-                let _exit_guard = DeviceInventoryExitGuard(crash_evidence);
+                let mut exit_guard = DeviceInventoryExitGuard { evidence: crash_evidence, exit_code: None };
                 loop {
-                    let result = enumerator.enumerate();
+                    let enumeration = catch_unwind(AssertUnwindSafe(|| enumerator.enumerate()));
+                    let panicked = enumeration.is_err();
+                    let result = enumeration.unwrap_or(Err(()));
                     let stop_requested = match stop.0.lock() {
                         Ok(state) => state.requested,
                         Err(poisoned) => poisoned.into_inner().requested,
@@ -242,11 +248,15 @@ impl Service for DeviceInventoryService {
                             }
                             snapshot.available = false;
                             snapshot.stale = !snapshot.devices.is_empty();
-                            snapshot.last_error = Some("device_enumeration_failed");
+                            snapshot.last_error = Some(if panicked { "device_enumerator_panicked" } else { "device_enumeration_failed" });
                         }
                     }
                     shared.changed.notify_all();
                     drop(snapshot);
+                    if panicked {
+                        exit_guard.exit_code = Some(1);
+                        break;
+                    }
 
                     let (lock, wake) = &*stop;
                     let state = match lock.lock() {
