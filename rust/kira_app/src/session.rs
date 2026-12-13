@@ -203,6 +203,21 @@ impl SessionManager {
         Ok(())
     }
 
+    /// Remove a request from its session once its terminal outcome is committed.
+    /// Returns false when it was already detached; an unknown/wrong-owner session still fails closed.
+    pub fn untrack_request(
+        &mut self,
+        scope: &SessionContext,
+        request: &RequestId,
+    ) -> Result<bool, IdentityError> {
+        self.authorize(scope)?;
+        Ok(self.sessions
+            .get_mut(&scope.session)
+            .ok_or(IdentityError::NotFound)?
+            .requests
+            .remove(request))
+    }
+
     /// Presentation focus only. It changes nothing about any in-flight request and grants nothing.
     pub fn focus(&mut self, session: &SessionId) -> Result<(), IdentityError> {
         if !self.sessions.contains_key(session) {
@@ -416,6 +431,14 @@ impl SessionHandle {
         self.with(|manager| manager.track_request(scope, request))
     }
 
+    pub fn untrack_request(
+        &self,
+        scope: &SessionContext,
+        request: &RequestId,
+    ) -> Result<bool, IdentityError> {
+        self.with(|manager| manager.untrack_request(scope, request))
+    }
+
     pub fn focus(&self, session: &SessionId) -> Result<(), IdentityError> {
         self.with(|manager| manager.focus(session))
     }
@@ -544,6 +567,34 @@ mod tests {
                 cancelled.extend_from_slice(requests);
             }
         }
+    }
+
+    #[test]
+    fn completed_requests_are_removed_from_session_ownership() {
+        let mut manager = mgr();
+        let scope = manager.open(&ch("kira"), sid("s1")).unwrap();
+        let request = RequestId::new("req-1").unwrap();
+        manager.track_request(&scope, request.clone()).unwrap();
+        assert_eq!(manager.session_requests(&scope.session), vec![request.clone()]);
+        assert_eq!(manager.untrack_request(&scope, &request), Ok(true));
+        assert_eq!(manager.untrack_request(&scope, &request), Ok(false));
+        assert!(manager.session_requests(&scope.session).is_empty());
+        assert_eq!(manager.request_owner(&request), None);
+    }
+
+    #[test]
+    fn request_untracking_rejects_a_different_character_scope() {
+        let mut manager = mgr();
+        let scope = manager.open(&ch("kira"), sid("s1")).unwrap();
+        let wrong = SessionContext {
+            character: ch("ren"),
+            session: scope.session.clone(),
+            conversation: None,
+        };
+        let request = RequestId::new("req-1").unwrap();
+        manager.track_request(&scope, request.clone()).unwrap();
+        assert_eq!(manager.untrack_request(&wrong, &request), Err(IdentityError::NotFound));
+        assert_eq!(manager.session_requests(&scope.session), vec![request]);
     }
 
     #[test]
