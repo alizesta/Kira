@@ -105,7 +105,7 @@ impl ModelProvider for AnthropicProvider {
                 .collect();
         }
         let agent = ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(5))
+            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(5)))
             .timeout_read(q.timeout)
             .build();
         let resp = agent
