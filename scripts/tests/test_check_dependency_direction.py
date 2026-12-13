@@ -139,6 +139,32 @@ class UiTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("import cycle") for e in errs))
         self.assertTrue(any(e.startswith("package cycle") for e in errs))
 
+    def test_bare_workspace_import_must_be_declared_by_owning_package(self):
+        files = {
+            "ui/src/app.js": 'import { value } from "@workspace/feature";\\n',
+            "ui/packages/feature/src/index.js": "export const value = 1;\\n",
+        }
+        packages = {
+            "ui/package.json": {"name": "@workspace/app", "dependencies": {}},
+            "ui/packages/feature/package.json": {"name": "@workspace/feature"},
+        }
+        root = self.make(files, packages)
+        errs = chk.check_ui(root, RULES)
+        self.assertTrue(any("undeclared workspace dependency" in e and "@workspace/feature" in e for e in errs))
+
+        packages["ui/package.json"]["dependencies"]["@workspace/feature"] = "workspace:*"
+        root = self.make(files, packages)
+        self.assertEqual(chk.check_ui(root, RULES), [])
+
+    def test_test_file_can_use_workspace_dev_dependency(self):
+        files = {"ui/src/app.test.js": 'import { value } from "@workspace/feature";\\n'}
+        packages = {
+            "ui/package.json": {"name": "@workspace/app", "devDependencies": {"@workspace/feature": "workspace:*"}},
+            "ui/packages/feature/package.json": {"name": "@workspace/feature"},
+        }
+        root = self.make(files, packages)
+        self.assertEqual(chk.check_ui(root, RULES), [])
+
     def test_test_files_are_exempt_from_native_rule(self):
         root = self.make({"ui/src/pages/A.test.js": 'import fs from "node:fs";\n', "ui/src/pages/B.jsx": ""})
         self.assertEqual(chk.check_ui(root, RULES), [])
