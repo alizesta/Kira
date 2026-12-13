@@ -7,7 +7,8 @@
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_app::mcp_client::McpClient;
 use crate::mcp_stdio::StdioTransport;
-use kira_app::mcp_config::{self, ServerConfig, LEVEL_ACTION, LEVEL_READ};
+use kira_app::mcp_config::{ServerConfig, LEVEL_ACTION, LEVEL_READ};
+use crate::mcp_config_store;
 use kira_capability::authorize::{AuthContext, Authorizer, Decision, Deny};
 use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker, Status as BrokerStatus};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
@@ -298,7 +299,7 @@ fn validate_tool_arguments(schema: &Value, arguments: &Value) -> Result<(), &'st
 impl McpRuntime {
     /// Reads `<data_dir>/kira_mcp.json` and starts every stdio server on its own thread.
     pub fn start(data_dir: &Path) -> Arc<Self> {
-        let config = mcp_config::load(data_dir);
+        let config = mcp_config_store::load(data_dir);
         let runtime = Arc::new(Self { entries: Mutex::new(BTreeMap::new()), clients: Mutex::new(BTreeMap::new()) });
         for (name, server) in &config.servers {
             let stdio = server.url.is_empty();
