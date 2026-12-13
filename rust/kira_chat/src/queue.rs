@@ -135,10 +135,22 @@ struct Live {
 
 /// Aggregates streamed chunks; a terminal removes the request so late chunks and duplicate
 /// terminals are ignored.
-#[derive(Default)]
+const MAX_TERMINAL_HISTORY: usize = 1024;
+
 pub struct ResponseTracker {
     live: HashMap<String, Live>,
     done: HashSet<String>,
+    done_order: VecDeque<String>,
+}
+
+impl Default for ResponseTracker {
+    fn default() -> Self {
+        Self {
+            live: HashMap::new(),
+            done: HashSet::new(),
+            done_order: VecDeque::new(),
+        }
+    }
 }
 
 impl ResponseTracker {
@@ -188,7 +200,15 @@ impl ResponseTracker {
             return None;
         }
         let l = self.live.remove(request_id)?;
-        self.done.insert(request_id.into());
+        let terminal_id = request_id.to_owned();
+        if self.done.insert(terminal_id.clone()) {
+            self.done_order.push_back(terminal_id);
+            while self.done_order.len() > MAX_TERMINAL_HISTORY {
+                if let Some(expired) = self.done_order.pop_front() {
+                    self.done.remove(&expired);
+                }
+            }
+        }
         let streamed = l.chunks.concat();
         let content = if text.is_empty() {
             streamed
@@ -196,5 +216,47 @@ impl ResponseTracker {
             text.to_string()
         };
         Some(Frame::Final { content, status })
+    }
+}
+
+
+#[cfg(test)]
+mod response_tracker_tests {
+    use super::{Frame, ResponseTracker, Status};
+
+    #[test]
+    fn response_tracker_emits_one_terminal_and_ignores_late_chunks() {
+        let mut tracker = ResponseTracker::default();
+        assert!(tracker.begin("req-1", "session-1"));
+        assert!(matches!(tracker.chunk("req-1", "session-1", "hel"), Some(Frame::Chunk { .. })));
+        assert_eq!(
+            tracker.finish("req-1", "session-1", Status::Completed, "hello"),
+            Some(Frame::Final { content: "hello".into(), status: Status::Completed })
+        );
+        assert_eq!(tracker.finish("req-1", "session-1", Status::Cancelled, ""), None);
+        assert_eq!(tracker.chunk("req-1", "session-1", "late"), None);
+        assert!(!tracker.begin("req-1", "session-1"));
+    }
+
+    #[test]
+    fn terminal_deduplication_history_is_bounded() {
+        let mut tracker = ResponseTracker::default();
+        for index in 0..1025 {
+            let id = format!("req-{index}");
+            assert!(tracker.begin(&id, "session-1"));
+            assert!(tracker.finish(&id, "session-1", Status::Completed, "").is_some());
+        }
+        // The oldest terminal ID has aged out of the bounded deduplication window.
+        // Production request IDs are monotonic and are not reused.
+        assert!(tracker.begin("req-0", "session-1"));
+    }
+
+    #[test]
+    fn chunks_and_terminals_are_session_scoped() {
+        let mut tracker = ResponseTracker::default();
+        assert!(tracker.begin("req-1", "session-a"));
+        assert_eq!(tracker.chunk("req-1", "session-b", "wrong"), None);
+        assert_eq!(tracker.finish("req-1", "session-b", Status::Failed, ""), None);
+        assert!(tracker.chunk("req-1", "session-a", "right").is_some());
     }
 }
