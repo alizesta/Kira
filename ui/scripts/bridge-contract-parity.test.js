@@ -75,14 +75,17 @@ test("ChatWorkspace uses atomic edit/regenerate and restores the original histor
   assert.ok(!sqliteStore.includes("store.delete_turn"));
 });
 
-test("Vision, Eye Stream, Game Audio, News and MCP contracts retain safety bounds", async () => {
+test("Vision, Game Mode, Game Audio, News and MCP contracts retain safety bounds", async () => {
   const { schema } = await loadContracts();
   const commands = schema["x-kira-commands"];
 
   assert.deepEqual(commands["vision.set_profile"].properties.profile.enum, ["competitive_safe", "story"]);
   assert.equal(commands["vision.set_budget"].properties.interval_seconds.minimum, 1);
   assert.equal(commands["vision.set_budget"].properties.interval_seconds.maximum, 60);
-  assert.equal(commands["eye_stream.start"].properties.user_confirmed.const, true);
+  for (const removed of ["vision.cancel_session", "eye_stream.start", "eye_stream.stop", "eye_stream.state"]) {
+    assert.equal(commands[removed], undefined, `${removed} must not expose an unconsumed Eye stream`);
+  }
+  assert.equal(commands["game_mode.permissions"].required.includes("profile"), true);
   assert.equal(commands["game_audio.start"].properties.user_confirmed.const, true);
   assert.equal(commands["news.list"].properties.limit.maximum, 100);
   assert.deepEqual(commands["mcp.list"].properties, {});
