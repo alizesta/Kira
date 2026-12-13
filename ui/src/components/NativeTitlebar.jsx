@@ -42,7 +42,7 @@ export default function NativeTitlebar({ locale = "fa" }) {
 
   return <>
     <header className="kira-titlebar" onDoubleClick={event => {
-      if (event.target.closest("button")) return;
+      if (/** @type {Element} */ (event.target).closest("button")) return;
       invoke(() => win?.toggleMaximize());
     }}>
       <div className="kira-titlebar-brand" data-tauri-drag-region>

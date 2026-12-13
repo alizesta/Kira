@@ -84,12 +84,12 @@ export function Quote({ fa }) {
   useEffect(() => {
     const now = new Date();
     const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
-    const timer = window.setTimeout(() => setDay(dayNumber()), Math.max(1000, nextMidnight - now));
+    const timer = window.setTimeout(() => setDay(dayNumber()), Math.max(1000, nextMidnight.getTime() - now.getTime()));
     return () => window.clearTimeout(timer);
   }, [day]);
   const index = (day * QUOTE_STEP + installOffset()) % QUOTES.length;
   const sentence = QUOTES[index][fa ? 1 : 0];
   return <GlassSurface className="kira-info-card kira-quote">
-    <p style={{ "--len": sentence.length + 2 }}>“{sentence}”</p><Icon name="heart" />
+    <p style={/** @type {import("react").CSSProperties} */ ({ "--len": sentence.length + 2 })}>“{sentence}”</p><Icon name="heart" />
   </GlassSurface>;
 }
