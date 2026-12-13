@@ -76,7 +76,7 @@ impl ModelProvider for OllamaProvider {
                 .collect();
         }
         let agent = ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(3))
+            .timeout_connect(q.timeout.min(std::time::Duration::from_secs(3)))
             .timeout_read(q.timeout)
             .build();
         let resp = agent
