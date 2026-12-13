@@ -1222,6 +1222,44 @@ where
         Ok(removed)
     }
 
+    /// Returns only non-secret legacy routing metadata for Host route migration.
+    /// Provider credentials are deliberately excluded from this snapshot.
+    pub fn legacy_provider_routing_settings(&self) -> (Value, Value) {
+        let providers = read_path(&self.settings, "providers")
+            .and_then(Value::as_object)
+            .map(|items| {
+                let mut safe = Map::new();
+                for (id, provider) in items {
+                    let Some(source) = provider.as_object() else { continue };
+                    let mut metadata = Map::new();
+                    for key in ["base_url", "label", "name", "local", "enabled"] {
+                        if let Some(value) = source.get(key) {
+                            metadata.insert(key.to_owned(), value.clone());
+                        }
+                    }
+                    safe.insert(id.clone(), Value::Object(metadata));
+                }
+                Value::Object(safe)
+            })
+            .unwrap_or(Value::Null);
+        let routes = read_path(&self.settings, "routes")
+            .and_then(Value::as_array)
+            .map(|items| {
+                Value::Array(items.iter().filter_map(|route| {
+                    let source = route.as_object()?;
+                    let mut metadata = Map::new();
+                    for key in ["id", "provider", "model", "enabled", "timeout", "cooldown"] {
+                        if let Some(value) = source.get(key) {
+                            metadata.insert(key.to_owned(), value.clone());
+                        }
+                    }
+                    Some(Value::Object(metadata))
+                }).collect())
+            })
+            .unwrap_or(Value::Null);
+        (providers, routes)
+    }
+
     /// Provider-only access: for provider drivers in the host; never expose it as an IPC/Tauri command.
     pub fn with_secret_for_provider<T>(
         &self,
@@ -2754,6 +2792,44 @@ mod tests {
     ) -> SettingsService<MemoryRepository, TestSecrets, AllowAll> {
         SettingsService::open(repository, TestSecrets, AllowAll, schema(), events)
             .expect("test service should open")
+    }
+
+    #[test]
+    fn legacy_provider_routing_snapshot_preserves_routes_without_exposing_credentials() {
+        let service = open_service(
+            MemoryRepository {
+                settings: Some(serde_json::json!({
+                    "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                    "providers": {
+                        "custom-google": {
+                            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                            "enabled": true,
+                            "api_key": "dpapi:must-not-leak",
+                            "private_metadata": "must-not-leak"
+                        }
+                    },
+                    "routes": [{
+                        "id": "custom-google-flash",
+                        "provider": "custom-google",
+                        "model": "gemini-flash-lite-latest",
+                        "enabled": true,
+                        "timeout": 18,
+                        "cooldown": 45,
+                        "api_key": "must-not-leak"
+                    }]
+                })),
+                revision: 1,
+                ..MemoryRepository::default()
+            },
+            None,
+        );
+        let (providers, routes) = service.legacy_provider_routing_settings();
+        assert_eq!(providers["custom-google"]["base_url"], "https://generativelanguage.googleapis.com/v1beta/openai");
+        assert_eq!(providers["custom-google"]["enabled"], true);
+        assert!(providers["custom-google"].get("api_key").is_none());
+        assert!(providers["custom-google"].get("private_metadata").is_none());
+        assert_eq!(routes[0]["id"], "custom-google-flash");
+        assert!(routes[0].get("api_key").is_none());
     }
 
     #[test]
