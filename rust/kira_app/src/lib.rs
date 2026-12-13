@@ -11,6 +11,7 @@ pub mod crash_evidence;
 pub mod diagnostics;
 pub mod device_inventory;
 pub mod character_profiles;
+pub mod character_profile_bootstrap;
 pub mod events;
 pub mod mcp_client;
 pub mod mcp_config;
