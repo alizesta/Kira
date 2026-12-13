@@ -17,7 +17,6 @@ pub mod memory;
 pub mod persistence;
 pub mod policy;
 mod projection;
-pub mod python_bridge;
 mod registry;
 pub mod relationship;
 pub mod runtime;
@@ -46,7 +45,6 @@ pub use memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
     MemoryProvenance, MemorySpeaker,
 };
-pub use python_bridge::{PyCharacterState, PySelfAwarenessRuntime};
 pub use legacy_restore::restore_stored_envelope;
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};

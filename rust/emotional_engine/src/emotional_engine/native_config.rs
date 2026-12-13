@@ -2,7 +2,7 @@
 use super::*;
 
 impl EmotionalEngine {
-    /// Native constructor with the full explicit policy (same keys as the Python-facing one).
+    /// Native constructor with the full explicit policy (tunable policy keys).
     #[allow(clippy::too_many_arguments)]
     pub fn with_config(
         now: f64,
@@ -18,8 +18,8 @@ impl EmotionalEngine {
         event_limit: usize,
         decay_rate: f64,
         relationship_deltas_json: &str,
-    ) -> PyResult<Self> {
-        Self::py_with_config(
+    ) -> Result<Self, String> {
+        Self::with_config_options(
             now,
             Some(emotion_half_life_s),
             Some(behavior_half_life_s),
@@ -36,7 +36,7 @@ impl EmotionalEngine {
         )
     }
 
-    /// Native restore with the full explicit policy (same keys as the Python-facing one).
+    /// Native restore with the full explicit policy (tunable policy keys).
     #[allow(clippy::too_many_arguments)]
     pub fn from_json_with_config(
         payload: &str,
@@ -52,8 +52,8 @@ impl EmotionalEngine {
         event_limit: usize,
         decay_rate: f64,
         relationship_deltas_json: &str,
-    ) -> PyResult<Self> {
-        Self::py_from_json_with_config(
+    ) -> Result<Self, String> {
+        Self::from_json_with_config_options(
             payload,
             Some(emotion_half_life_s),
             Some(behavior_half_life_s),

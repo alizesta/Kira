@@ -1,4 +1,4 @@
-//! Pure deterministic state transitions; this module has no Python/PyO3 dependency.
+//! Pure deterministic state transitions;.
 //! Domain transitions are grouped by lifecycle, observation and reply/event responsibility.
 use super::config::RuntimeConfig;
 use super::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};

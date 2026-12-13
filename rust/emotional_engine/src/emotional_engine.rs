@@ -18,11 +18,8 @@ use crate::events::{
     EmotionEvent, EmotionEventPayload, FeedbackCategory, RuntimeEventEffects, UserSignal,
 };
 use crate::relationship::RelationshipState;
-use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
 
 #[derive(Clone)]
-#[pyclass]
 pub struct EmotionalEngine {
     state: EmotionalState,
     config: RuntimeConfig,
@@ -33,39 +30,7 @@ mod native_config;
 mod native_observation;
 mod native_runtime;
 mod native_state;
-mod python_api;
-
-#[pymodule]
-fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<EmotionalEngine>()?;
-    module.add_class::<crate::python_bridge::PyCharacterState>()?;
-    module.add_class::<crate::python_bridge::PySelfAwarenessRuntime>()?;
-    module.add_function(wrap_pyfunction!(
-        crate::python_bridge::parse_reply_tags_json,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        crate::python_bridge::build_emotional_prompt_json,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        crate::python_bridge::validate_emotion_library_document_json,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        crate::python_bridge::resolve_emotion_name_json,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        crate::python_bridge::load_emotion_library_json,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        crate::python_bridge::resolve_emotion_reaction_json,
-        module
-    )?)?;
-    Ok(())
-}
+mod engine_api;
 
 #[cfg(test)]
 mod tests;

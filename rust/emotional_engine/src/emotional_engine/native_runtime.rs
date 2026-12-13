@@ -57,10 +57,9 @@ impl EmotionalEngine {
     pub(super) fn from_state_and_config(
         state: EmotionalState,
         config: RuntimeConfig,
-    ) -> PyResult<Self> {
+    ) -> Result<Self, String> {
         let config = config
-            .validate()
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+            .validate()?;
         Ok(Self {
             state,
             config,
@@ -68,8 +67,8 @@ impl EmotionalEngine {
         })
     }
 
-    pub(super) fn decode_state(payload: &str) -> PyResult<EmotionalState> {
-        state::decode(payload).map_err(pyo3::exceptions::PyValueError::new_err)
+    pub(super) fn decode_state(payload: &str) -> Result<EmotionalState, String> {
+        state::decode(payload)
     }
 }
 
