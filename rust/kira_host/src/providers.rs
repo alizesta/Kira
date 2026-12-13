@@ -540,10 +540,10 @@ mod provider_secret_retirement_tests {
         let removed: Value = serde_json::from_str(&dispatcher.dispatch(&request(
             "remove-1",
             "providers.remove_provider",
-            json!({"provider_id": provider_id}),
+            json!({"provider_id": provider_id.clone()}),
         ))).unwrap();
         assert_eq!(removed["ok"], true);
-        assert_eq!(*retired.lock().unwrap(), vec![provider_id]);
+        assert_eq!(retired.lock().unwrap().clone(), vec![provider_id]);
         let snapshot = registry.snapshot();
         assert_eq!(snapshot["providers"].as_array().unwrap().len(), 0);
         assert_eq!(snapshot["routes"].as_array().unwrap().len(), 0);
