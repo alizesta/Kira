@@ -162,7 +162,7 @@ const MAX_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_TURN_IMAGE_B64: usize = 5 * 1024 * 1024;
 const MAX_FILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TURN_FILE_TEXT_BYTES: usize = 3 * 1024 * 1024;
-const MAX_ATTACHMENT_JSON_BYTES: usize = 8 * 1024 * 1024 - 4 * 1024;
+const MAX_ATTACHMENT_JSON_BYTES: usize = 5 * 1024 * 1024 - 4 * 1024;
 const MAX_ATTACHMENT_NAME_BYTES: usize = 255;
 const SUPPORTED_TEXT_EXTENSIONS: &[&str] = &[
     ".txt", ".md", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".log", ".py", ".pyi",
