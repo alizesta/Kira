@@ -779,6 +779,55 @@ mod route_limits_tests {
     }
 
     #[test]
+    fn legacy_settings_routes_are_adapted_without_moving_credentials() {
+        let providers = json!({
+            "custom-google-ai-studio-2": {
+                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                "enabled": true,
+                "label": "Google AI Studio (2)",
+                "local": false,
+                "api_key": "must-not-be-copied"
+            },
+            "google": {"enabled": true}
+        });
+        let routes = json!([{
+            "id": "custom-google-ai-studio-2-2",
+            "model": "gemini-3.8-flash",
+            "provider": "custom-google-ai-studio-2",
+            "enabled": true,
+            "timeout": 18,
+            "cooldown": 45
+        }]);
+        let migrated = RouteRegistry::legacy_registry(&providers, &routes);
+        assert_eq!(migrated["providers"].as_array().unwrap().len(), 1);
+        assert_eq!(migrated["providers"][0]["provider_id"], "custom-google-ai-studio-2");
+        assert_eq!(migrated["providers"][0]["base_url"], "https://generativelanguage.googleapis.com/v1beta/openai");
+        assert!(migrated["providers"][0].get("api_key").is_none());
+        assert_eq!(migrated["routes"].as_array().unwrap().len(), 1);
+
+        let directory = tempfile::tempdir().expect("temporary provider directory");
+        let registry = RouteRegistry::open_with_legacy(
+            Vec::new(),
+            directory.path().join("providers_user.json"),
+            &providers,
+            &routes,
+        );
+        let selected = registry.user_routes();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].id, "custom-google-ai-studio-2-2");
+        assert_eq!(selected[0].provider, "custom-google-ai-studio-2");
+        assert_eq!(selected[0].model, "gemini-3.8-flash");
+        assert_eq!(
+            registry.user_provider("custom-google-ai-studio-2"),
+            Some(("https://generativelanguage.googleapis.com/v1beta/openai".into(), false))
+        );
+        assert_eq!(
+            registry.route_limits("custom-google-ai-studio-2-2").timeout,
+            Some(Duration::from_secs(18))
+        );
+    }
+
+    #[test]
     fn persisted_route_limits_are_bounded_and_scoped_to_enabled_custom_routes() {
         let directory = tempfile::tempdir().expect("temporary provider directory");
         let path = directory.path().join("providers_user.json");
