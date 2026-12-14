@@ -87,7 +87,7 @@ The current global Settings mutex is not the target design. Preserve single-writ
 
 ### Read path
 
-- Publish an immutable Settings snapshot after each successful commit. Keep two independent version values: (1) an opaque content fingerprint/ETag used only for compare-and-swap against unexpected external file changes; (2) a persisted monotonic `generation` incremented exactly once per successful logical commit and used for event ordering and stale-read rejection. Never compare the ETag numerically. Expose a narrow object-safe `SettingsReader` port in Application (at minimum typed `get_many` and read-only catalog access); Host implements it over the committed snapshot so App Voice does not depend on Host or a concrete mutable `SettingsHandle`.
+- Publish an immutable Settings snapshot after each successful commit. Keep two independent version values: (1) a SHA-256 content ETag used only for compare-and-swap against unexpected external file changes; (2) a persisted monotonic `settings_generation` stored in a reserved top-level metadata field in the same JSON document, incremented exactly once per successful logical commit and used for event ordering and stale-read rejection. Legacy files without the field start at generation 0. The generation is never user-editable and is stripped from ordinary exports/imports. Never compare the ETag numerically. Expose a narrow object-safe `SettingsReader` port in Application (at minimum typed `get_many` and read-only catalog access); Host implements it over the committed snapshot so App Voice does not depend on Host or a concrete mutable `SettingsHandle`.
 - Readers clone an `Arc` to the current snapshot under a very short standard-library read lock, then release the lock before validation, formatting, provider calls or other work.
 - Read-only operations (`get`, `get_many`, catalog/search, active-character projection) use the immutable snapshot and never take the writer lock.
 - No filesystem access, Credential Manager calls, DPAPI calls, network calls, event callbacks or user-supplied closures execute while a snapshot lock is held.
@@ -97,7 +97,7 @@ The current global Settings mutex is not the target design. Preserve single-writ
 ### Write path
 
 - Exactly one serialized writer owns Settings mutations and the repository commit sequence. Keep it behind a typed Host command facade; remove the unrestricted public `SettingsHandle::with(&mut SettingsService, callback)` escape hatch after all call sites are migrated.
-- Each mutation validates and authorizes the complete operation, stages a new document, checks the expected ETag, persists atomically with `generation + 1`, publishes the new immutable snapshot and only then emits change events carrying the monotonic generation.
+- Each mutation validates and authorizes the complete operation, stages a new document, checks the expected ETag, writes `settings_generation + 1` into the staged document, persists atomically, publishes the new immutable snapshot and only then emits change events carrying the monotonic generation.
 - Failed validation, authorization, backup, serialization or disk commit changes neither the published snapshot nor the event stream.
 - A no-op preference update returns the current revision without file I/O or a change event.
 - Batch operations use one repository commit and one revision. Do not write once per field for a single logical form submission.
@@ -116,7 +116,7 @@ Use OPT-036 plus SEC-021 to record read/write p50/p95/p99, lock wait, vault look
 2. Migrations are deterministic, ordered, idempotent and forward-only. A future schema fails closed; it is never overwritten by an older build.
 3. One Runtime-owned writer is responsible for validation, authorization, revision checks, persistence and change events.
 4. Kira, Ren and Mika settings are character-scoped and isolated. Active-character identity remains owned by the profile registry; Settings exposes a projection only.
-5. Events contain metadata only (key, character, apply mode and monotonic generation). They are emitted after commit. Consumers reject stale generations and refresh read models without losing newer local input. The content ETag is only for compare-and-swap and is never used as an ordering sequence.
+5. Events contain metadata only (key, character, apply mode and monotonic generation). They are emitted after commit. Consumers reject stale generations and refresh read models without losing newer local input. The content ETag is only for compare-and-swap and is never used as an ordering sequence. `settings_generation` is internal metadata: it is excluded from the Settings catalog, `settings.get`, ordinary exports and untrusted imports.
 6. Import/export of ordinary Settings never imports, exports or replaces credential material. Import preserves the currently installed credentials by stable ID and rejects malformed/ambiguous secret-bearing structures.
 7. The React Settings page renders the schema catalog and calls typed clients. It does not own domain validation, provider policy or persistence.
 8. The JSON Settings document remains the canonical ordinary-preference store. Do not replace it with SQLite merely for architectural fashion.
@@ -225,7 +225,7 @@ Least privilege is enforced at the Core boundary. The WebView never receives a r
 
 ### Concurrency and performance
 - Parallel read benchmark while a writer performs persistence; reads must continue from the last committed immutable snapshot.
-- Concurrent writes prove serialized generation order, no lost update, one generation per logical commit, no duplicate event and fail-closed stale ETag.
+- Concurrent writes prove serialized generation order, no lost update, one generation per logical commit, no duplicate event, restart continuity, no generation regression on import and fail-closed stale ETag.
 - Benchmark Settings reads, provider vault lookup, set, set_many, file commit/flush, backup/recovery and end-to-end UI update with p50/p95/p99.
 - Verify no-op updates produce zero writes/events; backups remain inside the configured retention limit after a large mutation campaign.
 - Measure on the target Windows machine before claiming latency budgets or absence of bottlenecks.
