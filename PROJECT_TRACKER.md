@@ -5,7 +5,8 @@
 **Tracker owner:** Project owner  
 **Created:** 2026-12-13  
 **Previous tracker:** [Archived Kira Platform Rebuild Tracker](docs/PROJECT_TRACKER_ARCHIVE_2026-12-13.md)  
-**Architecture reference:** [Platform Rebuild Architecture](docs/PLATFORM_REBUILD_ARCHITECTURE.md)
+**Architecture reference:** [Platform Rebuild Architecture](docs/PLATFORM_REBUILD_ARCHITECTURE.md)  
+**Settings/Secrets architecture:** [Rust-native Settings and Secrets](docs/SETTINGS_SECRETS_ARCHITECTURE.md)
 
 > This is the single active implementation tracker for the next quality phase. Its purpose is to make the existing Kira Core and Web Shell measurably independent, modular, secure, reliable, observable and performant. Improve the existing architecture in place; do not perform a wholesale rewrite or introduce parallel runtimes.
 
@@ -13,7 +14,7 @@
 
 At completion, Kira must have one authoritative Rust application Core, a replaceable React Web Shell, thin Tauri/native adapters, explicit domain ownership, mechanically checked contracts, deterministic lifecycle, recoverable persistence, least-privilege security and measured performance.
 
-**10/10 is an acceptance result, not a promise or a checkbox.** It may be declared only after all 40 tasks have passed their acceptance criteria, the scorecard below is 10/10 in every dimension, all required target-Windows and real-runtime evidence is recorded, and an independent architecture review finds no unresolved critical/high-severity issue. Averages cannot hide a weak dimension.
+**10/10 is an acceptance result, not a promise or a checkbox.** It may be declared only after all active OPT and SEC implementation tasks have passed their acceptance criteria, the scorecard below is 10/10 in every dimension, all required target-Windows and real-runtime evidence is recorded, and an independent architecture review finds no unresolved critical/high-severity issue. Averages cannot hide a weak dimension.
 
 The objective is not to create more layers, crates, processes or abstractions. Keep a modular monolith unless measurements prove process isolation is necessary. Preserve existing features, user data, Kira/Ren/Mika separation, offline behavior and the current single Runtime/dispatcher/event authority.
 
@@ -123,7 +124,7 @@ Every dimension must independently score **10/10** at final review:
 
 ## Execution phases
 
-The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. A later task may be inspected early, but implementation must respect prerequisites and ownership.
+The Optimization program contains OPT-001–OPT-048 across phases 0–8. Settings/Secrets is a dedicated Rust-native program (SEC-001 onward). Execute the canonical dependency queues below; phase numbering is organizational, not permission to bypass prerequisites.
 
 ---
 
@@ -209,42 +210,47 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
 - [x] **OPT-047 — Eye-frame consumer or removal; Game Mode surface decision.** P1. Owner: @GPT-6. Decision implemented: remove the unconsumed continuous Eye stream and its IPC/UI/schema surface; retain the existing one-shot capture-to-chat-attachment path and require Eye Mode enabled in both UI preflight and Host. Game Mode is status-only and fail-closed; Game Audio loopback cannot start without an owner permission policy. Follow-up found generated `ui/src/bridge/contracts.ts` still exposed four removed commands; regenerated it from the canonical schema (98 commands/34 events) and strengthened `bridge-contract-parity.test.js` to reject both missing and stale command/event union members. Static parity check after the update: exact command/event sets match; removed Eye commands absent. Remaining: run Node/Rust tests, generated-file check and app smoke test. **Evidence 2026-12-13:** Eye stream surface removed from schema/Host/UI (grep: none left outside negative tests); one-shot capture kept; Game Mode status-only, Game Audio needs explicit consent. Tests updated to the decision: `-p kira-ipc` all pass (98 commands), `-p kira-host --test device` 15 pass, `--lib` 76 pass; UI contracts check/tests 48 pass.
 - [x] **OPT-048 — Make the capture-panic and bootstrap crash-evidence tests deterministic.** P1. Owner: @GPT-6. Capture panic test now synchronizes on adapter entry before joining the blocked caller and checking worker unavailability. Combined telemetry/crash sink test now queues a deterministic worker-exit record and verifies it after shutdown instead of polling for asynchronously started Host worker names. 8/8 source-level assertions passed. Remaining: run focused Rust tests repeatedly and full host suite. **Evidence 2026-12-13:** 3 consecutive runs of `ct.sh test -p kira-host --lib --test bootstrap` green (76 + 19); fixed stale import in tests/bootstrap.rs.
 
-## Phase 9 — Settings and Secrets (SEC-001–SEC-014, priority order)
+## Phase 9 — Rust-native Settings and Secrets (SEC-001–SEC-020)
 
-Architecture: `docs/SETTINGS_SECRETS_ARCHITECTURE.md` (refines ADR-002). Completed tasks so far are copied to `docs/PROJECT_TRACKER_COMPLETED_2026-12-14.md`. Do in this order; each task is one commit with targeted tests and the canary suite must stay green.
+**Architecture:** [Rust-native Settings and Secrets](docs/SETTINGS_SECRETS_ARCHITECTURE.md). This is a Rust implementation, not a Python port or a second runtime. `kira_app::settings` owns domain policy and ports; Host owns filesystem/OS adapters; Tauri/React are thin clients. Keep the existing single Settings owner and preserve all user data.
 
-**P0 — user-visible failures and the storage seam**
-- [x] **SEC-001 — Distinct credential states and error codes.** `not_configured`, `unreadable_for_this_user`, `rejected_by_provider`, `provider_unreachable`; separate codes and Persian/English UI messages naming the provider. Acceptance: unit tests per state; no generic "auth". **Evidence 2026-12-14:** new kira_providers::credential (CredentialState: not_configured/configured/unreadable_for_this_user/rejected_by_provider/provider_unreachable; distinct error kinds, fa/en messages naming provider); SettingsService::secret_state; host key lookup now carries the reason; generic auth/missing_api_key/unavailable kinds removed; ChatWorkspace messages updated. Tests: ct.sh test -p kira-providers (21 pass incl. 2 new), -p kira-app --lib settings (53, new secret_state test), -p kira-host --lib --test chat pass; ui typecheck/vite build/npm test 50 pass. Also removed stale supervisor.status call from Diagnostics panel (command retired per ADR) which had turned typecheck red.
-- [ ] **SEC-002 — Test-connection per provider.** Minimal authenticated call on demand, returns state + HTTP status + provider reason only; Settings button. Acceptance: fake-provider tests; no key or body in output.
-- [ ] **SEC-003 — `CredentialManagerSecretStore` adapter behind `SecretStore`.** Windows-only cfg, target `kira:provider:<id>`; in-memory fake for tests. Acceptance: trait-level contract tests run against both fake and DPAPI store.
-- [ ] **SEC-004 — Verified DPAPI → Credential Manager migration.** Decryptable, undecryptable, already-migrated and interrupted cases; read-back compare before clearing; flag-guarded legacy read path. Acceptance: four migration tests; no data deleted.
+**P0 — establish prerequisites and storage seam**
+- [ ] **SEC-015 — Inventory every Settings/Secret key, owner and consumer.** Trace schema entries, legacy keys, custom providers, Tavily, MCP/provider environment paths, all readers/writers, persisted formats, exports, events, logs and UI state. Produce a source-backed ownership/migration matrix; classify each value as ordinary preference, sensitive credential or derived status. Acceptance: no unclassified secret-like field; one writer per durable value; all legacy formats and migration sources listed. Prerequisite for SEC-016, SEC-005 and SEC-009.
+- [ ] **SEC-016 — Make the Rust Settings Runtime composition injectable.** Remove the production hard-coded `DpapiSecretStore` from `SettingsRuntimeService`; inject `SettingsRepository`, `SecretStore`, authorizer and event sink from the single Host composition root while retaining exactly one Runtime-owned writer. Keep Application free of Windows APIs. Acceptance: production Windows composition selects the Credential Manager adapter; tests inject fake stores/repositories; lifecycle/recovery/shutdown tests prove one owner and no duplicate writer.
+- [x] **SEC-001 — Distinct credential states and error codes.** `not_configured`, `configured`, `unreadable_for_this_user`, `rejected_by_provider`, `provider_unreachable`; distinct error kinds and Persian/English messages naming the provider. **Evidence 2026-12-14:** `kira_providers::credential`, `SettingsService::secret_state`, Host key lookup and Chat UI messages use the shared states. Tests: providers 21, app Settings 53, Host chat suites, UI typecheck/build and npm 50 pass as recorded in the SEC-001 commits.
+- [ ] **SEC-005 — Key hygiene and zeroization.** Normalize permitted surrounding whitespace/BOM; reject control characters; enforce one documented maximum; use `zeroize::Zeroizing` or reviewed equivalent for plaintext and derived-key buffers; remove secret-bearing Debug paths and unnecessary String copies. Acceptance: boundary tests, drop/zeroization tests where meaningful, no key material in Debug/error output. Depends on SEC-015.
+- [ ] **SEC-009 — Settings document durability and migration safety.** Ordered version-by-version idempotent migrations, pre-migration backup, durable atomic replacement, stale-revision rejection, corruption preservation/recovery with a visible notice and tested restore. Preserve unknown/future schema data by failing closed; never silently reset. Acceptance: upgrade matrix from supported historical versions, interrupted write, corrupt backup, restore and rollback tests. Depends on SEC-015.
+- [ ] **SEC-003 — Windows Credential Manager adapter behind `SecretStore`.** Implement a Windows-only Host adapter using generic credentials with stable targets `kira:provider:<id>` and `kira:tavily`; Application depends only on the `SecretStore` trait. No ciphertext or plaintext key remains in `settings.json` after migration. Provide an in-memory fake with the exact same contract. Acceptance: trait contract suite against fake and real Windows adapter; bounded input/output; typed not-found/access-denied/unavailable errors; no plaintext fallback. Depends on SEC-016 and SEC-005.
+- [ ] **SEC-017 — Crash-safe cross-store migration protocol.** Credential Manager and Settings JSON are not one transaction. Add a versioned, idempotent migration journal/state machine: read legacy DPAPI, decrypt, write vault, read back/compare, atomically commit metadata, then retire legacy material. Every boundary must tolerate process termination and retry without loss or duplicate ownership. Undecryptable entries are preserved and marked for re-entry. Acceptance: fault injection at every boundary, restart/retry, read-back mismatch and Settings commit failure tests. Depends on SEC-003 and SEC-009.
+- [ ] **SEC-004 — Verified DPAPI → Credential Manager migration.** Execute the protocol for decryptable, undecryptable, already-migrated and interrupted cases; compare read-back before clearing; keep legacy reads behind a compatibility flag until owner-machine acceptance. Never delete user data or the only recoverable credential. Depends on SEC-017.
+- [ ] **SEC-012 — Move `tavily_api_key` to the same SecretStore path.** Use the same target, state, authorization, write/read/remove and migration behavior as provider keys. Remove the special Settings-document secret path only after verified migration. Depends on SEC-003 and SEC-017.
+- [ ] **SEC-020 — Unify credential lifecycle and orphan cleanup.** Provider create/update/replace/remove, ID changes, failed vault writes and failed metadata commits must be idempotent and recoverable. A removed provider cannot leave an orphan credential; a failed credential retirement cannot silently remove provider metadata/routes. Apply the same rules to Tavily. Acceptance: failure-injection matrix and restart reconciliation tests. Depends on SEC-003, SEC-004 and SEC-012.
 
-**P1 — hardening**
-- [ ] **SEC-005 — Key hygiene.** Trim/BOM strip, control-char reject, length cap, `zeroize` for key bytes, no Debug formatting of keys.
-- [ ] **SEC-006 — Extend canary tests** to the new adapter, diagnostics and log output.
-- [ ] **SEC-007 — WebView isolation review.** Confirm no secret reaches the WebView, CSP and Tauri capabilities allow no key-read command; add a test over the IPC schema.
-- [ ] **SEC-008 — Passphrase export/import** (Argon2id + AES-256-GCM, versioned header); import re-protects into the current store.
-- [ ] **SEC-009 — Settings document safety.** Versioned migrations with pre-migration backup, atomic write, corruption recovery with a visible notice.
+**P1 — safe operations and consistency**
+- [ ] **SEC-010 — Expose owner-approved secret re-protection/maintenance.** Expose one narrowly authorized IPC operation and Settings action. Re-protect/replace all applicable entries through the active SecretStore, stage and verify before metadata commit, fail closed with no partial state, and record only counts/status. If Credential Manager makes a legacy re-protection path obsolete, document and remove that path rather than retaining a misleading no-op. Depends on SEC-003, SEC-004 and SEC-016.
+- [ ] **SEC-008 — Passphrase-protected secret backup/import.** Explicit opt-in export using a versioned authenticated format, Argon2id key derivation and AES-256-GCM; import validates all entries and identities, re-protects into the active vault, verifies read-back and commits only after all entries succeed. No automatic secret export; no passphrase persistence. Depends on SEC-003, SEC-005 and SEC-009.
+- [~] **SEC-002 — On-demand provider connection test.** A Rust probe primitive has been added in `kira_providers::connection_test` (HTTP status/state only, no response body, no redirects); module exported. Remaining: safely construct provider-specific endpoint/auth requests in Host, invoke through a bounded authorized IPC command, connect the Settings button, and verify every supported provider. Acceptance: fake-provider tests for accepted/rejected/rate-limited/unreachable/redirect/timeout cases; key, URL, header and body never appear in response/logs. Depends on SEC-001 and SEC-003.
+- [ ] **SEC-007 — WebView and IPC secret isolation.** Verify the canonical schema, Host dispatch and Tauri capabilities expose no secret-read command; secret input travels one-way to Rust and is never echoed into UI state, events, localStorage, logs or diagnostics. Password input must clear after submission. Add automated schema/capability/canary tests. Depends on SEC-003 and SEC-016.
+- [ ] **SEC-011 — Per-provider Settings status UI.** Show the five shared credential states and a needs-re-entry banner; show only presence/status, never key contents. Wire test-connection and re-entry flows through the typed feature client. Acceptance: UI tests for all states, provider scoping and clear-after-submit behavior. Depends on SEC-001, SEC-002, SEC-003 and SEC-007.
+- [ ] **SEC-018 — Revisioned Settings events and read-model/cache consistency.** Ensure successful commits publish one ordered revision event; failed commits publish none; UI/Host read models invalidate by revision and cannot overwrite newer values with stale async results. Acceptance: concurrent writer, stale response, navigation/unmount and restart tests; no duplicate cache authority. Depends on SEC-016.
+- [ ] **SEC-019 — Settings concurrency and character-isolation proof.** Exercise simultaneous global/per-character reads and writes, optimistic revision conflicts, reset/import, Runtime restart and Kira/Ren/Mika isolation. Confirm single-writer semantics and no lost update or cross-character leakage. Acceptance: deterministic concurrency tests and migration regression suite. Depends on SEC-009 and SEC-018.
+- [ ] **SEC-006 — Extend secret canaries across every sink.** Scan Settings presence reads, IPC envelopes, events, provider errors, child environments, diagnostics, crash logs, support bundles, export/import, the new OS adapter and UI-visible state. Include nested, malformed and Unicode canaries. Acceptance: automated tests fail if any canary reaches an unauthorized sink. Depends on SEC-003, SEC-004, SEC-005, SEC-007, SEC-008, SEC-010, SEC-012, SEC-013, SEC-017 and SEC-020.
+- [ ] **SEC-013 — Diagnostics/support-bundle redaction.** Prove the generated support bundle contains no secret material, credential target value, authorization header, URL query token or recoverable DPAPI payload. Test both successful and failing diagnostic paths. Depends on SEC-006.
+- [ ] **SEC-014 — Retire the DPAPI read path.** Remove the compatibility reader only after the owner confirms migration on the real Windows machine and a verified backup/restore exists. Keep an explicit rollback procedure until acceptance. This is the final migration task and has an owner-machine gate; never infer acceptance from unit tests.
 
-**P2 — completeness**
-- [ ] **SEC-010 — Expose `reprotect_secrets`** through one owner-approved IPC command and a Settings action.
-- [ ] **SEC-011 — Settings UI per-provider status** with "needs re-entry" banner and the states from SEC-001.
-- [ ] **SEC-012 — Move `tavily_api_key` to the same store path.**
-- [ ] **SEC-013 — Diagnostics export redaction test** (support bundle contains no secret material).
-- [ ] **SEC-014 — Retire the DPAPI read path** after the owner confirms migration on a real machine (owner checklist).
+**Completion rule:** SEC tasks are not complete because code exists. Each requires focused tests, regression results, changed paths, migration/rollback notes and explicit platform evidence. A task may be marked `[x]` only when its acceptance criteria are actually verified.
 
 ## Canonical dependency execution order (authoritative)
 
-The numbered Phase sections above are architectural groupings, not a command to execute strictly by OPT number. **Use this dependency order as the canonical queue.** A task may be pulled forward only when its listed prerequisites are satisfied and doing so does not violate an owner gate. A task marked `[!]` remains blocked even when it appears in the queue; record the external evidence needed rather than pretending it is executable.
+The numbered Phase sections above are architectural groupings, not a command to execute strictly by OPT/SEC number. Implementation must follow the dependency queues below. A task may be inspected early, but implementation must not bypass a coding prerequisite or an active owner.
 
 ### Already completed prerequisites
 
 - **OPT-042** — completed; typed Chat history-read failure.
 - **OPT-043** — completed; single owner for active character, font scale and Voice profile key.
+- **SEC-001** — completed; shared credential states and error mapping.
 
-### Ordered remaining queue — coding only
-
-Owner-approved test-only, measurement-only, certification-only and decision-only work has been removed from this queue. `[a]` tasks are not implementation blockers. The following rows remain because they contain concrete code/configuration/documentation changes:
+### Ordered remaining Optimization queue — coding only
 
 | Order | Task | Must follow / prerequisite | Remaining implementation |
 |---:|---|---|---|
@@ -253,13 +259,40 @@ Owner-approved test-only, measurement-only, certification-only and decision-only
 | 3 | OPT-036 | OPT-016, OPT-019, OPT-023, OPT-024 | Add startup/UI/database latency instrumentation and reproducible benchmark harness; profiling remains required before optimization. |
 | 4 | OPT-039 | OPT-008, OPT-013, OPT-015, OPT-020, OPT-023, OPT-024, OPT-028 | Generate/commit the Tauri Cargo.lock and resolve bundle/release configuration; Windows acceptance itself is owner-approved and non-blocking. |
 
+### Ordered Settings/Secrets dependency queue — after Optimization coding prerequisites
+
+| Order | Task | Must follow / prerequisite | Exit condition |
+|---:|---|---|---|
+| 1 | SEC-015 | OPT-003 | Complete source-backed key/owner/consumer and migration inventory. |
+| 2 | SEC-016 | SEC-015 | One injectable Rust Runtime owner; no hard-coded vault in Application composition. |
+| 3 | SEC-005 | SEC-015 | Validated, bounded and zeroized secret material. |
+| 4 | SEC-009 | SEC-015 | Backup, atomic commit, migration and corruption recovery proven. |
+| 5 | SEC-003 | SEC-016, SEC-005 | Credential Manager adapter and fake pass the same contract suite. |
+| 6 | SEC-017 | SEC-003, SEC-009 | Cross-store migration saga survives injected crashes and retries. |
+| 7 | SEC-004 | SEC-017 | Legacy DPAPI values migrated or explicitly marked unreadable without data loss. |
+| 8 | SEC-012 | SEC-003, SEC-017 | Tavily uses the common vault and migration path. |
+| 9 | SEC-020 | SEC-003, SEC-004, SEC-012 | Provider/Tavily lifecycle has no orphan or partial-delete failure. |
+| 10 | SEC-010 | SEC-003, SEC-004, SEC-016 | Authorized maintenance/re-protection operation is real or obsolete path is removed. |
+| 11 | SEC-008 | SEC-003, SEC-005, SEC-009 | Authenticated backup/import fully stages, verifies and restores. |
+| 12 | SEC-002 | SEC-001, SEC-003 | Provider test is wired through Host/IPC/UI with status-only responses. |
+| 13 | SEC-007 | SEC-003, SEC-016 | Automated WebView/IPC boundary tests prove no secret readback/leakage. |
+| 14 | SEC-011 | SEC-001, SEC-002, SEC-003, SEC-007 | Provider status/re-entry/test UI is complete and tested. |
+| 15 | SEC-018 | SEC-016 | Revision events and cache invalidation are deterministic. |
+| 16 | SEC-019 | SEC-009, SEC-018 | Concurrency, revision and character isolation tests pass. |
+| 17 | SEC-006 | SEC-003–SEC-005, SEC-007–SEC-008, SEC-010, SEC-012–SEC-013, SEC-017, SEC-020 | Full cross-sink canary campaign passes. |
+| 18 | SEC-013 | SEC-006 | Support-bundle and Diagnostics redaction tests pass. |
+| 19 | SEC-014 | SEC-004, SEC-008, SEC-013 and owner-machine migration acceptance | DPAPI compatibility path safely retired. |
+
+SEC-001 is complete and remains a prerequisite for SEC-002/SEC-011. SEC-002 has a source-level probe implementation but remains in progress until Host/IPC/UI integration and tests are verified.
+
 ### Queue rules
 
-1. Execute only the concrete implementation items in the coding-only queue above.
+1. Execute only concrete implementation items in the canonical queues.
 2. Owner-accepted `[a]` items do not block coding and are not represented as tests passed or work implemented.
 3. Do not start a task while a coding prerequisite is unresolved unless the task is an investigation that produces that prerequisite.
 4. Preserve completed prerequisites and do not reopen them because a downstream task remains pending.
-5. The next executable task is the earliest dependency-ready coding task in the table.
+5. The next executable task is the earliest dependency-ready coding task in the appropriate queue.
+6. Do not work on a task or files actively owned by Hana or another contributor; reconcile from the latest branch before each write.
 
 ## Definition of a completed task
 
