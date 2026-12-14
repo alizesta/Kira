@@ -410,9 +410,19 @@ function SettingEditor({
           aria-label={fieldLabel(spec, fa)} placeholder={fa ? "کلید جدید (خالی = بدون تغییر)" : "New key (blank = unchanged)"}
           disabled={disabled} onChange={event => setSecretDraft(event.target.value)} />
         <GlassButton disabled={disabled || !secretDraft} onClick={async () => {
-          await onSaveSecret(secretDraft);
+          const value = secretDraft;
+          // Clear immediately: a failed vault/IPC request must not leave the
+          // credential resident in React state while the page remains open.
           setSecretDraft("");
+          try {
+            await onSaveSecret(value);
+          } catch {
+            // The parent already reports the failure; never retain the secret for implicit retry.
+          }
         }}>{fa ? "ذخیره امن" : "Save securely"}</GlassButton>
+        <GlassButton disabled={disabled || !secretDraft} onClick={() => setSecretDraft("")}>
+          {fa ? "پاک‌کردن ورودی" : "Clear input"}
+        </GlassButton>
       </div>
     </div>;
   }
