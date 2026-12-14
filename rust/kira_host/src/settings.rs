@@ -8,6 +8,7 @@ use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{compiler_fence, Ordering};
 
 /// Keys that widen what Kira may do or reach. They change only with a one-shot approval
 /// recorded through `grant`; there is no permissive default.
@@ -74,6 +75,25 @@ impl SettingsAuthorizer for HostSettingsAuthorizer {
         } else {
             Err(SettingsError::Unauthorized)
         }
+    }
+}
+
+/// Owns the incoming plaintext buffer and clears it on every exit path.
+struct SecretInput(Vec<u8>);
+
+impl SecretInput {
+    fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for SecretInput {
+    fn drop(&mut self) {
+        for byte in &mut self.0 {
+            // Volatile writes prevent the compiler from eliding the clear.
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+        compiler_fence(Ordering::SeqCst);
     }
 }
 
@@ -151,9 +171,12 @@ where
             let provider = s(r, "provider_id")
                 .filter(|p| !p.is_empty())
                 .map(String::from);
-            let value = s(r, "value").unwrap_or_default().as_bytes().to_vec();
+            let value = match r.payload.remove("value") {
+                Some(Value::String(value)) => SecretInput(value.into_bytes()),
+                _ => SecretInput(Vec::new()),
+            };
             let w = hh
-                .with(|st| st.set_secret(&key, &value, provider.as_deref()))
+                .with(|st| st.set_secret(&key, value.as_bytes(), provider.as_deref()))
                 .map_err(map)?;
             // only presence ever leaves the Core
             Ok(json!({"key": w.key, "configured": w.configured, "revision": w.revision}))
