@@ -841,6 +841,29 @@ where
     }
 }
 
+/// Narrow application-owned read port for consumers that must not receive the mutable
+/// Settings service or its persistence/vault adapters.
+pub trait SettingsReader: Send + Sync {
+    fn get_many(
+        &self,
+        keys: &[String],
+        character_id: Option<&str>,
+    ) -> Result<BTreeMap<String, Value>, SettingsError>;
+}
+
+impl<A> SettingsReader for SettingsHandle<A>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    fn get_many(
+        &self,
+        keys: &[String],
+        character_id: Option<&str>,
+    ) -> Result<BTreeMap<String, Value>, SettingsError> {
+        self.with(|settings| settings.get_many(keys, character_id))
+    }
+}
+
 impl<A> SettingsRuntimeService<A>
 where
     A: SettingsAuthorizer,
