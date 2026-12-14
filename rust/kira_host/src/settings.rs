@@ -170,15 +170,12 @@ where
     let hh = h.clone();
     d.register(
         "settings.set_secret",
-        Box::new(move |mut r| {
+        Box::new(move |r| {
             let key = s(r, "secret_key").unwrap_or_default().to_string();
             let provider = s(r, "provider_id")
                 .filter(|p| !p.is_empty())
                 .map(String::from);
-            let value = match r.payload.remove("value") {
-                Some(Value::String(value)) => SecretInput(value.into_bytes()),
-                _ => SecretInput(Vec::new()),
-            };
+            let value = SecretInput(s(r, "value").unwrap_or_default().as_bytes().to_vec());
             if value.len() > MAX_SECRET_LEN {
                 return Err(map(SettingsError::SecretTooLong));
             }

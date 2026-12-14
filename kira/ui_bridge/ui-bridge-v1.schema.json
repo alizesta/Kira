@@ -2025,6 +2025,13 @@
         "character_id"
       ],
       "additionalProperties": false
+    },
+    "supervisor.status": {
+      "description": "Report whether the independent KSE recovery service is reachable (UNSUPPORTED_PLATFORM off Windows).",
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [

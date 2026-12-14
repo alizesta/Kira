@@ -432,7 +432,7 @@ fn cloud_route_is_not_used_under_local_only() {
     // only the local route exists, so the failure comes from ollama, never a cloud attempt
     assert_eq!(
         failed.expect("failed")["payload"]["code"],
-        json!("unavailable")
+        json!("provider_unreachable")
     );
     rt.shutdown();
 }
