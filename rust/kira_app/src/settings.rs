@@ -2470,7 +2470,8 @@ mod tests {
             Ok(format!("test:{}", base64::engine::general_purpose::STANDARD.encode(plaintext)))
         }
         fn is_configured(&self, protected: &str) -> bool {
-            protected.starts_with("test:")
+            self.with_secret(protected, |bytes| !bytes.is_empty())
+                .unwrap_or(false)
         }
         fn with_secret<T>(
             &self,
@@ -2483,6 +2484,16 @@ mod tests {
                 .map_err(|_| SettingsError::SecretUnavailable)?;
             Ok(consume(&bytes))
         }
+    }
+
+    #[test]
+    fn configured_secret_requires_successful_nonempty_decryption() {
+        let store = TestSecrets;
+        let protected = store.protect(b"secret-value").unwrap();
+        assert!(store.is_configured(&protected));
+        assert!(!store.is_configured("test:%%%"));
+        assert!(!store.is_configured("test:"));
+        assert!(!store.is_configured("plaintext-secret"));
     }
 
     struct AllowAll;
