@@ -48,6 +48,7 @@ pub const MAX_SEARCH_RESULTS: usize = 200;
 pub const MAX_SEARCH_QUERY_BYTES: usize = 512;
 
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+const SETTINGS_BACKUP_RETENTION: usize = 10;
 
 const RETIRED_GROQ_MODELS: &[(&str, &str)] = &[
     ("llama-3.3-70b-versatile", "openai/gpt-oss-120b"),
@@ -398,6 +399,31 @@ pub trait SettingsRepository: Send {
 
 /// Atomic JSON repository that retains the historical settings.json root shape. Its owner is the
 /// single Runtime service; callers must not construct parallel writers for the same path.
+fn prune_settings_backups(parent: &Path, prefix: &str) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    let mut backups = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with(prefix) || !entry.file_type().map(|kind| kind.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .unwrap_or(UNIX_EPOCH);
+        backups.push((modified, path));
+    }
+    backups.sort_by(|left, right| right.0.cmp(&left.0));
+    for (_, stale) in backups.into_iter().skip(SETTINGS_BACKUP_RETENTION) {
+        // Retention is best-effort after the atomic settings commit. A cleanup
+        // failure must not report a failed write after the new settings are live.
+        let _ = fs::remove_file(stale);
+    }
+}
+
 pub struct JsonFileSettingsRepository {
     path: PathBuf,
 }
@@ -494,6 +520,11 @@ impl SettingsRepository for JsonFileSettingsRepository {
         if let Ok(directory) = fs::File::open(parent) {
             directory.sync_all().map_err(|_| SettingsError::Persistence)?;
         }
+        let backup_prefix = format!(
+            "{}.backup-",
+            self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json")
+        );
+        prune_settings_backups(parent, &backup_prefix);
         Ok(revision_of(&serialized))
     }
 
@@ -2930,8 +2961,18 @@ mod tests {
         let mut repository = JsonFileSettingsRepository::new(&path);
         let first = serde_json::json!({"settings_version": 11, "value": 1});
         let first_revision = repository.commit(0, &first).expect("initial commit");
+        for index in 0..15 {
+            let stale = path.with_file_name(format!("settings.json.backup-stale-{index:02}"));
+            fs::write(stale, b"old backup").expect("seed stale backup");
+        }
         let second = serde_json::json!({"settings_version": 11, "value": 2});
         repository.commit(first_revision, &second).expect("replacement commit");
+        let retained = fs::read_dir(&directory)
+            .expect("list settings backups")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("settings.json.backup-"))
+            .count();
+        assert!(retained <= SETTINGS_BACKUP_RETENTION, "retained {retained} backups");
         let loaded = repository.load().expect("load").expect("document");
         assert_eq!(loaded.settings, second);
         assert_eq!(loaded.revision, revision_of(&serde_json::to_vec_pretty(&second).expect("serialize")));
