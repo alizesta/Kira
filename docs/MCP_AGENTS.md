@@ -14,7 +14,7 @@ Code: `kira/mcp/` (`config.py`, `client.py`, `hub.py`, `agents.py`). No new depe
 - **Only the user** writes this configuration file. There is no model tool for registering servers.
 - Tool access level comes only from the file: per-tool `levels`, otherwise `default_level`, otherwise **sensitive** (explicit confirmation every time). Server-provided annotations such as `readOnlyHint` are ignored.
 - A tool below the sensitive level runs only when the **current user message** mentions the server name or its configured `keywords`.
-- A subprocess receives only the configured `env` plus a small set of system variables. API keys and `settings.json` are never passed. `shell=True` is not used.
+- A subprocess receives only the system allow-list plus explicitly mapped variables. `env` maps a child variable name to the name of a variable in Kira's process environment (for example, `"OPENAI_API_KEY": "KIRA_MCP_OPENAI_KEY"`). Set the source variable before launching Kira; literal values are rejected and never stored in `kira_mcp.json`. `headers_env` and `token_env` follow the same name-only rule. `settings.json` and unrelated host secrets are never passed. `shell=True` is not used.
 - Requests initiated by the server back toward Kira (sampling, roots, etc.) are rejected.
 - Server descriptions and outputs are sanitized, redacted, truncated, and marked as untrusted data.
 - `allow`, `deny`, and `max_tools` can limit the catalog exposed to small models.
