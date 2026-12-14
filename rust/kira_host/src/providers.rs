@@ -449,14 +449,14 @@ impl GoogleKey {
             Ok(key) => {
                 let key = key.trimmed();
                 if !key.is_empty() {
-                    return Ok(kira_providers::credential::SecretString::new(key.trim().to_owned()));
+                    return Ok(key);
                 }
                 kira_providers::credential::CredentialState::NotConfigured
             }
             Err(state) => state,
         };
         if let Some(key) = environment("GEMINI_API_KEY")
-            .map(kira_providers::credential::SecretString::trimmed)
+             .map(|key| kira_providers::credential::SecretString::new(key).trimmed())
             .filter(|key| !key.is_empty())
         {
             return Ok(key);
@@ -479,7 +479,7 @@ impl GoogleKey {
 }
 
 impl KeySource for GoogleKey {
-    fn key(&self) -> Option<String> {
+    fn key(&self) -> Option<kira_providers::credential::SecretString> {
         self.resolve().ok()
     }
 
@@ -507,10 +507,10 @@ struct ProviderKey {
 }
 
 impl KeySource for ProviderKey {
-    fn key(&self) -> Option<String> {
+    fn key(&self) -> Option<kira_providers::credential::SecretString> {
         (self.secret)(&self.provider)
             .ok()
-            .map(|key| key.trim().to_owned())
+            .map(kira_providers::credential::SecretString::trimmed)
             .filter(|key| !key.is_empty())
     }
 
