@@ -51,6 +51,24 @@ fn server_env_accepts_variable_names_but_rejects_literal_values() {
 }
 
 #[test]
+fn header_and_agent_secret_fields_reject_literal_values() {
+    let invalid_header = parse_v(json!({"servers": {
+        "remote": {
+            "url": "https://example.com/mcp",
+            "headers_env": {"Authorization": "Bearer sk-live-secret"}
+        }
+    }}));
+    assert!(invalid_header.servers.is_empty());
+    assert!(invalid_header.error.contains("invalid environment mapping"));
+
+    let invalid_token = parse_v(json!({"agents": {
+        "helper": {"url": "https://example.com", "token_env": "sk-live-secret"}
+    }}));
+    assert!(invalid_token.agents.is_empty());
+    assert!(invalid_token.error.contains("invalid token_env"));
+}
+
+#[test]
 fn exactly_one_transport_a_real_scheme_and_enabled_are_required() {
     let c = parse_v(json!({"servers": {
         "both": {"command": "a", "url": "https://x"},
