@@ -258,7 +258,7 @@ The numbered Phase sections above are architectural groupings, not a command to 
 | 1 | OPT-032 | OPT-025, OPT-027 | Implement secret-canary coverage, child-process environment allowlisting and key rotation/recreate lifecycle. |
 | 2 | OPT-033 | OPT-025, OPT-027, OPT-031 | Implement Windows reparse-point/TOCTOU hardening, network egress/SSRF policy and device-lease fault containment. |
 | 3 | OPT-036 | OPT-016, OPT-019, OPT-023, OPT-024 | Add startup/UI/database latency instrumentation and reproducible benchmark harness; profiling remains required before optimization. |
-| 4 | OPT-039 | OPT-008, OPT-013, OPT-015, OPT-020, OPT-023, OPT-024, OPT-028 | Generate/commit the Tauri Cargo.lock and resolve bundle/release configuration; Windows acceptance itself is owner-approved and non-blocking. |
+| 4 | OPT-039 | OPT-008, OPT-013, OPT-015, OPT-020, OPT-023, OPT-024, OPT-028 | Verify the existing Tauri Cargo.lock with a locked build; audit signing/update trust and bundle configuration; record unrun Windows checks. |
 
 ### Ordered Settings/Secrets dependency queue — after Optimization coding prerequisites
 
