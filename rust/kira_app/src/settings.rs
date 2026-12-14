@@ -1148,6 +1148,7 @@ where
         value: &[u8],
         provider_id: Option<&str>,
     ) -> Result<SecretWriteResult, SettingsError> {
+        let value = value.trim_ascii();
         if value.len() > MAX_SECRET_LEN {
             return Err(SettingsError::SecretTooLong);
         }

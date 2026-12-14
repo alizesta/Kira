@@ -757,7 +757,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           const fallback = fa
             ? (code ? `پاسخ‌دهی متوقف شد (کد خطا: ${code}).` : "پاسخ‌دهی با خطا متوقف شد.")
             : (code ? `The response failed (error code: ${code}).` : "The request failed.");
-          setError(event.payload?.message || fallback);
+          const known = {
+            auth: fa ? "کلید API از طرف ارائه‌دهنده رد شد. کلید را در تنظیمات → ارائه‌دهنده‌ها دوباره وارد کنید یا دسترسی آن را بررسی کنید." : "The provider rejected the API key. Re-enter it in Settings → Providers or check its permissions.",
+            missing_api_key: fa ? "کلید API تنظیم نشده است. آن را در تنظیمات → ارائه‌دهنده‌ها وارد کنید." : "No API key is set. Add it in Settings → Providers.",
+            quota: fa ? "سهمیه یا محدودیت نرخ ارائه‌دهنده تمام شده است. کمی بعد دوباره تلاش کنید." : "Provider quota or rate limit reached. Try again shortly.",
+            model_not_found: fa ? "مدل انتخاب‌شده پیدا نشد. مدل مسیر را در تنظیمات بررسی کنید." : "The selected model was not found. Check the route's model in Settings.",
+            unavailable: fa ? "ارائه‌دهنده در دسترس نیست. اتصال اینترنت را بررسی کنید." : "The provider is not reachable. Check your connection.",
+          };
+          setError(known[code] || event.payload?.message || fallback);
         }
         void refreshActiveConversation();
       }

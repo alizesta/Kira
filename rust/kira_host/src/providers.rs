@@ -436,8 +436,14 @@ struct GoogleKey {
 impl KeySource for GoogleKey {
     fn key(&self) -> Option<String> {
         (self.secret)("google")
+            .map(|key| key.trim().to_owned())
             .filter(|key| !key.is_empty())
-            .or_else(|| std::env::var("GEMINI_API_KEY").ok().filter(|key| !key.is_empty()))
+            .or_else(|| {
+                std::env::var("GEMINI_API_KEY")
+                    .ok()
+                    .map(|key| key.trim().to_owned())
+                    .filter(|key| !key.is_empty())
+            })
     }
 }
 
@@ -458,6 +464,8 @@ struct ProviderKey {
 impl KeySource for ProviderKey {
     fn key(&self) -> Option<String> {
         (self.secret)(&self.provider)
+            .map(|key| key.trim().to_owned())
+            .filter(|key| !key.is_empty())
     }
 }
 
