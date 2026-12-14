@@ -485,6 +485,8 @@ function ConnectionsPanel({
     if (draft.baseUrl.trim() !== provider.base_url) changes.base_url = draft.baseUrl.trim();
     const newApiKey = draft.apiKey.trim();
     if (Object.keys(changes).length === 0 && !newApiKey) return;
+    let metadataSaved = false;
+    let credentialSaved = !newApiKey;
     setBusy(true);
     setStatus("");
     try {
@@ -495,6 +497,7 @@ function ConnectionsPanel({
         if (result === false || asRecord(result).success === false) {
           throw new Error(fa ? "Core تغییرات Provider را نپذیرفت." : "Core rejected provider changes.");
         }
+        metadataSaved = true;
       }
       if (newApiKey) {
         const result = await client.call("settings.set_secret", {
@@ -503,6 +506,7 @@ function ConnectionsPanel({
         if (result === false || asRecord(result).success === false) {
           throw new Error(fa ? "Core ذخیره امن کلید را نپذیرفت." : "Core rejected the secure credential update.");
         }
+        credentialSaved = true;
       }
       await load();
       setProviderDrafts(current => ({
@@ -516,7 +520,17 @@ function ConnectionsPanel({
         ? (fa ? "اتصال و Credential به‌صورت امن ذخیره شد." : "Provider settings and credential saved securely.")
         : (fa ? "تنظیمات Provider ذخیره شد." : "Provider settings saved."));
     } catch (error) {
-      setStatus(errorMessage(error, fa));
+      if (metadataSaved) {
+        await load().catch(() => undefined);
+      }
+      const message = errorMessage(error, fa);
+      if (metadataSaved && !credentialSaved) {
+        setStatus(fa
+          ? `اطلاعات Provider ذخیره شد، اما کلید API ذخیره نشد؛ کلید در فرم باقی مانده است: ${message}`
+          : `Provider details were saved, but the API key was not saved. The key remains in the form: ${message}`);
+      } else {
+        setStatus(message);
+      }
     } finally {
       setBusy(false);
     }
