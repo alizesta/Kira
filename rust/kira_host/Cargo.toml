@@ -38,7 +38,6 @@ path = "src/main.rs"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-kse-supervisor = { path = "../kse-supervisor" }
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

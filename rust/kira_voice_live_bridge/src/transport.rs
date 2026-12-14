@@ -29,6 +29,10 @@ impl SecretString {
     fn as_str(&self) -> &str {
         &self.0
     }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl Drop for SecretString {

@@ -1,6 +1,7 @@
 //! `voice.settings_snapshot` / `voice.update_settings` over the Settings owner. Only the listed
 //! voice keys are reachable; anything else is refused before any write happens.
-use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
+use kira_app::settings::{SettingsAuthorizer};
+use crate::settings_runtime::{SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;

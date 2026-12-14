@@ -3,10 +3,8 @@ use kira_app::brain_runtime::BrainRuntimeService;
 use kira_app::memory_emotion::MemoryEmotionServices;
 use kira_app::cancel::CancelToken;
 use kira_app::session::{IdentityError, SessionContext, SessionManager};
-use kira_app::settings::{
-    JsonFileSettingsRepository, SecretStore, SettingsAuthorizer, SettingsError, SettingsOperation,
-    SettingsSchema, SettingsService,
-};
+use kira_app::settings::{SecretStore, SettingsAuthorizer, SettingsError, SettingsOperation, SettingsSchema, SettingsService};
+use kira_host::settings_runtime::{JsonFileSettingsRepository};
 use kira_app::RuntimeBuilder;
 use kira_app::research::{
     ResearchError, ResearchLimits, ResearchScope, ResearchStatus, ResearchStore, SearchHit,

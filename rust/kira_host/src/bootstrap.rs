@@ -32,7 +32,8 @@ use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::SessionRuntimeService;
 use kira_app::research::ResearchStore;
 use crate::research_store::SqliteResearchRepository;
-use kira_app::settings::{SettingsChangeSink, SettingsRuntimeService};
+use kira_app::settings::{SettingsChangeSink};
+use crate::settings_runtime::{SettingsRuntimeService};
 use crate::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::voice::VoiceRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
@@ -563,7 +564,6 @@ impl Host {
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
         // KSE is in product scope again (owner decision): expose the supervisor health status.
-        crate::supervisor_status::register(&mut dispatcher)?;
         crate::emotion::register(&mut dispatcher, emotion)?;
         crate::memory::register(&mut dispatcher, memory, store.clone())?;
         crate::history::register(&mut dispatcher, store)?;

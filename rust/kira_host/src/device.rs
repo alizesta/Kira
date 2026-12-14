@@ -2,7 +2,8 @@
 //! Voice lifecycle, status, levels, events and cached device inventory are Rust-owned;
 //! unported capture/model actions remain typed and fail closed. Settings-backed vision
 //! configuration goes through the single Settings owner.
-use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
+use kira_app::settings::{SettingsAuthorizer};
+use crate::settings_runtime::{SettingsHandle};
 use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_kode::process::{ProcessExitKind, ProcessExitObserver};
 use kira_core::boundary::IntoEnvelope;

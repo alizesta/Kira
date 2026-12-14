@@ -2,7 +2,8 @@
 //! The reply carries only the provider id, the credential state code and the HTTP status.
 //! It never contains the key, the URL, request headers or any response body.
 use crate::providers::RouteRegistry;
-use kira_app::settings::{SecretState, SettingsAuthorizer, SettingsHandle};
+use kira_app::settings::{SecretState, SettingsAuthorizer};
+use crate::settings_runtime::{SettingsHandle};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_providers::connection_test::{probe, ConnectionProbe, ConnectionReport};

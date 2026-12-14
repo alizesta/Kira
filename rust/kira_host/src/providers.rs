@@ -1,7 +1,8 @@
 //! `providers.*`: route selection plus a persisted registry of user-added providers/routes.
 //! Built-in routes are read-only. User routes are recorded but never offered to the planner until
 //! a driver for them exists (KRP-018), so adding one cannot widen network reach.
-use kira_app::settings::{SettingsAuthorizer, SettingsHandle};
+use kira_app::settings::{SettingsAuthorizer};
+use crate::settings_runtime::{SettingsHandle};
 use kira_chat::route::{Kind, Route};
 use kira_chat::gateway::{ModelProvider, ModelRequest, RouteLimits};
 use kira_chat::retry::ProviderError;

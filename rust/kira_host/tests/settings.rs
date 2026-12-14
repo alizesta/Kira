@@ -1,4 +1,4 @@
-use kira_app::settings::SettingsRuntimeService;
+use kira_host::settings_runtime::{SettingsRuntimeService};
 use kira_host::settings::{register, HostSettingsAuthorizer};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::schema::Registry;

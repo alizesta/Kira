@@ -1,7 +1,8 @@
 //! `settings.*` handlers over the single Settings owner in `kira_app`.
 use crate::chat::HostEvent;
 use kira_app::events::EventHub;
-use kira_app::settings::{SettingsAuthorizer, SettingsChangeSink, SettingsChanged, SettingsError, SettingsHandle, SettingsOperation, MAX_SECRET_LEN};
+use kira_app::settings::{SettingsAuthorizer, SettingsChangeSink, SettingsChanged, SettingsError, SettingsOperation, MAX_SECRET_LEN};
+use crate::settings_runtime::{SettingsHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
