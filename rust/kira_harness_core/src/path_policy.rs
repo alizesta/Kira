@@ -1,8 +1,6 @@
 //! Path policy decisions (HNS-027R). Pure functions over already-resolved paths: Python resolves symlinks,
 //! Known Folders and environment variables; this module decides what may never be touched.
-//! Sensitive-name rules mirror `kira/tools/access.py` (SENSITIVE_NAME_RX, SENSITIVE_DIR_NAMES), including its `//! Path policy decisions (HNS-027R). Pure functions over already-resolved paths: Python resolves symlinks,
-//! Known Folders and environment variables; this module decides what may never be touched.
- quirk; `.git` is an additional repository-metadata deny rule.
+//! Sensitive-name rules mirror `kira/tools/access.py` (SENSITIVE_NAME_RX, SENSITIVE_DIR_NAMES), including its `$` quirk; `.git` is an additional repository-metadata deny rule.
 
 const SENSITIVE_DIRS: [&str; 11] = [
     ".ssh",
