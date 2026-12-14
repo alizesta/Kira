@@ -148,13 +148,6 @@ fn strings(v: Option<&Value>, limit: usize) -> Vec<String> {
     }
 }
 
-fn string_map(v: Option<&Value>) -> BTreeMap<String, String> {
-    match v {
-        Some(Value::Object(m)) => m.iter().map(|(k, v)| (k.clone(), text(v))).collect(),
-        _ => BTreeMap::new(),
-    }
-}
-
 fn valid_env_name(name: &str) -> bool {
     let mut chars = name.chars();
     matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
