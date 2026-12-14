@@ -378,7 +378,12 @@ impl Host {
                         kira_app::settings::SecretState::NotConfigured => Err(CredentialState::NotConfigured),
                         kira_app::settings::SecretState::Unreadable => Err(CredentialState::UnreadableForThisUser),
                         kira_app::settings::SecretState::Readable => st
-                            .with_secret_for_provider(&key, |b| String::from_utf8(b.to_vec()).ok())
+                            .with_secret_for_provider(&key, |bytes| {
+                                String::from_utf8(bytes.to_vec())
+                                    .ok()
+                                    .map(kira_providers::credential::SecretString::new)
+                                    .map(kira_providers::credential::SecretString::trimmed)
+                            })
                             .ok()
                             .flatten()
                             .ok_or(CredentialState::UnreadableForThisUser),
