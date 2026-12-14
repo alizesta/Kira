@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Never includes response bodies or URLs (they can echo keys or prompts).
 pub fn map_status(code: u16) -> ProviderError {
     match code {
-        401 | 403 => ProviderError::new("auth", "provider rejected the credentials", false),
+        401 | 403 => ProviderError::new(crate::credential::KIND_REJECTED, "provider rejected the credentials", false),
         404 => ProviderError::new(
             "model_not_found",
             "provider does not know this model",
@@ -59,7 +59,7 @@ pub fn map_error(e: ureq::Error) -> ProviderError {
             ureq::ErrorKind::Io if t.to_string().to_lowercase().contains("timed out") => {
                 ProviderError::new("timeout", "provider timed out", true)
             }
-            _ => ProviderError::new("unavailable", "provider is not reachable", true),
+            _ => ProviderError::new(crate::credential::KIND_UNREACHABLE, "provider is not reachable", true),
         },
     }
 }
@@ -348,11 +348,11 @@ mod status_detail_tests {
     fn detail_keeps_only_status_and_reason_tokens() {
         let body = br#"{"error":{"code":403,"message":"key AIzaSECRET leaked","status":"PERMISSION_DENIED","details":[{"reason":"API_KEY_SERVICE_BLOCKED"}]}}"#;
         let e = map_status_with_detail(403, body);
-        assert_eq!(e.kind.as_str(), "auth");
+        assert_eq!(e.kind.as_str(), "credential_rejected");
         assert!(e.message.contains("HTTP 403") && e.message.contains("PERMISSION_DENIED") && e.message.contains("API_KEY_SERVICE_BLOCKED"));
         assert!(!e.message.contains("SECRET"));
         let e = map_status_with_detail(400, br#"{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"#);
-        assert_eq!(e.kind.as_str(), "auth");
+        assert_eq!(e.kind.as_str(), "credential_rejected");
         assert_eq!(map_status_with_detail(500, b"junk").kind.as_str(), "server_error");
     }
 }

@@ -758,11 +758,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             ? (code ? `پاسخ‌دهی متوقف شد (کد خطا: ${code}).` : "پاسخ‌دهی با خطا متوقف شد.")
             : (code ? `The response failed (error code: ${code}).` : "The request failed.");
           const known = {
-            auth: fa ? "کلید API از طرف ارائه‌دهنده رد شد. کلید را در تنظیمات → ارائه‌دهنده‌ها دوباره وارد کنید یا دسترسی آن را بررسی کنید." : "The provider rejected the API key. Re-enter it in Settings → Providers or check its permissions.",
-            missing_api_key: fa ? "کلید API تنظیم نشده است. آن را در تنظیمات → ارائه‌دهنده‌ها وارد کنید." : "No API key is set. Add it in Settings → Providers.",
+            credential_rejected: fa ? "کلید API از طرف ارائه‌دهنده رد شد. کلید را در تنظیمات → ارائه‌دهنده‌ها دوباره وارد کنید یا دسترسی آن را بررسی کنید." : "The provider rejected the API key. Re-enter it in Settings → Providers or check its permissions.",
+            credential_unreadable: fa ? "کلید ذخیره‌شده با این کاربر ویندوز قابل خواندن نیست. آن را در تنظیمات → ارائه‌دهنده‌ها دوباره وارد کنید." : "The saved key cannot be read by this Windows user. Re-enter it in Settings → Providers.",
+            credential_not_configured: fa ? "کلید API تنظیم نشده است. آن را در تنظیمات → ارائه‌دهنده‌ها وارد کنید." : "No API key is set. Add it in Settings → Providers.",
             quota: fa ? "سهمیه یا محدودیت نرخ ارائه‌دهنده تمام شده است. کمی بعد دوباره تلاش کنید." : "Provider quota or rate limit reached. Try again shortly.",
             model_not_found: fa ? "مدل انتخاب‌شده پیدا نشد. مدل مسیر را در تنظیمات بررسی کنید." : "The selected model was not found. Check the route's model in Settings.",
-            unavailable: fa ? "ارائه‌دهنده در دسترس نیست. اتصال اینترنت را بررسی کنید." : "The provider is not reachable. Check your connection.",
+            provider_unreachable: fa ? "ارائه‌دهنده در دسترس نیست. اتصال اینترنت را بررسی کنید." : "The provider is not reachable. Check your connection.",
           };
           const detail = /HTTP \d{3}/.exec(event.payload?.detail || "") ? ` [${event.payload.detail}]` : "";
           setError(known[code] ? `${known[code]}${detail}` : (event.payload?.message || fallback));

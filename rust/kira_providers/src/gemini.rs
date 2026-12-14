@@ -12,6 +12,26 @@ use std::sync::Arc;
 /// The key is fetched per call so rotation takes effect and it is never stored in the driver.
 pub trait KeySource: Send + Sync {
     fn key(&self) -> Option<String>;
+    /// Why `key()` returned nothing (SEC-001): never configured vs. stored but unreadable.
+    fn unavailable(&self) -> crate::credential::CredentialState {
+        crate::credential::CredentialState::NotConfigured
+    }
+    /// Provider name to show in credential errors, when the source knows it.
+    fn provider_label(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Error for an absent key, distinguishing "not configured" from "unreadable for this user".
+pub fn missing_key_error(keys: &dyn KeySource, provider: &str) -> ProviderError {
+    let label = keys.provider_label();
+    keys.unavailable().into_error(label.as_deref().unwrap_or(provider)).unwrap_or_else(|| {
+        ProviderError::new(
+            crate::credential::KIND_NOT_CONFIGURED,
+            "API key is not configured",
+            false,
+        )
+    })
 }
 
 pub struct GeminiProvider {
@@ -53,7 +73,7 @@ impl ModelProvider for GeminiProvider {
             .keys
             .key()
             .filter(|k| !k.is_empty())
-            .ok_or_else(|| ProviderError::new("missing_api_key", "Google provider API key is not configured", false))?;
+            .ok_or_else(|| missing_key_error(self.keys.as_ref(), "Google"))?;
         let mut contents: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
             .map(|m| {

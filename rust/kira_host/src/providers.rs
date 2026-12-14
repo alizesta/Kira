@@ -427,15 +427,20 @@ fn register_crud(
     )
 }
 
+/// Looks up a provider key; `Err` says why it is unavailable (SEC-001).
+pub(crate) type SecretLookup =
+    Arc<dyn Fn(&str) -> Result<String, kira_providers::credential::CredentialState> + Send + Sync>;
+
 /// Google credentials are stored by the Settings owner; retain the environment
 /// variable as a backwards-compatible fallback for existing developer setups.
 struct GoogleKey {
-    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    secret: SecretLookup,
 }
 
 impl KeySource for GoogleKey {
     fn key(&self) -> Option<String> {
         (self.secret)("google")
+            .ok()
             .map(|key| key.trim().to_owned())
             .filter(|key| !key.is_empty())
             .or_else(|| {
@@ -445,6 +450,14 @@ impl KeySource for GoogleKey {
                     .filter(|key| !key.is_empty())
             })
     }
+
+    fn unavailable(&self) -> kira_providers::credential::CredentialState {
+        (self.secret)("google").err().unwrap_or(kira_providers::credential::CredentialState::NotConfigured)
+    }
+
+    fn provider_label(&self) -> Option<String> {
+        Some("Google".to_owned())
+    }
 }
 
 /// Routes a request to the driver that matches the route's provider.
@@ -452,20 +465,29 @@ pub(crate) struct ProviderSwitch {
     ollama: OllamaProvider,
     gemini: GeminiProvider,
     registry: Arc<RouteRegistry>,
-    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    secret: SecretLookup,
 }
 
 /// API key of one user provider, fetched per call from the Settings owner.
 struct ProviderKey {
     provider: String,
-    secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    secret: SecretLookup,
 }
 
 impl KeySource for ProviderKey {
     fn key(&self) -> Option<String> {
         (self.secret)(&self.provider)
+            .ok()
             .map(|key| key.trim().to_owned())
             .filter(|key| !key.is_empty())
+    }
+
+    fn unavailable(&self) -> kira_providers::credential::CredentialState {
+        (self.secret)(&self.provider).err().unwrap_or(kira_providers::credential::CredentialState::NotConfigured)
+    }
+
+    fn provider_label(&self) -> Option<String> {
+        Some(self.provider.clone())
     }
 }
 
@@ -474,7 +496,7 @@ impl ProviderSwitch {
         ollama_url: &str,
         gemini_url: &str,
         registry: Arc<RouteRegistry>,
-        secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+        secret: SecretLookup,
     ) -> Self {
         Self {
             ollama: OllamaProvider::new(ollama_url),

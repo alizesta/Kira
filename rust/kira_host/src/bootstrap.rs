@@ -369,15 +369,22 @@ impl Host {
             &legacy_route_settings,
         ));
         let secret_settings = settings_handle.clone();
-        let secret: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> = Arc::new(move |id| {
+        let secret: crate::providers::SecretLookup = Arc::new(move |id| {
+            use kira_providers::credential::CredentialState;
+            let key = format!("providers.{id}.api_key");
             secret_settings
                 .with(|st| {
-                    st.with_secret_for_provider(&format!("providers.{id}.api_key"), |b| {
-                        String::from_utf8(b.to_vec()).ok()
+                    Ok(match st.secret_state(&key) {
+                        kira_app::settings::SecretState::NotConfigured => Err(CredentialState::NotConfigured),
+                        kira_app::settings::SecretState::Unreadable => Err(CredentialState::UnreadableForThisUser),
+                        kira_app::settings::SecretState::Readable => st
+                            .with_secret_for_provider(&key, |b| String::from_utf8(b.to_vec()).ok())
+                            .ok()
+                            .flatten()
+                            .ok_or(CredentialState::UnreadableForThisUser),
                     })
                 })
-                .ok()
-                .flatten()
+                .unwrap_or(Err(CredentialState::UnreadableForThisUser))
         });
         let route_limits_registry = route_registry.clone();
         let gateway = Arc::new(

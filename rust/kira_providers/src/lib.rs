@@ -2,6 +2,7 @@
 //! stream chunks back. No routing, retry or cooldown here — that is `kira_chat::gateway`.
 pub mod anthropic;
 pub mod common;
+pub mod credential;
 pub mod gemini;
 pub mod ollama;
 pub mod openai;

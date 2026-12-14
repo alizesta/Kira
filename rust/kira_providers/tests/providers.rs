@@ -130,13 +130,13 @@ fn missing_key_is_a_permanent_auth_error_without_network() {
         Arc::new(Key(None)),
     ));
     let e = r.unwrap_err();
-    assert_eq!((e.kind.as_str(), e.retryable), ("missing_api_key", false));
+    assert_eq!((e.kind.as_str(), e.retryable), ("credential_not_configured", false));
 }
 
 #[test]
 fn http_statuses_map_to_typed_errors_without_leaking_bodies() {
     for (status, kind, retry) in [
-        ("401 Unauthorized", "auth", false),
+        ("401 Unauthorized", "credential_rejected", false),
         ("429 Too Many Requests", "quota", true),
         ("500 Internal Server Error", "server_error", true),
         ("404 Not Found", "model_not_found", false),
@@ -154,7 +154,7 @@ fn http_statuses_map_to_typed_errors_without_leaking_bodies() {
 fn unreachable_server_is_retryable_unavailable() {
     let (r, _) = run(&OllamaProvider::new("http://127.0.0.1:1"));
     let e = r.unwrap_err();
-    assert_eq!((e.kind.as_str(), e.retryable), ("unavailable", true));
+    assert_eq!((e.kind.as_str(), e.retryable), ("provider_unreachable", true));
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn openai_keyless_local_server_works_but_cloud_requires_a_key() {
         Arc::new(Key(None)),
         true,
     ));
-    assert_eq!(r.unwrap_err().kind.as_str(), "missing_api_key");
+    assert_eq!(r.unwrap_err().kind.as_str(), "credential_not_configured");
 }
 
 const CLAUDE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Sa\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"lam\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n";

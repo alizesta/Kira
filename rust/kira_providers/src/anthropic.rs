@@ -50,7 +50,7 @@ impl ModelProvider for AnthropicProvider {
             .keys
             .key()
             .filter(|k| !k.is_empty())
-            .ok_or_else(|| ProviderError::new("auth", "no API key configured", false))?;
+            .ok_or_else(|| crate::gemini::missing_key_error(self.keys.as_ref(), "Anthropic"))?;
         let mut messages: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
             .map(|m| {
@@ -137,7 +137,7 @@ impl ModelProvider for AnthropicProvider {
                             true,
                         ),
                         Some("authentication_error") | Some("permission_error") => {
-                            ProviderError::new("auth", "provider rejected the credentials", false)
+                            ProviderError::new(crate::credential::KIND_REJECTED, "provider rejected the credentials", false)
                         }
                         _ => ProviderError::new("server_error", "provider failed", true),
                     })

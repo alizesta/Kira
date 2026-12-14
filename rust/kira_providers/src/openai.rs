@@ -70,7 +70,7 @@ impl ModelProvider for OpenAiProvider {
     ) -> Result<TurnOutput, ProviderError> {
         let key = self.keys.key().filter(|k| !k.is_empty());
         if key.is_none() && self.key_required {
-            return Err(ProviderError::new("missing_api_key", "API key is not configured for this provider", false));
+            return Err(crate::gemini::missing_key_error(self.keys.as_ref(), "provider"));
         }
         let mut msgs = vec![json!({"role": "system", "content": q.system_prompt})];
         msgs.extend(

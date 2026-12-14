@@ -575,6 +575,14 @@ pub trait SecretStore: Send + Sync {
     ) -> Result<T, SettingsError>;
 }
 
+/// Local (pre-network) state of a stored secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretState {
+    NotConfigured,
+    Readable,
+    Unreadable,
+}
+
 #[derive(Debug)]
 pub struct SecretMaterial {
     bytes: Vec<u8>,
@@ -1283,6 +1291,21 @@ where
             .and_then(Value::as_str)
             .ok_or(SettingsError::SecretUnavailable)?;
         self.secret_store.with_secret(stored, consume)
+    }
+
+    /// Presence/readability of one stored secret, without exposing it (SEC-001).
+    /// Empty or absent = `NotConfigured`; stored but not decryptable here = `Unreadable`.
+    pub fn secret_state(&self, key: &str) -> SecretState {
+        let stored = read_path(&self.settings, key)
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if stored.is_empty() {
+            return SecretState::NotConfigured;
+        }
+        match self.secret_store.with_secret(stored, |bytes| !bytes.is_empty()) {
+            Ok(true) => SecretState::Readable,
+            _ => SecretState::Unreadable,
+        }
     }
 
     pub fn reset(
@@ -2531,6 +2554,20 @@ mod tests {
             service.with_secret_for_provider("tavily_api_key", |secret| secret.to_vec()).unwrap(),
             b"canary-rotate-credential"
         );
+    }
+
+    #[test]
+    fn secret_state_distinguishes_not_configured_readable_and_unreadable() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::NotConfigured);
+        service.set_secret("tavily_api_key", b"canary-state-credential", None).expect("store");
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::Readable);
+        // a ciphertext written under another Windows user is present but not decryptable here
+        service.settings["tavily_api_key"] = Value::String("dpapi:AAAA".into());
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::Unreadable);
+        service.set_secret("tavily_api_key", b"", None).expect("clear");
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::NotConfigured);
+        assert_eq!(service.secret_state("no.such.key"), SecretState::NotConfigured);
     }
 
     #[test]
