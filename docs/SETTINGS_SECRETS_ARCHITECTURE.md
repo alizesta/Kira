@@ -26,6 +26,7 @@ The following findings were checked against `new-main` source on 2026-12-14:
 
 1. `SettingsService`, `SettingsRepository` and `SecretStore` exist, but `JsonFileSettingsRepository`, `DpapiSecretStore`/DPAPI FFI and the concrete `SettingsRuntimeService` are still colocated in `kira_app::settings`. This is a dependency-direction violation. SEC-016 moves those concrete adapters/composition to Host while retaining domain ports in Application. App Voice currently consumes the broad `SettingsHandle`; SEC-016/021 must replace that dependency with a narrow read port before the concrete handle moves.
 2. `SettingsHandle::with` takes one exclusive `Mutex<Option<SettingsService<...>>>` for the whole callback. Host uses it for settings reads, Provider credential reads and other Runtime consumers. The Provider key lookup performs credential status/decryption while this global lock is held. Mutations can perform backup creation, full-file writes and flushes while holding the same lock. Consequently, independent readers can wait behind storage I/O and each other.
+2. The current `SecretStore` API (`protect(plaintext) -> String`, `is_configured(protected)` and `with_secret(protected, closure)`) is ciphertext-oriented, cannot select a stable provider target, and has no credential-delete operation. SEC-003 replaces this with the typed target-aware vault contract; do not disguise a target ID as ciphertext.
 3. `SecretLookup` returns `String`; Host copies decrypted key bytes into a new `String`; Provider key adapters trim and allocate another `String`; the Gemini driver holds that string while the request/stream runs. `SecretMaterial` clears one intermediate buffer, but it does not clear these later copies.
 4. Provider key lookup and `unavailable()` are separate calls. When a key is absent/unreadable, the Provider may perform the same Settings/vault lookup twice to determine the failure state.
 5. `GoogleKey` silently falls back to `GEMINI_API_KEY` after the Settings lookup. This is a second credential source that bypasses the common Settings/Secrets lifecycle and can make UI status disagree with the key actually used.
@@ -132,8 +133,10 @@ A provider's 401/403 response is a validation result, not proof that the vault c
 
 ### Storage
 
-- Production Windows storage is Credential Manager generic credentials, using stable targets `kira:provider:<validated-id>` and `kira:tavily`.
-- The Credential Manager adapter exists only in Host and is compiled only on Windows. The same `SecretStore` trait is tested through an in-memory fake.
+- Production Windows storage is Credential Manager generic credentials, using stable targets `kira:provider:<validated-id>` and `kira:tavily`. The target is a typed `CredentialTarget` derived from a validated provider ID or a fixed built-in credential kind; callers cannot pass arbitrary target strings.
+- The final `SecretStore` port is target-aware and provides four explicit operations: `store_or_replace(target, secret_bytes)`, `with_secret(target, closure)`, `availability(target)` (which verifies readability, not mere target existence) and `remove(target)`. Operations return typed, redacted errors; no method returns ciphertext or plaintext as a `String`.
+- The Credential Manager adapter exists only in Host and is compiled only on Windows. The same contract suite runs against an in-memory fake and the real Windows adapter.
+- Settings JSON does not store a duplicate credential target or manually-maintained `configured` flag; the target is derived from the validated credential owner. Only a temporary migration journal may record a target and migration stage, never key material.
 - Unsupported production platforms fail closed; there is no plaintext Settings-file fallback.
 - Credential Manager is scoped to the Windows user/logon context. Moving data to a different Windows account can require key re-entry; explain this explicitly instead of reporting a false "missing" or generic auth error.
 - The adapter enforces the Windows blob limit in **bytes**, not Unicode characters. The Settings constant, JSON schema, IPC schema and UI all use the same validated UTF-8 byte limit. No chunked credentials.
@@ -182,9 +185,9 @@ Credential Manager and Settings JSON do not share an atomic transaction. Migrati
 
 1. Inventory every sensitive key and its exact legacy format/owner.
 2. Read the original DPAPI value without modifying it.
-3. Decrypt only under the current Windows user. An unreadable value is preserved and marked `unreadable_for_this_user`; never replace it with empty text.
-4. Write plaintext into the new Credential Manager target using a bounded, zeroized buffer.
-5. Read the new credential back and compare the bytes in constant time.
+3. Decrypt only under the current Windows user through a Host-owned `LegacySecretReader`. An unreadable value is preserved and marked `unreadable_for_this_user`; never replace it with empty text.
+4. Write plaintext into the new Credential Manager target through `SecretStore::store_or_replace` using a bounded, zeroized buffer.
+5. Read the new credential back through `with_secret` and compare the bytes in constant time.
 6. Commit versioned migration metadata with an atomic revision-checked Settings write.
 7. Only after the verified metadata commit may the old DPAPI field be retired.
 8. Startup resumes any interrupted stage idempotently. A retry never overwrites a newer credential or loses the only recoverable copy.
