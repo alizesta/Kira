@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 /// The key is fetched per call so rotation takes effect and it is never stored in the driver.
 pub trait KeySource: Send + Sync {
-    fn key(&self) -> Option<String>;
+    fn key(&self) -> Option<crate::credential::SecretString>;
     /// Why `key()` returned nothing (SEC-001): never configured vs. stored but unreadable.
     fn unavailable(&self) -> crate::credential::CredentialState {
         crate::credential::CredentialState::NotConfigured
@@ -130,7 +130,7 @@ impl ModelProvider for GeminiProvider {
         // header, never the query string: URLs end up in logs and error text
         let resp = agent
             .post(&url)
-            .set("x-goog-api-key", &key)
+            .set("x-goog-api-key", key.as_str())
             .send_json(body)
             .map_err(map_error)?;
         let mut full = String::new();
