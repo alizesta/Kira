@@ -249,7 +249,7 @@ impl MemoryStore {
         }
         // Persist deletion intent before the first irreversible step. Startup
         // resumes this workflow before it is allowed to restore any old backup.
-        persist_pending_forget(&self.directory, &watermark.to_string())?;
+        let watermark = persist_pending_forget(&self.directory, &watermark.to_string())?;
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
