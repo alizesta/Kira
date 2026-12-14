@@ -40,6 +40,20 @@ fn backup_prefix(id: &CharacterId) -> String {
     format!("{}.emotion.backup.", id.as_str())
 }
 
+/// True when at least one rotating backup file exists for this character.
+fn has_backup(directory: &Path, id: &CharacterId) -> bool {
+    let prefix = backup_prefix(id);
+    fs::read_dir(directory)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with(&prefix) && name.ends_with(".sqlite3")
+            })
+        })
+        .unwrap_or(false)
+}
+
 fn validate(connection: &Connection, id: &CharacterId) -> Result<(), CoreError> {
     verify_integrity(connection)?;
     verify_character_scope(connection, id)?;
@@ -173,13 +187,23 @@ pub fn save_checkpoint(
         .commit()
         .map_err(|error| format!("cannot commit emotion checkpoint: {error}"))?;
 
-    validate(&connection, id).map_err(|error| error.to_string())?;
-    if generation == 1 || generation % BACKUP_INTERVAL == 0 {
+    // BUG-016: the checkpoint is durable from here on. A failure of the post-commit
+    // verification or of the backup must NOT be reported as a failed save, otherwise the
+    // in-memory aggregate stays on the old state while the database holds the new one.
+    // Both problems are surfaced as warnings; load_checkpoint re-validates and restores from
+    // a verified backup, and a missing backup is retried on the next save.
+    if let Err(error) = validate(&connection, id) {
+        eprintln!("kira-emotion: post-commit validation failed after durable commit: {error}");
+    }
+    if generation == 1 || generation % BACKUP_INTERVAL == 0 || !has_backup(directory, id) {
         let prefix = backup_prefix(id);
-        create_rotating_backup(&connection, directory, &prefix, ".sqlite3", 3, |backup| {
-            validate(backup, id)
-        })
-        .map_err(|error| format!("verified emotion backup failed: {error}"))?;
+        if let Err(error) =
+            create_rotating_backup(&connection, directory, &prefix, ".sqlite3", 3, |backup| {
+                validate(backup, id)
+            })
+        {
+            eprintln!("kira-emotion: verified emotion backup failed after durable commit: {error}");
+        }
     }
     Ok(path)
 }
@@ -190,7 +214,18 @@ pub fn load_checkpoint(
 ) -> Result<Option<(f64, String)>, String> {
     let path = db_path(directory, id);
     if !path.exists() {
-        return Ok(None);
+        // BUG-015: a lost primary file must not discard valid backups. Only when no backup
+        // exists is "no checkpoint" (Ok(None)) correct. Reads never create anything when
+        // the directory or the backups are absent.
+        if !has_backup(directory, id) {
+            return Ok(None);
+        }
+        let prefix = backup_prefix(id);
+        kira_core::sqlite::restore_latest_backup(
+            directory, &path, &prefix, ".sqlite3",
+            |backup| validate(backup, id),
+        ).map_err(|error| format!("emotion database is missing; verified backup restore failed: {error}"))?;
+        return load_checkpoint(directory, id);
     }
     let connection = match open_read_only(&path) {
         Ok(connection) => connection,
@@ -249,8 +284,9 @@ pub fn load_checkpoint(
     }
 }
 
+/// True when the primary database exists, or a backup exists that `load_checkpoint` can restore.
 pub fn has_database(directory: &Path, id: &CharacterId) -> bool {
-    db_path(directory, id).exists()
+    db_path(directory, id).exists() || has_backup(directory, id)
 }
 
 #[cfg(test)]
@@ -321,6 +357,23 @@ mod tests {
         assert!(save_checkpoint(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).is_err());
         let (captured_at, _) = load_checkpoint(&directory, &kira).unwrap().unwrap();
         assert_eq!(captured_at, 12.0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn missing_primary_database_is_restored_from_a_valid_backup() {
+        let directory = test_directory();
+        let kira = character("kira");
+        save_checkpoint(&directory, &kira, 20.0, &aggregate(&kira, 20.0)).unwrap();
+        assert!(has_backup(&directory, &kira));
+        let primary = db_path(&directory, &kira);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(format!("{}{suffix}", primary.display()));
+        }
+        assert!(!primary.exists());
+        assert!(has_database(&directory, &kira));
+        let (captured_at, _) = load_checkpoint(&directory, &kira).unwrap().unwrap();
+        assert_eq!(captured_at, 20.0);
         fs::remove_dir_all(directory).unwrap();
     }
 }
