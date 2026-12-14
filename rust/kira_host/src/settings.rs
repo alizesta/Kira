@@ -170,7 +170,7 @@ where
     let hh = h.clone();
     d.register(
         "settings.set_secret",
-        Box::new(move |r| {
+        Box::new(move |mut r| {
             let key = s(r, "secret_key").unwrap_or_default().to_string();
             let provider = s(r, "provider_id")
                 .filter(|p| !p.is_empty())
