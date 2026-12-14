@@ -3853,7 +3853,7 @@ mod secret_normalization_tests {
     #[test]
     fn strips_bom_and_permitted_surrounding_ascii_whitespace() {
         assert_eq!(
-            normalize_secret(b"\\xef\\xbb\\xbf \\tmy-secret \\r\\n").unwrap(),
+            normalize_secret(b"\xef\xbb\xbf \tmy-secret \r\n").unwrap(),
             b"my-secret"
         );
     }
@@ -3861,11 +3861,11 @@ mod secret_normalization_tests {
     #[test]
     fn rejects_invalid_utf8_and_embedded_control_characters() {
         assert!(matches!(
-            normalize_secret(b"\\xff"),
+            normalize_secret(b"\xff"),
             Err(SettingsError::InvalidValue { reason: "encoding", .. })
         ));
         assert!(matches!(
-            normalize_secret(b"secret\\nvalue"),
+            normalize_secret(b"secret\nvalue"),
             Err(SettingsError::InvalidValue { reason: "control_character", .. })
         ));
     }
