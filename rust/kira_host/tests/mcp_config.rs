@@ -47,6 +47,7 @@ fn server_env_accepts_variable_names_but_rejects_literal_values() {
         "literal": {"command": "server", "env": {"API_KEY": "sk-live-secret-value"}}
     }}));
     assert!(invalid.servers.is_empty(), "literal secret values must not enter the runtime config");
+    assert!(invalid.error.contains("invalid env mapping"), "{}", invalid.error);
 }
 
 #[test]
