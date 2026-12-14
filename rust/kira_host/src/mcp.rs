@@ -86,7 +86,7 @@ mod tests {
                     "notes": {
                         "command": "private-server-binary",
                         "args": ["--token", "do-not-return"],
-                        "env": {"PRIVATE_API_KEY": "secret-value"},
+                        "env": {"PRIVATE_API_KEY": "PRIVATE_API_KEY_SOURCE"},
                         "headers_env": {"Authorization": "PRIVATE_BEARER_ENV"},
                         "enabled": true,
                         "allow": ["search"],
@@ -122,6 +122,7 @@ mod tests {
             "private-server-binary",
             "do-not-return",
             "PRIVATE_API_KEY",
+            "PRIVATE_API_KEY_SOURCE",
             "secret-value",
             "PRIVATE_BEARER_ENV",
             "PRIVATE_AGENT_TOKEN",
