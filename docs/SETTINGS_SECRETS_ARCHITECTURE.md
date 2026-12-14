@@ -18,9 +18,9 @@ Scope: Rust-native Settings and Secrets for Kira's existing modular monolith. Th
 Verified in current source:
 
 - `kira_app::settings::SettingsService` is the single writer for schema-versioned global and per-character settings.
-- `SettingsRepository` has load, optimistic-revision commit and corrupt-document preservation operations. `JsonFileSettingsRepository` uses atomic replacement and preserves malformed input rather than silently treating it as empty.
-- `SecretStore` already defines protect, presence and closure-scoped secret consumption. `DpapiSecretStore` currently stores `dpapi:<base64>` values inside `settings.json`.
-- Production `SettingsRuntimeService` currently hardcodes `DpapiSecretStore`; the Runtime composition seam is therefore not yet fully injectable.
+- `SettingsRepository` has load, optimistic-revision commit and corrupt-document preservation operations. The concrete `JsonFileSettingsRepository` currently remains in `kira_app::settings`; SEC-016 must move this filesystem adapter to Host while preserving its on-disk behavior.
+- `SecretStore` already defines protect, presence and closure-scoped secret consumption. The concrete `DpapiSecretStore` and DPAPI FFI also currently remain in `kira_app::settings`, storing `dpapi:<base64>` values inside `settings.json`; SEC-016 moves this legacy platform adapter to Host.
+- Production `SettingsRuntimeService` currently hardcodes both `JsonFileSettingsRepository` and `DpapiSecretStore` inside the Application module; SEC-016 moves concrete composition to Host and injects the ports into the one Runtime-owned Settings service.
 - Secret access is provider-scoped; IPC returns presence/status rather than a secret value; exports redact secret fields; provider removal retires its Settings subtree.
 - Credential state codes and a provider connection-probe primitive have been added. SEC-002 is not complete until the probe is safely wired through Host/IPC/UI and its tests run.
 - Existing code has versioned Settings migrations through schema v12, revision checks, staged writes, change events and Settings tests. The remaining work is to prove backup/recovery, migration crash-safety, cache consistency and Windows vault behavior on the current checkout.
