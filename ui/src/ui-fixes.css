@@ -72,35 +72,31 @@
   contain-intrinsic-size: auto 72px;
 }
 
-/* 7. Mood wave: a live signal instead of a static curve. A highlight travels along the path and
-   the wave breathes slightly. Pure CSS, so it needs no data wiring and stops with reduced motion. */
+/* 7. Mood wave tied to Kira's state. --wave-level (0 calm .. 1 strong) is set inline by MoodCard.
+   Higher intensity: faster flow and a taller breath. Stops with reduced motion. */
 .kira-wave {
+  --wave-level: 0.5;
   overflow: visible;
+  transform-origin: center;
+  animation: kira-wave-breathe calc(5.2s - 2.8s * var(--wave-level)) ease-in-out infinite;
 }
 .kira-wave-core,
 .kira-wave-glow {
   stroke-dasharray: 64 196;
-  animation: kira-wave-flow 3.4s linear infinite;
-}
-.kira-wave-glow {
-  animation-duration: 3.4s;
-}
-.kira-wave {
-  animation: kira-wave-breathe 4.2s ease-in-out infinite;
-  transform-origin: center;
+  animation: kira-wave-flow calc(4.2s - 2.6s * var(--wave-level)) linear infinite;
 }
 @keyframes kira-wave-flow {
   from { stroke-dashoffset: 260; }
   to { stroke-dashoffset: 0; }
 }
 @keyframes kira-wave-breathe {
-  0%, 100% { transform: scaleY(0.88); }
-  50% { transform: scaleY(1.06); }
+  0%, 100% { transform: scaleY(0.9); }
+  50% { transform: scaleY(calc(1 + 0.25 * var(--wave-level))); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .kira-wave,
   .kira-wave-core,
-  .kira-wave-glow,
-  .kira-wave {
+  .kira-wave-glow {
     animation: none;
   }
 }
