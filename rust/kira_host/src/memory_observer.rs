@@ -87,6 +87,24 @@ impl ChatStore for ObservingStore {
     fn rewind_turn(&self, character: &str, conversation: &str, turn: &str) -> Result<Option<String>, String> {
         self.inner.rewind_turn(character, conversation, turn)
     }
+
+    /// Must delegate: the trait default is rewind + append (two commits) and would bypass the
+    /// inner store's single-transaction override, so a failed insert could lose the history.
+    fn replace_turn(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+        new_text: &str,
+        new_turn_id: &str,
+        allow_empty: bool,
+    ) -> Result<(String, u64), String> {
+        let (text, id) = self
+            .inner
+            .replace_turn(character, conversation, turn, new_text, new_turn_id, allow_empty)?;
+        self.observe(character, id, "user", &text);
+        Ok((text, id))
+    }
 }
 
 #[cfg(test)]
@@ -107,6 +125,18 @@ mod tests {
 
         fn recent(&self, _character: &str, _conversation: &str, _limit: usize) -> Result<Vec<Message>, String> {
             Ok(Vec::new())
+        }
+
+        fn replace_turn(
+            &self,
+            _character: &str,
+            _conversation: &str,
+            _turn: &str,
+            new_text: &str,
+            _new_turn_id: &str,
+            _allow_empty: bool,
+        ) -> Result<(String, u64), String> {
+            Ok((format!("atomic:{new_text}"), 88))
         }
     }
 
@@ -135,6 +165,13 @@ mod tests {
             .last_error()
             .unwrap()
             .is_some_and(|error| error.contains("not ready")));
+        // BUG-017: replace_turn must reach the inner store's atomic override.
+        assert_eq!(
+            observing
+                .replace_turn("kira", "conversation", "t1", "edited", "t2", false)
+                .unwrap(),
+            ("atomic:edited".to_owned(), 88)
+        );
     }
 
     #[test]
