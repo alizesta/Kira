@@ -549,17 +549,8 @@ impl Host {
         crate::news::register(&mut dispatcher, news)?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
-        // The privileged KSE supervisor is a separate process. Host reports its
-        // connection state explicitly and never fabricates a healthy supervisor.
-        dispatcher.register(
-            "supervisor.status",
-            Box::new(|_| Ok(serde_json::json!({
-                "available": false,
-                "status": "DISCONNECTED",
-                "protocol": "kse.supervisor.ipc",
-                "protocol_version": 1
-            }))),
-        )?;
+        // ADR-005 (Option A): the KSE supervisor is outside the product, so the Host exposes no
+        // `supervisor.status` command. Restore it from git history if KSE comes back in scope.
         crate::emotion::register(&mut dispatcher, emotion)?;
         crate::memory::register(&mut dispatcher, memory, store.clone())?;
         crate::history::register(&mut dispatcher, store)?;
