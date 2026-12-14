@@ -428,8 +428,11 @@ fn register_crud(
 }
 
 /// Looks up a provider key; `Err` says why it is unavailable (SEC-001).
-pub(crate) type SecretLookup =
-    Arc<dyn Fn(&str) -> Result<String, kira_providers::credential::CredentialState> + Send + Sync>;
+pub(crate) type SecretLookup = Arc<
+    dyn Fn(&str) -> Result<kira_providers::credential::SecretString, kira_providers::credential::CredentialState>
+        + Send
+        + Sync,
+>;
 
 /// Google credentials are stored by the Settings owner; retain the environment
 /// variable as a backwards-compatible fallback for existing developer setups.
@@ -441,19 +444,19 @@ impl GoogleKey {
     fn resolve_with(
         &self,
         environment: impl Fn(&str) -> Option<String>,
-    ) -> Result<String, kira_providers::credential::CredentialState> {
+    ) -> Result<kira_providers::credential::SecretString, kira_providers::credential::CredentialState> {
         let stored_state = match (self.secret)("google") {
             Ok(key) => {
-                let key = key.trim().to_owned();
+                let key = key.trimmed();
                 if !key.is_empty() {
-                    return Ok(key);
+                    return Ok(kira_providers::credential::SecretString::new(key.trim().to_owned()));
                 }
                 kira_providers::credential::CredentialState::NotConfigured
             }
             Err(state) => state,
         };
         if let Some(key) = environment("GEMINI_API_KEY")
-            .map(|key| key.trim().to_owned())
+            .map(kira_providers::credential::SecretString::trimmed)
             .filter(|key| !key.is_empty())
         {
             return Ok(key);
@@ -461,7 +464,7 @@ impl GoogleKey {
         Err(stored_state)
     }
 
-    fn resolve(&self) -> Result<String, kira_providers::credential::CredentialState> {
+    fn resolve(&self) -> Result<kira_providers::credential::SecretString, kira_providers::credential::CredentialState> {
         self.resolve_with(|name| std::env::var(name).ok())
     }
 
