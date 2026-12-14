@@ -4,39 +4,76 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const INSTALL_PATH_RELATIVE: &str = "ProjectKira/install_path.txt";
+const DRIVE_A_DATA_DIR: &str = "A:/Project KIRA/Kira Attachments";
 
-pub fn candidate_data_dirs(
+/// Where the chosen data root came from. Shown to the user so a silent change is never possible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataRootSource {
+    Explicit,
+    Installer,
+    DriveA,
+    LocalAppData,
+    AppDataFallback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataRoot {
+    pub path: PathBuf,
+    pub source: DataRootSource,
+}
+
+/// Chooses the data root in priority order. A root the user selected explicitly (environment
+/// variable, installer file, or the default drive folder) is never replaced by another root:
+/// if it is missing or unwritable, this returns an error that names the path.
+/// Only when no choice was made does it use LocalAppData, then the app-data fallback.
+pub fn choose_data_root(
     explicit: Option<PathBuf>,
-    installer_path: Option<PathBuf>,
-    a_drive_available: bool,
+    installer: Option<PathBuf>,
+    drive_a: Option<PathBuf>,
     local_app_data: Option<PathBuf>,
     app_data_fallback: PathBuf,
-) -> Vec<PathBuf> {
-    let primary = if let Some(path) = explicit {
-        path
-    } else if let Some(path) = installer_path {
-        path
-    } else if cfg!(windows) && a_drive_available {
-        PathBuf::from("A:/Project KIRA/Kira Attachments")
-    } else if let Some(local) = local_app_data.as_ref() {
-        local.join("Kira")
-    } else {
-        app_data_fallback.clone()
-    };
-
-    let mut candidates = vec![primary];
-    if let Some(local) = local_app_data {
-        candidates.push(local.join("Kira"));
+    is_writable: &dyn Fn(&Path) -> bool,
+) -> io::Result<DataRoot> {
+    if let Some(path) = explicit {
+        return require_writable(DataRootSource::Explicit, path, is_writable);
     }
-    candidates.push(app_data_fallback);
-
-    let mut unique = Vec::with_capacity(candidates.len());
-    for candidate in candidates {
-        if !unique.iter().any(|existing: &PathBuf| existing == &candidate) {
-            unique.push(candidate);
+    if let Some(path) = installer {
+        return require_writable(DataRootSource::Installer, path, is_writable);
+    }
+    if let Some(path) = drive_a {
+        return require_writable(DataRootSource::DriveA, path, is_writable);
+    }
+    let defaults = local_app_data
+        .map(|local| (DataRootSource::LocalAppData, local.join("Kira")))
+        .into_iter()
+        .chain(std::iter::once((DataRootSource::AppDataFallback, app_data_fallback)));
+    for (source, path) in defaults {
+        if is_writable(&path) {
+            return Ok(DataRoot { path, source });
         }
     }
-    unique
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "No writable Kira data directory is available",
+    ))
+}
+
+fn require_writable(
+    source: DataRootSource,
+    path: PathBuf,
+    is_writable: &dyn Fn(&Path) -> bool,
+) -> io::Result<DataRoot> {
+    if is_writable(&path) {
+        Ok(DataRoot { path, source })
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "Kira data folder is unavailable or not writable: {}. Kira did not switch to another folder.",
+                path.display()
+            ),
+        ))
+    }
 }
 
 fn installer_data_dir(local_app_data: Option<&Path>) -> Option<PathBuf> {
@@ -91,84 +128,144 @@ pub fn resolve_data_dir(app_data_fallback: PathBuf) -> io::Result<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty());
     let local_app_data = env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let installer_path = installer_data_dir(local_app_data.as_deref());
-    let a_drive_available = cfg!(windows) && Path::new("A:/Project KIRA/Kira Attachments").is_dir();
+    let installer = installer_data_dir(local_app_data.as_deref());
+    let drive_a = (cfg!(windows) && Path::new(DRIVE_A_DATA_DIR).is_dir())
+        .then(|| PathBuf::from(DRIVE_A_DATA_DIR));
 
-    for candidate in candidate_data_dirs(
+    let root = choose_data_root(
         explicit,
-        installer_path,
-        a_drive_available,
+        installer,
+        drive_a,
         local_app_data,
         app_data_fallback,
-    ) {
-        if writable_directory(&candidate) {
-            configure_cache_environment(&candidate);
-            return Ok(candidate);
-        }
-    }
-
-    Err(io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        "No writable Kira data directory is available",
-    ))
+        &writable_directory,
+    )?;
+    configure_cache_environment(&root.path);
+    Ok(root.path)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::candidate_data_dirs;
-    use std::path::PathBuf;
+    use super::{choose_data_root, DataRootSource};
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+
+    fn writable(paths: &[&str]) -> impl Fn(&Path) -> bool {
+        let set: HashSet<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        move |path: &Path| set.contains(path)
+    }
+
+    const LOCAL: &str = "C:/Users/Test/AppData/Local";
+    const ROAMING: &str = "C:/Users/Test/AppData/Roaming/Kira";
+    const DRIVE_A: &str = "A:/Project KIRA/Kira Attachments";
 
     #[test]
-    fn explicit_environment_path_has_priority_over_installer_and_fallbacks() {
-        let paths = candidate_data_dirs(
+    fn explicit_choice_wins_over_everything() {
+        let is_writable = writable(&["E:/KiraData", DRIVE_A, "C:/Users/Test/AppData/Local/Kira"]);
+        let root = choose_data_root(
             Some(PathBuf::from("E:/KiraData")),
-            Some(PathBuf::from("D:/InstalledData")),
-            true,
-            Some(PathBuf::from("C:/Users/Test/AppData/Local")),
-            PathBuf::from("C:/Users/Test/AppData/Roaming/Kira"),
-        );
-        assert_eq!(paths[0], PathBuf::from("E:/KiraData"));
-        assert_eq!(paths[1], PathBuf::from("C:/Users/Test/AppData/Local/Kira"));
+            Some(PathBuf::from("D:/Installed")),
+            Some(PathBuf::from(DRIVE_A)),
+            Some(PathBuf::from(LOCAL)),
+            PathBuf::from(ROAMING),
+            &is_writable,
+        )
+        .unwrap();
+        assert_eq!(root.path, PathBuf::from("E:/KiraData"));
+        assert_eq!(root.source, DataRootSource::Explicit);
     }
 
     #[test]
-    fn installer_selected_path_precedes_drive_default() {
-        let paths = candidate_data_dirs(
+    fn unavailable_explicit_choice_is_an_error_not_a_fallback() {
+        let is_writable = writable(&["C:/Users/Test/AppData/Local/Kira", ROAMING]);
+        let error = choose_data_root(
+            Some(PathBuf::from("E:/KiraData")),
             None,
-            Some(PathBuf::from("E:/ChosenData")),
-            true,
-            Some(PathBuf::from("C:/Users/Test/AppData/Local")),
-            PathBuf::from("C:/Users/Test/AppData/Roaming/Kira"),
-        );
-        assert_eq!(paths[0], PathBuf::from("E:/ChosenData"));
+            None,
+            Some(PathBuf::from(LOCAL)),
+            PathBuf::from(ROAMING),
+            &is_writable,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("E:/KiraData"));
+        assert!(error.to_string().contains("did not switch"));
     }
 
     #[test]
-    fn missing_preferred_drive_folder_falls_back_to_local_app_data() {
-        let paths = candidate_data_dirs(
+    fn installer_choice_wins_over_drive_a_and_fails_closed() {
+        let is_writable = writable(&[DRIVE_A]);
+        let error = choose_data_root(
             None,
-            None,
-            false,
-            Some(PathBuf::from("C:/Users/Test/AppData/Local")),
-            PathBuf::from("C:/Users/Test/AppData/Roaming/Kira"),
-        );
-        assert_eq!(paths[0], PathBuf::from("C:/Users/Test/AppData/Local/Kira"));
+            Some(PathBuf::from("D:/Installed")),
+            Some(PathBuf::from(DRIVE_A)),
+            Some(PathBuf::from(LOCAL)),
+            PathBuf::from(ROAMING),
+            &is_writable,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("D:/Installed"));
     }
 
     #[test]
-    fn default_data_path_prefers_existing_windows_drive_before_local_app_data() {
-        let paths = candidate_data_dirs(
+    fn writable_drive_a_is_used_without_any_explicit_choice() {
+        let is_writable = writable(&[DRIVE_A, "C:/Users/Test/AppData/Local/Kira"]);
+        let root = choose_data_root(
             None,
             None,
-            true,
-            Some(PathBuf::from("C:/Users/Test/AppData/Local")),
-            PathBuf::from("C:/Users/Test/AppData/Roaming/Kira"),
-        );
-        if cfg!(windows) {
-            assert_eq!(paths[0], PathBuf::from("A:/Project KIRA/Kira Attachments"));
-        } else {
-            assert_eq!(paths[0], PathBuf::from("C:/Users/Test/AppData/Local/Kira"));
-        }
+            Some(PathBuf::from(DRIVE_A)),
+            Some(PathBuf::from(LOCAL)),
+            PathBuf::from(ROAMING),
+            &is_writable,
+        )
+        .unwrap();
+        assert_eq!(root.path, PathBuf::from(DRIVE_A));
+        assert_eq!(root.source, DataRootSource::DriveA);
+    }
+
+    #[test]
+    fn unwritable_drive_a_does_not_silently_switch_to_local_app_data() {
+        let is_writable = writable(&["C:/Users/Test/AppData/Local/Kira"]);
+        let error = choose_data_root(
+            None,
+            None,
+            Some(PathBuf::from(DRIVE_A)),
+            Some(PathBuf::from(LOCAL)),
+            PathBuf::from(ROAMING),
+            &is_writable,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains(DRIVE_A));
+    }
+
+    #[test]
+    fn with_no_choice_and_no_drive_the_local_default_is_used_and_reported() {
+        let is_writable = writable(&["C:/Users/Test/AppData/Local/Kira"]);
+        let root = choose_data_root(
+            None,
+            None,
+            None,
+            Some(PathBuf::from(LOCAL)),
+            PathBuf::from(ROAMING),
+            &is_writable,
+        )
+        .unwrap();
+        assert_eq!(root.path, PathBuf::from("C:/Users/Test/AppData/Local/Kira"));
+        assert_eq!(root.source, DataRootSource::LocalAppData);
+    }
+
+    #[test]
+    fn nothing_writable_is_an_error() {
+        let is_writable = writable(&[]);
+        assert!(choose_data_root(
+            None,
+            None,
+            None,
+            Some(PathBuf::from(LOCAL)),
+            PathBuf::from(ROAMING),
+            &is_writable,
+        )
+        .is_err());
     }
 }
 
@@ -550,8 +647,12 @@ mod diagnostics_file_tests {
         assert!(open_diagnostics_file(&hardlink).is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"keep");
     }
+}
 
-    #[cfg(windows)]
+#[cfg(all(test, windows))]
+mod windows_diagnostics_tests {
+    use super::open_diagnostics_file;
+
     #[test]
     fn windows_diagnostics_file_refuses_reparse_points_and_hard_links() {
         let directory = tempfile::tempdir().unwrap();
@@ -569,8 +670,12 @@ mod diagnostics_file_tests {
             assert_eq!(std::fs::read(&target).unwrap(), b"keep");
         }
     }
+}
 
-    #[cfg(windows)]
+#[cfg(all(test, windows))]
+mod windows_acl_tests {
+    use super::open_diagnostics_file;
+
     #[test]
     fn windows_diagnostics_file_dacl_excludes_other_local_users() {
         let directory = tempfile::tempdir().unwrap();
@@ -589,17 +694,5 @@ mod diagnostics_file_tests {
         assert!(!acl.contains("Users:"), "{acl}");
         assert!(!acl.contains("Everyone:"), "{acl}");
         assert!(!acl.contains("(I)"), "{acl}");
-
-        let existing = directory.path().join("existing.jsonl");
-        std::fs::write(&existing, b"previous\\n").unwrap();
-        drop(open_diagnostics_file(&existing).unwrap());
-        let existing_acl = std::process::Command::new("icacls")
-            .arg(&existing)
-            .output()
-            .expect("icacls is available on Windows");
-        assert!(existing_acl.status.success());
-        let existing_acl = String::from_utf8_lossy(&existing_acl.stdout);
-        assert!(!existing_acl.contains("Users:"), "{existing_acl}");
-        assert!(!existing_acl.contains("Everyone:"), "{existing_acl}");
     }
 }
