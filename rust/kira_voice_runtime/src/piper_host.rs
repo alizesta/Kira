@@ -81,6 +81,21 @@ pub struct PiperProcessBackend {
     exit_observer: Option<Arc<dyn Fn(Option<i32>) + Send + Sync + 'static>>,
 }
 
+/// Variables the Piper child may inherit. Everything else (API keys, tokens) is dropped.
+const PIPER_ENV_ALLOW: &[&str] = &[
+    "PATH", "PATHEXT", "SystemRoot", "SYSTEMROOT", "windir", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "LANG", "LC_ALL", "LD_LIBRARY_PATH", "ESPEAK_DATA_PATH",
+];
+
+fn piper_environment(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    PIPER_ENV_ALLOW
+        .iter()
+        .filter_map(|key| lookup(key).map(|value| (std::ffi::OsString::from(key), value)))
+        .collect()
+}
+
 impl PiperProcessBackend {
     pub fn new(
         piper_path: impl Into<PathBuf>,
@@ -163,6 +178,7 @@ impl PiperProcessBackend {
         if let Some(dir) = self.piper_path.parent() {
             command.current_dir(dir);
         }
+        command.env_clear().envs(piper_environment(|key| std::env::var_os(key)));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -344,6 +360,15 @@ mod tests {
             exit_observer: Some(Arc::new(|_| panic!("observer must not escape"))),
         };
         panicking.report_child_exit(Some(1));
+    }
+
+    #[test]
+    fn piper_child_environment_is_an_allowlist_without_ambient_secrets() {
+        let ambient = [("PATH", "/bin"), ("GEMINI_API_KEY", "canary"), ("OPENAI_API_KEY", "canary"), ("TEMP", "/t")];
+        let env = piper_environment(|k| ambient.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).into()));
+        let names: Vec<_> = env.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["PATH", "TEMP"]);
+        assert!(env.iter().all(|(_, v)| v != "canary"));
     }
 
     #[cfg(unix)]
