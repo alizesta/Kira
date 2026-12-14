@@ -45,39 +45,45 @@ impl MemoryStore {
         fs::create_dir_all(&directory)?;
         let database_path = directory.join("memory.sqlite3");
 
-        if database_path.exists() {
+        let pending_forget = pending_forget_watermark(&directory)?;
+        let existing_connection = if database_path.exists() {
             match open_writer(&database_path, character_id) {
-                Ok(connection) => {
-                    return Ok(Self {
-                        character_id: character_id.clone(),
-                        directory,
-                        database_path,
-                        writer: Mutex::new(connection),
-                        readers: Mutex::new(Vec::new()),
-                        vector_index: Mutex::new(None),
-                    });
-                }
+                Ok(connection) => Some(connection),
                 Err(error) if is_corruption(&error) => {
                     preserve_damaged_database(&database_path)?;
-                    restore_backup_file(&directory, &database_path, character_id)?;
+                    if pending_forget.is_none() {
+                        restore_backup_file(&directory, &database_path, character_id)?;
+                    }
+                    None
                 }
                 Err(error) => return Err(error),
             }
-        } else if !backup_candidates(&directory)?.is_empty() {
-            // If backup files exist but none verify, fail closed instead of
-            // silently creating an empty store and hiding recoverable data.
-            restore_backup_file(&directory, &database_path, character_id)?;
-        }
+        } else {
+            if pending_forget.is_none() && !backup_candidates(&directory)?.is_empty() {
+                // A pending Forget All marker takes precedence over every backup:
+                // restoring one here could resurrect data the user asked to erase.
+                restore_backup_file(&directory, &database_path, character_id)?;
+            }
+            None
+        };
 
-        let connection = open_writer(&database_path, character_id)?;
-        Ok(Self {
+        let connection = match existing_connection {
+            Some(connection) => connection,
+            None => open_writer(&database_path, character_id)?,
+        };
+        let store = Self {
             character_id: character_id.clone(),
             directory,
             database_path,
             writer: Mutex::new(connection),
             readers: Mutex::new(Vec::new()),
             vector_index: Mutex::new(None),
-        })
+        };
+        if let Some(watermark) = pending_forget {
+            // Complete interrupted deletion before returning a usable store.
+            store.clear_all_memory(character_id, &watermark)?;
+        }
+        Ok(store)
     }
 
     pub fn database_path(&self, character_id: &CharacterId) -> Result<&Path, MemoryError> {
