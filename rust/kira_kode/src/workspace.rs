@@ -409,6 +409,9 @@ mod workspace_boundary_tests {
         assert_eq!(workspace.resolve("../outside.txt"), Err(WsError::Escape));
         assert_eq!(workspace.resolve(root.path().join("outside.txt").to_str().unwrap()), Err(WsError::Escape));
         assert_eq!(workspace.resolve(".env"), Err(WsError::Sensitive));
+        assert_eq!(workspace.resolve(".git/config"), Err(WsError::Sensitive));
+        assert_eq!(workspace.resolve(".git/hooks/pre-commit"), Err(WsError::Sensitive));
+        assert_eq!(workspace.resolve(".GIT/config"), Err(WsError::Sensitive));
     }
 
     #[cfg(unix)]
