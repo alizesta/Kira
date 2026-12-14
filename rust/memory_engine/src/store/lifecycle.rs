@@ -247,6 +247,9 @@ impl MemoryStore {
                 "history watermark must be a non-negative chat message ID",
             ));
         }
+        // Persist deletion intent before the first irreversible step. Startup
+        // resumes this workflow before it is allowed to restore any old backup.
+        persist_pending_forget(&self.directory, &watermark.to_string())?;
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
@@ -315,6 +318,9 @@ impl MemoryStore {
                 }
             }
         }
+        // Keep the marker until the primary database and every recovery
+        // snapshot have been purged. If removal fails, startup safely retries.
+        clear_pending_forget(&self.directory)?;
         Ok(())
     }
 }
