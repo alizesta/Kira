@@ -137,6 +137,48 @@ struct Inner {
     in_flight: HashSet<String>,
 }
 
+/// Run the adapter on a worker thread and stop waiting at the deadline. On timeout the worker's
+/// private cancel flag is raised so a cooperative adapter winds down, and `None` is returned
+/// without waiting for it. Caller cancellation is forwarded to the worker while waiting.
+fn run_with_deadline(
+    adapter: Arc<dyn Adapter>,
+    capability: &str,
+    args: &Args,
+    cancel: &AtomicBool,
+    timeout: Duration,
+) -> Option<Result<String, AdapterError>> {
+    let worker_cancel = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (id, args, flag) = (capability.to_owned(), args.clone(), worker_cancel.clone());
+    let spawned = std::thread::Builder::new().name("kira-capability-adapter".into()).spawn(move || {
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| adapter.execute(&id, &args, &flag)))
+            .unwrap_or_else(|_| Err(AdapterError::Failed("adapter panicked".into())));
+        let _ = tx.send(out);
+    });
+    if spawned.is_err() {
+        return Some(Err(AdapterError::Failed("adapter could not start".into())));
+    }
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if cancel.load(Ordering::SeqCst) {
+            worker_cancel.store(true, Ordering::SeqCst);
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(20))) {
+            Ok(out) => return Some(out),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Some(Err(AdapterError::Failed("adapter panicked".into())))
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if left.is_zero() {
+                    worker_cancel.store(true, Ordering::SeqCst);
+                    return None;
+                }
+            }
+        }
+    }
+}
+
 pub struct ExecutionBroker {
     adapters: HashMap<String, Arc<dyn Adapter>>,
     clock: Arc<dyn MonotonicClock>,
@@ -225,7 +267,15 @@ impl ExecutionBroker {
             let Some(adapter) = self.adapters.get(backend) else {
                 continue;
             };
-            let result = adapter.execute(&auth.capability.id, &auth.args, cancel);
+            let Some(result) = run_with_deadline(
+                adapter.clone(),
+                &auth.capability.id,
+                &auth.args,
+                cancel,
+                auth.capability.timeout,
+            ) else {
+                return self.done(auth, Status::Timeout, "deadline exceeded", backend, start, side);
+            };
             let elapsed = self.clock.now().saturating_sub(start);
             if cancel.load(Ordering::SeqCst) {
                 return self.done(auth, Status::Cancelled, "", backend, start, side);

@@ -350,6 +350,37 @@ fn slow_adapter_is_a_timeout() {
 }
 
 #[test]
+fn hung_adapter_is_stopped_at_the_deadline_without_waiting_for_it() {
+    struct Hang(Arc<AtomicBool>);
+    impl Adapter for Hang {
+        fn execute(&self, _: &str, _: &Args, cancel: &AtomicBool) -> Result<String, AdapterError> {
+            while !cancel.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.0.store(true, Ordering::SeqCst);
+            Ok("late".into())
+        }
+    }
+    let mut c = Catalogue::new();
+    let mut quick = cap("fs.read", Permission::Read);
+    quick.timeout = Duration::from_millis(150);
+    c.register(quick).unwrap();
+    let a = Authorizer::new(c, 1);
+    let saw_cancel = Arc::new(AtomicBool::new(false));
+    let mut b = ExecutionBroker::new(Arc::new(kira_core::kernel::SystemMonotonic::default()));
+    b.register("py", Arc::new(Hang(saw_cancel.clone())));
+    let call = allowed(a.authorize(&ctx(""), "fs.read", &args(json!({"path": "x"}))));
+    let t = std::time::Instant::now();
+    assert_eq!(b.execute(&call, &AtomicBool::new(false)).status, Status::Timeout);
+    assert!(t.elapsed() < Duration::from_secs(5));
+    for _ in 0..200 {
+        if saw_cancel.load(Ordering::SeqCst) { break; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(saw_cancel.load(Ordering::SeqCst), "worker must be told to cancel");
+}
+
+#[test]
 fn redact_masks_values_only() {
     assert_eq!(redact("token: abc def"), "token: [REDACTED] def");
     assert_eq!(redact("password=\"p\" x"), "password=\"[REDACTED] x");
