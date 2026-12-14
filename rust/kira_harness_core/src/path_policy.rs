@@ -2,7 +2,7 @@
 //! Known Folders and environment variables; this module decides what may never be touched.
 //! Every rule mirrors `kira/tools/access.py` (SENSITIVE_NAME_RX, SENSITIVE_DIR_NAMES), including its `$` quirk.
 
-const SENSITIVE_DIRS: [&str; 10] = [
+const SENSITIVE_DIRS: [&str; 11] = [
     ".ssh",
     ".gnupg",
     ".aws",
@@ -10,6 +10,7 @@ const SENSITIVE_DIRS: [&str; 10] = [
     ".kube",
     ".docker",
     ".config",
+    ".git",
     "appdata",
     "$recycle.bin",
     "system volume information",
@@ -226,6 +227,19 @@ mod tests {
             assert_eq!(sensitive_name(name), name == "id_rsa_fan", "{name:?}");
         }
         assert!(!sensitive_name(".env.x\ny"));
+    }
+
+    #[test]
+    fn git_metadata_directory_is_blocked_as_a_sensitive_directory() {
+        assert!(matches!(
+            blocked("/work/project/.git/config", Some("/work/project"), &[]),
+            Some(Blocked::SensitiveDir(name)) if name == ".git"
+        ));
+        assert!(matches!(
+            blocked("/work/project/.git/hooks/pre-commit", Some("/work/project"), &[]),
+            Some(Blocked::SensitiveDir(name)) if name == ".git"
+        ));
+        assert!(blocked("/work/project/src/main.rs", Some("/work/project"), &[]).is_none());
     }
 
     #[test]
