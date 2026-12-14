@@ -752,3 +752,8 @@ Do not fill this section until OPT-040 passes.
 - Workspace writes now allocate unique CREATE_NEW temp files, flush before atomic rename and revalidate the destination; search and snapshots use the same bounded no-follow read path.
 - Research SSRF policy now rejects 6to4 IPv6 addresses that can tunnel to private IPv4 destinations. DNS pinning, redirect denial for MCP and proxy disabling remain in the transport path.
 - Residual parent-directory TOCTOU and device lease fault-state handling remain coding work; OPT-033 remains [~].
+
+### 2026-12-14 — Static audit verification and fixes
+- Verified each audit item against HEAD. Fixed: Kode spawn failure no longer strands the active-run entry (`kode::panic_containment_tests::spawn_failure_removes_the_active_run_entry`); Capability Broker adapters now run on a worker thread with a hard deadline and cancel flag (`-p kira-capability` 15 pass, incl. `hung_adapter_is_stopped_at_the_deadline_without_waiting_for_it`); Piper child uses `env_clear` plus an allowlist (`piper_child_environment_is_an_allowlist_without_ambient_secrets`); provider `auth` errors now carry HTTP status plus Google `error.status`/`details[].reason` tokens only (no body text), and Google 400 `API_KEY_INVALID` maps to `auth` (`-p kira-providers` 17+2 pass).
+- Stale at HEAD (not changed): attachment limits (UI is 3 MB/5 files, Host text extraction and `chat.get_turn_attachments` contract exist); `ui/src-tauri/Cargo.lock` exists; AIWU refresh/status are wired (OPT-014/030); Research store is composed in Host.
+- Still open (not fixed here): Research IPC use case is not registered and Gallery is still a static viewer (KRP-050); residual Workspace parent-directory TOCTOU and Windows acceptance stay on the owner checklist (OPT-033/OPT-039).
