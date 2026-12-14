@@ -80,7 +80,8 @@ fn configured_stdio_servers_start_automatically_and_report_their_tools() {
     assert_eq!(names, ["echo", "wipe"], "denied tools never appear: {list}");
     assert_eq!(tools[0]["level"], "read");
     assert_eq!(tools[1]["level"], "sensitive", "unlisted tools default to the strictest level");
-    assert_eq!(server(&list, "remote")["status"], "unsupported", "{list}");
+    // OPT-025: HTTP transport is supported; an unreachable endpoint is a failed server.
+    assert_eq!(server(&list, "remote")["status"], "failed", "{list}");
     assert_eq!(server(&list, "broken")["status"], "failed", "{list}");
     assert_eq!(list["payload"]["runtime_state"], "running", "{list}");
     assert!(!list.to_string().contains("definitely-not-a-real-binary-kira"), "launch details must not leak: {list}");

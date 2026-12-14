@@ -165,9 +165,10 @@ pub fn run_tool_loop(
 mod tests {
     use super::*;
     use crate::gateway::{
-        GatewayConfig, ModelProvider, ModelRequest, ModelGateway, ProviderError, ToolCall,
+        GatewayConfig, ModelProvider, ModelRequest, ModelGateway, ToolCall,
         ToolExchange, ToolSpec, TurnOutput,
     };
+    use crate::retry::ProviderError;
     use crate::route::{Kind, Route};
     use crate::state::ProviderRuntimeState;
     use kira_core::kernel::SystemMonotonic;
@@ -260,7 +261,7 @@ mod tests {
             replay_policy: crate::retry::ReplayPolicy::Never,
             timeout: Duration::from_secs(10),
         };
-        let mut emit = |_| {};
+        let mut emit = |_: &str| {};
         let (outcome, exchanges) = run_tool_loop(
             &gateway,
             &[route()],
@@ -298,7 +299,7 @@ mod tests {
             replay_policy: crate::retry::ReplayPolicy::Never,
             timeout: Duration::from_secs(10),
         };
-        let mut emit = |_| {};
+        let mut emit = |_: &str| {};
         let (_, exchanges) = run_tool_loop(
             &gateway,
             &[route()],

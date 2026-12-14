@@ -527,10 +527,9 @@ fn image_bytes_reach_the_provider_and_bad_images_are_refused() {
     assert_eq!(bad["error"]["code"], json!("invalid_argument"), "{bad}");
     assert!(kira_host::chat::image_data_uri("!!!").is_err());
     assert!(kira_host::chat::image_data_uri(&format!("data:image/png;base64,{PNG_B64}")).is_ok());
-    // name-only image (legacy) is still accepted
+    // OPT-029: a name-only image is refused rather than silently attaching a filename
     let legacy = submit_with(&r, &sid, "img", json!({"attachments": [{"kind": "image", "name": "n.png"}]}));
-    assert_eq!(legacy["payload"]["status"], json!("dispatched"), "{legacy}");
-    events_until(&r, 1);
+    assert_eq!(legacy["error"]["code"], json!("invalid_argument"), "{legacy}");
 }
 
 fn base64_of(b: &[u8]) -> String {

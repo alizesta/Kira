@@ -1135,7 +1135,6 @@ dependencies = [
  "kira-vision",
  "kira-voice-live-bridge",
  "kira-voice-runtime",
- "kse-supervisor",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1184,6 +1183,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq 2.12.1",
+ "url",
 ]
 
 [[package]]
@@ -1193,6 +1193,7 @@ dependencies = [
  "kira-chat",
  "serde_json",
  "ureq 2.12.1",
+ "url",
 ]
 
 [[package]]

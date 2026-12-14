@@ -90,7 +90,7 @@ fn newer_or_unmigrated_databases_are_refused_and_untouched() {
     assert!(SqliteChatStore::open(&newer).is_err());
     let legacy = d.path().join("l.db");
     let c = Connection::open(&legacy).unwrap();
-    c.execute_batch("CREATE TABLE messages(id INTEGER PRIMARY KEY, role TEXT, content TEXT); INSERT INTO messages VALUES (1,'user','keep me');").unwrap();
+    c.execute_batch("CREATE TABLE messages(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO messages VALUES (1,'keep me');").unwrap();
     drop(c);
     assert!(SqliteChatStore::open(&legacy).is_err());
     let c = Connection::open(&legacy).unwrap();

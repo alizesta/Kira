@@ -360,7 +360,7 @@ fn mreq(repeatable: bool) -> ModelRequest {
     ModelRequest {
         system_prompt: "s".into(),
         messages: vec![],
-        repeatable,
+        replay_policy: if repeatable { ReplayPolicy::ReadOnly } else { ReplayPolicy::Never },
         timeout: Duration::from_secs(5),
     }
 }
@@ -656,7 +656,7 @@ mod tool_loop {
         ModelRequest {
             system_prompt: "s".into(),
             messages: vec![Message::new("user", "hi")],
-            repeatable: false,
+            replay_policy: ReplayPolicy::Never,
             timeout: Duration::from_secs(5),
         }
     }

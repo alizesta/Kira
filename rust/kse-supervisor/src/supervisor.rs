@@ -459,6 +459,7 @@ fn denied(code: &'static str, message: &'static str) -> Value {
 mod tests {
     use super::*;
     use serde_json::json;
+    use crate::ipc::read_frame;
 
     #[test]
     fn unsupported_privileged_operations_are_denied() {

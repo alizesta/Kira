@@ -94,6 +94,8 @@ fn fail_once_then_succeed_ollama() -> FakeOllamaServer {
     FakeOllamaServer::start(
         vec![
             "not-json\n",
+            // Chat inference is read-only, so the Gateway retries the same target once.
+            "not-json\n",
             "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n",
         ],
         Duration::from_millis(400),

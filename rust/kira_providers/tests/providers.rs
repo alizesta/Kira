@@ -67,7 +67,7 @@ fn req() -> ModelRequest {
             Message::new("assistant", "yo"),
             Message::new("user", "  "),
         ],
-        repeatable: false,
+        replay_policy: kira_chat::retry::ReplayPolicy::Never,
         timeout: Duration::from_secs(5),
     }
 }
@@ -130,7 +130,7 @@ fn missing_key_is_a_permanent_auth_error_without_network() {
         Arc::new(Key(None)),
     ));
     let e = r.unwrap_err();
-    assert_eq!((e.kind.as_str(), e.retryable), ("auth", false));
+    assert_eq!((e.kind.as_str(), e.retryable), ("missing_api_key", false));
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn vision_req() -> ModelRequest {
     ModelRequest {
         system_prompt: "SYS".into(),
         messages: vec![m],
-        repeatable: false,
+        replay_policy: kira_chat::retry::ReplayPolicy::Never,
         timeout: Duration::from_secs(5),
     }
 }

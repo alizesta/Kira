@@ -45,7 +45,7 @@ fn request() -> ModelRequest {
     ModelRequest {
         system_prompt: "s".into(),
         messages: vec![],
-        repeatable: false,
+        replay_policy: kira_chat::retry::ReplayPolicy::Never,
         timeout: Duration::from_secs(120),
     }
 }

@@ -98,9 +98,9 @@ fn repair_retry_recovers_and_unknown_characters_are_refused() {
 fn due_lists_never_refreshed_and_stale_characters_only() {
     let dir = tempfile::tempdir().unwrap();
     let svc = svc(dir.path(), vec![]);
-    assert_eq!(svc.due(1000.0, 60.0).len(), 3);
+    assert_eq!(svc.due(1000.0, 60.0).unwrap().len(), 3);
     svc.store().record_refresh("kira", 0, "", 990.0).unwrap();
-    let due = svc.due(1000.0, 60.0);
+    let due = svc.due(1000.0, 60.0).unwrap();
     assert!(!due.contains(&"kira") && due.len() == 2, "{due:?}");
-    assert!(svc.due(1100.0, 60.0).contains(&"kira"));
+    assert!(svc.due(1100.0, 60.0).unwrap().contains(&"kira"));
 }

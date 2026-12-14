@@ -559,7 +559,10 @@ fn failed_restore_preserves_all_existing_character_state_atomically() {
 
     let mut changed_identity: serde_json::Value =
         serde_json::from_str(&state.snapshot_json(&kira_id, 120.0).unwrap()).unwrap();
-    changed_identity["profile"]["display_name"] = serde_json::Value::String("Not Kira".to_owned());
+    // Display name is mutable metadata; the stable identity is the id plus identity_version.
+    changed_identity["profile"]["identity_version"] = serde_json::json!(
+        changed_identity["profile"]["identity_version"].as_u64().unwrap_or(1) + 7
+    );
     let changed_identity = serde_json::to_string(&changed_identity).unwrap();
     let before_identity_rejection = state.emotional_state_json(&kira_id).unwrap();
     let changed_identity =
