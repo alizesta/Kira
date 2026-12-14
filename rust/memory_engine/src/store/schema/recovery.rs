@@ -14,16 +14,15 @@ pub(in crate::store) fn pending_forget_watermark(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let watermark = value.trim().parse::<i64>().map_err(|_| {
-        MemoryError::RecoveryUnavailable(
-            "Forget All recovery marker is invalid; refusing backup recovery".to_owned(),
-        )
-    })?;
-    if watermark < 0 {
-        return Err(MemoryError::RecoveryUnavailable(
-            "Forget All recovery marker is invalid; refusing backup recovery".to_owned(),
-        ));
-    }
+    // If a crash interrupted marker writing, choose the most conservative
+    // possible watermark. This still completes the purge and prevents history
+    // backfill from recreating anything that the user explicitly forgot.
+    let watermark = value
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|value| *value >= 0)
+        .unwrap_or(i64::MAX);
     Ok(Some(watermark.to_string()))
 }
 
