@@ -341,10 +341,12 @@ fn startup_resumes_pending_forget_before_any_backup_can_be_restored() {
         .unwrap();
     let database_path = store.database_path(&character).unwrap().to_path_buf();
     store.checkpoint_and_backup(&character).unwrap();
-    drop(store);
 
     let directory = database_path.parent().unwrap();
     fs::write(directory.join("memory.forget-all.pending"), "20").unwrap();
+    assert!(store.restore_latest_backup(&character).is_err());
+    assert!(store.checkpoint_and_backup(&character).is_err());
+    drop(store);
 
     let recovered = MemoryStore::open(&root, &character).unwrap();
     assert!(recovered.get_fact(&character, &fact.id).unwrap().is_none());
