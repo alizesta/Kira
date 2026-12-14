@@ -839,7 +839,7 @@ mod route_limits_tests {
             (name == "GEMINI_API_KEY").then(|| " env-fallback-key ".to_owned())
         };
         assert_eq!(
-            key.resolve_with(environment),
+            key.resolve_with(environment).map(|key| key.as_str().to_owned()),
             Ok("env-fallback-key".to_owned())
         );
         assert_eq!(
