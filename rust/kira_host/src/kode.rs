@@ -80,6 +80,19 @@ fn contain_run_panic(run: impl FnOnce() -> KodeOutcome) -> KodeOutcome {
         .unwrap_or_else(|_| KodeOutcome::Failed("worker_panicked".to_owned()))
 }
 
+/// If the worker thread could not be created nothing else will ever clear the run's control
+/// entry, so drop it here instead of leaving a phantom active run.
+fn unregister_on_spawn_failure<T>(
+    runs: &Mutex<HashMap<String, Control>>,
+    run_id: &str,
+    spawned: std::io::Result<T>,
+) -> Result<T, IpcError> {
+    spawned.map_err(|_| {
+        runs.lock().unwrap_or_else(|p| p.into_inner()).remove(run_id);
+        IpcError::new("internal_error", "Kode run could not start", true)
+    })
+}
+
 struct KodeRunWorkerExitGuard(Option<CrashEvidenceHandle>);
 
 impl Drop for KodeRunWorkerExitGuard {
@@ -360,7 +373,8 @@ pub fn register(
                     payload: json!({"run_id": rid, "kind": kind, "text": text}),
                 });
             };
-            std::thread::Builder::new()
+            let spawn_svc = svc.clone();
+            let spawn_result = std::thread::Builder::new()
                 .name("kira-kode-run".into())
                 .spawn(move || {
                     let _exit_guard = KodeRunWorkerExitGuard(worker_evidence);
@@ -381,7 +395,8 @@ pub fn register(
                     }
                     svc.lock().remove(&run_id);
                 })
-                .map_err(|_| IpcError::new("internal_error", "Kode run could not start", true))?;
+                ;
+            unregister_on_spawn_failure(&spawn_svc.runs, &answer, spawn_result)?;
             Ok(json!({"run_id": answer}))
         }),
     )
@@ -424,6 +439,20 @@ mod panic_containment_tests {
     fn a_panicking_run_becomes_one_failed_outcome() {
         let outcome = contain_run_panic(|| panic!("injected kode worker panic"));
         assert_eq!(outcome, KodeOutcome::Failed("worker_panicked".to_owned()));
+    }
+
+    #[test]
+    fn spawn_failure_removes_the_active_run_entry() {
+        let runs = Mutex::new(HashMap::new());
+        let control = || Control { session: "s".into(), cancel: Arc::new(AtomicBool::new(false)), approve: channel::<bool>().0 };
+        runs.lock().unwrap().insert("r1".to_owned(), control());
+        runs.lock().unwrap().insert("r2".to_owned(), control());
+        let failed: std::io::Result<()> = Err(std::io::Error::other("no threads"));
+        assert!(unregister_on_spawn_failure(&runs, "r1", failed).is_err());
+        assert!(!runs.lock().unwrap().contains_key("r1"));
+        assert!(runs.lock().unwrap().contains_key("r2"));
+        assert!(unregister_on_spawn_failure(&runs, "r2", Ok(1)).is_ok());
+        assert!(runs.lock().unwrap().contains_key("r2"));
     }
 
     #[test]
