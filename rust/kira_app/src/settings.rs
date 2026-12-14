@@ -20,7 +20,27 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 12;
 pub const MAX_SETTING_KEY_LEN: usize = 256;
-pub const MAX_SECRET_LEN: usize = 4096;
+pub const MAX_SECRET_LEN: usize = 2560;
+
+/// Validate and normalize a credential exactly once before it enters the vault.
+fn normalize_secret(value: &[u8]) -> Result<&[u8], SettingsError> {
+    let text = std::str::from_utf8(value).map_err(|_| SettingsError::InvalidValue {
+        key: "secret".into(),
+        reason: "encoding",
+    })?;
+    let without_bom = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let normalized = without_bom.trim_matches(|character: char| character.is_ascii_whitespace());
+    if normalized.chars().any(char::is_control) {
+        return Err(SettingsError::InvalidValue {
+            key: "secret".into(),
+            reason: "control_character",
+        });
+    }
+    if normalized.len() > MAX_SECRET_LEN {
+        return Err(SettingsError::SecretTooLong);
+    }
+    Ok(normalized.as_bytes())
+}
 pub const MAX_READ_KEYS: usize = 128;
 pub const MAX_SEARCH_RESULTS: usize = 200;
 pub const MAX_SEARCH_QUERY_BYTES: usize = 512;
@@ -1179,10 +1199,7 @@ where
         value: &[u8],
         provider_id: Option<&str>,
     ) -> Result<SecretWriteResult, SettingsError> {
-        let value = value.trim_ascii();
-        if value.len() > MAX_SECRET_LEN {
-            return Err(SettingsError::SecretTooLong);
-        }
+        let value = normalize_secret(value)?;
         let (target, apply_mode) = self.resolve_secret_target(key, provider_id)?;
         let protected = if value.is_empty() {
             String::new()
