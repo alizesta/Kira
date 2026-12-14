@@ -32,6 +32,77 @@ fn signals(v: &[kira_emotional_engine::events::UserSignal]) -> Value {
     serde_json::to_value(v).unwrap_or(Value::Array(vec![]))
 }
 
+/// RFC 3339 UTC timestamp from epoch seconds (Howard Hinnant civil-from-days).
+fn rfc3339_utc(epoch: f64) -> String {
+    let secs = if epoch.is_finite() && epoch > 0.0 { epoch as i64 } else { 0 };
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+fn top_entry(map: Option<&serde_json::Map<String, Value>>, prefer: Option<&str>) -> Option<(String, f64)> {
+    let map = map?;
+    let mut ranked: Vec<(String, f64)> = map
+        .iter()
+        .filter_map(|(k, v)| v.as_f64().map(|n| (k.clone(), n)))
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    prefer
+        .and_then(|p| ranked.iter().find(|e| e.0 == p).cloned())
+        .or_else(|| ranked.first().cloned())
+}
+
+/// The `mood.current` contract (ADR-003): the Core derives intensity (0..1) from the
+/// emotional engine state; the UI never computes it.
+pub(crate) fn mood_payload(character_id: &str, state: &Value, now_epoch: f64) -> Value {
+    let active = state.get("active_emotion").and_then(Value::as_str);
+    let (label, score) = top_entry(state.get("emotions").and_then(Value::as_object), active)
+        .unwrap_or_else(|| ("calm".to_owned(), 0.0));
+    let intensity = (score / 100.0).clamp(0.0, 1.0);
+    let behavior = top_entry(state.get("behaviors").and_then(Value::as_object), None)
+        .filter(|(_, s)| *s > 0.0)
+        .map(|(name, _)| name);
+    let updated = state.get("updated_at").and_then(Value::as_f64).filter(|v| *v > 0.0).unwrap_or(now_epoch);
+    let mut out = json!({
+        "character_id": character_id,
+        "intensity": intensity,
+        "label": label,
+        "updated_at": rfc3339_utc(updated),
+    });
+    if let Some(b) = behavior {
+        out["behavior"] = Value::String(b);
+    }
+    out
+}
+
+#[cfg(test)]
+mod mood_tests {
+    use super::*;
+
+    #[test]
+    fn mood_bounds_and_shape() {
+        let st = json!({"updated_at": 86400.0, "emotions": {"joy": 250.0, "calm": 30.0}, "behaviors": {"playful": 40.0}, "active_emotion": "calm"});
+        let m = mood_payload("kira", &st, 0.0);
+        assert_eq!(m["label"], "calm");
+        assert!((m["intensity"].as_f64().unwrap() - 0.3).abs() < 1e-9);
+        assert_eq!(m["behavior"], "playful");
+        assert_eq!(m["updated_at"], "1970-01-02T00:00:00Z");
+        let hi = mood_payload("kira", &json!({"emotions": {"joy": 250.0}}), 0.0);
+        assert_eq!(hi["intensity"].as_f64().unwrap(), 1.0);
+        let lo = mood_payload("kira", &json!({"emotions": {"joy": -5.0}}), 0.0);
+        assert_eq!(lo["intensity"].as_f64().unwrap(), 0.0);
+        assert!(mood_payload("kira", &Value::Null, 0.0).get("behavior").is_none());
+    }
+}
+
 pub fn register(d: &mut Dispatcher, h: EmotionHandle) -> Result<(), String> {
     let hh = h.clone();
     d.register(
@@ -43,6 +114,20 @@ pub fn register(d: &mut Dispatcher, h: EmotionHandle) -> Result<(), String> {
                 "character_id": v.character_id.as_str(), "display_name": v.display_name,
                 "state": state, "memory_count": v.memory_count,
             }))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "mood.current",
+        Box::new(move |r| {
+            let id = who(r)?;
+            let v = hh.view(&id).map_err(fail)?;
+            let state: Value = serde_json::from_str(&v.emotional_state_json).unwrap_or(Value::Null);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            Ok(mood_payload(id.as_str(), &state, now))
         }),
     )?;
     let hh = h.clone();
