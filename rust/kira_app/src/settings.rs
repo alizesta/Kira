@@ -3843,3 +3843,41 @@ mod tests {
         assert_eq!(document["safe"], true);
     }
 }
+
+
+#[cfg(test)]
+mod secret_normalization_tests {
+    use super::{normalize_secret, SettingsError, MAX_SECRET_LEN};
+
+    #[test]
+    fn strips_bom_and_permitted_surrounding_ascii_whitespace() {
+        assert_eq!(
+            normalize_secret(b"\\xef\\xbb\\xbf \\tmy-secret \\r\\n").unwrap(),
+            b"my-secret"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_and_embedded_control_characters() {
+        assert!(matches!(
+            normalize_secret(b"\\xff"),
+            Err(SettingsError::InvalidValue { reason: "encoding", .. })
+        ));
+        assert!(matches!(
+            normalize_secret(b"secret\\nvalue"),
+            Err(SettingsError::InvalidValue { reason: "control_character", .. })
+        ));
+    }
+
+    #[test]
+    fn enforces_the_vault_limit_in_utf8_bytes() {
+        let at_limit = "é".repeat(MAX_SECRET_LEN / 2);
+        assert_eq!(normalize_secret(at_limit.as_bytes()).unwrap().len(), MAX_SECRET_LEN);
+
+        let over_limit = format!("{at_limit}é");
+        assert_eq!(
+            normalize_secret(over_limit.as_bytes()),
+            Err(SettingsError::SecretTooLong)
+        );
+    }
+}
