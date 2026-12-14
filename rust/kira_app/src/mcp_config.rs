@@ -293,6 +293,16 @@ pub fn parse(text: &str) -> McpConfig {
         if key.is_empty() {
             continue;
         }
+        if raw
+            .as_object()
+            .is_some_and(|object| environment_references(object.get("env")).is_none())
+        {
+            push_error(
+                &mut out,
+                format!("server {key} has invalid env mapping; values must be environment variable names"),
+            );
+            continue;
+        }
         let Some(cfg) = server(&key, raw) else {
             continue;
         };
