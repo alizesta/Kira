@@ -399,6 +399,15 @@ function SettingEditor({
     </div>;
   }
 
+  if (spec.key === "tavily_api_key") {
+    return <div className="kira-setting-row">
+      <strong>{fieldLabel(spec, fa)}</strong>
+      <small>{fa
+        ? "در نسخه فعلی مصرف‌کننده Production برای این کلید وجود ندارد؛ تا زمان اتصال Tavily، این ورودی غیرفعال است."
+        : "No production consumer is connected to this key in the current build; this field remains disabled until Tavily integration is implemented."}</small>
+    </div>;
+  }
+
   if (spec.sensitive) {
     return <div className="kira-setting-row">
       <div className="kira-setting-row__heading">
