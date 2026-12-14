@@ -1,5 +1,59 @@
 use super::*;
 
+const PENDING_FORGET_FILE: &str = "memory.forget-all.pending";
+
+/// Returns the durable watermark for an interrupted Forget All operation.
+/// A malformed marker is an error: recovery must fail closed rather than use
+/// a backup that may contain data the user asked to erase.
+pub(in crate::store) fn pending_forget_watermark(
+    directory: &Path,
+) -> Result<Option<String>, MemoryError> {
+    let path = directory.join(PENDING_FORGET_FILE);
+    let value = match fs::read_to_string(path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let watermark = value.trim().parse::<i64>().map_err(|_| {
+        MemoryError::RecoveryUnavailable(
+            "Forget All recovery marker is invalid; refusing backup recovery".to_owned(),
+        )
+    })?;
+    if watermark < 0 {
+        return Err(MemoryError::RecoveryUnavailable(
+            "Forget All recovery marker is invalid; refusing backup recovery".to_owned(),
+        ));
+    }
+    Ok(Some(watermark.to_string()))
+}
+
+/// Persist intent before changing the database. If the process stops at any
+/// later point, startup can finish the purge before enabling backup recovery.
+pub(in crate::store) fn persist_pending_forget(
+    directory: &Path,
+    watermark: &str,
+) -> Result<(), MemoryError> {
+    use std::io::Write;
+    let path = directory.join(PENDING_FORGET_FILE);
+    let mut marker = fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(path)?;
+    marker.write_all(watermark.as_bytes())?;
+    marker.sync_all()?;
+    Ok(())
+}
+
+pub(in crate::store) fn clear_pending_forget(directory: &Path) -> Result<(), MemoryError> {
+    let path = directory.join(PENDING_FORGET_FILE);
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub(in crate::store) fn is_corruption(error: &MemoryError) -> bool {
     match error {
         MemoryError::CorruptDatabase(_) => true,
@@ -46,6 +100,11 @@ pub(in crate::store) fn restore_backup_file(
     database_path: &Path,
     character_id: &CharacterId,
 ) -> Result<(), MemoryError> {
+    if pending_forget_watermark(directory)?.is_some() {
+        return Err(MemoryError::RecoveryUnavailable(
+            "Forget All is incomplete; refusing to restore an older memory backup".to_owned(),
+        ));
+    }
     kira_core::sqlite::restore_latest_backup(
         directory,
         database_path,
@@ -101,6 +160,11 @@ pub(in crate::store) fn latest_valid_backup(
     directory: &Path,
     character_id: &CharacterId,
 ) -> Result<Option<PathBuf>, MemoryError> {
+    if pending_forget_watermark(directory)?.is_some() {
+        return Err(MemoryError::RecoveryUnavailable(
+            "Forget All is incomplete; refusing to expose older memory backups".to_owned(),
+        ));
+    }
     for candidate in backup_candidates(directory)? {
         if open_verified_backup(&candidate, character_id).is_ok() {
             return Ok(Some(candidate));
