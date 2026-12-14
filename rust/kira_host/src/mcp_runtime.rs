@@ -518,6 +518,27 @@ impl McpRuntime {
     }
 }
 
+fn aggregate_runtime_state(
+    configuration_valid: bool,
+    configured: usize,
+    ready: usize,
+    starting: usize,
+) -> &'static str {
+    if !configuration_valid {
+        "failed"
+    } else if configured == 0 {
+        "no_servers"
+    } else if ready == configured {
+        "connected"
+    } else if ready > 0 {
+        "degraded"
+    } else if starting > 0 {
+        "starting"
+    } else {
+        "failed"
+    }
+}
+
 /// Wraps the existing `mcp.list` so its configuration rows gain live status and tools.
 pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<Arc<McpRuntime>, String> {
     let runtime = McpRuntime::start(data_dir);
@@ -529,21 +550,35 @@ pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<Arc<McpRuntime>, S
             let base = prev.get().ok_or_else(|| IpcError::new("internal_error", "mcp.list is not ready", true))?;
             let mut value = base(request)?;
             if let Some(object) = value.as_object_mut() {
-                let mut ready = false;
+                let mut ready = 0usize;
+                let mut starting = 0usize;
+                let configured = object
+                    .get("configured_server_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default() as usize;
                 if let Some(Value::Array(servers)) = object.get_mut("servers") {
                     for server in servers {
                         let name = server.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
                         if let Some(row) = server.as_object_mut() {
                             row.extend(rt.view(&name));
-                            ready |= row.get("status").and_then(Value::as_str) == Some("ready");
+                            match row.get("status").and_then(Value::as_str) {
+                                Some("ready") => ready += 1,
+                                Some("starting") => starting += 1,
+                                _ => {}
+                            }
                         }
                     }
                 }
-                // The runtime counts as connected only once a server finished its handshake.
-                if ready {
-                    object.insert("available".into(), json!(true));
-                    object.insert("runtime_state".into(), json!("running"));
-                }
+                let configuration_valid = object
+                    .get("configuration_valid")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let state = aggregate_runtime_state(configuration_valid, configured, ready, starting);
+                object.insert("available".into(), json!(ready > 0));
+                object.insert("runtime_state".into(), json!(state));
+                object.insert("ready_server_count".into(), json!(ready));
+                object.insert("starting_server_count".into(), json!(starting));
+                object.insert("failed_server_count".into(), json!(configured.saturating_sub(ready + starting)));
             }
             Ok(value)
         }),
@@ -552,6 +587,21 @@ pub fn install(d: &mut Dispatcher, data_dir: &Path) -> Result<Arc<McpRuntime>, S
     Ok(runtime)
 }
 
+
+#[cfg(test)]
+mod runtime_state_tests {
+    use super::aggregate_runtime_state;
+
+    #[test]
+    fn reports_configuration_and_connection_states_without_a_boolean_ambiguity() {
+        assert_eq!(aggregate_runtime_state(true, 0, 0, 0), "no_servers");
+        assert_eq!(aggregate_runtime_state(true, 2, 0, 2), "starting");
+        assert_eq!(aggregate_runtime_state(true, 2, 2, 0), "connected");
+        assert_eq!(aggregate_runtime_state(true, 2, 1, 0), "degraded");
+        assert_eq!(aggregate_runtime_state(true, 2, 0, 0), "failed");
+        assert_eq!(aggregate_runtime_state(false, 0, 0, 0), "failed");
+    }
+}
 
 #[derive(Clone)]
 #[allow(dead_code)]
