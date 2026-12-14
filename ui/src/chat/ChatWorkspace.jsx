@@ -1506,6 +1506,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const activeCharacter = characters.find(item => item.id === activeCharacterId);
   const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
   const focusValue = mood?.focus ?? mood?.focus_score ?? mood?.intensity;
+  const moodLevel = (() => {
+    const n = Number(focusValue);
+    if (!Number.isFinite(n)) return 0.5;
+    return Math.min(1, Math.max(0, n > 1 ? n / 100 : n));
+  })();
   const newsItems = news.slice(0, 6);
   const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
     .find(item => item.role === "assistant" && String(item.text || "").trim());
@@ -1658,7 +1663,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           <button type="button" disabled={loading} onClick={addSurprise}><Icon name="gift" /><span>{fa ? "سورپرایز" : "Surprise"}</span></button>
         </div>
       </GlassSurface>
-      <MoodCard fa={fa} moodName={moodName} moodSub={moodLabel !== "—" && moodLabel !== moodName ? String(moodLabel) : ""} />
+      <MoodCard fa={fa} moodName={moodName} moodSub={moodLabel !== "—" && moodLabel !== moodName ? String(moodLabel) : ""} level={moodLevel} />
       <Quote fa={fa} />
       {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
