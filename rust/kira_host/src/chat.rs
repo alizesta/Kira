@@ -1179,7 +1179,7 @@ impl ChatService {
                 finish(
                     Status::Failed,
                     "request_failed",
-                    json!({"code": error.kind, "retryable": error.retryable}),
+                    json!({"code": error.kind, "retryable": error.retryable, "detail": error.message}),
                     Outcome::Failed,
                     &partial,
                 );

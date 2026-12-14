@@ -764,7 +764,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             model_not_found: fa ? "مدل انتخاب‌شده پیدا نشد. مدل مسیر را در تنظیمات بررسی کنید." : "The selected model was not found. Check the route's model in Settings.",
             unavailable: fa ? "ارائه‌دهنده در دسترس نیست. اتصال اینترنت را بررسی کنید." : "The provider is not reachable. Check your connection.",
           };
-          setError(known[code] || event.payload?.message || fallback);
+          const detail = /HTTP \d{3}/.exec(event.payload?.detail || "") ? ` [${event.payload.detail}]` : "";
+          setError(known[code] ? `${known[code]}${detail}` : (event.payload?.message || fallback));
         }
         void refreshActiveConversation();
       }
