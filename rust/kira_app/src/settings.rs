@@ -20,7 +20,29 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 12;
 pub const MAX_SETTING_KEY_LEN: usize = 256;
-pub const MAX_SECRET_LEN: usize = 4096;
+pub const MAX_SECRET_LEN: usize = 2560;
+
+/// Validate and normalize a credential exactly once before it enters the vault.
+fn normalize_secret(value: &[u8]) -> Result<&[u8], SettingsError> {
+    let text = std::str::from_utf8(value).map_err(|_| SettingsError::InvalidValue {
+        key: "secret".into(),
+        reason: "encoding",
+    })?;
+    let trimmed = text.trim_matches(|character: char| character.is_ascii_whitespace());
+    let without_bom = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed);
+    let normalized = without_bom.trim_matches(|character: char| character.is_ascii_whitespace());
+    if normalized.chars().any(char::is_control) {
+        return Err(SettingsError::InvalidValue {
+            key: "secret".into(),
+            reason: "control_character",
+        });
+    }
+    if normalized.len() > MAX_SECRET_LEN {
+        return Err(SettingsError::SecretTooLong);
+    }
+    Ok(normalized.as_bytes())
+}
+
 pub const MAX_READ_KEYS: usize = 128;
 pub const MAX_SEARCH_RESULTS: usize = 200;
 pub const MAX_SEARCH_QUERY_BYTES: usize = 512;
@@ -841,6 +863,29 @@ where
     }
 }
 
+/// Narrow application-owned read port for consumers that must not receive the mutable
+/// Settings service or its persistence/vault adapters.
+pub trait SettingsReader: Send + Sync {
+    fn get_many(
+        &self,
+        keys: &[String],
+        character_id: Option<&str>,
+    ) -> Result<BTreeMap<String, Value>, SettingsError>;
+}
+
+impl<A> SettingsReader for SettingsHandle<A>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    fn get_many(
+        &self,
+        keys: &[String],
+        character_id: Option<&str>,
+    ) -> Result<BTreeMap<String, Value>, SettingsError> {
+        self.with(|settings| settings.get_many(keys, character_id))
+    }
+}
+
 impl<A> SettingsRuntimeService<A>
 where
     A: SettingsAuthorizer,
@@ -1156,10 +1201,7 @@ where
         value: &[u8],
         provider_id: Option<&str>,
     ) -> Result<SecretWriteResult, SettingsError> {
-        let value = value.trim_ascii();
-        if value.len() > MAX_SECRET_LEN {
-            return Err(SettingsError::SecretTooLong);
-        }
+        let value = normalize_secret(value)?;
         let (target, apply_mode) = self.resolve_secret_target(key, provider_id)?;
         let protected = if value.is_empty() {
             String::new()
@@ -1585,7 +1627,7 @@ impl IntoEnvelope for SettingsError {
             Self::UnknownKey(_) => "settings.unknown_key",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
             | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
-            | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "settings.invalid",
+            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup => "settings.invalid",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "settings.denied",
             Self::FutureSchema(_) => "settings.future_schema",
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "settings.secret_unavailable",
@@ -1603,7 +1645,7 @@ impl IntoEnvelope for SettingsError {
             Self::UnknownKey(_) => "The requested setting is not available.",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
             | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
-            | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "The settings request is invalid.",
+            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup => "The settings request is invalid.",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "The settings change is not authorized.",
             Self::FutureSchema(_) => "Settings were created by a newer application version.",
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "Secure credential storage is unavailable.",
@@ -3801,5 +3843,43 @@ mod tests {
         assert!(document["providers"]["custom-demo"].get("api_key").is_none());
         assert_eq!(document["providers"]["custom-demo"]["model"], "m");
         assert_eq!(document["safe"], true);
+    }
+}
+
+
+#[cfg(test)]
+mod secret_normalization_tests {
+    use super::{normalize_secret, SettingsError, MAX_SECRET_LEN};
+
+    #[test]
+    fn strips_bom_and_permitted_surrounding_ascii_whitespace() {
+        assert_eq!(
+            normalize_secret(b"\xef\xbb\xbf \tmy-secret \r\n").unwrap(),
+            b"my-secret"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_and_embedded_control_characters() {
+        assert!(matches!(
+            normalize_secret(b"\xff"),
+            Err(SettingsError::InvalidValue { reason: "encoding", .. })
+        ));
+        assert!(matches!(
+            normalize_secret(b"secret\nvalue"),
+            Err(SettingsError::InvalidValue { reason: "control_character", .. })
+        ));
+    }
+
+    #[test]
+    fn enforces_the_vault_limit_in_utf8_bytes() {
+        let at_limit = "é".repeat(MAX_SECRET_LEN / 2);
+        assert_eq!(normalize_secret(at_limit.as_bytes()).unwrap().len(), MAX_SECRET_LEN);
+
+        let over_limit = format!("{at_limit}é");
+        assert_eq!(
+            normalize_secret(over_limit.as_bytes()),
+            Err(SettingsError::SecretTooLong)
+        );
     }
 }
