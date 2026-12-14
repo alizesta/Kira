@@ -559,6 +559,7 @@ impl Host {
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, news)?;
+        crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone())?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
         // KSE is in product scope again (owner decision): expose the supervisor health status.
