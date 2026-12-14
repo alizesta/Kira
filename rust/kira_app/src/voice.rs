@@ -267,6 +267,16 @@ pub struct GeminiLiveConfig {
     pub output_gain: f32,
 }
 
+impl Drop for GeminiLiveConfig {
+    fn drop(&mut self) {
+        // SAFETY: this config exclusively owns its API-key String buffer.
+        let bytes = unsafe { self.api_key.as_mut_vec() };
+        for byte in bytes {
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+    }
+}
+
 impl GeminiLiveConfig {
     fn validate(&self) -> Result<(), VoiceError> {
         if self.api_key.trim().is_empty() || self.api_key.len() > 4096 {
