@@ -291,3 +291,263 @@ Inventory باید از روی سورس فعلی دوباره تولید/باز�
 ## محدودیت این ممیزی
 
 این گزارش بر اساس سورس شاخه new-main در Commit مشخص‌شده تهیه شده است. تست‌های Rust، تست‌های UI، Build ویندوز، اجرای واقعی MCP و آزمون DPAPI در این محیط اجرا نشده‌اند. بنابراین هیچ‌یک از موارد به‌عنوان «رفع‌شده» یا «تأییدشده با تست Runtime» علامت نخورده است. پیش از هر تغییر کد، باید HEAD شاخه دوباره بررسی شود تا اصلاحات جدیدی که بعد از Commit مبنا وارد شده‌اند ناخواسته دوباره گزارش یا بازنویسی نشوند.
+
+
+---
+
+# تکمیل ممیزی — دور دوم (یافته‌های جدید)
+
+این بخش فقط مواردی را ثبت می‌کند که در فهرست اولیهٔ BUG-001 تا BUG-013 وجود نداشتند. مبنای بررسی همان شاخه `new-main` است. شدت و اطمینان هر مورد جداگانه ذکر شده‌اند.
+
+## یافته‌های جدید
+
+### BUG-014 — مخفی‌بودن `.git` در List/Snapshot با مسدودبودن دسترسی مستقیم اشتباه گرفته شده است
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_kode/src/workspace.rs:134-165`
+- `rust/kira_kode/src/workspace.rs:280-288, 337-340`
+- `rust/kira_harness_core/src/path_policy.rs:5-16`
+- `rust/kira_kode/src/capabilities.rs:29-50, 106-120`
+
+**شواهد**
+- `Workspace::list` و `Workspace::snapshot` دایرکتوری `.git` را از پیمایش حذف می‌کنند.
+- اما `Workspace::resolve` نام `.git` را رد نمی‌کند؛ قواعد `blocked` نیز `.git` را در فهرست دایرکتوری‌های ممنوع ندارد.
+- قابلیت‌های مستقیم `kode.read`، `kode.write` و `kode.replace` همگی از `resolve` استفاده می‌کنند.
+
+**اثر قابل انتظار**
+مدل می‌تواند مسیر صریحی مثل `.git/config` یا فایل‌های داخلی مخزن را مستقیماً بخواند یا تغییر دهد، در حالی که این فایل‌ها در فهرست و Fingerprint نمایش داده نمی‌شوند. فایل پیکربندی Git ممکن است URL دارای Credential یا تنظیمات حساس داشته باشد؛ دستکاری فایل‌های داخلی نیز می‌تواند ساختار Git را خراب کند.
+
+**اصلاح پیشنهادی**
+اگر سیاست محصول این است که `.git` از Workspace خارج باشد، آن را در خود `resolve` و تمام عملیات مسیرمحور مسدود کنید؛ مخفی‌کردن در List/Snapshot کافی نیست. تست جداگانه برای مسیر مستقیم `.git/config`، `.git/hooks/*` و نام‌های مشابه اضافه شود.
+
+### BUG-015 — بازیابی Emotion در صورت مفقودشدن فایل اصلی، Backupهای سالم را نادیده می‌گیرد
+**شدت: Major | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/emotional_engine/src/journaled_store.rs:187-194`
+- `rust/kira_app/src/memory_emotion.rs:737-758`
+
+**شواهد**
+- `load_checkpoint` اگر فایل اصلی دیتابیس وجود نداشته باشد، فوراً `Ok(None)` برمی‌گرداند و Backupها را بررسی نمی‌کند.
+- Restore از Backup فقط در حالتی اجرا می‌شود که فایل اصلی وجود داشته ولی بازکردن یا اعتبارسنجی آن شکست بخورد.
+- در Recovery، وقتی `has_database` مقدار false بدهد، مسیر اجرای جدید به Sidecar/Legacy یا ساخت حالت تازه می‌رود؛ وجود `<character>.emotion.backup.*.sqlite3` بررسی نمی‌شود.
+- مسیر Memory در `rust/memory_engine/src/store/connection.rs` برای فایل اصلی مفقود، Backupها را بررسی و Restore می‌کند؛ Emotion این رفتار را ندارد.
+
+**اثر قابل انتظار**
+اگر فایل اصلی Emotion حذف یا گم شود ولی Backupهای معتبر باقی باشند، Kira می‌تواند حالت عاطفی تازه بسازد و اطلاعات قبلی را بدون تلاش برای Restore کنار بگذارد. Backup سالم عملاً در این سناریو بی‌استفاده می‌ماند.
+
+**اصلاح پیشنهادی**
+در نبود فایل اصلی نیز Backup candidates را اعتبارسنجی و جدیدترین نسخه سالم را Restore کنید. فقط وقتی هیچ Backup معتبر و منبع Legacy وجود ندارد، ساخت State تازه مجاز باشد. تست حذف فایل اصلی با باقی‌ماندن Backup ضروری است.
+
+### BUG-016 — شکست Backup پس از Commit باعث اختلاف State حافظه و دیتابیس Emotion می‌شود
+**شدت: Major | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/emotional_engine/src/journaled_store.rs:172-184`
+- `rust/kira_app/src/memory_emotion.rs:190-215`
+- `rust/kira_app/src/memory_emotion.rs:519-524`
+
+**شواهد**
+- `save_checkpoint` ابتدا Transaction را Commit می‌کند.
+- بعد از Commit، اعتبارسنجی و در نسل اول و هر 16 نسل، ساخت Backup انجام می‌شود؛ خطای Backup به‌صورت Err برگردانده می‌شود.
+- متدهای Emotion ابتدا روی Candidate کپی‌شده کار می‌کنند، سپس `persist_emotion` را اجرا می‌کنند و فقط در صورت موفقیت، Candidate را در State زنده جایگزین می‌کنند.
+
+**اثر قابل انتظار**
+اگر Commit دیتابیس موفق شود ولی ساخت Backup شکست بخورد، API خطا برمی‌گرداند و State درون‌حافظه‌ای قدیمی باقی می‌ماند؛ درحالی‌که دیتابیس نسل جدید را ذخیره کرده است. عملیات بعدی می‌تواند بر مبنای State قدیمی اجرا شود و Checkpoint جدیدتری روی دیتابیس بنویسد؛ در نتیجه Transition قبلی از دست می‌رود یا Runtime با داده‌ای متفاوت از فایل پایدار ادامه پیدا می‌کند.
+
+**اصلاح پیشنهادی**
+نتیجهٔ Persist باید بین «Commit اصلی ناموفق» و «Commit موفق، Backup ناموفق» تمایز بگذارد. پس از Commit موفق، State زنده باید همگام شود حتی اگر Backup با خطا مواجه شده باشد؛ شکست Backup به‌صورت هشدار/وضعیت بازیابی گزارش شود و Retry مستقل داشته باشد. تست Fault Injection در نقطهٔ ساخت Backup لازم است.
+
+### BUG-017 — Decorator حافظه، تراکنش اتمیک Edit/Regenerate را دور می‌زند
+**شدت: Major | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_host/src/chat.rs:107-128`
+- `rust/kira_host/src/chat.rs:875-889`
+- `rust/kira_host/src/memory_observer.rs:63-88`
+- `rust/kira_host/src/sqlite_store.rs:697-760`
+
+**شواهد**
+- `SqliteChatStore` یک پیاده‌سازی اختصاصی `replace_turn` دارد که Rewind و درج پیام جایگزین را در یک SQLite Transaction انجام می‌دهد.
+- ChatService متد `replace_turn` را از طریق `self.store` فراخوانی می‌کند.
+- Store واقعی در Composition با `ObservingStore` پوشانده شده است.
+- `ObservingStore` متد `replace_turn` را Override نکرده است؛ بنابراین پیاده‌سازی پیش‌فرض Trait اجرا می‌شود که ابتدا `rewind_turn` و سپس `append_turn` را به‌صورت دو عملیات جدا انجام می‌دهد.
+
+**اثر قابل انتظار**
+در Edit/Regenerate، پیام انتخاب‌شده و تمام پیام‌های بعدی می‌توانند حذف شوند؛ اگر درج پیام جایگزین بعداً شکست بخورد، Transaction اختصاصی SQLite اصلاً استفاده نشده و تاریخچهٔ قبلی برنمی‌گردد. این نقض مستقیم تضمین اتمیک‌بودن Replace است.
+
+**اصلاح پیشنهادی**
+`ObservingStore::replace_turn` باید عملیات اتمیک را به Store زیرین Delegate کند و پس از موفقیت، پیام جایگزین را برای Memory Observe کند. تست باید از Composition واقعی Host استفاده کند و عمداً درج پیام جایگزین را Fail کند؛ تاریخچه باید عیناً به حالت قبل بماند.
+
+### BUG-018 — Edit/Regenerate تاریخچه را حذف می‌کند اما Memory را از پیام‌های حذف‌شده پاک نمی‌کند
+**شدت: Major | اطمینان: بالا**
+
+**مکان**
+- `rust/kira_host/src/memory_observer.rs:63-88`
+- `rust/kira_host/src/chat.rs:96-128`
+- `rust/kira_host/src/chat.rs:875-889`
+- `rust/memory_engine/src/ingest/observation.rs:1-80`
+
+**شواهد**
+- `ObservingStore` فقط `append` و `append_turn` را به Memory منتقل می‌کند.
+- `rewind_turn` صرفاً حذف پیام‌ها را به ChatStore زیرین واگذار می‌کند و هیچ Invalidation یا حذف Memory برای Message IDهای حذف‌شده انجام نمی‌دهد.
+- در Edit/Regenerate، پیام جایگزین نیز Observe می‌شود، اما Factها، Evidenceها، Momentها و عادت‌هایی که از پیام‌های قبلی استخراج شده‌اند، به همان شکل باقی می‌مانند.
+- Memory برای هر پیام، نشانگر پردازش و Source Message ID ثبت می‌کند؛ با حذف پیام از Transcript این داده‌ها خودکار حذف نمی‌شوند.
+
+**اثر قابل انتظار**
+بعد از اصلاح یا Regenerate یک پیام، Kira ممکن است همچنان اطلاعاتی را به خاطر بیاورد که فقط در متن حذف‌شده وجود داشته‌اند؛ حتی ممکن است دو واقعیت متناقض از نسخهٔ قبلی و جدید باقی بماند. بنابراین Transcript و حافظهٔ بلندمدت از هم جدا می‌شوند.
+
+**اصلاح پیشنهادی**
+عملیات Rewind باید فهرست Message IDهای حذف‌شده را برگرداند و Memory را در همان Workflow باطل‌سازی/بازسازی کند. راه مطمئن‌تر برای Edit/Regenerate، علامت‌گذاری منشأ هر Fact و بازسازی محدودهٔ اثرپذیرفته از Transcript پایدار است. تست باید ثابت کند Factهای مختص پیام حذف‌شده دیگر در Recall ظاهر نمی‌شوند.
+
+### BUG-019 — مسیر Production برای History Backfill حافظه به Host و UI متصل نشده است
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_host/src/memory_observer.rs:1-38`
+- `rust/kira_app/src/memory_emotion.rs:1218-1258`
+- `rust/kira_app/src/memory_emotion.rs:1668-1728`
+- `rust/kira_host/src/memory.rs:30-100`
+- `kira/ui_bridge/ui-bridge-v1.schema.json`
+- `ui/src/pages/MemoriesPage.jsx`
+
+**شواهد**
+- وقتی Observation وارد صف Memory نشود، ObservingStore فقط Diagnostic ثبت می‌کند و به Chat اجازهٔ ادامه می‌دهد.
+- MemoryHandle APIهای `request_history_backfill` و `backfill_history_batch` دارد و برای این سناریو طراحی شده است.
+- Handlerهای Production در `rust/kira_host/src/memory.rs` فقط List/Add/Update/Delete/Forget را ثبت می‌کنند؛ فرمان Backfill وجود ندارد.
+- در IPC schema و صفحهٔ Memories نیز فرمان/کنترل Backfill پیدا نشد.
+
+**اثر قابل انتظار**
+اگر صف Memory پر شود یا Worker هنگام Observe در دسترس نباشد، پیام در Transcript باقی می‌ماند اما وارد حافظه نمی‌شود. Diagnostic ثبت می‌شود، ولی در محصول فعلی مسیر قابل‌دسترسی برای خواندن صفحه‌های تاریخچه و اجرای Backfill وجود ندارد؛ بنابراین خطا قابل مشاهده است اما بازیابی عملیاتی ندارد.
+
+**اصلاح پیشنهادی**
+یک Use Case در Host اضافه کنید که با مالکیت ChatStore، صفحه‌های Transcript را بخواند، تاریخ/ساعت محلی را بسازد و به Backfill API تحویل دهد. این عملیات باید Resume-safe، مبتنی بر Watermark و در UI قابل اجرا/مشاهده باشد.
+
+### BUG-020 — ساعت و تاریخ Habitها به UTC تبدیل می‌شوند، نه ساعت محلی میزبان
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/memory_engine/src/ingest.rs:13-19`
+- `rust/kira_host/src/memory_observer.rs:21-60`
+
+**شواهد**
+- قرارداد `ObservationFlags` صریحاً `local_date` و `local_hour` می‌خواهد و توضیح می‌دهد که مقدار محلی برای حفظ Timezone و DST میزبان تأمین می‌شود.
+- پیاده‌سازی Production در `memory_observer::flags`، ساعت را با تقسیم Unix timestamp بر 3600 و تاریخ را با محاسبهٔ روز UTC استخراج می‌کند.
+- همان مقادیر UTC در فیلدهایی با نام local ذخیره می‌شوند.
+
+**اثر قابل انتظار**
+محاسبهٔ ساعت‌های پرتکرار و روزهای فعالیت کاربر با ساعت UTC انجام می‌شود، نه ساعت محل کاربر. در مناطق دارای Offset یا DST، الگوی Habit چند ساعت جابه‌جا می‌شود و نزدیک نیمه‌شب حتی تاریخ روز نیز ممکن است اشتباه ثبت شود.
+
+**اصلاح پیشنهادی**
+Timezone میزبان را در مرز Host تأمین کنید و تاریخ/ساعت محلی را با قواعد DST محاسبه کنید؛ یا اگر محصول عمداً UTC می‌خواهد، نام و قرارداد فیلدها را به UTC تغییر دهید و منطق Habit را هم بر همان مبنا تعریف کنید.
+
+### BUG-021 — جمع‌آوری Stream Chat سقف اندازه ندارد و برای هر Chunk کل متن را دوباره می‌سازد
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_chat/src/queue.rs:131-184`
+- `rust/kira_host/src/chat.rs:1003-1015`
+
+**شواهد**
+- `ResponseTracker` همهٔ Chunkها را در `Vec<String>` نگه می‌دارد و برای هر Chunk، `l.chunks.concat()` اجرا می‌کند.
+- Host علاوه بر Chunk جدید، کل محتوای تجمعی را در هر Event با نام `content` منتشر می‌کند.
+- برای مجموع بایت‌ها/کاراکترهای یک پاسخ سقف مشخصی در ResponseTracker وجود ندارد.
+
+**اثر قابل انتظار**
+برای پاسخ بلند و تعداد زیاد Chunk، هر بار کل متن قبلی دوباره Concatenate و در Event کپی می‌شود. هزینهٔ CPU و حجم IPC می‌تواند تقریباً درجه‌دو رشد کند؛ همچنین حافظهٔ نگهداری پاسخ تا رسیدن Terminal بدون سقف بالا می‌رود.
+
+**اصلاح پیشنهادی**
+یک سقف سخت برای مجموع بایت/کاراکتر پاسخ تعیین کنید؛ در مسیر Stream فقط Chunk جدید و Offset/Sequence ارسال شود و UI خودش متن را تجمیع کند. برای نگهداری نسخهٔ نهایی نیز به‌جای Vec و Concat مکرر، یک Buffer قابل رشد با سقف مشخص استفاده شود.
+
+### BUG-022 — Event نهایی لغو TTS در صف پر، بی‌صدا Drop می‌شود
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_voice_runtime/src/tts.rs:312-340`
+- `rust/kira_voice_runtime/src/tts.rs:390-414`
+- `rust/kira_voice_runtime/src/tts.rs:463-468`
+
+**شواهد**
+- صف Eventهای TTS ظرفیت محدود دارد.
+- `push_terminal_event` اگر صف پر باشد، رویداد را اضافه نمی‌کند و فقط `dropped_events` را افزایش می‌دهد.
+- مسیرهای `begin_turn` و `cancel_request` برای درخواست‌های Pending، Event لغو را از همین تابع عبور می‌دهند و منتظر خالی‌شدن صف نمی‌مانند.
+- API قابل مشاهدهٔ Scheduler برای وضعیت درخواست فقط `is_idle` کلی است و وضعیت Terminal هر Request ID را برنمی‌گرداند.
+
+**اثر قابل انتظار**
+در صورت پر بودن صف، درخواست حذف‌شده ممکن است هیچ Event پایانی دریافت نکند. UI یا لایهٔ بالاتر که منتظر `SynthesisCancelled` است می‌تواند Request را در وضعیت درحال‌اجرا نگه دارد، درحالی‌که Scheduler آن را از صف حذف کرده است.
+
+**اصلاح پیشنهادی**
+Terminal Eventها را از Eventهای قابل‌Drop جدا کنید یا برای آن‌ها ظرفیت رزروشده/صف تضمین‌شده داشته باشید. همچنین وضعیت نهایی قابل Query بر اساس Request ID فراهم کنید تا از دست‌رفتن Event باعث گیرکردن State رابط کاربری نشود.
+
+### BUG-023 — پاک‌کردن کامل فهرست Cancellationهای ASR در آستانهٔ 64 مورد، لغوهای قبلی را از بین می‌برد
+**شدت: Moderate | اطمینان: متوسط**
+
+**مکان‌ها**
+- `rust/kira_voice_runtime/src/asr.rs:179-185`
+- `rust/kira_voice_runtime/src/asr.rs:280-290`
+- `rust/kira_voice_runtime/src/asr.rs:547-564`
+- `rust/kira_voice_runtime/src/asr.rs:615-632`
+
+**شواهد**
+- Cancellationها از Channel جداگانه وارد Worker می‌شوند و برای Epochهای غیرجاری در `pending_cancellations` نگهداری می‌شوند.
+- در هر دو نقطهٔ Drain کردن Channel، وقتی Set به 64 عضو برسد، کل Set پاک می‌شود و فقط Cancellation جدید درج می‌شود.
+- `cancel_turn` می‌تواند Epoch را به Channel بفرستد؛ Worker ممکن است هم‌زمان در حال پردازش یک Epoch دیگر باشد.
+
+**اثر قابل انتظار**
+در فشار زیاد و هنگام پردازش طولانی ASR، رسیدن Set به سقف باعث حذف Tombstoneهای Cancellation قبلی می‌شود. اگر یکی از آن Epochها هنوز در صف Jobها باشد، ممکن است پس از لغو دوباره اجرا و Transcribe شود.
+
+**اصلاح پیشنهادی**
+به‌جای پاک‌کردن کورکورانه، Cancellationها را به Jobهای واقعاً زنده محدود کنید؛ Epochهای تکمیل‌شده را با Watermark/Registry حذف کنید و وقتی سقف پر شد، به‌جای دورریختن لغوها، Backpressure یا سیاست Fail-Closed اعمال کنید. تست باید بیش از 64 Cancellation برای Epochهای صف‌شده را شبیه‌سازی کند.
+
+### BUG-024 — Redirectهای نسبی Feed News پشتیبانی نمی‌شوند
+**شدت: Minor | اطمینان: بالا**
+
+**مکان**
+- `rust/kira_news/src/fetch.rs:103-115`
+- `rust/kira_news/src/fetch.rs:145-155`
+
+**شواهد**
+- `resolve_location` فقط Redirect مطلق HTTP(S) و مسیرهایی را که با `/` شروع شوند Resolve می‌کند.
+- مقدارهای رایج استاندارد مانند `next.xml`، `../feed` یا `?page=2` به رشتهٔ خالی تبدیل می‌شوند.
+- Fetcher در صورت دریافت رشتهٔ خالی، بلافاصله `bad_redirect` برمی‌گرداند.
+
+**اثر قابل انتظار**
+Feedهایی که از Redirect نسبی استفاده می‌کنند، با وجود مقصد معتبر و Public، دریافت نمی‌شوند؛ خطا فقط برای همان Source ثبت می‌شود و ممکن است پوشش خبر کاهش یابد.
+
+**اصلاح پیشنهادی**
+از `Url::join` برای Resolve استاندارد نسبت به URL فعلی استفاده کنید و بعد همان کنترل‌های Scheme، Port و Resolver ضد SSRF را روی مقصد جدید اجرا کنید.
+
+### BUG-025 — Export Transcript می‌تواند پاسخ IPC بسیار بزرگ و پرمصرف تولید کند
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان**
+- `rust/kira_host/src/history.rs:98-116`
+- `rust/kira_host/src/sqlite_store.rs:540-580`
+
+**شواهد**
+- `chat.export_transcript` تا 100,000 پیام را در یک فراخوانی از SQLite می‌خواند.
+- تمام پیام‌ها ابتدا به‌صورت مجموعهٔ JSON در حافظه جمع می‌شوند، سپس یک String کامل Transcript ساخته می‌شود و در نهایت دوباره در پاسخ JSON سریال‌سازی می‌شود.
+- برای حجم بایت کل خروجی سقف یا Pagination وجود ندارد؛ سقف تعداد ردیف به‌تنهایی حجم را محدود نمی‌کند.
+
+**اثر قابل انتظار**
+Conversation بسیار بزرگ یا حاوی پیام‌های طولانی می‌تواند چند نسخه از داده را هم‌زمان در حافظه بسازد و یک پاسخ IPC بسیار حجیم تولید کند؛ این امر می‌تواند UI/Host را کند یا در شرایط کمبود حافظه باعث شکست Export شود.
+
+**اصلاح پیشنهادی**
+خروجی را صفحه‌بندی یا به‌صورت Stream/فایل از سمت Host تولید کنید؛ سقف بایت کل و خطای قابل‌بازیابی تعریف شود و از نگهداری هم‌زمان Vec کامل پیام‌ها، String کامل و JSON کامل اجتناب شود.
+
+---
+
+## اولویت‌های تازهٔ دور دوم
+
+1. BUG-015 و BUG-016 — جلوگیری از گم‌شدن یا ناسازگاری داده‌های Emotion هنگام Recovery/Persist.
+2. BUG-017 و BUG-018 — حفظ اتمیک‌بودن Edit/Regenerate و همگام‌سازی Chat با Memory.
+3. BUG-014 — یکسان‌کردن سیاست ممنوعیت `.git` در Resolve با List/Snapshot.
+4. BUG-022 و BUG-023 — تضمین اجرای واقعی Cancellation در TTS/ASR.
+5. BUG-019 و BUG-020 — تکمیل مسیر بازیابی Memory و ثبت زمان محلی صحیح.
+6. BUG-021 و BUG-025 — محدودکردن مصرف حافظه/IPC در پاسخ‌های بزرگ.
+7. BUG-024 — پشتیبانی از Redirectهای استاندارد Feed.
+
+## وضعیت تأیید دور دوم
+
+این 12 مورد از سورس و مسیرهای فراخوانی فعلی استخراج شده‌اند. در این دور Build، تست Rust/UI، اجرای واقعی Windows، فشار ASR/TTS یا آزمون Fault Injection انجام نشده است. موارد BUG-016، BUG-017، BUG-018، BUG-022 و BUG-023 به‌خصوص نیازمند تست اجرایی/تزریق خطا هستند تا اثر Runtime آن‌ها اندازه‌گیری شود.
