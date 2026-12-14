@@ -556,8 +556,8 @@ impl Host {
         crate::news::register(&mut dispatcher, news)?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
-        // ADR-005 (Option A): the KSE supervisor is outside the product, so the Host exposes no
-        // `supervisor.status` command. Restore it from git history if KSE comes back in scope.
+        // KSE is in product scope again (owner decision): expose the supervisor health status.
+        crate::supervisor_status::register(&mut dispatcher)?;
         crate::emotion::register(&mut dispatcher, emotion)?;
         crate::memory::register(&mut dispatcher, memory, store.clone())?;
         crate::history::register(&mut dispatcher, store)?;
