@@ -30,14 +30,24 @@ fn short(value: &str) -> String {
 
 // ---------------------------------------------------------------- stdio transport
 
-/// The environment a server process may see: the system allow-list plus exactly what the user configured.
-pub fn child_env(config_env: &std::collections::BTreeMap<String, String>, lookup: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = SYSTEM_ENV.iter().filter_map(|k| lookup(k).map(|v| ((*k).to_owned(), v))).collect();
-    for (k, v) in config_env {
-        env.retain(|(have, _)| have != k);
-        env.push((k.clone(), v.clone()));
+/// The child receives the system allow-list and explicitly mapped values resolved from
+/// the host environment. Config files contain variable names, never secret values.
+pub fn child_env(
+    config_env: &std::collections::BTreeMap<String, String>,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<(String, String)>, McpError> {
+    let mut env: Vec<(String, String)> = SYSTEM_ENV
+        .iter()
+        .filter_map(|key| lookup(key).map(|value| ((*key).to_owned(), value)))
+        .collect();
+    for (key, source_name) in config_env {
+        let value = lookup(source_name).ok_or_else(|| {
+            McpError(format!("required environment variable '{source_name}' is not set"))
+        })?;
+        env.retain(|(have, _)| have != key);
+        env.push((key.clone(), value));
     }
-    env
+    Ok(env)
 }
 
 /// Find an executable without a shell: a command with a path separator is used as is; a bare name is
@@ -145,7 +155,7 @@ impl StdioTransport {
         if cfg.command.is_empty() {
             return fail("this server is not a stdio server");
         }
-        let env = child_env(&cfg.env, &lookup);
+        let env = child_env(&cfg.env, &lookup)?;
         let path = env.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str()).unwrap_or("");
         let pathext = env.iter().find(|(k, _)| k == "PATHEXT").map(|(_, v)| v.as_str()).unwrap_or("");
         let exe = resolve_command(&cfg.command, path, pathext);
@@ -355,17 +365,19 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn child_environment_excludes_host_secrets_and_uses_explicit_server_values() {
+    fn child_environment_resolves_only_explicit_variable_references() {
         let config = BTreeMap::from([
-            ("OPENAI_API_KEY".to_owned(), "server-scoped-key".to_owned()),
-            ("CUSTOM_MCP_TOKEN".to_owned(), "explicit-token".to_owned()),
+            ("OPENAI_API_KEY".to_owned(), "KIRA_MCP_OPENAI_KEY".to_owned()),
+            ("CUSTOM_MCP_TOKEN".to_owned(), "KIRA_MCP_CUSTOM_TOKEN".to_owned()),
         ]);
         let environment = child_env(&config, |key| match key {
             "PATH" => Some("C:/Windows/System32".to_owned()),
             "GEMINI_API_KEY" => Some("host-secret".to_owned()),
             "OPENAI_API_KEY" => Some("host-openai-secret".to_owned()),
+            "KIRA_MCP_OPENAI_KEY" => Some("server-scoped-key".to_owned()),
+            "KIRA_MCP_CUSTOM_TOKEN" => Some("explicit-token".to_owned()),
             _ => None,
-        });
+        }).unwrap();
         let value = |key: &str| environment.iter()
             .find(|(name, _)| name.as_str() == key)
             .map(|(_, value)| value.as_str());
@@ -373,5 +385,13 @@ mod tests {
         assert_eq!(value("OPENAI_API_KEY"), Some("server-scoped-key"));
         assert_eq!(value("CUSTOM_MCP_TOKEN"), Some("explicit-token"));
         assert_eq!(value("GEMINI_API_KEY"), None);
+    }
+
+    #[test]
+    fn child_environment_fails_closed_when_a_configured_secret_reference_is_missing() {
+        let config = BTreeMap::from([
+            ("API_KEY".to_owned(), "KIRA_MCP_MISSING_KEY".to_owned()),
+        ]);
+        assert!(child_env(&config, |_| None).is_err());
     }
 }
