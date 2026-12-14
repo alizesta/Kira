@@ -114,7 +114,7 @@ impl ModelProvider for AnthropicProvider {
         )?;
         let resp = agent
             .post(&endpoint)
-            .set("x-api-key", &key)
+            .set("x-api-key", key.as_str())
             .set("anthropic-version", "2023-06-01")
             .send_json(body)
             .map_err(map_error)?;
