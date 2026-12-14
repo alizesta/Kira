@@ -653,15 +653,11 @@ impl SecretStore for DpapiSecretStore {
     }
 
     fn is_configured(&self, protected: &str) -> bool {
-        let Some(encoded) = protected
-            .strip_prefix("dpapi:")
-            .filter(|value| !value.is_empty() && value.len() <= 8192)
-        else {
-            return false;
-        };
-        base64::engine::general_purpose::STANDARD
-            .decode(encoded)
-            .is_ok_and(|encrypted| !encrypted.is_empty())
+        // Structural validity is insufficient: DPAPI ciphertext may be corrupt
+        // or bound to another Windows user. Probe actual readability and wipe
+        // the decrypted SecretMaterial immediately after the check.
+        self.with_secret(protected, |bytes| !bytes.is_empty())
+            .unwrap_or(false)
     }
 
     fn with_secret<T>(
