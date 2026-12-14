@@ -46,11 +46,17 @@ jobs:
             ui/src-tauri -> target
 
       - name: Run focused Rust security and storage tests
-        run: cargo test --manifest-path rust/Cargo.toml -p kira-app -p kira-host -p kira-kode
+        run: cargo test --manifest-path rust/Cargo.toml -p kira-memory-engine -p kira-providers -p kira-voice-live-bridge -p kira-app -p kira-host -p kira-kode
 
       - name: Install UI dependencies
         working-directory: ui
         run: npm ci --no-audit --no-fund
+
+      - name: Typecheck and test UI
+        working-directory: ui
+        run: |
+          npm run typecheck
+          npm test
 
       - name: Build NSIS installer
         working-directory: ui
