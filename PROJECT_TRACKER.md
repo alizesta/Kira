@@ -886,3 +886,11 @@ Do not fill this section until OPT-040 passes.
 - Refined the target vault port to three minimal move-only operations: `store(CredentialTarget, SecretBytes)`, `read(CredentialTarget) -> SecretLease`, and idempotent `remove(CredentialTarget)`. Availability checks use the same read path and immediately drop the lease; there is no separate weaker existence-only API.
 - Specified `SecretBytes` and `SecretLease` as non-Clone, redacted-Debug zeroizing wrappers. This avoids generic callbacks or String-based ciphertext shims and makes plaintext lifetime explicit at the provider boundary.
 - Updated SEC-003's trait contract and acceptance criteria. No code or tests changed/run; no task marked complete.
+
+
+### 2026-12-14 — SEC-016 / SEC-005 implementation slices
+
+- Created isolated branch `agent/sec-016-settings-host-boundary-20261214` from `new-main`; no changes were written to `new-main`.
+- SEC-016: introduced the Application-owned `SettingsReader` read port. Voice profile resolution now requests its seven settings in one typed read and no longer imports or stores the mutable `SettingsHandle` type directly. The existing handle implements the port as a compatibility adapter. Concrete JSON/DPAPI adapters, Runtime composition and the broad Host command facade are not yet moved; SEC-016 remains in progress.
+- SEC-005: changed the Settings/DPAPI credential limit from 4096 to 2560 bytes; added UTF-8 validation, leading-BOM removal, permitted surrounding ASCII-whitespace trimming and embedded-control rejection. The Host secret IPC handler now moves the incoming string into a private buffer, rejects raw inputs over 2560 bytes and clears the buffer with volatile writes on drop. Added tests for BOM/whitespace normalization, invalid UTF-8, control characters and multibyte byte-boundaries.
+- Verification limitation: this execution environment has GitHub source access but no `cargo` or `rustc` binary and no local checkout. The new Rust tests were added but **not executed**; no build, rustfmt, Windows test or GitHub Actions run is claimed. UI secret-editor enforcement is still unimplemented/not located in source. SEC-005 and SEC-016 remain `[~]`, not completed.
