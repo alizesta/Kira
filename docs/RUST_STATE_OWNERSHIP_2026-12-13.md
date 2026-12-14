@@ -50,3 +50,10 @@
 - Static source inspection: Settings, SessionManager, ChatStore/SQLite adapter, Emotion CharacterState/native restore, MemoryStore, Voice/DeviceOwnerGuard, Capture/Chat attachment, Game Mode policy, provider registry, MCP runtime, Kode/capability and Tauri main.
 - Focused tests added in adjacent OPT tasks cover session ownership cleanup, transactional turn replacement, emotion restore clock skew, provider secret retirement and provider registry corruption preservation. OPT-032 adds settings secret-canary checks across reads/exports/events/errors, atomic secret re-protection/fail-closed behavior, and a pure child-environment allowlist test proving ambient API keys are excluded.
 - Cargo tests, concurrency tests, migration tests and restart tests were not run in this session because the Rust toolchain and local repository checkout are unavailable.
+
+## Secret key lifecycle (OPT-032)
+
+- Owner: `SettingsService` in `kira_app::settings` is the only writer of secret values; ciphertext lives in the encrypted settings subtree and never in provider metadata, logs, events, exports or error strings (canary tests: `settings::tests::*canary*`, Diagnostics reason-code tests).
+- Rotation / OS-context change: `SettingsService::reprotect_secrets` decrypts every configured secret, re-protects with the active `SecretStore` context and commits once. Any unreadable ciphertext or authorization failure aborts with no partial write (`reprotect_secrets_fails_closed_on_unreadable_ciphertext_without_partial_commit`). It is a library API; no IPC command or UI exposes it yet, so rotation is currently an owner/Host-internal operation.
+- Recreate recovery: a secret that cannot be decrypted is reported as not configured (presence flag only); the owner re-enters it through `settings.set`. Nothing is silently defaulted and no plaintext is retained.
+- Child processes (Kode, MCP stdio) receive only an explicit environment allowlist; ambient provider/cloud credentials are not inherited.
