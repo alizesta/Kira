@@ -8,6 +8,7 @@ import "@fontsource-variable/inter";
 import "./reference.css";
 import "./neon.css";
 import "./settings-neon.css";
+import "./ui-fixes.css";
 
 if (new URLSearchParams(window.location.search).get("window") === "companion") {
   document.documentElement.dataset.kiraCompanion = "true";
