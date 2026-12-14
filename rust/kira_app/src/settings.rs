@@ -41,6 +41,7 @@ fn normalize_secret(value: &[u8]) -> Result<&[u8], SettingsError> {
     }
     Ok(normalized.as_bytes())
 }
+
 pub const MAX_READ_KEYS: usize = 128;
 pub const MAX_SEARCH_RESULTS: usize = 200;
 pub const MAX_SEARCH_QUERY_BYTES: usize = 512;
