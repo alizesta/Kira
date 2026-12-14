@@ -180,6 +180,24 @@ fn environment_references(v: Option<&Value>) -> Option<BTreeMap<String, String>>
     }
 }
 
+fn named_environment_map(v: Option<&Value>) -> Option<BTreeMap<String, String>> {
+    match v {
+        None | Some(Value::Null) => Some(BTreeMap::new()),
+        Some(Value::Object(values)) => {
+            let mut out = BTreeMap::new();
+            for (key, value) in values {
+                let source = value.as_str()?.trim();
+                if !valid_env_name(source) {
+                    return None;
+                }
+                out.insert(key.clone(), source.to_owned());
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 fn is_http(url: &str) -> bool {
     let low = url.to_ascii_lowercase();
     low.starts_with("http://") || low.starts_with("https://")
@@ -221,7 +239,7 @@ fn server(name: &str, raw: &Value) -> Option<ServerConfig> {
         args: strings(raw.get("args"), 40),
         env,
         cwd: text_or_empty(raw, "cwd"),
-        headers_env: string_map(raw.get("headers_env")),
+        headers_env: named_environment_map(raw.get("headers_env"))?,
         allow: strings(raw.get("allow"), usize::MAX),
         deny: strings(raw.get("deny"), usize::MAX),
         levels,
@@ -241,10 +259,14 @@ fn agent(name: &str, raw: &Value) -> Option<AgentConfig> {
     if !is_http(&url) {
         return None;
     }
+    let token_env = text_or_empty(raw, "token_env");
+    if !token_env.is_empty() && !valid_env_name(&token_env) {
+        return None;
+    }
     Some(AgentConfig {
         name: name.to_owned(),
         url,
-        token_env: text_or_empty(raw, "token_env"),
+        token_env,
         timeout_secs: clamped_int(raw.get("timeout"), 3, 60, 15),
         keywords: words(raw.get("keywords")),
     })
@@ -293,13 +315,13 @@ pub fn parse(text: &str) -> McpConfig {
         if key.is_empty() {
             continue;
         }
-        if raw
-            .as_object()
-            .is_some_and(|object| environment_references(object.get("env")).is_none())
-        {
+        if raw.as_object().is_some_and(|object| {
+            environment_references(object.get("env")).is_none()
+                || named_environment_map(object.get("headers_env")).is_none()
+        }) {
             push_error(
                 &mut out,
-                format!("server {key} has invalid env mapping; values must be environment variable names"),
+                format!("server {key} has invalid environment mapping; values must be environment variable names"),
             );
             continue;
         }
@@ -315,6 +337,16 @@ pub fn parse(text: &str) -> McpConfig {
     for (name, raw) in agents.into_iter().flatten().take(MAX_AGENTS) {
         let key = safe_name(name);
         if key.is_empty() {
+            continue;
+        }
+        if raw.as_object().is_some_and(|object| {
+            let token = text_or_empty(object, "token_env");
+            !token.is_empty() && !valid_env_name(&token)
+        }) {
+            push_error(
+                &mut out,
+                format!("agent {key} has invalid token_env; expected an environment variable name"),
+            );
             continue;
         }
         let Some(cfg) = agent(&key, raw) else {
