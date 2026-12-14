@@ -117,6 +117,11 @@ impl MemoryStore {
         character_id: &CharacterId,
     ) -> Result<PathBuf, MemoryError> {
         self.ensure_scope(character_id)?;
+        if pending_forget_watermark(&self.directory)?.is_some() {
+            return Err(MemoryError::RecoveryUnavailable(
+                "Forget All is incomplete; refusing to create another memory backup".to_owned(),
+            ));
+        }
         // Idle pooled readers retain Windows file handles. Release them before
         // requesting an exclusive WAL truncate during graceful shutdown.
         let idle_readers = {
