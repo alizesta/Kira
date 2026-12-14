@@ -3,8 +3,8 @@ use super::*;
 const PENDING_FORGET_FILE: &str = "memory.forget-all.pending";
 
 /// Returns the durable watermark for an interrupted Forget All operation.
-/// A malformed marker is an error: recovery must fail closed rather than use
-/// a backup that may contain data the user asked to erase.
+/// A malformed marker uses the maximum watermark: recovery completes the purge
+/// and never backfills history that may contain data the user asked to erase.
 pub(in crate::store) fn pending_forget_watermark(
     directory: &Path,
 ) -> Result<Option<String>, MemoryError> {
@@ -30,18 +30,37 @@ pub(in crate::store) fn pending_forget_watermark(
 /// later point, startup can finish the purge before enabling backup recovery.
 pub(in crate::store) fn persist_pending_forget(
     directory: &Path,
-    watermark: &str,
-) -> Result<(), MemoryError> {
+    requested_watermark: &str,
+) -> Result<i64, MemoryError> {
     use std::io::Write;
+    let requested = requested_watermark.parse::<i64>().map_err(|_| {
+        MemoryError::InvalidInput("history watermark must be a non-negative chat message ID")
+    })?;
+    if requested < 0 {
+        return Err(MemoryError::InvalidInput(
+            "history watermark must be a non-negative chat message ID",
+        ));
+    }
     let path = directory.join(PENDING_FORGET_FILE);
+    let existing = match fs::read_to_string(&path) {
+        Ok(value) => value
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|value| *value >= 0)
+            .unwrap_or(i64::MAX),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error.into()),
+    };
+    let watermark = existing.max(requested);
     let mut marker = fs::OpenOptions::new()
         .create(true)
         .truncate(true)
         .write(true)
         .open(path)?;
-    marker.write_all(watermark.as_bytes())?;
+    marker.write_all(watermark.to_string().as_bytes())?;
     marker.sync_all()?;
-    Ok(())
+    Ok(watermark)
 }
 
 pub(in crate::store) fn clear_pending_forget(directory: &Path) -> Result<(), MemoryError> {
