@@ -13,6 +13,8 @@ The architecture is deliberately small:
 - `kira_app::settings` owns the domain model, schema, validation, authorization ports, typed operations, revision rules, migration policy and domain errors.
 - `kira_host` owns concrete filesystem and Windows Credential Manager adapters, Windows-only legacy DPAPI compatibility, path selection and production composition.
 - The Runtime composition root constructs exactly one Settings owner and injects its repository, vault, authorizer and event sink.
+- Application consumers such as Voice depend only on a narrow `SettingsReader` port defined in Application (for example typed `get_many` of non-secret settings). Host implements/injects that port. They never receive a mutable `SettingsService`, a Host concrete type or a generic callback that exposes the writer lock.
+- Host IPC handlers use a separate typed Settings command facade for authorized mutations and provider-scoped secret access. The facade points to the same Runtime owner/snapshot; it is not a second store or service.
 - Tauri is a thin native command adapter. React uses the typed Settings client and generated IPC contract. Neither layer owns persistence, provider routing, credential policy or direct filesystem access.
 - `RouteRegistry` remains the single owner of provider endpoints, labels and routes. Settings/Secrets must not become a second source of truth for provider metadata; the vault entry is keyed by stable provider identity.
 
@@ -22,7 +24,7 @@ No domain code depends on React, Tauri, Win32 APIs, concrete filesystem paths or
 
 The following findings were checked against `new-main` source on 2026-12-14:
 
-1. `SettingsService`, `SettingsRepository` and `SecretStore` exist, but `JsonFileSettingsRepository`, `DpapiSecretStore`/DPAPI FFI and the concrete `SettingsRuntimeService` are still colocated in `kira_app::settings`. This is a dependency-direction violation. SEC-016 moves those concrete adapters/composition to Host while retaining domain ports in Application.
+1. `SettingsService`, `SettingsRepository` and `SecretStore` exist, but `JsonFileSettingsRepository`, `DpapiSecretStore`/DPAPI FFI and the concrete `SettingsRuntimeService` are still colocated in `kira_app::settings`. This is a dependency-direction violation. SEC-016 moves those concrete adapters/composition to Host while retaining domain ports in Application. App Voice currently consumes the broad `SettingsHandle`; SEC-016/021 must replace that dependency with a narrow read port before the concrete handle moves.
 2. `SettingsHandle::with` takes one exclusive `Mutex<Option<SettingsService<...>>>` for the whole callback. Host uses it for settings reads, Provider credential reads and other Runtime consumers. The Provider key lookup performs credential status/decryption while this global lock is held. Mutations can perform backup creation, full-file writes and flushes while holding the same lock. Consequently, independent readers can wait behind storage I/O and each other.
 3. `SecretLookup` returns `String`; Host copies decrypted key bytes into a new `String`; Provider key adapters trim and allocate another `String`; the Gemini driver holds that string while the request/stream runs. `SecretMaterial` clears one intermediate buffer, but it does not clear these later copies.
 4. Provider key lookup and `unavailable()` are separate calls. When a key is absent/unreadable, the Provider may perform the same Settings/vault lookup twice to determine the failure state.
@@ -32,6 +34,7 @@ The following findings were checked against `new-main` source on 2026-12-14:
 8. The current Settings repository creates and verifies a full backup on every ordinary commit, naming it from the previous revision. This creates unbounded backup growth and extra file reads/writes. In addition, `SettingsService::set` persists even when the value is identical; `set_many` already avoids a no-op commit.
 9. The SEC-002 connection-test primitive creates its own `ureq` client from a caller-supplied URL. The normal Gemini path uses the guarded provider transport/network policy. The probe must not become a second route around endpoint validation, DNS pinning, proxy policy, timeouts or redirect rules.
 10. The current schema/IPC secret input allows up to 4096 characters/bytes, while the Windows Credential Manager generic credential blob limit is 2560 bytes. The vault adapter, Settings constant, IPC schema and UI validation must agree on a byte limit. Microsoft documents `CredentialBlobSize` as at most `CRED_MAX_CREDENTIAL_BLOB_SIZE = 5 * 512` bytes: [CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw).
+11. `kira_app::voice::SettingsVoiceProfileProvider` currently consumes the generic `SettingsHandle<A>` and calls its unrestricted `.with` closure. Moving the concrete Runtime/repository/vault adapter into Host must not make Application depend on Host. Application needs a narrow, object-safe Settings read port; Host implements that port using the same immutable committed snapshot.
 
 These are implementation gaps, not reasons to introduce another runtime or a service layer.
 
@@ -61,16 +64,18 @@ React Settings UI
             └─ kira_host composition and authorization
                  ├─ kira_app::settings::SettingsService
                  │    ├─ SettingsSchema / validation / migrations
+                 │    ├─ SettingsReader port (used by App Voice)
                  │    ├─ SettingsRepository port
-                 │    ├─ SecretStore port
+                 │    ├─ SecretStore / SecretLease ports
                  │    ├─ SettingsAuthorizer port
                  │    └─ revisioned change notifications
+                 ├─ Host typed Settings command facade
                  ├─ Host JSON SettingsRepository adapter
                  ├─ Host Windows Credential Manager adapter
                  └─ Host legacy DPAPI migration adapter
 ```
 
-All adapters are injected into one Runtime-owned Settings service. No feature creates a second writer or opens `settings.json` directly. Tests inject in-memory repository/vault fakes through the same contracts used by production.
+All adapters are injected into one Runtime-owned Settings service. No feature creates a second writer or opens `settings.json` directly. Application consumers such as Voice receive only the Application-defined read port, implemented by Host over the same committed snapshot; Host IPC receives typed commands, not arbitrary mutable closures. Tests inject in-memory repository/vault fakes through the same contracts used by production.
 
 Keep this as a modular monolith. Do not create a separate Settings process, Settings microservice, vault process, or additional Cargo crate solely to create a visual layer boundary.
 
@@ -80,7 +85,7 @@ The current global Settings mutex is not the target design. Preserve single-writ
 
 ### Read path
 
-- Publish an immutable, versioned Settings snapshot after each successful commit.
+- Publish an immutable, versioned Settings snapshot after each successful commit. Expose a narrow object-safe `SettingsReader` port in Application (at minimum typed `get_many` and read-only catalog access); Host implements it over the committed snapshot so App Voice does not depend on Host or a concrete mutable `SettingsHandle`.
 - Readers clone an `Arc` to the current snapshot under a very short standard-library read lock, then release the lock before validation, formatting, provider calls or other work.
 - Read-only operations (`get`, `get_many`, catalog/search, active-character projection) use the immutable snapshot and never take the writer lock.
 - No filesystem access, Credential Manager calls, DPAPI calls, network calls, event callbacks or user-supplied closures execute while a snapshot lock is held.
@@ -89,7 +94,7 @@ The current global Settings mutex is not the target design. Preserve single-writ
 
 ### Write path
 
-- Exactly one serialized writer owns Settings mutations and the repository commit sequence.
+- Exactly one serialized writer owns Settings mutations and the repository commit sequence. Keep it behind a typed Host command facade; remove the unrestricted public `SettingsHandle::with(&mut SettingsService, callback)` escape hatch after all call sites are migrated.
 - Each mutation validates and authorizes the complete operation, stages a new document, checks the expected revision, persists atomically, publishes the new immutable snapshot and only then emits revisioned change events.
 - Failed validation, authorization, backup, serialization or disk commit changes neither the published snapshot nor the event stream.
 - A no-op preference update returns the current revision without file I/O or a change event.
