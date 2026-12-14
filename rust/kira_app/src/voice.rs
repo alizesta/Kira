@@ -3,7 +3,7 @@
 //! Exactly one session can own the microphone and speaker. Hardware is opened only
 //! on an explicit request; application startup/recovery never claims an audio device.
 use crate::crash_evidence::CrashEvidenceHandle;
-use crate::settings::{SettingsError, SettingsHandle, SettingsReader};
+use crate::settings::{SettingsError, SettingsReader};
 use kira_core::boundary::IntoEnvelope;
 use kira_voice_runtime::{
     resolve_voice_route, AudioError, AudioSpec, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
