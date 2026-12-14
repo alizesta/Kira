@@ -28,7 +28,8 @@ fn normalize_secret(value: &[u8]) -> Result<&[u8], SettingsError> {
         key: "secret".into(),
         reason: "encoding",
     })?;
-    let without_bom = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let trimmed = text.trim_matches(|character: char| character.is_ascii_whitespace());
+    let without_bom = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed);
     let normalized = without_bom.trim_matches(|character: char| character.is_ascii_whitespace());
     if normalized.chars().any(char::is_control) {
         return Err(SettingsError::InvalidValue {
