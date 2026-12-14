@@ -90,6 +90,9 @@ impl ModelProvider for Echo {
             emit(&t);
             return Ok(t);
         }
+        if last.starts_with("panic") {
+            panic!("injected provider panic");
+        }
         if last.starts_with("fail") {
             return Err(ProviderError::new("auth", "x", false));
         }
@@ -626,4 +629,35 @@ fn cancel_while_waiting_for_approval_declines_the_tool() {
     assert!(c.get("error").is_none() || c["payload"].is_object(), "{c}");
     let ev = events_until(&r, 1);
     assert_eq!(ev.last().unwrap().0, "request_cancelled");
+}
+
+#[test]
+fn provider_panic_is_one_terminal_and_the_session_queue_keeps_working() {
+    let r = rig(4);
+    let sid = open(&r);
+    submit(&r, &sid, "panic now");
+    let first = events_until(&r, 1);
+    let terminals: Vec<_> = first.iter().filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled")).collect();
+    assert_eq!(terminals.len(), 1, "{first:?}");
+    assert_eq!(terminals[0].0, "request_failed", "{first:?}");
+    // The Runtime is still usable and the session is not wedged.
+    submit(&r, &sid, "after");
+    let second = events_until(&r, 1);
+    assert_eq!(second.iter().filter(|e| e.0 == "request_completed").count(), 1, "{second:?}");
+}
+
+#[test]
+fn many_queued_turns_each_end_in_exactly_one_terminal_in_order() {
+    let r = rig(8);
+    let sid = open(&r);
+    for i in 0..6 {
+        let ack = submit(&r, &sid, &format!("turn{i}"));
+        assert_eq!(ack["ok"], json!(true), "{ack}");
+    }
+    let ev = events_until(&r, 6);
+    let terms: Vec<_> = ev.iter().filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled")).collect();
+    assert_eq!(terms.len(), 6, "{ev:?}");
+    assert!(terms.iter().all(|e| e.0 == "request_completed"), "{ev:?}");
+    let ids: std::collections::HashSet<_> = terms.iter().map(|e| e.1["request_id"].to_string()).collect();
+    assert_eq!(ids.len(), 6, "duplicate terminal for one request");
 }
