@@ -38,9 +38,11 @@ fn python() -> Option<&'static str> {
 
 /// The fake server is this test binary; forward a loader preload when the build environment needs one.
 fn fake_env() -> Value {
-    let mut env = json!({"KIRA_HOST_FAKE_MCP": "1"});
-    if let Ok(preload) = std::env::var("LD_PRELOAD") {
-        env["LD_PRELOAD"] = json!(preload);
+    // Config stores the source variable name, not the value passed to the child.
+    std::env::set_var("KIRA_HOST_FAKE_MCP", "1");
+    let mut env = json!({"KIRA_HOST_FAKE_MCP": "KIRA_HOST_FAKE_MCP"});
+    if std::env::var_os("LD_PRELOAD").is_some() {
+        env["LD_PRELOAD"] = json!("LD_PRELOAD");
     }
     env
 }
