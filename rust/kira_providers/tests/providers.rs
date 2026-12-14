@@ -1,6 +1,7 @@
 use kira_chat::context::Message;
 use kira_chat::gateway::{ModelProvider, ModelRequest};
 use kira_chat::route::{Kind, Route};
+use kira_providers::credential::SecretString;
 use kira_providers::gemini::*;
 use kira_providers::ollama::OllamaProvider;
 use std::io::{Read, Write};
@@ -100,8 +101,8 @@ fn ollama_streams_ndjson_and_sends_neutral_messages() {
 
 struct Key(Option<&'static str>);
 impl KeySource for Key {
-    fn key(&self) -> Option<String> {
-        self.0.map(String::from)
+    fn key(&self) -> Option<SecretString> {
+        self.0.map(|value| SecretString::new(value.to_owned()))
     }
 }
 
