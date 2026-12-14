@@ -10,6 +10,45 @@ pub enum CredentialState {
     ProviderUnreachable,
 }
 
+/// Secret text whose owned buffer is overwritten when it leaves scope.
+/// Debug output is always redacted; callers should expose only as_str() to a transport.
+pub struct SecretString(String);
+
+impl SecretString {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn trimmed(self) -> Self {
+        Self(self.0.trim().to_owned())
+    }
+}
+
+impl std::fmt::Debug for SecretString {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecretString([REDACTED])")
+    }
+}
+
+impl Drop for SecretString {
+    fn drop(&mut self) {
+        // SAFETY: this type exclusively owns the String buffer and does not
+        // expose mutable aliases. Volatile writes prevent dead-store removal.
+        let bytes = unsafe { self.0.as_mut_vec() };
+        for byte in bytes {
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+    }
+}
+
 pub const KIND_NOT_CONFIGURED: &str = "credential_not_configured";
 pub const KIND_UNREADABLE: &str = "credential_unreadable";
 pub const KIND_REJECTED: &str = "credential_rejected";
