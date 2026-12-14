@@ -437,22 +437,44 @@ struct GoogleKey {
     secret: SecretLookup,
 }
 
-impl KeySource for GoogleKey {
-    fn key(&self) -> Option<String> {
-        (self.secret)("google")
-            .ok()
+impl GoogleKey {
+    fn resolve_with(
+        &self,
+        environment: impl Fn(&str) -> Option<String>,
+    ) -> Result<String, kira_providers::credential::CredentialState> {
+        let stored_state = match (self.secret)("google") {
+            Ok(key) => {
+                let key = key.trim().to_owned();
+                if !key.is_empty() {
+                    return Ok(key);
+                }
+                kira_providers::credential::CredentialState::NotConfigured
+            }
+            Err(state) => state,
+        };
+        if let Some(key) = environment("GEMINI_API_KEY")
             .map(|key| key.trim().to_owned())
             .filter(|key| !key.is_empty())
-            .or_else(|| {
-                std::env::var("GEMINI_API_KEY")
-                    .ok()
-                    .map(|key| key.trim().to_owned())
-                    .filter(|key| !key.is_empty())
-            })
+        {
+            return Ok(key);
+        }
+        Err(stored_state)
+    }
+
+    fn resolve(&self) -> Result<String, kira_providers::credential::CredentialState> {
+        self.resolve_with(|name| std::env::var(name).ok())
+    }
+}
+
+impl KeySource for GoogleKey {
+    fn key(&self) -> Option<String> {
+        self.resolve().ok()
     }
 
     fn unavailable(&self) -> kira_providers::credential::CredentialState {
-        (self.secret)("google").err().unwrap_or(kira_providers::credential::CredentialState::NotConfigured)
+        self.resolve()
+            .err()
+            .unwrap_or(kira_providers::credential::CredentialState::Configured)
     }
 
     fn provider_label(&self) -> Option<String> {
