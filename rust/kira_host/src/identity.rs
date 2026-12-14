@@ -4,7 +4,10 @@ use kira_app::character_profiles::{
     CharacterProfile, CharacterProfileHandle, CharacterProfilePatch, CharacterProfileRepository,
     ProfileDataCleaner, ProfileError,
 };
-use kira_app::session::{IdentityError, SessionContext, SessionHandle, SessionRequestCanceller};
+use kira_app::session::{
+    CharacterSessionCoordinator, CharacterSessionError, IdentityError, SessionContext,
+    SessionHandle, SessionRequestCanceller,
+};
 use kira_core::kernel::{ConversationId, RequestId, SessionId};
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
@@ -126,8 +129,7 @@ where
 {
     let ids = Arc::new(Ids::new());
 
-    let (p, sh, ids2) = (profiles.clone(), sessions.clone(), ids.clone());
-    let _ = &p;
+    let (sh, ids2) = (sessions.clone(), ids.clone());
     d.register(
         "session.create",
         Box::new(move |r| {
@@ -219,6 +221,10 @@ where
         }),
     )?;
 
+    let coordinator = Arc::new(CharacterSessionCoordinator::new(
+        profiles.clone(),
+        sessions.clone(),
+    ));
     let pr2 = profiles.clone();
     d.register(
         "character.create",
@@ -235,21 +241,26 @@ where
                 .get("prompt")
                 .and_then(Value::as_str)
                 .map(String::from);
-            let created = pr2
-                .with(|st| {
-                    let c = st.create(&name, &desc)?;
-                    match prompt {
-                        Some(p) => st.update(
-                            &c.id,
+            let created = coordinator
+                .create_profile(&name, &desc)
+                .map_err(|error| match error {
+                    CharacterSessionError::Profile(error) => profile(error),
+                    CharacterSessionError::Identity(error) => identity(error),
+                })?;
+            let created = match prompt {
+                Some(value) => pr2
+                    .with(|st| {
+                        st.update(
+                            &created.id,
                             CharacterProfilePatch {
-                                system_prompt: Some(p),
+                                system_prompt: Some(value),
                                 ..Default::default()
                             },
-                        ),
-                        None => Ok(c),
-                    }
-                })
-                .map_err(profile)?;
+                        )
+                    })
+                    .map_err(profile)?,
+                None => created,
+            };
             Ok(profile_json(&created, false))
         }),
     )?;
@@ -299,12 +310,20 @@ where
             Ok(profile_json(&c, c.id == active))
         }),
     )?;
-    let pr2 = profiles.clone();
+    let coordinator = Arc::new(CharacterSessionCoordinator::new(
+        profiles.clone(),
+        sessions.clone(),
+    ));
     d.register(
         "character.delete",
         Box::new(move |r| {
             let id = s(r, "character_id")?.to_string();
-            let res = pr2.with(|st| st.delete(&id)).map_err(profile)?;
+            let res = coordinator
+                .delete_profile(&id)
+                .map_err(|error| match error {
+                    CharacterSessionError::Profile(error) => profile(error),
+                    CharacterSessionError::Identity(error) => identity(error),
+                })?;
             Ok(json!({"deleted": res.deleted, "active_id": res.active_id, "cleanup_pending": res.cleanup_pending}))
         }),
     )?;
