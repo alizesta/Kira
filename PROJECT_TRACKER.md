@@ -209,6 +209,30 @@ The 40 tasks are grouped into 8 phases of 5 tasks. Execute in dependency order. 
 - [x] **OPT-047 — Eye-frame consumer or removal; Game Mode surface decision.** P1. Owner: @GPT-6. Decision implemented: remove the unconsumed continuous Eye stream and its IPC/UI/schema surface; retain the existing one-shot capture-to-chat-attachment path and require Eye Mode enabled in both UI preflight and Host. Game Mode is status-only and fail-closed; Game Audio loopback cannot start without an owner permission policy. Follow-up found generated `ui/src/bridge/contracts.ts` still exposed four removed commands; regenerated it from the canonical schema (98 commands/34 events) and strengthened `bridge-contract-parity.test.js` to reject both missing and stale command/event union members. Static parity check after the update: exact command/event sets match; removed Eye commands absent. Remaining: run Node/Rust tests, generated-file check and app smoke test. **Evidence 2026-12-13:** Eye stream surface removed from schema/Host/UI (grep: none left outside negative tests); one-shot capture kept; Game Mode status-only, Game Audio needs explicit consent. Tests updated to the decision: `-p kira-ipc` all pass (98 commands), `-p kira-host --test device` 15 pass, `--lib` 76 pass; UI contracts check/tests 48 pass.
 - [x] **OPT-048 — Make the capture-panic and bootstrap crash-evidence tests deterministic.** P1. Owner: @GPT-6. Capture panic test now synchronizes on adapter entry before joining the blocked caller and checking worker unavailability. Combined telemetry/crash sink test now queues a deterministic worker-exit record and verifies it after shutdown instead of polling for asynchronously started Host worker names. 8/8 source-level assertions passed. Remaining: run focused Rust tests repeatedly and full host suite. **Evidence 2026-12-13:** 3 consecutive runs of `ct.sh test -p kira-host --lib --test bootstrap` green (76 + 19); fixed stale import in tests/bootstrap.rs.
 
+## Phase 9 — Settings and Secrets (SEC-001–SEC-014, priority order)
+
+Architecture: `docs/SETTINGS_SECRETS_ARCHITECTURE.md` (refines ADR-002). Completed tasks so far are copied to `docs/PROJECT_TRACKER_COMPLETED_2026-12-14.md`. Do in this order; each task is one commit with targeted tests and the canary suite must stay green.
+
+**P0 — user-visible failures and the storage seam**
+- [ ] **SEC-001 — Distinct credential states and error codes.** `not_configured`, `unreadable_for_this_user`, `rejected_by_provider`, `provider_unreachable`; separate codes and Persian/English UI messages naming the provider. Acceptance: unit tests per state; no generic "auth".
+- [ ] **SEC-002 — Test-connection per provider.** Minimal authenticated call on demand, returns state + HTTP status + provider reason only; Settings button. Acceptance: fake-provider tests; no key or body in output.
+- [ ] **SEC-003 — `CredentialManagerSecretStore` adapter behind `SecretStore`.** Windows-only cfg, target `kira:provider:<id>`; in-memory fake for tests. Acceptance: trait-level contract tests run against both fake and DPAPI store.
+- [ ] **SEC-004 — Verified DPAPI → Credential Manager migration.** Decryptable, undecryptable, already-migrated and interrupted cases; read-back compare before clearing; flag-guarded legacy read path. Acceptance: four migration tests; no data deleted.
+
+**P1 — hardening**
+- [ ] **SEC-005 — Key hygiene.** Trim/BOM strip, control-char reject, length cap, `zeroize` for key bytes, no Debug formatting of keys.
+- [ ] **SEC-006 — Extend canary tests** to the new adapter, diagnostics and log output.
+- [ ] **SEC-007 — WebView isolation review.** Confirm no secret reaches the WebView, CSP and Tauri capabilities allow no key-read command; add a test over the IPC schema.
+- [ ] **SEC-008 — Passphrase export/import** (Argon2id + AES-256-GCM, versioned header); import re-protects into the current store.
+- [ ] **SEC-009 — Settings document safety.** Versioned migrations with pre-migration backup, atomic write, corruption recovery with a visible notice.
+
+**P2 — completeness**
+- [ ] **SEC-010 — Expose `reprotect_secrets`** through one owner-approved IPC command and a Settings action.
+- [ ] **SEC-011 — Settings UI per-provider status** with "needs re-entry" banner and the states from SEC-001.
+- [ ] **SEC-012 — Move `tavily_api_key` to the same store path.**
+- [ ] **SEC-013 — Diagnostics export redaction test** (support bundle contains no secret material).
+- [ ] **SEC-014 — Retire the DPAPI read path** after the owner confirms migration on a real machine (owner checklist).
+
 ## Canonical dependency execution order (authoritative)
 
 The numbered Phase sections above are architectural groupings, not a command to execute strictly by OPT number. **Use this dependency order as the canonical queue.** A task may be pulled forward only when its listed prerequisites are satisfied and doing so does not violate an owner gate. A task marked `[!]` remains blocked even when it appears in the queue; record the external evidence needed rather than pretending it is executable.
