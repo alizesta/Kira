@@ -1,0 +1,47 @@
+name: Apply SEC-016
+
+on:
+  push:
+    branches:
+      - bot/sec-016
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain and system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo --version
+      - name: Apply source transformation and tracker update
+        run: |
+          python3 .github/scripts/apply_sec016.py
+          python3 .github/scripts/update_tracker.py
+      - name: Refresh and verify the Tauri lockfile
+        run: |
+          cd ui/src-tauri
+          cargo update -w
+          cargo metadata --locked --format-version 1 > /dev/null
+      - name: Test kira-app
+        run: cd rust && cargo test -p kira-app
+      - name: Test kira-host
+        run: |
+          cd rust
+          cargo test -p kira-host --lib
+          for t in settings app_domain_parity bootstrap hostd chat device; do cargo test -p kira-host --test "$t"; done
+      - name: Commit result
+        run: |
+          git config user.name "kira-bot"
+          git config user.email "kira-bot@users.noreply.github.com"
+          git add -A rust ui PROJECT_TRACKER.md
+          git commit -m "SEC-016: move Settings adapters to Host; drop dead supervisor adapter; refresh Tauri lock [applied]"
+          git push origin HEAD:bot/sec-016
