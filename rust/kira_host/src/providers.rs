@@ -464,6 +464,15 @@ impl GoogleKey {
     fn resolve(&self) -> Result<String, kira_providers::credential::CredentialState> {
         self.resolve_with(|name| std::env::var(name).ok())
     }
+
+    fn state_with(
+        &self,
+        environment: impl Fn(&str) -> Option<String>,
+    ) -> kira_providers::credential::CredentialState {
+        self.resolve_with(environment)
+            .err()
+            .unwrap_or(kira_providers::credential::CredentialState::Configured)
+    }
 }
 
 impl KeySource for GoogleKey {
@@ -472,9 +481,7 @@ impl KeySource for GoogleKey {
     }
 
     fn unavailable(&self) -> kira_providers::credential::CredentialState {
-        self.resolve()
-            .err()
-            .unwrap_or(kira_providers::credential::CredentialState::Configured)
+        self.state_with(|name| std::env::var(name).ok())
     }
 
     fn provider_label(&self) -> Option<String> {
@@ -817,6 +824,43 @@ mod corrupt_registry_tests {
 mod route_limits_tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn google_environment_fallback_is_reported_as_configured() {
+        let key = GoogleKey {
+            secret: Arc::new(|_| {
+                Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
+            }),
+        };
+        let environment = |name: &str| {
+            (name == "GEMINI_API_KEY").then(|| " env-fallback-key ".to_owned())
+        };
+        assert_eq!(
+            key.resolve_with(environment),
+            Ok("env-fallback-key".to_owned())
+        );
+        assert_eq!(
+            key.state_with(environment),
+            kira_providers::credential::CredentialState::Configured
+        );
+    }
+
+    #[test]
+    fn google_key_reports_the_secret_store_error_when_fallback_is_absent() {
+        let key = GoogleKey {
+            secret: Arc::new(|_| {
+                Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
+            }),
+        };
+        assert_eq!(
+            key.resolve_with(|_| None),
+            Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
+        );
+        assert_eq!(
+            key.state_with(|_| None),
+            kira_providers::credential::CredentialState::UnreadableForThisUser
+        );
+    }
 
     fn base_route() -> Route {
         Route {
