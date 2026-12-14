@@ -1467,12 +1467,6 @@
       "required": [],
       "additionalProperties": false
     },
-    "supervisor.status": {
-      "type": "object",
-      "properties": {},
-      "required": [],
-      "additionalProperties": false
-    },
     "console.snapshot": {
       "description": "Return a bounded, redacted tail of the in-process runtime console.",
       "properties": {
@@ -2014,6 +2008,21 @@
       },
       "required": [
         "project_id"
+      ],
+      "additionalProperties": false
+    },
+    "mood.current": {
+      "description": "Return the Core-owned mood projection for one character: intensity 0..1 derived from the emotional engine.",
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
       ],
       "additionalProperties": false
     }
