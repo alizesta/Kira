@@ -1,45 +1,160 @@
 # Settings and Secrets Architecture
 
-Status: proposed target architecture, 2026-12-14. Supersedes the scattered notes in `RUST_STATE_OWNERSHIP_2026-12-13.md` and refines ADR-002 in `ARCHITECTURE_DECISIONS_2026-12-14.md`.
+Status: target architecture and implementation contract, 2026-12-14.
+Scope: Rust-native Settings and Secrets for Kira's existing modular monolith. This document refines ADR-002 and is implemented only through SEC tasks in `PROJECT_TRACKER.md`.
 
-## 1. Current state (verified in source)
+## 1. Architectural decision
 
-- `kira_app::settings::SettingsService` is the single writer of the schema-versioned settings document (global and per-character) and of secret values.
-- Secrets sit in the document as `dpapi:<base64>` strings (`DpapiSecretStore`, `SecretStore` trait: `protect`, `is_configured`, `with_secret`).
-- Provider keys: `providers.<id>.api_key`; Tavily: `tavily_api_key`. Reads are closure-scoped (`with_secret_for_provider`), IPC exposes presence only, exports redact, error text never carries bodies or keys, canary tests exist.
-- Known weaknesses: (1) DPAPI ties a blob to the Windows user, so copying the data folder to another account or machine makes keys unreadable and the UI shows "missing key" or `auth`; (2) ciphertext lives inside settings.json; (3) no key test button; (4) no key backup path; (5) rotation (`reprotect_secrets`) has no IPC or UI; (6) key bytes pass through plain `String`s.
+**Settings and Secrets are Rust-owned domains.** The installed application has no Python runtime; neither domain may be implemented in Python or duplicated in the React/Tauri shell. Keep one Rust Core and one Runtime owner. Do not add a process, service, crate or vault framework unless a measured or security requirement proves it necessary.
 
-## 2. Principles
+- `kira_app::settings` owns the domain model, schema validation, setting scopes, revision semantics, authorization ports, migration policy, typed errors and the `SettingsService`.
+- `SettingsRepository` is the persistence port. The production Host adapter owns filesystem paths, bounded reads, atomic replacement, backup/recovery and platform-specific file behavior.
+- `SecretStore` is the OS-vault port. The production Windows Host adapter owns Credential Manager API calls. The Application domain must not depend on Win32 APIs or a concrete vault.
+- The Runtime composition root constructs exactly one Settings service and injects its repository, secret store, authorizer and event sink. No feature or UI component constructs a second writer.
+- Tauri commands are thin adapters. The React shell uses the typed Settings feature client and generated IPC contract; it never reads the settings file or calls a provider SDK directly.
 
-1. One owner: only `SettingsService` writes settings and secrets. Features receive a read-only provider-scoped closure.
-2. Secrets never leave Rust: not to the WebView, logs, events, exports, error strings or localStorage.
-3. Storage is an adapter behind `SecretStore`; the domain never knows whether it is DPAPI, Credential Manager or a test fake.
-4. Failure must be distinguishable: missing, unreadable for this user, rejected by provider, provider unreachable. Never one generic "auth".
-5. Migrations are additive and verified: read back and compare before clearing the old copy; never delete user data.
-6. Backups never rely on OS-user-bound protection.
+## 2. Current implementation facts
 
-## 3. Target design
+Verified in current source:
 
-**Storage.** Windows Credential Manager generic credentials, target `kira:provider:<id>` (and `kira:tavily`), via one Rust adapter (`windows-sys` CredRead/CredWrite or the `keyring` crate with the windows-native backend), compiled only on Windows. `settings.json` keeps `configured: bool` and a `credential_ref` only. Credential Manager is also bound to the Windows user, so it does not by itself solve account moves. Its benefits are OS-managed storage, user-visible and removable entries, no ciphertext in the data folder, and no custom crypto. The account-move problem is solved by diagnostics plus a clear "re-enter key" flow plus passphrase backup (below). Blob limit is 2560 bytes, fine for API keys. Tauri Stronghold is rejected: heavy dependency, own vault and password, no benefit over the OS store for a single-user desktop app (I could not confirm its deprecation status from the Tauri page, so this rests on fit, not on deprecation).
+- `kira_app::settings::SettingsService` is the single writer for schema-versioned global and per-character settings.
+- `SettingsRepository` has load, optimistic-revision commit and corrupt-document preservation operations. `JsonFileSettingsRepository` uses atomic replacement and preserves malformed input rather than silently treating it as empty.
+- `SecretStore` already defines protect, presence and closure-scoped secret consumption. `DpapiSecretStore` currently stores `dpapi:<base64>` values inside `settings.json`.
+- Production `SettingsRuntimeService` currently hardcodes `DpapiSecretStore`; the Runtime composition seam is therefore not yet fully injectable.
+- Secret access is provider-scoped; IPC returns presence/status rather than a secret value; exports redact secret fields; provider removal retires its Settings subtree.
+- Credential state codes and a provider connection-probe primitive have been added. SEC-002 is not complete until the probe is safely wired through Host/IPC/UI and its tests run.
+- Existing code has versioned Settings migrations through schema v12, revision checks, staged writes, change events and Settings tests. The remaining work is to prove backup/recovery, migration crash-safety, cache consistency and Windows vault behavior on the current checkout.
 
-**States per credential** (one enum, shown in Settings): `not_configured`, `configured`, `unreadable_for_this_user`, `rejected_by_provider`, `provider_unreachable`. Mapped to distinct error codes and Persian/English messages that name the provider.
+These facts are a baseline, not a claim that the target architecture is already complete.
 
-**Key hygiene.** Trim whitespace and BOM on write and read, reject control characters, cap length, hold bytes in `zeroize::Zeroizing`, never format keys with `{:?}`.
+## 3. Target module and dependency boundaries
 
-**Test connection.** Per provider, a minimal authenticated request (model list or one-token call) run on demand; result is a state above plus HTTP status and the provider's error status/reason string only.
+```text
+React Settings pages
+  └─ typed Settings client / generated IPC contract
+       └─ Tauri Settings command adapter (thin, allow-listed)
+            └─ kira_host composition + Settings handlers
+                 ├─ kira_app::settings::SettingsService
+                 │    ├─ SettingsSchema / validation / migrations
+                 │    ├─ SettingsRepository port
+                 │    ├─ SecretStore port
+                 │    ├─ SettingsAuthorizer port
+                 │    └─ revisioned SettingsChanged events
+                 ├─ Host JSON SettingsRepository adapter
+                 └─ Host Windows Credential Manager SecretStore adapter
+                      └─ Windows Credential Manager
+```
 
-**Backup/restore.** Optional export file: Argon2id-derived key, AES-256-GCM, versioned header. Import re-protects into the current store. No export by default.
+Dependency direction is inward: Application defines ports; Host implements filesystem/OS adapters; Tauri and React consume the canonical IPC contract. Application/domain code must not import Tauri, React, Windows APIs, filesystem paths or provider SDKs.
 
-**Rotation.** Expose `reprotect_secrets` through one owner-approved IPC command and a Settings action; fail-closed, no partial commit (already implemented in the library).
+No Python Settings/Secrets implementation, PyO3 bridge, second settings file, parallel cache authority or second Runtime is permitted.
 
-**Settings document safety.** Versioned schema with ordered migrations, backup copy before each migration, atomic write (temp + rename), corruption recovery that restores the last good copy and reports it, never silent reset.
+## 4. Settings domain contract
 
-**Migration DPAPI → Credential Manager.** At startup: for each `dpapi:` value, decrypt under the current user, write to Credential Manager, read back and compare, then clear the setting; undecryptable values become `unreadable_for_this_user`; already-migrated values are skipped. Keep the DPAPI read path behind a flag until the owner machine confirms.
+The Settings domain must provide:
 
-## 4. Threats covered / not covered
+1. One schema authority with version, defaults, type, scope (global/character), validation bounds, choices, dependencies, sensitivity and apply mode.
+2. Version-by-version, deterministic and idempotent migrations. Unknown future versions fail closed.
+3. One Runtime-owned writer. Mutations validate and authorize before persistence; optimistic revision checks reject stale writes.
+4. Atomic persistence with a pre-migration backup, durable flush/replace, bounded recovery and a visible recovery notice. Corrupt bytes are preserved; never silently reset.
+5. Character-scoped reads/writes that cannot leak between Kira, Ren and Mika. Active-character identity remains owned by the profile registry, not duplicated in Settings.
+6. Revisioned change events emitted only after a successful durable commit. Consumers invalidate or refresh read models by revision; failed commits publish nothing.
+7. Import/export that preserves existing secrets and never imports credential material from an untrusted Settings document.
+8. Typed IPC envelopes and generated TypeScript contracts. UI receives public metadata and non-secret values only.
 
-Covered: key leakage through logs, events, exports, IPC, WebView; partial writes; silent reset; another local app reading settings.json. Not covered: malware running as the same Windows user (it can read any user-scoped store); physical access with the logged-in session. These are accepted and stated.
+The existing JSON document remains the canonical Settings store for ordinary preferences. Do not move all preferences to a database merely to make the architecture appear more sophisticated.
 
-## 5. Acceptance
+## 5. Secrets domain contract
 
-Canary tests across settings reads, exports, events, errors, logs and the new adapter; migration tests (decryptable, undecryptable, already migrated, interrupted); fake-store tests for all state transitions; no unwrap/expect in production paths. Windows run of the real adapter is an owner checklist item.
+### Storage and ownership
+
+- Windows Credential Manager generic credentials are the production vault, with stable targets `kira:provider:<provider-id>` and `kira:tavily`.
+- `settings.json` stores only non-secret metadata such as provider identity, configured state and a credential reference. It must not contain plaintext keys or DPAPI ciphertext after migration is accepted.
+- The Windows adapter is compiled only for Windows. Tests use an in-memory fake implementing the exact same `SecretStore` contract. Unsupported production platforms fail closed; no plaintext/file fallback.
+- Credential Manager is user-scoped. It does not make secrets portable across Windows accounts or machines. The product must explain that limitation and provide deliberate passphrase export/import if portability is required.
+- The Application layer knows only `SecretStore`; it does not know Credential Manager, DPAPI, Win32 types or credential target naming.
+
+### Plaintext lifetime and API
+
+A user-entered key necessarily travels one way from the password input to Rust over the local IPC request. After receipt:
+
+- Rust validates and protects it immediately; the IPC response contains only a boolean/state, stable error code and revision.
+- Never return a secret value to WebView, React state after submission, localStorage, events, diagnostics, exports, logs, panic messages or error strings.
+- No `settings.get_secret`, key-read IPC command, debug formatting or secret-bearing approval summary.
+- Providers receive bytes only inside a narrow closure for the duration of the outbound request. Use `zeroize::Zeroizing` (or an equivalently reviewed primitive) for plaintext/key buffers and avoid unnecessary String copies.
+- Trim permitted surrounding whitespace/BOM, reject control characters and enforce a documented maximum length before storage/use.
+- Do not claim that Rust prevents same-user malware from accessing a user-scoped OS vault. That threat is explicitly out of scope.
+
+### Credential state machine
+
+One shared typed state is used by Providers, Host, IPC and UI:
+`not_configured`, `configured`, `unreadable_for_this_user`, `rejected_by_provider`, `provider_unreachable`.
+
+A status query must not disclose the key, request URL, authorization header or response body. HTTP 401/403 indicate rejection; 429 indicates the credential was accepted but rate-limited; transport/timeouts and non-auth server failures are not mislabeled as invalid credentials.
+
+### Lifecycle
+
+Provider create/update/test/remove, Tavily, migration, re-protection and backup/import must use the same SecretStore path. Removing a provider must not leave an orphan credential; failure must not silently delete provider metadata or user data. All transitions are idempotent and report typed outcomes.
+
+## 6. Cross-store migration and crash recovery
+
+Credential Manager and `settings.json` cannot participate in one atomic transaction. DPAPI migration is therefore a small, recoverable saga, not a best-effort sequence:
+
+1. Inventory every sensitive key and its current storage format before migration.
+2. Read the legacy DPAPI value without modifying it.
+3. Decrypt under the current Windows user. If it is unreadable, preserve it and expose `unreadable_for_this_user`; never overwrite it with an empty value.
+4. Write the plaintext to the new vault target, then read it back and compare in constant time.
+5. Persist a versioned migration marker/state and update the Settings metadata using an atomic revision-checked commit.
+6. Only after verified metadata commit may the legacy value be retired. Keep the DPAPI reader behind a compatibility flag until the owner machine confirms migration.
+7. On interruption at any point, startup resumes idempotently. It must not duplicate, lose or silently replace a credential.
+
+Tests must cover decryptable, undecryptable, already migrated, write failure, read-back mismatch, Settings commit failure, process interruption at every boundary, retry and rollback. Never delete or overwrite the user's only recoverable copy.
+
+## 7. Backup and restore
+
+Optional secret export is an explicit user action and separate from ordinary Settings export:
+
+- Versioned file header and authenticated format.
+- Argon2id passphrase derivation with reviewed parameters and AES-256-GCM authenticated encryption.
+- Strict input/file size limits, authenticated failure, no partial import.
+- Import stages all entries, validates identities, re-protects into the active OS vault, verifies read-back and commits metadata only after every entry succeeds.
+- Plaintext and derived-key buffers are zeroized. No secret is exported by default; no passphrase is logged or persisted.
+
+## 8. Required security and reliability tests
+
+- Same SecretStore contract suite against fake and real Windows adapter.
+- Canary values scanned across Settings get/set responses, events, provider errors, logs, crash evidence, diagnostics/support bundles, exports, IPC traces and WebView-visible state.
+- Adversarial tests for malformed/oversized values, control characters, invalid provider IDs, duplicate credential refs, orphan cleanup, corrupt Settings documents, stale revisions, cross-character access and unauthorized operations.
+- Migration fault injection at every cross-store boundary and restart/retry.
+- Settings tests for schema upgrades, backup restore, corruption recovery, revision ordering, cache invalidation and Kira/Ren/Mika isolation.
+- Run Rust formatting, focused crate tests, Host integration tests, UI contract/typecheck/build and Windows-only Credential Manager/DPAPI migration tests. Report any unavailable target-hardware test as unrun; do not mark it passed.
+
+## 9. Ordered implementation dependencies
+
+The canonical queue is in `PROJECT_TRACKER.md`. The high-level order is:
+
+1. Inventory all settings/secret fields, owners, readers, writers and migration formats.
+2. Make Runtime composition inject SettingsRepository and SecretStore; keep one owner.
+3. Harden Settings persistence/schema recovery and secret byte handling.
+4. Implement and contract-test the Windows Credential Manager adapter.
+5. Implement the crash-safe DPAPI-to-vault migration protocol and execute migration.
+6. Unify all credential sources (including Tavily) and provider lifecycle.
+7. Wire status/test/re-protect operations through authorized Host/IPC commands.
+8. Add explicit passphrase backup/import.
+9. Complete WebView, diagnostics and log canary coverage.
+10. Retire the DPAPI compatibility reader only after owner-machine migration acceptance.
+
+A downstream task cannot start until its coding prerequisites are complete. Independent tests may be authored earlier, but must not be used to mark implementation complete.
+
+## 10. Explicit non-goals
+
+- No Python implementation or Python-to-Rust bridge.
+- No second Settings service, second source of truth, settings database rewrite or microservice.
+- No Tauri Stronghold adoption without a concrete requirement and comparative review.
+- No claim that Credential Manager protects against malware running as the same Windows user.
+- No automatic cloud sync or cross-device secret replication.
+- No removal of legacy credentials before verified migration and owner acceptance.
+
+## 11. Settings/Secrets completion gate
+
+This subsystem is 10/10 only when all SEC tasks are verified, the Rust ownership/dependency boundary is mechanically enforced, migration and restore fault tests pass, canary scans find no secret leakage, the real Windows vault path is exercised on the owner machine, no unresolved critical/high issue remains, and an independent reviewer signs off. A source-only inspection or green build alone is insufficient.
