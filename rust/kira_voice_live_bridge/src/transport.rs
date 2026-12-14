@@ -782,12 +782,15 @@ fn safe_api_error(error: &Value, api_key: &str) -> String {
     let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
     let status = error.get("status").and_then(Value::as_str).unwrap_or("UNKNOWN");
     let raw_message = error.get("message").and_then(Value::as_str).unwrap_or("unspecified API error");
-    let mut message = raw_message.replace(api_key, "[REDACTED]");
-    let encoded_key = url::form_urlencoded::byte_serialize(api_key.as_bytes()).collect::<String>();
+    let mut message = SecretString::new(raw_message.to_owned());
+    message = SecretString::new(message.as_str().replace(api_key, "[REDACTED]"));
+    let encoded_key = SecretString::new(
+        url::form_urlencoded::byte_serialize(api_key.as_bytes()).collect::<String>(),
+    );
     if !encoded_key.is_empty() {
-        message = message.replace(&encoded_key, "[REDACTED]");
+        message = SecretString::new(message.as_str().replace(encoded_key.as_str(), "[REDACTED]"));
     }
-    format!("HTTP/API code {code} ({status}): {message}")
+    format!("HTTP/API code {code} ({status}): {}", message.as_str())
 }
 
 fn is_fatal_api_error(error: &Value) -> bool {
