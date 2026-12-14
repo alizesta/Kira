@@ -304,9 +304,9 @@ extern "system" {
 }
 
 struct DeviceOwnerGuard {
-    // Separate PyO3 extension DLLs each contain their own copy of this crate's
-    // static variables. A named Windows semaphore is therefore also required
-    // to prevent TTS and Gemini Live from opening concurrent CPAL streams.
+    // A named per-process Windows semaphore backs the in-process flag so that every copy of
+    // this crate's statics (separate DLL/worker images) still serialises CPAL stream opens
+    // across TTS and Gemini Live. Release is RAII, including on panic unwind.
     #[cfg(windows)]
     semaphore_handle: usize,
 }
@@ -1169,6 +1169,15 @@ mod tests {
         assert!(DeviceOwnerGuard::acquire().is_err());
         drop(first);
         assert!(DeviceOwnerGuard::acquire().is_ok());
+        // Fault containment: a worker that panics while holding the lease must release it
+        // (RAII), otherwise one failed stream start would lock out audio until restart.
+        // Kept in this test because the lease is process-global.
+        let panicked = std::panic::catch_unwind(|| {
+            let _lease = DeviceOwnerGuard::acquire().expect("owner before fault");
+            panic!("injected device fault");
+        });
+        assert!(panicked.is_err());
+        assert!(DeviceOwnerGuard::acquire().is_ok(), "lease must be free after a panic");
     }
 
     #[test]
