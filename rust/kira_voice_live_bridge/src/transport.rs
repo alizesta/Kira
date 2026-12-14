@@ -17,6 +17,30 @@ use tokio_tungstenite::{
 use url::Url;
 
 const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+
+/// Owned credential text that is overwritten when the live transport releases it.
+struct SecretString(String);
+
+impl SecretString {
+    fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Drop for SecretString {
+    fn drop(&mut self) {
+        // SAFETY: this wrapper exclusively owns its String buffer.
+        let bytes = unsafe { self.0.as_mut_vec() };
+        for byte in bytes {
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+    }
+}
+
 const INPUT_PACKET_BYTES: usize = 640 * 2;
 const OUTPUT_PACKET_BYTES: usize = OUTPUT_PACKET_SAMPLES * 2;
 const MAX_VIDEO_BYTES: usize = 128 * 1024;
@@ -119,7 +143,8 @@ impl GeminiLiveTransport {
         mic_gain: f32,
         output_gain: f32,
     ) -> Result<Self, String> {
-        if api_key.trim().is_empty() {
+        let api_key = SecretString::new(api_key);
+        if api_key.as_str().trim().is_empty() {
             return Err("Google API key is empty".to_owned());
         }
         let setup: Value = serde_json::from_str(&setup_payload)
@@ -213,7 +238,7 @@ enum SessionExit {
 async fn run_transport(
     mut audio: LiveAudioRuntime,
     control: Arc<TransportControl>,
-    api_key: String,
+    api_key: SecretString,
     base_setup: Value,
 ) {
     let mut resume_handle: Option<String> = None;
@@ -238,7 +263,7 @@ async fn run_transport(
         };
         let had_resume_handle = resume_handle.is_some();
         let exit = run_one_session(
-            &audio, &control, &api_key, setup, &mut resume_handle,
+            &audio, &control, api_key.as_str(), setup, &mut resume_handle,
         ).await;
         match exit {
             SessionExit::Stopped => break,
@@ -341,7 +366,7 @@ async fn run_one_session(
     resume_handle: &mut Option<String>,
 ) -> SessionExit {
     let endpoint = match build_live_url(api_key) {
-        Ok(value) => value,
+        Ok(value) => SecretString::new(value),
         Err(error) => return SessionExit::Fatal(error),
     };
 
