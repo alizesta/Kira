@@ -202,7 +202,12 @@ impl<R: SettingsReader> VoiceProfileProvider for SettingsVoiceProfileProvider<R>
         let values = self.settings
             .get_many(&keys, Some(&character_id))
             .map_err(VoiceError::Settings)?;
-        let value = |key: &str| values.get(key).cloned().unwrap_or(Value::Null);
+        let value = |key: &str| {
+            values
+                .get(key)
+                .cloned()
+                .ok_or_else(|| VoiceError::Settings(SettingsError::NotReady))
+        };
         let (
             profile,
             default_engine,
@@ -212,13 +217,13 @@ impl<R: SettingsReader> VoiceProfileProvider for SettingsVoiceProfileProvider<R>
             default_model,
             cloud_model,
         ) = (
-            value("character_voice"),
-            value("default_tts_backend"),
-            value("tts_engine"),
-            value("voice_rate"),
-            value("voice_volume"),
-            value("local_voice_tts_model"),
-            value("gemini_tts_model"),
+            value("character_voice")?,
+            value("default_tts_backend")?,
+            value("tts_engine")?,
+            value("voice_rate")?,
+            value("voice_volume")?,
+            value("local_voice_tts_model")?,
+            value("gemini_tts_model")?,
         );
 
         ResolvedVoiceProfile::from_settings(
