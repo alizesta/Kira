@@ -1291,6 +1291,23 @@ function HelpDiagnosticsPanel({
   const consoleTotal = Number(consoleData.total ?? consoleLines.length);
   const consoleIssues = Array.isArray(consoleData.issues) ? consoleData.issues : [];
   const consoleIssuesTotal = Number(consoleData.issues_total ?? consoleIssues.length);
+  const mcpState = text(asRecord(mcpSnapshot).runtime_state, "failed");
+  const mcpStateMessages: Record<string, string> = fa ? {
+    disabled: "قابلیت MCP غیرفعال است.",
+    no_servers: "هیچ سرور MCP پیکربندی نشده است. فایل تنظیمات و مسیر سرورها را بررسی کن.",
+    starting: "سرورهای MCP در حال اتصال و انجام Handshake هستند.",
+    connected: "همه سرورهای MCP پیکربندی‌شده متصل هستند.",
+    degraded: "MCP ناقص است: بعضی سرورها متصل‌اند و بعضی در حال اتصال یا ناموفق‌اند.",
+    failed: "هیچ سرور MCP متصل نیست یا پیکربندی معتبر نیست. جزئیات خطا را در گزارش زیر بررسی کن."
+  } : {
+    disabled: "MCP is disabled.",
+    no_servers: "No MCP servers are configured. Check the configuration file and server entries.",
+    starting: "MCP servers are connecting and completing their handshakes.",
+    connected: "All configured MCP servers are connected.",
+    degraded: "MCP is degraded: some servers are ready while others are starting or failed.",
+    failed: "No MCP server is connected or the configuration is invalid. Review the report below."
+  };
+  const mcpStateMessage = mcpStateMessages[mcpState] ?? mcpStateMessages.failed;
 
   const exportDiagnostics = async () => {
     const tauri = (window as unknown as { __TAURI__?: { dialog?: { save?: unknown }; fs?: { writeTextFile?: unknown } } }).__TAURI__;
@@ -1362,9 +1379,8 @@ function HelpDiagnosticsPanel({
     </>}
     {mcpSnapshot !== null && <>
       <h4>{fa ? "رجیستری MCP" : "MCP registry"}</h4>
-      {asRecord(mcpSnapshot).available === false
-        ? <p className="kira-domain-empty">{fa ? "Runtime مربوط به MCP در Host فعلی پیاده‌سازی نشده است؛ فهرست خالی به معنی نبود سرورهای پیکربندی‌شده نیست." : "The MCP runtime is not implemented in this Host; an empty list does not mean no servers are configured."}</p>
-        : <pre className="kira-domain-json">{JSON.stringify(mcpSnapshot, null, 2)}</pre>}
+      <p className="kira-domain-empty" data-mcp-state={mcpState}>{mcpStateMessage}</p>
+      <pre className="kira-domain-json">{JSON.stringify(mcpSnapshot, null, 2)}</pre>
     </>}
     <div className="kira-domain-console">
       <div className="kira-domain-heading">
