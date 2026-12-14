@@ -112,6 +112,13 @@ impl CredentialState {
 mod tests {
     use super::*;
 
+    #[test]
+    fn secret_string_debug_output_is_redacted() {
+        let secret = SecretString::new("credential-value".to_owned());
+        assert_eq!(secret.as_str(), "credential-value");
+        assert!(!format!("{secret:?}").contains("credential-value"));
+    }
+
     const ALL: [CredentialState; 5] = [
         CredentialState::NotConfigured,
         CredentialState::Configured,
