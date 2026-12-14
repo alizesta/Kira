@@ -37,12 +37,18 @@ impl LiveVoiceTransport for HostGeminiLiveTransport {
 }
 
 impl LiveVoiceTransportFactory for HostGeminiLiveTransportFactory {
-    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+    fn start(&self, mut config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        // Move the credential directly into the bridge's zeroizing owner. The
+        // config's Drop then clears any credential not transferred successfully.
+        let api_key = std::mem::take(&mut config.api_key);
+        let setup_payload = std::mem::take(&mut config.setup_payload);
+        let input_device = std::mem::take(&mut config.input_device);
+        let output_device = std::mem::take(&mut config.output_device);
         let transport = GeminiLiveTransport::start(
-            config.api_key,
-            config.setup_payload,
-            config.input_device,
-            config.output_device,
+            api_key,
+            setup_payload,
+            input_device,
+            output_device,
             config.mic_gain,
             config.output_gain,
         )
