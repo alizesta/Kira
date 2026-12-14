@@ -33,6 +33,7 @@ pub mod model_install;
 pub mod news;
 pub mod project;
 pub mod research_store;
+pub mod provider_test;
 pub mod providers;
 pub mod settings;
 pub mod skills;
