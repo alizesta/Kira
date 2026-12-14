@@ -38,9 +38,8 @@ fn python() -> Option<&'static str> {
 
 /// The fake server is this test binary; forward a loader preload when the build environment needs one.
 fn fake_env() -> Value {
-    // Config stores the source variable name, not the value passed to the child.
-    std::env::set_var("KIRA_HOST_FAKE_MCP", "1");
-    let mut env = json!({"KIRA_HOST_FAKE_MCP": "KIRA_HOST_FAKE_MCP"});
+    // PATH is present in the host allow-list; the config stores its name only.
+    let mut env = json!({"KIRA_HOST_FAKE_MCP": "PATH"});
     if std::env::var_os("LD_PRELOAD").is_some() {
         env["LD_PRELOAD"] = json!("LD_PRELOAD");
     }
@@ -106,7 +105,7 @@ fn without_a_config_the_runtime_stays_not_connected() {
 
 #[test]
 fn fake_mcp_tool_server_entry() {
-    if std::env::var("KIRA_HOST_FAKE_MCP").ok().as_deref() != Some("1") {
+    if std::env::var_os("KIRA_HOST_FAKE_MCP").is_none() {
         return;
     }
     let stdin = std::io::stdin();
