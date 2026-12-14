@@ -551,3 +551,506 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 ## وضعیت تأیید دور دوم
 
 این 12 مورد از سورس و مسیرهای فراخوانی فعلی استخراج شده‌اند. در این دور Build، تست Rust/UI، اجرای واقعی Windows، فشار ASR/TTS یا آزمون Fault Injection انجام نشده است. موارد BUG-016، BUG-017، BUG-018، BUG-022 و BUG-023 به‌خصوص نیازمند تست اجرایی/تزریق خطا هستند تا اثر Runtime آن‌ها اندازه‌گیری شود.
+
+
+---
+
+## دور سوم — ممیزی معماری، گلوگاه‌ها و تفکیک فایل‌های بزرگ
+
+**مبنای بررسی:** شاخه new-main، Commit e63f1b33609a86e4ed5277d3bef8c3fe494539dd، تاریخ 2026-12-14.  
+**روش:** تطبیق کد، Cargo manifests، مسیرهای IPC و Composition Root با معماری مصوب؛ مطالعه مستندات رسمی Tauri، Cargo و Tokio؛ مقایسه ساختار مخازن Zed و Lapce.  
+**مرز شواهد:** یافته‌های مربوط به ساختار و مسیر فراخوانی از سورس تأیید شده‌اند. اثر واقعی بر زمان پاسخ، نرخ فریم، CPU و RAM بدون پروفایل روی سیستم هدف قطعی نیست. این موارد «تسک معماری» هستند، نه ادعای وجود خرابی Runtime بازتولیدشده.
+
+### BUG-026 — مستندات معماری با پیاده‌سازی فعلی و یکدیگر همگام نیستند
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان**
+- ARCHITECTURE.md
+- docs/ARCHITECTURE_MASTER.md
+- docs/MODULE_OWNERSHIP.md
+- docs/ARCHITECTURE_ROADMAP.md
+- docs/PLATFORM_REBUILD_ARCHITECTURE.md
+- PROJECT_TRACKER.md
+
+**شواهد**
+- docs/ARCHITECTURE_MASTER.md صریحاً خودش را Snapshot تاریخی معماری Python/PySide6 معرفی می‌کند، اما ورودی معماری ریشه و برخی ارجاعات هنوز آن را مرجع وضعیت فعلی معرفی می‌کنند.
+- docs/MODULE_OWNERSHIP.md و docs/ARCHITECTURE_ROADMAP.md نیز مالکیت‌های قدیمی Python/Qt را توصیف می‌کنند، نه ساختار واقعی Rust/Tauri فعلی.
+- ARCHITECTURE.md هم‌زمان به مسیرها و Host قدیمی و جدید اشاره می‌کند؛ در حالی که Host فعلی Tauri در ui/src-tauri و Core در Workspace زیر rust/ است.
+- لینک Tracker در docs/ARCHITECTURE_MASTER.md به ../rust/PROJECT_TRACKER.md resolve نمی‌شود؛ Tracker فعال در ریشه مخزن PROJECT_TRACKER.md قرار دارد.
+- docs/ARCHITECTURE_DECISIONS_2026-12-14.md نیز بعضی وضعیت‌های قبلی Research/KSE را ثبت کرده که باید با وضعیت جدید Source و Tracker تطبیق داده شوند.
+
+**اثر**
+- عامل توسعه ممکن است فایل یا مالکیت اشتباه را مرجع بگیرد، کار مهاجرت انجام‌شده را دوباره پیاده‌سازی کند یا مرزهای منسوخ را به‌عنوان معماری زنده حفظ کند.
+- تصمیم‌گیری برای حذف یا نگهداری ماژول‌ها بر اساس نقشه نادرست انجام می‌شود.
+
+**تسک اصلاح**
+1. یک نقشه کوتاه و دقیق As-Built Architecture در ARCHITECTURE.md بسازید که فقط ساختار فعلی محصول را نشان دهد.
+2. docs/PLATFORM_REBUILD_ARCHITECTURE.md و PROJECT_TRACKER.md را به‌عنوان مراجع فعلی لینک کنید.
+3. اسناد Python/Qt را حذف نکنید؛ آن‌ها را با عنوان Historical/Archived و تاریخ Snapshot مشخص کنید.
+4. لینک‌های خراب و اشاره‌های منسوخ به ui-spike، Qt و Python را اصلاح یا به اسناد تاریخی محدود کنید.
+5. یک بررسی خودکار لینک‌های داخلی و یک چک دستی برای تاریخ/HEAD آخرین بازبینی اضافه کنید.
+
+**معیار پذیرش**
+- یک مسیر روشن برای فهم معماری فعلی وجود داشته باشد.
+- هیچ سند تاریخی به‌اشتباه به‌عنوان وضعیت فعلی معرفی نشود.
+- تمام لینک‌های داخلی ارجاع‌شده از Index اصلی معتبر باشند.
+
+### BUG-027 — وابستگی KSE هنوز در Windows Host باقی مانده، برخلاف تصمیم ثبت‌شده
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان**
+- rust/kira_host/Cargo.toml بخش target.'cfg(windows)'.dependencies
+- rust/kira_host/src/lib.rs
+- rust/kira_host/src/supervisor_status.rs
+- rust/Cargo.toml
+- PROJECT_TRACKER.md بخش Triage و docs/ARCHITECTURE_DECISIONS_2026-12-14.md، ADR-005
+
+**شواهد**
+- Tracker فعلی می‌گوید KSE از Host و مسیر محصول خارج شده و فقط به‌صورت Prototype مستقل باقی مانده است.
+- با این حال kira-host هنوز در Windows به kse-supervisor وابستگی مستقیم دارد و ماژول supervisor_status را Export/ثبت می‌کند.
+- kse-supervisor از فهرست default-members حذف شده، اما این کار جلوی Build شدن یک Package را که از سوی یکی از اعضای انتخاب‌شده به‌عنوان Dependency لازم است نمی‌گیرد.
+- ADR-005 نیز برای Option A حذف supervisor.status از Host و Schema را لازم می‌داند؛ این قطع اتصال در سورس فعلی کامل نشده است.
+
+**اثر**
+- KSE از نظر واقعی و در Build ویندوز هنوز از مرز Host محصول جدا نیست.
+- تصمیم معماری، ادعای Tracker و رفتار Cargo سه وضعیت متفاوت نشان می‌دهند.
+- Build، تست و سطح نگهداری محصول همچنان ممکن است به Prototype وابسته بماند.
+
+**تسک اصلاح**
+- تصمیم Option A را با سورس تطبیق دهید: وابستگی Windows از kira-host، ماژول/status handler و Command مربوطه را از Schema، تست‌ها و قراردادهای تولیدشده خارج کنید؛ یا اگر KSE هنوز بخشی از محصول است، ADR و Tracker را با State Machine و مسیر واقعی Start/Stop اصلاح کنید.
+- فقط خارج‌کردن Package از default-members را راه‌حل کافی تلقی نکنید.
+
+**معیار پذیرش**
+- cargo tree -p kira-desktop --target x86_64-pc-windows-msvc و cargo tree -p kira-host --target x86_64-pc-windows-msvc با تصمیم نهایی سازگار باشند.
+- هیچ Command یا قرارداد متروکی باقی نماند.
+- KSE در صورت مستقل‌ماندن، مسیر Build و نصب مستقل و مستند داشته باشد.
+
+### BUG-028 — Crate مستقل Research در Build پیش‌فرض هست، اما به Product Dependency Graph متصل نیست
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان**
+- rust/kira_research/Cargo.toml
+- rust/kira_research/src/lib.rs
+- rust/kira_app/src/research.rs
+- rust/kira_host/src/research_store.rs
+- rust/kira_host/Cargo.toml
+- rust/kira_app/Cargo.toml
+- rust/Cargo.toml بخش default-members
+
+**شواهد**
+- منطق Session، Budget، Evidence و State مربوط به Research در kira_app::research قرار دارد و Repository آن در Host پیاده‌سازی شده است.
+- Crate مستقل kira-research شامل Safe Fetch، URL/SSRF Policy، Resolver، Provenance و MCP است؛ اما در Dependencyهای kira-app و kira-host و مسیر محصول Tauri وارد نشده است.
+- در عین حال kira-research در default-members قرار دارد؛ بنابراین بخشی از Build/Test پیش‌فرض Workspace است، بدون آن‌که مسیر اجرایی محصول از آن استفاده کند.
+
+**اثر**
+- هزینه نگهداری و Build برای کدی پرداخت می‌شود که در مسیر اصلی محصول مصرف نمی‌شود.
+- مالکیت قابلیت‌های Research و Safe Network Policy مبهم است؛ اضافه‌کردن یک مسیر HTTP جدید در Host ممکن است ناخواسته از Guardهای موجود در Crate مستقل استفاده نکند.
+- احتمال ایجاد دو API یا دو پیاده‌سازی موازی در آینده وجود دارد.
+
+**تسک اصلاح**
+1. مالکیت را روشن کنید: kira_app::research مالک State و قواعد Session باقی بماند؛ Safe Network/Fetch تنها در یک محل معتبر تعریف شود.
+2. اگر Safe Fetch در محصول مصرف می‌شود، از طریق Port/Adapter مشخص به Host متصل شود؛ هیچ Domain دیگری نباید Repository یا Session دوم بسازد.
+3. اگر فعلاً مصرف‌کننده‌ای ندارد، Crate را از default-members خارج کنید یا آن را به‌عنوان Prototype/Library مستقل با وضعیت روشن مستند کنید.
+4. ADR-005 و Execution Trace مربوط به Research را با وضعیت فعلی Repository و مسیر واقعی درخواست‌ها همگام کنید.
+
+**معیار پذیرش**
+- خروجی cargo tree نشان دهد کدام بخش‌های Research واقعاً به محصول متصل‌اند.
+- فقط یک مالک برای Session، Persistence و سیاست‌های مشترک وجود داشته باشد.
+- تست‌های SSRF/redirect/provenance روی همان مسیری اجرا شوند که Product واقعاً استفاده می‌کند.
+
+### BUG-029 — پیاده‌سازی زیرساخت در Application/Core باقی مانده و Dependency Injection ناقص است
+**شدت: High | اطمینان: بالا**
+
+**مکان**
+- rust/kira_app/src/settings.rs
+- rust/kira_app/src/character_profiles.rs
+- rust/kira-core/src/sqlite.rs
+- rust/kira-core/src/telemetry.rs
+- docs/PLATFORM_REBUILD_ARCHITECTURE.md بخش‌های Target Layers و Shared Kernel
+- PROJECT_TRACKER.md قواعد مهندسی 4 تا 7
+
+**شواهد**
+- kira_app::settings علاوه بر Schema، Validation و Policy، پیاده‌سازی JSON File Repository و DPAPI/Win32 FFI را هم در خود دارد.
+- SettingsRuntimeService::recover به‌صورت Concrete، JsonFileSettingsRepository و DpapiSecretStore را می‌سازد؛ در حالی که Repository و SecretStore Port تعریف شده‌اند.
+- character_profiles.rs نیز JsonFileCharacterProfileRepository و FileSystemProfileDataCleaner را کنار منطق Profile نگه می‌دارد.
+- kira-core ماژول SQLite و وابستگی اختیاری rusqlite دارد؛ telemetry.rs نیز Queue، File Sink، Redaction و Persistence را در Shared Kernel جا داده است.
+- معماری هدف، Core را برای Primitiveها و Contractهای خنثی نگه می‌دارد و File/DPAPI/SQLite/OS را Adapter زیرساختی می‌داند.
+
+**اثر**
+- Core به جزئیات سیستم‌عامل، فایل و دیتابیس نزدیک‌تر از حد لازم می‌شود.
+- تست Application با Fake Adapter، جایگزینی Persistence و اجرای Domainها در محیط‌های مستقل دشوارتر می‌شود.
+- تغییر Adapter می‌تواند سطحی بزرگ‌تر از مالک واقعی تغییر را درگیر کند.
+
+**تسک اصلاح**
+1. SettingsRepository، SecretStore و ProfileDataCleaner را به Portهای قابل تزریق تبدیل کنید و Concrete Adapterها را در Host/Infrastructure قرار دهید.
+2. نوع‌های Domain و Schema را در App نگه دارید؛ DPAPI و File IO را از آن خارج کنید.
+3. SQLite primitives را به لایه Persistence/Infrastructure منتقل کنید؛ اگر چند مالک واقعاً به آن نیاز دارند، فقط یک Crate زیرساختی مشترک با Dependency Direction روشن بسازید.
+4. Telemetry Queue/File Sink را از kira-core به Diagnostics/Infrastructure منتقل کنید؛ Shared Kernel فقط Event/Clock/ID/Contractهای خنثی را نگه دارد.
+5. Dependency checker را طوری گسترش دهید که وابستگی App/Core به std::fs، Win32 FFI و Driverهای Concrete را با Allowlist محدود کنترل کند.
+
+**معیار پذیرش**
+- App/Core بدون Tauri، Windows API و Driver Concrete قابل Build و تست باشد.
+- پیاده‌سازی Settings/Profile با Fake Adapter تست شود.
+- هیچ Persistence یا Telemetry موازی ساخته نشود؛ همان Owner فعلی حفظ شود.
+
+### BUG-030 — Tauri Host Dispatch به‌صورت Synchronous روی Main Thread اجرا می‌شود
+**شدت: High | اطمینان: بالا**
+
+**مکان**
+- ui/src-tauri/src/main.rs::kira_host_dispatch
+- rust/kira_host/src/bootstrap.rs::Host::handle
+- rust/kira_ipc/src/dispatch.rs
+
+**شواهد**
+- kira_host_dispatch یک #[tauri::command] fn معمولی است، نه Async Command.
+- این فرمان مستقیماً Host::handle(&raw_json) را صدا می‌زند؛ Dispatcher سپس Handlerهای واقعی را اجرا می‌کند.
+- در Tauri v2 فرمان بدون async روی Main Thread اجرا می‌شود، مگر این‌که صریحاً رفتار Async انتخاب شده باشد.
+- Host Dispatch تنها یک اعتبارسنجی سطح ورودی نیست؛ مسیر اجرای Commandهای محصول و برخی دسترسی‌های Persistence/IO از آن عبور می‌کنند.
+
+**اثر قابل انتظار**
+- هر Handler کند یا مسدودشونده می‌تواند صف فرمان‌های UI، تعامل پنجره و پیام‌های Native را متوقف کند.
+- افزایش اندازه Request، کار سنگین Serialization/Database یا انتظار روی Lock ممکن است به Freeze قابل مشاهده تبدیل شود.
+- این گلوگاه با افزودن Async به UI یا React حل نمی‌شود؛ مرز Native Dispatch باید درست باشد.
+
+**تسک اصلاح**
+1. Host و Request را به مالکیت Thread-safe مناسب منتقل کنید و کار سنگین را از Main Thread خارج کنید.
+2. از Async Command به‌همراه Bounded Blocking Executor یا Worker Pool محدود استفاده کنید؛ صرفاً async fn کردن و اجرای مستقیم Host::handle روی Runtime Async کافی نیست.
+3. Admission Limit، Timeout، Cancellation و رفتار Queue Full را تعریف کنید؛ برای جلوگیری از ساخت نامحدود Job، ظرفیت و تعداد Worker ثابت باشد.
+4. پاسخ همچنان با Request ID اصلی Correlate شود و Companion Window همان محدودیت مجوز فعلی را حفظ کند.
+5. Commandهای واقعاً کوتاه Native را synchronous نگه دارید؛ انتقال همه چیز به Worker بدون نیاز نیز مطلوب نیست.
+
+**معیار پذیرش**
+- تست با Handler تأخیردار نشان دهد Window/Tray و Event Loop هنگام درخواست سنگین Responsive بمانند.
+- تعداد Worker و Queue محدود باشد؛ Shutdown و Cancel قابل آزمون باشند.
+- ترتیب و exactly-once بودن پاسخ هر Request حفظ شود.
+- قبل/بعد، p50/p95 زمان IPC و UI responsiveness ثبت شود.
+
+### BUG-031 — Event Forwarder با Polling ثابت و Global Event، برای Stream پرتعداد مناسب نیست
+**شدت: Moderate | اطمینان: بالا برای ساختار؛ نیازمند اندازه‌گیری برای اثر کارایی**
+
+**مکان**
+- ui/src-tauri/src/main.rs::EVENT_POLL_INTERVAL
+- ui/src-tauri/src/main.rs::start_event_forwarder
+- rust/kira_host/src/bootstrap.rs محل ساخت EventHub
+- ui/src/bridge/tauri-ipc.js::subscribeEvents
+
+**شواهد**
+- Event Forwarder هر ۲۰ میلی‌ثانیه Host::drain_events را Poll می‌کند؛ در حالت بدون Event نیز حدود ۵۰ بار در ثانیه بیدار می‌شود.
+- رویدادها با app.emit روی Global Event Channel فرستاده می‌شوند؛ در نتیجه به همه Listenerهای مربوط تحویل داده می‌شوند.
+- همین مسیر برای Eventهای سبک و همچنین Eventهای Stream/Chunk استفاده شده است.
+- مستندات Tauri Events را برای بار کم/Notification می‌داند؛ برای داده حجیم، Throughput بالا و ترتیب تضمین‌شده، Channel را توصیه می‌کند.
+
+**اثر قابل انتظار**
+- Polling ثابت هزینه Wake-up و تأخیر وابسته به Interval ایجاد می‌کند.
+- ارسال Chunkهای متعدد به‌شکل Global JSON Event ممکن است Serialization و Fan-out غیرضروری ایجاد کند و تضمین ترتیب پردازش Listenerهای Async را دشوار کند.
+- سطح دریافت Event از نیاز Companion گسترده‌تر است؛ فعلاً Companion در کد UI با Polling دوره‌ای کار می‌کند و Listener Stream ندارد، بنابراین این مورد به‌خودی‌خود اثبات افشای داده نیست.
+
+**تسک اصلاح**
+1. Eventهای Notification/State کم‌حجم را از Streamهای پرتعداد جدا کنید.
+2. برای Stream هر Request از Tauri Channel اختصاصی و Ordered استفاده کنید؛ Eventهای عمومی فقط برای اعلان‌های کم‌حجم باقی بمانند.
+3. Event Forwarder را با Signal/Wakeup قابل انتظار بیدار کنید، نه Sleep ثابت؛ اگر طراحی فعلی با اندازه‌گیری بهتر بود، تغییر Polling را انجام ندهید.
+4. Targeting پنجره و Scope مربوط به Character/Session/Request را در تحویل Event حفظ کنید.
+5. برای Queue Full، Event Lag، Reconnect و Resync سیاست صریح و متریک داشته باشید.
+
+**معیار پذیرش**
+- ترتیب Chunkها و Terminal Event در بار هم‌زمان حفظ شود.
+- Eventهای مربوط به Main Window به Listener پنجره Companion نشت نکنند.
+- Idle wake-up، Event lag و زمان تحویل قبل/بعد اندازه‌گیری شوند.
+- Notificationهای موجود و مسیر بازیابی بعد از Event Lag همچنان کار کنند.
+
+---
+
+## تسک‌های تفکیک فایل‌های بزرگ
+
+**قاعده اجرا:** تعداد خط به‌تنهایی دلیل شکستن فایل نیست. هدف، جداکردن مسئولیت‌هایی است که مرز تست/تغییر مستقل دارند. ابتدا استخراج Module داخلی در همان Crate/Package؛ Crate جدید، Runtime دوم یا Service موازی فقط با دلیل معماری و اندازه‌گیری پذیرفته است. Facade عمومی و رفتار فعلی تا پایان Migration حفظ شوند.
+
+### BUG-032 — تفکیک Settings به Schema، Service، Migration و Adapterهای مستقل
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/settings.rs — **3,886 خط، حدود 150.8 KB**
+
+**مسئولیت‌های فعلی در یک فایل**
+- Settings Schema، SettingSpec و Validation
+- Query/Catalog/Scope و Settings Service
+- JSON File Repository و Atomic Replace
+- SecretStore و SecretMaterial
+- DPAPI/Win32 FFI
+- Runtime Service، Locking و Event Publication
+
+**تسک اصلاح**
+- ماژول‌های داخلی جدا برای schema، validation، service، migration و Contractهای Secret بسازید.
+- Concrete File/DPAPI Adapter را هم‌زمان با BUG-029 به Host/Infrastructure منتقل کنید.
+- API فعلی SettingsHandle و یک Settings Owner حفظ شود؛ این Refactor نباید Owner یا فایل تنظیمات دومی بسازد.
+
+**معیار پذیرش**
+- تست Schema و Policy بدون فایل واقعی/DPAPI اجرا شود.
+- تست Repository و DPAPI در Adapter خودشان باشد.
+- Migration فایل تنظیمات، حفاظت Secret و Atomic Commit بدون تغییر رفتار باقی بمانند.
+
+### BUG-033 — کوچک‌سازی Application Adapter مربوط به Memory/Emotion بدون ایجاد Runtime دوم
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/memory_emotion.rs — **3,323 خط، حدود 125.3 KB**
+
+**مسئولیت‌های قابل تفکیک**
+- Emotion Recovery/Checkpoint و Lifecycle
+- Memory Queue و Observation Worker
+- History Backfill
+- Legacy Import/Sidecar Recovery
+- Character Scope و Composition مشترک
+- Error/Status و Handleهای عمومی
+
+**تسک اصلاح**
+- مرز داخلی emotion، memory، observation، backfill و recovery را به Submodule تبدیل کنید.
+- هر Engine فقط با Port/Handle مالک خودش فراخوانی شود؛ این فایل تنها Composition/Coordination لازم را نگه دارد.
+- Recovery، Shutdown و Queue را از نظر ترتیب و مالکیت State به‌صورت مستقل تست کنید.
+
+**معیار پذیرش**
+- برای Memory و Emotion هیچ Runtime، Store یا Worker موازی ساخته نشود.
+- تست‌های جداسازی Character و Recovery/Shutdown قبلی همچنان عبور کنند.
+- Public API فقط در صورت نیاز واقعی تغییر کند.
+
+### BUG-034 — تفکیک Chat Workspace و Settings Domain Panels در UI
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- ui/src/chat/ChatWorkspace.jsx — **1,806 خط، حدود 101.7 KB**
+- ui/packages/settings/src/domain-panels.tsx — **1,584 خط، حدود 78.6 KB**
+
+**شواهد و طرح**
+- برای Chat، تفکیک ConversationRail، MessageList، Composer و SidePanels از قبل در docs/ARCHITECTURE_DECISIONS_2026-12-14.md، ADR-004 پیشنهاد شده است؛ این تسک تصمیم جدید یا طراحی موازی نیست، بلکه پیگیری همان تصمیم در سورس است.
+- Domain Panels چندین گروه تنظیمات و فرم با State و عملیات متفاوت را در یک فایل جمع کرده است.
+
+**تسک اصلاح**
+- ADR-004 را با یک Component به‌ازای هر مسئولیت اجرا کنید؛ مالکیت Chat State واحد باقی بماند.
+- domain-panels.tsx را به Panelهای جدا برای Character، Provider/Route، Vision، Voice، News و سایر Domainهای موجود تقسیم کنید.
+- Hookهای ارتباط با API و Validation هر Panel در ماژول همان Domain قرار گیرند؛ SettingsDomainClient همچنان تنها Client قرارداد IPC باشد.
+- برای Chat، React Profiler قبل از تغییر و پس از آن گرفته شود؛ Buffer کردن Chunkها و Flush حداکثر در هر Animation Frame فقط در صورت حفظ قرارداد و نتیجه Profiling انجام شود.
+
+**معیار پذیرش**
+- UI Test، Typecheck و Build بدون Regression.
+- State هر Domain در یک Owner باشد و Panelها مستقیماً با Transport یا Host صحبت نکنند.
+- تعداد Re-render پیام‌های قبلی هنگام Stream با Profiler مقایسه و ثبت شود.
+
+### BUG-035 — تفکیک Voice Application و Host Adapter از ترکیب چند قابلیت
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/voice.rs — **1,661 خط، حدود 63.2 KB**
+- rust/kira_host/src/device.rs — **1,529 خط، حدود 65.4 KB**
+- ui/src/pages/VoicePage.jsx — **1,106 خط، حدود 55.5 KB**
+
+**مسئولیت‌های فعلی**
+- Voice Application: Session Lifecycle، Local TTS، Gemini Live، Profile Resolution، Route و Eventها.
+- Host Device Adapter: تنظیم و مسیر فایل مدل Piper/ASR، Gemini Live Setup، Vision/Eye commands، Device Diagnostics و ثبت Commandها.
+- UI Voice Page: Device Selection، Local Voice، Live Voice، تنظیمات و تست صدا.
+
+**تسک اصلاح**
+- Voice App را به Contract/Profile/Route، Local Session و Live Session/Lifecycle تفکیک کنید.
+- Host ثبت Commandهای Vision را از Voice/Device Configuration جدا کند؛ Device Config/Model Resolver از Command Registration مستقل شود.
+- Voice Page به Container و Component/Hookهای Device، Local TTS، Live Voice و Diagnostics شکسته شود.
+- Portهای موجود حفظ شوند؛ Host مالک Policy مدل یا Emotion نشود و UI مالک Device/Provider نباشد.
+
+**معیار پذیرش**
+- هر عملیات Voice از UI تا Host از Contract یکسان عبور کند.
+- Local و Live Voice همچنان یک Device Owner و یک Session Lifecycle داشته باشند.
+- تست انتخاب Device، تعویض Route، Cancel و Shutdown مستقل اجرا شوند.
+
+### BUG-036 — تفکیک Device Runtime، VAD و DSP با حفظ Real-Time Safety
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_voice_runtime/src/devices.rs — **1,217 خط، حدود 58.8 KB**
+- rust/kira_voice_runtime/src/vad.rs — **1,023 خط، حدود 45.3 KB**
+
+**مسئولیت‌های فعلی**
+- Device Enumeration/Descriptor و Metrics
+- Capture/Playback Queue و Buffer Pool
+- CPAL Callback و Device Lifecycle
+- Voice Activity Detection، Hysteresis، Endpointing
+- FFT/Band Meter و Spectral Noise Reduction
+
+**تسک اصلاح**
+- Device Discovery، Capture و Playback را در Submoduleهای داخلی جدا کنید.
+- VAD State Machine را از DSP Helperها (FFT/Band Meter/Noise Reduction) جدا کنید.
+- هیچ Lock، Allocation یا کار سنگین جدیدی به CPAL Callback منتقل نشود.
+- Ownership بافر، Queue ظرفیت‌دار، Sample Clock و Epoch/Cancellation حفظ شود.
+
+**معیار پذیرش**
+- تست‌های PCM Format، Overflow/Underrun، Device Switch و VAD Endpointing حفظ شوند.
+- Latency Callback و First Audio قبل/بعد اندازه‌گیری شود.
+- تمام عملیات سنگین بیرون Callback باقی بمانند.
+
+### BUG-037 — تفکیک Diagnostics و Crash Evidence از Worker، Model و Persistence
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/diagnostics.rs — **1,529 خط، حدود 58.4 KB**
+- rust/kira_app/src/crash_evidence.rs — **1,027 خط، حدود 39.9 KB**
+
+**تسک اصلاح**
+- Diagnostics را به Health Model/Probe Registry، Probe Worker، Event/History و Snapshot/Report تقسیم کنید.
+- Crash Evidence را به مدل و Sanitizer، Bounded Queue/Producer و Worker/Panic Hook تفکیک کنید.
+- Policyهای Privacy، Redaction و Queue Capacity در یک مالک باقی بمانند؛ Panic Hook سراسری یا Worker دوم ایجاد نشود.
+
+**معیار پذیرش**
+- Probe timeout، Worker panic، Queue Full، Shutdown و Redaction تست شوند.
+- Recordها و Eventهای حساس یا Prompt/Path/Secret افشا نکنند.
+- APIهای DiagnosticsHandle و CrashEvidenceHandle سازگار بمانند.
+
+### BUG-038 — تفکیک Research Session Policy از مدل Evidence و Cache
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/research.rs — **1,464 خط، حدود 54.7 KB**
+- مرتبط با BUG-028 و rust/kira_host/src/research_store.rs
+
+**مسئولیت‌های قابل تفکیک**
+- Research Scope و Limits
+- Session State Machine و Expiry/Pause
+- Search/Page Cache و Freshness
+- Evidence، Citation و Finding Validation
+- Repository Contract و Serialization/Recovery
+
+**تسک اصلاح**
+- فایل را به Submoduleهای Model/Limit، Session Lifecycle، Cache/Evidence و Validation تقسیم کنید.
+- Host SQLite Adapter را خارج از Domain نگه دارید.
+- پیوند Safe Fetch/SSRF فقط از مسیر صاحب مشخص در BUG-028 انجام شود؛ Research Session/Store دوم ساخته نشود.
+
+**معیار پذیرش**
+- State Machine و Budgetها بدون Network/SQLite قابل تست باشند.
+- Repository با Fake و SQLite Adapter تست یکسانی را اجرا کنند.
+- Persistence و Resume برای Character/Session حفظ شوند.
+
+### BUG-039 — تفکیک Chat Host Orchestration از Attachment، Approval و SQLite Schema
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_host/src/chat.rs — **1,415 خط، حدود 58.2 KB**
+- rust/kira_host/src/sqlite_store.rs — **1,049 خط، حدود 43.0 KB**
+
+**مسئولیت‌های فعلی**
+- Chat Host: Attachment Validation، ApprovalBoard، Worker/Deadline، Request Lifecycle، Stream و Host Event.
+- SQLite Store: Legacy Schema Migration، DDL، Conversation CRUD، Message Query، Paging و Transaction.
+
+**تسک اصلاح**
+- Chat Host را به Attachment Adapter، Approval Adapter، Request/Worker Lifecycle و Command Registration تقسیم کنید؛ ChatService و سیاست اصلی در یک Owner بمانند.
+- SQLite Store را به Schema/Migration، Conversation Queries و Message/Turn Persistence تقسیم کنید.
+- Transaction و replace_turn اتمیک حفظ شود؛ هیچ Adapter نباید با Decorator، رفتار اتمیک Repository را دور بزند.
+
+**معیار پذیرش**
+- تست‌های Chat، Attachment، Approval، Cancel و Single Terminal Event.
+- Migration از Schemaهای قدیمی و تمام داده‌ها با Backup/Restore تست شوند.
+- تست Fault Injection نشان دهد Replace/Append نیمه‌کاره Transcript را خراب نمی‌کند.
+
+### BUG-040 — تفکیک Character Profile Domain از Repository و Cleanup
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/character_profiles.rs — **1,405 خط، حدود 53.6 KB**
+
+**مسئولیت‌های فعلی**
+- CharacterProfile Model/Validation و Built-in Defaults
+- Registry Snapshot و CRUD
+- JSON File Repository و Corrupt Backup
+- FileSystemProfileDataCleaner و حذف داده‌های وابسته
+- Migration/Legacy Seeding
+
+**تسک اصلاح**
+- Model/Validation، Registry Service، Migration/Seed و Repository Port را از هم جدا کنید.
+- Concrete File Repository و Cleaner طبق BUG-029 به Host/Infrastructure منتقل شوند.
+- حذف Character فقط با Lifecycle و Data Cleanup مالک‌های واقعی انجام شود؛ این ماژول نباید مالک Chat/Memory/Emotion Storeها شود.
+
+**معیار پذیرش**
+- CRUD پروفایل با Fake Repository اجرا شود.
+- حذف کاراکتر، Backup/Restore و خطای Cleanup بدون حذف ناقص یا داده یتیم تست شوند.
+- Kira/Ren/Mika و شناسه فعال در یک مرجع معتبر باقی بمانند.
+
+### BUG-041 — تفکیک Brain Classification، Reply Review و Reflection
+**شدت: Minor | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/brain.rs — **1,271 خط، حدود 45.7 KB**
+
+**شواهد**
+- Classification/Decision، بررسی پاسخ و Safety Findingها، Model Reflection، Parser و مسیرهای Name/Memory Lookup در یک فایل قرار دارند.
+- بخش‌های مختلف، ورودی/خروجی و معیار تست مستقل دارند؛ در عین حال همگی باید یک Brain Policy باقی بمانند.
+
+**تسک اصلاح**
+- Submoduleهای classification، reply_review و reflection ایجاد کنید.
+- این ماژول Pure باقی بماند؛ Provider Routing، I/O و UI به آن منتقل نشوند.
+- API عمومی BrainDecision/Review/Reflection حفظ شود.
+
+**معیار پذیرش**
+- تست‌های Classification، False Positive/Negative Review و Reflection Parsing مستقل شوند.
+- تصمیم‌ها و Prompt/Response Contract قبلی تغییر نکند.
+
+### BUG-042 — انتقال Telemetry از Shared Kernel و شکستن Sink/Queue/Redaction
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira-core/src/telemetry.rs — **1,289 خط، حدود 48.9 KB**
+- rust/kira-core/src/lib.rs
+
+**شواهد**
+- این فایل علاوه بر Event Contract، Runtime Queue، Sink Installation، JSONL File Persistence، Redaction و Metrics را در یک ماژول دارد.
+- بخشی از آن جزئیات زیرساختی است و با Shared Kernel کوچک و مستقل از Infrastructure سازگار نیست.
+
+**تسک اصلاح**
+- فقط Type/Contractهای خنثی و ضروری در Core باقی بمانند.
+- Runtime Collector، Redaction Policy و File Sink به Diagnostics/Infrastructure منتقل شوند.
+- Writer و Queue واحد باقی بمانند؛ انتقال نباید Telemetry موازی یا از دست‌رفتن Event بسازد.
+
+**معیار پذیرش**
+- Domain Crateها برای ثبت رخداد به File/Thread/Sink Concrete وابسته نباشند.
+- Queue Full، Sink Failure، Shutdown و Secret Redaction تست شوند.
+- API اندازه‌گیری و Correlation ID فعلی حفظ شود.
+
+### BUG-043 — تفکیک Run Engine در Harness Core به اجزای داخلی با حفظ یک Run Authority
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_harness_core/src/engine.rs — **1,089 خط، حدود 39.9 KB**
+- rust/kira_harness_core/src/lib.rs
+- rust/kira_capability و rust/kira_kode مصرف‌کنندگان فعلی
+
+**شواهد**
+- فایل Engine علاوه بر RunState/Message/Call و Portها، Transitionها، Approval Persistence/Restore، Metrics، Budget و اجرای Model/Action را در یک فایل جمع کرده است.
+- معماری مصوب یک Run Execution Loop و یک Runtime Authority می‌خواهد؛ این Crate نباید به چند Agent Loop یا Scheduler تبدیل شود.
+
+**تسک اصلاح**
+- قراردادها و Modelها، State Transition/Validation، Approval Checkpoint و Engine Loop را در Submoduleهای داخلی جدا کنید.
+- یک Engine و یک RunStore باقی بماند؛ kira_app::Runtime مسئول Lifecycle سرویس‌های برنامه و این Engine مسئول Run Transition باشد، با مرز و واژگان مستند و بدون هم‌پوشانی مالکیت.
+- مسیر CapabilityBroker/Kode و Cancellation/Deadline با Contract تایپ‌شده حفظ شود.
+
+**معیار پذیرش**
+- تمام Transitionهای مجاز/غیرمجاز، Approval Replay، Restore، Timeout، Cancel و exactly-once Finalization تست شوند.
+- هیچ Loop یا RunStore دومی اضافه نشود.
+- وابستگی‌ها همچنان یک‌طرفه و بدون Cycle باشند.
+
+---
+
+## اولویت و ترتیب اجرای پیشنهادی
+
+1. **اولویت P0:** BUG-030 (خارج‌کردن Dispatch سنگین از Main Thread) و BUG-029 (اصلاح لایه‌بندی زیرساخت).
+2. **اولویت P1:** BUG-027 و BUG-028 (تصمیم و یکسان‌سازی Dependency Graph)، سپس BUG-031 (Event Transport).
+3. **اولویت P2 — تفکیک ماژول‌ها:** BUG-032 تا BUG-043؛ هر Refactor جداگانه، با تست و امکان Rollback. BUG-034 برای Chat باید با ADR-004 موجود هم‌راستا اجرا شود.
+4. BUG-026 باید پیش از Refactorهای گسترده انجام شود تا نقشه مالکیت معتبر باشد.
+
+**محدودیت کارایی:** هیچ Polling، Buffer، Worker، Cache یا Channel صرفاً به‌دلیل حدس تغییر نکند. برای Stream/UI/Voice، ابتدا Baseline و Profiler ثبت شود و بعد از تغییر همان سناریو دوباره اجرا شود. صرفاً کم‌کردن تعداد خط، افزایش تعداد Crate یا Async کردن تابع، به‌تنهایی بهینه‌سازی محسوب نمی‌شود.
+
+## منابع تحقیق معماری
+
+**مستندات رسمی**
+- Tauri v2 — <https://v2.tauri.app/develop/calling-rust/> — تفاوت Commandهای Sync/Async و اجرای Commandهای سنگین.
+- Tauri v2 — <https://v2.tauri.app/develop/calling-frontend/> — محدودیت Eventهای Global و توصیه Channel برای Stream مرتب و پرتعداد.
+- Cargo Book — <https://doc.rust-lang.org/cargo/reference/workspaces.html> — رفتار Workspace، default-members و Dependencyهای Workspace.
+- Tokio — <https://tokio.rs/tokio/tutorial/channels> — Message Passing، Queue ظرفیت‌دار و Backpressure.
+
+**مقایسه مخازن متن‌باز**
+- Zed — <https://github.com/zed-industries/zed> — تفکیک مسئولیت‌های محصول بزرگ به Crateهای حوزه‌ای؛ نمونه‌ای برای مرزهای پایدار، نه الگویی برای تقلید تعداد Crateها.
+- Lapce — <https://github.com/lapce/lapce> — Workspace کوچک‌تر با مرز App/Core/RPC/Proxy؛ نمونه‌ای برای حفظ Modular Monolith در محصولی با مقیاس محدودتر.
+
+**اصل تصمیم نهایی:** معماری Kira باید یک Modular Monolith با یک Rust Runtime، یک Host/Dispatcher، یک Event Authority و یک مالک برای هر داده باشد. اولویت با اصلاح Boundary و حذف مسیرهای موازی است؛ نه بازنویسی سراسری، Microservice یا ساخت Crateهای کوچک بدون نیاز واقعی.
