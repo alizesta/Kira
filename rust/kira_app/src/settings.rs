@@ -1627,7 +1627,7 @@ impl IntoEnvelope for SettingsError {
             Self::UnknownKey(_) => "settings.unknown_key",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
             | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
-            | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "settings.invalid",
+            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup => "settings.invalid",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "settings.denied",
             Self::FutureSchema(_) => "settings.future_schema",
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "settings.secret_unavailable",
@@ -1645,7 +1645,7 @@ impl IntoEnvelope for SettingsError {
             Self::UnknownKey(_) => "The requested setting is not available.",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
             | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
-            | Self::UnsupportedSecretSetting | Self::ResetTargetRequired | Self::UnknownGroup => "The settings request is invalid.",
+            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup => "The settings request is invalid.",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "The settings change is not authorized.",
             Self::FutureSchema(_) => "Settings were created by a newer application version.",
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "Secure credential storage is unavailable.",
