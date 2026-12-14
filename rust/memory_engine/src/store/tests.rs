@@ -326,3 +326,31 @@ fn idempotent_operation_and_message_marker_share_one_transaction() {
     drop(store);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn startup_resumes_pending_forget_before_any_backup_can_be_restored() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("kira-memory-pending-forget-{nonce}"));
+    let character = CharacterId::new("kira").unwrap();
+    let store = MemoryStore::open(&root, &character).unwrap();
+    let fact = store
+        .create_fact(&character, &fact_draft("must be forgotten"), 10)
+        .unwrap();
+    let database_path = store.database_path(&character).unwrap().to_path_buf();
+    store.checkpoint_and_backup(&character).unwrap();
+    drop(store);
+
+    let directory = database_path.parent().unwrap();
+    fs::write(directory.join("memory.forget-all.pending"), "20").unwrap();
+
+    let recovered = MemoryStore::open(&root, &character).unwrap();
+    assert!(recovered.get_fact(&character, &fact.id).unwrap().is_none());
+    assert!(backup_candidates(directory).unwrap().is_empty());
+    assert!(!directory.join("memory.forget-all.pending").exists());
+
+    drop(recovered);
+    fs::remove_dir_all(root).unwrap();
+}
