@@ -1,6 +1,7 @@
 //! MCP configuration schema and parser (KRP-024). The Host owns file access; this module owns the
-//! validated, transport-neutral configuration model. Secrets are never stored here: header and token
-//! values are read from the named environment variables at call time by the Host adapter.
+//! validated, transport-neutral configuration model. Secret values are never stored here: server
+//! env entries, header values and agent tokens contain environment-variable names only. The Host
+//! resolves those names at process/request time.
 //!
 //! A missing file is normal (feature unused). A broken file never panics; it yields an empty, fail-closed
 //! configuration plus an `error` string. Deliberate tightenings over the Python reader: a structurally
@@ -36,6 +37,7 @@ pub struct ServerConfig {
     pub command: String,
     pub url: String,
     pub args: Vec<String>,
+    /// Child environment key -> NAME of the host environment variable holding the value.
     pub env: BTreeMap<String, String>,
     pub cwd: String,
     /// header name -> NAME of the environment variable holding the value.
@@ -153,6 +155,31 @@ fn string_map(v: Option<&Value>) -> BTreeMap<String, String> {
     }
 }
 
+fn valid_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
+        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+}
+
+/// The config stores environment-variable names, never the values passed to a child process.
+fn environment_references(v: Option<&Value>) -> Option<BTreeMap<String, String>> {
+    match v {
+        None | Some(Value::Null) => Some(BTreeMap::new()),
+        Some(Value::Object(values)) => {
+            let mut out = BTreeMap::new();
+            for (key, value) in values {
+                let source = value.as_str()?.trim();
+                if !valid_env_name(key) || !valid_env_name(source) {
+                    return None;
+                }
+                out.insert(key.clone(), source.to_owned());
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 fn is_http(url: &str) -> bool {
     let low = url.to_ascii_lowercase();
     low.starts_with("http://") || low.starts_with("https://")
@@ -174,6 +201,7 @@ fn server(name: &str, raw: &Value) -> Option<ServerConfig> {
     if !url.is_empty() && !is_http(&url) {
         return None;
     }
+    let env = environment_references(raw.get("env"))?;
     let levels = match raw.get("levels") {
         Some(Value::Object(m)) => m
             .iter()
@@ -191,7 +219,7 @@ fn server(name: &str, raw: &Value) -> Option<ServerConfig> {
         command,
         url,
         args: strings(raw.get("args"), 40),
-        env: string_map(raw.get("env")),
+        env,
         cwd: text_or_empty(raw, "cwd"),
         headers_env: string_map(raw.get("headers_env")),
         allow: strings(raw.get("allow"), usize::MAX),
