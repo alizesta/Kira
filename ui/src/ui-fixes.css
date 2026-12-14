@@ -1,13 +1,16 @@
-/* Targeted fixes loaded after the theme stylesheets (titlebar order, chat list overflow, render cost). */
+/* Targeted UI fixes loaded last. */
 
-/* 1. Native titlebar: keep the brand left-to-right order and window controls at the top-right in RTL locales. */
+/* 1. Titlebar: brand on the left, window controls (minimize/maximize/close) on the right. */
 .kira-titlebar {
   direction: ltr;
 }
 
-/* 2. Conversation list: never scroll sideways; long titles truncate inside their row. */
+/* 2. Conversation list: fixed height that scrolls vertically only, never sideways. */
 .kira-conversation-list {
+  max-height: 260px;
   overflow-x: hidden;
+  overflow-y: auto;
+  flex: 0 0 auto;
 }
 .kira-conversation-row,
 .kira-conversation-select {
@@ -24,7 +27,34 @@
   white-space: nowrap;
 }
 
-/* 3. Render cost: remove the decorative blur from the background orbs and the most-repeated panels. */
+/* 3. Selection: replace the solid blue box with a neon outline. */
+.nav button.selected,
+.kira-conversation-row.is-active,
+.kira-character-tabs button.is-active {
+  background: transparent;
+  border-color: #35d9f2;
+  box-shadow: 0 0 6px rgba(53, 217, 242, 0.55), inset 0 0 8px rgba(53, 217, 242, 0.18);
+}
+.nav button.selected {
+  color: #e5f9ff;
+}
+
+/* 4. Smaller type in the chat workspace and sidebar. */
+.kira-chat-workspace,
+.layout--chat .nav {
+  font-size: 0.92em;
+}
+.kira-conversation-copy strong {
+  font-size: 0.56rem;
+}
+.kira-conversation-copy small {
+  font-size: 0.46rem;
+}
+.kira-rail-heading h2 {
+  font-size: 0.82rem;
+}
+
+/* 5. Render cost: remove the decorative blur from the background orbs and repeated panels. */
 .orb {
   filter: none;
 }
@@ -36,7 +66,7 @@
   background: rgba(17, 11, 36, 0.9);
 }
 
-/* 4. Long chat history: skip layout and paint for offscreen messages. */
+/* 6. Long chats: skip layout and paint for offscreen messages. */
 .kira-message {
   content-visibility: auto;
   contain-intrinsic-size: auto 72px;
