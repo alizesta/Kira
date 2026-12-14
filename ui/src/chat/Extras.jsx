@@ -4,13 +4,16 @@ import { Icon } from "../components/Icon.jsx";
 
 const WAVE = "M2 36C22 8 40 8 58 36S94 64 112 36 148 8 166 36 202 60 218 30";
 
-export function MoodCard({ fa, moodName, moodSub = "" }) {
+/** level: Kira's current emotional intensity, 0 (calm) to 1 (strong). Drives the wave's speed and height. */
+export function MoodCard({ fa, moodName, moodSub = "", level = 0.5 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const clamped = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0.5;
   return <GlassSurface className="kira-info-card kira-mood-card">
     <header className="kira-mood-head"><Icon name="cat" /><small>{fa ? "حال کیرا" : "Kira's Mood"}</small></header>
     <div className="kira-mood-row">
       <div className="kira-mood-text"><strong>{moodName}</strong>{moodSub && <span>{moodSub}</span>}</div>
-      <svg className="kira-wave" viewBox="0 0 220 72" preserveAspectRatio="none" aria-hidden="true">
+      <svg className="kira-wave" viewBox="0 0 220 72" preserveAspectRatio="none" aria-hidden="true"
+        style={{ "--wave-level": String(clamped) }}>
         <defs>
           <linearGradient id={"kw" + id} x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" stopColor="#7c3aed" stopOpacity=".2" />
