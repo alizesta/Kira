@@ -114,7 +114,9 @@ pub struct Host {
 impl Host {
     /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
-        Self::start_with_crash_evidence_sink(cfg, Arc::new(HostCrashEvidenceStderrSink))
+        kira_core::telemetry::measure_result("host", "startup", None, Vec::new(), || {
+            Self::start_with_crash_evidence_sink(cfg, Arc::new(HostCrashEvidenceStderrSink))
+        })
     }
 
     /// Start with a host-created Crash Evidence sink. The caller is responsible for opening the

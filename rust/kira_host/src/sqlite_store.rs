@@ -641,7 +641,9 @@ impl ChatStore for SqliteChatStore {
         role: &str,
         text: &str,
     ) -> Result<u64, String> {
-        self.insert(character, conversation, role, text, None)
+        kira_core::telemetry::measure_result("chat_store", "append", None, Vec::new(), || {
+            self.insert(character, conversation, role, text, None)
+        })
     }
 
     fn append_turn(
@@ -652,7 +654,9 @@ impl ChatStore for SqliteChatStore {
         text: &str,
         turn: &str,
     ) -> Result<u64, String> {
-        self.insert(character, conversation, role, text, Some(turn))
+        kira_core::telemetry::measure_result("chat_store", "append_turn", None, Vec::new(), || {
+            self.insert(character, conversation, role, text, Some(turn))
+        })
     }
 
     fn rewind_turn(
@@ -766,15 +770,16 @@ impl ChatStore for SqliteChatStore {
         conversation: &str,
         limit: usize,
     ) -> Result<Vec<Message>, String> {
-        let v = self
-            .messages(character, conversation, limit.max(1), 0)
-            .or_else(|err| {
-                if err == "unknown conversation" {
-                    Ok(vec![])
-                } else {
-                    Err(err)
-                }
-            })?;
+        let v = kira_core::telemetry::measure_result("chat_store", "recent", None, Vec::new(), || {
+            self.messages(character, conversation, limit.max(1), 0)
+                .or_else(|err| {
+                    if err == "unknown conversation" {
+                        Ok(vec![])
+                    } else {
+                        Err(err)
+                    }
+                })
+        })?;
         Ok(v.iter()
             .filter_map(|m| Some(Message::new(m["role"].as_str()?, m["content"].as_str()?)))
             .collect())
