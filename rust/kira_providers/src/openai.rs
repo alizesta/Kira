@@ -115,7 +115,10 @@ impl ModelProvider for OpenAiProvider {
         )?;
         let mut request = agent.post(&self.endpoint());
         if let Some(k) = &key {
-            request = request.set("Authorization", &format!("Bearer {k}"));
+            let authorization = crate::credential::SecretString::new(
+                format!("Bearer {}", k.as_str()),
+            );
+            request = request.set("Authorization", authorization.as_str());
         }
         let resp = request.send_json(body).map_err(map_error)?;
         let mut full = String::new();
