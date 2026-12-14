@@ -8,7 +8,7 @@ Scope: Rust-native Settings and Secrets for Kira's existing modular monolith. Th
 **Settings and Secrets are Rust-owned domains.** The installed application has no Python runtime; neither domain may be implemented in Python or duplicated in the React/Tauri shell. Keep one Rust Core and one Runtime owner. Do not add a process, service, crate or vault framework unless a measured or security requirement proves it necessary.
 
 - `kira_app::settings` owns the domain model, schema validation, setting scopes, revision semantics, authorization ports, migration policy, typed errors and the `SettingsService`.
-- `SettingsRepository` is the persistence port. The production Host adapter owns filesystem paths, bounded reads, atomic replacement, backup/recovery and platform-specific file behavior.
+- `SettingsRepository` is the persistence port. The production Host adapter owns filesystem paths, bounded reads, atomic replacement, backup/recovery and platform-specific file behavior. The concrete repository must not remain in the Application crate.
 - `SecretStore` is the OS-vault port. The production Windows Host adapter owns Credential Manager API calls. The Application domain must not depend on Win32 APIs or a concrete vault.
 - The Runtime composition root constructs exactly one Settings service and injects its repository, secret store, authorizer and event sink. No feature or UI component constructs a second writer.
 - Tauri commands are thin adapters. The React shell uses the typed Settings feature client and generated IPC contract; it never reads the settings file or calls a provider SDK directly.
