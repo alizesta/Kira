@@ -520,7 +520,8 @@ function ConnectionsPanel({
         ? (fa ? "اتصال و Credential به‌صورت امن ذخیره شد." : "Provider settings and credential saved securely.")
         : (fa ? "تنظیمات Provider ذخیره شد." : "Provider settings saved."));
     } catch (error) {
-      if (metadataSaved) {
+      const savedAnything = metadataSaved || (Boolean(newApiKey) && credentialSaved);
+      if (savedAnything) {
         await load().catch(() => undefined);
       }
       const message = errorMessage(error, fa);
@@ -528,6 +529,10 @@ function ConnectionsPanel({
         setStatus(fa
           ? `اطلاعات Provider ذخیره شد، اما کلید API ذخیره نشد؛ کلید در فرم باقی مانده است: ${message}`
           : `Provider details were saved, but the API key was not saved. The key remains in the form: ${message}`);
+      } else if (savedAnything) {
+        setStatus(fa
+          ? `تغییرات ذخیره شدند، اما بازخوانی فهرست Provider ناموفق بود: ${message}`
+          : `Changes were saved, but refreshing the provider list failed: ${message}`);
       } else {
         setStatus(message);
       }
