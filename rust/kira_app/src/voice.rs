@@ -3,7 +3,7 @@
 //! Exactly one session can own the microphone and speaker. Hardware is opened only
 //! on an explicit request; application startup/recovery never claims an audio device.
 use crate::crash_evidence::CrashEvidenceHandle;
-use crate::settings::{SettingsAuthorizer, SettingsError, SettingsHandle};
+use crate::settings::{SettingsError, SettingsHandle, SettingsReader};
 use kira_core::boundary::IntoEnvelope;
 use kira_voice_runtime::{
     resolve_voice_route, AudioError, AudioSpec, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
@@ -174,39 +174,52 @@ pub trait VoiceProfileProvider: Send + Sync {
     fn resolve_profile(&self, character_id: &str) -> Result<ResolvedVoiceProfile, VoiceError>;
 }
 
-pub struct SettingsVoiceProfileProvider<A> {
-    settings: SettingsHandle<A>,
+pub struct SettingsVoiceProfileProvider<R> {
+    settings: R,
 }
 
-impl<A> SettingsVoiceProfileProvider<A>
-where
-    A: SettingsAuthorizer + 'static,
-{
-    pub fn new(settings: SettingsHandle<A>) -> Self {
+impl<R: SettingsReader> SettingsVoiceProfileProvider<R> {
+    pub fn new(settings: R) -> Self {
         Self { settings }
     }
 }
 
-impl<A> VoiceProfileProvider for SettingsVoiceProfileProvider<A>
-where
-    A: SettingsAuthorizer + 'static,
-{
+impl<R: SettingsReader> VoiceProfileProvider for SettingsVoiceProfileProvider<R> {
     fn resolve_profile(&self, character_id: &str) -> Result<ResolvedVoiceProfile, VoiceError> {
         let character_id = character_id.trim().to_ascii_lowercase();
-        let (profile, default_engine, legacy_engine, rate, volume, default_model, cloud_model) =
-            self.settings
-                .with(|settings| {
-                    Ok((
-                        settings.get("character_voice", Some(&character_id))?,
-                        settings.get("default_tts_backend", None)?,
-                        settings.get("tts_engine", None)?,
-                        settings.get("voice_rate", None)?,
-                        settings.get("voice_volume", None)?,
-                        settings.get("local_voice_tts_model", None)?,
-                        settings.get("gemini_tts_model", None)?,
-                    ))
-                })
-                .map_err(VoiceError::Settings)?;
+        let keys = [
+            "character_voice",
+            "default_tts_backend",
+            "tts_engine",
+            "voice_rate",
+            "voice_volume",
+            "local_voice_tts_model",
+            "gemini_tts_model",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+        let values = self.settings
+            .get_many(&keys, Some(&character_id))
+            .map_err(VoiceError::Settings)?;
+        let value = |key: &str| values.get(key).cloned().unwrap_or(Value::Null);
+        let (
+            profile,
+            default_engine,
+            legacy_engine,
+            rate,
+            volume,
+            default_model,
+            cloud_model,
+        ) = (
+            value("character_voice"),
+            value("default_tts_backend"),
+            value("tts_engine"),
+            value("voice_rate"),
+            value("voice_volume"),
+            value("local_voice_tts_model"),
+            value("gemini_tts_model"),
+        );
 
         ResolvedVoiceProfile::from_settings(
             &character_id,
@@ -941,9 +954,9 @@ impl VoiceRuntimeService {
         self
     }
 
-    pub fn with_settings<A>(self, settings: SettingsHandle<A>) -> Self
+    pub fn with_settings<R>(self, settings: R) -> Self
     where
-        A: SettingsAuthorizer + 'static,
+        R: SettingsReader + 'static,
     {
         self.with_profile_provider(Arc::new(SettingsVoiceProfileProvider::new(settings)))
     }
