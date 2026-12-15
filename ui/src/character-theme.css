@@ -78,7 +78,7 @@
   box-shadow: 0 0 12px var(--kira-character-glow);
 }
 .kira-app .kira-side-people [data-character="kira"] em .kira-icon { color: oklch(78% .17 292); }
-.kira-app .kira-side-people [data-character="ren"] em .kira-icon { color: oklch(76% .17 25); }
+.kira-app .kira-side-people [data-character="ren"] em .kira-icon { color: var(--kira-character-accent-soft); }
 .kira-app .kira-side-people [data-character="mika"] em .kira-icon { color: oklch(82% .16 350); }
 
 /* Chat, messages, composer and action controls. */
@@ -121,7 +121,7 @@
   box-shadow: 0 0 16px var(--kira-character-glow);
 }
 .kira-app .kira-send-button.is-stop {
-  border-color: color-mix(in srgb, oklch(70% .19 25) 55%, transparent);
+  border-color: color-mix(in srgb, var(--kira-character-accent) 55%, transparent);
   background: linear-gradient(145deg, oklch(58% .2 350), oklch(42% .17 350));
 }
 .kira-app .kira-hero-actions button {
@@ -157,7 +157,7 @@
 .kira-app .kira-aiwu-card {
   --accent: var(--kira-accent);
 }
-.kira-app .kira-aiwu-card.kira-accent-ren { --accent: oklch(73% .16 25); }
+.kira-app .kira-aiwu-card.kira-accent-ren { --accent: var(--kira-character-accent); }
 .kira-app .kira-aiwu-card.kira-accent-mika { --accent: oklch(78% .16 350); }
 .kira-app .kira-emoji button,
 .kira-app .kira-neon-emoji {
