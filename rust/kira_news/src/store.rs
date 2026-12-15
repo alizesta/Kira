@@ -350,6 +350,7 @@ impl NewsStore {
             path: root.join("news.sqlite3"),
         };
         s.backup_before_revision_migration()?;
+        s.backup_before_metadata_migration()?;
         s.ensure_schema()?;
         s.backfill_story_identity()?;
         Ok(s)
@@ -374,6 +375,24 @@ impl NewsStore {
         Ok(())
     }
 
+    /// Preserve the v4 story/revision database before adding structured AIWU metadata.
+    fn backup_before_metadata_migration(&self) -> Result<(), String> {
+        if !self.path.is_file() { return Ok(()); }
+        let db = self.db()?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| e.to_string())?;
+        drop(db);
+        if version >= 5 { return Ok(()); }
+        let mut backup = self.path.with_extension("sqlite3.pre-opt058.bak");
+        if backup.exists() {
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?.as_millis();
+            backup = self.path.with_extension(format!("sqlite3.pre-opt058-{stamp}.bak"));
+        }
+        std::fs::copy(&self.path, backup).map_err(|e| format!("news metadata migration backup failed: {e}"))?;
+        Ok(())
+    }
+
     fn db(&self) -> Result<Connection, String> {
         let c = Connection::open(&self.path).map_err(|e| e.to_string())?;
         c.busy_timeout(std::time::Duration::from_secs(20))
@@ -385,7 +404,7 @@ impl NewsStore {
         let mut db = self.db()?;
         let current_version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0))
             .map_err(|e| e.to_string())?;
-        if current_version > 4 { return Err(format!("news database schema version {current_version} is newer than supported version 4")); }
+        if current_version > 5 { return Err(format!("news database schema version {current_version} is newer than supported version 5")); }
         let tx = db.transaction().map_err(|e| e.to_string())?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS news_items (
@@ -454,7 +473,7 @@ impl NewsStore {
                     .map_err(|e| e.to_string())?;
             }
         }
-        tx.pragma_update(None, "user_version", 4).map_err(|e| e.to_string())?;
+        tx.pragma_update(None, "user_version", 5).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     }
 
