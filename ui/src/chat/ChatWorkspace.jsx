@@ -13,6 +13,7 @@ import {
   appendUtf8WithinLimit,
   takeUtf8Prefix
 } from "./stream-buffer.js";
+import { stripInternalEmotionPrefix } from "./display-text.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -137,7 +138,7 @@ function normalizeMessage(item, index) {
   return {
     id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
     role,
-    text: originalText,
+    text: role === "assistant" ? stripInternalEmotionPrefix(originalText) : originalText,
     turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.turnId || item?.request_id || ""),
     attachments: normalizedAttachments,
     attachmentCount: normalizedAttachments.length || Number(metadata.attachment_count || item?.attachmentCount || 0) || (metadata.has_attachments ? 1 : 0),
@@ -300,7 +301,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
             {message.kind && message.kind !== "assistant" && <div className="kira-message__meta">
               <span className={"kira-message-kind kira-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : message.kind === "local" ? (locale === "fa" ? "محلی" : "Local") : (locale === "fa" ? "پیام سیستم" : "System")}</span>
             </div>}
-            <p dir="auto">{neonEmoji(message.text)}</p>
+            <p dir="auto">{neonEmoji(message.role === "assistant" ? stripInternalEmotionPrefix(message.text) : message.text)}</p>
             {message.attachments?.length > 0 ? <div className="kira-message-attachments">
               {message.attachments.map((attachment, attachmentIndex) => <span key={attachment.name + attachmentIndex}><Icon name="clip" /> {attachment.name}</span>)}
             </div> : message.attachmentCount > 0 ? <div className="kira-message-attachments"><span><Icon name="clip" /> {message.attachmentCount} {text.attachment}</span></div> : null}
