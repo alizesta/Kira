@@ -1,7 +1,7 @@
 //! One refresh cycle per character: collect feeds, keep the evidence, let the character model
 //! author posts, publish only model-authored posts bound to real sources. A failed editorial
 //! pass leaves the raw items hidden and retryable; raw source text is never published.
-use crate::collect::collect_character;
+use crate::collect::collect_character_detailed;
 use crate::fetch::Guard;
 use crate::posts::{build_prompts, parse_posts, prepare_posts};
 use crate::store::{NewsStore, Post, CHARACTERS};
@@ -244,7 +244,11 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
     /// Synchronous refresh of one character.
     pub fn refresh_character(&self, c: &str) -> RefreshReport {
         let now = (self.clock)();
-        let (items, mut errors) = collect_character(c, self.guard);
+        let collection = collect_character_detailed(c, self.guard, now);
+        let (items, mut errors) = (collection.items, collection.errors);
+        if let Err(error) = self.store.record_source_health(c, &collection.sources) {
+            errors.push(format!("source health persistence: {error}"));
+        }
         let mut count = 0;
         if let Err(e) = self.store.upsert_items(c, &items, "", now) {
             errors.push(format!("store: {e}"));
