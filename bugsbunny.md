@@ -14,11 +14,11 @@
 | BrainStateRepository | قفل سراسری با ۶۴ قفل hash-sharded جایگزین شد تا عملیات کاراکترهای مستقل غالباً موازی باشند؛ کنترل revision فایل حفظ شده است؛ تست عدم برخورد stripe برای Kira/Ren/Mika نیز اضافه شد. |
 | Host event drain | فاصله بیدارسازی worker از ۲۰ به ۱۰۰ میلی‌ثانیه تغییر کرد. |
 | Tauri event forwarder | polling worker از ۲۰ به ۵۰ میلی‌ثانیه تغییر کرد؛ forwarder در thread مستقل باقی می‌ماند و روی UI thread اجرا نمی‌شود. |
-| MicTestService | انتظار startup بیرون از قفل registry انجام می‌شود و هر ۵۰ms cancellation را بررسی می‌کند؛ `stop` حداکثر ۱ ثانیه برای پایان worker صبر می‌کند و در صورت گیرکردن native open، handle را detach می‌کند. پرچم `active` تا خروج واقعی worker باقی می‌ماند تا بازشدن هم‌زمان میکروفن دوم رخ ندهد؛ guard تکمیل حتی هنگام panic سیگنال می‌دهد. |
+| MicTestService | انتظار startup بیرون از قفل registry انجام می‌شود و هر ۵۰ms cancellation را بررسی می‌کند؛ `stop` حداکثر ۱ ثانیه برای پایان worker صبر می‌کند و در صورت گیرکردن native open، handle را detach می‌کند. پرچم `active` تا خروج واقعی worker باقی می‌ماند تا بازشدن هم‌زمان میکروفن دوم رخ ندهد؛ guard تکمیل حتی هنگام panic سیگنال می‌دهد.؛ اگر device-open پس از cancellation موفق شود، رخداد جعلی `Started` منتشر نمی‌شود. تست panic و device-open مسدود نیز اضافه شد. |
 | Model Install | timeout اتصال و read-idle هر دو از env قابل تنظیم‌اند: `KIRA_MODEL_DOWNLOAD_CONNECT_TIMEOUT_SECS` (پیش‌فرض ۱۰، بازه ۲ تا ۶۰ ثانیه) و `KIRA_MODEL_DOWNLOAD_READ_TIMEOUT_SECS` (پیش‌فرض ۳۰، بازه ۵ تا ۱۸۰ ثانیه). برای هر دو parser تست واحد اضافه شد. |
 | Tauri request IDs | در نبود/خطای `crypto.randomUUID()`، شناسه‌ها علاوه بر entropy تصادفی از sequence یکنواخت داخل runtime استفاده می‌کنند؛ تکرار هم‌زمان ساعت و `Math.random()` دیگر ID تکراری نمی‌سازد. تست regression برای این حالت اضافه شد. |
 | Voice events polling | فاصله poll از ۷۰۰ به ۱۵۰۰ میلی‌ثانیه افزایش یافت؛ event queue همچنان مستقل از status خوانده می‌شود چون رخدادهای یک‌باره‌ی transcription/install/mic در status جایگزین ندارند. |
-| Capture worker shutdown | grace period پایان worker از ۵۰۰ms به ۲۰۰۰ms افزایش یافت تا native capture روی Windows فرصت cleanup بیشتری داشته باشد؛ تست bounded shutdown از سقف ۳ ثانیه استفاده می‌کند. |
+| Capture worker shutdown | grace period پایان worker از ۵۰۰ms به ۲۰۰۰ms افزایش یافت تا native capture روی Windows فرصت cleanup بیشتری داشته باشد؛ تست stalled adapter سقف shutdown را زیر ۳ ثانیه نگه می‌دارد. |
 
 ## مواردی که در HEAD از قبل محافظت شده بودند
 
