@@ -519,6 +519,19 @@ mod runtime_diagnostics_tool_tests {
     use kira_app::diagnostics::{DiagnosticsRuntimeService, ProbeResult};
     use std::time::Duration;
 
+    #[test]
+    fn self_diagnostics_guidance_matches_persian_log_requests() {
+        assert!(RuntimeDiagnosticsTools::guidance_requested(
+            "از فایل های لاگت میتونی ببینی"
+        ));
+        assert!(RuntimeDiagnosticsTools::guidance_requested(
+            "Please show me Kira's crash logs"
+        ));
+        assert!(!RuntimeDiagnosticsTools::guidance_requested(
+            "سلام چه خبر"
+        ));
+    }
+
     fn tool_context(user_text: &str) -> ToolContext {
         ToolContext {
             character: "kira".to_owned(),
