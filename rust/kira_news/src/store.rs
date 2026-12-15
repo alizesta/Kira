@@ -1755,7 +1755,7 @@ mod revision_migration_tests {
         let store = NewsStore::open(directory.path()).unwrap();
         let db = Connection::open(&path).unwrap();
         let version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0)).unwrap();
-        assert_eq!(version,4);
+        assert_eq!(version,5);
         assert!(path.with_extension("sqlite3.pre-opt056.bak").is_file());
         let revisions: i64 = db.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='news_post_revisions'",
