@@ -2455,6 +2455,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn emotion_view_is_read_only_and_does_not_require_store_writes() {
+        let root = test_root("emotion-view-read-only");
+        let held = root.with_extension("held");
+        let mut service = EmotionService::new(
+            root.clone(),
+            profiles(),
+            HashMap::new(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        );
+        service.recover().unwrap();
+        service.start().unwrap();
+
+        let handle = service.handle();
+        let kira = CharacterId::new("kira").unwrap();
+
+        // Make the configured store path unwritable without disturbing the live runtime.
+        // A status projection must still succeed because it is a read-only in-memory snapshot.
+        fs::rename(&root, &held).unwrap();
+        fs::write(&root, b"not a directory").unwrap();
+        assert!(handle.view(&kira).is_ok());
+
+        fs::remove_file(&root).unwrap();
+        fs::rename(&held, &root).unwrap();
+        service.stop();
+        fs::remove_dir_all(root).unwrap();
+    }
+
     struct ConstantEmbedding;
 
     impl MemoryEmbeddingPort for ConstantEmbedding {
