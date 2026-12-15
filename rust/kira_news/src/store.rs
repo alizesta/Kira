@@ -1035,7 +1035,7 @@ impl NewsStore {
             kb.total_cmp(&ka)
         });
         let start = offset.min(posts.len());
-        let end = start.saturating_add(limit.clamp(1, 50)).min(posts.len());
+        let end = start.saturating_add(limit.clamp(1, 51)).min(posts.len());
         Ok(posts.into_iter().skip(start).take(end - start).collect())
     }
 
