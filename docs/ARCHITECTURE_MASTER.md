@@ -1,6 +1,8 @@
 # KIRA ARCHITECTURE MASTER ROADMAP
 
-**Historical snapshot — not the current as-built source.** Use [the current Rust/Tauri architecture](ARCHITECTURE.md) and the [active root tracker](../PROJECT_TRACKER.md). The following material is retained as a dated Python/PySide6 migration baseline.\n\n> **Migration-baseline notice (2026-12-08):** This document describes the former Python/PySide6 implementation and remains useful as a map of existing behavior during migration. It is not the final architecture. The approved target is [one Rust application core + one React Web UI + Tauri/WebView2](PLATFORM_REBUILD_ARCHITECTURE.md), tracked in [the active platform rebuild tracker](../PROJECT_TRACKER.md). The final product contains no Qt/PySide6 UI, legacy widget screen or required Python application runtime.
+**Historical snapshot — not the current as-built source.** Use [the current Rust/Tauri architecture](ARCHITECTURE.md) and the [active root tracker](../PROJECT_TRACKER.md). The following material is retained as a dated Python/PySide6 migration baseline.
+
+> **Migration-baseline notice (2026-12-08):** This document describes the former Python/PySide6 implementation and remains useful as a map of existing behavior during migration. It is not the final architecture. The approved target is [one Rust application core + one React Web UI + Tauri/WebView2](PLATFORM_REBUILD_ARCHITECTURE.md), tracked in [the active platform rebuild tracker](../PROJECT_TRACKER.md). The final product contains no Qt/PySide6 UI, legacy widget screen or required Python application runtime.
 
 
 **Historical snapshot date:** 2026-11-19  
