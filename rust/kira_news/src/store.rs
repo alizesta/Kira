@@ -980,11 +980,11 @@ mod story_evidence_store_tests {
         let now = 1_800_000_000.0;
         store.upsert_items("kira", &[observed_story(
             "OpenAI launches a major new model today", "https://a.example/story",
-            "Publisher A", "2026-12-15T10:00:00Z"
+            "Publisher A", "2027-01-15T10:00:00Z"
         )], "", now).unwrap();
         store.upsert_items("kira", &[observed_story(
             "OpenAI launches major new model today!", "https://b.example/story",
-            "Publisher B", "2026-12-15T11:00:00Z"
+            "Publisher B", "2027-01-15T11:00:00Z"
         )], "", now + 60.0).unwrap();
 
         let pending = store.unprocessed("kira", 8).unwrap();
@@ -1008,7 +1008,7 @@ mod story_evidence_store_tests {
         let now = 1_800_000_000.0;
         store.upsert_items("mika", &[observed_story(
             "Weather agency issues a major storm warning today", "https://a.example/weather",
-            "Weather Agency", "2026-12-15T10:00:00Z"
+            "Weather Agency", "2027-01-15T10:00:00Z"
         )], "", now).unwrap();
         let pending = store.unprocessed("mika", 8).unwrap();
         store.upsert_items("mika", &[NewItem {
@@ -1022,7 +1022,7 @@ mod story_evidence_store_tests {
         }], "", now + 10.0).unwrap();
         store.upsert_items("mika", &[observed_story(
             "Weather agency issues major storm warning today!",
-            "https://b.example/weather", "Another Publisher", "2026-12-15T11:00:00Z"
+            "https://b.example/weather", "Another Publisher", "2027-01-15T11:00:00Z"
         )], "", now + 20.0).unwrap();
         assert!(store.unprocessed("mika", 8).unwrap().is_empty());
     }
