@@ -186,6 +186,7 @@ pub fn fetch_conditional(
                 request = request.set("If-Modified-Since", modified);
             }
         }
+        let request_started = std::time::Instant::now();
         let resp = match request.call() {
             Ok(r) => r,
             Err(ureq::Error::Status(304, _)) => return Ok(FetchOutcome::NotModified),
@@ -197,13 +198,18 @@ pub fn fetch_conditional(
             }
             Err(ureq::Error::Transport(error)) => {
                 let message = error.to_string().to_ascii_lowercase();
-                if message.contains("timed out") || message.contains("timeout") {
+                let deadline_reached = std::time::Instant::now() >= deadline
+                    || request_started.elapsed() >= remaining.saturating_sub(Duration::from_millis(10));
+                if deadline_reached || message.contains("timed out") || message.contains("timeout") {
                     return Err("timeout".into());
                 }
                 return Err("unreachable".into());
             }
             Err(_) => return Err("unreachable".into()),
         };
+        if resp.status() == 304 {
+            return Ok(FetchOutcome::NotModified);
+        }
         if (300..400).contains(&resp.status()) {
             redirected = true;
             current = resolve_location(&current, resp.header("location").unwrap_or(""));
