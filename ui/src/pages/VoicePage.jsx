@@ -485,7 +485,7 @@ export default function VoicePage() {
           } catch (cause) {
             if (running) setError(cause instanceof Error ? cause.message : t.bridgeError);
           }
-        } else if (activeSession && now - lastStatusAt >= 1500) {
+        } else if (now - lastStatusAt >= (activeSession ? 1500 : 5000)) {
           lastStatusAt = now;
           try {
             const snapshot = normalizeVoiceStatus(await call("voice.status"));
