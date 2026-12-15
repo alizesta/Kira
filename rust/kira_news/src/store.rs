@@ -917,7 +917,18 @@ impl NewsStore {
         let rows = st
             .query_map(params![character, now, MAX_ITEMS_PER_CHARACTER], |r| {
                 let sources_json: String = r.get(16)?;
-                let sources: Vec<SourceEvidence> = serde_json::from_str(&sources_json).unwrap_or_default();
+                let sources: Vec<SourceEvidence> = serde_json::from_str::<Vec<serde_json::Value>>(&sources_json)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|source| {
+                        Some(SourceEvidence {
+                            url: source.get("url")?.as_str()?.to_owned(),
+                            source_label: source.get("source_label").and_then(serde_json::Value::as_str).unwrap_or("").to_owned(),
+                            publisher_key: source.get("publisher_key").and_then(serde_json::Value::as_str).unwrap_or("").to_owned(),
+                            published_at: source.get("published_at").and_then(serde_json::Value::as_str).unwrap_or("").to_owned(),
+                        })
+                    })
+                    .collect();
                 Ok(Post {
                     category: r.get(0)?,
                     title: r.get(1)?,
