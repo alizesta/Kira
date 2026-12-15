@@ -486,8 +486,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [restorableId, setRestorableId] = useState("");
   const isBusy = busy || activityActive;
   const supplementalMessages = useMemo(
-    () => [...kodeOutputs, ...localMessages],
-    [kodeOutputs, localMessages]
+    () => [...localMessages, ...kodeOutputs],
+    [localMessages, kodeOutputs]
   );
   const visibleMessages = useMemo(() => {
     const query = find.trim().toLowerCase();
@@ -936,8 +936,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setAttachments([]);
       setMessages([]);
       setKodeOutputs([]);
-        pendingKodeAnchorRef.current = null;
-        kodeRunAnchorsRef.current.clear();
+      pendingKodeAnchorRef.current = null;
+      kodeRunAnchorsRef.current.clear();
       setLocalMessages([]);
       await loadMessages(activeCharacterRef.current, id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
@@ -963,8 +963,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setAttachments([]);
       setMessages([]);
       setKodeOutputs([]);
-        pendingKodeAnchorRef.current = null;
-        kodeRunAnchorsRef.current.clear();
+      pendingKodeAnchorRef.current = null;
+      kodeRunAnchorsRef.current.clear();
       setLocalMessages([]);
       setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
       return true;
@@ -1163,6 +1163,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     setStatusMessage("");
     let conversationId = activeConversationRef.current;
     let replacementTurnId = "";
+    let kodeTurnId = "";
+    let kodeUserMessageId = "";
     try {
       if (!conversationId) {
         const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
@@ -1190,9 +1192,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         ...(typeof mime === "string" ? { mime } : {})
       }));
       const kodeMatch = /^\/kode\s+(.+?)\s*\|\s*([\s\S]+)$/i.exec(messageText.trim());
-      const kodeTurnId = kodeMatch && activeCharacterRef.current === "kira"
+      kodeTurnId = kodeMatch && activeCharacterRef.current === "kira"
         ? "kode-turn-" + Date.now().toString(36)
         : "";
+      kodeUserMessageId = kodeTurnId ? "kode-user-" + kodeTurnId : "";
       const optimistic = {
         id: "pending-" + Date.now(), role: "user", text: messageText,
         createdAt: kodeTurnId ? new Date().toISOString() : null, pending: true,
@@ -1219,6 +1222,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           characterId: "kira",
           sessionId: activeSessionRef.current
         };
+        setMessages(current => current.filter(item => item.id !== optimistic.id));
+        setLocalMessages(current => [...current, {
+          ...optimistic,
+          id: kodeUserMessageId,
+          pending: false
+        }]);
         pendingKodeAnchorRef.current = anchor;
         setBusy(false);
         try {
@@ -1259,6 +1268,16 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     } catch (cause) {
       setBusy(false);
       setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
+      if (kodeUserMessageId) {
+        setLocalMessages(current => current.filter(item => item.id !== kodeUserMessageId));
+      }
+      if (kodeTurnId) {
+        setKodeOutputs(current => current.filter(item => item.turnId !== kodeTurnId));
+        for (const [runId, anchor] of kodeRunAnchorsRef.current) {
+          if (anchor?.turnId === kodeTurnId) kodeRunAnchorsRef.current.delete(runId);
+        }
+        if (pendingKodeAnchorRef.current?.turnId === kodeTurnId) pendingKodeAnchorRef.current = null;
+      }
       setDraft(messageText);
       setError(cause instanceof Error ? cause.message : String(cause));
       if (replacementTurnId && activeConversationRef.current === conversationId) {
@@ -1571,8 +1590,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (result === false || result?.success === false) throw new Error(fa ? "انتقال گفتگو به سطل تأیید نشد." : "Core did not confirm moving the conversation to trash.");
       setConversations(current => current.filter(item => conversationIdOf(item) !== id));
       setKodeOutputs([]);
-        pendingKodeAnchorRef.current = null;
-        kodeRunAnchorsRef.current.clear();
+      pendingKodeAnchorRef.current = null;
+      kodeRunAnchorsRef.current.clear();
       setStatusMessage(text.conversationTrashed);
       closeDeleteDialog();
     } catch (cause) {
@@ -1755,7 +1774,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               {loadingOlderMessages ? (fa ? "در حال بارگذاری…" : "Loading…") : (fa ? "بارگذاری پیام‌های قدیمی‌تر" : "Load older messages")}
             </button>
           </div>}
-          {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
+          {messages.length === 0 && kodeOutputs.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {isBusy && <div className="kira-typing">{characterName} {fa ? "در حال نوشتن" : "is typing"}<i>●●●</i></div>}
           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
