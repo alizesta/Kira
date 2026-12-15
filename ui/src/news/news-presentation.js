@@ -31,7 +31,7 @@ export function getNewsSentiment(post) {
 function safeNewsErrorCode(value) {
   const raw = String(value || "").trim().slice(0, 80);
   if (!raw) return "";
-  return /^(?:http_\\d{3}|timeout|offline|unreachable|unsupported_scheme|port_not_allowed|address_is_not_allowed|bad_redirect|too_many_redirects|read_failed|too_large|fetch_failed|empty_document|document_too_large|unsafe_xml_declaration|malformed_xml|unsupported_feed_format)$/.test(raw)
+  return /^(?:http_\d{3}|timeout|offline|unreachable|unsupported_scheme|port_not_allowed|address_is_not_allowed|bad_redirect|too_many_redirects|read_failed|too_large|fetch_failed|fetch_capacity_timeout|fetch_limiter_poisoned|cache_miss_304|cancelled|empty_document|document_too_large|unsafe_xml_declaration|malformed_xml|unsupported_feed_format)$/.test(raw)
     ? raw
     : "fetch_failed";
 }
@@ -45,7 +45,7 @@ export function getNewsHealth(page) {
   const sources = Array.isArray(page?.source_health) ? page.source_health.slice(0, 100).map(source => ({
     sourceKey: String(source?.source_key || "").slice(0, 120),
     label: String(source?.source_label || "Unknown source").slice(0, 100),
-    status: ["success", "empty", "parse_error", "fetch_error"].includes(String(source?.status))
+    status: ["success", "empty", "parse_error", "fetch_error", "cancelled"].includes(String(source?.status))
       ? String(source.status)
       : "fetch_error",
     lastAttemptAt: Number.isFinite(Number(source?.last_attempt_at)) ? Number(source.last_attempt_at) : 0,
@@ -77,11 +77,11 @@ function safeNewsSource(source) {
   let url = "";
   try {
     const parsed = new URL(String(source.url || ""));
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") url = parsed.href;
+    if ((parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password) url = parsed.href;
   } catch { /* malformed external links are omitted */ }
   const label = String(source.label || source.source_label || "").trim().slice(0, 100);
   if (!url && !label) return null;
-  return { label, url, publishedAt: source.published_at ?? null };
+  return { label, url, publishedAt: typeof source.published_at === "string" ? source.published_at.slice(0, 80) : null };
 }
 
 /**
@@ -93,7 +93,10 @@ export function getNewsMetadata(post) {
   const rawSources = Array.isArray(value.sources)
     ? value.sources
     : Array.isArray(value.supporting_sources) ? value.supporting_sources : [];
-  const count = Number(value.corroboration_count);
+  const rawCount = value.corroboration_count;
+  const count = typeof rawCount === "number"
+    ? rawCount
+    : typeof rawCount === "string" && rawCount.trim() ? Number(rawCount) : Number.NaN;
   return {
     confidence: NEWS_CONFIDENCE.has(value.confidence) ? value.confidence : "",
     importance: NEWS_IMPORTANCE.has(value.importance) ? value.importance : "",
