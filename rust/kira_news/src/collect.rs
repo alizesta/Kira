@@ -41,7 +41,7 @@ fn to_item(s: &Source, f: FeedItem) -> NewItem {
 }
 
 fn safe_error_code(error: &str) -> String {
-    if matches!(error, "empty_document" | "document_too_large" | "unsafe_xml_declaration" | "malformed_xml") {
+    if matches!(error, "empty_document" | "document_too_large" | "unsafe_xml_declaration" | "malformed_xml" | "unsupported_feed_format") {
         return error.to_owned();
     }
     if matches!(error, "offline" | "unsupported_scheme" | "port_not_allowed" | "address is not allowed"
