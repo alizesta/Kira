@@ -753,6 +753,9 @@ where
     fn name(&self) -> &'static str { "settings" }
 
     fn recover(&mut self) -> Result<(), String> {
+        // Serialize initial snapshot publication with mutations and shutdown.
+        let _writer_order = self.writer_order.lock()
+            .map_err(|_| "settings writer-order lock is poisoned".to_owned())?;
         if self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?.is_some() {
             return Ok(());
         }
@@ -787,10 +790,13 @@ where
     }
 
     fn stop(&mut self) {
+        // Wait for any committed event batch to finish before invalidating reader snapshots.
+        let _writer_order = self.writer_order.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Ok(mut guard) = self.shared.lock() {
             let _ = guard.take();
         }
         *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        let _ = self.pending_events.take();
     }
 }
 
@@ -909,6 +915,11 @@ mod tests {
         assert_eq!(read_result.expect("snapshot read must not wait for writer").expect("read"), before);
         assert_eq!(handle.get("ui_font_scale", None).expect("published snapshot"), serde_json::json!(110));
         runtime.shutdown();
+        assert_eq!(
+            handle.get("ui_font_scale", None),
+            Err(SettingsError::NotReady),
+            "shutdown must invalidate the published snapshot"
+        );
     }
 
     struct SnapshotObservingSink {
