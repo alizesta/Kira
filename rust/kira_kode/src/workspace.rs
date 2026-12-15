@@ -32,7 +32,64 @@ impl From<std::io::Error> for WsError {
 }
 
 /// Fingerprint map: relative path → sha256 hex.
+
 pub type Snapshot = BTreeMap<String, String>;
+
+/// Pins every directory in a path's ancestry while a filesystem operation is in flight.
+/// Windows handles intentionally omit FILE_SHARE_DELETE, preventing an attacker from
+/// renaming/replacing a validated parent or swapping it for a junction before path use.
+struct ParentDirectoryGuard {
+    #[cfg(windows)]
+    _handles: Vec<fs::File>,
+}
+
+#[cfg(windows)]
+fn pin_directory_chain(root: &Path, relative: &Path) -> Result<ParentDirectoryGuard, WsError> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    fn open_directory(path: &Path) -> Result<fs::File, WsError> {
+        let mut options = OpenOptions::new();
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, deliberately not FILE_SHARE_DELETE.
+        // BACKUP_SEMANTICS permits directory handles; OPEN_REPARSE_POINT inspects the link itself.
+        options
+            .read(true)
+            .share_mode(0x0000_0001 | 0x0000_0002)
+            .custom_flags(0x0200_0000 | 0x0020_0000);
+        let handle = options.open(path)?;
+        let metadata = handle.metadata()?;
+        if !metadata.is_dir() || is_reparse_metadata(&metadata) {
+            return Err(WsError::Escape);
+        }
+        Ok(handle)
+    }
+
+    let mut handles = Vec::new();
+    handles.push(open_directory(root)?);
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        let name = match component {
+            Component::Normal(name) => name,
+            Component::CurDir => continue,
+            _ => return Err(WsError::Escape),
+        };
+        current.push(name);
+        // The pinned parent prevents this child entry being renamed after its handle is opened.
+        handles.push(open_directory(&current)?);
+    }
+    Ok(ParentDirectoryGuard { _handles: handles })
+}
+
+#[cfg(not(windows))]
+fn pin_directory_chain(_root: &Path, _relative: &Path) -> Result<ParentDirectoryGuard, WsError> {
+    Ok(ParentDirectoryGuard {})
+}
+
+fn pin_parent_directories(
+    root: &Path,
+    relative_file: &Path,
+) -> Result<ParentDirectoryGuard, WsError> {
+    pin_directory_chain(root, relative_file.parent().unwrap_or(Path::new("")))
+}
 
 #[cfg(windows)]
 fn reject_windows_reparse_components(root: &Path, relative: &Path) -> Result<(), WsError> {
@@ -172,6 +229,7 @@ impl Workspace {
 
     pub fn read(&self, rel: &str, max_bytes: u64) -> Result<String, WsError> {
         let p = self.resolve(rel)?;
+        let _parent_guard = pin_parent_directories(&self.root, Path::new(rel))?;
         let bytes = read_bounded_file(&p, max_bytes.min(MAX_FILE_BYTES))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
@@ -183,7 +241,8 @@ impl Workspace {
         let p = self.resolve(rel)?;
         let parent = p.parent().ok_or(WsError::Escape)?;
         fs::create_dir_all(parent)?;
-        // Re-check after creating parents so a newly introduced link cannot redirect writes.
+        // Hold the parent chain through temporary-file creation and atomic replacement.
+        let _parent_guard = pin_parent_directories(&self.root, Path::new(rel))?;
         self.resolve(rel)?;
 
         // CREATE_NEW prevents a pre-planted temp symlink/reparse point from redirecting the
@@ -258,6 +317,7 @@ impl Workspace {
 
     pub fn delete(&self, rel: &str) -> Result<(), WsError> {
         let p = self.resolve(rel)?;
+        let _parent_guard = pin_parent_directories(&self.root, Path::new(rel))?;
         if p == self.root {
             return Err(WsError::Escape);
         }
@@ -274,6 +334,8 @@ impl Workspace {
         let mut out = Vec::new();
         let mut stack = vec![self.root.clone()];
         while let Some(dir) = stack.pop() {
+            let relative_dir = dir.strip_prefix(&self.root).map_err(|_| WsError::Escape)?;
+            let _directory_guard = pin_directory_chain(&self.root, relative_dir)?;
             for entry in fs::read_dir(&dir)? {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -339,6 +401,8 @@ impl Workspace {
         let mut out = Snapshot::new();
         let mut stack = vec![self.root.clone()];
         while let Some(dir) = stack.pop() {
+            let relative_dir = dir.strip_prefix(&self.root).map_err(|_| WsError::Escape)?;
+            let _directory_guard = pin_directory_chain(&self.root, relative_dir)?;
             for entry in fs::read_dir(&dir)? {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -363,6 +427,11 @@ impl Workspace {
                             .strip_prefix(&self.root)
                             .unwrap_or(Path::new(&name)),
                     );
+                    let relative_file = entry
+                        .path()
+                        .strip_prefix(&self.root)
+                        .map_err(|_| WsError::Escape)?;
+                    let _parent_guard = pin_parent_directories(&self.root, relative_file)?;
                     let bytes = read_bounded_file(&entry.path(), MAX_FILE_BYTES)?;
                     let digest = Sha256::digest(bytes);
                     out.insert(rel, digest.iter().map(|b| format!("{b:02x}")).collect());
@@ -412,6 +481,27 @@ mod workspace_boundary_tests {
         assert_eq!(workspace.resolve(".git/config"), Err(WsError::Sensitive));
         assert_eq!(workspace.resolve(".git/hooks/pre-commit"), Err(WsError::Sensitive));
         assert_eq!(workspace.resolve(".GIT/config"), Err(WsError::Sensitive));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pinned_parent_cannot_be_renamed_until_operation_finishes() {
+        use super::pin_directory_chain;
+        use std::path::Path;
+
+        let root = tempfile::tempdir().expect("workspace root");
+        let parent = root.path().join("parent");
+        let moved = root.path().join("moved");
+        std::fs::create_dir(&parent).expect("create parent");
+
+        let guard = pin_directory_chain(root.path(), Path::new("parent"))
+            .expect("pin parent chain");
+        assert!(
+            std::fs::rename(&parent, &moved).is_err(),
+            "a pinned parent must not be renamed while an operation uses it"
+        );
+        drop(guard);
+        std::fs::rename(&parent, &moved).expect("rename after releasing guard");
     }
 
     #[cfg(unix)]
