@@ -355,6 +355,28 @@ mod worker_lifecycle_tests {
     }
 
     #[test]
+    fn offline_refresh_persists_per_source_and_character_health() {
+        let directory = tempfile::tempdir().expect("temporary news data directory");
+        let service = NewsService::open(
+            directory.path(),
+            Guard::offline(),
+            Arc::new(EmptyGenerator),
+            Arc::new(|| 1_800_000_000.0),
+        ).expect("open news service");
+
+        let report = service.refresh_character("ren");
+        assert!(!report.errors.is_empty());
+        let sources = service.store().source_health("ren").expect("read source health");
+        assert!(!sources.is_empty());
+        assert!(sources.iter().all(|source| source.status == "fetch_error"));
+        assert!(service.store().source_health("kira").unwrap().is_empty());
+        let health = service.store().character_health("ren", 1_800_000_000.0, 21_600.0)
+            .expect("aggregate character health");
+        assert_eq!(health.status, "degraded");
+        assert_eq!(health.failed_sources, health.source_count);
+    }
+
+    #[test]
     fn refresh_report_keeps_storage_errors_instead_of_silently_succeeding() {
         let directory = tempfile::tempdir().expect("temporary news data directory");
         let service = NewsService::open(
