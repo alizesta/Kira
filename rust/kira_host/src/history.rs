@@ -100,7 +100,6 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
     )?;
     let s = store.clone();
     d.register(
-    d.register(
         "chat.export_transcript",
         Box::new(move |r| {
             let character = text(r, "character_id")?;
