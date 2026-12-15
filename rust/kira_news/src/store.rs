@@ -386,6 +386,14 @@ impl NewsStore {
         let db = self.db()?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| e.to_string())?;
+        let (busy, log_frames, checkpointed): (i64, i64, i64) = db
+            .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(|e| format!("news migration WAL checkpoint failed: {e}"))?;
+        if busy != 0 || (log_frames >= 0 && checkpointed < log_frames) {
+            return Err("news migration backup refused: WAL checkpoint was incomplete".into());
+        }
         drop(db);
         if version >= 4 { return Ok(()); }
         let mut backup = self.path.with_extension("sqlite3.pre-opt056.bak");
@@ -404,6 +412,14 @@ impl NewsStore {
         let db = self.db()?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| e.to_string())?;
+        let (busy, log_frames, checkpointed): (i64, i64, i64) = db
+            .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(|e| format!("news metadata WAL checkpoint failed: {e}"))?;
+        if busy != 0 || (log_frames >= 0 && checkpointed < log_frames) {
+            return Err("news metadata backup refused: WAL checkpoint was incomplete".into());
+        }
         drop(db);
         if version >= 5 { return Ok(()); }
         let mut backup = self.path.with_extension("sqlite3.pre-opt058.bak");
