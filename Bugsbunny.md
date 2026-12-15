@@ -1127,3 +1127,40 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - این تسک بازنویسی سراسری Harness نیست؛ فقط مسیر Self-Observation و اتصال Evidence به Chat را اصلاح می‌کند.
 - لاگ‌های Provider/Server خارجی، Windows Event Viewer و فایل‌های دلخواه سیستم فقط در صورت وجود Capability صریح، مجاز و پیاده‌سازی‌شده قابل گزارش‌اند؛ نباید دسترسی موجود وانمود شود.
 - بهینه‌سازی باید با تست و اندازه‌گیری سربار Preflight اثبات شود، نه صرفاً کاهش خطوط کد یا افزودن Async/Worker.
+
+### BUG-045 — Chat UI فایل و Capture را به‌دلیل شناسه‌ساز تعریف‌نشده رد می‌کند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
+
+**مکان‌ها**
+- `ui/src/chat/ChatWorkspace.jsx:1067, 1134`
+
+**شواهد**
+- `requestSequence.current++` در مسیر ساخت شناسهٔ فایل پیوست و مسیر ساخت شناسهٔ Capture استفاده شده است.
+- در کل فایل هیچ تعریف، import یا مقداردهی برای `requestSequence` وجود ندارد؛ تنها دو ارجاع همین دو محل‌اند.
+- هر دو مسیر در زمان اجرا به `ReferenceError: requestSequence is not defined` می‌رسند. خطا در catch گرفته می‌شود، بنابراین فایل اضافه نمی‌شود و کاربر فقط پیام خطا می‌بیند.
+
+**اثر**
+- افزودن فایل از انتخاب‌گر، Drag & Drop یا Paste برای هر فایل متوقف می‌شود.
+- افزودن تصویر با Eye Capture نیز در مرحلهٔ ثبت پیوست متوقف می‌شود.
+
+**اصلاح و پذیرش**
+- یک شناسه‌ساز واقعی و یکتا با مالکیت Component تعریف کنید (یا از `crypto.randomUUID()` با fallback امن استفاده کنید) و هر دو مسیر را به آن متصل کنید.
+- تست رگرسیون برای فایل متنی، تصویر، چند فایل، Capture و عدم برخورد شناسه‌ها اضافه و اجرا شود.
+
+### BUG-046 — تست واحد ResponseTracker مقدار ناقص Frame::Final می‌سازد
+**شدت: Moderate | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از روی سورس**
+
+**مکان**
+- `rust/kira_chat/src/queue.rs:271`
+
+**شواهد**
+- Variant از نوع struct یعنی `Frame::Final` سه فیلد اجباری `content`، `status` و `truncated` دارد.
+- تست `response_tracker_emits_one_terminal_and_ignores_late_chunks` در مقدار مورد انتظار فقط دو فیلد اول را مقداردهی می‌کند و `truncated` را جا انداخته است؛ این یک خطای کامپایل Rust در زمان ساخت test target است.
+- Workflow ویندوز فعلی `cargo test` را برای `kira-chat` اجرا نمی‌کند؛ وابستگی آن به‌عنوان library در تست `kira-host`، تست‌های unit خود Crate را کامپایل نمی‌کند.
+
+**اثر**
+- اجرای مستقیم `cargo test -p kira-chat` با خطای ساخت تست متوقف می‌شود و این شکست در Workflow فعلی محصول پنهان می‌ماند.
+
+**اصلاح و پذیرش**
+- فیلد `truncated: false` را به مقدار مورد انتظار اضافه کنید.
+- `cargo test --manifest-path rust/Cargo.toml -p kira-chat` را اجرا کنید و پکیج را به پوشش CI مناسب اضافه کنید.
