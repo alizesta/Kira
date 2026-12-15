@@ -1568,3 +1568,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - در Drop، پایان عادی را با `exit_code: Some(0)` یا رویداد lifecycle جدا ثبت کنید؛ Panic را با وضعیت صریح abnormal ثبت کنید.
 - بهتر است فقط Panic/abnormal exit وارد Crash Evidence شود و lifecycle عادی در Telemetry بماند.
 - تست برای Drop عادی و unwinding: Normal نباید به‌عنوان Crash گزارش شود؛ Panic باید با kind و status قابل تشخیص ثبت شود.
+
+### BUG-067 — ExecutionBroker هنگام Cancel منتظر Adapter می‌ماند و Threadهای Timeoutشده را بدون مالکیت رها می‌کند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از منطق Broker**
+
+**مکان‌ها**
+- `rust/kira_capability/src/broker.rs:101-145` — `run_with_deadline`
+- `rust/kira_capability/src/broker.rs:205-229` — مدیریت Timeout/Cancelled در `execute`
+- `rust/kira_host/src/chat_tools.rs:370-430` — Adapterهای Diagnostics؛ پارامتر Cancel نادیده گرفته می‌شود.
+
+**Root Cause**
+- `run_with_deadline` با Cancel شدن درخواست فقط `worker_cancel=true` می‌کند، اما حلقه همچنان تا دریافت پاسخ یا پایان Deadline منتظر می‌ماند؛ مسیر فوری برای بازگشت Cancelled ندارد.
+- اگر Deadline برسد، تابع `None` برمی‌گرداند و JoinHandle Worker را نگه نمی‌دارد؛ Adapter غیرهمکار پس از Timeout به‌صورت Detached ادامه می‌دهد.
+- `RuntimeDiagnosticsAdapter::execute` نیز `cancel` را با نام `_cancel` نادیده می‌گیرد؛ بنابراین Health/File Read پس از Cancel یا Timeout می‌تواند ادامه پیدا کند.
+
+**اثر**
+- لغو Tool ممکن است تا پایان Adapter یا کل Deadline تأخیر داشته باشد؛ چت در وضعیت Cancelled سریع به پایان نمی‌رسد.
+- Adapterهای گیرکرده می‌توانند Threadهای Detached باقی بگذارند؛ اجرای درخواست‌های متعدد با Deadlineهای متفاوت می‌تواند منابع را مصرف کند و Single-flight فقط تا لحظهٔ Timeout محافظت می‌کند.
+
+**اصلاح و پذیرش**
+- قرارداد Adapter را صریح کنید: Cancel باید در تمام مسیرهای blocking رعایت شود و عملیات‌های فایل/Health باید cancellation-aware باشند.
+- Broker پس از Cancel باید وضعیت را سریع و قطعی تعیین کند؛ برای Worker غیرقابل‌قطع، مالکیت/ظرفیت محدود و سیاست reaping لازم است تا Threadهای Detached نامحدود نشوند.
+- برای Timeout نیز Workerهای باقی‌مانده باید در شمارندهٔ active باقی بمانند تا Single-flight و ظرفیت اجرا تا پایان واقعی رعایت شود.
+- تست Adapterهای cooperative و non-cooperative: Cancel سریع، Timeout، عدم رشد نامحدود Threadها، عدم اجرای موازی همان digest و حفظ نتیجهٔ terminal دقیقاً یک‌بار.
