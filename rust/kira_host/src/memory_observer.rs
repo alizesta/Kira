@@ -196,6 +196,10 @@ mod tests {
             .last_error()
             .unwrap()
             .is_some_and(|error| error.contains("not ready")));
+        // BUG-018: invalidation must not proceed when the observation worker cannot be flushed.
+        assert!(memory
+            .invalidate_messages(&CharacterId::new("kira").unwrap(), &["77".to_owned()])
+            .is_err());
         // BUG-017: replace_turn must reach the inner store's atomic override.
         assert_eq!(
             observing
