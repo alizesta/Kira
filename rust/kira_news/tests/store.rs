@@ -178,3 +178,48 @@ fn legacy_posts_receive_empty_metadata_and_character_scoped_provenance() {
     assert_eq!(ren[0].sources.len(), 1);
     assert!(store.list_posts("kira", 10, now).unwrap().is_empty());
 }
+
+
+#[test]
+fn v4_database_is_backed_up_before_additive_aiwu_metadata_migration() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("news_feed/news.sqlite3");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE news_items (
+            id INTEGER PRIMARY KEY, character_id TEXT NOT NULL, category TEXT NOT NULL,
+            title TEXT NOT NULL, summary TEXT NOT NULL, source TEXT NOT NULL, url TEXT NOT NULL,
+            image_url TEXT NOT NULL DEFAULT '', url_key TEXT NOT NULL,
+            published_at TEXT NOT NULL DEFAULT '', first_seen_at REAL NOT NULL,
+            expires_at REAL NOT NULL, region TEXT NOT NULL DEFAULT '',
+            is_post INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0,
+            story_key TEXT NOT NULL DEFAULT '');
+         INSERT INTO news_items(character_id,category,title,summary,source,url,image_url,url_key,
+            published_at,first_seen_at,expires_at,region,is_post,processed,story_key)
+         VALUES('ren','economy_markets','خبر قدیمی','خلاصه قدیمی','Publisher',
+            'https://legacy.example/story','','https://legacy.example/story','',100,9999999999,'',1,1,'');
+         PRAGMA user_version=4;"
+    ).unwrap();
+    drop(db);
+
+    let store = NewsStore::open(dir.path()).unwrap();
+    let backup = path.with_extension("sqlite3.pre-opt058.bak");
+    assert!(backup.is_file(), "v4 database backup must exist before metadata migration");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+    assert_eq!(version, 5);
+    for column in ["confidence", "importance", "sentiment", "update_state", "corroboration_count", "updated_at"] {
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('news_items') WHERE name=?1)",
+            [column], |row| row.get(0)
+        ).unwrap();
+        assert!(exists, "missing migrated column {column}");
+    }
+    let posts = store.list_posts("ren", 10, 200.0).unwrap();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].title, "خبر قدیمی");
+    assert_eq!(posts[0].confidence, "");
+    assert_eq!(posts[0].importance, "");
+    assert_eq!(posts[0].sources.len(), 1);
+}
