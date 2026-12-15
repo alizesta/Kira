@@ -1059,21 +1059,28 @@ impl NewsStore {
             })).map_err(|e| e.to_string())?;
             item.supporting_sources = sources.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
             if reviewed {
-                item.is_update = db.query_row(
-                    "SELECT EXISTS(
-                        SELECT 1 FROM news_story_evidence fresh
-                        WHERE fresh.character_id=?1 AND fresh.story_key=?2
-                          AND fresh.first_seen_at >= ?3 AND fresh.publisher_key!=''
-                          AND NOT EXISTS (
-                            SELECT 1 FROM news_story_evidence prior
-                            WHERE prior.character_id=fresh.character_id
-                              AND prior.story_key=fresh.story_key
-                              AND prior.publisher_key=fresh.publisher_key
-                              AND prior.first_seen_at < ?3
-                          )
-                    )",
-                    params![character, story_key, item_first_seen], |row| row.get::<_, bool>(0)
-                ).unwrap_or(false);
+                let fresh_source: Option<(String,String,String)> = db.query_row(
+                    "SELECT fresh.canonical_url,fresh.source_label,fresh.published_at
+                     FROM news_story_evidence fresh
+                     WHERE fresh.character_id=?1 AND fresh.story_key=?2
+                       AND fresh.first_seen_at >= ?3 AND fresh.publisher_key!=''
+                       AND NOT EXISTS (
+                         SELECT 1 FROM news_story_evidence prior
+                         WHERE prior.character_id=fresh.character_id
+                           AND prior.story_key=fresh.story_key
+                           AND prior.publisher_key=fresh.publisher_key
+                           AND prior.first_seen_at < ?3
+                       )
+                     ORDER BY fresh.first_seen_at DESC,fresh.canonical_url LIMIT 1",
+                    params![character,story_key,item_first_seen],
+                    |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?))
+                ).optional().map_err(|e| e.to_string())?;
+                if let Some((url,label,published_at)) = fresh_source {
+                    item.is_update = true;
+                    item.url = url;
+                    item.source_label = label;
+                    if !published_at.is_empty() { item.published_at = published_at; }
+                }
             }
         }
         let mut ranked = crate::ranking::rank_candidates(character, items, now);
