@@ -149,12 +149,14 @@ impl SherpaAsrEngine {
     /// Load the isolated recognizer and wait for its readiness handshake.
     /// This runs during ASR initialization, never on a device callback.
     pub fn warmup(&mut self) -> AudioResult<()> {
-        let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.commands.try_send(WorkerCommand::Warmup)
-            .map_err(|error| match error {
-                TrySendError::Full(_) => AudioError::QueueFull,
-                TrySendError::Disconnected(_) => AudioError::EngineFailure("ASR worker has stopped".to_owned()),
-            })?;
+        {
+            let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.commands.try_send(WorkerCommand::Warmup)
+                .map_err(|error| match error {
+                    TrySendError::Full(_) => AudioError::QueueFull,
+                    TrySendError::Disconnected(_) => AudioError::EngineFailure("ASR worker has stopped".to_owned()),
+                })?;
+        }
         match self.events.get().recv_timeout(READY_TIMEOUT + Duration::from_secs(5)) {
             Ok(RuntimeEvent::AsrReady) => Ok(()),
             Ok(RuntimeEvent::AsrError { code, message, .. }) => {
