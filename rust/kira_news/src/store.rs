@@ -357,16 +357,25 @@ impl NewsStore {
         for (id, character, category, title, url, published, source, stored_key) in rows {
             let (canonical, _) = canonical_url(&url);
             if canonical.is_empty() { continue; }
+            let mut matched_key = None;
+            if stored_key.is_empty() {
+                for existing in &known {
+                    if existing.0.as_str() == character.as_str()
+                        && compatible_categories(existing.1.as_str(), category.as_str())
+                        && same_story(
+                            existing.2.as_str(), existing.3.as_str(), existing.4.as_str(),
+                            title.as_str(), canonical.as_str(), published.as_str()
+                        )
+                    {
+                        matched_key = Some(existing.5.clone());
+                        break;
+                    }
+                }
+            }
             let key = if !stored_key.is_empty() {
                 stored_key
-            } else if let Some(existing) = known.iter().find(|(known_character, known_category, known_title, known_url, known_date, _)|
-                known_character == &character
-                    && compatible_categories(known_category, &category)
-                    && same_story(known_title, known_url, known_date, &title, &canonical, &published)
-            ) {
-                existing.5.clone()
             } else {
-                story_key_from_url(&canonical)
+                matched_key.unwrap_or_else(|| story_key_from_url(&canonical))
             };
             tx.execute("UPDATE news_items SET story_key=?1 WHERE id=?2 AND story_key=''", params![key, id])
                 .map_err(|e| e.to_string())?;
