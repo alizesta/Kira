@@ -91,3 +91,58 @@ fn prompts_treat_sources_as_data_and_carry_the_ids() {
         user.contains("\"id\":0") && user.contains("already_published") && user.contains("old")
     );
 }
+
+
+#[test]
+fn corroboration_counts_distinct_publishers_not_google_news_mirrors() {
+    use kira_news::store::SourceEvidence;
+    let mut source = src("https://news.google.com/rss/item/1", "gaming_news", "Reuters (Google News)");
+    source.supporting_sources = vec![
+        SourceEvidence {
+            url: "https://news.google.com/rss/item/1".into(),
+            source_label: "Reuters (Google News)".into(),
+            publisher_key: "publisher:reuters".into(),
+            published_at: "2026-12-15T10:00:00Z".into(),
+        },
+        SourceEvidence {
+            url: "https://news.google.com/rss/item/2".into(),
+            source_label: "Reuters (Google News)".into(),
+            publisher_key: "publisher:reuters".into(),
+            published_at: "2026-12-15T10:05:00Z".into(),
+        },
+    ];
+    let generated = vec![json!({
+        "source_ids":[0], "title":"خبر مهم", "body":"گزارش کوتاه",
+        "confidence":"confirmed", "sentiment":"neutral"
+    })];
+    let posts = prepare_posts(&[source.clone()], &generated).unwrap();
+    assert!(posts[0].summary.contains("گزارش‌شده"));
+    assert_eq!(posts[0].supporting_sources.len(), 2);
+
+    source.supporting_sources.push(SourceEvidence {
+        url: "https://apnews.com/article/1".into(),
+        source_label: "Associated Press".into(),
+        publisher_key: "publisher:associated press".into(),
+        published_at: "2026-12-15T10:10:00Z".into(),
+    });
+    let posts = prepare_posts(&[source], &generated).unwrap();
+    assert!(posts[0].summary.contains("تأییدشده"));
+    assert_eq!(posts[0].supporting_sources.len(), 3);
+}
+
+#[test]
+fn editorial_prompt_contains_bounded_source_provenance_for_grouped_story() {
+    use kira_news::store::SourceEvidence;
+    let mut source = src("https://reuters.com/story", "economy", "Reuters");
+    source.supporting_sources = (0..10).map(|index| SourceEvidence {
+        url: format!("https://publisher{index}.example/story"),
+        source_label: format!("Publisher {index}"),
+        publisher_key: format!("publisher:{index}"),
+        published_at: "2026-12-15T10:00:00Z".into(),
+    }).collect();
+    let (_, prompt) = build_prompts("ren", &[source], &[], "");
+    assert!(prompt.contains("supporting_sources"));
+    assert!(prompt.contains("Publisher 0"));
+    assert!(prompt.contains("Publisher 5"));
+    assert!(!prompt.contains("Publisher 6"));
+}
