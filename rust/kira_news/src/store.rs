@@ -754,6 +754,12 @@ impl NewsStore {
                         "conflicting_report" => "conflicting",
                         _ => "published",
                     };
+                    let display_state = match revision_type {
+                        "retraction" => "retracted",
+                        "correction" => "corrected",
+                        "conflicting_report" => "conflicting",
+                        _ => "updated",
+                    };
                     tx.execute(
                         "INSERT INTO news_story_state(character_id,story_key,status,revision_no,updated_at)
                          VALUES (?1,?2,?3,?4,?5)
@@ -786,7 +792,7 @@ impl NewsStore {
                                 update_state=?13,corroboration_count=MAX(corroboration_count,?14),updated_at=?15
                              WHERE id=?16",
                             params![r.0,r.1,visible_summary,r.3,r.4,r.5,r.6,r.7,clean(region,220),
-                                r.11,r.12,r.13,revision_type,r.15,now,post_id],
+                                r.11,r.12,r.13,display_state,r.15,now,post_id],
                         ).map_err(|e| e.to_string())?;
                     }
                 }
