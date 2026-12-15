@@ -19,7 +19,7 @@ use flate2::Compression;
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CAPTURE_PIXELS: usize = 16_777_216;
-const WORKER_STOP_TIMEOUT: Duration = Duration::from_millis(500);
+const WORKER_STOP_TIMEOUT: Duration = Duration::from_millis(2_000);
 
 #[derive(Clone, Debug)]
 pub struct CaptureResult {
@@ -898,7 +898,7 @@ mod tests {
         assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
         let began = std::time::Instant::now();
         Service::stop(&mut service);
-        assert!(began.elapsed() < Duration::from_secs(2));
+        assert!(began.elapsed() < Duration::from_secs(3), "shutdown must remain bounded after its 2s native-worker grace");
         let _ = release_tx.send(());
         let _ = request.join();
     }
