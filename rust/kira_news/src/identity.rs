@@ -1,0 +1,114 @@
+//! Conservative story identity and publisher-independence rules.
+use crate::store::{canonical_url, published_epoch};
+use std::collections::BTreeSet;
+
+const STOP: &[&str] = &["از","با","به","در","را","و","یا","برای","که","این","آن","یک","شد","شده","می","کند","کرد","کرده","است","هست","های","the","a","an","and","or","of","to","in","on","for","with","is","are","was","were","by","as","at","from"];
+
+fn normalized_char(c: char) -> Option<char> {
+    match c {
+        'ك' => Some('ک'), 'ي'|'ى' => Some('ی'),
+        '۰'..='۹' => char::from_u32('0' as u32 + c as u32 - '۰' as u32),
+        '٠'..='٩' => char::from_u32('0' as u32 + c as u32 - '٠' as u32),
+        '\u{064B}'..='\u{065F}'|'\u{0670}'|'\u{0640}' => None,
+        _ if c.is_alphanumeric() => Some(c.to_lowercase().next().unwrap_or(c)),
+        _ => Some(' '),
+    }
+}
+
+pub fn normalize_story_title(value: &str) -> String {
+    value.chars().filter_map(normalized_char).collect::<String>().split_whitespace()
+        .filter(|word| !STOP.contains(word)).collect::<Vec<_>>().join(" ")
+}
+
+fn tokens(value: &str) -> BTreeSet<String> {
+    normalize_story_title(value).split_whitespace()
+        .filter(|word| word.chars().count() >= 2).map(str::to_owned).collect()
+}
+
+/// Exact canonical URL always matches. Fuzzy title matching requires strong token overlap,
+/// an identifying token and publication times within 36 hours.
+pub fn same_story(lt: &str, lu: &str, lp: &str, rt: &str, ru: &str, rp: &str) -> bool {
+    let (lu, _) = canonical_url(lu);
+    let (ru, _) = canonical_url(ru);
+    if !lu.is_empty() && lu == ru { return true; }
+    let left = tokens(lt);
+    let right = tokens(rt);
+    if left.is_empty() || right.is_empty() { return false; }
+    let common = left.intersection(&right).count();
+    let union = left.union(&right).count();
+    let anchors = left.intersection(&right).filter(|token| token.chars().count() >= 4).count();
+    if common < 3 || anchors == 0 || common as f64 / union as f64 < 0.80 { return false; }
+    match (published_epoch(lp), published_epoch(rp)) {
+        (Some(a), Some(b)) => (a-b).abs() <= 36.0*3600.0,
+        _ => normalize_story_title(lt) == normalize_story_title(rt),
+    }
+}
+
+fn root_domain(host: &str) -> String {
+    let labels: Vec<&str> = host.trim_start_matches("www.").split('.').filter(|v| !v.is_empty()).collect();
+    if labels.len() < 2 { return host.to_owned(); }
+    let suffix = labels[labels.len()-2..].join(".");
+    if ["co.uk","org.uk","ac.uk","com.au","net.au","co.jp","com.br"].contains(&suffix.as_str()) && labels.len() >= 3 {
+        labels[labels.len()-3..].join(".")
+    } else { suffix }
+}
+
+/// Resolve Google News wrappers to their publisher label, not news.google.com.
+pub fn publisher_key(label: &str, url: &str) -> String {
+    if let Some(name) = label.trim().strip_suffix(" (Google News)") {
+        let key = normalize_story_title(name);
+        if !key.is_empty() { return format!("publisher:{key}"); }
+    }
+    let (_, host) = canonical_url(url);
+    let root = root_domain(&host);
+    if root.is_empty() { String::new() } else { format!("host:{root}") }
+}
+
+pub fn independent_publisher_count<'a>(sources: impl IntoIterator<Item=(&'a str,&'a str)>) -> usize {
+    sources.into_iter().map(|(label,url)| publisher_key(label,url))
+        .filter(|key| !key.is_empty()).collect::<BTreeSet<_>>().len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{independent_publisher_count, normalize_story_title, same_story};
+
+    #[test]
+    fn folds_persian_arabic_variants() {
+        assert_eq!(normalize_story_title("يک خبر، دربارهٔ كیرا!"), normalize_story_title("یک خبر دربارهٔ کیرا"));
+    }
+
+    #[test]
+    fn canonical_url_variants_match_even_when_titles_differ() {
+        assert!(same_story("One title","https://Example.com/story/?utm_source=x#top","",
+            "Other title","https://example.com/story",""));
+    }
+
+    #[test]
+    fn title_variants_match_only_with_close_dates() {
+        assert!(same_story("OpenAI launches a major new model today","https://a.example/1","2026-12-15T10:00:00Z",
+            "OpenAI launches major new model today!","https://b.example/2","2026-12-15T11:00:00Z"));
+        assert!(!same_story("OpenAI launches a major new model today","https://a.example/1","2026-12-15T10:00:00Z",
+            "OpenAI launches a major new model today","https://b.example/2","2026-12-18T10:00:00Z"));
+    }
+
+    #[test]
+    fn unrelated_generic_or_weakly_overlapping_headlines_do_not_match() {
+        assert!(!same_story("Government announces new policy for energy market","https://a.example/1","2026-12-15T10:00:00Z",
+            "Government announces new policy for education system","https://b.example/2","2026-12-15T10:30:00Z"));
+        assert!(!same_story("Breaking news today","https://a.example/1","2026-12-15T10:00:00Z",
+            "Breaking news today","https://b.example/2","2026-12-15T10:10:00Z"));
+    }
+
+    #[test]
+    fn google_news_mirrors_do_not_inflate_publishers() {
+        assert_eq!(independent_publisher_count([
+            ("Reuters (Google News)","https://news.google.com/rss/1"),
+            ("Reuters (Google News)","https://news.google.com/rss/2"),
+            ("Reuters","https://www.reuters.com/story")
+        ]), 1);
+        assert_eq!(independent_publisher_count([
+            ("Reuters","https://reuters.com/a"),("AP","https://apnews.com/b"),("Mirror","https://mirror.co.uk/c")
+        ]), 3);
+    }
+}
