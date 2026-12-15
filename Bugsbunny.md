@@ -1474,3 +1474,25 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - RoutedWavTtsEngine و Backendهای واقعی Kitten/Gemini Cloud را از طریق یک Factory واحد و موجود به VoiceRuntimeService تزریق کنید؛ هیچ TTS Scheduler موازی نسازید.
 - شرط capability باید هر دو نوع Factory را بررسی کند و Engine بدون Backend قابل انتخاب نباشد.
 - تست Host-level برای هر Engine: انتخاب در Settings → resolve profile → speak → synthesis event → playback؛ اگر Backend پیکربندی نشده، UI باید گزینه را غیرفعال/Unavailable نشان دهد، نه اینکه ذخیرهٔ موفق ولی اجرای ناموفق داشته باشد.
+
+### BUG-062 — Host Dispatch Timeout/Shutdown کار فعال را Cancel نمی‌کند و Runtime می‌تواند زودتر متوقف شود
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا**
+
+**مکان‌ها**
+- `ui/src-tauri/src/main.rs:34-39` — Timeout پاسخ ۹۰ ثانیه و Grace خاموشی ۵۰۰ms
+- `ui/src-tauri/src/main.rs:213-247` — `dispatch_host` پس از Timeout فقط پاسخ خطا می‌دهد؛ Job را Cancel نمی‌کند.
+- `ui/src-tauri/src/main.rs:735-747` — در صورت ناتمام‌ماندن Workerها پس از ۵۰۰ms، برنامه با وجود Workerهای فعال به `host.close()` و `runtime.shutdown()` ادامه می‌دهد.
+
+**Root Cause**
+- `recv_timeout` فقط انتظار Tauri برای پاسخ را محدود می‌کند؛ Job همچنان در Worker اجرا می‌شود و هیچ Cancellation Token یا Request Handle به آن متصل نیست.
+- هنگام Shutdown نیز اگر هر Worker در عملیات طولانی‌تر از ۵۰۰ms باشد، `wait_for_shutdown` مقدار false می‌دهد، اما Runtime بدون انتظار برای پایان/لغو آن Worker متوقف می‌شود.
+
+**اثر**
+- یک فرمان غیر-idempotent می‌تواند بعد از دریافت `request_timeout` همچنان اجرا شود؛ Retry کاربر ممکن است همان عملیات را دوباره اجرا کند.
+- Shutdown درحالی‌که Worker هنوز از Host/Services استفاده می‌کند می‌تواند با توقف Runtime تداخل داشته و باعث خطاهای دیرهنگام، وضعیت نیمه‌کاره یا Crash شود.
+
+**اصلاح و پذیرش**
+- برای هر Dispatch یک Request Context با Cancellation/Deadline مشترک ایجاد کنید؛ Timeout باید به خود عملیات منتقل شود، نه فقط به انتظار پاسخ.
+- برای فرمان‌هایی که امکان Cancel ندارند، پس از Timeout وضعیت `still_running`/request handle بدهید و Retry را idempotent یا deduplicated کنید.
+- Shutdown باید ابتدا پذیرش درخواست جدید را ببندد، درخواست‌های فعال را Cancel/Drain کند و تا پایان امن آن‌ها Runtime را متوقف نکند؛ اگر عملیات غیرقابل‌قطع است، ترتیب Shutdown باید آن را لحاظ کند.
+- تست با Handler کند: Timeout نباید باعث اجرای دوبارهٔ side effect شود؛ Shutdown نباید قبل از پایان/لغو Handler، Runtime را متوقف کند.
