@@ -1432,3 +1432,22 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - state ورودی طبق قرارداد مشخص Reset شود: `input_resampler.reset()`، `input_framer.clear()` و پاک‌سازی بافرهای موقت؛ رفتار برای barge-in و reconnect صریحاً تعریف شود.
 - Packetهای ورودی باید Epoch داشته باشند یا قبل از enqueue/ارسال با Epoch فعال اعتبارسنجی شوند تا بستهٔ قدیمی پس از Clear وارد Session جدید نشود.
 - تست deterministic: Framer را با یک Packet ناقص پر کنید، Reconnect/Epoch change انجام دهید، سپس نمونه‌های جدید را بدهید؛ هیچ sample قدیمی نباید در Packet جدید دیده شود.
+
+### BUG-060 — Gemini Live متن Transcript پاسخ قطع‌شده را به پاسخ بعدی می‌چسباند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_voice_live_bridge/src/transport.rs:572-589` — پردازش `serverContent.interrupted`
+- `rust/kira_voice_live_bridge/src/transport.rs:613-646` — جمع‌آوری و ارسال `output_transcript` فقط در `turnComplete`
+
+**Root Cause**
+- هنگام `interrupted=true`، خروجی صوتی و `output_assembler` پاک می‌شوند و Epoch افزایش می‌یابد، اما `output_transcript` و `output_language` پاک یا جدا نمی‌شوند.
+- این رشته‌ها فقط در `turnComplete` خالی می‌شوند. اگر turn قطع‌شده قبل از آن متن خروجی تولید کرده باشد، متن ناقص قبلی با Transcript پاسخ بعدی ترکیب و به‌عنوان یک پاسخ واحد منتشر می‌شود.
+
+**اثر**
+- Transcriptهای Gemini Live بعد از Barge-in ممکن است جملهٔ نیمه‌تمام پاسخ قبلی را به پاسخ جدید بچسبانند و متن/زیرنویس اشتباه نمایش دهند.
+
+**اصلاح و پذیرش**
+- در رخداد Interrupted، سیاست صریحی برای Transcript ناقص تعیین کنید: انتشار با وضعیت interrupted یا پاک‌سازی؛ متن پاسخ قطع‌شده نباید به turn بعدی منتقل شود.
+- `output_language` نیز همراه متن reset شود؛ ورودی کاربر جداگانه حفظ شود.
+- تست چند پیام outputTranscription، سپس interrupted، سپس پاسخ جدید و turnComplete اضافه شود؛ فقط متن turn جدید باید به‌عنوان پاسخ کامل منتشر شود.
