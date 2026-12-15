@@ -92,6 +92,55 @@ export default function MemoriesPage({ lang }) {
   const visibleItems = useMemo(() => filteredItems.slice(0, displayLimit), [filteredItems, displayLimit]);
   useEffect(() => { setDisplayLimit(100); }, [characterId, search, showArchived]);
 
+  const backfillHistory = async () => {
+    if (busy || !characterId) return;
+    setBusy(true);
+    setError("");
+    setStatus(fa ? "در حال واردکردن تاریخچه گفتگو…" : "Importing chat history…");
+    let processed = 0;
+    let newlyObserved = 0;
+    let pages = 0;
+    let hasMore = true;
+    try {
+      while (hasMore && pages < 20) {
+        const result = record(await memoryClient.backfillHistory(characterId, 250));
+        const pageProcessed = Number(result.processed || 0);
+        processed += Number.isFinite(pageProcessed) ? pageProcessed : 0;
+        const pageNew = Number(result.newly_observed || 0);
+        newlyObserved += Number.isFinite(pageNew) ? pageNew : 0;
+        pages += 1;
+        hasMore = result.has_more === true;
+        setStatus(fa
+          ? "تا اینجا " + processed + " پیام بررسی شد؛ " + newlyObserved + " مورد تازه وارد حافظه شد…"
+          : "Checked " + processed + " messages; " + newlyObserved + " new observations added…");
+        if (hasMore && pageProcessed === 0) {
+          throw new Error(fa
+            ? "واردکردن تاریخچه بدون پیشرفت متوقف شد؛ می‌توانی پس از رفع مشکل دوباره ادامه بدهی."
+            : "History backfill stopped without progress; retry after resolving the reported issue.");
+        }
+      }
+      await loadItems();
+      setStatus(hasMore
+        ? (fa
+          ? processed + " پیام پردازش شد. برای ادامه، دوباره واردکردن تاریخچه را انتخاب کن."
+          : processed + " messages processed. Run history import again to continue.")
+        : (fa
+          ? (processed === 0 ? "تاریخچه تازه‌ای برای واردکردن نبود." : processed + " پیام بررسی شد؛ " + newlyObserved + " حافظه تازه اضافه شد.")
+          : (processed === 0 ? "No new chat history to import." : processed + " messages checked; " + newlyObserved + " new memories added.")));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (fa ? "واردکردن تاریخچه ناموفق بود." : "Chat history could not be imported."));
+      if (processed > 0) {
+        setStatus(fa
+          ? processed + " پیام تا اینجا پردازش شد؛ اجرای بعدی از آخرین نقطه ثبت‌شده ادامه می‌دهد."
+          : processed + " messages were processed; the next run resumes from the last committed point.");
+      } else {
+        setStatus("");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const addNote = async event => {
     event.preventDefault();
     const text = draft.trim();
@@ -193,6 +242,7 @@ export default function MemoriesPage({ lang }) {
     <div className="kira-memories-toolbar">
       <GlassField aria-label={fa ? "جست‌وجو در حافظه‌ها" : "Search memories"} value={search} disabled={loading} onChange={event => setSearch(event.target.value)} placeholder={fa ? "جست‌وجو در حافظه‌ها…" : "Search memories…"} />
       <label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> {fa ? "نمایش بایگانی‌شده‌ها" : "Show archived"}</label>
+      <GlassButton tone="neutral" disabled={loading || busy || !characterId} onClick={() => void backfillHistory()}><Icon name="memories" size={16} /> {fa ? "واردکردن تاریخچه گفتگو" : "Import chat history"}</GlassButton>
       <GlassButton tone="neutral" disabled={loading || busy} onClick={() => void loadItems()}><Icon name="refresh" size={16} /> {fa ? "بازخوانی" : "Reload"}</GlassButton>
       <GlassButton tone="neutral" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetConversation(true)}>{fa ? "فراموش‌کردن حافظه گفتگو" : "Forget conversation"}</GlassButton>
       <GlassButton tone="neutral" className="kira-button-danger" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetAll(true)}>{fa ? "فراموش‌کردن همه" : "Forget all"}</GlassButton>
