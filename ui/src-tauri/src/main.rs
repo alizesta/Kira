@@ -557,22 +557,36 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if let Some(host) = window.app_handle().try_state::<Arc<Host>>() {
+                if let Some(pool) = window
+                    .app_handle()
+                    .try_state::<Arc<HostDispatchPool>>()
+                {
+                    // Never synchronously dispatch Host work from the native window callback.
+                    // Prevent close briefly, then apply the owner policy from the async runtime.
+                    api.prevent_close();
+                    let pool = Arc::clone(pool.inner());
+                    let app_handle = window.app_handle().clone();
+                    let closing_window = window.clone();
                     let request = serde_json::json!({
                         "protocol_version": 1,
                         "request_id": "native-close-policy",
                         "command": "settings.get",
                         "payload": { "keys": ["close_to_tray"] }
                     }).to_string();
-                    let response = host.handle(&request);
-                    let enabled = close_to_tray_enabled(&response);
-                    if enabled {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    } else if let Some(companion) = window.app_handle().get_webview_window("companion") {
-                        // The companion must not keep the process alive after the main window exits.
-                        let _ = companion.destroy();
-                    }
+                    tauri::async_runtime::spawn(async move {
+                        let response = dispatch_host(pool, request).await;
+                        if close_to_tray_enabled(&response) {
+                            let _ = closing_window.hide();
+                        } else {
+                            if let Some(companion) = app_handle.get_webview_window("companion") {
+                                // The companion must not keep the process alive after the main window exits.
+                                let _ = companion.destroy();
+                            }
+                            app_handle.exit(0);
+                        }
+                    });
+                } else if let Some(companion) = window.app_handle().get_webview_window("companion") {
+                    let _ = companion.destroy();
                 }
             }
         })
