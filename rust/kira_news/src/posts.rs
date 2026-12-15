@@ -40,7 +40,7 @@ pub fn build_prompts(
                        "url": cut(&source.url, 500)
                    })).collect::<Vec<_>>(),
                    "editorial_rank": s.ranking.as_ref().map(|rank| json!({
-                       "score": rank.total, "band": rank.band,
+                       "score": rank.total, "band": rank.band, "is_update_candidate": s.is_update,
                        "topic_fit": rank.topic_fit, "freshness": rank.freshness,
                        "source_reliability": rank.source_reliability,
                        "corroboration": rank.corroboration,
@@ -279,6 +279,7 @@ pub fn prepare_posts(sources: &[NewItem], generated: &[Value]) -> Result<Vec<New
             processed: true,
             supporting_sources: evidence,
             ranking: None,
+            is_update: false,
         });
         consumed.extend(selected.iter().map(|(i, _)| *i));
     }
