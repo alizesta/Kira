@@ -47,6 +47,10 @@ impl CancellationToken {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
     }
+
+    pub fn as_atomic(&self) -> &AtomicBool {
+        &self.cancelled
+    }
 }
 
 fn cached_feed(key: &str) -> Option<CachedFeed> {
