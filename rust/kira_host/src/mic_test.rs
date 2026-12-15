@@ -363,3 +363,34 @@ impl MicTestService {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::AssertUnwindSafe;
+
+    #[test]
+    fn startup_worker_guards_clear_active_before_signalling_completion_on_panic() {
+        let active = Arc::new(AtomicBool::new(true));
+        let (done_tx, done_rx) = mpsc::sync_channel(1);
+
+        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let _completion_guard = MicTestCompletionGuard(done_tx);
+            let _active_guard = MicTestActiveGuard(Arc::clone(&active));
+            panic!("simulated microphone startup panic");
+        }));
+
+        assert!(outcome.is_err());
+        assert!(!active.load(Ordering::Acquire));
+        assert_eq!(
+            done_rx.recv_timeout(Duration::from_secs(1)),
+            Ok(()),
+            "worker completion must be observable even during unwinding"
+        );
+    }
+
+    #[test]
+    fn mic_test_shutdown_grace_is_bounded() {
+        assert!(MIC_TEST_STOP_GRACE <= Duration::from_secs(1));
+    }
+}
