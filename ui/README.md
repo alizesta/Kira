@@ -19,7 +19,8 @@ Run from this directory:
 
 - `npm ci` — install the one committed dependency graph.
 - `npm run dev` — start the canonical Vite app on 127.0.0.1:5173.
-- `npm run build` — build the production frontend into `dist/`.
+- `npm run build` — build the production frontend into `dist/`; reuses the previous output when all frontend inputs and environment fingerprints are unchanged.
+- `npm run build:force` — bypass the frontend output cache and run a full Vite production build.
 - `npm run typecheck` — type-check shared packages and application TypeScript contracts.
 - `npm test` — run the Node built-in frontend regression suite.
 - `npm run tauri:dev` — start the Tauri desktop host against this Vite app.
