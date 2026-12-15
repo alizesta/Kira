@@ -9,7 +9,7 @@ import { call as callCore } from "./bridge/call.js";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
 import PerformanceProbe from "./performance/PerformanceProbe.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
-import ChatWorkspace from "./chat/ChatWorkspace.jsx";
+const ChatWorkspace = lazy(() => import("./chat/ChatWorkspace.jsx"));
 const CompanionWindow = lazy(() => import("./components/CompanionWindow.jsx"));
 
 const HomePage = lazy(() => import("./pages/HomePage.jsx"));
@@ -209,7 +209,7 @@ function AppContent() {
 
       {activePage === "aiwu" ? <Suspense fallback={<PageLoading fa={fa} />}><AIWUPage /></Suspense> :
         activePage === "home" ? <Suspense fallback={<PageLoading fa={fa} />}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
-        activePage === "chat" ? <ChatWorkspace locale={locale} onActiveCharacterChange={setActiveCharacterId} /> :
+        activePage === "chat" ? <Suspense fallback={<PageLoading fa={fa} />}><ChatWorkspace locale={locale} onActiveCharacterChange={setActiveCharacterId} /></Suspense> :
         activePage === "memories" ? <Suspense fallback={<PageLoading fa={fa} />}><MemoriesPage lang={locale} /></Suspense> :
         activePage === "projects" ? <Suspense fallback={<PageLoading fa={fa} />}><ProjectsPage lang={locale} /></Suspense> :
         activePage === "gallery" ? <Suspense fallback={<PageLoading fa={fa} />}><GalleryPage lang={locale} /></Suspense> :
