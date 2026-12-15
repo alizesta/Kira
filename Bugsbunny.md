@@ -1959,3 +1959,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Lifecycle اتصال باید به BodyStream متصل باشد و `close` بتواند Read درحال‌انتظار را واقعاً Abort کند؛ صرف Drop کردن Receiver کافی نیست.
 - Read Worker باید Deadline monotonic کلی را مستقل از Read Timeout رعایت کند و پس از Cancel/Deadline، اتصال و Thread را در Grace Period محدود جمع‌آوری کند.
 - تست Integration با سرور واقعی Slow-Drip: Fetch در Total Deadline برگردد، Worker/Connection نیز در مهلت کوتاه و قطعی خاتمه یابد؛ تکرار چندباره نباید تعداد Threadهای زنده را افزایش دهد.
+
+### BUG-086 — بستن MCP STDIO فقط Process اصلی را Kill می‌کند؛ Descendantهای دارای Pipe موروثی زنده می‌مانند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از مسیر Shutdown**
+
+**مکان‌ها**
+- `rust/kira_research/src/mcp/stdio.rs:58-117` — Spawn Child و Reader Threadهای stdout/stderr
+- `rust/kira_research/src/mcp/stdio.rs:222-230` — `StdioClient::close`
+- `rust/kira_research/src/mcp/stdio.rs:239-286` — حلقه‌های Read تا EOF
+
+**Root Cause**
+- `close()` فقط `self.child.kill()` و `wait()` را روی Process اصلی اجرا می‌کند؛ Process Tree/Job Object برای MCP Server ساخته نشده است.
+- Reader Threadها روی stdout و stderr تا EOF می‌خوانند. خود کد نیز تصریح می‌کند که Grandchild ممکن است Pipeها را به ارث ببرد و Threadها را بلاک نگه دارد؛ در نتیجه Join انجام نمی‌شود و فقط JoinHandleها Drop می‌شوند.
+- اگر MCP Server یک Process پس‌زمینه با handleهای موروثی ایجاد کرده باشد، Kill کردن والد نه آن Process را می‌بندد و نه EOF را تضمین می‌کند.
+
+**اثر**
+- Processهای فرزند MCP بعد از Disconnect/Shutdown می‌توانند باقی بمانند و Reader Threadهای detached نیز تا زمان بسته‌شدن Pipe زنده می‌مانند؛ تکرار اتصال/قطع می‌تواند منابع سیستم را انباشته کند.
+
+**اصلاح و پذیرش**
+- MCP child باید در Process Group/Windows Job Object با Kill-on-close اجرا شود و Shutdown تمام descendants را در Grace Deadline خاتمه دهد.
+- پس از خاتمهٔ Process Tree، Readerها باید EOF بگیرند و Join شوند؛ صرف Drop کردن JoinHandle معیار پاک‌سازی نیست.
+- تست Integration با MCP Server آزمایشی که Grandchild دارای stdout/stderr موروثی می‌سازد: پس از close هیچ descendant یا Reader Threadی باقی نماند.
