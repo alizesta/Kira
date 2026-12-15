@@ -6,22 +6,34 @@ use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 /// An Ollama look-alike whose whole reply is `content`.
-fn fake_model(content: &str) -> String {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", l.local_addr().unwrap());
+fn fake_model(content: &str, request_count: usize) -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
     let line = json!({"message": {"content": content}, "done": true}).to_string();
-    std::thread::spawn(move || {
-        for c in l.incoming().flatten() {
-            let mut c = c;
-            c.set_read_timeout(Some(Duration::from_millis(200))).ok();
-            let mut b = [0u8; 16384];
-            let _ = c.read(&mut b);
-            let _ = c.write_all(
+    let server = std::thread::spawn(move || {
+        for _ in 0..request_count {
+            let deadline = Instant::now() + Duration::from_secs(25);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(connection) => break connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("fake model did not receive expected request: {error}"),
+                }
+            };
+            stream.set_read_timeout(Some(Duration::from_millis(500))).ok();
+            let mut request = [0u8; 16384];
+            let _ = stream.read(&mut request);
+            stream.write_all(
                 format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{line}\n").as_bytes(),
-            );
+            ).expect("write fake model response");
         }
     });
-    url
+    (url, server)
 }
 
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
@@ -50,9 +62,11 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
         .upsert_items("kira", &[raw], "", now)
         .unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
-    cfg.ollama_url = fake_model(
+    let (model_url, model_server) = fake_model(
         r#"{"posts":[{"source_ids":[0],"title":"خبر تازه کیرا","body":"این خبر جزئیات تازه‌ای را درباره موضوع بازی گزارش می‌کند","confidence":"reported","sentiment":"neutral"}]}"#,
+        1,
     );
+    cfg.ollama_url = model_url;
     cfg.news_offline = true;
     let (h, mut rt) = Host::start(cfg).unwrap();
     assert_eq!(
@@ -86,6 +100,7 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
         .expect("Host news.list payload must match the canonical response contract");
     h.close();
     rt.shutdown();
+    model_server.join().expect("fake model server must exit after expected requests");
 }
 
 
@@ -111,9 +126,11 @@ fn ipc_refresh_and_list_keep_concurrent_character_feeds_isolated() {
     }
 
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
-    cfg.ollama_url = fake_model(
+    let (model_url, model_server) = fake_model(
         r#"{"posts":[{"source_ids":[0],"title":"گزارش تازه درباره موضوع","body":"این گزارش جزئیات تازه‌ای را درباره موضوع مورد بررسی ارائه می‌کند","confidence":"reported","sentiment":"neutral"}]}"#,
+        3,
     );
+    cfg.ollama_url = model_url;
     cfg.news_offline = true;
     let (host, mut runtime) = Host::start(cfg).unwrap();
 
@@ -158,6 +175,7 @@ fn ipc_refresh_and_list_keep_concurrent_character_feeds_isolated() {
 
     host.close();
     runtime.shutdown();
+    model_server.join().expect("fake model server must exit after expected requests");
 }
 
 
