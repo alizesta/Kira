@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getNewsHealth, getNewsSentiment } from "./news-presentation.js";
+import { getNewsHealth, getNewsMetadata, getNewsSentiment } from "./news-presentation.js";
 
 test("news sentiment prefers a valid explicit field", () => {
   assert.equal(getNewsSentiment({ sentiment: "positive", summary: "حس خبر: منفی" }), "positive");
@@ -58,4 +58,59 @@ test("news health defaults safely for legacy and malformed responses", () => {
   assert.equal(health.sources[0].label.length, 100);
   assert.equal(health.sources[0].errorCode, "fetch_failed");
   assert.equal(health.sources[0].errorCode.includes("private.example"), false);
+});
+
+
+test("news metadata exposes only explicit bounded structured fields", () => {
+  const metadata = getNewsMetadata({
+    confidence: "reported",
+    importance: "high",
+    sentiment: "positive",
+    update_state: "corrected",
+    corroboration_count: 3,
+    published_at: "2026-12-15T10:00:00Z",
+    updated_at: "2026-12-15T12:00:00Z",
+    supporting_sources: [
+      { source_label: "Publisher A", url: "https://news.example/story", published_at: "2026-12-15" },
+      { source_label: "Unsafe", url: "javascript:alert(1)" },
+      { source_label: "No URL" }
+    ]
+  });
+  assert.equal(metadata.confidence, "reported");
+  assert.equal(metadata.importance, "high");
+  assert.equal(metadata.sentiment, "positive");
+  assert.equal(metadata.updateState, "corrected");
+  assert.equal(metadata.corroborationCount, 3);
+  assert.equal(metadata.sources.length, 2);
+  assert.equal(metadata.sources[0].url, "https://news.example/story");
+  assert.equal(metadata.sources[1].url, "");
+});
+
+test("legacy posts do not receive inferred confidence, importance or revision metadata", () => {
+  const metadata = getNewsMetadata({
+    summary: "سطح اطمینان: تأییدشده\\nحس خبر: مثبت",
+    source: "Legacy publisher",
+    url: "https://legacy.example/story"
+  });
+  assert.equal(metadata.confidence, "");
+  assert.equal(metadata.importance, "");
+  assert.equal(metadata.sentiment, "");
+  assert.equal(metadata.updateState, "");
+  assert.equal(metadata.corroborationCount, null);
+  assert.deepEqual(metadata.sources, []);
+});
+
+test("news metadata rejects unknown enums and clamps source/corroboration bounds", () => {
+  const metadata = getNewsMetadata({
+    confidence: "certain",
+    importance: "breaking",
+    update_state: "deleted",
+    corroboration_count: 999999,
+    sources: Array.from({ length: 20 }, (_, i) => ({ label: `Source ${i}`, url: `https://source${i}.example/` }))
+  });
+  assert.equal(metadata.confidence, "");
+  assert.equal(metadata.importance, "");
+  assert.equal(metadata.updateState, "");
+  assert.equal(metadata.corroborationCount, 1000);
+  assert.equal(metadata.sources.length, 12);
 });
