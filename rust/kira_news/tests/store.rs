@@ -113,3 +113,68 @@ fn per_character_cap_keeps_the_newest() {
     s.record_refresh("ren", 5, "boom", 10.0).unwrap();
     assert_eq!(s.status("ren").unwrap(), (10.0, 5, "boom".to_owned()));
 }
+
+
+#[test]
+fn list_posts_returns_persisted_editorial_metadata_and_all_source_provenance() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = NewsStore::open(dir.path()).unwrap();
+    let now = 1_800_000_000.0;
+    let sources = vec![
+        SourceEvidence {
+            url: "https://publisher-a.example/story".into(),
+            source_label: "Publisher A".into(),
+            publisher_key: "publisher:a".into(),
+            published_at: "2027-01-15T10:00:00Z".into(),
+        },
+        SourceEvidence {
+            url: "https://publisher-b.example/story".into(),
+            source_label: "Publisher B".into(),
+            publisher_key: "publisher:b".into(),
+            published_at: "2027-01-15T10:01:00Z".into(),
+        },
+    ];
+    let mut post = item("https://publisher-a.example/story", "خبر مهم درباره بازی");
+    post.summary = "این خبر جزئیات تازه‌ای را درباره موضوع بازی گزارش می‌کند.\nسطح اطمینان: تأییدشده\nحس خبر: مثبت".into();
+    post.source_label = "Publisher A، Publisher B".into();
+    post.is_post = true;
+    post.confidence = "confirmed".into();
+    post.importance = "high".into();
+    post.sentiment = "positive".into();
+    post.update_state = "new".into();
+    post.corroboration_count = 2;
+    post.supporting_sources = sources;
+    store.upsert_items("kira", &[post], "", now).unwrap();
+
+    let posts = store.list_posts("kira", 10, now).unwrap();
+    assert_eq!(posts.len(), 1);
+    let post = &posts[0];
+    assert_eq!(post.confidence, "confirmed");
+    assert_eq!(post.importance, "high");
+    assert_eq!(post.sentiment, "positive");
+    assert_eq!(post.update_state, "new");
+    assert_eq!(post.corroboration_count, 2);
+    assert_eq!(post.sources.len(), 2);
+    assert_eq!(post.sources[1].publisher_key, "publisher:b");
+    assert!(post.updated_at >= now);
+    assert!(!post.story_key.is_empty());
+}
+
+#[test]
+fn legacy_posts_receive_empty_metadata_and_character_scoped_provenance() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = NewsStore::open(dir.path()).unwrap();
+    let now = 1_800_000_000.0;
+    let mut legacy = item("https://legacy.example/story", "خبر قدیمی");
+    legacy.is_post = true;
+    store.upsert_items("ren", &[legacy], "", now).unwrap();
+
+    let ren = store.list_posts("ren", 10, now).unwrap();
+    assert_eq!(ren.len(), 1);
+    assert_eq!(ren[0].confidence, "");
+    assert_eq!(ren[0].importance, "");
+    assert_eq!(ren[0].sentiment, "");
+    assert_eq!(ren[0].update_state, "new");
+    assert_eq!(ren[0].sources.len(), 1);
+    assert!(store.list_posts("kira", 10, now).unwrap().is_empty());
+}
