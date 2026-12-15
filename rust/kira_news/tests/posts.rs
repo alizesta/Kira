@@ -152,7 +152,7 @@ fn editorial_prompt_contains_bounded_source_provenance_for_grouped_story() {
 fn rejects_fabricated_numeric_claims_and_wrong_character_sources() {
     let source = src("https://a.example/1", "gaming_news", "IGN");
     let fabricated = vec![json!({
-        "source_ids":[0], "title":"خبر مهم", "body":"فروش به ۹۹۹ میلیون رسید",
+        "source_ids":[0], "title":"خبر مهم", "body":"این گزارش می‌گوید فروش به ۹۹۹ میلیون واحد رسیده است",
         "confidence":"reported", "sentiment":"neutral"
     })];
     assert!(prepare_posts(&[source.clone()], &fabricated).is_err());
