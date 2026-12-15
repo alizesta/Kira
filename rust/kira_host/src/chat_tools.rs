@@ -16,7 +16,7 @@ use kira_harness_core::engine::{ActionOutcome, ActionPort, Call};
 use kira_kode::agent::CapabilityActions;
 use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BACKEND};
 use kira_kode::workspace::Workspace;
-use serde_json::{json, Map};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -225,7 +225,7 @@ impl ToolFactory for CompositeToolFactory {
         if guidance.is_empty() {
             None
         } else {
-            Some(guidance.join("\\n\\n"))
+            Some(guidance.join("\n\n"))
         }
     }
 }
