@@ -196,6 +196,6 @@ fn prompt_source_ids_preserve_the_original_evidence_indices() {
     };
     let valid = src("https://valid.example/story", "gaming_news", "IGN");
     let (_, prompt) = build_prompts("kira", &[empty, valid], &[], "");
-    assert!(prompt.contains("\\\"id\\\":0"));
-    assert!(prompt.contains("\\\"id\\\":1"));
+    assert!(prompt.contains("\"id\":0"));
+    assert!(prompt.contains("\"id\":1"));
 }
