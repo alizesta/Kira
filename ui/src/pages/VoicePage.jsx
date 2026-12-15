@@ -116,6 +116,42 @@ const GEMINI_VOICES = [
   "Pulcherrima","Achird","Zubenelgenubi","Vindemiatrix","Sadachbia","Sadaltager","Sulafat"
 ];
 
+function createSerializedIpcClient(transport) {
+  let tail = Promise.resolve();
+  let pendingCount = 0;
+  const inFlight = new Map();
+
+  return {
+    get pendingCount() { return pendingCount; },
+    call(command, payload = {}) {
+      let key;
+      try {
+        key = String(command) + ":" + JSON.stringify(payload);
+      } catch (_) {
+        key = null;
+      }
+      if (key && inFlight.has(key)) return inFlight.get(key);
+
+      pendingCount += 1;
+      const execute = () => transport(command, payload);
+      const request = tail.then(execute, execute);
+      tail = request.then(() => undefined, () => undefined);
+      if (key) inFlight.set(key, request);
+      request.then(
+        () => {
+          pendingCount = Math.max(0, pendingCount - 1);
+          if (key && inFlight.get(key) === request) inFlight.delete(key);
+        },
+        () => {
+          pendingCount = Math.max(0, pendingCount - 1);
+          if (key && inFlight.get(key) === request) inFlight.delete(key);
+        }
+      );
+      return request;
+    }
+  };
+}
+
 function record(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -236,6 +272,10 @@ export default function VoicePage() {
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [profileMessage, setProfileMessage] = useState("");
+  const statusRef = useRef(status);
+  const micTestRef = useRef(micTest);
+  statusRef.current = status;
+  micTestRef.current = micTest;
 
   useEffect(() => {
     setSampleText(current => current || t.sampleText);
@@ -296,7 +336,7 @@ export default function VoicePage() {
   }, [t.bridgeError]);
 
   useEffect(() => {
-    const api = { call: (command, payload = {}) => callCore(command, payload) };
+    const api = createSerializedIpcClient(callCore);
     clientRef.current = api;
     setClientReady(true);
     void load(api);
@@ -362,114 +402,145 @@ export default function VoicePage() {
     }
   }, [call, settings, t.hotplug]);
 
+  // One deadline-driven scheduler owns Voice telemetry polling. IPC calls are
+  // serialized/coalesced by the client, so a slow bridge never accumulates timer work.
   useEffect(() => {
     if (!clientReady) return undefined;
-    let active = true;
-    let pollInFlight = false;
-    const pollVoice = async () => {
-      if (!active || pollInFlight || document.visibilityState === "hidden") return;
-      pollInFlight = true;
+
+    let running = true;
+    let inFlight = false;
+    let timer = null;
+    let lastEventsAt = 0;
+    let lastDevicesAt = 0;
+    let lastStatusAt = 0;
+    let lastLevelsAt = 0;
+
+    const schedule = delay => {
+      if (!running) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => { void pump(); }, delay);
+    };
+
+    const pollVoiceEvents = async () => {
+      const result = await call("voice.events", { limit: 32 });
+      if (!running) return;
+      const batch = normalizeVoiceEvents(result);
+      if (!batch.length) return;
+
+      setEvents(previous => [...batch.slice().reverse(), ...previous].slice(0, 30));
+      for (const item of batch) {
+        const details = record(item.details);
+        const kind = String(item.kind || item.type || "");
+        if (kind === "CallState" && typeof details.muted === "boolean") {
+          setMuted(details.muted);
+        } else if (kind === "FileTranscriptionCompleted") {
+          setTranscribing(false);
+          setTranscript(String(item.text || details.transcript || ""));
+          setError("");
+        } else if (kind === "FileTranscriptionFailed") {
+          setTranscribing(false);
+          setError(String(item.message || details.message || "WAV transcription failed."));
+        } else if (kind === "ModelInstallStarted") {
+          setModelInstalling(true);
+        } else if (kind === "ModelInstallCompleted") {
+          setModelInstalling(false);
+          void load();
+        } else if (kind === "ModelInstallFailed") {
+          setModelInstalling(false);
+          setError(String(item.message || details.message || "Model installation failed."));
+        } else if (kind === "Stopped" && details.source === "mic_test") {
+          setMicTest(false);
+        }
+      }
+    };
+
+    const pump = async () => {
+      if (!running) return;
+      if (document.visibilityState === "hidden") {
+        schedule(1000);
+        return;
+      }
+      if (inFlight || (clientRef.current && clientRef.current.pendingCount > 0)) {
+        schedule(50);
+        return;
+      }
+
+      inFlight = true;
+      const now = Date.now();
+      const currentStatus = statusRef.current;
+      const activeSession = Boolean(
+        currentStatus?.capture_active ||
+        currentStatus?.voice_session_active ||
+        currentStatus?.speaker_active ||
+        currentStatus?.mic_test_active ||
+        micTestRef.current
+      );
+
       try {
-        const result = await call("voice.events", { limit: 32 });
-        if (!active) return;
-        const batch = normalizeVoiceEvents(result);
-        if (batch.length) {
-          setEvents(previous => [...batch.slice().reverse(), ...previous].slice(0, 30));
-          for (const item of batch) {
-            const details = record(item.details);
-            const kind = String(item.kind || item.type || "");
-            if (kind === "CallState" && typeof details.muted === "boolean") {
-              setMuted(details.muted);
-            } else if (kind === "FileTranscriptionCompleted") {
-              setTranscribing(false);
-              setTranscript(String(item.text || details.transcript || ""));
-              setError("");
-            } else if (kind === "FileTranscriptionFailed") {
-              setTranscribing(false);
-              setError(String(item.message || details.message || "WAV transcription failed."));
-            } else if (kind === "ModelInstallStarted") {
-              setModelInstalling(true);
-            } else if (kind === "ModelInstallCompleted") {
-              setModelInstalling(false);
-              void load();
-            } else if (kind === "ModelInstallFailed") {
-              setModelInstalling(false);
-              setError(String(item.message || details.message || "Model installation failed."));
-            } else if (kind === "Stopped" && details.source === "mic_test") {
-              setMicTest(false);
+        // Events and state snapshots take priority over the high-frequency meter.
+        if (now - lastEventsAt >= 700) {
+          lastEventsAt = now;
+          try {
+            await pollVoiceEvents();
+          } catch (cause) {
+            if (running) setError(cause instanceof Error ? cause.message : t.bridgeError);
+          }
+        } else if (activeSession && now - lastStatusAt >= 1500) {
+          lastStatusAt = now;
+          try {
+            const snapshot = normalizeVoiceStatus(await call("voice.status"));
+            if (running) {
+              setStatus(snapshot);
+              if (typeof snapshot.muted === "boolean") setMuted(snapshot.muted);
             }
+          } catch (_) {
+            // Retain the last authoritative status; do not interrupt an audio session.
+          }
+        } else if (now - lastDevicesAt >= 6000) {
+          lastDevicesAt = now;
+          await refreshDevices(() => running).catch(() => {});
+        } else if (activeSession && now - lastLevelsAt >= 40) {
+          lastLevelsAt = now;
+          try {
+            const snapshot = record(await call("voice.levels"));
+            if (running) {
+              setLevels({
+                ...snapshot,
+                input_rms: snapshot.input,
+                output_rms: snapshot.output
+              });
+            }
+          } catch (_) {
+            // Meter errors are non-fatal and must not interrupt capture/playback.
           }
         }
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : t.bridgeError);
-      } finally {
-        pollInFlight = false;
-      }
-    };
-    const pollTimer = window.setInterval(() => { void pollVoice(); }, 700);
-    const deviceTimer = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void refreshDevices(() => active).catch(() => {});
-    }, 6000);
-    return () => {
-      active = false;
-      window.clearInterval(pollTimer);
-      window.clearInterval(deviceTimer);
-    };
-  }, [clientReady, call, status, micTest, load, refreshDevices, t.bridgeError]);
-
-  // 25 Hz device meters only while capture or mic testing is active.
-  // The in-flight guard prevents queued IPC calls on a slow device.
-  useEffect(() => {
-    const active = Boolean(status?.capture_active || status?.voice_session_active || status?.speaker_active || micTest || status?.mic_test_active);
-    if (!clientReady || !active) {
-      setLevels({});
-      return undefined;
-    }
-    let running = true;
-    let inFlight = false;
-    const sample = async () => {
-      if (!running || inFlight || document.visibilityState === "hidden") return;
-      inFlight = true;
-      try {
-        const levelSnapshot = record(await call("voice.levels"));
-        setLevels({ ...levelSnapshot, input_rms: levelSnapshot.input, output_rms: levelSnapshot.output });
-      } catch (_) {
-        // Meter errors do not interrupt the audio session.
       } finally {
         inFlight = false;
+        if (running) {
+          const stillActive = Boolean(
+            statusRef.current?.capture_active ||
+            statusRef.current?.voice_session_active ||
+            statusRef.current?.speaker_active ||
+            statusRef.current?.mic_test_active ||
+            micTestRef.current
+          );
+          if (!stillActive) setLevels({});
+          schedule(stillActive ? 40 : 250);
+        }
       }
     };
-    const timer = window.setInterval(() => { void sample(); }, 40);
-    void sample();
-    return () => {
-      running = false;
-      window.clearInterval(timer);
-    };
-  }, [clientReady, call, status?.capture_active, status?.voice_session_active, status?.mic_test_active, micTest]);
 
-  // Refresh typed route and diagnostics snapshots while a Voice route is active.
-  useEffect(() => {
-    const active = Boolean(status?.capture_active || status?.voice_session_active || status?.speaker_active || micTest || status?.mic_test_active);
-    if (!clientReady || !active) return undefined;
-    let running = true;
-    let inFlight = false;
-    const refresh = async () => {
-      if (!running || inFlight || document.visibilityState === "hidden") return;
-      inFlight = true;
-      try {
-        setStatus(normalizeVoiceStatus(await call("voice.status")));
-      } catch (_) {
-        // Keep the last authoritative snapshot; manual refresh remains available.
-      } finally {
-        inFlight = false;
-      }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") schedule(0);
     };
-    const timer = window.setInterval(() => { void refresh(); }, 1500);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    schedule(0);
     return () => {
       running = false;
-      window.clearInterval(timer);
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [clientReady, call, status?.capture_active, status?.voice_session_active, status?.mic_test_active, micTest]);
+  }, [clientReady, call, load, refreshDevices, t.bridgeError]);
 
   const save = useCallback(async (key, value) => {
     setBusy(key);
