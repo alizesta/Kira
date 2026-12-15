@@ -1152,10 +1152,11 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 
 **مکان**
 - `rust/kira_chat/src/queue.rs:271`
+- `rust/kira_chat/tests/chat.rs:540, 547, 554`
 
 **شواهد**
 - Variant از نوع struct یعنی `Frame::Final` سه فیلد اجباری `content`، `status` و `truncated` دارد.
-- تست `response_tracker_emits_one_terminal_and_ignores_late_chunks` در مقدار مورد انتظار فقط دو فیلد اول را مقداردهی می‌کند و `truncated` را جا انداخته است؛ این یک خطای کامپایل Rust در زمان ساخت test target است.
+- تست `response_tracker_emits_one_terminal_and_ignores_late_chunks` در مقدار مورد انتظار فقط دو فیلد اول را مقداردهی می‌کند و `truncated` را جا انداخته است. علاوه بر آن، دو مقدار مورد انتظار `Frame::Chunk` و یک مقدار مورد انتظار `Frame::Final` در `tests/chat.rs` نیز فیلدهای جدید اجباری `truncated` را مقداردهی نمی‌کنند؛ این‌ها خطاهای کامپایل Rust در زمان ساخت test target هستند.
 - Workflow ویندوز فعلی `cargo test` را برای `kira-chat` اجرا نمی‌کند؛ وابستگی آن به‌عنوان library در تست `kira-host`، تست‌های unit خود Crate را کامپایل نمی‌کند.
 
 **اثر**
