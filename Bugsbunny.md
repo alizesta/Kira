@@ -1900,3 +1900,22 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - Regex باید Hue را به‌صورت عدد کامل و با مرز مشخص بررسی کند یا مقدار معتبر مورد انتظار را دقیق Assert کند؛ Assertion تکراری حذف شود.
 - تست Character Theme و کل UI test suite روی HEAD جاری سبز شوند.
+
+### BUG-083 — vision.set_budget دو تنظیم مرتبط را در دو Commit مستقل ذخیره می‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از Handler**
+
+**مکان‌ها**
+- `rust/kira_host/src/device.rs:966-980` — Handler مربوط به `vision.set_budget`
+- `rust/kira_host/src/settings_runtime.rs:888-893` — API اتمیک `SettingsHandle::set_many`
+
+**Root Cause**
+- Handler ابتدا `eye_live_min_interval_seconds` را با `SettingsHandle::set` ذخیره می‌کند و سپس در یک فراخوانی مستقل `eye_live_max_frames_per_minute` را می‌نویسد.
+- اگر Commit دوم به علت خطای I/O، Revision Conflict یا خطای Repository شکست بخورد، مقدار اول باقی می‌ماند ولی Handler خطا برمی‌گرداند.
+- برای همین نوع تغییر چندکلیدی، Settings Runtime از قبل `set_many` با یک Commit و انتشار رویداد هماهنگ دارد.
+
+**اثر**
+- کاربر درخواست تغییر Budget را ناموفق می‌بیند اما بخشی از تنظیمات اعمال شده است؛ مقدار ذخیره‌شده می‌تواند ترکیبی از Budget جدید و قدیمی باشد.
+
+**اصلاح و پذیرش**
+- هر دو مقدار پس از clamp/normalize در یک BTreeMap ساخته و با یک `set_many` Commit شوند.
+- تست با Repository که Commit را Fail می‌کند: هر دو مقدار و Revision باید بدون تغییر بمانند؛ تست موفق نیز باید هر دو مقدار را با یک Revision منتشر کند.
