@@ -1,8 +1,6 @@
 //! Credential availability, remote validation and request-scoped secret ownership.
 //! Local vault state is intentionally independent from provider HTTP validation.
 
-use zeroize::Zeroizing;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CredentialAvailability {
     NotConfigured,

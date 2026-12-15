@@ -41,8 +41,10 @@ pub struct SecretBytes(Zeroizing<Vec<u8>>);
 
 impl SecretBytes {
     pub fn new(bytes: Vec<u8>) -> Result<Self, SecretBufferError> {
+        // Wrap first so rejected/oversized input is zeroized on every early-return path.
+        let bytes = Zeroizing::new(bytes);
         validate_secret_length(bytes.len())?;
-        Ok(Self(Zeroizing::new(bytes)))
+        Ok(Self(bytes))
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -70,8 +72,10 @@ pub struct SecretLease(Zeroizing<Vec<u8>>);
 
 impl SecretLease {
     pub fn new(bytes: Vec<u8>) -> Result<Self, SecretBufferError> {
+        // Wrap first so rejected/oversized input is zeroized on every early-return path.
+        let bytes = Zeroizing::new(bytes);
         validate_secret_length(bytes.len())?;
-        Ok(Self(Zeroizing::new(bytes)))
+        Ok(Self(bytes))
     }
 
     pub fn as_bytes(&self) -> &[u8] {
