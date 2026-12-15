@@ -1663,6 +1663,33 @@ mod story_evidence_store_tests {
     }
 
     #[test]
+    fn persisted_post_does_not_reopen_when_raw_ack_was_interrupted() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = NewsStore::open(directory.path()).unwrap();
+        let now = 1_800_000_000.0;
+        let raw = observed_story(
+            "Weather agency issues a major storm warning today",
+            "https://a.example/weather","Weather Agency","2027-01-15T10:00:00Z"
+        );
+        store.upsert_items("mika",&[raw],"",now).unwrap();
+        let pending = store.unprocessed("mika",8).unwrap();
+        assert_eq!(pending.len(),1);
+        // Simulate a crash after the published card is persisted but before mark_processed.
+        store.upsert_items("mika",&[NewItem {
+            title: pending[0].title.clone(),
+            summary: "Character-authored storm warning".into(),
+            url: "https://card.example/weather".into(),
+            source_label: "Weather Agency".into(),
+            category: "weather".into(),
+            is_post: true, processed: true,
+            supporting_sources: pending[0].supporting_sources.clone(),
+            ..Default::default()
+        }],"",now+10.0).unwrap();
+        assert!(store.unprocessed("mika",8).unwrap().is_empty(),
+            "the original evidence predates the published revision and must not trigger a duplicate generation");
+    }
+
+    #[test]
     fn published_story_only_reopens_for_new_independent_evidence() {
         let directory = tempfile::tempdir().expect("temporary news database");
         let store = NewsStore::open(directory.path()).expect("open store");
