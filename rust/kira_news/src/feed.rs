@@ -155,6 +155,7 @@ pub fn parse_feed_detailed(
     let mut stack: Vec<String> = Vec::new();
     let mut current: Option<Entry> = None;
     let mut entries: Vec<Entry> = Vec::new();
+    let mut root: Option<String> = None;
     let mut buf = Vec::new();
     loop {
         let event = match reader.read_event_into(&mut buf) {
@@ -170,6 +171,7 @@ pub fn parse_feed_detailed(
             },
             Event::Start(e) => {
                 let tag = local(e.name().as_ref());
+                if stack.is_empty() && root.is_none() { root = Some(tag.clone()); }
                 if tag == "item" || tag == "entry" {
                     current = Some(Entry::default());
                 } else if let Some(c) = current.as_mut() {
@@ -189,6 +191,7 @@ pub fn parse_feed_detailed(
             }
             Event::Empty(e) => {
                 let tag = local(e.name().as_ref());
+                if stack.is_empty() && root.is_none() { root = Some(tag.clone()); }
                 if let Some(c) = current.as_mut() {
                     note_image(c, &tag, &e);
                     if tag == "link" {
@@ -229,6 +232,9 @@ pub fn parse_feed_detailed(
             _ => {}
         }
         buf.clear();
+    }
+    if !matches!(root.as_deref(), Some("rss" | "feed")) {
+        return Err("unsupported_feed_format");
     }
     Ok(entries
         .into_iter()
@@ -339,5 +345,6 @@ mod detailed_parse_tests {
         assert_eq!(parse_feed_detailed(b"<rss><channel>", 6, false, None), Err("malformed_xml"));
         assert_eq!(parse_feed_detailed(b"<!DOCTYPE rss><rss/>", 6, false, None), Err("unsafe_xml_declaration"));
         assert_eq!(parse_feed_detailed(b"", 6, false, None), Err("empty_document"));
+        assert_eq!(parse_feed_detailed(b"<html/>", 6, false, None), Err("unsupported_feed_format"));
     }
 }
