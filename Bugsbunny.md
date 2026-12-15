@@ -1676,3 +1676,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - ساخت پروفایل و اعمال Prompt اولیه باید در یک Repository transaction/یک Commit انجام شود؛ یا در صورت شکست مرحلهٔ دوم، rollback امن و unregister کردن Character تضمین شود.
 - تست با Repository که Commit دوم را عمداً Fail می‌کند: پس از پاسخ خطا، هیچ پروفایل یا Character اضافه‌ای نباید باقی بماند و retry باید idempotent باشد.
+
+### BUG-072 — Kode Process Runner پس از خروج Process اصلی روی Pipe Readerهای فرزندِ باقی‌مانده بی‌نهایت Join می‌کند
+**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: قطعی از ترتیب اجرا**
+
+**مکان‌ها**
+- `rust/kira_kode/src/process.rs:192-218` — ساخت و نگهداری stdout/stderr readerها و تشخیص خروج Process اصلی
+- `rust/kira_kode/src/process.rs:238-241` — Join بدون Deadline روی Readerها
+- `rust/kira_kode/src/process.rs:104-120` — Kill process tree فقط در Timeout/Cancel انجام می‌شود.
+
+**Root Cause**
+- اگر فرمان اجراشده یک Child/Background Process بسازد و آن Process handleهای stdout یا stderr را به ارث ببرد، Process اصلی می‌تواند با Exit Code موفق خارج شود ولی Pipeها همچنان باز بمانند.
+- Runner خروج Process اصلی را تشخیص می‌دهد و از حلقهٔ Timeout خارج می‌شود، اما سپس روی هر دو Reader با `join()` بدون مهلت منتظر EOF می‌ماند.
+- چون در مسیر Exit عادی process tree خاتمه داده نمی‌شود، Readerها ممکن است تا پایان Process فرزند (حتی نامحدود) باز بمانند؛ Timeout اصلی دیگر اعمال نمی‌شود.
+
+**اثر**
+- یک دستور Kode که Child Process پس‌زمینه ایجاد کند می‌تواند Worker چت/Kode را برای مدت نامحدود متوقف کند، با اینکه Process اصلی با موفقیت تمام شده و Timeout هم تنظیم شده است.
+- Shutdown یا ادامهٔ Tool Loop همان Session می‌تواند معطل بماند.
+
+**اصلاح و پذیرش**
+- پایان Process اصلی نباید به معنی EOF قطعی Pipeها فرض شود؛ Join Readerها باید Deadline مستقل داشته باشد.
+- پس از خروج عادی Process اصلی، اگر Pipeها تا Grace Deadline بسته نشدند، تمام descendants همان process group/job object خاتمه داده شوند و سپس Readerها Drain/Join شوند.
+- در Windows از Job Object با `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` یا سازوکار معادل استفاده شود؛ در Unix process group باید در مسیر خروج عادی نیز قابل جمع‌آوری باشد.
+- تست: فرمانی که یک Process پس‌زمینه با stdout/stderr موروثی ایجاد می‌کند و والد فوراً خارج می‌شود؛ Runner باید در زمان محدود برگردد، Child را پاک‌سازی کند و هیچ Reader Threadی باقی نگذارد.
