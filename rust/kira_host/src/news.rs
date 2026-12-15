@@ -160,7 +160,12 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
             if !kira_news::store::CHARACTERS.contains(&c) {
                 return Err(fail("unknown_character", "unknown news character"));
             }
-            Ok(json!({"started": svc.refresh_async(c), "refreshing": svc.is_refreshing(c)}))
+            if r.payload.get("cancel").and_then(Value::as_bool).unwrap_or(false) {
+                let cancelled = svc.cancel_refresh(c);
+                Ok(json!({"cancelled": cancelled, "refreshing": svc.is_refreshing(c)}))
+            } else {
+                Ok(json!({"started": svc.refresh_async(c), "refreshing": svc.is_refreshing(c)}))
+            }
         }),
     )
 }
