@@ -85,6 +85,7 @@ if errorlevel 1 (
   git merge-base --is-ancestor "%REMOTE_REV%" "%OLD_REV%"
   if not errorlevel 1 (
     echo [OK] Local new-main is already ahead of GitHub; no update is needed.
+    set "REMOTE_REV=%OLD_REV%"
     goto :build
   )
   echo [ERROR] Local new-main and GitHub have diverged.
