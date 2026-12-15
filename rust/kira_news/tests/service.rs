@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use kira_news::service::{NewsService, PostGenerator};
 use kira_news::store::NewsStore;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 struct Fake(Mutex<Vec<String>>);
@@ -295,4 +295,58 @@ fn panicked_background_worker_is_finalized_and_can_be_restarted() {
     }
     assert!(!service.is_refreshing("kira"));
     assert_eq!(service.list_posts("kira", 10).unwrap().len(), 1);
+}
+
+
+struct SerializedGenerator {
+    active: AtomicUsize,
+    maximum: AtomicUsize,
+}
+
+impl PostGenerator for SerializedGenerator {
+    fn generate(&self, _character: &str, _system: &str, _user: &str, _cancellation: &AtomicBool) -> Result<String, String> {
+        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.maximum.fetch_max(active, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(40));
+        self.active.fetch_sub(1, Ordering::SeqCst);
+        Ok(VALID_REPLY.to_owned())
+    }
+}
+
+#[test]
+fn concurrent_character_refreshes_never_increase_model_generation_concurrency() {
+    let dir = tempfile::tempdir().unwrap();
+    seed_character(dir.path(), "kira", "gaming_news", "https://kira.example/model-serial");
+    seed_character(dir.path(), "ren", "economy_markets", "https://ren.example/model-serial");
+    seed_character(dir.path(), "mika", "nutrition", "https://mika.example/model-serial");
+
+    let generator = Arc::new(SerializedGenerator {
+        active: AtomicUsize::new(0),
+        maximum: AtomicUsize::new(0),
+    });
+    let service = NewsService::open(
+        dir.path(),
+        Guard::offline(),
+        generator.clone(),
+        Arc::new(|| 1_796_810_400.0),
+    ).unwrap();
+
+    for character in ["kira", "ren", "mika"] {
+        assert!(service.refresh_async(character));
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while ["kira", "ren", "mika"].iter().any(|character| service.is_refreshing(character))
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for character in ["kira", "ren", "mika"] {
+        assert!(!service.is_refreshing(character), "{character} worker did not finish");
+        assert_eq!(service.list_posts(character, 10).unwrap().len(), 1);
+    }
+    assert_eq!(
+        generator.maximum.load(Ordering::SeqCst),
+        1,
+        "news generation must remain globally serialized under concurrent character refreshes"
+    );
 }
