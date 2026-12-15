@@ -70,7 +70,7 @@ export function getNewsHealth(page) {
 
 const NEWS_CONFIDENCE = new Set(["confirmed", "reported", "unverified"]);
 const NEWS_IMPORTANCE = new Set(["urgent", "high", "normal", "low"]);
-const NEWS_UPDATE_STATES = new Set(["new", "duplicate", "updated", "corrected", "retracted"]);
+const NEWS_UPDATE_STATES = new Set(["new", "duplicate", "updated", "corrected", "retracted", "conflicting"]);
 
 function safeNewsSource(source) {
   if (!source || typeof source !== "object" || Array.isArray(source)) return null;
