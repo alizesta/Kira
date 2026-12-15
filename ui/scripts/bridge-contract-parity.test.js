@@ -13,7 +13,8 @@ async function loadContracts() {
     readFile(schemaPath, "utf8"),
     readFile(contractsPath, "utf8")
   ]);
-  return { schema: JSON.parse(schemaText), generated };
+  // Git checkouts on Windows may materialize CRLF; normalize before parsing generated blocks.
+  return { schema: JSON.parse(schemaText), generated: generated.replace(/\\r\\n/g, "\\n") };
 }
 
 test("generated TypeScript command and event unions cover the canonical schema exactly", async () => {
