@@ -83,35 +83,8 @@ impl ProviderValidation {
     }
 }
 
-/// Non-Clone, non-serializable plaintext credential valid for one provider request.
-/// Its allocation is overwritten when dropped and its Debug output is always redacted.
-pub struct SecretLease {
-    bytes: Zeroizing<Vec<u8>>,
-}
-
-impl SecretLease {
-    pub fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes: Zeroizing::new(bytes) }
-    }
-
-    pub fn as_bytes(&self) -> &[u8] {
-        self.bytes.as_slice()
-    }
-
-    pub fn as_str(&self) -> Result<&str, std::str::Utf8Error> {
-        std::str::from_utf8(self.as_bytes())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
-    }
-}
-
-impl std::fmt::Debug for SecretLease {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("SecretLease([REDACTED])")
-    }
-}
+/// Shared move-only, zeroizing request lease used by App, Host and Provider adapters.
+pub use kira_core::credentials::SecretLease;
 
 pub const KIND_NOT_CONFIGURED: &str = "credential_not_configured";
 pub const KIND_UNREADABLE: &str = "credential_unreadable";

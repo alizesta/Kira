@@ -1085,6 +1085,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]
@@ -1194,6 +1195,7 @@ name = "kira-providers"
 version = "0.1.0"
 dependencies = [
  "kira-chat",
+ "kira-core",
  "serde_json",
  "ureq 2.12.1",
  "url",

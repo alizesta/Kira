@@ -2,6 +2,7 @@
 
 pub mod boundary;
 pub mod contracts;
+pub mod credentials;
 mod identity;
 pub mod kernel;
 mod policy;
