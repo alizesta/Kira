@@ -208,3 +208,51 @@
   border-color: var(--kira-character-accent);
   box-shadow: 0 0 18px var(--kira-character-glow);
 }
+
+/* Native shell chrome and secondary actions are part of the same visual system. */
+.kira-app .kira-titlebar {
+  border-bottom-color: color-mix(in srgb, var(--kira-accent) 34%, transparent);
+  box-shadow: 0 4px 22px rgba(0,0,0,.22), 0 1px 14px var(--kira-character-glow);
+}
+.kira-app .kira-titlebar-brand { color: var(--kira-character-accent-soft); }
+.kira-app .kira-titlebar-brand span {
+  color: var(--kira-character-accent);
+  text-shadow: 0 0 14px var(--kira-character-glow);
+}
+.kira-app .kira-titlebar-actions button:hover:not(.is-close) {
+  background: color-mix(in srgb, var(--kira-accent) 22%, transparent);
+}
+.kira-app .kira-titlebar-actions button:focus-visible {
+  outline-color: var(--kira-character-accent-soft);
+}
+.kira-app .kira-header-native-action {
+  border-color: var(--kira-accent-border);
+  color: var(--kira-character-accent-soft);
+  background: color-mix(in srgb, var(--kira-accent) 12%, transparent);
+}
+.kira-app .kira-header-native-action:hover:not(:disabled) {
+  border-color: var(--kira-character-accent);
+  box-shadow: 0 0 12px var(--kira-character-glow);
+}
+.kira-app .kira-chat-companion-button {
+  border-color: var(--kira-accent-border);
+  color: var(--kira-character-accent-soft);
+  background: color-mix(in srgb, var(--kira-accent) 12%, transparent);
+}
+.kira-app .kira-chat-companion-button:hover:not(:disabled) {
+  border-color: var(--kira-character-accent);
+  background: color-mix(in srgb, var(--kira-accent) 22%, transparent);
+}
+.kira-app .kira-hero-card,
+.kira-app .kira-side-people,
+.kira-app .kira-side-card,
+.kira-app .kira-chat-stats article,
+.kira-app .kira-journal-item {
+  border-color: var(--kira-accent-border);
+}
+.kira-app .kira-game-audio-card,
+.kira-app .kira-activity-card,
+.kira-app .kira-profile-card,
+.kira-app .kira-info-card {
+  border-color: color-mix(in srgb, var(--kira-accent) 30%, transparent);
+}
