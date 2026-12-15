@@ -1,11 +1,19 @@
 //! Windows Credential Manager adapter for the application-owned vault port.
 
 use kira_app::credentials::{
-    CredentialTarget, CredentialVault, CredentialVaultError, SecretBytes, SecretLease,
+    CredentialTarget, CredentialVault, CredentialVaultError, SecretBufferError, SecretBytes,
+    SecretLease, MAX_CREDENTIAL_BYTES,
 };
 
 /// Windows generic credentials have a documented 2,560-byte credential-blob limit.
-pub const MAX_CREDENTIAL_BLOB_BYTES: usize = 2_560;
+pub const MAX_CREDENTIAL_BLOB_BYTES: usize = MAX_CREDENTIAL_BYTES;
+
+fn map_secret_buffer_error(error: SecretBufferError) -> CredentialVaultError {
+    match error {
+        SecretBufferError::Empty => CredentialVaultError::EmptySecret,
+        SecretBufferError::TooLarge => CredentialVaultError::TooLarge,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowsCredentialVault;
@@ -25,6 +33,7 @@ impl CredentialVault for WindowsCredentialVault {
         #[cfg(windows)]
         {
             use std::ptr::null_mut;
+            use windows_sys::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED};
             use windows_sys::Win32::Security::Credentials::{
                 CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
             };
@@ -46,7 +55,11 @@ impl CredentialVault for WindowsCredentialVault {
             };
             let written = unsafe { CredWriteW(&credential, 0) };
             if written == 0 {
-                return Err(CredentialVaultError::Unavailable);
+                return Err(if unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
+                    CredentialVaultError::AccessDenied
+                } else {
+                    CredentialVaultError::Unavailable
+                });
             }
             Ok(())
         }
@@ -66,7 +79,7 @@ impl CredentialVault for WindowsCredentialVault {
             use std::ffi::c_void;
             use std::ptr::{null_mut, NonNull};
             use std::slice;
-            use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
+            use windows_sys::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_NOT_FOUND};
             use windows_sys::Win32::Security::Credentials::{
                 CredFree, CredReadW, CREDENTIALW, CRED_TYPE_GENERIC,
             };
@@ -78,10 +91,10 @@ impl CredentialVault for WindowsCredentialVault {
             };
             if read == 0 {
                 let error = unsafe { GetLastError() };
-                return Err(if error == ERROR_NOT_FOUND {
-                    CredentialVaultError::NotFound
-                } else {
-                    CredentialVaultError::Unavailable
+                return Err(match error {
+                    ERROR_NOT_FOUND => CredentialVaultError::NotFound,
+                    ERROR_ACCESS_DENIED => CredentialVaultError::AccessDenied,
+                    _ => CredentialVaultError::Unavailable,
                 });
             }
             let Some(pointer) = NonNull::new(credential) else {
@@ -90,16 +103,25 @@ impl CredentialVault for WindowsCredentialVault {
             let result = unsafe {
                 let item = pointer.as_ref();
                 let length = item.CredentialBlobSize as usize;
-                if item.CredentialBlob.is_null() || length == 0 {
+                if item.Type != CRED_TYPE_GENERIC || item.CredentialBlob.is_null() || length == 0 {
                     Err(CredentialVaultError::Unreadable)
                 } else if length > MAX_CREDENTIAL_BLOB_BYTES {
                     Err(CredentialVaultError::TooLarge)
                 } else {
                     let bytes = slice::from_raw_parts(item.CredentialBlob, length).to_vec();
-                    Ok(SecretLease::new(bytes))
+                    SecretLease::new(bytes).map_err(map_secret_buffer_error)
                 }
             };
-            unsafe { CredFree(pointer.as_ptr() as *const c_void) };
+            // CredReadW returns one OS-owned allocation. Wipe its plaintext blob before
+            // releasing the block with CredFree, on both success and validation failure.
+            unsafe {
+                let item = pointer.as_ref();
+                if !item.CredentialBlob.is_null() {
+                    let wipe_len = (item.CredentialBlobSize as usize).min(MAX_CREDENTIAL_BLOB_BYTES);
+                    std::ptr::write_bytes(item.CredentialBlob, 0, wipe_len);
+                }
+                CredFree(pointer.as_ptr() as *const c_void);
+            }
             result
         }
         #[cfg(not(windows))]
@@ -112,15 +134,19 @@ impl CredentialVault for WindowsCredentialVault {
     fn remove(&self, target: &CredentialTarget) -> Result<(), CredentialVaultError> {
         #[cfg(windows)]
         {
-            use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
+            use windows_sys::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_NOT_FOUND};
             use windows_sys::Win32::Security::Credentials::{CredDeleteW, CRED_TYPE_GENERIC};
 
             let target_name: Vec<u16> = target.as_str().encode_utf16().chain(Some(0)).collect();
             let deleted = unsafe { CredDeleteW(target_name.as_ptr(), CRED_TYPE_GENERIC, 0) };
-            if deleted != 0 || unsafe { GetLastError() } == ERROR_NOT_FOUND {
+            if deleted != 0 {
                 Ok(())
             } else {
-                Err(CredentialVaultError::Unavailable)
+                match unsafe { GetLastError() } {
+                    ERROR_NOT_FOUND => Ok(()),
+                    ERROR_ACCESS_DENIED => Err(CredentialVaultError::AccessDenied),
+                    _ => Err(CredentialVaultError::Unavailable),
+                }
             }
         }
         #[cfg(not(windows))]
@@ -136,7 +162,7 @@ mod tests {
     use super::*;
     use kira_app::credentials::{BuiltinCredentialKind, CredentialTarget};
     use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::Mutex;
     use zeroize::Zeroizing;
 
     #[derive(Default)]
@@ -169,7 +195,7 @@ mod tests {
         ) -> Result<SecretLease, CredentialVaultError> {
             let values = self.values.lock().map_err(|_| CredentialVaultError::Unavailable)?;
             let value = values.get(target.as_str()).ok_or(CredentialVaultError::NotFound)?;
-            Ok(SecretLease::new(value.as_slice().to_vec()))
+            SecretLease::new(value.as_slice().to_vec()).map_err(map_secret_buffer_error)
         }
 
         fn remove(&self, target: &CredentialTarget) -> Result<(), CredentialVaultError> {
@@ -184,12 +210,12 @@ mod tests {
     fn assert_vault_contract(vault: &dyn CredentialVault, target: &CredentialTarget) {
         // Delete is idempotent.
         vault.remove(target).expect("remove missing target");
-        vault.store(target, SecretBytes::new(b"first-secret".to_vec())).expect("store");
+        vault.store(target, SecretBytes::new(b"first-secret".to_vec()).expect("bounded secret")).expect("store");
         let first = vault.read(target).expect("read");
         assert_eq!(first.as_bytes(), b"first-secret");
         assert!(!format!("{first:?}").contains("first-secret"));
 
-        vault.store(target, SecretBytes::new(b"rotated-secret".to_vec())).expect("replace");
+        vault.store(target, SecretBytes::new(b"rotated-secret".to_vec()).expect("bounded secret")).expect("replace");
         let rotated = vault.read(target).expect("read rotated secret");
         assert_eq!(rotated.as_bytes(), b"rotated-secret");
 
@@ -208,9 +234,11 @@ mod tests {
     #[test]
     fn fake_vault_enforces_blob_limit_without_persisting_oversized_data() {
         let vault = FakeCredentialVault::default();
-        let target = CredentialTarget::builtin(BuiltinCredentialKind::Google);
-        let oversized = SecretBytes::new(vec![b'x'; MAX_CREDENTIAL_BLOB_BYTES + 1]);
-        assert_eq!(vault.store(&target, oversized), Err(CredentialVaultError::TooLarge));
+        let target = CredentialTarget::builtin(BuiltinCredentialKind::Tavily);
+        assert_eq!(
+            SecretBytes::new(vec![b'x'; MAX_CREDENTIAL_BLOB_BYTES + 1]).unwrap_err(),
+            SecretBufferError::TooLarge
+        );
         assert_eq!(vault.read(&target).unwrap_err(), CredentialVaultError::NotFound);
     }
 
@@ -220,10 +248,6 @@ mod tests {
         let vault = WindowsCredentialVault;
         let target = CredentialTarget::provider(&format!("test-{}", std::process::id())).unwrap();
         let _ = vault.remove(&target);
-        vault.store(&target, SecretBytes::new(b"windows-vault-test".to_vec())).unwrap();
-        let lease = vault.read(&target).unwrap();
-        assert_eq!(lease.as_bytes(), b"windows-vault-test");
-        vault.remove(&target).unwrap();
-        assert_eq!(vault.read(&target).unwrap_err(), CredentialVaultError::NotFound);
+        assert_vault_contract(&vault, &target);
     }
 }
