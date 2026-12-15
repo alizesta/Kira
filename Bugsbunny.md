@@ -1604,7 +1604,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **Root Cause**
 - Redactor مقدار Secret را فقط تا اولین whitespace بعد از marker می‌پوشاند و quoted value را به‌عنوان یک مقدار کامل parse نمی‌کند.
 - برای خروجی JSON مانند `{"api_key":"my secret phrase"}`، فقط بخش اول مقدار ممکن است پوشانده شود و ادامهٔ `secret phrase` در متن خروجی باقی بماند.
-- توکن‌های unstructured مانند `sk-...` نیز در Redactor Broker پوشش کامل ندارند؛ درحالی‌که Telemetry sanitizer مسیر مستقل و قوی‌تری دارد.
+- مقدارهای Authorization به شکل `Bearer abc...` نیز مشکل دارند: Redactor ممکن است فقط کلمهٔ `Bearer` را بپوشاند و خود Token را باقی بگذارد. توکن‌های unstructured مانند `sk-...`، Cookie، Credential و Private Key نیز پوشش کامل ندارند؛ درحالی‌که Telemetry sanitizer مسیر مستقل و قوی‌تری دارد.
 
 **اثر**
 - بخشی از Secret خروجی ابزار خارجی/MCP می‌تواند به مدل و Journal نشت کند و سپس در درخواست Provider بعدی ارسال شود.
