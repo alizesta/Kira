@@ -16,6 +16,7 @@ kira-vision = { path = "../kira_vision" }
 base64 = "0.22.1"
 cpal = { version = "0.16.0", default-features = true }
 crc32fast = "1.5.6"
+libc = "0.2"
 flate2 = "1.1.11"
 kira-emotional-engine = { path = "../emotional_engine" }
 kira-memory-engine = { path = "../memory_engine" }
@@ -44,5 +45,6 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Security_Credentials",
     "Win32_Graphics_Gdi",
     "Win32_System_Threading",
+    "Win32_System_Time",
     "Win32_UI_WindowsAndMessaging",
 ] }
