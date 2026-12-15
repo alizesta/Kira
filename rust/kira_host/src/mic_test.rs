@@ -124,9 +124,20 @@ pub fn real_factory() -> MicSessionFactory {
     })
 }
 
+const MIC_TEST_STOP_GRACE: Duration = Duration::from_secs(1);
+
 struct Running {
     stop: Arc<AtomicBool>,
     handle: JoinHandle<()>,
+    done: mpsc::Receiver<()>,
+}
+
+struct MicTestCompletionGuard(mpsc::SyncSender<()>);
+
+impl Drop for MicTestCompletionGuard {
+    fn drop(&mut self) {
+        let _ = self.0.send(());
+    }
 }
 
 struct MicTestActiveGuard(Arc<AtomicBool>);
@@ -184,72 +195,113 @@ impl MicTestService {
     }
 
     pub fn start(&self, request: MicTestRequest) -> Result<(), IpcError> {
+        // Hold the registry lock only while reserving/publishing the worker. Waiting for
+        // device initialization must not prevent stop() from acquiring this lock.
         let mut slot = self.running.lock()
             .map_err(|_| IpcError::new("internal_error", "microphone test state is unavailable", true))?;
         if self.is_active() {
             return Err(IpcError::new("voice.busy", "A microphone test is already running.", false));
         }
         if let Some(old) = slot.take() {
+            // active=false is published by the worker's RAII guard just before completion.
+            // Joining this already-finished generation cannot wait on device initialization.
             let _ = old.handle.join();
         }
+
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<Result<(), String>>();
+        let (done_tx, done_rx) = mpsc::sync_channel(1);
         let (factory, events, levels, active) =
             (self.factory.clone(), self.events.clone(), self.levels.clone(), self.active.clone());
-        let worker_stop = stop.clone();
+        let worker_stop = Arc::clone(&stop);
         let crash_evidence = self.crash_evidence.clone();
         let loopback = request.loopback;
         self.active.store(true, Ordering::Release);
+
         let spawned = std::thread::Builder::new().name("kira-mic-test".into()).spawn(move || {
+            // Drop order is intentional: active becomes false before done is signalled.
+            let _completion_guard = MicTestCompletionGuard(done_tx);
             let _exit_guard = MicTestExitGuard(crash_evidence);
             let _active_guard = MicTestActiveGuard(Arc::clone(&active));
             let mut session = match factory(&request) {
-                Ok(s) => { let _ = tx.send(Ok(())); s }
-                Err(m) => { let _ = tx.send(Err(m)); return; }
+                Ok(session) => {
+                    let _ = tx.send(Ok(()));
+                    session
+                }
+                Err(message) => {
+                    let _ = tx.send(Err(message));
+                    return;
+                }
             };
             events.push("Started", json!({"source": "mic_test", "loopback": loopback}));
-            let mut last_event = Instant::now().checked_sub(Duration::from_millis(300)).unwrap_or_else(Instant::now);
+            let mut last_event = Instant::now()
+                .checked_sub(Duration::from_millis(300))
+                .unwrap_or_else(Instant::now);
             let mut failure: Option<String> = None;
             while !worker_stop.load(Ordering::Acquire) {
                 match session.poll() {
-                    Ok((i, o)) => {
-                        if let Ok(mut l) = levels.lock() { *l = (i, o); }
+                    Ok((input, output)) => {
+                        if let Ok(mut current) = levels.lock() {
+                            *current = (input, output);
+                        }
                         if last_event.elapsed() >= Duration::from_millis(250) {
                             last_event = Instant::now();
-                            events.push("MicTestLevel", json!({"source": "mic_test", "input": i, "output": o}));
+                            events.push("MicTestLevel", json!({
+                                "source": "mic_test",
+                                "input": input,
+                                "output": output
+                            }));
                         }
                     }
-                    Err(m) => { failure = Some(m); break; }
+                    Err(message) => {
+                        failure = Some(message);
+                        break;
+                    }
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
             drop(session);
-            if let Ok(mut l) = levels.lock() { *l = (0.0, 0.0); }
-            if let Some(m) = failure {
-                events.push("MicTestFailed", json!({"source": "mic_test", "message": m}));
+            if let Ok(mut current) = levels.lock() {
+                *current = (0.0, 0.0);
+            }
+            if let Some(message) = failure {
+                events.push("MicTestFailed", json!({"source": "mic_test", "message": message}));
             }
             events.push("Stopped", json!({"source": "mic_test"}));
         });
+
         let handle = match spawned {
-            Ok(h) => h,
+            Ok(handle) => handle,
             Err(_) => {
                 self.active.store(false, Ordering::Release);
                 return Err(IpcError::new("internal_error", "microphone test worker could not start", true));
             }
         };
+
+        // Publish the handle before waiting so a concurrent stop request can cancel startup.
+        *slot = Some(Running {
+            stop: Arc::clone(&stop),
+            handle,
+            done: done_rx,
+        });
+        drop(slot);
+
         match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(())) if !stop.load(Ordering::Acquire) && self.is_active() => Ok(()),
             Ok(Ok(())) => {
-                *slot = Some(Running { stop, handle });
-                Ok(())
+                let _ = self.stop();
+                Err(IpcError::new(
+                    "voice.mic_test_open",
+                    "microphone test startup was cancelled before becoming active",
+                    true,
+                ))
             }
             Ok(Err(message)) => {
-                let _ = handle.join();
-                self.active.store(false, Ordering::Release);
+                let _ = self.stop();
                 Err(IpcError::new("voice.mic_test_open", &message, false))
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = handle.join();
-                self.active.store(false, Ordering::Release);
+                let _ = self.stop();
                 Err(IpcError::new(
                     "voice.mic_test_worker_exit",
                     "microphone test worker exited before reporting startup",
@@ -257,13 +309,14 @@ impl MicTestService {
                 ))
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                // Keep the handle owned so a slow factory cannot race a second microphone open.
-                // The worker observes stop as soon as device initialization returns.
+                // Request cancellation, wait only for a bounded cleanup grace, then detach
+                // if the native open call is still blocked. The active RAII guard keeps future
+                // starts rejected until that call returns and the worker actually exits.
                 stop.store(true, Ordering::Release);
-                *slot = Some(Running { stop, handle });
+                let _ = self.stop();
                 Err(IpcError::new(
                     "voice.mic_test_open",
-                    "microphone test startup deadline elapsed; cleanup was requested",
+                    "microphone test startup timed out; cancellation was requested",
                     true,
                 ))
             }
@@ -272,11 +325,23 @@ impl MicTestService {
 
     /// Idempotent; returns whether a test was running.
     pub fn stop(&self) -> bool {
-        let running = match self.running.lock() { Ok(mut s) => s.take(), Err(_) => None };
+        let running = match self.running.lock() {
+            Ok(mut slot) => slot.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
         match running {
-            Some(r) => {
-                r.stop.store(true, Ordering::Release);
-                let _ = r.handle.join();
+            Some(running) => {
+                running.stop.store(true, Ordering::Release);
+                match running.done.recv_timeout(MIC_TEST_STOP_GRACE) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        let _ = running.handle.join();
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        // A native device-open call cannot be force-killed safely. Detach it;
+                        // active remains true until MicTestActiveGuard observes the real exit.
+                        drop(running.handle);
+                    }
+                }
                 true
             }
             None => false,
