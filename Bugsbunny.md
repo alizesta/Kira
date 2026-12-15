@@ -1699,3 +1699,27 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - پس از خروج عادی Process اصلی، اگر Pipeها تا Grace Deadline بسته نشدند، تمام descendants همان process group/job object خاتمه داده شوند و سپس Readerها Drain/Join شوند.
 - در Windows از Job Object با `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` یا سازوکار معادل استفاده شود؛ در Unix process group باید در مسیر خروج عادی نیز قابل جمع‌آوری باشد.
 - تست: فرمانی که یک Process پس‌زمینه با stdout/stderr موروثی ایجاد می‌کند و والد فوراً خارج می‌شود؛ Runner باید در زمان محدود برگردد، Child را پاک‌سازی کند و هیچ Reader Threadی باقی نگذارد.
+
+### BUG-073 — Host Shutdown، Kode Runهای مستقل را Cancel نمی‌کند و Processهای اجراشده می‌توانند بعد از بسته‌شدن برنامه ادامه دهند
+**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: بالا از Wiring فعلی**
+
+**مکان‌ها**
+- `rust/kira_host/src/bootstrap.rs:726-744` — KodeService در Host نگهداری می‌شود، اما `Host::close` فقط Dispatcher را می‌بندد.
+- `rust/kira_host/src/kode.rs:297-317` — فقط `stop_session` برای Cancel کردن Kode Runها وجود دارد.
+- `rust/kira_host/src/kode.rs:331-420` — `coding.start` Worker مستقل می‌سازد و Control را در Map نگه می‌دارد.
+- `rust/kira_host/src/identity.rs:344-367` — Stop Hook فقط برای فرمان `coding.stop` استفاده می‌شود.
+
+**Root Cause**
+- Kode Runهای `coding.start` یک `AtomicBool` مستقل دارند و در RequestRegistry/SessionManager به‌عنوان Chat Request ثبت نمی‌شوند.
+- Shutdown Runtime از طریق SessionRuntimeService فقط Requestهای ثبت‌شدهٔ Session را Cancel می‌کند؛ Kode Runهای مستقل در آن فهرست نیستند.
+- `Host::close` نیز `KodeService::stop_session` یا معادل Cancel-all را فراخوانی نمی‌کند و KodeService هیچ Drop/Shutdown hook برای Cancel کردن Runهای فعال ندارد.
+- Worker closure خودش `Arc<KodeService>` را نگه می‌دارد؛ بنابراین Drop شدن Host به‌تنهایی Worker را متوقف نمی‌کند.
+
+**اثر**
+- با بستن Kira درحالی‌که Kode در حال اجرای فرمان یا انتظار Approval است، عملیات و Child Processها می‌توانند بعد از بسته‌شدن UI ادامه یابند؛ احتمال تغییر فایل‌های Workspace پس از خروج کاربر و باقی‌ماندن Processهای ناخواسته وجود دارد.
+
+**اصلاح و پذیرش**
+- KodeService باید Shutdown صریح و Cancel-all داشته باشد؛ پیش از بستن Dispatcher/Runtime، تمام Controlها Cancel و Approvalهای منتظر با `false` بیدار شوند.
+- Host Shutdown باید تا یک Grace Deadline محدود، پایان Workerها و خاتمهٔ Process Treeها را Drain کند؛ پس از Deadline، وضعیت باقی‌مانده باید قابل‌گزارش باشد و هیچ عملیات جدیدی پذیرفته نشود.
+- Kode Runها باید در چرخهٔ عمر Session/Runtime ثبت شوند یا Service-owned شوند؛ بستن Session و Shutdown باید دقیقاً همان Runهای متعلق را Cancel کند.
+- تست Integration: Kode در یک Process طولانی یا Approval wait قرار بگیرد، Host shutdown شود؛ Process باید در مهلت مشخص خاتمه یابد، هیچ write بعد از shutdown رخ ندهد و Registry خالی شود.
