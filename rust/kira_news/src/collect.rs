@@ -6,6 +6,7 @@ use crate::store::{NewItem, SourceEvidence, SourceHealth};
 use crate::identity::{compatible_categories, publisher_key, same_story};
 use crate::store::{canonical_url, published_epoch};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -32,6 +33,21 @@ struct FeedCache {
 }
 
 static FEED_CACHE: OnceLock<Mutex<FeedCache>> = OnceLock::new();
+
+#[derive(Clone, Default)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+}
 
 fn cached_feed(key: &str) -> Option<CachedFeed> {
     FEED_CACHE.get_or_init(|| Mutex::new(FeedCache::default()))
@@ -64,10 +80,13 @@ fn cache_feed(key: &str, body: Vec<u8>, validators: FetchValidators) {
 struct FetchPermit;
 
 impl FetchPermit {
-    fn acquire(deadline: Instant) -> Result<Self, String> {
+    fn acquire(deadline: Instant, cancellation: &CancellationToken) -> Result<Self, String> {
         let (active, wake) = GLOBAL_FETCH_SLOTS.get_or_init(|| (Mutex::new(0), Condvar::new()));
         let mut count = active.lock().map_err(|_| "fetch_limiter_poisoned".to_owned())?;
         loop {
+            if cancellation.is_cancelled() {
+                return Err("cancelled".to_owned());
+            }
             if *count < MAX_GLOBAL_FETCHES {
                 *count += 1;
                 return Ok(Self);
@@ -77,10 +96,13 @@ impl FetchPermit {
                 return Err("fetch_capacity_timeout".to_owned());
             }
             let (next, wait) = wake
-                .wait_timeout(count, remaining)
+                .wait_timeout(count, remaining.min(Duration::from_millis(100)))
                 .map_err(|_| "fetch_limiter_poisoned".to_owned())?;
             count = next;
-            if wait.timed_out() && *count >= MAX_GLOBAL_FETCHES {
+            if wait.timed_out()
+                && Instant::now() >= deadline
+                && *count >= MAX_GLOBAL_FETCHES
+            {
                 return Err("fetch_capacity_timeout".to_owned());
             }
         }
@@ -159,7 +181,7 @@ fn safe_error_code(error: &str) -> String {
     }
     if matches!(error, "offline" | "unsupported_scheme" | "port_not_allowed" | "address is not allowed"
         | "timeout" | "unreachable" | "bad_redirect" | "too_many_redirects" | "read_failed" | "too_large"
-        | "fetch_capacity_timeout" | "fetch_limiter_poisoned" | "cache_miss_304") {
+        | "fetch_capacity_timeout" | "fetch_limiter_poisoned" | "cache_miss_304" | "cancelled") {
         return error.replace(' ', "_");
     }
     if let Some(code) = error.strip_prefix("http_") {
@@ -168,18 +190,22 @@ fn safe_error_code(error: &str) -> String {
     "fetch_failed".into()
 }
 
-fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHealth, Option<String>) {
+fn load(s: &Source, guard: Guard, attempted_at: f64, cancellation: &CancellationToken) -> (Vec<NewItem>, SourceHealth, Option<String>) {
     let started = Instant::now();
     let deadline = started + FEED_DEADLINE;
     let source_key = format!("{}::{}", s.category, s.label);
     let mut result = None;
     for attempt in 0..=1 {
+        if cancellation.is_cancelled() {
+            result = Some(Err("cancelled".to_owned()));
+            break;
+        }
         let fetched = (|| {
             let feed_url = s.feed_url();
             let cached = cached_feed(&feed_url);
             let validators = cached.as_ref().map(|entry| entry.validators.clone());
             let outcome = {
-                let _permit = FetchPermit::acquire(deadline)?;
+                let _permit = FetchPermit::acquire(deadline, cancellation)?;
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
                     return Err("timeout".to_owned());
@@ -192,6 +218,9 @@ fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHea
                     validators.as_ref(),
                 )?
             };
+            if cancellation.is_cancelled() {
+                return Err("cancelled".to_owned());
+            }
             let body = match outcome {
                 FetchOutcome::NotModified => cached
                     .map(|entry| entry.body)
@@ -206,7 +235,7 @@ fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHea
                 .map_err(str::to_owned)
         })();
         match fetched {
-            Err(error) if attempt == 0 && retryable_fetch_error(&error) => {
+            Err(error) if attempt == 0 && !cancellation.is_cancelled() && retryable_fetch_error(&error) => {
                 let delay = retry_delay(&source_key, attempt);
                 if Instant::now() + delay < deadline {
                     std::thread::sleep(delay);
@@ -237,8 +266,14 @@ fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHea
         }
         Err(error) => {
             let code = safe_error_code(&error);
-            let status = if matches!(code.as_str(), "empty_document" | "document_too_large"
-                | "unsafe_xml_declaration" | "malformed_xml" | "unsupported_feed_format") { "parse_error" } else { "fetch_error" };
+            let status = if code == "cancelled" {
+                "cancelled"
+            } else if matches!(code.as_str(), "empty_document" | "document_too_large"
+                | "unsafe_xml_declaration" | "malformed_xml" | "unsupported_feed_format") {
+                "parse_error"
+            } else {
+                "fetch_error"
+            };
             let label = s.display_label();
             (Vec::new(), SourceHealth {
                 source_key: key, source_label: label.clone(), status: status.into(),
@@ -298,14 +333,26 @@ pub fn deduplicate_story_items(mut items: Vec<NewItem>) -> Vec<NewItem> {
 }
 
 pub fn collect_character_detailed(character: &str, guard: Guard, attempted_at: f64) -> CollectionReport {
+    collect_character_detailed_cancellable(character, guard, attempted_at, &CancellationToken::default())
+}
+
+pub fn collect_character_detailed_cancellable(
+    character: &str,
+    guard: Guard,
+    attempted_at: f64,
+    cancellation: &CancellationToken,
+) -> CollectionReport {
     let queue = Arc::new(Mutex::new(for_character(character)));
     let out: Arc<Mutex<CollectionReport>> = Arc::default();
     let handles: Vec<_> = (0..WORKERS).map(|_| {
-        let (queue, out) = (queue.clone(), out.clone());
+        let (queue, out, cancellation) = (queue.clone(), out.clone(), cancellation.clone());
         std::thread::spawn(move || loop {
+            if cancellation.is_cancelled() {
+                break;
+            }
             let next = queue.lock().ok().and_then(|mut q| q.pop());
             let Some(source) = next else { break };
-            let (items, health, error) = load(source, guard, attempted_at);
+            let (items, health, error) = load(source, guard, attempted_at, &cancellation);
             if let Ok(mut report) = out.lock() {
                 report.items.extend(items);
                 report.sources.push(health);
@@ -315,6 +362,9 @@ pub fn collect_character_detailed(character: &str, guard: Guard, attempted_at: f
     }).collect();
     for worker in handles { let _ = worker.join(); }
     let mut report = out.lock().map(|value| value.clone()).unwrap_or_default();
+    if cancellation.is_cancelled() && !report.errors.iter().any(|error| error == "cancelled") {
+        report.errors.push("cancelled".to_owned());
+    }
     if character == "ren" { report.items.retain(|item| !is_gaming_news(&item.title, &item.summary)); }
     report.items = deduplicate_story_items(report.items);
     report
@@ -439,7 +489,7 @@ mod bounded_fetch_tests {
         let workers: Vec<_> = (0..18).map(|_| {
             let (active, maximum) = (active.clone(), maximum.clone());
             std::thread::spawn(move || {
-                let _permit = FetchPermit::acquire(Instant::now() + Duration::from_secs(2))
+                let _permit = FetchPermit::acquire(Instant::now() + Duration::from_secs(2), &CancellationToken::default())
                     .expect("global fetch permit");
                 let current = active.fetch_add(1, Ordering::SeqCst) + 1;
                 maximum.fetch_max(current, Ordering::SeqCst);
