@@ -2106,5 +2106,178 @@
     "news": "News listing never performs network refresh; refresh is an explicit command.",
     "settings": "Reads are allowlisted and recursively redacted. Secret writes use settings.set_secret and never echo submitted values. Catalog/search metadata is non-secret; reset is limited to registered setting keys/groups; export omits credentials and process-local observations.",
     "diagnostics": "Only an injected diagnostics provider may expose snapshots; raw logs, prompts and credentials are not bridged."
+  },
+  "x-kira-responses": {
+    "news.list": {
+      "type": "object",
+      "required": [
+        "posts",
+        "offset",
+        "next_offset",
+        "has_more",
+        "refreshing",
+        "source_health",
+        "character_health"
+      ],
+      "properties": {
+        "posts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "category",
+              "title",
+              "summary",
+              "source",
+              "url",
+              "image_url",
+              "published_at",
+              "first_seen_at",
+              "expires_at",
+              "region",
+              "story_key",
+              "confidence",
+              "importance",
+              "sentiment",
+              "update_state",
+              "corroboration_count",
+              "updated_at",
+              "sources"
+            ],
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "image_url": {
+                "type": "string"
+              },
+              "published_at": {
+                "type": "string"
+              },
+              "first_seen_at": {
+                "type": "number"
+              },
+              "expires_at": {
+                "type": "number"
+              },
+              "region": {
+                "type": "string"
+              },
+              "story_key": {
+                "type": "string"
+              },
+              "confidence": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "confirmed",
+                  "reported",
+                  "unverified"
+                ]
+              },
+              "importance": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "urgent",
+                  "high",
+                  "normal",
+                  "low"
+                ]
+              },
+              "sentiment": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "positive",
+                  "negative",
+                  "neutral"
+                ]
+              },
+              "update_state": {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "duplicate",
+                  "updated",
+                  "corrected",
+                  "retracted",
+                  "conflicting"
+                ]
+              },
+              "corroboration_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "updated_at": {
+                "type": "number",
+                "minimum": 0
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "url",
+                    "source_label",
+                    "publisher_key",
+                    "published_at"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "source_label": {
+                      "type": "string"
+                    },
+                    "publisher_key": {
+                      "type": "string"
+                    },
+                    "published_at": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "next_offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "refreshing": {
+          "type": "boolean"
+        },
+        "source_health": {
+          "type": "array"
+        },
+        "character_health": {
+          "type": "object"
+        }
+      }
+    }
   }
 }
