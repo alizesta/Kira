@@ -478,3 +478,59 @@ mod tests {
 
     
 }
+
+
+#[cfg(test)]
+mod recent_crash_reader_tests {
+    use super::*;
+    use kira_app::crash_evidence::{CrashEvidenceKind, PanicPayloadKind};
+    use std::fs::OpenOptions;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
+
+    #[test]
+    fn crash_reader_returns_only_sanitized_metadata_from_the_tail() {
+        let path = std::env::temp_dir().join(format!(
+            "kira-crash-reader-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_FILE.fetch_add(1, Ordering::Relaxed),
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .append(true)
+            .open(&path)
+            .expect("create crash evidence reader fixture");
+        let sink = JsonlCrashEvidenceFileSink::new(file, 4096)
+            .expect("create crash evidence file sink");
+        let mut record = CrashEvidence {
+            kind: CrashEvidenceKind::Panic,
+            sequence: 42,
+            captured_at_unix_ms: 100,
+            thread_name: r#"C:\Users\Private\profile"#.to_owned(),
+            process_name: None,
+            worker_name: None,
+            payload_kind: PanicPayloadKind::String,
+            source_location_present: true,
+            exit_code: None,
+        };
+        assert!(sink.record(&record).is_ok());
+        record.sequence = 43;
+        record.thread_name = "KiraChatWorker".to_owned();
+        assert!(sink.record(&record).is_ok());
+
+        let tail = sink.recent(1).expect("read crash evidence tail");
+        assert_eq!(tail.len(), 1);
+        assert_eq!(tail[0].sequence, 43);
+        assert_eq!(tail[0].thread_name, "KiraChatWorker");
+        assert_eq!(tail[0].payload_kind, PanicPayloadKind::String);
+
+        let all = sink.recent(10).expect("read all crash evidence");
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].thread_name, "worker");
+
+        drop(sink);
+        std::fs::remove_file(path).expect("remove crash reader fixture");
+    }
+}
