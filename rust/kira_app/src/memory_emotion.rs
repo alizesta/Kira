@@ -1693,6 +1693,24 @@ impl MemoryHandle {
         Ok(result)
     }
 
+    /// Return the durable per-character history backfill cursor.
+    /// Chat remains the source of truth; this watermark only records the last committed import.
+    pub fn history_backfill_watermark(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<u64, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let value = store
+            .get_meta(character_id, "history_watermark")
+            .map_err(MemoryEmotionError::from)?
+            .unwrap_or_else(|| "0".to_owned());
+        value.parse::<u64>().map_err(|_| {
+            MemoryEmotionError::Persistence(
+                "the stored Memory history watermark is invalid".to_owned(),
+            )
+        })
+    }
+
     /// Backfill a bounded page of durable Chat rows. The caller supplies host-local date/hour
     /// and timestamps, while Memory owns only observation results and its per-character watermark.
     /// Each row commits idempotently before the watermark advances; a crash between those writes
