@@ -18,17 +18,6 @@ pub enum BuiltinCredentialKind {
     Anthropic,
 }
 
-impl BuiltinCredentialKind {
-    fn id(self) -> &'static str {
-        match self {
-            Self::Google => "google",
-            Self::Tavily => "tavily",
-            Self::OpenAi => "openai",
-            Self::Anthropic => "anthropic",
-        }
-    }
-}
-
 impl CredentialTarget {
     pub fn provider(provider_id: &str) -> Result<Self, CredentialVaultError> {
         let normalized = provider_id.to_ascii_lowercase();

@@ -109,6 +109,7 @@ pub struct Host {
     console: Arc<crate::device::ConsoleLog>,
     kode: Arc<crate::kode::KodeService>,
     research: Option<Arc<ResearchStore>>,
+    credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
 }
 
 /// The canonical baseline trait set Emotion requires for every character.
@@ -127,6 +128,10 @@ impl Host {
         sink: Arc<dyn CrashEvidenceSink>,
     ) -> Result<(Self, Runtime), String> {
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| e.to_string())?;
+        // SEC-003: one Host-owned OS vault adapter is exposed to the migration service (SEC-017).
+        // Non-Windows builds fail closed through the same adapter; there is no plaintext fallback.
+        let credential_vault: Arc<dyn kira_app::credentials::CredentialVault> =
+            Arc::new(crate::credential_vault::WindowsCredentialVault);
         // Research persistence is Host-owned; failure disables only the optional Research store.
         let research = SqliteResearchRepository::open(cfg.data_dir.join("research.sqlite3"))
             .ok()
@@ -585,6 +590,7 @@ impl Host {
                 console,
                 kode,
                 research,
+                credential_vault,
             },
             runtime,
         ))
@@ -699,6 +705,11 @@ impl Host {
     /// Host-owned durable Research state, unavailable when its optional SQLite store failed to open.
     pub fn research_store(&self) -> Option<&Arc<ResearchStore>> {
         self.research.as_ref()
+    }
+
+    /// Clone the target-aware OS vault for migration/recovery services. It is never exposed over IPC.
+    pub fn credential_vault(&self) -> Arc<dyn kira_app::credentials::CredentialVault> {
+        Arc::clone(&self.credential_vault)
     }
 
     pub fn close(&self) {

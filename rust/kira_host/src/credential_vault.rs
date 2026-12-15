@@ -53,6 +53,8 @@ impl CredentialVault for WindowsCredentialVault {
                 TargetAlias: null_mut(),
                 UserName: null_mut(),
             };
+            // CredWriteW replaces an existing target/type in one OS operation. Never delete
+            // the old entry first: failure must not create a credential-loss window.
             let written = unsafe { CredWriteW(&credential, 0) };
             if written == 0 {
                 return Err(if unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
