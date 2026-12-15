@@ -6,6 +6,7 @@ const SCHEMA: &str = include_str!("../../../kira/ui_bridge/ui-bridge-v1.schema.j
 
 pub struct Registry {
     commands: HashMap<String, Value>,
+    responses: HashMap<String, Value>,
     events: HashSet<String>,
 }
 
@@ -19,6 +20,11 @@ impl Registry {
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        let responses = root
+            .get("x-kira-responses")
+            .and_then(Value::as_object)
+            .map(|items| items.iter().map(|(name, schema)| (name.clone(), schema.clone())).collect())
+            .unwrap_or_default();
         let events = root
             .get("x-kira-events")
             .and_then(|e| {
@@ -31,7 +37,7 @@ impl Registry {
             .iter()
             .filter_map(|v| v.as_str().map(str::to_string))
             .collect();
-        Ok(Self { commands, events })
+        Ok(Self { commands, responses, events })
     }
 
     pub fn has_command(&self, name: &str) -> bool {
@@ -52,6 +58,19 @@ impl Registry {
 
     pub fn command_schema(&self, name: &str) -> Option<&Value> {
         self.commands.get(name)
+    }
+
+    pub fn response_schema(&self, command: &str) -> Option<&Value> {
+        self.responses.get(command)
+    }
+
+    pub fn validate_response(
+        &self,
+        command: &str,
+        payload: &Map<String, Value>,
+    ) -> Result<(), String> {
+        let schema = self.responses.get(command).ok_or("unknown response contract")?;
+        validate(schema, &Value::Object(payload.clone()), "response")
     }
 
     pub fn validate_payload(
@@ -177,6 +196,34 @@ mod contract_regression_tests {
     fn validate(command: &str, payload: Value) -> Result<(), String> {
         let object = payload.as_object().expect("test payload is an object");
         Registry::load()?.validate_payload(command, object)
+    }
+
+    #[test]
+    fn news_list_response_contract_requires_structured_editorial_provenance() {
+        let registry = Registry::load().unwrap();
+        let valid = json!({
+            "posts":[{
+                "category":"gaming_news","title":"خبر","summary":"متن",
+                "source":"Publisher","url":"https://news.example/story","image_url":"",
+                "published_at":"","first_seen_at":1.0,"expires_at":2.0,"region":"",
+                "story_key":"url:https://news.example/story","confidence":"reported",
+                "importance":"high","sentiment":"neutral","update_state":"new",
+                "corroboration_count":1,"updated_at":0.0,
+                "sources":[{"url":"https://news.example/story","source_label":"Publisher",
+                    "publisher_key":"publisher:news","published_at":""}]
+            }],
+            "offset":0,"next_offset":1,"has_more":false,"refreshing":false,
+            "source_health":[],"character_health":{"status":"healthy"}
+        });
+        registry.validate_response("news.list", valid.as_object().unwrap()).unwrap();
+
+        let mut missing = valid.clone();
+        missing["posts"][0].as_object_mut().unwrap().remove("sources");
+        assert!(registry.validate_response("news.list", missing.as_object().unwrap()).is_err());
+
+        let mut invalid_state = valid;
+        invalid_state["posts"][0]["update_state"] = json!("silently_deleted");
+        assert!(registry.validate_response("news.list", invalid_state.as_object().unwrap()).is_err());
     }
 
     #[test]
