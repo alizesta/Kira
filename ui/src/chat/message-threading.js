@@ -2,6 +2,28 @@
  * Merge transient UI messages into the transcript without detaching turn-scoped
  * tool output from the user/assistant exchange that produced it.
  */
+function timestampOf(item) {
+  const value = item?.createdAt ?? item?.created_at ?? item?.timestamp;
+  if (!value) return null;
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function insertByTimestamp(messages, item) {
+  const itemTimestamp = timestampOf(item);
+  if (itemTimestamp !== null) {
+    const index = messages.findIndex(message => {
+      const messageTimestamp = timestampOf(message);
+      return messageTimestamp !== null && messageTimestamp > itemTimestamp;
+    });
+    if (index >= 0) {
+      messages.splice(index, 0, item);
+      return;
+    }
+  }
+  messages.push(item);
+}
+
 export function mergeSupplementalMessages(messages, supplementalMessages) {
   const ordered = Array.isArray(messages) ? messages.slice() : [];
   const trailing = [];
@@ -32,8 +54,9 @@ export function mergeSupplementalMessages(messages, supplementalMessages) {
     if (lastTurnIndex >= 0) {
       ordered.splice(lastTurnIndex + 1, 0, item);
     } else if (item.threadOnly !== true) {
-      // Ordinary local UI messages (e.g. a local surprise) may still be appended.
-      trailing.push(item);
+      // A local turn anchor is not persisted by Core (for example, a direct Kode
+      // task). Reinsert it chronologically so its later tool events have an owner.
+      insertByTimestamp(ordered, item);
     }
     // A thread-only tool event without its owning turn is intentionally omitted:
     // rendering it at the end would recreate the orphan-message bug.
