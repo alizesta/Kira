@@ -883,13 +883,33 @@ impl NewsStore {
         let db = self.db()?;
         let mut st = db
             .prepare(
-                "SELECT category, title, summary, source, url, image_url, published_at, first_seen_at, expires_at, region
-                 FROM news_items WHERE character_id=?1 AND is_post=1 AND expires_at > ?2
-                 ORDER BY first_seen_at DESC, id DESC LIMIT ?3",
+                "SELECT n.category,n.title,n.summary,n.source,n.url,n.image_url,n.published_at,
+                        n.first_seen_at,n.expires_at,n.region,n.story_key,n.confidence,n.importance,n.sentiment,
+                        CASE
+                          WHEN s.status='corrected' THEN 'corrected'
+                          WHEN s.status='retracted' THEN 'retracted'
+                          WHEN s.status='conflicting' THEN 'conflicting'
+                          WHEN COALESCE(s.revision_no,1)>1 THEN 'updated'
+                          ELSE 'new' END,
+                        MAX(n.corroboration_count,
+                            (SELECT COUNT(DISTINCT e.publisher_key) FROM news_story_evidence e
+                             WHERE e.character_id=n.character_id AND e.story_key=n.story_key)),
+                        COALESCE(s.updated_at,n.updated_at),
+                        COALESCE((SELECT json_group_array(json_object(
+                            'url',e.canonical_url,'label',e.source_label,'publisher_key',e.publisher_key,
+                            'published_at',e.published_at))
+                          FROM news_story_evidence e
+                          WHERE e.character_id=n.character_id AND e.story_key=n.story_key),'[]')
+                 FROM news_items n
+                 LEFT JOIN news_story_state s ON s.character_id=n.character_id AND s.story_key=n.story_key
+                 WHERE n.character_id=?1 AND n.is_post=1 AND n.expires_at > ?2
+                 ORDER BY n.first_seen_at DESC,n.id DESC LIMIT ?3",
             )
             .map_err(|e| e.to_string())?;
         let rows = st
             .query_map(params![character, now, MAX_ITEMS_PER_CHARACTER], |r| {
+                let sources_json: String = r.get(16)?;
+                let sources: Vec<SourceEvidence> = serde_json::from_str(&sources_json).unwrap_or_default();
                 Ok(Post {
                     category: r.get(0)?,
                     title: r.get(1)?,
@@ -901,6 +921,14 @@ impl NewsStore {
                     first_seen_at: r.get(7)?,
                     expires_at: r.get(8)?,
                     region: r.get(9)?,
+                    story_key: r.get(10)?,
+                    confidence: r.get(11)?,
+                    importance: r.get(12)?,
+                    sentiment: r.get(13)?,
+                    update_state: r.get(14)?,
+                    corroboration_count: r.get::<_, i64>(15)?.max(0) as usize,
+                    updated_at: r.get(17)?,
+                    sources,
                 })
             })
             .map_err(|e| e.to_string())?;
