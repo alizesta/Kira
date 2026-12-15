@@ -42,17 +42,53 @@ impl ObservingStore {
         let Ok(cid) = CharacterId::new(character) else {
             return;
         };
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
+        let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(duration) => match i64::try_from(duration.as_secs()) {
+                Ok(timestamp) => timestamp,
+                Err(_) => {
+                    let error = MemoryEmotionError::Persistence(
+                        "the host clock is outside the supported timestamp range".to_owned(),
+                    );
+                    self.memory
+                        .report_observation_failure(&cid, &id.to_string(), &error);
+                    return;
+                }
+            },
+            Err(_) => {
+                let error = MemoryEmotionError::Persistence(
+                    "the host clock returned a pre-epoch timestamp".to_owned(),
+                );
+                self.memory
+                    .report_observation_failure(&cid, &id.to_string(), &error);
+                return;
+            }
+        };
         // Best effort by design: non-critical Memory failure must never roll back Chat. The
         // durable transcript remains authoritative; report bounded diagnostics for later repair.
         let observation_flags = match flags(now) {
             Ok(flags) => flags,
             Err(message) => {
                 let error = MemoryEmotionError::Persistence(message);
-                se/// Host-local calendar date/hour for a Unix timestamp, including the offset/DST rules
+                self.memory
+                    .report_observation_failure(&cid, &id.to_string(), &error);
+                return;
+            }
+        };
+        if let Err(error) = self.memory.enqueue_observation(
+            &cid,
+            &id.to_string(),
+            role,
+            text,
+            now,
+            &observation_flags,
+        ) {
+            self.memory
+                .report_observation_failure(&cid, &id.to_string(), &error);
+        }
+    }
+}
+
+/// Host-local calendar date/hour for a Unix timestamp, including the offset/DST rules
 /// that were in effect at that instant. Failure is explicit; UTC is never mislabeled as local.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct LocalCalendar {
@@ -103,9 +139,9 @@ fn local_calendar(unix: i64) -> Result<LocalCalendar, String> {
             .map_err(|_| "timestamp weekday is outside the Windows SYSTEMTIME range".to_owned())?,
         wDay: u16::try_from(day)
             .map_err(|_| "timestamp day is outside the Windows SYSTEMTIME range".to_owned())?,
-        wHour: u16::try_from(seconds / 3_600).unwrap_or(0),
-        wMinute: u16::try_from((seconds % 3_600) / 60).unwrap_or(0),
-        wSecond: u16::try_from(seconds % 60).unwrap_or(0),
+        wHour: (seconds / 3_600) as u16,
+        wMinute: ((seconds % 3_600) / 60) as u16,
+        wSecond: (seconds % 60) as u16,
         wMilliseconds: 0,
     };
     let mut local = SYSTEMTIME::default();
@@ -129,6 +165,7 @@ fn local_calendar(_unix: i64) -> Result<LocalCalendar, String> {
     Err("host-local time conversion is not supported on this platform".to_owned())
 }
 
+#[cfg(windows)]
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -158,18 +195,6 @@ pub fn flags(unix: i64) -> Result<ObservationFlags, String> {
         local_hour: local.hour as u8,
         assistant_style_ok: true,
     })
-}
-e / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    ObservationFlags {
-        local_date: format!("{year:04}-{month:02}-{day:02}"),
-        local_hour: hour,
-        assistant_style_ok: true,
-    }
 }
 
 impl ChatStore for ObservingStore {
@@ -326,3 +351,4 @@ mod tests {
         assert!(flags(-1).is_err());
     }
 }
+
