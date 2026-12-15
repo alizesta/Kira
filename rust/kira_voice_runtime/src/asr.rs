@@ -9,7 +9,7 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError}},
+    sync::{Arc, Mutex, mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError}},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
     collections::VecDeque,
@@ -136,6 +136,7 @@ unsafe impl<T: Send> Sync for SyncReceiver<T> {}
 pub struct SherpaAsrEngine {
     commands: SyncSender<WorkerCommand>,
     cancellations: SyncSender<u64>,
+    control_gate: Arc<Mutex<()>>,
     events: SyncReceiver<RuntimeEvent>,
     worker: Option<JoinHandle<()>>,
     active_turn: Option<u64>,
@@ -148,6 +149,7 @@ impl SherpaAsrEngine {
     /// Load the isolated recognizer and wait for its readiness handshake.
     /// This runs during ASR initialization, never on a device callback.
     pub fn warmup(&mut self) -> AudioResult<()> {
+        let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.commands.try_send(WorkerCommand::Warmup)
             .map_err(|error| match error {
                 TrySendError::Full(_) => AudioError::QueueFull,
@@ -183,16 +185,19 @@ impl SherpaAsrEngine {
         let (command_tx, command_rx) = mpsc::sync_channel(2);
         let (cancel_tx, cancel_rx) = mpsc::sync_channel(16);
         let (event_tx, event_rx) = mpsc::channel();
+        let control_gate = Arc::new(Mutex::new(()));
+        let worker_control_gate = Arc::clone(&control_gate);
         let inference_duration_ns = Arc::new(DiagnosticRing::default());
         let worker_metrics = Arc::clone(&inference_duration_ns);
         let worker_exit_observer = Arc::clone(&exit_observer);
         let worker = thread::Builder::new()
             .name("Kira-Sherpa-ASR".to_owned())
-            .spawn(move || asr_worker(config, command_rx, cancel_rx, event_tx, worker_metrics, worker_exit_observer))
+            .spawn(move || asr_worker(config, command_rx, cancel_rx, worker_control_gate, event_tx, worker_metrics, worker_exit_observer))
             .map_err(|error| AudioError::EngineFailure(format!("could not start ASR worker: {error}")))?;
         Ok(Self {
             commands: command_tx,
             cancellations: cancel_tx,
+            control_gate,
             events: SyncReceiver(event_rx),
             worker: Some(worker),
             active_turn: None,
@@ -257,6 +262,7 @@ impl crate::AsrEngine for SherpaAsrEngine {
         self.next_job_id = self.next_job_id.checked_add(1)
             .ok_or(AudioError::InvalidState("ASR job identifier exhausted"))?;
         let samples = std::mem::replace(&mut self.samples, Vec::with_capacity(MAX_SAMPLE_COUNT));
+        let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match self.commands.try_send(WorkerCommand::Transcribe { job_id, turn_epoch, samples }) {
             Ok(()) => {
                 self.active_turn = None;
@@ -284,6 +290,7 @@ impl crate::AsrEngine for SherpaAsrEngine {
             self.samples.clear();
             return Ok(());
         }
+        let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match self.cancellations.try_send(turn_epoch) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => Err(AudioError::QueueFull),
@@ -498,6 +505,7 @@ fn asr_worker(
     config: SherpaAsrConfig,
     commands: Receiver<WorkerCommand>,
     cancellations: Receiver<u64>,
+    control_gate: Arc<Mutex<()>>,
     events: mpsc::Sender<RuntimeEvent>,
     inference_duration_ns: Arc<DiagnosticRing>,
     exit_observer: AsrExitObserver,
@@ -548,16 +556,19 @@ fn asr_worker(
             WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
                 // Commands are drained before cancellations because both are sent by the same
                 // engine handle: every already-submitted job is visible before its cancel signal.
-                if drain_pending_commands(&commands, &mut pending_jobs, &events) {
-                    terminate_host(&mut host);
-                    return;
-                }
-                if apply_pending_cancellations(
+                let (shutting_down, active_cancelled) = poll_worker_controls(
+                    &control_gate,
+                    &commands,
                     &cancellations,
                     turn_epoch,
                     &mut pending_jobs,
                     &events,
-                ) {
+                );
+                if shutting_down {
+                    terminate_host(&mut host);
+                    return;
+                }
+                if active_cancelled {
                     send_event(&events, RuntimeEvent::AsrError {
                         turn_epoch, code: "cancelled".to_owned(),
                         message: "ASR inference was cancelled before it started".to_owned(),
@@ -614,16 +625,19 @@ fn asr_worker(
                 let inference_started = Instant::now();
                 let deadline = inference_started + config.inference_timeout;
                 let response_line = loop {
-                    if drain_pending_commands(&commands, &mut pending_jobs, &events) {
-                        terminate_host(&mut host);
-                        return;
-                    }
-                    if apply_pending_cancellations(
+                    let (shutting_down, active_cancelled) = poll_worker_controls(
+                        &control_gate,
+                        &commands,
                         &cancellations,
                         turn_epoch,
                         &mut pending_jobs,
                         &events,
-                    ) {
+                    );
+                    if shutting_down {
+                        terminate_host(&mut host);
+                        return;
+                    }
+                    if active_cancelled {
                         terminate_host(&mut host);
                         send_event(&events, RuntimeEvent::AsrError {
                             turn_epoch, code: "cancelled".to_owned(),
@@ -763,6 +777,26 @@ fn drain_pending_commands(
     }
 }
 
+/// Serialize producer sends with worker drains so a cancellation cannot overtake
+/// the Transcribe command that it is intended to cancel.
+fn poll_worker_controls(
+    control_gate: &Mutex<()>,
+    commands: &Receiver<WorkerCommand>,
+    cancellations: &Receiver<u64>,
+    active_epoch: u64,
+    pending_jobs: &mut VecDeque<WorkerCommand>,
+    events: &mpsc::Sender<RuntimeEvent>,
+) -> (bool, bool) {
+    let _control_guard = control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if drain_pending_commands(commands, pending_jobs, events) {
+        return (true, false);
+    }
+    (
+        false,
+        apply_pending_cancellations(cancellations, active_epoch, pending_jobs, events),
+    )
+}
+
 /// Apply cancellations only to an active or queued job. Unknown epochs are stale or belong to
 /// a recording that was cancelled before finish_turn; retaining tombstones for them was the
 /// reason a bounded set could evict a cancellation for a real queued job.
@@ -826,6 +860,7 @@ mod tests {
             config,
             command_rx,
             cancel_rx,
+            Arc::new(Mutex::new(())),
             event_tx,
             Arc::new(DiagnosticRing::default()),
             observer,
