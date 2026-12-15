@@ -18,6 +18,18 @@ pub struct SourceEvidence {
     pub published_at: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RankBreakdown {
+    pub topic_fit: u8,
+    pub freshness: u8,
+    pub source_reliability: u8,
+    pub corroboration: u8,
+    pub materiality: u8,
+    pub update_status: u8,
+    pub total: u8,
+    pub band: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct NewItem {
     pub title: String,
@@ -30,6 +42,7 @@ pub struct NewItem {
     pub is_post: bool,
     pub processed: bool,
     pub supporting_sources: Vec<SourceEvidence>,
+    pub ranking: Option<RankBreakdown>,
 }
 
 #[derive(Clone, Debug)]
