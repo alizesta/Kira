@@ -216,7 +216,7 @@ pub fn fetch_conditional(
                 .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n'))
                 .map(str::to_owned),
             last_modified: resp.header("last-modified")
-                .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n')),
+                .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n'))
                 .map(str::to_owned),
         };
         let mut body = Vec::new();
