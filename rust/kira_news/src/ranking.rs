@@ -37,9 +37,12 @@ fn source_reliability(character: &str, category: &str, item: &NewItem) -> u8 {
     } else {
         item.supporting_sources.iter().map(|source| source.source_label.to_lowercase()).collect()
     };
+    let has_google_wrapper = labels.iter().any(|label| label.ends_with(" (google news)"));
     if labels.iter().any(|label| {
-        label.contains("official") || label.contains("ministry") || label.contains("agency")
-            || label.contains("وزارت") || label.contains("سازمان") || label.contains("مرکز")
+        !label.ends_with(" (google news)") && (
+            label.contains("official") || label.contains("ministry") || label.contains("agency")
+                || label.contains("وزارت") || label.contains("سازمان") || label.contains("مرکز")
+        )
     }) { return 95; }
     let trusted: &[&str] = match character {
         "kira" => &["ign", "pc gamer", "gamespot", "eurogamer", "kotaku", "polygon", "rock paper shotgun"],
@@ -48,10 +51,11 @@ fn source_reliability(character: &str, category: &str, item: &NewItem) -> u8 {
         _ => &[],
     };
     if labels.iter().any(|label| {
-        let publisher = label.strip_suffix(" (google news)").unwrap_or(label).trim();
-        trusted.iter().any(|name| !name.is_empty() && publisher == *name)
+        !label.ends_with(" (google news)") && trusted.iter().any(|name| !name.is_empty() && label.trim() == *name)
     }) {
         82
+    } else if has_google_wrapper {
+        65
     } else if labels.iter().all(|label| label.is_empty()) { 35 } else { 55 }
 }
 
@@ -171,6 +175,19 @@ mod tests {
         let ranked = rank_candidates("kira", items, now);
         assert_eq!(ranked[0].category, "gaming_news");
         assert!(ranked[0].ranking.as_ref().unwrap().total > ranked[1].ranking.as_ref().unwrap().total);
+    }
+
+    #[test]
+    fn google_news_publisher_metadata_is_not_treated_as_direct_source_verification() {
+        let now = 1_800_000_000.0;
+        let mut candidate = item("economy_markets", "Central bank rate decision", "2027-01-15T07:00:00Z", "Reuters");
+        candidate.supporting_sources[0].source_label = "Reuters (Google News)".into();
+        candidate.supporting_sources[0].publisher_key = "publisher:reuters".into();
+        let google = rank_candidates("ren", vec![candidate.clone()], now);
+        assert_eq!(google[0].ranking.as_ref().unwrap().source_reliability, 65);
+        candidate.supporting_sources[0].source_label = "Reuters".into();
+        let direct = rank_candidates("ren", vec![candidate], now);
+        assert_eq!(direct[0].ranking.as_ref().unwrap().source_reliability, 82);
     }
 
     #[test]
