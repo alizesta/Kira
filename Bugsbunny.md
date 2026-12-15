@@ -1938,3 +1938,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - عملیات Add Rule باید داخل یک Mutation اتمیک در Settings Runtime اجرا شود؛ بررسی Duplicate و Append باید در همان writer transaction باشند.
 - تست دو درخواست هم‌زمان با Barrier: هر دو Rule باید پس از پایان درخواست‌ها در Allowlist باقی بمانند و هیچ‌کدام روی دیگری overwrite نشود.
+
+### BUG-085 — Web Fetch پس از Deadline، Reader Thread را واقعاً متوقف نمی‌کند و Slow-Drip می‌تواند Threadها را انباشته کند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا از مالکیت Reader و timeout semantics**
+
+**مکان‌ها**
+- `rust/kira_research/src/adapter_ureq.rs:64-101` — `ChannelBody::close`
+- `rust/kira_research/src/adapter_ureq.rs:107-164` — Thread مستقل `response.into_reader()` و حلقهٔ blocking `read`
+- `rust/kira_research/src/fetch.rs:354-400` — پایان Fetch بر اساس Total Deadline و فراخوانی `body.close()`
+
+**Root Cause**
+- `ChannelBody::close` فقط Receiver را Drop می‌کند؛ Worker مالک Response/Reader است و تنها بعد از برگشتن `read()` متوجه بسته‌شدن Channel می‌شود.
+- `ureq::timeout_read` برای هر عملیات Read اعمال می‌شود، نه Deadline کلی Fetch. سرور Slow-Drip می‌تواند پیش از هر Read Timeout یک بایت بفرستد و Timeout را مرتب Reset کند.
+- Fetcher پس از Deadline کلی برمی‌گردد، اما Reader Thread ممکن است در Read بعدی همچنان بلاک بماند؛ چون هیچ Cancellation/Absolute Deadline قابل‌اعمال به خود Reader وجود ندارد.
+
+**اثر**
+- درخواست‌های تحقیق لغوشده یا منقضی‌شده می‌توانند Threadهای detached و اتصال‌های شبکه را بعد از پایان Tool نگه دارند؛ تکرار درخواست به Hostهای Slow-Drip امکان انباشت Thread و مصرف منابع را می‌دهد.
+
+**اصلاح و پذیرش**
+- Lifecycle اتصال باید به BodyStream متصل باشد و `close` بتواند Read درحال‌انتظار را واقعاً Abort کند؛ صرف Drop کردن Receiver کافی نیست.
+- Read Worker باید Deadline monotonic کلی را مستقل از Read Timeout رعایت کند و پس از Cancel/Deadline، اتصال و Thread را در Grace Period محدود جمع‌آوری کند.
+- تست Integration با سرور واقعی Slow-Drip: Fetch در Total Deadline برگردد، Worker/Connection نیز در مهلت کوتاه و قطعی خاتمه یابد؛ تکرار چندباره نباید تعداد Threadهای زنده را افزایش دهد.
