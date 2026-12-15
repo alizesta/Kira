@@ -24,7 +24,7 @@ pub struct NewsService {
     generator: Arc<dyn PostGenerator>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     profile_style_provider: Mutex<Option<Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>>>,
-    refreshing: Mutex<BTreeSet<String>>;
+    refreshing: Mutex<BTreeSet<String>>,
     last_reports: Mutex<std::collections::BTreeMap<String, RefreshReport>>,
     /// Model inference is serialized across characters (no three simultaneous loads).
     generation: Mutex<()>,
