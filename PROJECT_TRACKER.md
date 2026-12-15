@@ -954,3 +954,13 @@ Do not fill this section until OPT-040 passes.
 - Added backup filename/content revision matching to both retention and recovery. A JSON object with modified bytes is no longer accepted merely because it still parses.
 - Extended migration crash coverage to include a stale marker left after the new document has already been atomically published; the next load verifies the immutable rollback copy and retires the stale marker.
 - Corrected the task summary to the canonical pre-migration filename and made clear that earlier Linux pass counts predate this final retention/journal patch.
+
+
+### 2026-12-15 — Settings/Secrets lifecycle integration follow-up
+
+- Centralized non-Clone, zeroizing `SecretBytes` and `SecretLease` in `kira_core::secrets`; the App CredentialVault port and Provider adapters share the same type. Added borrowed UTF-8 access and changed in-place whitespace trimming to zero every stale byte before truncating the allocation.
+- `SettingsHandle` now owns an injectable `Arc<dyn CredentialVault>`; production handles default to Windows Credential Manager and tests can supply a deterministic fake. Secret reads use one immutable Settings snapshot/decrypt and, for registered targets, the idempotent store/read-back migration helper.
+- Added the schema-confirmed Tavily key mapping to the fixed built-in Credential Manager target. Startup enumerates only registered credential targets (custom Provider IDs and built-in sensitive Settings keys) and performs the shared migration path; other sensitive Settings values are not unnecessarily decrypted at startup.
+- Settings presence/status reads are side-effect-free: verify the legacy DPAPI value and only read the OS vault as a recovery source when that saved ciphertext is unreadable. They do not trigger migration writes. An explicit NotConfigured value never reads the vault. When the Settings snapshot itself is unavailable, the resolver fails closed because no durable migration marker yet proves that a vault-only value was not explicitly cleared.
+- SEC-024 backup retention test now uses the standard `std::time::UNIX_EPOCH` constant; no new dependency was introduced. The interrupted-commit fixture and migration-marker protections remain authored.
+- Tracker status: OPT-033, SEC-003, SEC-012, SEC-017, SEC-022 and SEC-024 remain `[~]`. Tests are authored but not executed in this environment; no Cargo/Node/Windows build result is claimed. The DPAPI source is still retained and has not been retired. No GitHub Actions were run.
