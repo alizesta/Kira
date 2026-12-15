@@ -269,6 +269,7 @@ impl NewsStore {
             path: root.join("news.sqlite3"),
         };
         s.ensure_schema()?;
+        s.backfill_story_identity()?;
         Ok(s)
     }
 
@@ -318,6 +319,52 @@ impl NewsStore {
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    /// Add story identities and provenance for rows written by pre-identity versions.
+    /// The migration is additive and never deletes or rewrites editorial content.
+    fn backfill_story_identity(&self) -> Result<(), String> {
+        let mut db = self.db()?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let rows = {
+            let mut statement = tx.prepare(
+                "SELECT id,character_id,category,title,url,published_at,source,story_key
+                 FROM news_items ORDER BY character_id,first_seen_at,id"
+            ).map_err(|e| e.to_string())?;
+            let mapped = statement.query_map([], |row| Ok((
+                row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?, row.get::<_, String>(4)?, row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?, row.get::<_, String>(7)?
+            ))).map_err(|e| e.to_string())?;
+            mapped.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+        let mut known: Vec<(String,String,String,String,String,String)> = Vec::new();
+        for (id, character, category, title, url, published, source, stored_key) in rows {
+            let (canonical, _) = canonical_url(&url);
+            if canonical.is_empty() { continue; }
+            let key = if !stored_key.is_empty() {
+                stored_key
+            } else if let Some(existing) = known.iter().find(|(known_character, known_category, known_title, known_url, known_date, _)|
+                known_character == &character
+                    && compatible_categories(known_category, &category)
+                    && same_story(known_title, known_url, known_date, &title, &canonical, &published)
+            ) {
+                existing.5.clone()
+            } else {
+                story_key_from_url(&canonical)
+            };
+            tx.execute("UPDATE news_items SET story_key=?1 WHERE id=?2 AND story_key=''", params![key, id])
+                .map_err(|e| e.to_string())?;
+            let publisher = publisher_key(&source, &canonical);
+            tx.execute(
+                "INSERT INTO news_story_evidence(character_id,story_key,canonical_url,source_label,publisher_key,published_at,first_seen_at)
+                 SELECT character_id,?1,url_key,source,?2,published_at,first_seen_at FROM news_items WHERE id=?3
+                 ON CONFLICT(character_id,canonical_url) DO NOTHING",
+                params![key, publisher, id],
+            ).map_err(|e| e.to_string())?;
+            known.push((character, category, title, canonical, published, key));
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn purge_expired(&self, now: f64) -> Result<usize, String> {
