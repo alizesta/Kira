@@ -35,6 +35,7 @@ pub mod research_store;
 pub mod provider_test;
 pub mod providers;
 pub mod settings;
+pub mod credential_vault;
 pub mod settings_runtime;
 pub mod skills;
 pub mod sqlite_store;

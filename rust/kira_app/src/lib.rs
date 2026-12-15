@@ -21,6 +21,7 @@ pub mod netguard;
 pub mod research;
 pub mod session;
 pub mod settings;
+pub mod credentials;
 pub mod skills;
 pub mod skills_service;
 pub mod voice;
