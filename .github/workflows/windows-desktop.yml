@@ -46,6 +46,23 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
+      - name: Verify product dependency boundaries
+        shell: pwsh
+        run: |
+          $desktopTree = cargo tree --manifest-path ui/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($desktopTree -match 'kse-supervisor|kira-research') {
+            throw "The desktop product must not depend on the independent KSE/Research prototypes."
+          }
+          $hostTree = cargo tree --manifest-path rust/Cargo.toml -p kira-host --target x86_64-pc-windows-msvc
+          if ($hostTree -match 'kse-supervisor|kira-research') {
+            throw "kira-host must not depend on the independent KSE/Research prototypes."
+          }
+          $metadata = cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json
+          $defaultNames = @($metadata.workspace_default_members | ForEach-Object { (($_ -split '#')[-1] -split '@')[0] })
+          if ($defaultNames -contains 'kira-research') {
+            throw "kira-research is an opt-in prototype, not a default product member."
+          }
+
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
