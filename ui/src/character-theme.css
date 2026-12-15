@@ -1,0 +1,92 @@
+/* Character-aware accents for the Web Shell.
+   The palette itself is owned by @kira/tokens; this layer connects legacy
+   neon surfaces to those tokens without changing the shared dark-glass base. */
+.kira-app {
+  --violet: var(--kira-accent);
+  --cyan: var(--kira-secondary);
+  --kira-character-accent: var(--kira-accent);
+  --kira-character-accent-strong: var(--kira-accent-strong);
+  --kira-character-glow: var(--kira-glow);
+}
+
+/* Keep the active character identity visible across the shell, chat and rails. */
+.kira-app[data-kira-character] .nav.kira-side > button.selected {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--kira-character-accent) 34%, transparent),
+    color-mix(in srgb, var(--kira-character-accent-strong) 48%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--kira-character-accent) 72%, transparent);
+  box-shadow: 0 0 18px var(--kira-character-glow);
+}
+
+.kira-app[data-kira-character] .kira-character-tabs button.is-active {
+  color: var(--kira-text);
+  border-color: var(--kira-character-accent);
+  background: color-mix(in srgb, var(--kira-character-accent) 20%, transparent);
+  box-shadow: 0 0 12px var(--kira-character-glow);
+}
+
+.kira-app[data-kira-character] .kira-conversation-row.is-active {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 68%, transparent);
+  background: color-mix(in srgb, var(--kira-character-accent) 13%, #1a1038);
+}
+
+.kira-app[data-kira-character] .kira-composer {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 62%, transparent);
+  box-shadow: 0 0 22px var(--kira-character-glow);
+}
+
+.kira-app[data-kira-character] .kira-composer:focus-within {
+  border-color: var(--kira-character-accent);
+  box-shadow: 0 0 28px var(--kira-character-glow);
+}
+
+.kira-app[data-kira-character] .kira-composer-tool {
+  color: var(--kira-character-accent-soft, var(--kira-accent-soft));
+  border-color: color-mix(in srgb, var(--kira-character-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--kira-character-accent) 14%, #1d1145);
+}
+
+.kira-app[data-kira-character] .kira-send-button,
+.kira-app[data-kira-character] .kira-hero-actions button:nth-child(2) {
+  color: #fff;
+  border-color: color-mix(in srgb, var(--kira-character-accent) 78%, white 10%);
+  background: linear-gradient(
+    145deg,
+    var(--kira-character-accent),
+    var(--kira-character-accent-strong)
+  );
+  box-shadow: 0 0 16px var(--kira-character-glow);
+}
+
+.kira-app[data-kira-character] .kira-message--user .kira-message__bubble {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 78%, transparent);
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--kira-character-accent) 42%, #171034),
+    color-mix(in srgb, var(--kira-character-accent-strong) 38%, #100924)
+  );
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 6px 22px var(--kira-character-glow);
+}
+
+.kira-app[data-kira-character] .kira-chat-toolbar button,
+.kira-app[data-kira-character] .kira-icon-button,
+.kira-app[data-kira-character] .kira-chat-header h1 .kira-icon,
+.kira-app[data-kira-character] .kira-message-actions button {
+  color: var(--kira-character-accent-soft, var(--kira-accent-soft));
+}
+
+.kira-app[data-kira-character] .avatar-slot {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--kira-character-accent) 18%, transparent);
+  box-shadow: 0 0 18px var(--kira-character-glow);
+}
+
+/* AIWU and profile accents use the same canonical character palette. */
+.kira-app[data-kira-character="ren"] .kira-aiwu-card.kira-accent-ren {
+  --accent: var(--kira-accent);
+}
+.kira-app[data-kira-character="mika"] .kira-aiwu-card.kira-accent-mika {
+  --accent: var(--kira-accent);
+}
