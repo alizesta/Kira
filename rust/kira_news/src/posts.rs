@@ -103,7 +103,7 @@ pub fn parse_posts(raw: &str) -> Result<Vec<Value>, String> {
     let mut text = raw.trim();
     if let Some(r) = text.strip_prefix("```") {
         text = r.trim();
-        if text.len() >= 4 && text[..4].eq_ignore_ascii_case("json") {
+        if text.get(..4).map(|prefix| prefix.eq_ignore_ascii_case("json")).unwrap_or(false) {
             text = text[4..].trim();
         }
         text = text.strip_suffix("```").unwrap_or(text).trim();
@@ -138,7 +138,7 @@ pub fn parse_posts(raw: &str) -> Result<Vec<Value>, String> {
         let title = post["title"].as_str().ok_or_else(|| format!("post {index} has no string title"))?;
         let body = post["body"].as_str().ok_or_else(|| format!("post {index} has no string body"))?;
         if !(4..=100).contains(&title.trim().chars().count()) { return Err(format!("post {index} title length is outside 4..=100")); }
-        if !(20..=220).contains(&body.trim().chars().count()) { return Err(format!("post {index} body length is outside 3..=220")); }
+        if !(20..=220).contains(&body.trim().chars().count()) { return Err(format!("post {index} body length is outside 20..=220")); }
         if !contains_persian(title) || !contains_persian(body) { return Err(format!("post {index} must be authored in Persian")); }
         if title.contains("http") || body.contains("http") || title.contains("www.") || body.contains("www.") { return Err(format!("post {index} contains a model-supplied URL")); }
         let ids = post["source_ids"].as_array().ok_or_else(|| format!("post {index} has no source_ids array"))?;
