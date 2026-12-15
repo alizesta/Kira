@@ -35,11 +35,9 @@ export default function CompanionWindow() {
     if (refreshInFlight.current) return;
     refreshInFlight.current = true;
     try {
-      const [settingsResult, charactersResult, voiceResult] = await Promise.all([
-        callHost("settings.get", { keys: ["active_character_id"] }),
-        callHost("character.list", {}),
-        callHost("voice.status", {})
-      ]);
+      const settingsResult = await callHost("settings.get", { keys: ["active_character_id"] });
+      const charactersResult = await callHost("character.list", {});
+      const voiceResult = await callHost("voice.status", {});
       if (!mountedRef.current) return;
       const settings = /** @type {any} */ (settingsResult)?.values || settingsResult || {};
       const characters = listOf(charactersResult);
@@ -71,7 +69,7 @@ export default function CompanionWindow() {
     void refresh();
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
-    }, 4000);
+    }, 30000);
     const onFocus = () => { void refresh(); };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
