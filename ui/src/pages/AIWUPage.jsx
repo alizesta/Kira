@@ -334,7 +334,8 @@ export default function AIWUPage() {
             })[metadata.confidence]}</span>}
             {metadata.updateState && metadata.updateState !== "new" && <span className={`kira-aiwu-badge kira-aiwu-badge--update kira-aiwu-badge--update-${metadata.updateState}`}>{({
               duplicate: fa ? "تکراری" : "Duplicate", updated: fa ? "به‌روزرسانی‌شده" : "Updated",
-              corrected: fa ? "اصلاح‌شده" : "Corrected", retracted: fa ? "پس‌گرفته‌شده" : "Retracted"
+              corrected: fa ? "اصلاح‌شده" : "Corrected", retracted: fa ? "پس‌گرفته‌شده" : "Retracted",
+              conflicting: fa ? "گزارش‌های متناقض" : "Conflicting reports"
             })[metadata.updateState]}</span>}
             {metadata.corroborationCount !== null && <small>{fa ? `${metadata.corroborationCount} ناشر مستقل` : `${metadata.corroborationCount} independent publishers`}</small>}
           </div>
