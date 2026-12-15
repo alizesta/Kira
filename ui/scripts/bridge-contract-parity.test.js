@@ -14,7 +14,7 @@ async function loadContracts() {
     readFile(contractsPath, "utf8")
   ]);
   // Git checkouts on Windows may materialize CRLF; normalize before parsing generated blocks.
-  return { schema: JSON.parse(schemaText), generated: generated.replace(/\\r\\n/g, "\\n") };
+  return { schema: JSON.parse(schemaText), generated: generated.replace(/\r\n/g, "\n") };
 }
 
 test("generated TypeScript command and event unions cover the canonical schema exactly", async () => {
@@ -32,10 +32,9 @@ test("generated TypeScript command and event unions cover the canonical schema e
   assert.deepEqual(generatedCommands, commands, "generated command union must not contain stale commands");
   assert.deepEqual(generatedEvents, events, "generated event union must not contain stale events");
 
-  const mapStart = generated.indexOf("export interface CommandPayloadMap {");
-  const mapEnd = generated.indexOf("\n}\n", mapStart);
-  assert.ok(mapStart >= 0 && mapEnd > mapStart, "generated payload map must be present");
-  const payloadMap = generated.slice(mapStart, mapEnd);
+  const mapMatch = generated.match(/^export interface CommandPayloadMap\\s*\\{([\\s\\S]*?)^\\}/m);
+  assert.ok(mapMatch, "generated payload map must be present");
+  const payloadMap = mapMatch[1];
   for (const command of commands) {
     assert.ok(generated.includes(JSON.stringify(command)), `generated command union is missing ${command}`);
     if (Object.keys(schema["x-kira-commands"][command].properties || {}).length === 0
