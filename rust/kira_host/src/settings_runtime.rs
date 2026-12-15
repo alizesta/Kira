@@ -11,10 +11,21 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 const SETTINGS_BACKUP_RETENTION: usize = 10;
+
+fn record_settings_latency(operation: &str, duration: Duration, status: &str, lock: &str) {
+    kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+        component: "settings".to_owned(),
+        operation: operation.to_owned(),
+        status: status.to_owned(),
+        duration_ms: Some(duration.as_secs_f64() * 1_000.0),
+        trace_id: None,
+        details: vec![("lock".to_owned(), lock.to_owned())],
+    });
+}
 
 /// Atomic JSON repository that retains the historical settings.json root shape. Its owner is the
 /// single Runtime service; callers must not construct parallel writers for the same path.
@@ -535,20 +546,45 @@ where
             &mut SettingsService<R, S, Arc<Mutex<A>>>,
         ) -> Result<T, SettingsError>,
     ) -> Result<T, SettingsError> {
+        let wait_started = Instant::now();
         let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        record_settings_latency("writer_lock_wait", wait_started.elapsed(), "success", "exclusive");
         let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
-        operation(service)
+        let operation_started = Instant::now();
+        let result = operation(service);
+        record_settings_latency(
+            "exclusive_operation",
+            operation_started.elapsed(),
+            if result.is_ok() { "success" } else { "error" },
+            "exclusive",
+        );
+        result
     }
 
     /// Clone the immutable snapshot handle under a short read lock; all interpretation happens
     /// after the lock is released. Readers never wait for disk, vault, provider or event work.
     fn read_snapshot(&self) -> Result<Arc<SettingsReadSnapshot>, SettingsError> {
-        self.snapshot
-            .read()
-            .map_err(|_| SettingsError::LockPoisoned)?
-            .as_ref()
-            .cloned()
-            .ok_or(SettingsError::NotReady)
+        let wait_started = Instant::now();
+        let guard = self.snapshot.read().map_err(|_| SettingsError::LockPoisoned)?;
+        record_settings_latency("snapshot_lock_wait", wait_started.elapsed(), "success", "reader");
+        guard.as_ref().cloned().ok_or(SettingsError::NotReady)
+    }
+
+    fn with_snapshot<T>(
+        &self,
+        operation: &str,
+        action: impl FnOnce(&SettingsReadSnapshot) -> Result<T, SettingsError>,
+    ) -> Result<T, SettingsError> {
+        let snapshot = self.read_snapshot()?;
+        let started = Instant::now();
+        let result = action(&snapshot);
+        record_settings_latency(
+            operation,
+            started.elapsed(),
+            if result.is_ok() { "success" } else { "error" },
+            "snapshot",
+        );
+        result
     }
 
     /// Serialize mutations through the sole owner, then atomically publish a fresh immutable view.
@@ -560,16 +596,27 @@ where
     ) -> Result<T, SettingsError> {
         // Serialize commit + snapshot publication + event publication. Snapshot readers do not
         // acquire this mutex, so a slow event consumer cannot block Settings reads.
+        let order_wait_started = Instant::now();
         let _writer_order = self.writer_order.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        record_settings_latency("writer_order_wait", order_wait_started.elapsed(), "success", "writer_order");
         let (result, changes) = {
+            let lock_wait_started = Instant::now();
             let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
+            record_settings_latency("writer_lock_wait", lock_wait_started.elapsed(), "success", "writer");
             let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
+            let operation_started = Instant::now();
             let result = operation(service);
             if result.is_ok() {
                 let next = Arc::new(service.read_snapshot());
                 let mut published = self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner());
                 *published = Some(next);
             }
+            record_settings_latency(
+                "write_operation",
+                operation_started.elapsed(),
+                if result.is_ok() { "success" } else { "error" },
+                "writer",
+            );
             // The internal service only writes to this buffer. External event consumers are
             // invoked after the Settings mutex has been released and the new snapshot is visible.
             (result, self.pending_events.take())
@@ -595,23 +642,23 @@ where
     S: SecretStore,
 {
     pub fn schema_version(&self) -> Result<u32, SettingsError> {
-        self.read_snapshot().map(|snapshot| snapshot.schema_version())
+        self.with_snapshot("snapshot_schema_version", |snapshot| Ok(snapshot.schema_version()))
     }
     pub fn catalog(&self) -> Result<Vec<Value>, SettingsError> {
-        self.read_snapshot().map(|snapshot| snapshot.catalog())
+        self.with_snapshot("snapshot_catalog", |snapshot| Ok(snapshot.catalog()))
     }
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
-        self.read_snapshot()?.search(query, limit)
+        self.with_snapshot("snapshot_search", |snapshot| snapshot.search(query, limit))
     }
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
-        self.read_snapshot()?.get(key, character_id)
+        self.with_snapshot("snapshot_get", |snapshot| snapshot.get(key, character_id))
     }
     pub fn get_many(
         &self,
         keys: &[String],
         character_id: Option<&str>,
     ) -> Result<BTreeMap<String, Value>, SettingsError> {
-        self.read_snapshot()?.get_many(keys, character_id)
+        self.with_snapshot("snapshot_get_many", |snapshot| snapshot.get_many(keys, character_id))
     }
     pub fn set(
         &self,
@@ -654,7 +701,7 @@ where
         self.with_mutation(|s| s.remove_provider(provider_id))
     }
     pub fn legacy_provider_routing_settings(&self) -> Result<(Value, Value), SettingsError> {
-        self.read_snapshot().map(|snapshot| snapshot.legacy_provider_routing_settings())
+        self.with_snapshot("snapshot_legacy_routing", |snapshot| Ok(snapshot.legacy_provider_routing_settings()))
     }
     pub fn reset(
         &self,
@@ -665,7 +712,7 @@ where
         self.with_mutation(|s| s.reset(key, group, character_id))
     }
     pub fn export(&self) -> Result<Value, SettingsError> {
-        self.read_snapshot().map(|snapshot| snapshot.export())
+        self.with_snapshot("snapshot_export", |snapshot| Ok(snapshot.export()))
     }
     pub fn import(&self, document: &Value) -> Result<SettingsImportResult, SettingsError> {
         self.with_mutation(|s| s.import(document))
@@ -684,7 +731,7 @@ where
         keys: &[String],
         character_id: Option<&str>,
     ) -> Result<BTreeMap<String, Value>, SettingsError> {
-        self.read_snapshot()?.get_many(keys, character_id)
+        self.with_snapshot("snapshot_reader_get_many", |snapshot| snapshot.get_many(keys, character_id))
     }
 }
 
@@ -920,6 +967,57 @@ mod tests {
             Err(SettingsError::NotReady),
             "shutdown must invalidate the published snapshot"
         );
+    }
+
+    #[test]
+    #[ignore = "Settings latency benchmark; run explicitly on target hardware"]
+    fn settings_snapshot_read_write_latency_p50_p95_p99() {
+        use std::time::Instant;
+
+        fn report(name: &str, mut samples: Vec<f64>) {
+            samples.sort_by(|left, right| left.total_cmp(right));
+            let quantile = |q: f64| {
+                let index = ((samples.len().saturating_sub(1)) as f64 * q).round() as usize;
+                samples.get(index).copied().unwrap_or(0.0)
+            };
+            println!(
+                "{name}: n={} p50={:.3}ms p95={:.3}ms p99={:.3}ms",
+                samples.len(),
+                quantile(0.50),
+                quantile(0.95),
+                quantile(0.99),
+            );
+        }
+
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("start");
+
+        let mut reads = Vec::with_capacity(1_000);
+        for _ in 0..1_000 {
+            let started = Instant::now();
+            handle.get("ui_font_scale", None).expect("snapshot read");
+            reads.push(started.elapsed().as_secs_f64() * 1_000.0);
+        }
+
+        let mut writes = Vec::with_capacity(250);
+        for index in 0..250 {
+            let value = if index % 2 == 0 { 110 } else { 100 };
+            let started = Instant::now();
+            handle.set("ui_font_scale", serde_json::json!(value), None).expect("snapshot write");
+            writes.push(started.elapsed().as_secs_f64() * 1_000.0);
+        }
+
+        report("settings.snapshot_read", reads);
+        report("settings.serialized_write", writes);
+        runtime.shutdown();
     }
 
     struct SnapshotObservingSink {
