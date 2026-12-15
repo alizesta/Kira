@@ -31,7 +31,9 @@ function refreshErrorsOf(value) {
 
 function safeExternalUrl(value) {
   try {
-    const url = new URL(String(value || ""));
+    const raw = String(value || "");
+    if (raw.length > 2048) return "";
+    const url = new URL(raw);
     return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : "";
   } catch {
     return "";
