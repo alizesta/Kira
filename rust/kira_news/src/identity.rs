@@ -56,9 +56,13 @@ pub fn same_story(lt: &str, lu: &str, lp: &str, rt: &str, ru: &str, rp: &str) ->
 
 /// Resolve Google News wrappers to their publisher label, not news.google.com.
 pub fn publisher_key(label: &str, url: &str) -> String {
-    let normalized_label = normalize_story_title(
-        label.trim().strip_suffix(" (Google News)").unwrap_or(label)
-    );
+    let label = label.trim();
+    let label = if label.to_ascii_lowercase().ends_with(" (google news)") {
+        &label[..label.len() - " (Google News)".len()]
+    } else {
+        label
+    };
+    let normalized_label = normalize_story_title(label);
     // Multiple accounts/subreddits on one platform are not independent publishers.
     if normalized_label.starts_with("reddit ") { return "platform:reddit".into(); }
     if normalized_label.starts_with("x ") { return "platform:x".into(); }
@@ -115,6 +119,18 @@ mod tests {
         assert!(compatible_categories("economy", "economy"));
         assert!(!compatible_categories("economy", "health"));
         assert!(!compatible_categories("gaming_news", "economy"));
+    }
+
+    #[test]
+    fn google_news_suffix_matching_is_case_insensitive() {
+        assert_eq!(
+            independent_publisher_count([
+                ("Reuters (Google News)", "https://news.google.com/rss/1"),
+                ("reuters (google news)", "https://news.google.com/rss/2"),
+                ("Reuters", "https://www.reuters.com/story"),
+            ]),
+            1
+        );
     }
 
     #[test]
