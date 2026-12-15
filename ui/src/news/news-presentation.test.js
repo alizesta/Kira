@@ -81,9 +81,10 @@ test("news metadata exposes only explicit bounded structured fields", () => {
   assert.equal(metadata.sentiment, "positive");
   assert.equal(metadata.updateState, "corrected");
   assert.equal(metadata.corroborationCount, 3);
-  assert.equal(metadata.sources.length, 2);
+  assert.equal(metadata.sources.length, 3, "label-only sources remain visible without becoming clickable");
   assert.equal(metadata.sources[0].url, "https://news.example/story");
   assert.equal(metadata.sources[1].url, "");
+  assert.equal(metadata.sources[2].url, "");
 });
 
 test("legacy posts do not receive inferred confidence, importance or revision metadata", () => {
