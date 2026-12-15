@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useState } from "react";
+import { GlassButton, GlassPanel } from "@kira/glass";
+import type { SettingsDomainClient } from "./domain-client";
+import { connectionTestMessage, connectionTestSucceeded } from "./connection-test.js";
+
+type Dict = Record<string, unknown>;
+
+interface TestableProvider {
+  providerId: string;
+  label: string;
+}
+
+const asRecord = (value: unknown): Dict =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Dict : {};
+
+const text = (value: unknown, fallback = ""): string => typeof value === "string" ? value : fallback;
+
+function errorMessage(error: unknown, fa: boolean): string {
+  return error instanceof Error ? error.message : fa ? "درخواست ناموفق بود." : "Request failed.";
+}
+
+/** Lets the owner check a saved provider key on demand. The Core reads the key and returns a status only. */
+export function ProviderConnectionTestPanel({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
+  const [providers, setProviders] = useState<TestableProvider[]>([]);
+  const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [testing, setTesting] = useState("");
+  const [loadError, setLoadError] = useState("");
+
+  const load = useCallback(async () => {
+    const snapshot = asRecord(await client.call("providers.get_routes"));
+    const rows = Array.isArray(snapshot.providers) ? snapshot.providers as unknown[] : [];
+    setProviders(rows.flatMap(item => {
+      const row = asRecord(item);
+      const providerId = text(row.provider_id);
+      // Built-in local providers have no key to test; Google and custom providers do.
+      if (!providerId || (row.is_builtin === true && providerId !== "google")) return [];
+      return [{ providerId, label: text(row.label, providerId) }];
+    }));
+  }, [client]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setLoadError(errorMessage(error, fa)); });
+    return () => { active = false; };
+  }, [load, fa]);
+
+  const test = async (provider: TestableProvider) => {
+    setTesting(provider.providerId);
+    try {
+      const reply = await client.call("providers.test_connection", { provider_id: provider.providerId });
+      setResults(current => ({
+        ...current,
+        [provider.providerId]: { ok: connectionTestSucceeded(reply), message: connectionTestMessage(reply, provider.label, fa) }
+      }));
+    } catch (error) {
+      setResults(current => ({ ...current, [provider.providerId]: { ok: false, message: errorMessage(error, fa) } }));
+    } finally {
+      setTesting("");
+    }
+  };
+
+  if (providers.length === 0 && !loadError) return null;
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "تست اتصال Providerها" : "Provider connection test"}</h3>
+        <p>{fa
+          ? "کلید ذخیره‌شده توسط هسته خوانده و با Provider بررسی می‌شود؛ خود کلید هرگز به رابط کاربری نمی‌رسد."
+          : "The Core reads the saved key and checks it with the provider; the key itself never reaches the interface."}</p>
+      </div>
+    </div>
+    {loadError && <p className="kira-domain-status" role="alert">{loadError}</p>}
+    {providers.map(provider => <div className="kira-domain-actions" key={provider.providerId}>
+      <strong>{provider.label}</strong>
+      <GlassButton disabled={testing !== ""} onClick={() => void test(provider)}>
+        {testing === provider.providerId ? (fa ? "در حال تست..." : "Testing...") : (fa ? "تست اتصال" : "Test connection")}
+      </GlassButton>
+      {results[provider.providerId] && <span role="status" data-ok={results[provider.providerId].ok}>{results[provider.providerId].message}</span>}
+    </div>)}
+  </GlassPanel>;
+}
