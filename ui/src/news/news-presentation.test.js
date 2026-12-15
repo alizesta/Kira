@@ -50,11 +50,12 @@ test("news health defaults safely for legacy and malformed responses", () => {
   });
   const health = getNewsHealth({
     character_health: { status: "surprise", source_count: -1 },
-    source_health: [{ status: "unexpected", source_label: "x".repeat(300), error_code: "e".repeat(200) }]
+    source_health: [{ status: "unexpected", source_label: "x".repeat(300), error_code: "https://private.example/secret" }]
   });
   assert.equal(health.status, "unknown");
   assert.equal(health.sourceCount, 0);
   assert.equal(health.sources[0].status, "fetch_error");
   assert.equal(health.sources[0].label.length, 100);
-  assert.equal(health.sources[0].errorCode.length, 80);
+  assert.equal(health.sources[0].errorCode, "fetch_failed");
+  assert.equal(health.sources[0].errorCode.includes("private.example"), false);
 });
