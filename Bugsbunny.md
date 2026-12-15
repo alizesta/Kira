@@ -2131,7 +2131,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تست فایل بزرگ‌تر از حد: حافظهٔ نامحدود تخصیص داده نشود، فایل Live حفظ شود و Startup خطای مشخص بدهد.
 
 ### BUG-094 — Provider SSE Cancellation تا پایان Blocking Read اثر نمی‌کند
-**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: قطعی از حلقهٔ Stream**
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از حلقهٔ Stream**
 
 **مکان‌ها**
 - `rust/kira_providers/src/common.rs:212-232` — `for_each_line`
