@@ -106,7 +106,11 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                            "importance": p.importance, "sentiment": p.sentiment,
                            "update_state": p.update_state,
                            "corroboration_count": p.corroboration_count,
-                           "updated_at": p.updated_at, "sources": p.sources})
+                           "updated_at": p.updated_at,
+                           "sources": p.sources.into_iter().map(|source| json!({
+                               "url": source.url, "source_label": source.source_label,
+                               "publisher_key": source.publisher_key, "published_at": source.published_at
+                           })).collect::<Vec<_>>()})
                 })
                 .collect();
             let next_offset = offset.saturating_add(posts.len());
