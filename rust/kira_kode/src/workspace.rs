@@ -44,27 +44,28 @@ struct ParentDirectoryGuard {
 }
 
 #[cfg(windows)]
-fn pin_directory_chain(root: &Path, relative: &Path) -> Result<ParentDirectoryGuard, WsError> {
+fn open_pinned_directory(path: &Path) -> Result<fs::File, WsError> {
     use std::os::windows::fs::OpenOptionsExt;
 
-    fn open_directory(path: &Path) -> Result<fs::File, WsError> {
-        let mut options = OpenOptions::new();
-        // FILE_SHARE_READ | FILE_SHARE_WRITE, deliberately not FILE_SHARE_DELETE.
-        // BACKUP_SEMANTICS permits directory handles; OPEN_REPARSE_POINT inspects the link itself.
-        options
-            .read(true)
-            .share_mode(0x0000_0001 | 0x0000_0002)
-            .custom_flags(0x0200_0000 | 0x0020_0000);
-        let handle = options.open(path)?;
-        let metadata = handle.metadata()?;
-        if !metadata.is_dir() || is_reparse_metadata(&metadata) {
-            return Err(WsError::Escape);
-        }
-        Ok(handle)
+    let mut options = OpenOptions::new();
+    // FILE_SHARE_READ | FILE_SHARE_WRITE, deliberately not FILE_SHARE_DELETE.
+    // BACKUP_SEMANTICS permits directory handles; OPEN_REPARSE_POINT inspects the link itself.
+    options
+        .read(true)
+        .share_mode(0x0000_0001 | 0x0000_0002)
+        .custom_flags(0x0200_0000 | 0x0020_0000);
+    let handle = options.open(path)?;
+    let metadata = handle.metadata()?;
+    if !metadata.is_dir() || is_reparse_metadata(&metadata) {
+        return Err(WsError::Escape);
     }
+    Ok(handle)
+}
 
+#[cfg(windows)]
+fn pin_directory_chain(root: &Path, relative: &Path) -> Result<ParentDirectoryGuard, WsError> {
     let mut handles = Vec::new();
-    handles.push(open_directory(root)?);
+    handles.push(open_pinned_directory(root)?);
     let mut current = root.to_path_buf();
     for component in relative.components() {
         let name = match component {
@@ -74,14 +75,62 @@ fn pin_directory_chain(root: &Path, relative: &Path) -> Result<ParentDirectoryGu
         };
         current.push(name);
         // The pinned parent prevents this child entry being renamed after its handle is opened.
-        handles.push(open_directory(&current)?);
+        handles.push(open_pinned_directory(&current)?);
     }
+    Ok(ParentDirectoryGuard { _handles: handles })
+}
+
+/// Create missing parent directories one component at a time while retaining a handle
+/// to every validated ancestor. Directory creation never traverses unpinned components.
+#[cfg(windows)]
+fn ensure_parent_directories(
+    root: &Path,
+    relative_file: &Path,
+) -> Result<ParentDirectoryGuard, WsError> {
+    let relative_parent = relative_file.parent().unwrap_or(Path::new(""));
+    let mut handles = Vec::new();
+    handles.push(open_pinned_directory(root)?);
+    let mut current = root.to_path_buf();
+
+    for component in relative_parent.components() {
+        let name = match component {
+            Component::Normal(name) => name,
+            Component::CurDir => continue,
+            _ => return Err(WsError::Escape),
+        };
+        current.push(name);
+
+        match open_pinned_directory(&current) {
+            Ok(handle) => handles.push(handle),
+            Err(WsError::NotFound) => {
+                match fs::create_dir(&current) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(WsError::from(error)),
+                }
+                // OPEN_REPARSE_POINT rejects a directory swapped for a junction after creation.
+                handles.push(open_pinned_directory(&current)?);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
     Ok(ParentDirectoryGuard { _handles: handles })
 }
 
 #[cfg(not(windows))]
 fn pin_directory_chain(_root: &Path, _relative: &Path) -> Result<ParentDirectoryGuard, WsError> {
     Ok(ParentDirectoryGuard {})
+}
+
+#[cfg(not(windows))]
+fn ensure_parent_directories(
+    root: &Path,
+    relative_file: &Path,
+) -> Result<ParentDirectoryGuard, WsError> {
+    let relative_parent = relative_file.parent().unwrap_or(Path::new(""));
+    fs::create_dir_all(root.join(relative_parent))?;
+    pin_directory_chain(root, relative_parent)
 }
 
 fn pin_parent_directories(
@@ -239,10 +288,9 @@ impl Workspace {
             return Err(WsError::TooLarge);
         }
         let p = self.resolve(rel)?;
-        let parent = p.parent().ok_or(WsError::Escape)?;
-        fs::create_dir_all(parent)?;
-        // Hold the parent chain through temporary-file creation and atomic replacement.
-        let _parent_guard = pin_parent_directories(&self.root, Path::new(rel))?;
+        // Create missing directories one by one while pinning each validated ancestor.
+        // This closes the pre-write gap before the previous guard was acquired.
+        let _parent_guard = ensure_parent_directories(&self.root, Path::new(rel))?;
         self.resolve(rel)?;
 
         // CREATE_NEW prevents a pre-planted temp symlink/reparse point from redirecting the
@@ -499,6 +547,27 @@ mod workspace_boundary_tests {
         assert!(
             std::fs::rename(&parent, &moved).is_err(),
             "a pinned parent must not be renamed while an operation uses it"
+        );
+        drop(guard);
+        std::fs::rename(&parent, &moved).expect("rename after releasing guard");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn newly_created_parent_chain_stays_pinned_until_write_finishes() {
+        use super::ensure_parent_directories;
+        use std::path::Path;
+
+        let root = tempfile::tempdir().expect("workspace root");
+        let parent = root.path().join("parent");
+        let moved = root.path().join("moved");
+
+        let guard = ensure_parent_directories(root.path(), Path::new("parent/child/file.txt"))
+            .expect("create and pin nested parents");
+        assert!(parent.join("child").is_dir());
+        assert!(
+            std::fs::rename(&parent, &moved).is_err(),
+            "a newly created pinned parent must not be replaceable during the write"
         );
         drop(guard);
         std::fs::rename(&parent, &moved).expect("rename after releasing guard");
