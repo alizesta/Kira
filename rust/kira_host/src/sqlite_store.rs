@@ -16,6 +16,15 @@ pub struct SqliteChatStore {
     con: Mutex<Connection>,
 }
 
+/// One committed row from the character-wide Chat history stream.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChatHistoryRow {
+    pub id: u64,
+    pub role: String,
+    pub content: String,
+    pub timestamp: i64,
+}
+
 fn e(err: rusqlite::Error) -> String {
     err.to_string()
 }
@@ -530,6 +539,55 @@ impl SqliteChatStore {
                 |r| r.get(0),
             )
             .map_err(e)
+    }
+
+    /// Read a bounded, globally ordered page across every conversation owned by a character.
+    /// Only committed messages are eligible for Memory observation.
+    pub fn history_after_id(
+        &self,
+        character: &str,
+        after_id: u64,
+        limit: usize,
+    ) -> Result<Vec<ChatHistoryRow>, String> {
+        let after_id = i64::try_from(after_id)
+            .map_err(|_| "history cursor is outside the supported range".to_owned())?;
+        let limit = limit.clamp(1, 501) as i64;
+        let con = self.con();
+        let mut statement = con
+            .prepare(
+                "SELECT id, role, content, CAST(strftime('%s', created_at) AS INTEGER)
+                 FROM messages
+                 WHERE character_id=? AND id>? AND status='complete'
+                   AND role IN ('user','assistant','system','tool')
+                 ORDER BY id ASC LIMIT ?",
+            )
+            .map_err(e)?;
+        let rows = statement
+            .query_map(params![character, after_id, limit], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                ))
+            })
+            .map_err(e)?;
+        let mut page = Vec::new();
+        for row in rows {
+            let (id, role, content, timestamp) = row.map_err(e)?;
+            let id = u64::try_from(id)
+                .map_err(|_| "chat history contains an invalid message ID".to_owned())?;
+            let timestamp = timestamp.ok_or_else(|| {
+                "chat history contains a message with an invalid timestamp".to_owned()
+            })?;
+            page.push(ChatHistoryRow {
+                id,
+                role,
+                content,
+                timestamp,
+            });
+        }
+        Ok(page)
     }
 
     pub fn owns(&self, character: &str, conversation: &str) -> Result<bool, String> {
@@ -1155,6 +1213,55 @@ mod path_selection_tests {
 
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
+    #[test]
+    fn history_after_id_is_bounded_character_scoped_and_chronological() {
+        use serde_json::json;
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "kira-chat-history-page-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let store = SqliteChatStore::open(&root.join("chat.db")).expect("open test database");
+        store
+            .create_conversation("kira", "kira-one", "", &json!({}))
+            .unwrap();
+        store
+            .create_conversation("kira", "kira-two", "", &json!({}))
+            .unwrap();
+        store
+            .create_conversation("ren", "ren-one", "", &json!({}))
+            .unwrap();
+
+        let first = store
+            .append_turn("kira", "kira-one", "user", "first", "turn-1")
+            .unwrap();
+        let second = store
+            .append_turn("kira", "kira-two", "assistant", "second", "turn-2")
+            .unwrap();
+        store
+            .append_turn("ren", "ren-one", "user", "other character", "turn-3")
+            .unwrap();
+
+        let first_page = store.history_after_id("kira", 0, 1).unwrap();
+        assert_eq!(first_page.len(), 1);
+        assert_eq!(first_page[0].id, first);
+        assert_eq!(first_page[0].content, "first");
+        assert!(first_page[0].timestamp > 0);
+
+        let second_page = store.history_after_id("kira", first_page[0].id, 10).unwrap();
+        assert_eq!(second_page.len(), 1);
+        assert_eq!(second_page[0].id, second);
+        assert_eq!(second_page[0].content, "second");
+
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
     #[test]
     fn rewind_and_replace_return_exact_ids_removed_by_their_transactions() {
         use serde_json::json;
