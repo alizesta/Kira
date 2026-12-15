@@ -1,5 +1,7 @@
 # KIRA ARCHITECTURE ROADMAP
 
+**Historical roadmap and audit evidence — not the active execution queue.** Current code composition is described in [As-Built Architecture](ARCHITECTURE.md); the active ordered work is in [PROJECT_TRACKER.md](../PROJECT_TRACKER.md).
+
 **Historical audit snapshot:** 2026-11-19  
 **Current synchronization:** 2026-12-01; Rust architecture source baseline reviewed at `new-main` HEAD `33d17f440385ce6f3ab9e80b33606d4759abe6ab`. Historical TASK 015 evidence and audit counts remain unchanged.  
 **Base branch:** `new-main`  
