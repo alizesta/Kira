@@ -12,7 +12,7 @@ use std::{
     sync::{Arc, mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError}},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
-    collections::{BTreeSet, VecDeque},
+    collections::VecDeque,
 };
 
 const MAX_SAMPLE_COUNT: usize = MAX_UTTERANCE_SAMPLES;
@@ -279,8 +279,10 @@ impl crate::AsrEngine for SherpaAsrEngine {
 
     fn cancel_turn(&mut self, turn_epoch: u64) -> AudioResult<()> {
         if self.active_turn == Some(turn_epoch) {
+            // No Transcribe command exists yet; dropping the samples cancels this recording.
             self.active_turn = None;
             self.samples.clear();
+            return Ok(());
         }
         match self.cancellations.try_send(turn_epoch) {
             Ok(()) => Ok(()),
@@ -506,7 +508,6 @@ fn asr_worker(
     };
     let mut host: Option<HostProcess> = None;
     let mut pending_jobs = VecDeque::with_capacity(2);
-    let mut pending_cancellations = BTreeSet::new();
     loop {
         let command = if let Some(queued) = pending_jobs.pop_front() {
             queued
@@ -545,15 +546,18 @@ fn asr_worker(
                 send_event(&events, RuntimeEvent::AsrReady);
             }
             WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
-                loop {
-                    match cancellations.try_recv() {
-                        Ok(cancelled_epoch) => {
-                            remember_cancellation(&mut pending_cancellations, cancelled_epoch);
-                        }
-                        Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-                    }
+                // Commands are drained before cancellations because both are sent by the same
+                // engine handle: every already-submitted job is visible before its cancel signal.
+                if drain_pending_commands(&commands, &mut pending_jobs, &events) {
+                    terminate_host(&mut host);
+                    return;
                 }
-                if pending_cancellations.remove(&turn_epoch) {
+                if apply_pending_cancellations(
+                    &cancellations,
+                    turn_epoch,
+                    &mut pending_jobs,
+                    &events,
+                ) {
                     send_event(&events, RuntimeEvent::AsrError {
                         turn_epoch, code: "cancelled".to_owned(),
                         message: "ASR inference was cancelled before it started".to_owned(),
@@ -610,20 +614,22 @@ fn asr_worker(
                 let inference_started = Instant::now();
                 let deadline = inference_started + config.inference_timeout;
                 let response_line = loop {
-                    loop {
-                        match cancellations.try_recv() {
-                            Ok(cancelled_epoch) => {
-                                remember_cancellation(&mut pending_cancellations, cancelled_epoch);
-                            }
-                            Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-                        }
+                    if drain_pending_commands(&commands, &mut pending_jobs, &events) {
+                        terminate_host(&mut host);
+                        return;
                     }
-                    if pending_cancellations.remove(&turn_epoch) {
+                    if apply_pending_cancellations(
+                        &cancellations,
+                        turn_epoch,
+                        &mut pending_jobs,
+                        &events,
+                    ) {
                         terminate_host(&mut host);
                         send_event(&events, RuntimeEvent::AsrError {
                             turn_epoch, code: "cancelled".to_owned(),
                             message: "ASR inference was cancelled".to_owned(),
                         });
+                        break None;
                     }
                     if host.is_none() {
                         break None;
@@ -729,19 +735,68 @@ fn split_error_code(error: &str) -> (String, String) {
     }
 }
 
-/// Maximum cancelled epochs remembered for jobs that may still be queued.
-const MAX_PENDING_CANCELLATIONS: usize = 64;
-
-/// Remember a cancelled epoch. At the cap only the OLDEST epoch is forgotten (epochs grow
-/// monotonically, so the smallest is the least likely to still be queued); the older code cleared
-/// the whole set and let already-cancelled queued jobs run.
-fn remember_cancellation(set: &mut BTreeSet<u64>, epoch: u64) {
-    while set.len() >= MAX_PENDING_CANCELLATIONS && !set.contains(&epoch) {
-        if set.pop_first().is_none() {
-            break;
+/// Move commands already accepted by the engine into the bounded local queue before
+/// examining cancellation messages. This preserves the send order across the two channels.
+fn drain_pending_commands(
+    commands: &Receiver<WorkerCommand>,
+    pending_jobs: &mut VecDeque<WorkerCommand>,
+    events: &mpsc::Sender<RuntimeEvent>,
+) -> bool {
+    loop {
+        match commands.try_recv() {
+            Ok(WorkerCommand::Shutdown) => return true,
+            Ok(WorkerCommand::Warmup) => send_event(events, RuntimeEvent::AsrReady),
+            Ok(queued @ WorkerCommand::Transcribe { turn_epoch, .. }) => {
+                if pending_jobs.len() < 2 {
+                    pending_jobs.push_back(queued);
+                } else {
+                    send_event(events, RuntimeEvent::AsrError {
+                        turn_epoch,
+                        code: "queue_full".to_owned(),
+                        message: "native ASR pending-job capacity is full".to_owned(),
+                    });
+                }
+            }
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => return true,
         }
     }
-    set.insert(epoch);
+}
+
+/// Apply cancellations only to an active or queued job. Unknown epochs are stale or belong to
+/// a recording that was cancelled before finish_turn; retaining tombstones for them was the
+/// reason a bounded set could evict a cancellation for a real queued job.
+fn apply_pending_cancellations(
+    cancellations: &Receiver<u64>,
+    active_epoch: u64,
+    pending_jobs: &mut VecDeque<WorkerCommand>,
+    events: &mpsc::Sender<RuntimeEvent>,
+) -> bool {
+    let mut active_cancelled = false;
+    loop {
+        match cancellations.try_recv() {
+            Ok(epoch) => {
+                if epoch == active_epoch {
+                    active_cancelled = true;
+                }
+                let mut retained = VecDeque::with_capacity(pending_jobs.len());
+                while let Some(job) = pending_jobs.pop_front() {
+                    match job {
+                        WorkerCommand::Transcribe { turn_epoch, .. } if turn_epoch == epoch => {
+                            send_event(events, RuntimeEvent::AsrError {
+                                turn_epoch,
+                                code: "cancelled".to_owned(),
+                                message: "ASR inference was cancelled before it started".to_owned(),
+                            });
+                        }
+                        other => retained.push_back(other),
+                    }
+                }
+                *pending_jobs = retained;
+            }
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => return active_cancelled,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -826,14 +881,52 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_cap_forgets_only_the_oldest_epoch() {
-        let mut set = BTreeSet::new();
-        for epoch in 1..=MAX_PENDING_CANCELLATIONS as u64 {
-            remember_cancellation(&mut set, epoch);
+    fn cancellation_targets_live_jobs_after_many_unrelated_epochs() {
+        let (commands_tx, commands_rx) = mpsc::sync_channel(2);
+        let (cancellations_tx, cancellations_rx) = mpsc::sync_channel(128);
+        let (events_tx, events_rx) = mpsc::channel();
+        commands_tx
+            .send(WorkerCommand::Transcribe {
+                job_id: 1,
+                turn_epoch: 1,
+                samples: Vec::new(),
+            })
+            .unwrap();
+        commands_tx
+            .send(WorkerCommand::Transcribe {
+                job_id: 2,
+                turn_epoch: 2,
+                samples: Vec::new(),
+            })
+            .unwrap();
+
+        let mut pending_jobs = VecDeque::with_capacity(2);
+        assert!(!drain_pending_commands(
+            &commands_rx,
+            &mut pending_jobs,
+            &events_tx,
+        ));
+        for epoch in 100..=164 {
+            cancellations_tx.send(epoch).unwrap();
         }
-        remember_cancellation(&mut set, 1_000);
-        assert_eq!(set.len(), MAX_PENDING_CANCELLATIONS);
-        assert!(!set.contains(&1));
-        assert!(set.contains(&2) && set.contains(&1_000));
+        cancellations_tx.send(1).unwrap();
+        cancellations_tx.send(9).unwrap();
+
+        assert!(apply_pending_cancellations(
+            &cancellations_rx,
+            9,
+            &mut pending_jobs,
+            &events_tx,
+        ));
+        assert_eq!(pending_jobs.len(), 1);
+        assert!(matches!(
+            pending_jobs.front(),
+            Some(WorkerCommand::Transcribe { turn_epoch: 2, .. })
+        ));
+        assert!(matches!(
+            events_rx.try_recv().unwrap(),
+            RuntimeEvent::AsrError { turn_epoch: 1, code, .. } if code == "cancelled"
+        ));
+        assert!(events_rx.try_recv().is_err());
     }
 }
