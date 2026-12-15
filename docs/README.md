@@ -14,13 +14,13 @@ For existing documents, both language files are kept side by side. Update the En
 
 - [User Guide](USER_GUIDE.md) — installation, first launch, settings, and everyday workflows.
 - [Language Settings](LANGUAGE_SETTINGS.md) — English default, Persian selection, persistence, and RTL behavior.
-- [Architecture Entry Point](ARCHITECTURE.md) — canonical architecture references.
+- [As-Built Architecture](ARCHITECTURE.md) — current Rust/Tauri/React implementation and known gaps.
 - [Kira Harness Architecture](KIRA_HARNESS_ARCHITECTURE.md) and [Persian version](KIRA_HARNESS_ARCHITECTURE_FA.md) — single target architecture and runtime consolidation decisions.
-- [Kira Optimization Tracker](../PROJECT_TRACKER.md) — the active 40-task architecture, reliability, security and performance plan. [Previous platform rebuild tracker archive](PROJECT_TRACKER_ARCHIVE_2026-12-13.md).
+- [Kira Optimization Tracker](../PROJECT_TRACKER.md) — the active architecture, reliability, security and performance coding/verification plan. [Previous platform rebuild tracker archive](PROJECT_TRACKER_ARCHIVE_2026-12-13.md).
 - [Archived KSE Tracker](KSE_TRACKER_ARCHIVE_2026-12-04.md) — preserved previous task statuses and handoffs; history only.
-- [Architecture Master](ARCHITECTURE_MASTER.md) — current subsystem boundaries and composition.
-- [Module Ownership](MODULE_OWNERSHIP.md) — ownership and dependency contracts.
-- [Architecture Roadmap](ARCHITECTURE_ROADMAP.md) — confirmed technical debt and ordered engineering work.
+- [Architecture Master](ARCHITECTURE_MASTER.md) — historical Python/PySide6 implementation snapshot.
+- [Module Ownership](MODULE_OWNERSHIP.md) — historical ownership register; use the as-built architecture and active tracker for current ownership.
+- [Architecture Roadmap](ARCHITECTURE_ROADMAP.md) — historical audit and migration evidence; the active queue is in the root tracker.
 - [Kira Self-Evolving Engine](KIRA_SELF_EVOLVING_ARCHITECTURE.md) — KSE capabilities as a profile of the unified Harness.
 - [UI Tracker Archive](UI_TRACKER_ARCHIVE_2026-12-03.md) and [Voice Runtime Tracker Archive](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) — completed workstream history.
 
