@@ -1330,7 +1330,6 @@ mod path_selection_tests {
     }
     #[test]
     fn transcript_export_streams_with_a_hard_byte_cap_and_keeps_newest_messages() {
-        use super::TranscriptExport;
         use serde_json::json;
 
         let nonce = SystemTime::now()
