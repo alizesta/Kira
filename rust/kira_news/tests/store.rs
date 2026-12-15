@@ -222,4 +222,30 @@ fn v4_database_is_backed_up_before_additive_aiwu_metadata_migration() {
     assert_eq!(posts[0].confidence, "");
     assert_eq!(posts[0].importance, "");
     assert_eq!(posts[0].sources.len(), 1);
+
+    // The pre-migration snapshot must be a complete, independently readable v4 database.
+    let backup_db = rusqlite::Connection::open(&backup).unwrap();
+    let backup_version: i64 = backup_db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(backup_version, 4);
+    let backup_title: String = backup_db
+        .query_row(
+            "SELECT title FROM news_items WHERE character_id='ren'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(backup_title, "خبر قدیمی");
+    drop(backup_db);
+    drop(db);
+    drop(store);
+
+    // Exercise the documented recovery path: restore the snapshot and migrate again.
+    std::fs::copy(&backup, &path).unwrap();
+    let restored = NewsStore::open(dir.path()).unwrap();
+    let restored_posts = restored.list_posts("ren", 10, 200.0).unwrap();
+    assert_eq!(restored_posts.len(), 1);
+    assert_eq!(restored_posts[0].title, "خبر قدیمی");
+    assert_eq!(restored_posts[0].sources.len(), 1);
 }
