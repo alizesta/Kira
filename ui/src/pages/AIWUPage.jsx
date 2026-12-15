@@ -32,7 +32,7 @@ function refreshErrorsOf(value) {
 function safeExternalUrl(value) {
   try {
     const url = new URL(String(value || ""));
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : "";
   } catch {
     return "";
   }
@@ -247,7 +247,8 @@ export default function AIWUPage() {
     success: fa ? "موفق" : "Success",
     empty: fa ? "خالی" : "Empty",
     parse_error: fa ? "خطای تجزیه" : "Parse error",
-    fetch_error: fa ? "خطای دریافت" : "Fetch error"
+    fetch_error: fa ? "خطای دریافت" : "Fetch error",
+    cancelled: fa ? "لغوشده" : "Cancelled"
   };
   return <section className="kira-aiwu-page" dir={fa ? "rtl" : "ltr"} aria-labelledby="kira-aiwu-title">
     <header className="kira-aiwu-header">
