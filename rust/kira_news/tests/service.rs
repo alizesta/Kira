@@ -342,7 +342,15 @@ fn concurrent_character_refreshes_never_increase_model_generation_concurrency() 
     }
     for character in ["kira", "ren", "mika"] {
         assert!(!service.is_refreshing(character), "{character} worker did not finish");
-        assert_eq!(service.list_posts(character, 10).unwrap().len(), 1);
+        let posts = service.list_posts(character, 10).unwrap();
+        assert_eq!(
+            posts.len(),
+            1,
+            "{character}: report={:?}, pending={:?}, generator_max={}",
+            service.last_report(character),
+            service.store().unprocessed(character, 10),
+            generator.maximum.load(Ordering::SeqCst)
+        );
     }
     assert_eq!(
         generator.maximum.load(Ordering::SeqCst),
