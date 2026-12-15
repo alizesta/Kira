@@ -204,10 +204,11 @@ pub fn prepare_posts_for_character(character: &str, sources: &[NewItem], generat
     prepare_posts_inner(sources, generated, Some(character))
 }
 
-fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Option<&str>)(sources: &[NewItem], generated: &[Value]) -> Result<Vec<NewItem>, String> {
+fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Option<&str>) -> Result<Vec<NewItem>, String> {
+    if generated.len() > MAX_POSTS { return Err(format!("too many generated posts: {}", generated.len())); }
     let mut posts = Vec::new();
     let mut consumed: BTreeSet<usize> = BTreeSet::new();
-    for cand in generated.iter().take(MAX_POSTS) {
+    for cand in generated.iter() {
         let mut selected: Vec<(usize, &NewItem)> = Vec::new();
         let ids = cand["source_ids"].as_array().ok_or("post has no source_ids array")?;
         if ids.is_empty() { return Err("post has no evidence source IDs".into()); }
@@ -242,7 +243,7 @@ fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Opti
         let primary = selected[0].1;
         let (primary_url, _) = canonical_url(&primary.url);
         if primary_url.is_empty() {
-            continue;
+            return Err("selected evidence has an invalid source URL".into());
         }
         let mut confidence = match clean(cand["confidence"].as_str().unwrap_or(""), 24)
             .to_lowercase()
