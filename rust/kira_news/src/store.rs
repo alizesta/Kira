@@ -31,6 +31,26 @@ pub struct PostRevision {
     pub created_at: f64,
 }
 
+fn revision_numeric_tokens(value: &str) -> std::collections::BTreeSet<String> {
+    let mut tokens = std::collections::BTreeSet::new();
+    let mut current = String::new();
+    for ch in value.chars() {
+        let digit = match ch {
+            '۰'..='۹' => Some((ch as u32 - '۰' as u32) as u8 + b'0'),
+            '٠'..='٩' => Some((ch as u32 - '٠' as u32) as u8 + b'0'),
+            '0'..='9' => Some(ch as u8),
+            _ => None,
+        };
+        if let Some(digit) = digit {
+            current.push(digit as char);
+        } else if !current.is_empty() {
+            tokens.insert(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() { tokens.insert(current); }
+    tokens
+}
+
 fn classify_post_revision(previous_title: &str, previous_summary: &str, next_title: &str, next_summary: &str) -> Option<&'static str> {
     let old_title = clean(previous_title, 240);
     let new_title = clean(next_title, 240);
@@ -56,7 +76,8 @@ fn classify_post_revision(previous_title: &str, previous_summary: &str, next_tit
     let new_words = new_body.split_whitespace().collect::<std::collections::BTreeSet<_>>();
     let changed = old_words.symmetric_difference(&new_words).count();
     let title_changed = old_title != new_title;
-    if changed >= 4 || (title_changed && changed >= 2) || (old_body.is_empty() != new_body.is_empty()) {
+    let numeric_changed = revision_numeric_tokens(&old_body) != revision_numeric_tokens(&new_body);
+    if numeric_changed || changed >= 4 || (title_changed && changed >= 2) || (old_body.is_empty() != new_body.is_empty()) {
         Some("material_update")
     } else {
         None
@@ -1888,5 +1909,27 @@ mod revision_migration_tests {
         assert_eq!(state_table,0,"DDL created before the failure must roll back atomically");
         let version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0)).unwrap();
         assert_eq!(version,0);
+    }
+}
+
+
+#[cfg(test)]
+mod revision_classification_tests {
+    use super::classify_post_revision;
+
+    #[test]
+    fn changed_numeric_claim_is_always_a_material_revision() {
+        assert_eq!(
+            classify_post_revision("نرخ بهره اعلام شد","نرخ بهره به ۴ درصد رسید",
+                "نرخ بهره اعلام شد","نرخ بهره به ۵ درصد رسید"),
+            Some("material_update")
+        );
+    }
+
+    #[test]
+    fn correction_retraction_and_conflict_markers_take_precedence() {
+        assert_eq!(classify_post_revision("خبر","متن اولیه","خبر","اصلاحیه: متن اصلاح‌شده"),Some("correction"));
+        assert_eq!(classify_post_revision("خبر","متن اولیه","خبر","این خبر پس گرفته شده است"),Some("retraction"));
+        assert_eq!(classify_post_revision("خبر","متن اولیه","خبر","گزارش‌های متناقض درباره موضوع"),Some("conflicting_report"));
     }
 }
