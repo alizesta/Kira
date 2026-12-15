@@ -542,7 +542,7 @@ mod bounded_fetch_tests {
                 "<rss><channel><item><title>Benchmark game update {index}</title><link>https://benchmark-{index}.example/story</link><description>Representative delayed fixture for bounded news collection throughput.</description><pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>"
             );
             let response = format!(
-                "HTTP/1.1 200 OK\\r\\nContent-Type: application/rss+xml\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             stream.write_all(response.as_bytes()).expect("write benchmark feed");
@@ -560,22 +560,31 @@ mod bounded_fetch_tests {
     }
 
     fn measure_fixture_batch(parallel: bool) -> (Duration, usize) {
-        let fixtures: Vec<_> = (0..6).map(delayed_fixture_source).collect();
+        let mut sources = Vec::new();
+        let mut servers = Vec::new();
+        for index in 0..6 {
+            let (source, server) = delayed_fixture_source(index);
+            sources.push(source);
+            servers.push(server);
+        }
         let started = Instant::now();
         let results: Vec<_> = if parallel {
-            fixtures.into_iter().map(|(source, _server)| {
+            sources.into_iter().map(|source| {
                 std::thread::spawn(move || {
                     let cancellation = CancellationToken::default();
                     load(&source, Guard::permissive_for_tests(), 1_800_000_000.0, &cancellation)
                 })
             }).map(|worker| worker.join().expect("parallel benchmark fetch")).collect()
         } else {
-            fixtures.iter().map(|(source, _server)| {
+            sources.iter().map(|source| {
                 let cancellation = CancellationToken::default();
                 load(source, Guard::permissive_for_tests(), 1_800_000_000.0, &cancellation)
             }).collect()
         };
         let elapsed = started.elapsed();
+        for server in servers {
+            server.join().expect("benchmark feed server");
+        }
         let items = results.iter().map(|(items, _, error)| {
             assert!(error.is_none(), "benchmark fixture fetch failed: {error:?}");
             items.len()
