@@ -233,6 +233,14 @@ impl MicTestService {
                     return;
                 }
             };
+            if worker_stop.load(Ordering::Acquire) {
+                // A late device-open success after cancellation is cleanup, not a started test.
+                drop(session);
+                if let Ok(mut current) = levels.lock() {
+                    *current = (0.0, 0.0);
+                }
+                return;
+            }
             events.push("Started", json!({"source": "mic_test", "loopback": loopback}));
             let mut last_event = Instant::now()
                 .checked_sub(Duration::from_millis(300))
@@ -410,7 +418,9 @@ mod tests {
             Ok(Box::new(FakeSession) as Box<dyn MicTestSession>)
         });
 
-        let service = MicTestService::new(factory, VoiceTaskEvents::default());
+        let events = VoiceTaskEvents::default();
+        let observed_events = events.clone();
+        let service = MicTestService::new(factory, events);
         let starter = service.clone();
         let start_thread = std::thread::spawn(move || starter.start(MicTestRequest {
             input: None,
@@ -442,6 +452,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(!service.is_active(), "the detached worker must clear active after cleanup");
+        assert!(
+            observed_events.drain(16).is_empty(),
+            "a device open completed after cancellation must not emit a false Started event"
+        );
     }
 
     #[test]
