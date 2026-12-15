@@ -80,7 +80,7 @@ test("AIWU list metadata and read-aloud stay scoped to each character", async ()
   for (const character of ["kira", "ren", "mika"]) {
     const page = await client.list(character);
     assert.equal(page.posts.length, 1);
-    assert.ok(page.posts[0].url.startsWith("https://") || page.posts[0].sources[0].url.startsWith("https://"));
+    assert.ok(String(page.posts[0].sources[0].url || "").startsWith("https://"));
     await client.speak(character, page.posts[0].title);
   }
 
