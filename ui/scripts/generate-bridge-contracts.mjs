@@ -100,7 +100,7 @@ export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
 
 const source = generate(JSON.parse(await readFile(schemaPath, "utf8")));
 if (process.argv.includes("--check")) {
-  const current = await readFile(outputPath, "utf8").catch(() => "");
+  const current = (await readFile(outputPath, "utf8").catch(() => "")).replace(/\r\n/g, "\n");
   if (current !== source) {
     process.stderr.write("Bridge contracts are stale. Run npm run contracts:generate.\n");
     process.exitCode = 1;
