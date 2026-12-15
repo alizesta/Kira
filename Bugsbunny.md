@@ -1881,3 +1881,22 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - یک Conversation Load Generation مرکزی اضافه شود؛ هر تعویض Character/Conversation نسل را افزایش دهد و تمام نتایج load فقط در صورت تطبیق generation و هر دو شناسه مجاز به تغییر state باشند.
 - همین Guard باید برای success، empty result، error و finally اعمال شود تا درخواست stale نتواند loading/error/pagination state را نیز تغییر دهد.
 - تست کنترل‌شدهٔ دو بارگذاری هم‌زمان A و B با ترتیب پاسخ معکوس؛ فقط Transcript و وضعیت B باید در UI باقی بماند.
+
+### BUG-082 — تست Character Theme به‌خاطر Regex بدون مرز عددی، Hue معتبر 155 را اشتباهاً رد می‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی؛ CI failure مشاهده‌شده**
+
+**مکان‌ها**
+- `ui/test/character-theme.test.js:17-27` — تست `Ren and Mika retain distinct canonical accent palettes`
+- `ui/packages/tokens/src/tokens.css` — مقدار معتبر `--kira-secondary: oklch(43% .09 155)` برای Ren
+
+**Root Cause**
+- عبارت `(?:25|55|205)` در Regex مربوط به `assert.doesNotMatch` مرز عددی ندارد؛ بنابراین مقدار Hue برابر `155` به‌خاطر زیررشتهٔ `55` Match می‌شود.
+- این تست در CI روی Commit `4f664a2b01f03a5fbc2c7cb53febf1091eab3e3c` شکست خورده است؛ ۸۶ تست دیگر همان Job موفق بوده‌اند.
+- در همان تست، Assertion مربوط به Accent Ren نیز دوبار تکرار شده است.
+
+**اثر**
+- UI checks با وجود Palette معتبر Ren شکست می‌خورد و Pipeline را قرمز می‌کند؛ این خطا False Positive تست است، نه اشکال در رنگ Runtime.
+
+**اصلاح و پذیرش**
+- Regex باید Hue را به‌صورت عدد کامل و با مرز مشخص بررسی کند یا مقدار معتبر مورد انتظار را دقیق Assert کند؛ Assertion تکراری حذف شود.
+- تست Character Theme و کل UI test suite روی HEAD جاری سبز شوند.
