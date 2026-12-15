@@ -1,10 +1,11 @@
 //! Collects a character's curated feeds concurrently; one dead feed never blocks the others.
 use crate::feed::{parse_feed_detailed, FeedItem};
-use crate::fetch::{fetch, Guard, MAX_FEED_FETCH_BYTES};
+use crate::fetch::{fetch_conditional, FetchOutcome, FetchValidators, Guard, MAX_FEED_FETCH_BYTES};
 use crate::sources::{for_character, is_health_text, Source};
 use crate::store::{NewItem, SourceEvidence, SourceHealth};
 use crate::identity::{compatible_categories, publisher_key, same_story};
 use crate::store::{canonical_url, published_epoch};
+use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -14,6 +15,51 @@ const MAX_GLOBAL_FETCHES: usize = 6;
 const FEED_DEADLINE: Duration = Duration::from_secs(18);
 const FETCH_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(8);
 static GLOBAL_FETCH_SLOTS: OnceLock<(Mutex<usize>, Condvar)> = OnceLock::new();
+
+const MAX_CACHE_ENTRIES: usize = 32;
+const MAX_CACHE_BYTES: usize = 8_000_000;
+
+#[derive(Clone)]
+struct CachedFeed {
+    body: Vec<u8>,
+    validators: FetchValidators,
+}
+
+#[derive(Default)]
+struct FeedCache {
+    entries: HashMap<String, CachedFeed>,
+    bytes: usize,
+}
+
+static FEED_CACHE: OnceLock<Mutex<FeedCache>> = OnceLock::new();
+
+fn cached_feed(key: &str) -> Option<CachedFeed> {
+    FEED_CACHE.get_or_init(|| Mutex::new(FeedCache::default()))
+        .lock().ok()?.entries.get(key).cloned()
+}
+
+fn cache_feed(key: &str, body: Vec<u8>, validators: FetchValidators) {
+    let cache = FEED_CACHE.get_or_init(|| Mutex::new(FeedCache::default()));
+    let Ok(mut cache) = cache.lock() else { return };
+    if let Some(previous) = cache.entries.remove(key) {
+        cache.bytes = cache.bytes.saturating_sub(previous.body.len());
+    }
+    if validators.etag.is_none() && validators.last_modified.is_none()
+        || body.len() > MAX_CACHE_BYTES
+    {
+        return;
+    }
+    while cache.entries.len() >= MAX_CACHE_ENTRIES
+        || cache.bytes.saturating_add(body.len()) > MAX_CACHE_BYTES
+    {
+        let Some(oldest_key) = cache.entries.keys().next().cloned() else { break };
+        if let Some(oldest) = cache.entries.remove(&oldest_key) {
+            cache.bytes = cache.bytes.saturating_sub(oldest.body.len());
+        }
+    }
+    cache.bytes = cache.bytes.saturating_add(body.len());
+    cache.entries.insert(key.to_owned(), CachedFeed { body, validators });
+}
 
 struct FetchPermit;
 
@@ -113,7 +159,7 @@ fn safe_error_code(error: &str) -> String {
     }
     if matches!(error, "offline" | "unsupported_scheme" | "port_not_allowed" | "address is not allowed"
         | "timeout" | "unreachable" | "bad_redirect" | "too_many_redirects" | "read_failed" | "too_large"
-        | "fetch_capacity_timeout" | "fetch_limiter_poisoned") {
+        | "fetch_capacity_timeout" | "fetch_limiter_poisoned" | "cache_miss_304") {
         return error.replace(' ', "_");
     }
     if let Some(code) = error.strip_prefix("http_") {
@@ -129,18 +175,31 @@ fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHea
     let mut result = None;
     for attempt in 0..=1 {
         let fetched = (|| {
-            let body = {
+            let feed_url = s.feed_url();
+            let cached = cached_feed(&feed_url);
+            let validators = cached.as_ref().map(|entry| entry.validators.clone());
+            let outcome = {
                 let _permit = FetchPermit::acquire(deadline)?;
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
                     return Err("timeout".to_owned());
                 }
-                fetch(
-                    &s.feed_url(),
+                fetch_conditional(
+                    &feed_url,
                     guard,
                     MAX_FEED_FETCH_BYTES,
                     remaining.min(FETCH_ATTEMPT_TIMEOUT),
+                    validators.as_ref(),
                 )?
+            };
+            let body = match outcome {
+                FetchOutcome::NotModified => cached
+                    .map(|entry| entry.body)
+                    .ok_or_else(|| "cache_miss_304".to_owned())?,
+                FetchOutcome::Modified { body, validators } => {
+                    cache_feed(&feed_url, body.clone(), validators);
+                    body
+                }
             };
             let health: &dyn Fn(&str) -> bool = &is_health_text;
             parse_feed_detailed(&body, PER_FEED, s.is_google(), s.health_filter.then_some(health))
@@ -393,6 +452,24 @@ mod bounded_fetch_tests {
         }
         assert!(maximum.load(Ordering::SeqCst) <= MAX_GLOBAL_FETCHES);
         assert_eq!(active.load(Ordering::SeqCst), 0);
+    }
+
+
+    #[test]
+    fn conditional_cache_is_bounded_to_responses_with_validators() {
+        let key = "test://conditional-cache/with-validator";
+        cache_feed(
+            key,
+            b"cached feed".to_vec(),
+            FetchValidators { etag: Some("\"v1\"".to_owned()), last_modified: None },
+        );
+        let cached = cached_feed(key).expect("validator-backed cache entry");
+        assert_eq!(cached.body, b"cached feed");
+        assert_eq!(cached.validators.etag.as_deref(), Some("\"v1\""));
+
+        let no_validator_key = "test://conditional-cache/no-validator";
+        cache_feed(no_validator_key, b"uncacheable".to_vec(), FetchValidators::default());
+        assert!(cached_feed(no_validator_key).is_none());
     }
 
     #[test]
