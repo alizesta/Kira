@@ -253,8 +253,9 @@ const DIAGNOSTIC_INTENT: &[&str] = &[
 ];
 const CAPABILITY_INTENT: &[&str] = &[
     "capability", "capabilities", "tool", "tools", "access", "permission",
-    "self awareness", "self-awareness", "توانایی", "قابلیت", "ابزار", "دسترسی",
-    "مجوز", "خودآگاهی",
+    "self awareness", "self-awareness", "harness", "introspection", "introspect",
+    "سلف آوارنس", "هارنس", "توانایی", "قابلیت", "ابزار", "دسترسی",
+    "مجوز", "خودآگاهی", "خودشناسی",
 ];
 
 #[derive(Default)]
@@ -526,6 +527,9 @@ mod runtime_diagnostics_tool_tests {
         ));
         assert!(RuntimeDiagnosticsTools::guidance_requested(
             "Please show me Kira's crash logs"
+        ));
+        assert!(RuntimeDiagnosticsTools::guidance_requested(
+            "سلف آوارنس و هارنس برای چی بود؟"
         ));
         assert!(!RuntimeDiagnosticsTools::guidance_requested(
             "سلام چه خبر"
