@@ -361,7 +361,7 @@ impl Host {
         // because these root objects are outside the public schema. Read a redacted projection
         // from the Settings owner so custom routes and their protected credentials stay aligned.
         let (legacy_provider_settings, legacy_route_settings) = settings_handle
-            .with(|st| Ok(st.legacy_provider_routing_settings()))
+            .legacy_provider_routing_settings()
             .unwrap_or((Value::Null, Value::Null));
         let route_registry = Arc::new(crate::providers::RouteRegistry::open_with_legacy(
             table.as_ref().clone(),
@@ -373,24 +373,21 @@ impl Host {
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
             use kira_providers::credential::CredentialState;
             let key = format!("providers.{id}.api_key");
-            secret_settings
-                .with(|st| {
-                    Ok(match st.secret_state(&key) {
-                        kira_app::settings::SecretState::NotConfigured => Err(CredentialState::NotConfigured),
-                        kira_app::settings::SecretState::Unreadable => Err(CredentialState::UnreadableForThisUser),
-                        kira_app::settings::SecretState::Readable => st
-                            .with_secret_for_provider(&key, |bytes| {
-                                String::from_utf8(bytes.to_vec())
-                                    .ok()
-                                    .map(kira_providers::credential::SecretString::new)
-                                    .map(kira_providers::credential::SecretString::trimmed)
-                            })
+            match secret_settings.secret_state(&key) {
+                Ok(kira_app::settings::SecretState::NotConfigured) => Err(CredentialState::NotConfigured),
+                Ok(kira_app::settings::SecretState::Unreadable) => Err(CredentialState::UnreadableForThisUser),
+                Ok(kira_app::settings::SecretState::Readable) => secret_settings
+                    .with_secret_for_provider(&key, |bytes| {
+                        String::from_utf8(bytes.to_vec())
                             .ok()
-                            .flatten()
-                            .ok_or(CredentialState::UnreadableForThisUser),
+                            .map(kira_providers::credential::SecretString::new)
+                            .map(kira_providers::credential::SecretString::trimmed)
                     })
-                })
-                .unwrap_or(Err(CredentialState::UnreadableForThisUser))
+                    .ok()
+                    .flatten()
+                    .ok_or(CredentialState::UnreadableForThisUser),
+                Err(_) => Err(CredentialState::UnreadableForThisUser),
+            }
         });
         let route_limits_registry = route_registry.clone();
         let gateway = Arc::new(
@@ -408,7 +405,7 @@ impl Host {
         let planner: Arc<Planner> = Arc::new(move |_character| {
             // read per turn so a changed setting applies to the next request; unknown = local_only
             let stored = sh
-                .with(|st| st.get("network_policy", None))
+                .get("network_policy", None)
                 .ok()
                 .and_then(|v| v.as_str().map(String::from));
             let mut settings = PolicySettings {
@@ -423,7 +420,7 @@ impl Host {
                 .role_provider_allowlist
                 .insert("surface".into(), allowed);
             let pick = |key: &str| {
-                sh.with(|st| st.get(key, None))
+                sh.get(key, None)
                     .ok()
                     .and_then(|v| v.as_str().map(String::from))
                     .unwrap_or_default()
@@ -494,20 +491,19 @@ impl Host {
         let brain_settings_handle = settings_handle.clone();
         let settings_for_brain: Arc<dyn Fn(&str) -> BrainSettings + Send + Sync> =
             Arc::new(move |_character_id| {
-                brain_settings_handle
-                    .with(|settings| {
-                        let brain_mode = settings
+                {
+                        let brain_mode = brain_settings_handle
                             .get("brain_mode", None)
                             .ok()
                             .and_then(|value| value.as_str().map(String::from));
-                        let brain_reflection = settings
+                        let brain_reflection = brain_settings_handle
                             .get("brain_reflection", None)
                             .ok()
                             .and_then(|value| value.as_str().map(String::from));
                         let role_routes = ["surface", "deep", "reflection", "memory"]
                             .into_iter()
                             .filter_map(|role| {
-                                settings
+                                brain_settings_handle
                                     .get(&format!("role_routes.{role}"), None)
                                     .ok()
                                     .and_then(|value| {
@@ -517,13 +513,12 @@ impl Host {
                                     })
                             })
                             .collect::<BTreeMap<String, String>>();
-                        Ok(BrainSettings::from_values(
+                        BrainSettings::from_values(
                             brain_mode.as_deref(),
                             brain_reflection.as_deref(),
                             Some(&role_routes),
-                        ))
-                    })
-                    .unwrap_or_default()
+                        )
+                }
             });
         chat.attach_brain(BrainChatConfig {
             handle: brain_handle.clone(),

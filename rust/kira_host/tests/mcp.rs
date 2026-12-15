@@ -84,7 +84,7 @@ fn configured_stdio_servers_start_automatically_and_report_their_tools() {
     // OPT-025: HTTP transport is supported; an unreachable endpoint is a failed server.
     assert_eq!(server(&list, "remote")["status"], "failed", "{list}");
     assert_eq!(server(&list, "broken")["status"], "failed", "{list}");
-    assert_eq!(list["payload"]["runtime_state"], "running", "{list}");
+    assert_eq!(list["payload"]["runtime_state"], "degraded", "{list}");
     assert!(!list.to_string().contains("definitely-not-a-real-binary-kira"), "launch details must not leak: {list}");
     h.close();
     rt.shutdown();
@@ -96,7 +96,7 @@ fn without_a_config_the_runtime_stays_not_connected() {
     let (h, mut rt) = Host::start(HostConfig::new(data.path().to_path_buf())).unwrap();
     let list = call(&h, "mcp.list");
     assert_eq!(list["payload"]["available"], json!(false), "{list}");
-    assert_eq!(list["payload"]["runtime_state"], "not_connected", "{list}");
+    assert_eq!(list["payload"]["runtime_state"], "no_servers", "{list}");
     assert_eq!(list["payload"]["servers"], json!([]), "{list}");
     h.close();
     rt.shutdown();

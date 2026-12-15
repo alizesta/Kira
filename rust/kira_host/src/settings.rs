@@ -141,7 +141,7 @@ where
                 .unwrap_or_default();
             let scope = r.character_id.clone();
             let mut values = hh
-                .with(|st| st.get_many(&keys, scope.as_deref()))
+                .get_many(&keys, scope.as_deref())
                 .map_err(map)?;
             if keys.iter().any(|k| k == ACTIVE_CHARACTER_KEY) {
                 // fail closed: no registry answer means no stale second copy is served
@@ -165,7 +165,7 @@ where
         }
         let value = r.payload.get("value").cloned().unwrap_or(Value::Null);
         let scope = s(r, "character_id").map(String::from).or_else(|| r.character_id.clone());
-        let w = hh.with(|st| st.set(&key, value, scope.as_deref())).map_err(map)?;
+        let w = hh.set(&key, value, scope.as_deref()).map_err(map)?;
         Ok(json!({"key": w.key, "value": w.value, "apply_mode": format!("{:?}", w.apply_mode), "revision": w.revision}))
     }))?;
     let hh = h.clone();
@@ -181,7 +181,7 @@ where
                 return Err(map(SettingsError::SecretTooLong));
             }
             let w = hh
-                .with(|st| st.set_secret(&key, value.as_bytes(), provider.as_deref()))
+                .set_secret(&key, value.as_bytes(), provider.as_deref())
                 .map_err(map)?;
             // only presence ever leaves the Core
             Ok(json!({"key": w.key, "configured": w.configured, "revision": w.revision}))
@@ -190,7 +190,7 @@ where
     let hh = h.clone();
     d.register(
         "settings.catalog",
-        Box::new(move |_| Ok(json!({"catalog": hh.with(|st| Ok(st.catalog())).map_err(map)?}))),
+        Box::new(move |_| Ok(json!({"catalog": hh.catalog().map_err(map)?}))),
     )?;
     let hh = h.clone();
     d.register(
@@ -198,7 +198,7 @@ where
         Box::new(move |r| {
             let q = s(r, "query").unwrap_or_default().to_string();
             let limit = r.payload.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            Ok(json!({"results": hh.with(|st| st.search(&q, limit)).map_err(map)?}))
+            Ok(json!({"results": hh.search(&q, limit).map_err(map)?}))
         }),
     )?;
     let hh = h.clone();
@@ -213,7 +213,7 @@ where
                 .map(String::from)
                 .or_else(|| r.character_id.clone());
             let w = hh
-                .with(|st| st.reset(key.as_deref(), group.as_deref(), scope.as_deref()))
+                .reset(key.as_deref(), group.as_deref(), scope.as_deref())
                 .map_err(map)?;
             Ok(json!({"reset": w.reset, "revision": w.revision}))
         }),
@@ -222,7 +222,7 @@ where
     d.register(
         "settings.export",
         Box::new(move |_| {
-            Ok(json!({"document": export_handle.with(|st| Ok(st.export())).map_err(map)?}))
+            Ok(json!({"document": export_handle.export().map_err(map)?}))
         }),
     )?;
     d.register(
@@ -234,7 +234,7 @@ where
                 .cloned()
                 .ok_or_else(|| IpcError::new("invalid_argument", "Missing settings document", false))?;
             let result = h
-                .with(|st| st.import(&document))
+                .import(&document)
                 .map_err(map)?;
             Ok(json!({
                 "imported_keys": result.imported_keys,

@@ -613,12 +613,12 @@ where
 {
     let hs = h.clone();
     let registrar: ProviderRegistrar = Arc::new(move |id| {
-        hs.with(|st| st.register_provider(id))
+        hs.register_provider(id)
             .map_err(|_| IpcError::new("internal_error", "could not register the provider", true))
     });
     let hs_remove = h.clone();
     let retirer: ProviderRetirer = Arc::new(move |id| {
-        hs_remove.with(|st| st.remove_provider(id))
+        hs_remove.remove_provider(id)
             .map(|_| ())
             .map_err(|_| IpcError::new("internal_error", "could not retire provider credentials", true))
     });
@@ -626,7 +626,7 @@ where
     let table = reg;
     let get = {
         let h = h.clone();
-        move |k: &str| h.with(|st| st.get(k, None)).ok()
+        move |k: &str| h.get(k, None).ok()
     };
     let (t, g) = (table.clone(), get.clone());
     d.register(
@@ -680,7 +680,7 @@ where
                 if !(allow_empty && id.is_empty()) && !t.route_ids().iter().any(|x| x == id) {
                     return Err(bad("unknown route"));
                 }
-                h.with(|st| st.set(key, json!(id), None)).map_err(|_| {
+                h.set(key, json!(id), None).map_err(|_| {
                     IpcError::new("internal_error", "could not save route setting", true)
                 })?;
                 Ok(json!({"route_id": id}))
@@ -695,7 +695,7 @@ where
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
-            h.with(|st| st.set("failover_enabled", json!(on), None))
+            h.set("failover_enabled", json!(on), None)
                 .map_err(|_| {
                     IpcError::new("internal_error", "could not save failover setting", true)
                 })?;
@@ -856,10 +856,10 @@ mod route_limits_tests {
                 Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
             }),
         };
-        assert_eq!(
+        assert!(matches!(
             key.resolve_with(|_| None),
             Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
-        );
+        ));
         assert_eq!(
             key.state_with(|_| None),
             kira_providers::credential::CredentialState::UnreadableForThisUser

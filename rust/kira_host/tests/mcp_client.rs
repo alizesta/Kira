@@ -88,18 +88,20 @@ fn fake_mcp_server_entry() {
     std::process::exit(0);
 }
 
-fn fake_cfg(mode: &str) -> ServerConfig {
+fn fake_cfg() -> ServerConfig {
     let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
     let doc = json!({"servers": {"fake": {
         "command": exe,
         "args": ["--exact", "fake_mcp_server_entry", "--nocapture", "--test-threads=1"],
-        "env": {"KIRA_FAKE_MCP": mode},
+        "env": {"KIRA_FAKE_MCP": "KIRA_FAKE_MCP_SOURCE"},
     }}});
     parse(&doc.to_string()).servers.remove("fake").expect("fake server config")
 }
 
 fn connect(mode: &str) -> McpClient<StdioTransport> {
-    McpClient::new(StdioTransport::spawn(&fake_cfg(mode), |k| std::env::var(k).ok()).expect("spawn"))
+    let mode = mode.to_owned();
+    let lookup = move |k: &str| if k == "KIRA_FAKE_MCP_SOURCE" { Some(mode.clone()) } else { std::env::var(k).ok() };
+    McpClient::new(StdioTransport::spawn(&fake_cfg(), lookup).expect("spawn"))
 }
 
 // ------------------------------------------------------------ stdio transport against the fake server
@@ -349,11 +351,11 @@ fn tool_results_must_be_well_formed() {
 
 #[test]
 fn the_child_environment_is_an_allow_list_plus_the_configured_values() {
-    let host: BTreeMap<&str, &str> = [("PATH", "/bin"), ("HOME", "/h"), ("GEMINI_API_KEY", "secret"), ("OPENAI_API_KEY", "secret2"), ("LANG", "C")].into();
+    let host: BTreeMap<&str, &str> = [("PATH", "/bin"), ("HOME", "/h"), ("HOME_OVERRIDE_SRC", "/override"), ("MY_TOKEN_SRC", "t"), ("GEMINI_API_KEY", "secret"), ("OPENAI_API_KEY", "secret2"), ("LANG", "C")].into();
     let mut cfg = BTreeMap::new();
-    cfg.insert("HOME".to_owned(), "/override".to_owned());
-    cfg.insert("MY_TOKEN".to_owned(), "t".to_owned());
-    let env: BTreeMap<String, String> = child_env(&cfg, |k| host.get(k).map(|v| (*v).to_owned())).into_iter().collect();
+    cfg.insert("HOME".to_owned(), "HOME_OVERRIDE_SRC".to_owned());
+    cfg.insert("MY_TOKEN".to_owned(), "MY_TOKEN_SRC".to_owned());
+    let env: BTreeMap<String, String> = child_env(&cfg, |k| host.get(k).map(|v| (*v).to_owned())).unwrap_or_default().into_iter().collect();
     assert_eq!(env.get("PATH").map(String::as_str), Some("/bin"));
     assert_eq!(env.get("HOME").map(String::as_str), Some("/override")); // configured value wins
     assert_eq!(env.get("MY_TOKEN").map(String::as_str), Some("t"));

@@ -1535,6 +1535,21 @@
       ],
       "additionalProperties": false
     },
+    "providers.test_connection": {
+      "description": "On-demand provider connection test; the key is read in Rust and the reply carries status only.",
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "additionalProperties": false
+    },
     "providers.add_route": {
       "type": "object",
       "properties": {
@@ -2024,13 +2039,6 @@
       "required": [
         "character_id"
       ],
-      "additionalProperties": false
-    },
-    "supervisor.status": {
-      "description": "Report whether the independent KSE recovery service is reachable (UNSUPPORTED_PLATFORM off Windows).",
-      "type": "object",
-      "properties": {},
-      "required": [],
       "additionalProperties": false
     }
   },

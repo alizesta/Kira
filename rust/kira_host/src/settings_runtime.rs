@@ -377,33 +377,36 @@ fn dpapi_unprotect(encrypted: &[u8]) -> Result<Vec<u8>, SettingsError> {
 
 /// Registers the single Settings owner with the application Runtime. The authorizer is
 /// injected by the capability layer; this adapter deliberately has no permissive default.
-pub struct SettingsRuntimeService<A> {
-    path: PathBuf,
+pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
+    make_repository: Box<dyn Fn() -> R + Send>,
+    secret_store: S,
     authorizer: Arc<Mutex<A>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
-    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
+    shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
 }
 
-pub struct SettingsHandle<A> {
-    shared: Arc<Mutex<Option<SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>>>>,
+pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
+    shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
 }
 
-impl<A> Clone for SettingsHandle<A> {
+impl<A, R, S> Clone for SettingsHandle<A, R, S> {
     fn clone(&self) -> Self {
         Self { shared: Arc::clone(&self.shared) }
     }
 }
 
-impl<A> SettingsHandle<A>
+impl<A, R, S> SettingsHandle<A, R, S>
 where
     A: SettingsAuthorizer,
+    R: SettingsRepository,
+    S: SecretStore,
 {
     /// Runs one operation against the sole Settings owner. The handle is unavailable until
     /// Runtime recovery completes and becomes unavailable again after Runtime shutdown.
-    pub fn with<T>(
+    fn with<T>(
         &self,
         operation: impl FnOnce(
-            &mut SettingsService<JsonFileSettingsRepository, DpapiSecretStore, Arc<Mutex<A>>>,
+            &mut SettingsService<R, S, Arc<Mutex<A>>>,
         ) -> Result<T, SettingsError>,
     ) -> Result<T, SettingsError> {
         let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
@@ -412,10 +415,98 @@ where
     }
 }
 
+/// Typed Host command facade over the single Settings owner. Each method runs one short
+/// operation; no caller receives the mutable service, repository or vault adapter.
+impl<A, R, S> SettingsHandle<A, R, S>
+where
+    A: SettingsAuthorizer,
+    R: SettingsRepository,
+    S: SecretStore,
+{
+    pub fn schema_version(&self) -> Result<u32, SettingsError> {
+        self.with(|s| Ok(s.schema_version()))
+    }
+    pub fn catalog(&self) -> Result<Vec<Value>, SettingsError> {
+        self.with(|s| Ok(s.catalog()))
+    }
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
+        self.with(|s| s.search(query, limit))
+    }
+    pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
+        self.with(|s| s.get(key, character_id))
+    }
+    pub fn get_many(
+        &self,
+        keys: &[String],
+        character_id: Option<&str>,
+    ) -> Result<BTreeMap<String, Value>, SettingsError> {
+        self.with(|s| s.get_many(keys, character_id))
+    }
+    pub fn set(
+        &self,
+        key: &str,
+        value: Value,
+        character_id: Option<&str>,
+    ) -> Result<SettingsWriteResult, SettingsError> {
+        self.with(|s| s.set(key, value, character_id))
+    }
+    pub fn set_many(
+        &self,
+        values: &BTreeMap<String, Value>,
+        character_id: Option<&str>,
+    ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
+        self.with(|s| s.set_many(values, character_id))
+    }
+    pub fn set_secret(
+        &self,
+        key: &str,
+        value: &[u8],
+        provider_id: Option<&str>,
+    ) -> Result<SecretWriteResult, SettingsError> {
+        self.with(|s| s.set_secret(key, value, provider_id))
+    }
+    pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
+        self.with(|s| Ok(s.secret_state(key)))
+    }
+    /// Runs `consume` with the decrypted bytes for the duration of one provider request.
+    pub fn with_secret_for_provider<T>(
+        &self,
+        key: &str,
+        consume: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, SettingsError> {
+        self.with(|s| s.with_secret_for_provider(key, consume))
+    }
+    pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
+        self.with(|s| s.register_provider(provider_id))
+    }
+    pub fn remove_provider(&self, provider_id: &str) -> Result<bool, SettingsError> {
+        self.with(|s| s.remove_provider(provider_id))
+    }
+    pub fn legacy_provider_routing_settings(&self) -> Result<(Value, Value), SettingsError> {
+        self.with(|s| Ok(s.legacy_provider_routing_settings()))
+    }
+    pub fn reset(
+        &self,
+        key: Option<&str>,
+        group: Option<&str>,
+        character_id: Option<&str>,
+    ) -> Result<SettingsResetResult, SettingsError> {
+        self.with(|s| s.reset(key, group, character_id))
+    }
+    pub fn export(&self) -> Result<Value, SettingsError> {
+        self.with(|s| Ok(s.export()))
+    }
+    pub fn import(&self, document: &Value) -> Result<SettingsImportResult, SettingsError> {
+        self.with(|s| s.import(document))
+    }
+}
 
-impl<A> SettingsReader for SettingsHandle<A>
+
+impl<A, R, S> SettingsReader for SettingsHandle<A, R, S>
 where
     A: SettingsAuthorizer + 'static,
+    R: SettingsRepository + 'static,
+    S: SecretStore + 'static,
 {
     fn get_many(
         &self,
@@ -430,16 +521,40 @@ impl<A> SettingsRuntimeService<A>
 where
     A: SettingsAuthorizer,
 {
+    /// Production composition: JSON file repository plus the legacy DPAPI compatibility store.
     pub fn new(path: impl Into<PathBuf>, authorizer: A) -> Self {
+        let path: PathBuf = path.into();
+        Self::with_adapters(
+            move || JsonFileSettingsRepository::new(path.clone()),
+            DpapiSecretStore,
+            authorizer,
+        )
+    }
+}
+
+impl<A, R, S> SettingsRuntimeService<A, R, S>
+where
+    A: SettingsAuthorizer,
+    R: SettingsRepository,
+    S: SecretStore,
+{
+    /// Host injects the repository factory (called once per recovery attempt), secret store and
+    /// authorizer; the Runtime service remains the only owner/writer.
+    pub fn with_adapters(
+        make_repository: impl Fn() -> R + Send + 'static,
+        secret_store: S,
+        authorizer: A,
+    ) -> Self {
         Self {
-            path: path.into(),
+            make_repository: Box::new(make_repository),
+            secret_store,
             authorizer: Arc::new(Mutex::new(authorizer)),
             events: None,
             shared: Arc::new(Mutex::new(None)),
         }
     }
 
-    pub fn handle(&self) -> SettingsHandle<A> {
+    pub fn handle(&self) -> SettingsHandle<A, R, S> {
         SettingsHandle { shared: Arc::clone(&self.shared) }
     }
 
@@ -449,9 +564,11 @@ where
     }
 }
 
-impl<A> kira_app::Service for SettingsRuntimeService<A>
+impl<A, R, S> kira_app::Service for SettingsRuntimeService<A, R, S>
 where
     A: SettingsAuthorizer + 'static,
+    R: SettingsRepository + 'static,
+    S: SecretStore + Clone + 'static,
 {
     fn name(&self) -> &'static str { "settings" }
 
@@ -461,12 +578,12 @@ where
         }
         let schema = SettingsSchema::current()
         .map_err(|error| error.to_string())?;
-        let repository = JsonFileSettingsRepository::new(self.path.clone());
+        let repository = (self.make_repository)();
         // Keep the injected authority owned by the Runtime service as well as the recovered
         // Settings service. A failed recovery is retryable because Runtime remains Built.
         let service = SettingsService::open(
             repository,
-            DpapiSecretStore,
+            self.secret_store.clone(),
             Arc::clone(&self.authorizer),
             schema,
             self.events.clone(),
@@ -500,6 +617,92 @@ mod tests {
         fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
             Ok(())
         }
+    }
+
+    type Shared = Arc<Mutex<Option<SettingsSnapshot>>>;
+
+    /// In-memory repository so Application policy is exercised with no filesystem adapter.
+    struct MemRepo {
+        state: Shared,
+        commits: Arc<AtomicU64>,
+    }
+
+    impl SettingsRepository for MemRepo {
+        fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+            Ok(self.state.lock().map_err(|_| SettingsError::LockPoisoned)?.clone())
+        }
+        fn commit(&mut self, expected_revision: u64, settings: &Value) -> Result<u64, SettingsError> {
+            let mut guard = self.state.lock().map_err(|_| SettingsError::LockPoisoned)?;
+            let current = guard.as_ref().map(|s| s.revision).unwrap_or(0);
+            if current != expected_revision {
+                return Err(SettingsError::ConcurrentUpdate);
+            }
+            let revision = current + 1;
+            *guard = Some(SettingsSnapshot { settings: settings.clone(), revision });
+            self.commits.fetch_add(1, Ordering::SeqCst);
+            Ok(revision)
+        }
+        fn preserve_corrupt(&mut self) -> Result<(), SettingsError> {
+            *self.state.lock().map_err(|_| SettingsError::LockPoisoned)? = None;
+            Ok(())
+        }
+    }
+
+    #[derive(Clone)]
+    struct FakeVault;
+
+    impl SecretStore for FakeVault {
+        fn protect(&self, plaintext: &[u8]) -> Result<String, SettingsError> {
+            Ok(format!("fake:{}", plaintext.iter().map(|b| format!("{b:02x}")).collect::<String>()))
+        }
+        fn is_configured(&self, protected: &str) -> bool {
+            protected.starts_with("fake:") && protected.len() > 5
+        }
+        fn with_secret<T>(&self, protected: &str, consume: impl FnOnce(&[u8]) -> T) -> Result<T, SettingsError> {
+            let hex = protected.strip_prefix("fake:").ok_or(SettingsError::SecretUnavailable)?;
+            let bytes: Vec<u8> = (0..hex.len() / 2)
+                .filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok())
+                .collect();
+            Ok(consume(&bytes))
+        }
+    }
+
+    #[test]
+    fn host_injects_fake_repository_and_vault_with_one_runtime_owner() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let service = SettingsRuntimeService::with_adapters(make.clone(), FakeVault, AllowAll);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        assert_eq!(handle.schema_version(), Err(SettingsError::NotReady));
+        runtime.start().expect("start");
+        assert_eq!(handle.schema_version(), Ok(CURRENT_SETTINGS_SCHEMA_VERSION));
+
+        handle.set_secret("tavily_api_key", b"canary-key", None).expect("secret");
+        assert_eq!(handle.secret_state("tavily_api_key"), Ok(SecretState::Readable));
+        let read = handle
+            .with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
+            .expect("lease");
+        assert_eq!(read, b"canary-key");
+        assert!(commits.load(Ordering::SeqCst) >= 1);
+        // the persisted document never contains the plaintext
+        let persisted = state.lock().expect("state").clone().expect("document").settings.to_string();
+        assert!(!persisted.contains("canary-key"));
+
+        runtime.shutdown();
+        assert_eq!(handle.get("tavily_api_key", None), Err(SettingsError::NotReady));
+
+        // a fresh Runtime over the same repository restores the committed secret
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("restart");
+        assert_eq!(handle.secret_state("tavily_api_key"), Ok(SecretState::Readable));
+        runtime.shutdown();
     }
 
     #[test]

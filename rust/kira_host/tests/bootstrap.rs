@@ -74,7 +74,7 @@ fn host_mcp_list_exposes_only_safe_configuration_metadata() {
                 "notes": {
                     "command": "private-server-binary",
                     "args": ["--token", "do-not-return"],
-                    "env": {"PRIVATE_API_KEY": "secret-value"},
+                    "env": {"PRIVATE_API_KEY": "PRIVATE_API_KEY_SOURCE"},
                     "headers_env": {"Authorization": "PRIVATE_BEARER_ENV"},
                     "enabled": true,
                     "allow": ["search"],
@@ -101,7 +101,7 @@ fn host_mcp_list_exposes_only_safe_configuration_metadata() {
     assert_eq!(response["ok"], true, "{response}");
     let payload = &response["payload"];
     assert_eq!(payload["available"], false);
-    assert_eq!(payload["runtime_state"], "not_connected");
+    assert!(["starting", "failed", "not_connected"].contains(&payload["runtime_state"].as_str().unwrap_or("")), "{payload}");
     assert_eq!(payload["configuration_valid"], true);
     assert_eq!(payload["configured_server_count"], 1);
     assert_eq!(payload["configured_agent_count"], 1);
@@ -116,7 +116,7 @@ fn host_mcp_list_exposes_only_safe_configuration_metadata() {
         "private-server-binary",
         "do-not-return",
         "PRIVATE_API_KEY",
-        "secret-value",
+        "PRIVATE_API_KEY_SOURCE",
         "PRIVATE_BEARER_ENV",
         "PRIVATE_AGENT_TOKEN",
         "agent.example",

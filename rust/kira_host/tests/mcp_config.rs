@@ -47,7 +47,7 @@ fn server_env_accepts_variable_names_but_rejects_literal_values() {
         "literal": {"command": "server", "env": {"API_KEY": "sk-live-secret-value"}}
     }}));
     assert!(invalid.servers.is_empty(), "literal secret values must not enter the runtime config");
-    assert!(invalid.error.contains("invalid env mapping"), "{}", invalid.error);
+    assert!(invalid.error.contains("invalid environment mapping"), "{}", invalid.error);
 }
 
 #[test]
@@ -186,8 +186,8 @@ fn load_rejects_symlinked_configuration_files() {
 
 #[test]
 fn debug_output_never_prints_env_values() {
-    let c = parse_v(json!({"servers": {"s": {"command": "x", "env": {"API_KEY": "sk-secret-123"}, "headers_env": {"Authorization": "TOKEN_VAR"}}}}));
+    let c = parse_v(json!({"servers": {"s": {"command": "x", "env": {"API_KEY": "SECRET_SOURCE_VAR"}, "headers_env": {"Authorization": "TOKEN_VAR"}}}}));
     let shown = format!("{:?}", c.servers["s"]);
-    assert!(!shown.contains("sk-secret-123"), "{shown}");
+    assert!(!shown.contains("SECRET_SOURCE_VAR"), "{shown}");
     assert!(shown.contains("API_KEY") && shown.contains("TOKEN_VAR"));
 }

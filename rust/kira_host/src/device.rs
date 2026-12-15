@@ -166,7 +166,7 @@ fn setting_value<A: SettingsAuthorizer + 'static>(
     key: &str,
 ) -> Result<Value, IpcError> {
     settings
-        .with(|store| store.get(key, None))
+        .get(key, None)
         .map_err(|_| IpcError::new("voice.settings", "Voice settings are unavailable.", false))
 }
 
@@ -446,9 +446,9 @@ where
     }
     let secret_key = format!("providers.{provider}.api_key");
     let api_key = settings
-        .with(|store| store.with_secret_for_provider(&secret_key, |bytes| {
+        .with_secret_for_provider(&secret_key, |bytes| {
             String::from_utf8(bytes.to_vec()).ok()
-        }))
+        })
         .ok()
         .flatten()?;
     if api_key.trim().is_empty() {
@@ -760,7 +760,7 @@ where
     let call_muted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // ---- vision configuration (real, via Settings; protected keys need a one-shot grant)
     let set = move |h: &SettingsHandle<A>, key: &str, v: Value| -> Result<(), IpcError> {
-        h.with(|st| st.set(key, v, None))
+        h.set(key, v, None)
             .map(|_| ())
             .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))
     };
@@ -771,7 +771,7 @@ where
         "vision.get_state",
         Box::new(move |_| {
             let keys: Vec<String> = VISION_KEYS.iter().map(|k| (*k).to_owned()).collect();
-            let values = hh.with(|st| st.get_many(&keys, None)).map_err(|_| {
+            let values = hh.get_many(&keys, None).map_err(|_| {
                 IpcError::new("internal_error", "vision settings unavailable", true)
             })?;
             let eye_mode_enabled = values.get("desktop_vision_enabled")
@@ -792,7 +792,7 @@ where
         "vision.snapshot",
         Box::new(move |_| {
             let keys: Vec<String> = VISION_KEYS.iter().map(|k| (*k).to_owned()).collect();
-            let values = snap_settings.with(|st| st.get_many(&keys, None)).map_err(|_| {
+            let values = snap_settings.get_many(&keys, None).map_err(|_| {
                 IpcError::new("internal_error", "vision settings unavailable", true)
             })?;
             Ok(json!({"settings": values, "capture_available": snap_capture.available(),
@@ -991,7 +991,7 @@ where
             }
             let entry = format!("{kind}:{value}");
             let mut list: Vec<Value> = hh
-                .with(|st| st.get("desktop_vision_allowlist", None))
+                .get("desktop_vision_allowlist", None)
                 .ok()
                 .and_then(|v| v.as_array().cloned())
                 .unwrap_or_default();
@@ -1101,7 +1101,7 @@ where
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
                     }
-                    command_settings.with(|store| store.set("voice_engine", json!(route), None))
+                    command_settings.set("voice_engine", json!(route), None)
                         .map_err(|_| IpcError::new("voice.settings", "Voice route could not be saved.", false))?;
                     Ok(json!({"operation": operation, "route": route}))
                 }
@@ -1148,7 +1148,7 @@ where
                         .map(|(key, value)| ((*key).to_owned(), json!(value)))
                         .collect::<std::collections::BTreeMap<_, _>>();
                     command_settings
-                        .with(|store| store.set_many(&settings_batch, None))
+                        .set_many(&settings_batch, None)
                         .map_err(|_| IpcError::new(
                             "voice.settings",
                             "Audio device selection could not be saved.",
@@ -1465,7 +1465,7 @@ where
         "mcp.list",
         Box::new(move |_| {
             let mode = hh
-                .with(|st| st.get("mcp_mode", None))
+                .get("mcp_mode", None)
                 .ok()
                 .unwrap_or(Value::Null);
             let cfg = crate::mcp_config_store::load(&mcp_dir);

@@ -52,19 +52,16 @@ fn read_secret<A>(settings: &SettingsHandle<A>, key_name: &str) -> Result<String
 where
     A: SettingsAuthorizer + 'static,
 {
-    settings
-        .with(|st| {
-            Ok(match st.secret_state(key_name) {
-                SecretState::NotConfigured => Err(CredentialState::NotConfigured),
-                SecretState::Unreadable => Err(CredentialState::UnreadableForThisUser),
-                SecretState::Readable => st
-                    .with_secret_for_provider(key_name, |b| String::from_utf8(b.to_vec()).ok())
-                    .ok()
-                    .flatten()
-                    .ok_or(CredentialState::UnreadableForThisUser),
-            })
-        })
-        .unwrap_or(Err(CredentialState::UnreadableForThisUser))
+    match settings.secret_state(key_name) {
+        Ok(SecretState::NotConfigured) => Err(CredentialState::NotConfigured),
+        Ok(SecretState::Unreadable) => Err(CredentialState::UnreadableForThisUser),
+        Ok(SecretState::Readable) => settings
+            .with_secret_for_provider(key_name, |b| String::from_utf8(b.to_vec()).ok())
+            .ok()
+            .flatten()
+            .ok_or(CredentialState::UnreadableForThisUser),
+        Err(_) => Err(CredentialState::UnreadableForThisUser),
+    }
 }
 
 fn reply(report: &ConnectionReport) -> Value {

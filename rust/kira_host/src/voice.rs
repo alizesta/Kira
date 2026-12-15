@@ -49,7 +49,7 @@ where
     let hh = h.clone();
     let snapshot = move || -> Result<Value, IpcError> {
         let keys: Vec<String> = VOICE_KEYS.iter().map(|k| (*k).to_owned()).collect();
-        hh.with(|st| st.get_many(&keys, None))
+        hh.get_many(&keys, None)
             .map(|m| json!(m))
             .map_err(|_| failed())
     };
@@ -75,7 +75,7 @@ where
                 ));
             }
             let batch: BTreeMap<String, Value> = values.into_iter().collect();
-            let written = h.with(|st| st.set_many(&batch, None))
+            let written = h.set_many(&batch, None)
                 .map_err(|error| {
                     IpcError::new(
                         "invalid_payload",
