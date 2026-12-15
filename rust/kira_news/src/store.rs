@@ -1565,6 +1565,8 @@ mod story_evidence_store_tests {
         let revisions = store.post_revisions("ren",&key).unwrap();
         assert_eq!(revisions.len(),2,"replaying the same observation must not create another revision");
         assert_eq!(revisions[1].revision_type,"material_update");
+        assert!(revisions[1].evidence_snapshot.contains("Publisher B"),
+            "each revision must retain the evidence supporting that revision");
         assert_eq!(store.story_state("ren",&key).unwrap().unwrap().revision_no,2);
         drop(store);
         let reopened = NewsStore::open(directory.path()).unwrap();
