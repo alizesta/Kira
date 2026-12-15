@@ -29,7 +29,6 @@ pub fn build_prompts(
     let material: Vec<Value> = sources
         .iter()
         .enumerate()
-        .filter(|(_, s)| !s.title.trim().is_empty() && s.url.starts_with("http"))
         .map(|(i, s)| {
             json!({"id": i, "title": cut(&s.title, 240), "summary": cut(&s.summary, 420),
                    "category": cut(&s.category, 48), "publisher": cut(&s.source_label, 80),
