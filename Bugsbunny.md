@@ -1840,3 +1840,23 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - شرط توقف Session در `select_devices` باید `active_route.is_some() || opening` باشد؛ ترتیب Stop و Persist نیز باید اتمیک/قابل‌بازیابی باقی بماند.
 - تست Integration با Voice open worker مسدودشده: انتخاب دستگاه در حالت Opening باید Open قبلی را Cancel کند، تنظیمات جدید ذخیره شود و هیچ Session با Device قدیمی Active نشود.
+
+### BUG-080 — پاسخ دیررس Load Older Messages می‌تواند تاریخچهٔ گفتگوی قبلی را به گفتگوی جدید تزریق کند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از نبود Guard پس از await**
+
+**مکان‌ها**
+- `ui/src/chat/ChatWorkspace.jsx:567-585` — `loadOlderMessages`
+- `ui/src/chat/ChatWorkspace.jsx:700-756` — مسیرهای بارگذاری و Refresh فعلی که برای بعضی درخواست‌ها Guard نسل دارند.
+
+**Root Cause**
+- `loadOlderMessages` شناسهٔ Character و Conversation را از Refها در ابتدای درخواست می‌خواند و `chat.get_messages` را await می‌کند.
+- پس از برگشت پاسخ، بدون بررسی اینکه کاربر هنوز در همان Character/Conversation است، `setMessages(current => [...older, ...current])` و `setHasMoreMessages` را اجرا می‌کند.
+- اگر کاربر حین درخواست گفتگوی دیگری را باز کند، پاسخ قدیمی به state گفتگوی جدید prepend می‌شود. در مقایسه، `refreshActiveConversation` از `streamGenerationRef` برای جلوگیری از اعمال پاسخ stale استفاده می‌کند.
+
+**اثر**
+- پیام‌های دو گفتگو در UI مخلوط می‌شوند؛ ممکن است کاربر محتوای خصوصی گفتگوی قبلی را داخل گفتگوی فعلی ببیند و عملیات بعدی روی Transcript اشتباه انجام شود.
+
+**اصلاح و پذیرش**
+- پیش از await، هویت Character/Conversation و یک generation مشخص ثبت شود؛ پس از پاسخ و در finally، فقط اگر هر سه هنوز با state فعال برابرند، messages/hasMore/loading/error تغییر کنند.
+- هنگام تعویض گفتگو، درخواست قبلی با AbortController یا generation invalidation بی‌اثر شود.
+- تست UI با دو درخواست کنترل‌شده: درخواست صفحهٔ قدیمی A دیرتر از بارگذاری گفتگوی B برگردد؛ هیچ پیام، خطا یا pagination state متعلق به A نباید در B اعمال شود.
