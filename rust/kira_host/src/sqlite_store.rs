@@ -613,7 +613,13 @@ impl SqliteChatStore {
             let source_truncated = usize::try_from(full_content_bytes)
                 .map(|length| length > content_bytes.len())
                 .unwrap_or(true);
-            let mut line_truncated = source_truncated || content.len() > content_limit;
+            let line_truncated = source_truncated || content.len() > content_limit;
+            // Only clip the newest message when it alone exceeds the cap. If older messages
+            // no longer fit, stop instead of returning a fragment of stale history.
+            if line_truncated && !lines.is_empty() {
+                truncated = true;
+                break;
+            }
             if line_truncated {
                 const MARKER: &str = "\n[message truncated]";
                 let content_budget = content_limit.saturating_sub(MARKER.len());
@@ -624,8 +630,6 @@ impl SqliteChatStore {
                 content.truncate(boundary);
                 if content_limit >= MARKER.len() {
                     content.push_str(MARKER);
-                } else {
-                    line_truncated = true;
                 }
             }
             let line = format!("{prefix}{content}\n");
