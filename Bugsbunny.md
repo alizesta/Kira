@@ -1408,3 +1408,25 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - پایان گفتار را تا پذیرش موفق در ASR به‌صورت یک PendingFinish با Epoch و دادهٔ محدود نگه دارید؛ QueueFull باید Retry/backpressure کنترل‌شده داشته باشد، نه رهاکردن مسیر.
 - پس از Cancel/تغییر Epoch، PendingFinish قدیمی باید حذف شود و هیچ utteranceای به Epoch جدید منتقل نشود.
 - تست با Worker کند و چند utterance متوالی: QueueFull موقت باید در نهایت به یک Transcript برای هر utterance منجر شود؛ بدون ادغام، حذف یا تکرار.
+
+### BUG-059 — Gemini Live reconnect، PCM Framer ورودی را Reset نمی‌کند و می‌تواند Audio قدیمی را به Session جدید بفرستد
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_voice_live_bridge/src/transport.rs:242-260` — قبل از هر Reconnect فقط صف Input پاک و Epoch عوض می‌شود.
+- `rust/kira_voice_live_bridge/src/lib.rs:384-404` — در تغییر Epoch فقط Output Resampler/Frame پاک می‌شود؛ Input Framer و Input Resampler Reset نمی‌شوند.
+- `rust/kira_voice_live_bridge/src/lib.rs:528-568` — Capture samples بدون بررسی/تفکیک Epoch وارد همان Framer می‌شوند.
+- `rust/kira_voice_live_bridge/src/lib.rs:328-360` — PcmPacketAssembler/Framer دارای state داخلی و buffer ناقص است.
+
+**Root Cause**
+- `run_transport` هنگام reconnect، `audio.clear_input_queue()` و `audio.interrupt()` را اجرا می‌کند.
+- Worker صوتی Epoch جدید را می‌بیند، اما فقط state خروجی را Reset می‌کند؛ نمونه‌های نیمه‌کارهٔ ورودی در `input_framer` و history در `input_resampler` باقی می‌مانند.
+- Capture بعدی می‌تواند نمونه‌های باقی‌مانده از Session قبلی را با نمونه‌های جدید ترکیب و به‌صورت یک PCM packet تازه در صف Input قرار دهد؛ صف قبلاً پاک شده، اما state داخلی packetizer پاک نشده است.
+
+**اثر**
+- پس از Reconnect، بخشی از صدای قبل از قطع اتصال ممکن است به Session جدید Gemini Live ارسال شود؛ این هم آلودگی context صوتی است و هم نقض جداسازی Session.
+
+**اصلاح و پذیرش**
+- هنگام تغییر Epoch، state ورودی نیز طبق قرارداد مشخص Reset شود: `input_resampler.reset()`، `input_framer.clear()` و پاک‌سازی بافرهای موقت؛ رفتار برای barge-in و reconnect صریحاً تعریف شود.
+- Packetهای ورودی باید Epoch داشته باشند یا قبل از enqueue/ارسال با Epoch فعال اعتبارسنجی شوند تا بستهٔ قدیمی پس از Clear وارد Session جدید نشود.
+- تست deterministic: Framer را با یک Packet ناقص پر کنید، Reconnect/Epoch change انجام دهید، سپس نمونه‌های جدید را بدهید؛ هیچ sample قدیمی نباید در Packet جدید دیده شود.
