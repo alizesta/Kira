@@ -154,6 +154,7 @@ pub fn fetch_conditional(
     // multiply the caller's timeout into several full-length network waits.
     let deadline = std::time::Instant::now() + timeout;
     let mut current = url.to_owned();
+    let mut redirected = false;
     for _ in 0..=2 {
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
         if remaining.is_zero() {
@@ -202,6 +203,7 @@ pub fn fetch_conditional(
             Err(_) => return Err("unreachable".into()),
         };
         if (300..400).contains(&resp.status()) {
+            redirected = true;
             current = resolve_location(&current, resp.header("location").unwrap_or(""));
             if current.is_empty() {
                 return Err("bad_redirect".into());
@@ -211,13 +213,17 @@ pub fn fetch_conditional(
         if resp.status() >= 400 {
             return Err(format!("http_{}", resp.status()));
         }
-        let response_validators = FetchValidators {
+        let response_validators = if redirected {
+            FetchValidators::default()
+        } else {
+            FetchValidators {
             etag: resp.header("etag")
                 .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n'))
                 .map(str::to_owned),
             last_modified: resp.header("last-modified")
                 .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n'))
                 .map(str::to_owned),
+            }
         };
         let mut body = Vec::new();
         resp.into_reader()
