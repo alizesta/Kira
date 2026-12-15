@@ -814,6 +814,27 @@ impl NewsStore {
                         clean(&key,160), clean(&source.published_at,80), now],
                 ).map_err(|e| e.to_string())?;
             }
+            if r.8 == 0 {
+                let has_published_post: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM news_items WHERE character_id=?1 AND story_key=?2 AND is_post=1)",
+                    params![character,story_key], |row| row.get(0)
+                ).map_err(|e| e.to_string())?;
+                if has_published_post {
+                    let publisher = publisher_key(&r.3,&r.4);
+                    let prior_same_publisher: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM news_story_evidence
+                         WHERE character_id=?1 AND story_key=?2 AND publisher_key=?3
+                           AND (canonical_url!=?4 OR first_seen_at < ?5))",
+                        params![character,story_key,publisher,r.4,now], |row| row.get(0)
+                    ).map_err(|e| e.to_string())?;
+                    tx.execute(
+                        "UPDATE news_items SET update_state=?1
+                         WHERE character_id=?2 AND url_key=?3 AND is_post=0",
+                        params![if prior_same_publisher { "duplicate" } else { "updated" },
+                            character,r.4],
+                    ).map_err(|e| e.to_string())?;
+                }
+            }
             if r.8 == 1 {
                 tx.execute(
                     "UPDATE news_post_revisions SET evidence_snapshot=COALESCE((
@@ -917,6 +938,14 @@ impl NewsStore {
                           WHEN s.status='retracted' THEN 'retracted'
                           WHEN s.status='conflicting' THEN 'conflicting'
                           WHEN COALESCE(s.revision_no,1)>1 THEN 'updated'
+                          WHEN EXISTS (SELECT 1 FROM news_items observation
+                            WHERE observation.character_id=n.character_id
+                              AND observation.story_key=n.story_key AND observation.is_post=0
+                              AND observation.update_state='updated') THEN 'updated'
+                          WHEN EXISTS (SELECT 1 FROM news_items observation
+                            WHERE observation.character_id=n.character_id
+                              AND observation.story_key=n.story_key AND observation.is_post=0
+                              AND observation.update_state='duplicate') THEN 'duplicate'
                           ELSE 'new' END,
                         MAX(n.corroboration_count,
                             (SELECT COUNT(DISTINCT e.publisher_key) FROM news_story_evidence e
@@ -1104,12 +1133,19 @@ impl NewsStore {
             ).unwrap_or_default();
             if story_key.is_empty() {
                 n += db.execute(
-                    "UPDATE news_items SET processed=1 WHERE character_id=?1 AND url_key=?2",
+                    "UPDATE news_items SET processed=1,
+                        update_state=CASE WHEN update_state='updated' THEN 'duplicate' ELSE update_state END
+                     WHERE character_id=?1 AND url_key=?2",
                     params![character, key],
                 ).map_err(|e| e.to_string())?;
             } else {
                 n += db.execute(
-                    "UPDATE news_items SET processed=1 WHERE character_id=?1 AND story_key=?2",
+                    "UPDATE news_items SET processed=1,
+                        update_state=CASE WHEN update_state='updated'
+                          AND COALESCE((SELECT revision_no FROM news_story_state
+                            WHERE character_id=?1 AND story_key=?2),1)<=1
+                          THEN 'duplicate' ELSE update_state END
+                     WHERE character_id=?1 AND story_key=?2",
                     params![character, story_key],
                 ).map_err(|e| e.to_string())?;
             }
