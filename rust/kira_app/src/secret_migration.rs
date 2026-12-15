@@ -17,7 +17,7 @@
 use crate::credentials::{
     BuiltinCredentialKind, CredentialTarget, CredentialVault, SecretBytes,
 };
-use crate::settings::SettingsError;
+use crate::settings::{SecretStore, SettingsError};
 use serde_json::{json, Map, Value};
 
 pub const JOURNAL_KEY: &str = "secret_migration";
@@ -100,13 +100,36 @@ impl EntryState {
     }
 }
 
+/// Adapts the legacy `SecretStore` (DPAPI in Host) as the migration's read-only decryptor.
+pub struct SecretStoreLegacyReader<'a, S: SecretStore>(pub &'a S);
+
+impl<S: SecretStore> LegacySecretReader for SecretStoreLegacyReader<'_, S> {
+    fn decrypt(&self, ciphertext: &str) -> Result<SecretBytes, LegacyReadError> {
+        let bytes = self
+            .0
+            .with_secret(ciphertext, |plain| plain.to_vec())
+            .map_err(|error| match error {
+                SettingsError::SecretVaultUnavailable | SettingsError::LockPoisoned => {
+                    LegacyReadError::Unavailable
+                }
+                _ => LegacyReadError::Undecryptable,
+            })?;
+        let bytes = zeroize::Zeroizing::new(bytes);
+        SecretBytes::new(bytes.to_vec()).map_err(|_| LegacyReadError::Undecryptable)
+    }
+}
+
 struct Source {
+    /// Journal id. Deliberately not the settings path: names ending in `_api_key` are treated as
+    /// secrets by the settings document rules and would be re-protected.
+    id: String,
     path: String,
     target: CredentialTarget,
 }
 
 fn sources(document: &Value) -> Vec<Source> {
     let mut found = vec![Source {
+        id: "tavily".into(),
         path: "tavily_api_key".into(),
         target: CredentialTarget::builtin(BuiltinCredentialKind::Tavily),
     }];
@@ -114,7 +137,11 @@ fn sources(document: &Value) -> Vec<Source> {
         for id in providers.keys() {
             // Invalid provider ids have no canonical target: they are left untouched.
             if let Ok(target) = CredentialTarget::provider(id) {
-                found.push(Source { path: format!("providers.{id}.api_key"), target });
+                found.push(Source {
+                    id: format!("provider:{id}"),
+                    path: format!("providers.{id}.api_key"),
+                    target,
+                });
             }
         }
     }
@@ -198,7 +225,7 @@ pub fn run_migration(
 ) -> Result<MigrationReport, MigrationError> {
     let mut report = MigrationReport::default();
     for source in sources(store.document()) {
-        let state = journal_state(store.document(), &source.path)?;
+        let state = journal_state(store.document(), &source.id)?;
         let ciphertext = match legacy_field(store.document(), &source.path) {
             Some(value) if !value.is_empty() => value.to_owned(),
             _ => {
@@ -220,7 +247,7 @@ pub fn run_migration(
                 if state != Some(EntryState::NeedsReentry) {
                     let next = with_journal(
                         store.document(),
-                        &source.path,
+                        &source.id,
                         &source.target,
                         EntryState::NeedsReentry,
                     );
@@ -247,7 +274,7 @@ pub fn run_migration(
         if state != Some(EntryState::Verified) {
             let next = with_journal(
                 store.document(),
-                &source.path,
+                &source.id,
                 &source.target,
                 EntryState::Verified,
             );
@@ -259,7 +286,7 @@ pub fn run_migration(
         }
         let mut next = with_journal(
             store.document(),
-            &source.path,
+            &source.id,
             &source.target,
             EntryState::Migrated,
         );
@@ -428,7 +455,7 @@ mod tests {
         let report = run_migration(&mut d, &r, &v, MigrationPolicy::default()).unwrap();
         assert_eq!(report.verified_legacy_kept, 2);
         assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
-        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily_api_key"]["state"], "verified");
+        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "verified");
         // Flipping the flag later retires without re-asking the user.
         let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
         assert_eq!(report.migrated, 2);
@@ -511,7 +538,7 @@ mod tests {
         let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
         assert_eq!(report.needs_reentry, 2);
         assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
-        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily_api_key"]["state"], "needs_reentry");
+        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "needs_reentry");
         assert!(v.values.lock().unwrap().is_empty());
         let commits = d.commits;
         run_migration(&mut d, &r, &v, RETIRE).unwrap();

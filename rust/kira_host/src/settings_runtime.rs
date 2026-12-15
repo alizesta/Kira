@@ -900,6 +900,14 @@ where
     ) -> Result<SecretWriteResult, SettingsError> {
         self.with_mutation(|s| s.set_secret(key, value, provider_id))
     }
+    /// SEC-004: verified legacy-secret -> vault migration through the single writer; counts only.
+    pub fn migrate_legacy_secrets(
+        &self,
+        vault: &dyn kira_app::credentials::CredentialVault,
+        policy: kira_app::secret_migration::MigrationPolicy,
+    ) -> Result<kira_app::secret_migration::MigrationReport, SettingsError> {
+        self.with_mutation(|s| s.migrate_legacy_secrets(vault, policy))
+    }
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
         match self.read_secret_for_provider(key, |_| ())? {
             Ok(()) => Ok(SecretState::Readable),

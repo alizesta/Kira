@@ -221,6 +221,13 @@ impl Host {
         )
         .with_events(settings_events);
         let settings_handle = setsvc.handle();
+        // SEC-004: copy legacy DPAPI secrets into the vault and verify by read-back. The default
+        // policy keeps the legacy ciphertext (compatibility flag) until owner-machine acceptance.
+        // Failure is non-fatal and never blocks startup; nothing secret is logged.
+        let _ = settings_handle.migrate_legacy_secrets(
+            credential_vault.as_ref(),
+            kira_app::secret_migration::MigrationPolicy::default(),
+        );
         // Voice service lifecycle is part of the one Rust Runtime. It does not claim
         // audio devices during startup; a session opens only after an explicit request.
         let voice_service = VoiceRuntimeService::new()
