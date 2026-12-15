@@ -274,7 +274,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
       element.scrollTop = element.scrollHeight;
       didInitialScroll.current = true;
     }
-  }, [itemCount, streamingText, conversationId]);
+  }, [itemCount, streamingText, conversationId, measureVersion]);
 
   let start = 0;
   while (start < itemCount && offsets[start + 1] < viewport.top) start += 1;
