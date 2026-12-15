@@ -695,6 +695,8 @@ mod source_health_tests {
         store.record_source_health("kira", &[outcome("success", 100.0, 3, "")]).unwrap();
         store.record_source_health("kira", &[outcome("fetch_error", 200.0, 0, "http_503")]).unwrap();
 
+        drop(store);
+        let store = NewsStore::open(directory.path()).expect("reopen news store");
         let kira = store.source_health("kira").unwrap();
         assert_eq!(kira.len(), 1);
         assert_eq!(kira[0].status, "fetch_error");
@@ -718,5 +720,40 @@ mod source_health_tests {
         let stale = store.character_health("mika", 500.0, 60.0).unwrap();
         assert_eq!(stale.status, "stale");
         assert_eq!(stale.stale_sources, 1);
+    }
+}
+
+
+#[cfg(test)]
+mod mixed_source_health_tests {
+    use super::{NewsStore, SourceHealth};
+
+    #[test]
+    fn mixed_source_outcomes_aggregate_to_degraded_without_cross_character_leakage() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open news store");
+        let source = |key: &str, status: &str, timestamp: f64| SourceHealth {
+            source_key: key.into(),
+            source_label: key.into(),
+            status: status.into(),
+            last_attempt_at: timestamp,
+            last_success_at: timestamp,
+            item_count: if status == "success" { 2 } else { 0 },
+            duration_ms: 10,
+            error_code: if status == "fetch_error" { "http_503".into() } else { String::new() },
+        };
+        store.record_source_health("ren", &[
+            source("economy::primary", "success", 1_000.0),
+            source("economy::secondary", "fetch_error", 1_000.0),
+            source("economy::empty", "empty", 1_000.0),
+        ]).unwrap();
+        let health = store.character_health("ren", 1_010.0, 3_600.0).unwrap();
+        assert_eq!(health.status, "degraded");
+        assert_eq!(health.source_count, 3);
+        assert_eq!(health.healthy_sources, 1);
+        assert_eq!(health.failed_sources, 1);
+        assert_eq!(health.empty_sources, 1);
+        assert_eq!(health.stale_sources, 0);
+        assert!(store.source_health("kira").unwrap().is_empty());
     }
 }
