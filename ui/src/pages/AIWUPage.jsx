@@ -332,6 +332,11 @@ export default function AIWUPage() {
               confirmed: fa ? "تأییدشده" : "Confirmed", reported: fa ? "گزارش‌شده" : "Reported",
               unverified: fa ? "تأییدنشده" : "Unverified"
             })[metadata.confidence]}</span>}
+            {metadata.sentiment && <span className={`kira-aiwu-badge kira-aiwu-badge--sentiment kira-aiwu-badge--sentiment-${metadata.sentiment}`}>{({
+              positive: fa ? "حس مثبت" : "Positive",
+              negative: fa ? "حس منفی" : "Negative",
+              neutral: fa ? "خنثی" : "Neutral"
+            })[metadata.sentiment]}</span>}
             {metadata.updateState && metadata.updateState !== "new" && <span className={`kira-aiwu-badge kira-aiwu-badge--update kira-aiwu-badge--update-${metadata.updateState}`}>{({
               duplicate: fa ? "تکراری" : "Duplicate", updated: fa ? "به‌روزرسانی‌شده" : "Updated",
               corrected: fa ? "اصلاح‌شده" : "Corrected", retracted: fa ? "پس‌گرفته‌شده" : "Retracted",
