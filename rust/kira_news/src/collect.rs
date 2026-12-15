@@ -234,6 +234,17 @@ mod story_dedup_tests {
     }
 
     #[test]
+    fn does_not_merge_identical_titles_across_unrelated_categories() {
+        let mut economy = item("Government announces new policy for energy market",
+            "https://a.example/one", "A", "2026-12-15T10:00:00Z");
+        economy.category = "economy".into();
+        let mut health = item("Government announces new policy for energy market",
+            "https://b.example/two", "B", "2026-12-15T10:00:00Z");
+        health.category = "health".into();
+        assert_eq!(deduplicate_story_items(vec![economy, health]).len(), 2);
+    }
+
+    #[test]
     fn keeps_unrelated_similar_stories_separate_and_is_idempotent() {
         let items = vec![
             item("Government announces new policy for energy market", "https://a.example/one", "A", "2026-12-15T10:00:00Z"),
