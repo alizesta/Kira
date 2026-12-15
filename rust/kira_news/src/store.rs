@@ -1602,6 +1602,9 @@ mod story_evidence_store_tests {
         let update = store.unprocessed("mika", 8).unwrap();
         assert_eq!(update.len(),1);
         assert!(update[0].is_update,"new independent evidence should reopen the published story for editorial review");
+        assert_eq!(update[0].url,"https://b.example/weather",
+            "the candidate should be anchored to the newly independent source, not an older mirror");
+        assert_eq!(update[0].source_label,"Another Publisher");
         assert_eq!(update[0].supporting_sources.len(),3);
     }
 }
