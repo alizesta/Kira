@@ -1363,22 +1363,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 
 **مکان‌ها**
 - `rust/kira_voice_runtime/src/devices.rs:235-265` — `PlaybackSender::submit_for_request` Epoch را فقط یک بار قبل از enqueue می‌خواند.
+- `rust/kira_voice_runtime/src/devices.rs:409-423, 506-520` — هر دو Runtime ابتدا `frame.metadata.turn_epoch` را بررسی می‌کنند، اما هنگام enqueue آن Epoch را منتقل نمی‌کنند.
 - `rust/kira_voice_runtime/src/devices.rs:886-915` — `render_f32` فقط هنگام مشاهدهٔ تغییر Epoch، صف را Flush می‌کند.
 - `rust/kira_voice_runtime/src/devices.rs:976-1014` — `next_sample` پارامتر Epoch را دریافت می‌کند اما آن را نادیده می‌گیرد و هر Buffer فعلی/جدید را پخش می‌کند.
 
 **Root Cause**
-1. Producer مقدار Epoch قدیمی را می‌خواند و Buffer را با همان Epoch می‌سازد.
-2. هم‌زمان Barge-in مقدار Epoch را افزایش می‌دهد.
-3. Output callback تغییر Epoch را می‌بیند و صف فعلی را Flush می‌کند.
-4. Producerِ درحال‌اجرا بعد از Flush، Buffer قدیمی را enqueue می‌کند.
-5. Callback بعدی چون Epoch را قبلاً به‌روز کرده، وارد مسیر Flush نمی‌شود؛ `next_sample` هم `entry.epoch` را بررسی نمی‌کند و صدای Turn قبلی را پخش می‌کند.
+1. Producer در `try_submit_tts_frame_at` بررسی می‌کند که `frame.metadata.turn_epoch` با Epoch فعلی برابر است.
+2. قبل از enqueue، Barge-in مقدار Epoch را افزایش می‌دهد.
+3. `submit_for_request` به‌جای استفاده از Epoch خود Frame، Epoch جدید را دوباره از Atomic می‌خواند و Audio قدیمی را به‌اشتباه متعلق به Turn جدید ثبت می‌کند.
+4. در حالت دیگر، Producer می‌تواند Epoch قدیمی را در Buffer ثبت کند، Flush انجام شود و سپس Buffer قدیمی enqueue شود.
+5. Output callback تغییر Epoch را می‌بیند و صف فعلی را Flush می‌کند.
+6. Producerِ درحال‌اجرا ممکن است بعد از Flush، Buffer قدیمی را enqueue کند.
+7. Callback بعدی چون Epoch را قبلاً به‌روز کرده، وارد مسیر Flush نمی‌شود؛ `next_sample` هم `entry.epoch` را بررسی نمی‌کند و صدای Turn قبلی را پخش می‌کند.
 
 **اثر**
 - پس از قطع صحبت یا Barge-in ممکن است بخشی از TTS قبلی دوباره/با تأخیر پخش شود؛ نقض جداسازی Turn و تجربهٔ صوتی نامطمئن.
 - همین Race می‌تواند Buffer قدیمی را حتی بعد از ورود Buffer جدید در صف باقی بگذارد.
 
 **اصلاح و پذیرش**
+- Epoch اصلی `frame.metadata.turn_epoch` را تا نقطهٔ enqueue حفظ کنید؛ `submit_for_request` نباید Buffer را با Epoch جدید برچسب‌گذاری کند. اعتبارسنجی قبل و بعد از enqueue باید تغییر Epoch را تشخیص دهد.
 - در خود `next_sample` قبل از مصرف هر Buffer، Epoch آن را با Epoch فعال مقایسه کنید؛ هر Buffer قدیمی باید بدون پخش به مسیر reclaim برود. هم `current` و هم هر ورودی تازهٔ صف باید بررسی شوند.
-- پس از enqueue نیز در صورت تغییر Epoch، مسیر بازگرداندن Buffer یا callback-side validation باید race را پوشش دهد؛ تنها Flush یک‌باره کافی نیست.
+- هر دو Runtime (`AudioDeviceRuntime` و `AudioPlaybackRuntime`) باید همین قرارداد را رعایت کنند؛ تنها Flush یک‌باره کافی نیست.
 - تست deterministic با Barrier: producer Epoch قدیمی را بخواند، callback Epoch جدید را Flush کند، سپس producer Buffer قدیمی را enqueue کند؛ هیچ sample قدیمی نباید به خروجی برسد.
 - تست ورود Bufferهای قدیمی پس از Buffer جدید و حفظ FIFO/عدم نشت صوت نیز اضافه شود.
