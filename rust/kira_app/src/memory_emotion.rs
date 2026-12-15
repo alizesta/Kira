@@ -136,7 +136,7 @@ enum DomainPhase {
 }
 
 struct EmotionState {
-    runtimes: HashMap<CharacterId, Arc<Mutex<SelfAwarenessRuntime>>>,
+    runtimes: HashMap<CharacterId, Arc<Mutex<Arc<SelfAwarenessRuntime>>>>,
     phase: DomainPhase,
     active_calls: usize,
     last_error: Option<String>,
@@ -153,7 +153,7 @@ pub struct EmotionHandle {
 struct EmotionRuntimeLease {
     state: Arc<Mutex<EmotionState>>,
     drained: Arc<Condvar>,
-    runtime: Arc<Mutex<SelfAwarenessRuntime>>,
+    runtime: Arc<Mutex<Arc<SelfAwarenessRuntime>>>,
 }
 
 impl Drop for EmotionRuntimeLease {
@@ -222,7 +222,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -230,7 +230,7 @@ impl EmotionHandle {
             .process_user_message(character_id, text, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        *current = candidate;
+        *current = Arc::new(candidate);
         Ok(signals)
     }
 
@@ -249,7 +249,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -257,7 +257,7 @@ impl EmotionHandle {
             .process_reply(character_id, emotions, intensity, text, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        *current = candidate;
+        *current = Arc::new(candidate);
         Ok(result)
     }
 
@@ -273,10 +273,14 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         // Clone under the character lock, then release it before calculating the projection.
         // This keeps a UI read from blocking message/reply transitions for the same character.
-        let mut candidate = {
+        // Publish each committed generation behind an Arc. A read clones only the
+        // Arc while holding the character lock, then performs the expensive deep clone
+        // after releasing it; the returned projection remains an isolated read snapshot.
+        let snapshot = {
             let current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
-            current.clone()
+            Arc::clone(current.as_ref())
         };
+        let mut candidate = snapshot.as_ref().clone();
         let requested = self.timestamp()?;
         let now = candidate
             .effective_timestamp(character_id, requested)
@@ -299,7 +303,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -307,7 +311,7 @@ impl EmotionHandle {
             .process_model_signals(character_id, signals, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        *current = candidate;
+        *current = Arc::new(candidate);
         Ok(accepted)
     }
 
@@ -328,7 +332,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -348,7 +352,7 @@ impl EmotionHandle {
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         if applied {
             persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-            *current = candidate;
+            *current = Arc::new(candidate);
         }
         Ok(applied)
     }
@@ -369,7 +373,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -378,7 +382,7 @@ impl EmotionHandle {
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         if applied {
             persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-            *current = candidate;
+            *current = Arc::new(candidate);
         }
         Ok(applied)
     }
@@ -387,7 +391,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -395,7 +399,7 @@ impl EmotionHandle {
             .advance(character_id, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        *current = candidate;
+        *current = Arc::new(candidate);
         Ok(())
     }
 
@@ -469,7 +473,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -477,7 +481,7 @@ impl EmotionHandle {
             .snapshot_json(character_id, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        *current = candidate;
+        *current = Arc::new(candidate);
         Ok(snapshot)
     }
 
@@ -491,7 +495,7 @@ impl EmotionHandle {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
+        let mut candidate = current.as_ref().clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
@@ -499,7 +503,7 @@ impl EmotionHandle {
             .restore_snapshot_json(character_id, payload, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        *current = candidate;
+        *current = Arc::new(candidate);
         Ok(())
     }
 
@@ -788,7 +792,7 @@ impl Service for EmotionService {
                     .map_err(|error| format!("Emotion initial checkpoint failed: {error}"))?;
             }
 
-            recovered.insert(id.clone(), Arc::new(Mutex::new(candidate)));
+            recovered.insert(id.clone(), Arc::new(Mutex::new(Arc::new(candidate))));
         }
 
         let mut state = self
