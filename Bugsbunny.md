@@ -2086,3 +2086,23 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - Loader باید generation یا AbortSignal مربوط به Character داشته باشد و پیش از هر State Update، شناسهٔ Character فعال را بررسی کند.
 - تست دو درخواست کنترل‌شده برای A و B با پاسخ معکوس: پس از تغییر به B فقط Feed شخصیت B باید باقی بماند؛ خطا و busy/status نیز نباید از درخواست stale تغییر کند.
+
+### BUG-092 — Refresh خبرهای Chat بین دو await از Character Ref متغیر دوباره‌خوانی می‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از Handler UI**
+
+**مکان‌ها**
+- `ui/src/chat/ChatWorkspace.jsx:1428-1442` — `refreshJournal`
+- `ui/src/chat/ChatWorkspace.jsx:608-680` — مسیر تغییر Character و بارگذاری Workspace
+
+**Root Cause**
+- درخواست اول `news.refresh` با مقدار `activeCharacterRef.current` در لحظهٔ شروع اجرا می‌شود.
+- پس از `await`، درخواست دوم `news.list` دوباره Ref را می‌خواند؛ اگر کاربر در این فاصله Character را عوض کرده باشد، Refresh برای A انجام می‌شود ولی Feed مربوط به B خوانده و در UI ثبت می‌شود.
+- `newsBusy` نیز تا پایان درخواست A فعال می‌ماند و Refresh برای B را در همین بازه مسدود می‌کند؛ پیام موفقیت/خطا هم بدون Guard به پنل Character جدید می‌رسد.
+
+**اثر**
+- خبرهای Characterها ممکن است با وضعیت Refresh اشتباه در UI نمایش داده شوند؛ کاربر می‌تواند تصور کند Feed شخصیت فعلی تازه شده درحالی‌که فقط Feed شخصیت قبلی Refresh شده است.
+
+**اصلاح و پذیرش**
+- در شروع عملیات، `characterId` و generation ثابت ثبت شود؛ تمام IPCها از همان شناسه استفاده کنند.
+- پس از هر await، فقط اگر Character/generation هنوز فعال است، news/status/error/busy state به‌روزرسانی شود؛ تغییر Character باید درخواست قبلی را بی‌اثر کند.
+- تست با Refresh کنترل‌شدهٔ A و تغییر سریع به B: هیچ نتیجه یا status متعلق به A نباید در B نمایش داده شود و B نباید تا پایان A در حالت Busy قفل بماند.
