@@ -11,7 +11,7 @@
 | IPC تکراری و بارگذاری اولیه | کلاینت صفحه درخواست‌های یکسان را coalesce و تمام IPCهای همان صفحه را سریالی می‌کند؛ `load()` دیگر پنج IPC را هم‌زمان به Host نمی‌فرستد. |
 | CompanionWindow | refresh به ۳۰ ثانیه کاهش یافت و چهار درخواست وضعیت به‌ترتیب اجرا می‌شوند؛ refresh هنگام focus و نمایش صفحه همچنان برقرار است. |
 | EmotionHandle::view | نسل Runtime با کپی ارزان `Arc` زیر قفل گرفته می‌شود؛ clone عمیق و projection پس از آزادشدن قفل انجام می‌شود. عملیات view همچنان read-only می‌ماند. |
-| BrainStateRepository | قفل سراسری با ۶۴ قفل hash-sharded جایگزین شد تا عملیات کاراکترهای مستقل غالباً موازی باشند؛ کنترل revision فایل حفظ شده است. |
+| BrainStateRepository | قفل سراسری با ۶۴ قفل hash-sharded جایگزین شد تا عملیات کاراکترهای مستقل غالباً موازی باشند؛ کنترل revision فایل حفظ شده است.؛ تست عدم برخورد stripe برای Kira/Ren/Mika نیز اضافه شد. |
 | Host event drain | فاصله بیدارسازی worker از ۲۰ به ۱۰۰ میلی‌ثانیه تغییر کرد. |
 | Tauri event forwarder | polling worker از ۲۰ به ۵۰ میلی‌ثانیه تغییر کرد؛ forwarder در thread مستقل باقی می‌ماند و روی UI thread اجرا نمی‌شود. |
 | MicTestService | قطع کانال ناشی از خروج/panic فوری تشخیص داده می‌شود؛ timeout startup درخواست توقف می‌دهد و JoinHandle را نگه می‌دارد تا بازشدن دیرهنگام میکروفن با اجرای دوم race نکند. پرچم active نیز با guard در تمام مسیرهای خروج پاک می‌شود. |
