@@ -999,9 +999,23 @@ impl NewsStore {
                 "SELECT n.category, n.title, n.summary, n.source, n.url, n.image_url, n.published_at, n.story_key
                  FROM news_items n
                  WHERE n.character_id=?1 AND n.is_post=0 AND n.processed=0
-                   AND NOT EXISTS (
-                     SELECT 1 FROM news_items p WHERE p.character_id=n.character_id
-                       AND p.story_key=n.story_key AND p.story_key!='' AND p.is_post=1)
+                   AND (
+                     NOT EXISTS (
+                       SELECT 1 FROM news_items p WHERE p.character_id=n.character_id
+                         AND p.story_key=n.story_key AND p.story_key!='' AND p.is_post=1)
+                     OR EXISTS (
+                       SELECT 1 FROM news_story_evidence fresh
+                       WHERE fresh.character_id=n.character_id AND fresh.story_key=n.story_key
+                         AND fresh.story_key!='' AND fresh.first_seen_at >= n.first_seen_at
+                         AND fresh.publisher_key!=''
+                         AND NOT EXISTS (
+                           SELECT 1 FROM news_story_evidence prior
+                           WHERE prior.character_id=fresh.character_id AND prior.story_key=fresh.story_key
+                             AND prior.publisher_key=fresh.publisher_key
+                             AND prior.first_seen_at < n.first_seen_at
+                         )
+                     )
+                   )
                    AND n.id=(SELECT MIN(i.id) FROM news_items i
                      WHERE i.character_id=n.character_id AND i.is_post=0 AND i.processed=0
                        AND (CASE WHEN i.story_key='' THEN i.url_key ELSE i.story_key END)
@@ -1549,7 +1563,7 @@ mod story_evidence_store_tests {
     }
 
     #[test]
-    fn publishing_a_story_suppresses_later_duplicate_observations() {
+    fn published_story_only_reopens_for_new_independent_evidence() {
         let directory = tempfile::tempdir().expect("temporary news database");
         let store = NewsStore::open(directory.path()).expect("open store");
         let now = 1_800_000_000.0;
@@ -1569,9 +1583,19 @@ mod story_evidence_store_tests {
         }], "", now + 10.0).unwrap();
         store.upsert_items("mika", &[observed_story(
             "Weather agency issues major storm warning today!",
-            "https://b.example/weather", "Another Publisher", "2027-01-15T11:00:00Z"
+            "https://mirror.example/weather", "Weather Agency", "2027-01-15T10:30:00Z"
         )], "", now + 20.0).unwrap();
-        assert!(store.unprocessed("mika", 8).unwrap().is_empty());
+        assert!(store.unprocessed("mika", 8).unwrap().is_empty(),
+            "a same-publisher mirror must not reopen an already-published story");
+
+        store.upsert_items("mika", &[observed_story(
+            "Weather agency issues major storm warning today!",
+            "https://b.example/weather", "Another Publisher", "2027-01-15T11:00:00Z"
+        )], "", now + 30.0).unwrap();
+        let update = store.unprocessed("mika", 8).unwrap();
+        assert_eq!(update.len(),1);
+        assert!(update[0].is_update,"new independent evidence should reopen the published story for editorial review");
+        assert_eq!(update[0].supporting_sources.len(),3);
     }
 }
 
