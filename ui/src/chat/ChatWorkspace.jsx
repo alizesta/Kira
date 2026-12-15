@@ -13,7 +13,7 @@ import {
   appendUtf8WithinLimit,
   takeUtf8Prefix
 } from "./stream-buffer.js";
-import { stripInternalEmotionPrefix } from "./display-text.js";
+import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -691,7 +691,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setCaptureAvailable(false);
       }
 
-      try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
+      try { setMood(await call("mood.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
       try { setNews(listOf(await call("news.list", { character_id: characterId, limit: 6 }, characterId))); }
       catch { setNews([]); }
@@ -957,7 +957,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         if (!sessionActivationSucceeded(bound, nextSessionId)) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
       }
       await loadMessages(characterId, id);
-      try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
+      try { setMood(await call("mood.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
       setStreamingText("");
       setBusy(false);
@@ -1581,13 +1581,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [activeCharacterId, onActiveCharacterChange]);
 
   const activeCharacter = characters.find(item => item.id === activeCharacterId);
-  const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
-  const focusValue = mood?.focus ?? mood?.focus_score ?? mood?.intensity;
-  const moodLevel = (() => {
-    const n = Number(focusValue);
-    if (!Number.isFinite(n)) return 0.5;
-    return Math.min(1, Math.max(0, n > 1 ? n / 100 : n));
-  })();
+  const { moodName, moodSub, moodLevel } = moodCardViewModel(mood, locale);
   const newsItems = news.slice(0, 6);
   const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
     .find(item => item.role === "assistant" && String(item.text || "").trim());
@@ -1597,7 +1591,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const greetingTitle = fa
     ? (hour < 12 ? "صبح بخیر، عزیزم" : hour < 18 ? "ظهر بخیر، عزیزم" : "عصر بخیر، عزیزم")
     : (hour < 12 ? "Good morning, darling" : hour < 18 ? "Good afternoon, darling" : "Good evening, darling");
-  const moodName = String(mood?.behavior || (moodLabel === "—" ? "—" : moodLabel));
+
 
   externalRef.current = {
     character: id => { if (id !== activeCharacterRef.current && !isBusy && !loading) void changeCharacter(id); },
@@ -1740,7 +1734,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           <button type="button" disabled={loading} onClick={addSurprise}><Icon name="gift" /><span>{fa ? "سورپرایز" : "Surprise"}</span></button>
         </div>
       </GlassSurface>
-      <MoodCard fa={fa} moodName={moodName} moodSub={moodLabel !== "—" && moodLabel !== moodName ? String(moodLabel) : ""} level={moodLevel} />
+      <MoodCard fa={fa} moodName={moodName} moodSub={moodSub} level={moodLevel} />
       <Quote fa={fa} />
       {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
