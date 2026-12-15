@@ -14,17 +14,19 @@
 | BrainStateRepository | قفل سراسری با ۶۴ قفل hash-sharded جایگزین شد تا عملیات کاراکترهای مستقل غالباً موازی باشند؛ کنترل revision فایل حفظ شده است؛ تست عدم برخورد stripe برای Kira/Ren/Mika نیز اضافه شد. |
 | Host event drain | فاصله بیدارسازی worker از ۲۰ به ۱۰۰ میلی‌ثانیه تغییر کرد. |
 | Tauri event forwarder | polling worker از ۲۰ به ۵۰ میلی‌ثانیه تغییر کرد؛ forwarder در thread مستقل باقی می‌ماند و روی UI thread اجرا نمی‌شود. |
-| MicTestService | قطع کانال ناشی از خروج/panic فوری تشخیص داده می‌شود؛ timeout startup درخواست توقف می‌دهد و JoinHandle را نگه می‌دارد تا بازشدن دیرهنگام میکروفن با اجرای دوم race نکند. پرچم active نیز با guard در تمام مسیرهای خروج پاک می‌شود. |
-| Model Install | read-idle-timeout از مقدار ثابت به تنظیم `KIRA_MODEL_DOWNLOAD_READ_TIMEOUT_SECS` تبدیل شد؛ پیش‌فرض ۳۰ ثانیه و بازه مجاز ۵ تا ۱۸۰ ثانیه است. تست واحد اعتبارسنجی مقدار اضافه شد. |
+| MicTestService | انتظار startup بیرون از قفل registry انجام می‌شود و هر ۵۰ms cancellation را بررسی می‌کند؛ `stop` حداکثر ۱ ثانیه برای پایان worker صبر می‌کند و در صورت گیرکردن native open، handle را detach می‌کند. پرچم `active` تا خروج واقعی worker باقی می‌ماند تا بازشدن هم‌زمان میکروفن دوم رخ ندهد؛ guard تکمیل حتی هنگام panic سیگنال می‌دهد. |
+| Model Install | timeout اتصال و read-idle هر دو از env قابل تنظیم‌اند: `KIRA_MODEL_DOWNLOAD_CONNECT_TIMEOUT_SECS` (پیش‌فرض ۱۰، بازه ۲ تا ۶۰ ثانیه) و `KIRA_MODEL_DOWNLOAD_READ_TIMEOUT_SECS` (پیش‌فرض ۳۰، بازه ۵ تا ۱۸۰ ثانیه). برای هر دو parser تست واحد اضافه شد. |
 | Tauri request IDs | در نبود/خطای `crypto.randomUUID()`، شناسه‌ها علاوه بر entropy تصادفی از sequence یکنواخت داخل runtime استفاده می‌کنند؛ تکرار هم‌زمان ساعت و `Math.random()` دیگر ID تکراری نمی‌سازد. تست regression برای این حالت اضافه شد. |
 | Voice events polling | فاصله poll از ۷۰۰ به ۱۵۰۰ میلی‌ثانیه افزایش یافت؛ event queue همچنان مستقل از status خوانده می‌شود چون رخدادهای یک‌باره‌ی transcription/install/mic در status جایگزین ندارند. |
+| Capture worker shutdown | grace period پایان worker از ۵۰۰ms به ۲۰۰۰ms افزایش یافت تا native capture روی Windows فرصت cleanup بیشتری داشته باشد؛ تست bounded shutdown از سقف ۳ ثانیه استفاده می‌کند. |
 
 ## مواردی که در HEAD از قبل محافظت شده بودند
 
 - **News Scheduler:** انتظار scheduler با `Condvar::wait_timeout_while` انجام می‌شود و shutdown با `notify_all` بلافاصله بیدارش می‌کند؛ تیک ۶۰ ثانیه‌ای مانع shutdown سریع نیست.
 - **Settings get_many:** همه کلیدها از یک `SettingsReadSnapshot` revisioned خوانده می‌شوند؛ snapshot در طول خواندن ثابت است و درخواست چند کلید ناهمگن نمی‌شود.
 - **Memory Worker:** صف علاوه بر سقف ۵۰۰۰ job، سقف تجمیعی ۲۴ MiB، سقف ۳۲ KiB برای observation و backpressure صریح `WorkerQueueFull` دارد. صف نامحدود نیست؛ کاهش ظرفیت بدون اندازه‌گیری بار واقعی می‌تواند ingestion را زودتر رد کند.
-- **MicTestService `recv_timeout`:** sender در اختیار worker است و `RecvTimeoutError::Disconnected` صریحاً مدیریت می‌شود؛ panic/خروج worker کانال را disconnect می‌کند و باعث انتظار بی‌نهایت نمی‌شود. timeout ده‌ثانیه‌ای نیز stop را درخواست می‌کند و handle را نگه می‌دارد تا شروع دیرهنگام session race نسازد.
+- **MicTestService `recv_timeout`:** sender در اختیار worker است و `RecvTimeoutError::Disconnected` صریحاً مدیریت می‌شود. timeout ده‌ثانیه‌ای startup اکنون cancellation را درخواست می‌کند؛ `stop` حداکثر یک ثانیه منتظر completion می‌ماند و سپس handle را detach می‌کند. تا خروج واقعی worker، RAII flag فعال می‌ماند و شروع تست دوم رد می‌شود. انتظار startup قفل registry را نگه نمی‌دارد و درخواست stop می‌تواند آن را ظرف حدود ۵۰ms لغو کند.
+- **Capture shutdown:** مهلت انتظار worker به ۲ ثانیه افزایش یافته است. این فقط grace period است؛ GDI/native call قابل force-kill نیست و در صورت طولانی‌تر شدن، worker همچنان detach می‌شود تا shutdown برنامه نامحدود نماند.
 - **ASR `drain_events`:** receiver از نوع `std::sync::mpsc::Receiver` در wrapper انحصاری `SyncReceiver` است، نه داخل Mutex؛ پس mutex poisoning در این مسیر وجود ندارد. `try_recv` رخدادهای صف‌شده را drain می‌کند و disconnect را به خطای صریح تبدیل می‌کند؛ رخدادهای drain‌شده در همان خروجی برگردانده می‌شوند.
 - **Voice endpoint:** نماد/تابع `selected_endpoint` و مسیر `Ok(None)` در سورس فعلی پیدا نشد. API فعلی `resolve_device` یک `AudioResult<(Device, EndpointId)>` برمی‌گرداند و در نبود endpoint انتخابی به default دستگاه رجوع می‌کند؛ این رفتار باید در تست سخت‌افزار واقعی نیز بررسی شود.
 
