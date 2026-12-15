@@ -8,6 +8,27 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+const DOWNLOAD_CONNECT_TIMEOUT_SECS: u64 = 10;
+const DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS: u64 = 30;
+const DOWNLOAD_READ_TIMEOUT_MIN_SECS: u64 = 5;
+const DOWNLOAD_READ_TIMEOUT_MAX_SECS: u64 = 180;
+
+/// The read timeout is an idle-read deadline, not a total download deadline.
+/// It is configurable for slow/remote model mirrors and bounded against infinite waits.
+fn download_read_timeout_secs(value: Option<&str>) -> u64 {
+    value
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS)
+        .clamp(DOWNLOAD_READ_TIMEOUT_MIN_SECS, DOWNLOAD_READ_TIMEOUT_MAX_SECS)
+}
+
+fn download_read_timeout() -> Duration {
+    Duration::from_secs(download_read_timeout_secs(
+        std::env::var("KIRA_MODEL_DOWNLOAD_READ_TIMEOUT_SECS").ok().as_deref(),
+    ))
+}
+
 pub const INT8_REPO: &str = "SajjadMajdi/shenava-koochik-fa-int8";
 pub const FP32_REPO: &str = "Reza2kn/Shenava-Koochik-v1.0-sherpa-onnx";
 const REVISION: &str = "main-kira";
@@ -55,8 +76,8 @@ pub fn snapshot_dir(cache: &Path, repo: &str) -> PathBuf {
 fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(60))
+        .timeout_connect(Duration::from_secs(DOWNLOAD_CONNECT_TIMEOUT_SECS))
+        .timeout_read(download_read_timeout())
         .build();
     let mut current = url.to_owned();
     let mut response = None;
@@ -194,6 +215,16 @@ impl Drop for ModelInstallExitGuard {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn model_download_read_timeout_is_configurable_and_bounded() {
+        assert_eq!(super::download_read_timeout_secs(None), super::DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS);
+        assert_eq!(super::download_read_timeout_secs(Some("15")), 15);
+        assert_eq!(super::download_read_timeout_secs(Some("1")), super::DOWNLOAD_READ_TIMEOUT_MIN_SECS);
+        assert_eq!(super::download_read_timeout_secs(Some("9999")), super::DOWNLOAD_READ_TIMEOUT_MAX_SECS);
+        assert_eq!(super::download_read_timeout_secs(Some("invalid")), super::DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS);
+    }
+
+
     use super::*;
 
     #[test]
