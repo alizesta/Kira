@@ -89,6 +89,7 @@ const MAX_IMAGE_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_WIRE_BYTES = 5 * 1024 * 1024;
 const ATTACHMENT_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,.txt,.md,.rst,.json,.jsonl,.csv,.tsv,.log,.py,.pyi,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.bat,.cmd,.ps1,.sh,.sql,.java,.kt,.kts,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb,.swift,.dart,.vue,.svelte,.gradle,.properties";
+const CHAT_MESSAGE_PAGE_SIZE = 300;
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -542,11 +543,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       return;
     }
     const result = await call("chat.get_messages", {
-      character_id: characterId, conversation_id: conversationId, limit: 2000
+      character_id: characterId, conversation_id: conversationId, limit: CHAT_MESSAGE_PAGE_SIZE
     }, characterId);
     const loaded = listOf(result).map(normalizeMessage);
     setMessages(loaded);
-    setHasMoreMessages(loaded.length === 2000);
+    setHasMoreMessages(loaded.length === CHAT_MESSAGE_PAGE_SIZE);
     setLoadingOlderMessages(false);
   }, [call]);
 
@@ -562,12 +563,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const result = await call("chat.get_messages", {
         character_id: activeCharacterRef.current,
         conversation_id: activeConversationRef.current,
-        limit: 2000,
+        limit: CHAT_MESSAGE_PAGE_SIZE,
         before_id: beforeId
       }, activeCharacterRef.current);
       const older = listOf(result).map(normalizeMessage);
       setMessages(current => [...older, ...current]);
-      setHasMoreMessages(older.length === 2000);
+      setHasMoreMessages(older.length === CHAT_MESSAGE_PAGE_SIZE);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : (fa ? "بارگذاری پیام‌های قدیمی‌تر ناموفق بود." : "Could not load older messages."));
     } finally {
