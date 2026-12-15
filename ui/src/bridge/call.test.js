@@ -108,4 +108,5 @@ test("fallback request IDs stay unique when clock and random entropy repeat", as
   assert.equal(requestIds.length, 3);
   assert.equal(new Set(requestIds).size, 3);
   assert.ok(requestIds.every(id => /^ui-[^-]+-[^-]+-[a-z0-9]+$/.test(id)));
+  assert.ok(requestIds.every(id => id.endsWith("-i")), "Math.random fallback should be used when Web Crypto is absent");
 });
