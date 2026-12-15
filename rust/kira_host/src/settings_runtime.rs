@@ -16,6 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 const SETTINGS_BACKUP_RETENTION: usize = 10;
+const SETTINGS_BACKUP_MAX_BYTES: u64 = 64 * 1024 * 1024;
+const SETTINGS_BACKUP_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 fn record_settings_latency(operation: &str, duration: Duration, status: &str, lock: &str) {
     kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
@@ -42,28 +44,95 @@ fn document_version(bytes: &[u8]) -> Option<u64> {
     serde_json::from_slice::<Value>(bytes).ok().as_ref().and_then(version_of)
 }
 
-fn prune_settings_backups(parent: &Path, prefix: &str) {
-    let Ok(entries) = fs::read_dir(parent) else {
+fn migration_marker_path(settings_path: &Path) -> PathBuf {
+    let name = settings_path.file_name().and_then(|value| value.to_str()).unwrap_or("settings.json");
+    settings_path.with_file_name(format!(".{name}.migration.in-progress"))
+}
+
+/// Prunes only verified rolling backups. A migration marker suspends all cleanup; the
+/// immutable pre-migration backup stays available until the schema-version boundary is crossed.
+fn prune_settings_backups(settings_path: &Path) {
+    prune_settings_backups_with_limits(
+        settings_path,
+        SETTINGS_BACKUP_RETENTION,
+        SETTINGS_BACKUP_MAX_BYTES,
+        SETTINGS_BACKUP_MAX_AGE,
+        SystemTime::now(),
+    );
+}
+
+fn prune_settings_backups_with_limits(
+    settings_path: &Path,
+    max_count: usize,
+    max_bytes: u64,
+    max_age: Duration,
+    now: SystemTime,
+) {
+    if migration_marker_path(settings_path).exists() {
         return;
-    };
+    }
+    let parent = settings_path.parent().unwrap_or_else(|| Path::new("."));
+    let name = settings_path.file_name().and_then(|value| value.to_str()).unwrap_or("settings.json");
+    let prefix = format!("{name}.backup-");
+    let Ok(entries) = fs::read_dir(parent) else { return };
+
+    struct Candidate {
+        path: PathBuf,
+        modified: SystemTime,
+        size: u64,
+        verified: bool,
+    }
+
     let mut backups = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = entry.file_name();
-        if !name.to_string_lossy().starts_with(prefix) || !entry.file_type().map(|kind| kind.is_file()).unwrap_or(false) {
+        if !entry.file_name().to_string_lossy().starts_with(&prefix)
+            || !entry.file_type().map(|kind| kind.is_file()).unwrap_or(false)
+        {
             continue;
         }
-        let modified = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .unwrap_or(UNIX_EPOCH);
-        backups.push((modified, path));
+        let Ok(metadata) = entry.metadata() else { continue };
+        let bytes = fs::read(&path).ok();
+        let verified = bytes.as_deref()
+            .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+            .is_some_and(|value| value.is_object());
+        backups.push(Candidate {
+            path,
+            modified: metadata.modified().unwrap_or(UNIX_EPOCH),
+            size: metadata.len(),
+            verified,
+        });
     }
-    backups.sort_by(|left, right| right.0.cmp(&left.0));
-    for (_, stale) in backups.into_iter().skip(SETTINGS_BACKUP_RETENTION) {
-        // Retention is best-effort after the atomic settings commit. A cleanup
-        // failure must not report a failed write after the new settings are live.
-        let _ = fs::remove_file(stale);
+
+    backups.sort_by(|left, right| {
+        right.modified.cmp(&left.modified).then_with(|| right.path.cmp(&left.path))
+    });
+    let latest_verified = backups.iter().position(|candidate| candidate.verified);
+    let mut retained_count = 0usize;
+    let mut retained_bytes = 0u64;
+    let effective_count = max_count.max(1);
+
+    for (index, candidate) in backups.into_iter().enumerate() {
+        let keep = if !candidate.verified {
+            false
+        } else if Some(index) == latest_verified {
+            // Never delete the last known-good recovery point, even when a single document
+            // is larger or older than the configured soft retention target.
+            true
+        } else {
+            let age = now.duration_since(candidate.modified).unwrap_or_default();
+            age <= max_age
+                && retained_count < effective_count
+                && retained_bytes.saturating_add(candidate.size) <= max_bytes
+        };
+
+        if keep {
+            retained_count += 1;
+            retained_bytes = retained_bytes.saturating_add(candidate.size);
+        } else {
+            // Cleanup happens after commit; failure does not turn a durable write into a reported failure.
+            let _ = fs::remove_file(candidate.path);
+        }
     }
 }
 
@@ -118,6 +187,85 @@ impl JsonFileSettingsRepository {
             "{name}.corrupt-{stamp}-{}-{sequence}",
             std::process::id()
         ))
+    }
+
+    fn pre_migration_backup_path(&self, from_version: u64, revision: u64) -> PathBuf {
+        self.path.with_file_name(format!(
+            "{}.pre-migration-v{from_version}-{revision:016x}",
+            self.file_name()
+        ))
+    }
+
+    fn begin_migration(&self, from_version: u64, backup: &Path, backup_bytes: &[u8]) -> Result<(), SettingsError> {
+        let backup_name = backup.file_name().and_then(|name| name.to_str())
+            .ok_or(SettingsError::BackupVerification)?;
+        let marker_value = serde_json::json!({
+            "from_version": from_version,
+            "backup_file": backup_name,
+            "backup_revision": revision_of(backup_bytes),
+        });
+        let marker_bytes = serde_json::to_vec(&marker_value).map_err(|_| SettingsError::Serialization)?;
+        let marker = migration_marker_path(&self.path);
+        if marker.exists() {
+            let existing = fs::read(&marker).map_err(|_| SettingsError::Persistence)?;
+            if existing != marker_bytes {
+                return Err(SettingsError::BackupVerification);
+            }
+        } else {
+            write_new_synced(&marker, &marker_bytes)?;
+        }
+        sync_settings_directory(self.path.parent().unwrap_or_else(|| Path::new(".")))?;
+        Ok(())
+    }
+
+    fn reconcile_migration_marker(&self, settings: &Value) -> Result<(), SettingsError> {
+        let marker = migration_marker_path(&self.path);
+        let marker_bytes = match fs::read(&marker) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(SettingsError::Persistence),
+        };
+        let value: Value = serde_json::from_slice(&marker_bytes).map_err(|_| SettingsError::BackupVerification)?;
+        let from_version = value.get("from_version").and_then(Value::as_u64)
+            .ok_or(SettingsError::BackupVerification)?;
+        let backup_file = value.get("backup_file").and_then(Value::as_str)
+            .ok_or(SettingsError::BackupVerification)?;
+        let backup_revision = value.get("backup_revision").and_then(Value::as_u64)
+            .ok_or(SettingsError::BackupVerification)?;
+        let expected_name = format!(
+            "{}.pre-migration-v{from_version}-{backup_revision:016x}",
+            self.file_name()
+        );
+        if backup_file != expected_name
+            || Path::new(backup_file).file_name().and_then(|name| name.to_str()) != Some(backup_file)
+        {
+            return Err(SettingsError::BackupVerification);
+        }
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        let backup_path = parent.join(backup_file);
+        let metadata = fs::symlink_metadata(&backup_path).map_err(|_| SettingsError::BackupVerification)?;
+        if !metadata.file_type().is_file() {
+            return Err(SettingsError::BackupVerification);
+        }
+        let backup_bytes = fs::read(&backup_path).map_err(|_| SettingsError::BackupVerification)?;
+        if revision_of(&backup_bytes) != backup_revision {
+            return Err(SettingsError::BackupVerification);
+        }
+        let backup_settings: Value = serde_json::from_slice(&backup_bytes)
+            .map_err(|_| SettingsError::BackupVerification)?;
+        if !backup_settings.is_object() || version_of(&backup_settings).unwrap_or(0) != from_version {
+            return Err(SettingsError::BackupVerification);
+        }
+
+        let current_version = version_of(settings).unwrap_or(0);
+        if current_version != from_version {
+            // The commit crossed the schema-version boundary. Retry this cleanup on startup
+            // if marker deletion itself was interrupted.
+            if fs::remove_file(&marker).is_ok() {
+                let _ = sync_settings_directory(parent);
+            }
+        }
+        Ok(())
     }
 }
 
