@@ -134,15 +134,14 @@ fn note_image(entry: &mut Entry, tag: &str, e: &quick_xml::events::BytesStart<'_
 
 /// `google_news`: titles end with " - Publisher" and the description only repeats the headline.
 /// `health_filter`: keep only entries whose text matches `health_terms`.
-pub fn parse_feed(
+pub fn parse_feed_detailed(
     xml: &[u8],
     limit: usize,
     google_news: bool,
     health_filter: Option<&dyn Fn(&str) -> bool>,
-) -> Vec<FeedItem> {
-    if xml.is_empty() || xml.len() > MAX_FEED_BYTES {
-        return vec![];
-    }
+) -> Result<Vec<FeedItem>, &'static str> {
+    if xml.is_empty() { return Err("empty_document"); }
+    if xml.len() > MAX_FEED_BYTES { return Err("document_too_large"); }
     let upper: Vec<u8> = xml
         .iter()
         .filter(|b| **b != 0)
@@ -150,7 +149,7 @@ pub fn parse_feed(
         .collect();
     let has = |needle: &[u8]| upper.windows(needle.len()).any(|w| w == needle);
     if has(b"<!DOCTYPE") || has(b"<!ENTITY") {
-        return vec![];
+        return Err("unsafe_xml_declaration");
     }
     let mut reader = Reader::from_reader(xml);
     let mut stack: Vec<String> = Vec::new();
@@ -160,7 +159,7 @@ pub fn parse_feed(
     loop {
         let event = match reader.read_event_into(&mut buf) {
             Ok(e) => e,
-            Err(_) => return vec![],
+            Err(_) => return Err("malformed_xml"),
         };
         match event {
             Event::Eof => break,
@@ -226,11 +225,16 @@ pub fn parse_feed(
         }
         buf.clear();
     }
-    entries
+    Ok(entries
         .into_iter()
         .take(limit.clamp(1, MAX_ENTRIES))
         .filter_map(|c| finish(c, google_news, health_filter))
-        .collect()
+        .collect())
+}
+
+/// Compatibility parser for callers that intentionally treat malformed feeds as empty.
+pub fn parse_feed(xml: &[u8], limit: usize, google_news: bool, health_filter: Option<&dyn Fn(&str) -> bool>) -> Vec<FeedItem> {
+    parse_feed_detailed(xml, limit, google_news, health_filter).unwrap_or_default()
 }
 
 fn push_text(c: &mut Entry, tag: &str, text: &str) {
