@@ -581,12 +581,17 @@ mod bounded_fetch_tests {
         }
         let started = Instant::now();
         let results: Vec<_> = if parallel {
-            sources.into_iter().map(|source| {
-                std::thread::spawn(move || {
-                    let cancellation = CancellationToken::default();
-                    load(&source, Guard::permissive_for_tests(), 1_800_000_000.0, &cancellation)
-                })
-            }).map(|worker| worker.join().expect("parallel benchmark fetch")).collect()
+            {
+                let workers: Vec<_> = sources.into_iter().map(|source| {
+                    std::thread::spawn(move || {
+                        let cancellation = CancellationToken::default();
+                        load(&source, Guard::permissive_for_tests(), 1_800_000_000.0, &cancellation)
+                    })
+                }).collect();
+                workers.into_iter().map(|worker| {
+                    worker.join().expect("parallel benchmark fetch")
+                }).collect()
+            }
         } else {
             sources.iter().map(|source| {
                 let cancellation = CancellationToken::default();
