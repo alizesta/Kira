@@ -425,10 +425,12 @@ impl NewsStore {
 
     fn ensure_schema(&self) -> Result<(), String> {
         let mut db = self.db()?;
+        db.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
+        db.pragma_update(None, "synchronous", "NORMAL").map_err(|e| e.to_string())?;
         let current_version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0))
             .map_err(|e| e.to_string())?;
         if current_version > 5 { return Err(format!("news database schema version {current_version} is newer than supported version 5")); }
-        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS news_items (
                 id INTEGER PRIMARY KEY, character_id TEXT NOT NULL, category TEXT NOT NULL,
@@ -504,7 +506,7 @@ impl NewsStore {
     /// The migration is additive and never deletes or rewrites editorial content.
     fn backfill_story_identity(&self) -> Result<(), String> {
         let mut db = self.db()?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         let rows = {
             let mut statement = tx.prepare(
                 "SELECT id,character_id,category,title,url,published_at,source,story_key
@@ -665,7 +667,7 @@ impl NewsStore {
             return Ok(0);
         }
         let mut db = self.db()?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         let sql = format!(
             "INSERT INTO news_items(character_id, category, title, summary, source, url, image_url, url_key,
                 published_at, first_seen_at, expires_at, region, is_post, processed, story_key,
@@ -1207,7 +1209,7 @@ impl NewsStore {
     pub fn record_source_health(&self, character: &str, outcomes: &[SourceHealth]) -> Result<(), String> {
         if !CHARACTERS.contains(&character) { return Err("unknown news character".into()); }
         let mut db = self.db()?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         for outcome in outcomes {
             let key = clean(&outcome.source_key, 120);
             let label = clean(&outcome.source_label, 100);
