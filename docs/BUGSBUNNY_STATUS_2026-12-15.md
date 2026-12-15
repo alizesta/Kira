@@ -26,3 +26,16 @@ BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004
 - **BUG-011:** کلید Tavily مصرف‌کننده ندارد (تصمیم محصول: Adapter یا حذف فیلد).
 - **BUG-013 و BUG-026..043:** مستندات و Refactor معماری؛ در این دور انتخاب نشده بودند.
 - **هشدار:** در لحظه بررسی، HEAD روی Linux کامپایل نمی‌شد (`device.rs`، `bootstrap.rs`، `provider_test.rs`، `settings_runtime.rs`: تغییر نوع بازگشتی API سکرت).
+
+## به‌روزرسانی دور دوم
+
+| باگ | وضعیت |
+|---|---|
+| BUG-006 | اصلاح شد: `copy_usable_secret` در `device.rs` یک کپی از بایت‌های قرضی می‌گیرد و مقدار ردشده را Zeroize می‌کند (تست دارد). |
+| BUG-011 | UI فیلد Tavily را غیرفعال کرده و Inventory همین را ثبت کرده؛ حذف کامل نیاز به تصمیم محصول دارد. |
+| BUG-013 | Inventory با UI فعلی همگام است (بررسی شد). |
+| BUG-026 | لینک‌های خراب `../rust/PROJECT_TRACKER.md` در docs به `../PROJECT_TRACKER.md` اصلاح شد؛ بازنویسی As-Built انجام نشد. |
+| BUG-027/028 | با ADR-005 (Option A) در `rust/Cargo.toml` حل‌شده؛ kira-host وابستگی KSE ندارد. |
+| BUG-029/031 | انتخاب نشد: Refactor معماری/طراحی لازم (Polling 50ms در `main.rs` هنوز هست). |
+| BUG-032..043 | عمداً در این دور انجام نشد. |
+| غیر مربوط | `collect.rs:172` E0382 اصلاح شد؛ `cargo test -p kira-news` هنوز 9 تست lib ناموفق دارد و تست `service` به‌خاطر امضای `generate` کامپایل نمی‌شود (کار سشن دیگر). |
