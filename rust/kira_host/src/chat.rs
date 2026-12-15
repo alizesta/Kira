@@ -1167,10 +1167,13 @@ impl ChatService {
                 );
             }
         }
-        let outcome = match &tool_port {
+        // Timing evidence for slow replies: where did the turn spend its time?
+        let pre_model_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        let model_started = std::time::Instant::now();
+        let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
                 let mut progress = Progress { svc: self, job, rid: &rid };
-                run_tool_loop(
+                let (outcome, exchanges) = run_tool_loop(
                     &self.gateway,
                     &plan,
                     &model,
@@ -1179,11 +1182,32 @@ impl ChatService {
                     &flag,
                     &mut progress,
                     &mut emit_chunk,
-                )
-                .0
+                );
+                (outcome, exchanges.len(), String::new())
             }
-            None => self.gateway.run(&plan, &model, &flag, &mut emit_chunk).0,
+            None => {
+                let (outcome, attempts) = self.gateway.run(&plan, &model, &flag, &mut emit_chunk);
+                let summary = attempts
+                    .iter()
+                    .map(|attempt| format!("{}:{}", attempt.route_id, attempt.result))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                (outcome, 0, summary.chars().take(200).collect())
+            }
         };
+        telemetry::record(RuntimeEvent {
+            component: "chat".to_owned(),
+            operation: "turn_timing".to_owned(),
+            status: "measured".to_owned(),
+            duration_ms: Some(model_started.elapsed().as_secs_f64() * 1_000.0),
+            trace_id: Some(rid.clone()),
+            details: vec![
+                ("pre_model_ms".to_owned(), pre_model_ms.to_string()),
+                ("tool_exchanges".to_owned(), tool_exchanges.to_string()),
+                ("routes_planned".to_owned(), plan.len().to_string()),
+                ("route_attempts".to_owned(), route_attempts),
+            ],
+        });
         match outcome {
             Run::Completed { text, route_id } => {
                 let reply_saved = if let Ok(id) =
