@@ -2023,3 +2023,25 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - برای هر فایل و کل نصب Deadline monotonic مستقل از Idle Timeout تعریف شود؛ Readها chunked و قابل‌قطع باشند.
 - Cancel باید با مکانیزم Abort اتصال، نه فقط Flag قبل از Read، به Reader درحال‌انتظار برسد.
 - تست Slow-Drip با دادهٔ دوره‌ای زیر Idle Timeout: نصب باید در Total Deadline متوقف شود؛ تست Cancel در حین Read باید در Grace کوتاه خاتمه یابد و فایل `.part` پاک شود.
+
+### BUG-089 — Voice File Transcription و Model Installation به Host Lifecycle متصل نیستند و بعد از Shutdown ادامه می‌یابند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا از Wiring Handlerها**
+
+**مکان‌ها**
+- `rust/kira_host/src/device.rs:1327-1335, 1388-1422` — `InstallState` و Handlerهای نصب/لغو مدل
+- `rust/kira_host/src/device.rs:1341-1384` — Worker مستقل `voice.transcribe_file`
+- `rust/kira_host/src/model_install.rs:176-224` — Worker نصب مدل؛ JoinHandle در State نگهداری نمی‌شود.
+
+**Root Cause**
+- نصب مدل با Thread مستقل شروع می‌شود و تنها Cancel آن از طریق IPC فرمان `voice.cancel_model_install` است؛ هیچ Shutdown hook در Host/Runtime آن را Cancel نمی‌کند.
+- File Transcription نیز Thread مستقل می‌سازد، اما نه Cancel Token دارد، نه Stop command و نه JoinHandle/registry تحت مالکیت Service.
+- هر دو Worker با Cloneهای مستقل از State/Events کار می‌کنند؛ بسته‌شدن Dispatcher یا Drop شدن Host به‌تنهایی آن‌ها را متوقف نمی‌کند.
+
+**اثر**
+- بستن Kira هنگام دانلود مدل می‌تواند دانلود و نوشتن فایل‌های cache را بعد از خروج برنامه ادامه دهد.
+- Transcription می‌تواند Process میزبان ASR و Reader Thread را بعد از Shutdown زنده نگه دارد؛ در نتیجه Processهای باقی‌مانده و مصرف CPU/Disk پس از بسته‌شدن برنامه محتمل است.
+
+**اصلاح و پذیرش**
+- هر دو Worker باید تحت یک VoiceTaskService/Host-owned task registry با Cancel-all و Drain محدود قرار گیرند؛ هیچ Thread detached بدون مالکیت باقی نماند.
+- Shutdown باید پیش از بسته‌شدن Dispatcher، دانلود را Cancel کند، ASR child/process tree را خاتمه دهد و Readerها را در Grace Deadline جمع کند.
+- برای File Transcription یک Cancel IPC صریح و تست Host shutdown اضافه شود؛ پس از Shutdown هیچ فایل/مدل جدیدی نوشته نشود و هیچ Child/Worker زنده نماند.
