@@ -525,7 +525,7 @@ impl ToolFactory for RuntimeDiagnosticsTools {
             return None;
         }
         Some(
-            "KIRA SELF-OBSERVATION RULE: When the user asks about Kira's own logs, errors, crashes, health, latency, or tool/access capabilities, inspect the relevant runtime tools before answering. For a capability/access question call kira_runtime_capabilities. For app log/error questions call kira_console_logs and kira_telemetry_logs; call kira_crash_evidence for crash or worker-exit questions; call kira_diagnostics_health for current component health. Do not claim that Kira has no access until these tools have been attempted. Base claims only on their returned records. These tools cover Kira's own local application diagnostics only; they do not read Windows Event Viewer, provider-server logs, or arbitrary machine files. If a source reports unavailable, name that exact limitation instead of making a blanket access claim."
+            "KIRA SELF-OBSERVATION RULE: When the user asks about Kira's own logs, errors, crashes, health, latency, or tool/access capabilities, inspect the relevant runtime tools before answering. For a capability/access question call kira_runtime_capabilities. For app log/error questions call kira_console_logs and kira_telemetry_logs; call kira_crash_evidence for crash or worker-exit questions; call kira_diagnostics_health for current component health. Use any verified read-only preflight observations already supplied in the context; do not repeat the same read unless fresh evidence is needed. Do not claim that Kira has no access until the relevant tools have been attempted. Base claims only on their returned records. These tools cover Kira's own local application diagnostics only; they do not read Windows Event Viewer, provider-server logs, or arbitrary machine files. If a source reports unavailable, name that exact limitation instead of making a blanket access claim."
                 .to_owned(),
         )
     }
@@ -618,6 +618,61 @@ mod runtime_diagnostics_tool_tests {
             user_text: user_text.to_owned(),
             cancel: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    #[test]
+    fn preflight_reads_persian_log_request_through_the_capability_broker() {
+        let service = DiagnosticsRuntimeService::new();
+        let diagnostics = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("build diagnostics runtime");
+        runtime.start().expect("start diagnostics runtime");
+
+        let console = Arc::new(ConsoleLog::default());
+        console.record("error", "chat.dispatch failed: internal_error");
+        let factory = RuntimeDiagnosticsTools::new(
+            console,
+            diagnostics,
+            Arc::new(DiagnosticsFileAccess::default()),
+        );
+        let observations = factory.preflight_observation(
+            &tool_context("از فایل های لاگت میتونی ببینی")
+        ).expect("diagnostic request must produce a preflight observation");
+
+        assert!(observations.contains("kira_console_logs [OK]"));
+        assert!(observations.contains("internal_error"));
+        assert!(observations.contains("kira_telemetry_logs [OK]"));
+        assert!(observations.contains("\\\"available\\\":false"));
+
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn preflight_reports_capability_inventory_for_persian_harness_questions() {
+        let service = DiagnosticsRuntimeService::new();
+        let diagnostics = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("build diagnostics runtime");
+        runtime.start().expect("start diagnostics runtime");
+
+        let factory = RuntimeDiagnosticsTools::new(
+            Arc::new(ConsoleLog::default()),
+            diagnostics,
+            Arc::new(DiagnosticsFileAccess::default()),
+        );
+        let observations = factory.preflight_observation(
+            &tool_context("سلف آوارنس و هارنس برای چی بود؟")
+        ).expect("capability request must produce a preflight observation");
+
+        assert!(observations.contains("kira_runtime_capabilities [OK]"));
+        assert!(observations.contains("kira_console_logs").not());
+        assert!(observations.contains("Windows Event Viewer"));
+
+        runtime.shutdown();
     }
 
     #[test]
