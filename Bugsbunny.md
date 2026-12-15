@@ -1416,17 +1416,19 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - `rust/kira_voice_live_bridge/src/transport.rs:242-260` — قبل از هر Reconnect فقط صف Input پاک و Epoch عوض می‌شود.
 - `rust/kira_voice_live_bridge/src/lib.rs:384-404` — در تغییر Epoch فقط Output Resampler/Frame پاک می‌شود؛ Input Framer و Input Resampler Reset نمی‌شوند.
 - `rust/kira_voice_live_bridge/src/lib.rs:528-568` — Capture samples بدون بررسی/تفکیک Epoch وارد همان Framer می‌شوند.
+- `rust/kira_voice_live_bridge/src/lib.rs:399-414` — پس از تغییر Epoch، صف Capture دستگاه Drain می‌شود اما `frame.metadata.turn_epoch` اعتبارسنجی نمی‌شود.
 - `rust/kira_voice_live_bridge/src/lib.rs:328-360` — PcmPacketAssembler/Framer دارای state داخلی و buffer ناقص است.
 
 **Root Cause**
 - `run_transport` هنگام reconnect، `audio.clear_input_queue()` و `audio.interrupt()` را اجرا می‌کند.
 - Worker صوتی Epoch جدید را می‌بیند، اما فقط state خروجی را Reset می‌کند؛ نمونه‌های نیمه‌کارهٔ ورودی در `input_framer` و history در `input_resampler` باقی می‌مانند.
-- Capture بعدی می‌تواند نمونه‌های باقی‌مانده از Session قبلی را با نمونه‌های جدید ترکیب و به‌صورت یک PCM packet تازه در صف Input قرار دهد؛ صف قبلاً پاک شده، اما state داخلی packetizer پاک نشده است.
+- Captureهای قدیمی که پیش از تغییر Epoch در صف داخلی `runtime.capture` بوده‌اند نیز پس از `clear_input_queue` پردازش می‌شوند؛ چون `process_capture_frame`، `frame.metadata.turn_epoch` را بررسی نمی‌کند، آن‌ها دوباره به صف Inputِ Session جدید وارد می‌شوند. علاوه بر آن، نمونه‌های ناقص در `input_framer` و history در `input_resampler` نیز حفظ می‌شوند.
 
 **اثر**
 - پس از Reconnect، بخشی از صدای قبل از قطع اتصال ممکن است به Session جدید Gemini Live ارسال شود؛ این هم آلودگی context صوتی است و هم نقض جداسازی Session.
 
 **اصلاح و پذیرش**
-- هنگام تغییر Epoch، state ورودی نیز طبق قرارداد مشخص Reset شود: `input_resampler.reset()`، `input_framer.clear()` و پاک‌سازی بافرهای موقت؛ رفتار برای barge-in و reconnect صریحاً تعریف شود.
+- هنگام تغییر Epoch، Capture Frameهای قدیمی قبل از تبدیل/ارسال با Epoch فعال مقایسه و recycle شوند؛ در Reconnect صف Capture نیز Drain شود.
+- state ورودی طبق قرارداد مشخص Reset شود: `input_resampler.reset()`، `input_framer.clear()` و پاک‌سازی بافرهای موقت؛ رفتار برای barge-in و reconnect صریحاً تعریف شود.
 - Packetهای ورودی باید Epoch داشته باشند یا قبل از enqueue/ارسال با Epoch فعال اعتبارسنجی شوند تا بستهٔ قدیمی پس از Clear وارد Session جدید نشود.
 - تست deterministic: Framer را با یک Packet ناقص پر کنید، Reconnect/Epoch change انجام دهید، سپس نمونه‌های جدید را بدهید؛ هیچ sample قدیمی نباید در Packet جدید دیده شود.
