@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use kira_news::service::{NewsService, PostGenerator};
 use kira_news::store::NewsStore;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 struct Fake(Mutex<Vec<String>>);
@@ -253,4 +254,45 @@ fn fetched_and_parsed_sources_flow_through_dedup_ranking_editorial_validation_an
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].sources.len(), 2);
     assert_eq!(restored[0].title, posts[0].title);
+}
+
+
+struct PanicOnce(AtomicBool);
+impl PostGenerator for PanicOnce {
+    fn generate(&self, _c: &str, _s: &str, _u: &str) -> Result<String, String> {
+        if !self.0.swap(true, Ordering::AcqRel) {
+            panic!("deterministic news worker panic fixture");
+        }
+        Ok(VALID_REPLY.to_owned())
+    }
+}
+
+#[test]
+fn panicked_background_worker_is_finalized_and_can_be_restarted() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let service = NewsService::open(
+        dir.path(),
+        Guard::offline(),
+        Arc::new(PanicOnce(AtomicBool::new(false))),
+        Arc::new(|| 1_796_810_400.0),
+    ).unwrap();
+
+    assert!(service.refresh_async("kira"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while service.is_refreshing("kira") && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!service.is_refreshing("kira"), "panic left the worker marked active");
+    assert!(service.last_report("kira").unwrap().errors.iter()
+        .any(|error| error.contains("worker failed unexpectedly")));
+    assert!(service.list_posts("kira", 10).unwrap().is_empty());
+
+    assert!(service.refresh_async("kira"), "worker did not recover for a second refresh");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while service.is_refreshing("kira") && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!service.is_refreshing("kira"));
+    assert_eq!(service.list_posts("kira", 10).unwrap().len(), 1);
 }
