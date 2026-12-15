@@ -504,6 +504,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     );
   }, [messages, roleFilter, find]);
   const streamSequence = useRef(0);
+  const streamGenerationRef = useRef(0);
   const fileInputRef = useRef(null);
   const activeCharacterRef = useRef("");
   const activityWasActiveRef = useRef(false);
@@ -723,22 +724,33 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     }
   }, [bridgeReady, loadWorkspace, refreshTrayAvailability]);
 
-  const refreshActiveConversation = useCallback(async () => {
-    if (!activeCharacterRef.current || !activeConversationRef.current) return false;
+  const refreshActiveConversation = useCallback(async expectedGeneration => {
+    const characterId = activeCharacterRef.current;
+    const conversationId = activeConversationRef.current;
+    if (!characterId || !conversationId) return false;
     try {
-      await loadMessages(activeCharacterRef.current, activeConversationRef.current);
+      const result = await call("chat.get_messages", {
+        character_id: characterId, conversation_id: conversationId, limit: CHAT_MESSAGE_PAGE_SIZE
+      }, characterId);
+      // A newer turn may start while the completed turn's history request is in flight.
+      // Never let that stale result replace the new turn's optimistic/streaming state.
+      if (expectedGeneration !== undefined && expectedGeneration !== streamGenerationRef.current) return false;
+      const loaded = listOf(result).map(normalizeMessage);
+      setMessages(loaded);
+      setHasMoreMessages(loaded.length === CHAT_MESSAGE_PAGE_SIZE);
+      setLoadingOlderMessages(false);
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       return false;
     }
-  }, [loadMessages]);
+  }, [call]);
 
   // Keep the last streamed text visible until the authoritative transcript has been
   // loaded. Clearing it before chat.get_messages resolves creates a blank response gap.
-  const refreshAndClearStreamingText = useCallback(async () => {
-    const refreshed = await refreshActiveConversation();
-    if (refreshed) setStreamingText("");
+  const refreshAndClearStreamingText = useCallback(async generation => {
+    const refreshed = await refreshActiveConversation(generation);
+    if (refreshed && generation === streamGenerationRef.current) setStreamingText("");
     return refreshed;
   }, [refreshActiveConversation, setStreamingText]);
 
@@ -767,23 +779,27 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               ? "نمایش زنده به سقف ۴ مگابایت رسید؛ نسخهٔ ذخیره‌شدهٔ پاسخ را از تاریخچه ببین."
               : "Live display reached its 4 MiB limit; the saved response is available in chat history.");
           }
+          const completedGeneration = streamGenerationRef.current;
           setBusy(false);
           setActiveRequestId("");
           requestIdRef.current = "";
           flushStreamBuffer();
-          void refreshAndClearStreamingText();
+          void refreshAndClearStreamingText(completedGeneration);
         }
         return;
       }
       if (envelope?.kind !== "event") return;
       const event = envelope.event || {};
       if (event.event_id === "evt-lagged") {
+        const completedGeneration = streamGenerationRef.current;
         setBusy(false);
         setActiveRequestId("");
         requestIdRef.current = "";
         flushStreamBuffer();
         // EventHub dropped events; reload all active read models instead of trusting partial deltas.
-        void loadWorkspace().finally(() => setStreamingText(""));
+        void loadWorkspace().finally(() => {
+          if (completedGeneration === streamGenerationRef.current) setStreamingText("");
+        });
         return;
       }
       const eventCharacter = event.character_id || event.payload?.character_id;
@@ -850,11 +866,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             type === "request_failed" ? String(event.payload?.message || text.error) : (fa ? "پاسخ آماده است." : "A response is ready.")
           );
         }
+        const completedGeneration = streamGenerationRef.current;
         setBusy(false);
         setActiveRequestId("");
         requestIdRef.current = "";
         flushStreamBuffer();
-        void refreshAndClearStreamingText();
+        void refreshAndClearStreamingText(completedGeneration);
         if (type === "request_failed") {
           const code = String(event.payload?.code || "").trim();
           const fallback = fa
@@ -1164,6 +1181,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         return [...retained, optimistic];
       });
       setDraft("");
+      streamGenerationRef.current += 1;
       setBusy(true);
       setStreamingText("");
       streamSequence.current = 0;
@@ -1317,6 +1335,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         return;
       }
       setPendingEditTurn(null);
+      streamGenerationRef.current += 1;
       setBusy(true);
       setStreamingText("");
       streamSequence.current = 0;
