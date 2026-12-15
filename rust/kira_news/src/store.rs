@@ -32,6 +32,11 @@ pub struct PostRevision {
 }
 
 fn classify_post_revision(previous_title: &str, previous_summary: &str, next_title: &str, next_summary: &str) -> Option<&'static str> {
+    let old_title = clean(previous_title, 240);
+    let new_title = clean(next_title, 240);
+    let old_body = clean(previous_summary, 900);
+    let new_body = clean(next_summary, 900);
+    if old_title == new_title && old_body == new_body { return None; }
     let combined = format!("{} {}", next_title, next_summary).to_lowercase();
     if ["پس گرفته", "پس‌گرفته", "پس‌گرفته‌شده", "عقب‌نشینی از خبر", "retracted", "withdrawn"]
         .iter().any(|marker| combined.contains(marker)) {
@@ -45,11 +50,6 @@ fn classify_post_revision(previous_title: &str, previous_summary: &str, next_tit
         .iter().any(|marker| combined.contains(marker)) {
         return Some("conflicting_report");
     }
-    let old_title = clean(previous_title, 240);
-    let new_title = clean(next_title, 240);
-    let old_body = clean(previous_summary, 900);
-    let new_body = clean(next_summary, 900);
-    if old_title == new_title && old_body == new_body { return None; }
     let old_words = old_body.split_whitespace().collect::<std::collections::BTreeSet<_>>();
     let new_words = new_body.split_whitespace().collect::<std::collections::BTreeSet<_>>();
     let changed = old_words.symmetric_difference(&new_words).count();
@@ -337,9 +337,29 @@ impl NewsStore {
         let s = Self {
             path: root.join("news.sqlite3"),
         };
+        s.backup_before_revision_migration()?;
         s.ensure_schema()?;
         s.backfill_story_identity()?;
         Ok(s)
+    }
+
+    /// Preserve the pre-migration database before introducing the revision ledger.
+    /// The migration itself is additive and transactional; this snapshot is a recovery point.
+    fn backup_before_revision_migration(&self) -> Result<(), String> {
+        if !self.path.is_file() { return Ok(()); }
+        let db = self.db()?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| e.to_string())?;
+        drop(db);
+        if version >= 2 { return Ok(()); }
+        let mut backup = self.path.with_extension("sqlite3.pre-opt056.bak");
+        if backup.exists() {
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?.as_millis();
+            backup = self.path.with_extension(format!("sqlite3.pre-opt056-{stamp}.bak"));
+        }
+        std::fs::copy(&self.path, backup).map_err(|e| format!("news migration backup failed: {e}"))?;
+        Ok(())
     }
 
     fn db(&self) -> Result<Connection, String> {
@@ -350,8 +370,9 @@ impl NewsStore {
     }
 
     fn ensure_schema(&self) -> Result<(), String> {
-        let db = self.db()?;
-        db.execute_batch(
+        let mut db = self.db()?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS news_items (
                 id INTEGER PRIMARY KEY, character_id TEXT NOT NULL, category TEXT NOT NULL,
                 title TEXT NOT NULL, summary TEXT NOT NULL, source TEXT NOT NULL, url TEXT NOT NULL,
@@ -393,15 +414,16 @@ impl NewsStore {
         )
         .map_err(|e| e.to_string())?;
         let has_story_key = {
-            let mut statement = db.prepare("PRAGMA table_info(news_items)").map_err(|e| e.to_string())?;
+            let mut statement = tx.prepare("PRAGMA table_info(news_items)").map_err(|e| e.to_string())?;
             let columns = statement.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?;
             columns.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?.iter().any(|name| name == "story_key")
         };
         if !has_story_key {
-            db.execute("ALTER TABLE news_items ADD COLUMN story_key TEXT NOT NULL DEFAULT ''", [])
+            tx.execute("ALTER TABLE news_items ADD COLUMN story_key TEXT NOT NULL DEFAULT ''", [])
                 .map_err(|e| e.to_string())?;
         }
-        Ok(())
+        tx.pragma_update(None, "user_version", 2).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
     }
 
     /// Add story identities and provenance for rows written by pre-identity versions.
@@ -597,9 +619,16 @@ impl NewsStore {
             } else { None };
 
             if let Some((post_id, previous_title, previous_summary, previous_url, previous_source)) = existing_post {
-                let revision_type = classify_post_revision(
-                    &previous_title, &previous_summary, &r.1, &r.2
-                );
+                let latest: Option<(String,String)> = tx.query_row(
+                    "SELECT current_title,current_summary FROM news_post_revisions
+                     WHERE character_id=?1 AND story_key=?2 ORDER BY revision_no DESC LIMIT 1",
+                    params![character,story_key], |row| Ok((row.get(0)?,row.get(1)?))
+                ).optional().map_err(|e| e.to_string())?;
+                let is_duplicate_revision = latest.as_ref()
+                    .is_some_and(|(title,summary)| title == &r.1 && summary == &r.2);
+                let revision_type = if is_duplicate_revision { None } else {
+                    classify_post_revision(&previous_title, &previous_summary, &r.1, &r.2)
+                };
                 if let Some(revision_type) = revision_type {
                     let revision_no: i64 = tx.query_row(
                         "SELECT COALESCE(MAX(revision_no),0)+1 FROM news_post_revisions
@@ -1282,7 +1311,7 @@ mod story_evidence_store_tests {
         let post = store.list_posts("kira",10,now).unwrap().remove(0);
         let story_key = format!("url:{}",post.url);
         let conflicting = NewItem {
-            title: "گزارش‌های متناقض درباره نتیجه".into(),
+            title: "نتیجه رسمی اعلام شد".into(),
             summary: "گزارش‌های متناقض: یک منبع دیگر نتیجه متفاوتی برای مسابقه اعلام کرده است.".into(),
             url: "https://b.example/result".into(), source_label: "Publisher B".into(),
             category: "gaming_news".into(), is_post: true, processed: true,
