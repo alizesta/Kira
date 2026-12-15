@@ -524,7 +524,6 @@ pub struct SettingsReadSnapshot {
     schema: SettingsSchema,
     settings: Value,
     revision: u64,
-    secret_configured: BTreeMap<String, bool>,
 }
 
 impl SettingsReadSnapshot {
