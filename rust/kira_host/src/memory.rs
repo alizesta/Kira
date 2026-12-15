@@ -111,15 +111,18 @@ pub fn register(
                         content.truncate(end);
                         content.push_str(marker);
                     }
-                    BackfillMessage {
+                    let flags = observation_flags(row.timestamp).map_err(|_| {
+                        IpcError::new("internal_error", "local time unavailable", true)
+                    })?;
+                    Ok(BackfillMessage {
                         message_id: row.id.to_string(),
                         role: row.role,
                         content,
                         timestamp: row.timestamp,
-                        flags: observation_flags(row.timestamp),
-                    }
+                        flags,
+                    })
                 })
-                .collect::<Vec<_>>();
+                .collect::<Result<Vec<_>, IpcError>>()?;
             let report = mm
                 .backfill_history_batch(&character, &rows, limit)
                 .map_err(fail)?;
