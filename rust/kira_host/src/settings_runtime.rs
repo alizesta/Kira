@@ -44,6 +44,25 @@ fn document_version(bytes: &[u8]) -> Option<u64> {
     serde_json::from_slice::<Value>(bytes).ok().as_ref().and_then(version_of)
 }
 
+/// The backup's revision suffix is a content fingerprint. A parseable JSON document whose
+/// bytes no longer match its immutable filename is not a verified recovery point.
+fn backup_revision_from_path(path: &Path, settings_name: &str) -> Option<u64> {
+    let name = path.file_name()?.to_str()?;
+    let rolling_prefix = format!("{settings_name}.backup-");
+    let migration_prefix = format!("{settings_name}.pre-migration-");
+    let suffix = if let Some(value) = name.strip_prefix(&rolling_prefix) {
+        value
+    } else {
+        name.strip_prefix(&migration_prefix)?.rsplit('-').next()?
+    };
+    u64::from_str_radix(suffix, 16).ok()
+}
+
+fn backup_bytes_are_verified(path: &Path, settings_name: &str, bytes: &[u8]) -> bool {
+    backup_revision_from_path(path, settings_name) == Some(revision_of(bytes))
+        && serde_json::from_slice::<Value>(bytes).ok().is_some_and(|value| value.is_object())
+}
+
 fn migration_marker_path(settings_path: &Path) -> PathBuf {
     let name = settings_path.file_name().and_then(|value| value.to_str()).unwrap_or("settings.json");
     settings_path.with_file_name(format!(".{name}.migration.in-progress"))
@@ -94,8 +113,7 @@ fn prune_settings_backups_with_limits(
         let Ok(metadata) = entry.metadata() else { continue };
         let bytes = fs::read(&path).ok();
         let verified = bytes.as_deref()
-            .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
-            .is_some_and(|value| value.is_object());
+            .is_some_and(|bytes| backup_bytes_are_verified(&path, name, bytes));
         backups.push(Candidate {
             path,
             modified: metadata.modified().unwrap_or(UNIX_EPOCH),
@@ -415,6 +433,9 @@ impl SettingsRepository for JsonFileSettingsRepository {
                 prefixes.iter().any(|prefix| file.starts_with(prefix.as_str()))
             })
             .filter_map(|entry| {
+                if !entry.file_type().ok()?.is_file() {
+                    return None;
+                }
                 let modified = entry.metadata().ok()?.modified().ok()?;
                 Some((modified, entry.path()))
             })
@@ -423,11 +444,12 @@ impl SettingsRepository for JsonFileSettingsRepository {
         candidates.sort_by(|a, b| b.cmp(a));
         for (_, path) in candidates {
             let Ok(bytes) = fs::read(&path) else { continue };
-            // A backup must parse as a settings object; corrupt backups are skipped, not deleted.
-            let Ok(settings) = serde_json::from_slice::<Value>(&bytes) else { continue };
-            if settings.is_object() {
-                return Ok(Some(SettingsSnapshot { revision: 0, settings }));
+            // Both JSON shape and the immutable revision suffix must agree before recovery.
+            if !backup_bytes_are_verified(&path, &name, &bytes) {
+                continue;
             }
+            let Ok(settings) = serde_json::from_slice::<Value>(&bytes) else { continue };
+            return Ok(Some(SettingsSnapshot { revision: 0, settings }));
         }
         Ok(None)
     }
@@ -1625,15 +1647,23 @@ mod tests {
     fn corrupt_document_is_preserved_and_the_newest_valid_backup_is_restored_with_a_notice() {
         let directory = durable_dir("restore");
         let path = directory.join("settings.json");
-        let valid = |n: u32| serde_json::to_vec(&serde_json::json!({
-            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION, "custom_extension": {"n": n}
-        })).expect("fixture");
-        fs::write(directory.join("settings.json.backup-0000000000000001"), valid(1)).expect("old");
-        fs::write(directory.join("settings.json.backup-0000000000000002"), valid(2)).expect("newer");
-        fs::write(directory.join("settings.json.backup-0000000000000003"), b"{not json").expect("corrupt newest");
-        set_mtime(&directory.join("settings.json.backup-0000000000000001"), 300);
-        set_mtime(&directory.join("settings.json.backup-0000000000000002"), 200);
-        set_mtime(&directory.join("settings.json.backup-0000000000000003"), 100);
+        let write_backup = |n: u32| {
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "custom_extension": {"n": n}
+            })).expect("fixture");
+            let path = directory.join(format!("settings.json.backup-{:016x}", revision_of(&bytes)));
+            fs::write(&path, &bytes).expect("write backup");
+            path
+        };
+        let old = write_backup(1);
+        let newer = write_backup(2);
+        let corrupt_bytes = b"{not json";
+        let corrupt_newest = directory.join(format!("settings.json.backup-{:016x}", revision_of(corrupt_bytes)));
+        fs::write(&corrupt_newest, corrupt_bytes).expect("corrupt newest");
+        set_mtime(&old, 300);
+        set_mtime(&newer, 200);
+        set_mtime(&corrupt_newest, 100);
         fs::write(&path, b"{ definitely corrupt").expect("corrupt live");
 
         let service = open_file_service(&path).expect("recover");
@@ -1731,12 +1761,14 @@ mod tests {
         let settings = directory.join("settings.json");
         let now = SystemTime::now();
         let write_backup = |index: usize, payload_len: usize| {
-            let path = directory.join(format!("settings.json.backup-{index:016x}"));
             let value = serde_json::json!({
                 "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "sequence": index,
                 "payload": "x".repeat(payload_len),
             });
-            fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+            let bytes = serde_json::to_vec(&value).unwrap();
+            let path = directory.join(format!("settings.json.backup-{:016x}", revision_of(&bytes)));
+            fs::write(&path, bytes).unwrap();
             path
         };
         let newest = write_backup(4, 32);
@@ -1774,8 +1806,9 @@ mod tests {
         let settings = directory.join("settings.json");
         let mut paths = Vec::new();
         for index in 0..12 {
-            let path = directory.join(format!("settings.json.backup-{index:016x}"));
-            fs::write(&path, serde_json::json!({"settings_version": 12, "value": index}).to_string()).unwrap();
+            let bytes = serde_json::to_vec(&serde_json::json!({"settings_version": 12, "value": index})).unwrap();
+            let path = directory.join(format!("settings.json.backup-{:016x}", revision_of(&bytes)));
+            fs::write(&path, bytes).unwrap();
             set_mtime(&path, (12 - index) as u64);
             paths.push(path);
         }
