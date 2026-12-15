@@ -96,8 +96,10 @@ impl ureq::Resolver for FilteredResolver {
 
 fn port_ok(value: &str) -> bool {
     let Ok(url) = url::Url::parse(value) else { return false };
-    matches!(url.scheme(), "http" | "https")
-        && matches!(url.port_or_known_default(), Some(80 | 443))
+    matches!(
+        (url.scheme(), url.port_or_known_default()),
+        ("http", Some(80)) | ("https", Some(443))
+    )
 }
 
 /// Resolve a `Location` header against the current URL with the standard URL algorithm
@@ -327,5 +329,24 @@ mod conditional_fetch_tests {
         ).expect("conditional feed fetch");
         assert!(matches!(outcome, FetchOutcome::NotModified));
         server.join().expect("conditional server");
+    }
+}
+
+
+#[cfg(test)]
+mod scheme_port_policy_tests {
+    use super::port_ok;
+
+    #[test]
+    fn only_the_default_port_for_each_http_scheme_is_allowed() {
+        assert!(port_ok("http://example.com/feed.xml"));
+        assert!(port_ok("http://example.com:80/feed.xml"));
+        assert!(port_ok("https://example.com/feed.xml"));
+        assert!(port_ok("https://example.com:443/feed.xml"));
+
+        assert!(!port_ok("http://example.com:443/feed.xml"));
+        assert!(!port_ok("https://example.com:80/feed.xml"));
+        assert!(!port_ok("https://example.com:8443/feed.xml"));
+        assert!(!port_ok("ftp://example.com/feed.xml"));
     }
 }
