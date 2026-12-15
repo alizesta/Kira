@@ -42,7 +42,12 @@ pub fn same_story(lt: &str, lu: &str, lp: &str, rt: &str, ru: &str, rp: &str) ->
     let common = left.intersection(&right).count();
     let union = left.union(&right).count();
     let anchors = left.intersection(&right).filter(|token| token.chars().count() >= 4).count();
-    if common < 3 || anchors == 0 || (common as f64 / union as f64) < 0.80 { return false; }
+    let left_numbers: BTreeSet<String> = left.iter().filter(|token| token.chars().all(|c| c.is_ascii_digit())).cloned().collect();
+    let right_numbers: BTreeSet<String> = right.iter().filter(|token| token.chars().all(|c| c.is_ascii_digit())).cloned().collect();
+    if !left_numbers.is_empty() && !right_numbers.is_empty() && left_numbers != right_numbers {
+        return false;
+    }
+    if common < 3 || anchors < 2 || (common as f64 / union as f64) < 0.85 { return false; }
     match (published_epoch(lp), published_epoch(rp)) {
         (Some(a), Some(b)) => (a-b).abs() <= 36.0*3600.0,
         _ => normalize_story_title(lt) == normalize_story_title(rt),
