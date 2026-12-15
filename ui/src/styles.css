@@ -923,6 +923,7 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 
 .kira-aiwu-health { display: grid; gap: .55rem; overflow-wrap: anywhere; }
 .kira-aiwu-health--degraded { border-color: var(--kira-danger); }
+.kira-aiwu-health--stale { border-color: var(--kira-text-muted); }
 .kira-aiwu-health details { border-block-start: 1px solid var(--kira-border); padding-block-start: .45rem; }
 .kira-aiwu-health summary { cursor: pointer; font-size: .85rem; }
 .kira-aiwu-health ul { display: grid; gap: .4rem; margin: .55rem 0 0; padding-inline-start: 1.25rem; }
