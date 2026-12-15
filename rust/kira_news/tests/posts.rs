@@ -185,3 +185,17 @@ fn rejects_missing_or_invalid_editorial_enums_and_source_ids() {
     })];
     assert!(prepare_posts(&[source], &fabricated_id).is_err());
 }
+
+
+#[test]
+fn prompt_source_ids_preserve_the_original_evidence_indices() {
+    let empty = NewItem {
+        title: String::new(),
+        url: "https://empty.example/feed-item".into(),
+        ..Default::default()
+    };
+    let valid = src("https://valid.example/story", "gaming_news", "IGN");
+    let (_, prompt) = build_prompts("kira", &[empty, valid], &[], "");
+    assert!(prompt.contains("\\\"id\\\":0"));
+    assert!(prompt.contains("\\\"id\\\":1"));
+}
