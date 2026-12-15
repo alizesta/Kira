@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = relative => readFile(path.join(root, relative), "utf8");
+
+test("Web Shell loads the canonical character tokens before dependent styles", async () => {
+  const entry = await read("src/main.jsx");
+  assert.match(entry, /import\s+["']@kira\/tokens\/styles\.css["'];/);
+  assert.match(entry, /import\s+["']\.\/character-theme\.css["'];/);
+  assert.ok(entry.indexOf('@kira/tokens/styles.css') < entry.indexOf('@kira/glass/styles.css'));
+});
+
+test("Ren and Mika retain distinct canonical accent palettes", async () => {
+  const tokens = await read("packages/tokens/src/tokens.css");
+  assert.match(tokens, /\[data-kira-character=["']ren["']\][^\n]*--kira-accent:[^;]*25/);
+  assert.match(tokens, /\[data-kira-character=["']mika["']\][^\n]*--kira-accent:[^;]*350/);
+  assert.doesNotMatch(tokens, /\[data-kira-character=["']ren["']\][^\n]*--kira-accent:[^;]*350/);
+  assert.doesNotMatch(tokens, /\[data-kira-character=["']mika["']\][^\n]*--kira-accent:[^;]*25/);
+});
+
+test("active character accents reach chat controls and conversation surfaces", async () => {
+  const theme = await read("src/character-theme.css");
+  for (const selector of [
+    ".nav.kira-side > button.selected",
+    ".kira-character-tabs button.is-active",
+    ".kira-conversation-row.is-active",
+    ".kira-composer",
+    ".kira-send-button",
+    ".kira-message--user .kira-message__bubble",
+    ".avatar-slot"
+  ]) assert.ok(theme.includes(selector), `missing theme selector: ${selector}`);
+  assert.match(theme, /--violet:\s*var\(--kira-accent\)/);
+  assert.match(theme, /--cyan:\s*var\(--kira-secondary\)/);
+});
+
+test("the app shell publishes the selected character on the theme root", async () => {
+  const app = await read("src/App.jsx");
+  const chat = await read("src/chat/ChatWorkspace.jsx");
+  assert.match(app, /className="app kira-app"[^>]*data-kira-character=\{activeCharacterId\}/);
+  assert.match(chat, /onActiveCharacterChange\?\.\(activeCharacterId\)/);
+});
