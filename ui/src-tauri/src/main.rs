@@ -827,6 +827,125 @@ mod tests {
 
 
 #[cfg(test)]
+mod host_dispatch_pool_tests {
+    use super::{DispatchSubmitError, HostDispatchPool, HOST_DISPATCH_STOP_GRACE};
+    use std::sync::{mpsc, Arc, Barrier, Mutex};
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn bounded_pool_rejects_requests_when_workers_and_queue_are_full() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let handler: Arc<dyn Fn(String) -> String + Send + Sync> = {
+            let release_rx = Arc::clone(&release_rx);
+            Arc::new(move |request: String| {
+                entered_tx.send(request.clone()).unwrap();
+                release_rx.lock().unwrap().recv().unwrap();
+                format!("handled:{request}")
+            })
+        };
+        let pool = HostDispatchPool::with_handler(handler, 1, 1).unwrap();
+
+        let first = pool.submit("first".to_owned()).unwrap();
+        assert_eq!(
+            entered_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "first"
+        );
+        let second = pool.submit("second".to_owned()).unwrap();
+        assert!(matches!(
+            pool.submit("third".to_owned()),
+            Err(DispatchSubmitError::QueueFull)
+        ));
+
+        release_tx.send(()).unwrap();
+        assert_eq!(
+            first.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "handled:first"
+        );
+        assert_eq!(
+            entered_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "second"
+        );
+        release_tx.send(()).unwrap();
+        assert_eq!(
+            second.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "handled:second"
+        );
+
+        pool.shutdown();
+        assert!(pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE));
+    }
+
+    #[test]
+    fn bounded_pool_executes_independent_requests_on_distinct_workers() {
+        let barrier = Arc::new(Barrier::new(3));
+        let handler: Arc<dyn Fn(String) -> String + Send + Sync> = {
+            let barrier = Arc::clone(&barrier);
+            Arc::new(move |request: String| {
+                barrier.wait();
+                format!("handled:{request}")
+            })
+        };
+        let pool = HostDispatchPool::with_handler(handler, 2, 2).unwrap();
+        let first = pool.submit("one".to_owned()).unwrap();
+        let second = pool.submit("two".to_owned()).unwrap();
+
+        // Both workers must reach the barrier; a single worker would time out here.
+        let barrier_result = thread::spawn(move || barrier.wait())
+            .join()
+            .expect("release test barrier");
+        assert_eq!(barrier_result, 0);
+
+        let mut replies = vec![
+            first.recv_timeout(Duration::from_secs(1)).unwrap(),
+            second.recv_timeout(Duration::from_secs(1)).unwrap(),
+        ];
+        replies.sort();
+        assert_eq!(replies, vec!["handled:one", "handled:two"]);
+        pool.shutdown();
+        assert!(pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE));
+    }
+
+    #[test]
+    fn shutdown_rejects_new_work_and_drains_queued_jobs_without_running_them() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let handler: Arc<dyn Fn(String) -> String + Send + Sync> = {
+            let release_rx = Arc::clone(&release_rx);
+            Arc::new(move |request: String| {
+                entered_tx.send(request.clone()).unwrap();
+                release_rx.lock().unwrap().recv().unwrap();
+                format!("handled:{request}")
+            })
+        };
+        let pool = HostDispatchPool::with_handler(handler, 1, 2).unwrap();
+        let active = pool.submit("active".to_owned()).unwrap();
+        assert_eq!(
+            entered_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "active"
+        );
+        let queued = pool.submit("queued".to_owned()).unwrap();
+
+        pool.shutdown();
+        assert!(matches!(
+            pool.submit("after-shutdown".to_owned()),
+            Err(DispatchSubmitError::Stopping)
+        ));
+        release_tx.send(()).unwrap();
+        assert_eq!(
+            active.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "handled:active"
+        );
+        let queued_reply = queued.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(queued_reply.contains("host_stopping"));
+        assert!(pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE));
+    }
+}
+
+#[cfg(test)]
 mod companion_dispatch_policy_tests {
     use super::companion_command_allowed;
     use serde_json::json;
