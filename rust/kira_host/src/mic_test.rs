@@ -129,6 +129,14 @@ struct Running {
     handle: JoinHandle<()>,
 }
 
+struct MicTestActiveGuard(Arc<AtomicBool>);
+
+impl Drop for MicTestActiveGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 #[derive(Clone)]
 struct MicTestExitGuard(Option<CrashEvidenceHandle>);
 
@@ -194,6 +202,7 @@ impl MicTestService {
         self.active.store(true, Ordering::Release);
         let spawned = std::thread::Builder::new().name("kira-mic-test".into()).spawn(move || {
             let _exit_guard = MicTestExitGuard(crash_evidence);
+            let _active_guard = MicTestActiveGuard(Arc::clone(&active));
             let mut session = match factory(&request) {
                 Ok(s) => { let _ = tx.send(Ok(())); s }
                 Err(m) => { let _ = tx.send(Err(m)); return; }
@@ -216,7 +225,6 @@ impl MicTestService {
             }
             drop(session);
             if let Ok(mut l) = levels.lock() { *l = (0.0, 0.0); }
-            active.store(false, Ordering::Release);
             if let Some(m) = failure {
                 events.push("MicTestFailed", json!({"source": "mic_test", "message": m}));
             }
@@ -239,9 +247,25 @@ impl MicTestService {
                 self.active.store(false, Ordering::Release);
                 Err(IpcError::new("voice.mic_test_open", &message, false))
             }
-            Err(_) => {
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let _ = handle.join();
+                self.active.store(false, Ordering::Release);
+                Err(IpcError::new(
+                    "voice.mic_test_worker_exit",
+                    "microphone test worker exited before reporting startup",
+                    true,
+                ))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // Keep the handle owned so a slow factory cannot race a second microphone open.
+                // The worker observes stop as soon as device initialization returns.
                 stop.store(true, Ordering::Release);
-                Err(IpcError::new("voice.mic_test_open", "microphone test did not start in time", true))
+                *slot = Some(Running { stop, handle });
+                Err(IpcError::new(
+                    "voice.mic_test_open",
+                    "microphone test startup deadline elapsed; cleanup was requested",
+                    true,
+                ))
             }
         }
     }
