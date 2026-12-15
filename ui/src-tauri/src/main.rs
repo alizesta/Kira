@@ -282,14 +282,14 @@ fn companion_command_allowed(
     }
 }
 
-fn companion_active_character(host: &Host) -> Option<String> {
+async fn companion_active_character(pool: Arc<HostDispatchPool>) -> Option<String> {
     let request = json!({
         "protocol_version": 1,
         "request_id": "companion-policy-active-character",
         "command": "settings.get",
         "payload": {"keys": ["active_character_id"]}
     }).to_string();
-    let response: Value = serde_json::from_str(&host.handle(&request)).ok()?;
+    let response: Value = serde_json::from_str(&dispatch_host(pool, request).await).ok()?;
     if response.get("ok").and_then(Value::as_bool) != Some(true) {
         return None;
     }
@@ -313,16 +313,22 @@ fn window_denied(raw_json: &str) -> String {
 }
 
 #[tauri::command]
-fn kira_host_dispatch(
-    host: State<'_, Arc<Host>>,
+async fn kira_host_dispatch(
+    pool: State<'_, Arc<HostDispatchPool>>,
     window: tauri::WebviewWindow,
     raw_json: String,
 ) -> String {
     if raw_json.len() > 16 * 1024 * 1024 {
-        return window_denied("");
+        return dispatch_error(
+            &raw_json,
+            "request_too_large",
+            "The Host request exceeds the 16 MiB input limit.",
+            false,
+        );
     }
+    let pool = Arc::clone(pool.inner());
     match window.label() {
-        "main" => host.handle(&raw_json),
+        "main" => dispatch_host(pool, raw_json).await,
         "companion" => {
             let request = match serde_json::from_str::<Value>(&raw_json) {
                 Ok(value) => value,
@@ -332,12 +338,12 @@ fn kira_host_dispatch(
             let payload = request.get("payload").cloned().unwrap_or(Value::Null);
             let envelope_character = request.get("character_id").and_then(Value::as_str);
             let active_character = if command == "emotion.current" {
-                companion_active_character(host.inner().as_ref())
+                companion_active_character(Arc::clone(&pool)).await
             } else {
                 None
             };
             if companion_command_allowed(command, &payload, envelope_character, active_character.as_deref()) {
-                host.handle(&raw_json)
+                dispatch_host(pool, raw_json).await
             } else {
                 window_denied(&raw_json)
             }
