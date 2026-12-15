@@ -3,6 +3,8 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 rem Builds the Rust/Tauri application. One shared target dir so the app finds its voice host.
 set "CARGO_TARGET_DIR=%~dp0rust\target"
+rem Keep release incremental artifacts across updates; never run cargo clean here.
+set "CARGO_INCREMENTAL=1"
 
 where cargo >nul 2>nul
 if errorlevel 1 (
@@ -23,16 +25,14 @@ if errorlevel 1 (
 )
 
 echo [0/3] Checking dependency direction and regression fixtures...
-cargo run --release --manifest-path rust\Cargo.toml -p kira-dev-checks --bin check_dependency_direction
+cargo run --release --locked --manifest-path rust\Cargo.toml -p kira-dev-checks --bin check_dependency_direction
 if errorlevel 1 (echo ERROR: Dependency-direction gate failed. & exit /b 1)
-cargo test --release --manifest-path rust\Cargo.toml -p kira-dev-checks
+cargo test --release --locked --manifest-path rust\Cargo.toml -p kira-dev-checks
 if errorlevel 1 (echo ERROR: Dependency-direction fixtures failed. & exit /b 1)
 
-echo [1/3] Installing UI packages...
-pushd ui
-call npm ci --no-audit --no-fund
-if errorlevel 1 (popd & exit /b 1)
-popd
+echo [1/3] Checking UI dependencies (reuse when lockfile and Node runtime are unchanged)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure_ui_dependencies.ps1" -UiRoot "%~dp0ui"
+if errorlevel 1 (echo ERROR: UI dependency verification failed. & exit /b 1)
 
 echo [2/3] Building the Kira app (Tauri + WebView2 + Rust core)...
 rem The canonical Tauri crate and config now live under ui/src-tauri.
@@ -43,7 +43,7 @@ popd
 
 echo [3/3] Building the local speech recognition host...
 pushd rust
-cargo build --release -p kira-voice-asr-host
+cargo build --release --locked -p kira-voice-asr-host
 if errorlevel 1 echo WARNING: speech recognition host was not built; local voice stays unavailable.
 popd
 exit /b 0
