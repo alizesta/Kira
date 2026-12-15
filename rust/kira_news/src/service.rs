@@ -439,3 +439,65 @@ mod worker_lifecycle_tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }
+
+
+#[cfg(test)]
+mod profile_provider_tests {
+    use super::*;
+    use crate::store::NewItem;
+
+    #[derive(Clone)]
+    struct RecordingGenerator {
+        prompts: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    impl PostGenerator for RecordingGenerator {
+        fn generate(&self, character: &str, system: &str, _user: &str) -> Result<String, String> {
+            self.prompts
+                .lock()
+                .map_err(|_| "recording lock poisoned".to_owned())?
+                .push((character.to_owned(), system.to_owned()));
+            Ok(r#"{"posts":[]}"#.to_owned())
+        }
+    }
+
+    #[test]
+    fn refresh_uses_only_the_requested_characters_profile() {
+        let directory = tempfile::tempdir().expect("temporary news data directory");
+        let prompts = Arc::new(Mutex::new(Vec::new()));
+        let service = NewsService::open(
+            directory.path(),
+            Guard::offline(),
+            Arc::new(RecordingGenerator { prompts: prompts.clone() }),
+            Arc::new(|| 1_800_000_000.0),
+        ).expect("open news service");
+
+        service.set_profile_style_provider(Arc::new(|character| {
+            Ok(format!("EDITORIAL_PROFILE::{character}"))
+        })).expect("install profile provider");
+
+        for character in ["kira", "ren"] {
+            service.store().upsert_items(
+                character,
+                &[NewItem {
+                    title: format!("{character} source story"),
+                    url: format!("https://{character}.example.test/story"),
+                    category: "general".to_owned(),
+                    source_label: "Fixture".to_owned(),
+                    ..NewItem::default()
+                }],
+                "",
+                1_800_000_000.0,
+            ).expect("insert pending source");
+            service.refresh_character(character);
+        }
+
+        let captured = prompts.lock().expect("read captured prompts");
+        assert_eq!(captured.len(), 2);
+        for (character, system) in captured.iter() {
+            assert!(system.contains(&format!("EDITORIAL_PROFILE::{character}")));
+            let other = if character == "kira" { "ren" } else { "kira" };
+            assert!(!system.contains(&format!("EDITORIAL_PROFILE::{other}")));
+        }
+    }
+}
