@@ -25,9 +25,12 @@ function newRequestId() {
     : fallbackRequestSequence + 1;
   let entropy = "";
   try {
-    const bytes = new Uint8Array(8);
-    globalThis.crypto?.getRandomValues?.(bytes);
-    entropy = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    const cryptoApi = globalThis.crypto;
+    if (typeof cryptoApi?.getRandomValues === "function") {
+      const bytes = new Uint8Array(8);
+      cryptoApi.getRandomValues(bytes);
+      entropy = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    }
   } catch {
     // The monotonic sequence below remains collision-free within this runtime.
   }
