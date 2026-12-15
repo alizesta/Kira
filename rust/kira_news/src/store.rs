@@ -896,7 +896,7 @@ impl NewsStore {
                              WHERE e.character_id=n.character_id AND e.story_key=n.story_key)),
                         COALESCE(s.updated_at,n.updated_at),
                         COALESCE((SELECT json_group_array(json_object(
-                            'url',e.canonical_url,'label',e.source_label,'publisher_key',e.publisher_key,
+                            'url',e.canonical_url,'source_label',e.source_label,'publisher_key',e.publisher_key,
                             'published_at',e.published_at))
                           FROM news_story_evidence e
                           WHERE e.character_id=n.character_id AND e.story_key=n.story_key),'[]')
