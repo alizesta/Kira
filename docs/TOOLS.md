@@ -152,3 +152,20 @@ Each task plan stores not only a step title but also the final success criteria 
 After all tool steps finish, a separate final review checks the task's completion criteria. It must provide exact evidence from actual tool outputs for each criterion. Otherwise the task is not marked complete; the model must add an observation/action step or report the limitation explicitly. If the application closes mid-task, evidence that existed only in memory is not trusted and the current state must be observed again.
 
 To validate the final goal, evidence is linked to each numbered success criterion; every quotation must appear exactly in a real tool output. External MCP/Agent tools stay hidden from the general planning catalog and are exposed only when the user explicitly mentions them in the request.
+
+
+## Rust/Tauri runtime self-diagnostics (2026-12-15)
+
+In the current Rust/Tauri desktop Chat path, Kira can inspect its own bounded diagnostic sources through the same read-only capability authorization and execution broker used by the other Chat tools. When a user asks about Kira's logs, crashes, latency, health or available diagnostic access, the model is instructed to inspect the relevant capabilities before answering.
+
+Available in-chat capabilities:
+
+- `kira_runtime_capabilities`: reports which of Kira's own diagnostic sources are available in this process.
+- `kira_console_logs`: reads a filtered tail of the in-memory Host command-failure console (up to 200 entries).
+- `kira_diagnostics_health`: runs the registered Rust health probes and returns the current snapshot, metrics and fault events.
+- `kira_telemetry_logs`: reads up to 100 sanitized records from the app-data `diagnostics/telemetry.jsonl` file (bounded to a 256 KiB read).
+- `kira_crash_evidence`: reads up to 50 metadata-only panic, native-worker and child-process exit records from `diagnostics/crash-evidence.jsonl` (bounded to a 128 KiB read).
+
+These capabilities are read-only, scoped to the running Kira process, intent-gated against the user's current message, and executed through the existing Harness capability authorizer and broker. They do **not** expose Windows Event Viewer, provider/model-server logs, arbitrary host files, prompts, API keys or credentials. A source that was not opened by the desktop host is reported as unavailable; Kira must state that exact limitation rather than claiming that all logs are inaccessible.
+
+The telemetry and crash-evidence files are created by the Tauri desktop host in Kira's configured data directory. A headless Host started without file sinks can still report live health and in-memory console data, but persistent telemetry/crash sources are unavailable in that mode.
