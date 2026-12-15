@@ -9,23 +9,18 @@ use std::io::BufReader;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-/// The key is fetched per call so rotation takes effect and it is never stored in the driver.
+/// Resolves exactly one request-scoped secret lease. Availability is returned by the
+/// same lookup; callers must not issue a second status/decrypt request.
 pub trait KeySource: Send + Sync {
-    fn key(&self) -> Option<crate::credential::SecretString>;
-    /// Why `key()` returned nothing (SEC-001): never configured vs. stored but unreadable.
-    fn unavailable(&self) -> crate::credential::CredentialState {
-        crate::credential::CredentialState::NotConfigured
-    }
-    /// Provider name to show in credential errors, when the source knows it.
-    fn provider_label(&self) -> Option<String> {
-        None
-    }
+    fn lease(&self) -> Result<crate::credential::SecretLease, crate::credential::CredentialAvailability>;
 }
 
-/// Error for an absent key, distinguishing "not configured" from "unreadable for this user".
-pub fn missing_key_error(keys: &dyn KeySource, provider: &str) -> ProviderError {
-    let label = keys.provider_label();
-    keys.unavailable().into_error(label.as_deref().unwrap_or(provider)).unwrap_or_else(|| {
+/// Converts the one failed lookup into a typed ProviderError without looking up the key again.
+pub fn missing_key_error(
+    availability: crate::credential::CredentialAvailability,
+    provider: &str,
+) -> ProviderError {
+    availability.into_error(provider).unwrap_or_else(|| {
         ProviderError::new(
             crate::credential::KIND_NOT_CONFIGURED,
             "API key is not configured",
@@ -69,11 +64,19 @@ impl ModelProvider for GeminiProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<TurnOutput, ProviderError> {
-        let key = self
-            .keys
-            .key()
-            .filter(|k| !k.is_empty())
-            .ok_or_else(|| missing_key_error(self.keys.as_ref(), "Google"))?;
+        let key = self.keys.lease()
+            .map_err(|availability| missing_key_error(availability, "Google"))?;
+        if key.is_empty() {
+            return Err(missing_key_error(
+                crate::credential::CredentialAvailability::NotConfigured,
+                "Google",
+            ));
+        }
+        let key_text = key.as_str().map_err(|_| ProviderError::new(
+            "credential_invalid_encoding",
+            "stored provider credential is not valid UTF-8",
+            false,
+        ))?;
         let mut contents: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
             .map(|m| {
@@ -130,7 +133,7 @@ impl ModelProvider for GeminiProvider {
         // header, never the query string: URLs end up in logs and error text
         let resp = agent
             .post(&url)
-            .set("x-goog-api-key", key.as_str())
+            .set("x-goog-api-key", key_text)
             .send_json(body)
             .map_err(map_error)?;
         let mut full = String::new();
