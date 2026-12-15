@@ -40,15 +40,15 @@ fn source_reliability(character: &str, category: &str, item: &NewItem) -> u8 {
         label.contains("official") || label.contains("ministry") || label.contains("agency")
             || label.contains("وزارت") || label.contains("سازمان") || label.contains("مرکز")
     }) { return 95; }
-    let trusted = match character {
-        "kira" => ["ign", "pc gamer", "gamespot", "eurogamer", "kotaku", "polygon", "rock paper shotgun"],
-        "ren" => ["reuters", "associated press", "ap", "bloomberg", "financial times", "irna", "isna", "mehr", "tasnim"],
-        "mika" => ["who", "world health organization", "cdc", "nhs", "isna", "irna", "mehr", "سلامت نیوز", "بهداشت نیوز"],
-        _ => [""; 7],
+    let trusted: &[&str] = match character {
+        "kira" => &["ign", "pc gamer", "gamespot", "eurogamer", "kotaku", "polygon", "rock paper shotgun"],
+        "ren" => &["reuters", "associated press", "ap", "bloomberg", "financial times", "irna", "isna", "mehr", "tasnim"],
+        "mika" => &["who", "world health organization", "cdc", "nhs", "isna", "irna", "mehr", "سلامت نیوز", "بهداشت نیوز"],
+        _ => &[],
     };
-    if labels.iter().any(|label| trusted.iter().any(|name| !name.is_empty() && label.contains(name))) {
+    if labels.iter().any(|label| trusted.iter().any(|name| !name.is_empty() && label.contains(*name))) {
         82
-    } else if labels.is_empty() { 35 } else { 55 }
+    } else if labels.iter().all(|label| label.is_empty()) { 35 } else { 55 }
 }
 
 fn corroboration(item: &NewItem) -> u8 {
