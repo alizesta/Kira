@@ -1798,3 +1798,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - برای هر Fetch یک Deadline monotonic کلی مستقل از Read Timeout تعریف کنید و در طول دریافت، با Readهای chunked و قابل‌قطع آن را بررسی کنید.
 - سقف تعداد بایت، تعداد Redirect و سقف زمان کلی هر چرخهٔ Collect نیز مستقل و قابل‌آزمون باشند.
 - تست سرور آهسته‌ای که هر چند ثانیه یک بایت می‌فرستد: Fetch باید در Deadline کلی قطع شود و وضعیت Refresh آزاد بماند.
+
+### BUG-078 — Orchestrator پس از Finish، Reservation و Decision را نگه می‌دارد و حافظهٔ Capture در طول عمر برنامه رشد می‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از مسیر موفق Capture**
+
+**مکان‌ها**
+- `rust/kira_vision/src/orchestrator.rs:118-156` — ثبت `decisions` و `reserved`
+- `rust/kira_vision/src/orchestrator.rs:220-222` — `finish` فقط `in_flight` را پاک می‌کند.
+- `rust/kira_host/src/capture.rs:124-136` — مسیر موفق Capture پس از `take()`، `finish()` را فراخوانی می‌کند.
+
+**Root Cause**
+- هر تصمیم موفق `Analysis/Live` یک Entry در `reserved` و `decisions` ایجاد می‌کند.
+- در مسیر موفق، `finish()` فقط `in_flight` را حذف می‌کند و Reservation باقی می‌ماند.
+- Cleanup در `decide()` هنگام رسیدن `decisions` به ۴۰۹۶، تمام کلیدهای `reserved` را نگه می‌دارد؛ چون `finish()` آن‌ها را حذف نمی‌کند، تعداد Entryهای نگه‌داشته‌شده هیچ‌وقت کاهش نمی‌یابد.
+- `sent` باید تا پایان پنجرهٔ ۶۰ ثانیه برای Rate Limit باقی بماند، اما `reserved` فقط برای rollback مسیرهای شکست لازم است و نباید پس از Finish باقی بماند.
+
+**اثر**
+- در Capture موفق و مکرر، Mapهای `reserved` و `decisions` به‌صورت نامحدود رشد می‌کنند؛ حتی اگر صف و تعداد Frameهای هم‌زمان محدود باشد.
+- Capture Worker در طول عمر طولانی Kira به‌تدریج حافظهٔ بیشتری مصرف می‌کند و Cleanup فعلی عملاً نمی‌تواند Entryهای موفق قدیمی را آزاد کند.
+
+**اصلاح و پذیرش**
+- در `finish()`، Reservation و Decision مربوط به Frame نهایی را حذف کنید اما Timestamp آن را در `sent` نگه دارید تا Rate Limit شصت‌ثانیه‌ای درست بماند.
+- برای Decisionهای Drop نیز سیاست پاک‌سازی bounded با سقف ثابت و بدون نگه‌داشتن Frameهای تمام‌شده اعمال شود.
+- تست هزاران Capture موفق: `reserved` و `decisions` باید bounded بمانند و `sent` فقط پنجرهٔ Rate Limit را نگه دارد؛ تست `abandon()` نیز باید بودجه را فوراً آزاد کند.
