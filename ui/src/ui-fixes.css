@@ -138,3 +138,52 @@
   overscroll-behavior: auto;
   scrollbar-width: auto;
 }
+
+/* 9. Horizontal scrolling is not part of the UI: clip horizontal overflow at
+   the viewport and at every independent vertical scroll surface. Keep vertical
+   scrolling untouched where it is intentionally used. */
+html,
+body,
+#root,
+.kira-app,
+.kira-app .layout,
+.kira-app .layout > *,
+.kira-app .kira-chat-workspace,
+.kira-app .kira-chat-main,
+.kira-app .kira-chat-card,
+.kira-app .kira-message-viewport,
+.kira-app .kira-conversation-rail,
+.kira-app .kira-conversation-list,
+.kira-app .kira-chat-side-rail,
+.kira-app .kira-settings-wrap,
+.kira-app .kira-voice-page,
+.kira-app .kira-voice-transcript,
+.kira-app .kira-home-page,
+.kira-app .kira-aiwu-page,
+.kira-app .kira-gallery-page,
+.kira-app .kira-memories-page,
+.kira-app .kira-dialog,
+.kira-app .kira-sheet,
+.kira-app .kira-sheet__body {
+  min-width: 0;
+  overflow-x: hidden !important;
+}
+
+/* The old 360px root minimum forced a horizontal viewport scroll in narrow
+   windows. The content now contracts within the available WebView width. */
+html,
+body,
+#root,
+.kira-app {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0 !important;
+}
+
+/* Chromium/WebView: suppress horizontal scrollbar chrome even if a nested
+   third-party widget briefly reports a wider scrollable area. Vertical bars
+   remain governed by each container's own overflow-y value. */
+::-webkit-scrollbar:horizontal {
+  display: none !important;
+  height: 0 !important;
+}
