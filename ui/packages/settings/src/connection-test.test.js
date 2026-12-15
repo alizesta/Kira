@@ -4,10 +4,11 @@ import { readFile } from "node:fs/promises";
 import { connectionTestMessage, connectionTestSucceeded, isKnownState } from "./connection-test.js";
 
 test("every state the Core can return has an English and a Persian message naming the provider", () => {
-  for (const state of ["configured", "not_configured", "unreadable_for_this_user", "rejected_by_provider", "provider_unreachable"]) {
+  for (const state of ["configured", "not_configured", "unreadable_for_this_user", "vault_unavailable", "rejected_by_provider", "provider_unreachable", "unknown"]) {
     const en = connectionTestMessage({ state }, "Acme", false);
     const fa = connectionTestMessage({ state }, "Acme", true);
-    assert.ok(en.includes("Acme") && fa.includes("Acme"), state);
+    assert.ok(en.length > 0 && fa.length > 0, state);
+    if (state !== "vault_unavailable") assert.ok(en.includes("Acme") && fa.includes("Acme"), state);
     assert.notEqual(en, fa);
   }
 });
@@ -28,9 +29,15 @@ test("HTTP status is shown only for failures that the status explains", () => {
 });
 
 test("messages stay in step with the Rust state codes", async () => {
-  const rust = await readFile(new URL("../../../../rust/kira_providers/src/credential.rs", import.meta.url), "utf8");
-  for (const state of ["not_configured", "configured", "unreadable_for_this_user", "rejected_by_provider", "provider_unreachable"]) {
-    assert.ok(rust.includes(`"${state}"`), state);
+  const credential = await readFile(new URL("../../../../rust/kira_providers/src/credential.rs", import.meta.url), "utf8");
+  const host = await readFile(new URL("../../../../rust/kira_host/src/provider_test.rs", import.meta.url), "utf8");
+  // availability codes come from credential.rs; the reply's `state` field is mapped in provider_test.rs
+  for (const state of ["not_configured", "unreadable_for_this_user", "vault_unavailable"]) {
+    assert.ok(credential.includes(`"${state}"`), state);
+    assert.equal(isKnownState(state), true);
+  }
+  for (const state of ["configured", "rejected_by_provider", "provider_unreachable", "unknown"]) {
+    assert.ok(host.includes(`"${state}"`), state);
     assert.equal(isKnownState(state), true);
   }
 });
