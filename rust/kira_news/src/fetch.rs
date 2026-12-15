@@ -149,6 +149,13 @@ pub fn fetch(
                 }
                 r
             }
+            Err(ureq::Error::Transport(error)) => {
+                let message = error.to_string().to_ascii_lowercase();
+                if message.contains("timed out") || message.contains("timeout") {
+                    return Err("timeout".into());
+                }
+                return Err("unreachable".into());
+            }
             Err(_) => return Err("unreachable".into()),
         };
         if (300..400).contains(&resp.status()) {
