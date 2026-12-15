@@ -100,12 +100,17 @@ impl BrainStateRepository {
         }
     }
 
-    fn lock_for(&self, character_id: &CharacterId) -> Result<MutexGuard<'_, ()>, BrainRepositoryError> {
+    fn lock_index(&self, character_id: &CharacterId) -> usize {
         let hash = character_id.as_str().bytes().fold(0xcbf29ce484222325_u64, |state, byte| {
             (state ^ u64::from(byte)).wrapping_mul(0x100000001b3)
         });
-        let index = (hash as usize) % self.gates.len();
-        self.gates[index].lock().map_err(|_| BrainRepositoryError::Persistence)
+        (hash as usize) % self.gates.len()
+    }
+
+    fn lock_for(&self, character_id: &CharacterId) -> Result<MutexGuard<'_, ()>, BrainRepositoryError> {
+        self.gates[self.lock_index(character_id)]
+            .lock()
+            .map_err(|_| BrainRepositoryError::Persistence)
     }
 
     /// Kira retains the historical root file. Other characters retain the
@@ -471,6 +476,18 @@ mod tests {
 
     fn legacy_state() -> Vec<u8> {
         br#"{"turn":3,"hint":{"text":"remember this","created":900.0,"turn":3,"sig":"note"},"sigs":[["note",3]],"reflect":{"last":800.0,"hour":[]},"writer":{"last_run":700.0,"next_try":0}}"#.to_vec()
+    }
+
+    #[test]
+    fn built_in_characters_use_independent_brain_lock_stripes() {
+        let directory = TempDirectory::new();
+        let repository = BrainStateRepository::new(&directory.0);
+        let kira = repository.lock_index(&character("kira"));
+        let ren = repository.lock_index(&character("ren"));
+        let mika = repository.lock_index(&character("mika"));
+        assert_ne!(kira, ren);
+        assert_ne!(kira, mika);
+        assert_ne!(ren, mika);
     }
 
     #[test]
