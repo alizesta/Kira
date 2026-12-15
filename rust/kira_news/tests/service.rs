@@ -1,4 +1,6 @@
 use kira_news::fetch::Guard;
+use kira_news::store::NewItem;
+use std::time::{Duration, Instant};
 use kira_news::service::{NewsService, PostGenerator};
 use kira_news::store::NewsStore;
 use std::sync::{Arc, Mutex};
@@ -31,7 +33,7 @@ fn svc(dir: &std::path::Path, replies: Vec<&str>) -> Arc<NewsService> {
     // strict guard: every real feed fails closed in the sandbox, so only the seeded item is used
     NewsService::open(
         dir,
-        Guard::strict(),
+        Guard::offline(),
         Arc::new(Fake(Mutex::new(
             replies.into_iter().map(String::from).collect(),
         ))),
@@ -47,14 +49,14 @@ fn a_good_model_reply_publishes_a_bound_post_and_marks_evidence_processed() {
     let s = svc(
         d.path(),
         vec![
-            r#"{"posts":[{"source_ids":[0],"title":"تیتر","body":"متن","confidence":"reported"}]}"#,
+            r#"{"posts":[{"source_ids":[0],"title":"گزارش تازه درباره بازی","body":"این گزارش جزئیات تازه‌ای را درباره تغییرات مهم بازی ارائه می‌کند","confidence":"reported","sentiment":"neutral"}]}"#,
         ],
     );
     let r = s.refresh_character("kira");
     assert_eq!(r.posts, 1, "{:?}", r.errors);
     let posts = s.list_posts("kira", 10).unwrap();
     assert_eq!(posts.len(), 1);
-    assert_eq!(posts[0].title, "تیتر");
+    assert_eq!(posts[0].title, "گزارش تازه درباره بازی");
     assert_eq!(posts[0].url, "https://a.example/1");
     assert!(s.store().unprocessed("kira", 10).unwrap().is_empty());
 }
@@ -87,7 +89,7 @@ fn repair_retry_recovers_and_unknown_characters_are_refused() {
         d.path(),
         vec![
             "oops",
-            r#"{"posts":[{"source_ids":[0],"title":"t","body":"b"}]}"#,
+            r#"{"posts":[{"source_ids":[0],"title":"گزارش تازه درباره بازی","body":"این گزارش جزئیات تازه‌ای را درباره تغییرات مهم بازی ارائه می‌کند","confidence":"reported","sentiment":"neutral"}]}"#,
         ],
     );
     assert_eq!(s.refresh_character("kira").posts, 1);
@@ -103,4 +105,91 @@ fn due_lists_never_refreshed_and_stale_characters_only() {
     let due = svc.due(1000.0, 60.0).unwrap();
     assert!(!due.contains(&"kira") && due.len() == 2, "{due:?}");
     assert!(svc.due(1100.0, 60.0).unwrap().contains(&"kira"));
+}
+
+
+fn seed_character(dir: &std::path::Path, character: &str, category: &str, url: &str) {
+    let store = NewsStore::open(dir).unwrap();
+    store.upsert_items(character, &[NewItem {
+        title: format!("Raw evidence for {character}"),
+        url: url.to_owned(),
+        category: category.to_owned(),
+        source_label: format!("{character} fixture"),
+        ..Default::default()
+    }], "", 1_796_810_400.0).unwrap();
+}
+
+const VALID_REPLY: &str = r#"{"posts":[{"source_ids":[0],"title":"گزارش تازه درباره موضوع","body":"این گزارش جزئیات تازه‌ای را درباره موضوع مورد بررسی ارائه می‌کند","confidence":"reported","sentiment":"neutral"}]}"#;
+
+#[test]
+fn concurrent_character_refreshes_are_isolated_and_survive_service_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    seed_character(dir.path(), "kira", "gaming_news", "https://kira.example/story");
+    seed_character(dir.path(), "ren", "economy_markets", "https://ren.example/story");
+    seed_character(dir.path(), "mika", "nutrition", "https://mika.example/story");
+
+    let service = svc(dir.path(), vec![VALID_REPLY, VALID_REPLY, VALID_REPLY]);
+    for character in ["kira", "ren", "mika"] {
+        assert!(service.refresh_async(character), "failed to schedule {character}");
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while ["kira", "ren", "mika"].iter().any(|c| service.is_refreshing(c))
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for character in ["kira", "ren", "mika"] {
+        assert!(!service.is_refreshing(character), "{character} worker did not finish");
+        let posts = service.list_posts(character, 10).unwrap();
+        assert_eq!(posts.len(), 1, "{character}: {:?}", service.last_report(character));
+        assert_eq!(posts[0].url, format!("https://{character}.example/story"));
+        assert!(service.store().unprocessed(character, 10).unwrap().is_empty());
+    }
+    drop(service);
+
+    let restarted = svc(dir.path(), vec![]);
+    for character in ["kira", "ren", "mika"] {
+        let posts = restarted.list_posts(character, 10).unwrap();
+        assert_eq!(posts.len(), 1, "published post lost after restart for {character}");
+        assert_eq!(posts[0].url, format!("https://{character}.example/story"));
+    }
+}
+
+#[test]
+fn unavailable_model_never_publishes_raw_evidence_and_keeps_it_retryable_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let service = svc(dir.path(), vec![]);
+    let report = service.refresh_character("kira");
+    assert_eq!(report.posts, 0);
+    assert!(report.errors.iter().any(|error| error.contains("model down")));
+    assert!(service.list_posts("kira", 10).unwrap().is_empty());
+    assert_eq!(service.store().unprocessed("kira", 10).unwrap().len(), 1);
+    drop(service);
+
+    let restarted = svc(dir.path(), vec![VALID_REPLY]);
+    assert!(restarted.list_posts("kira", 10).unwrap().is_empty());
+    assert_eq!(restarted.refresh_character("kira").posts, 1);
+    assert_eq!(restarted.list_posts("kira", 10).unwrap().len(), 1);
+}
+
+#[test]
+fn database_read_write_failure_is_reported_and_refresh_recovers_after_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let service = svc(dir.path(), vec![VALID_REPLY]);
+    let database = dir.path().join("news_feed").join("news.sqlite3");
+    let backup = dir.path().join("news_feed").join("news.sqlite3.fault-fixture");
+    std::fs::rename(&database, &backup).unwrap();
+    std::fs::create_dir(&database).unwrap();
+
+    let failed = service.refresh_character("kira");
+    assert_eq!(failed.posts, 0);
+    assert!(!failed.errors.is_empty(), "database failure must be observable");
+
+    std::fs::remove_dir(&database).unwrap();
+    std::fs::rename(&backup, &database).unwrap();
+    let recovered = service.refresh_character("kira");
+    assert_eq!(recovered.posts, 1, "{:?}", recovered.errors);
+    assert_eq!(service.list_posts("kira", 10).unwrap().len(), 1);
 }
