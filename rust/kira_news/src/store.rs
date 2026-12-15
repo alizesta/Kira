@@ -871,3 +871,79 @@ mod mixed_source_health_tests {
         assert!(store.source_health("kira").unwrap().is_empty());
     }
 }
+
+
+#[cfg(test)]
+mod story_evidence_store_tests {
+    use super::{NewItem, NewsStore, SourceEvidence};
+
+    fn observed_story(title: &str, url: &str, publisher: &str, date: &str) -> NewItem {
+        NewItem {
+            title: title.into(),
+            summary: format!("Evidence summary for {title}"),
+            url: url.into(),
+            source_label: publisher.into(),
+            published_at: date.into(),
+            supporting_sources: vec![SourceEvidence {
+                url: url.into(), source_label: publisher.into(),
+                publisher_key: format!("publisher:{}", publisher.to_lowercase()),
+                published_at: date.into(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn story_evidence_survives_restart_and_remains_character_scoped() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open store");
+        let now = 1_800_000_000.0;
+        store.upsert_items("kira", &[observed_story(
+            "OpenAI launches a major new model today", "https://a.example/story",
+            "Publisher A", "2026-12-15T10:00:00Z"
+        )], "", now).unwrap();
+        store.upsert_items("kira", &[observed_story(
+            "OpenAI launches major new model today!", "https://b.example/story",
+            "Publisher B", "2026-12-15T11:00:00Z"
+        )], "", now + 60.0).unwrap();
+
+        let pending = store.unprocessed("kira", 8).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].supporting_sources.len(), 2);
+        assert_eq!(store.unprocessed("ren", 8).unwrap().len(), 0);
+        drop(store);
+
+        let reopened = NewsStore::open(directory.path()).expect("reopen store");
+        let pending = reopened.unprocessed("kira", 8).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].supporting_sources.len(), 2);
+        assert!(pending[0].supporting_sources.iter().any(|source| source.source_label == "Publisher A"));
+        assert!(pending[0].supporting_sources.iter().any(|source| source.source_label == "Publisher B"));
+    }
+
+    #[test]
+    fn publishing_a_story_suppresses_later_duplicate_observations() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open store");
+        let now = 1_800_000_000.0;
+        store.upsert_items("mika", &[observed_story(
+            "Weather agency issues a major storm warning today", "https://a.example/weather",
+            "Weather Agency", "2026-12-15T10:00:00Z"
+        )], "", now).unwrap();
+        let pending = store.unprocessed("mika", 8).unwrap();
+        store.upsert_items("mika", &[NewItem {
+            title: "Weather agency issues a major storm warning today".into(),
+            summary: "Character-authored summary".into(),
+            url: pending[0].url.clone(),
+            source_label: pending[0].source_label.clone(),
+            is_post: true, processed: true,
+            supporting_sources: pending[0].supporting_sources.clone(),
+            ..Default::default()
+        }], "", now + 10.0).unwrap();
+        store.upsert_items("mika", &[observed_story(
+            "Weather agency issues major storm warning today!",
+            "https://b.example/weather", "Another Publisher", "2026-12-15T11:00:00Z"
+        )], "", now + 20.0).unwrap();
+        assert!(store.unprocessed("mika", 8).unwrap().is_empty());
+    }
+}
