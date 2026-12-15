@@ -131,7 +131,9 @@ fn prune_settings_backups_with_limits(
 
     for (index, candidate) in backups.into_iter().enumerate() {
         let keep = if !candidate.verified {
-            false
+            // Unverifiable files are only discarded once a verified recovery point exists; when none
+            // does, they may be the only salvageable material and are preserved.
+            latest_verified.is_none()
         } else if Some(index) == latest_verified {
             // Never delete the last known-good recovery point, even when a single document
             // is larger or older than the configured soft retention target.
@@ -1508,7 +1510,7 @@ mod tests {
         let read = handle
             .with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
             .expect("lease");
-        assert_eq!(read, b"canary-key");
+        assert_eq!(read, Ok(b"canary-key".to_vec()));
         assert!(commits.load(Ordering::SeqCst) >= 1);
         // the persisted document never contains the plaintext
         let persisted = state.lock().expect("state").clone().expect("document").settings.to_string();
@@ -1967,12 +1969,12 @@ mod tests {
         runtime.start().expect("recovery retry should retain its authorizer");
         assert_eq!(runtime.phase(), kira_app::Phase::Ready);
         assert_eq!(
-            handle.with(|settings| Ok(settings.schema_version())).expect("settings handle"),
+            handle.schema_version().expect("settings handle"),
             CURRENT_SETTINGS_SCHEMA_VERSION
         );
         runtime.shutdown();
         assert_eq!(
-            handle.with(|_| Ok(())).err(),
+            handle.schema_version().err(),
             Some(SettingsError::NotReady)
         );
         fs::remove_dir_all(directory).expect("cleanup");
@@ -1994,16 +1996,16 @@ mod tests {
             .expect("runtime composition");
         assert_eq!(runtime.phase(), kira_app::Phase::Built);
         assert_eq!(
-            handle.with(|service| Ok(service.schema_version())),
+            handle.schema_version(),
             Err(SettingsError::NotReady)
         );
         runtime.start().expect("settings recovery and startup");
         assert_eq!(runtime.phase(), kira_app::Phase::Ready);
-        assert_eq!(handle.with(|service| Ok(service.schema_version())), Ok(12));
+        assert_eq!(handle.schema_version(), Ok(12));
         runtime.shutdown();
         assert_eq!(runtime.phase(), kira_app::Phase::Stopped);
         assert_eq!(
-            handle.with(|service| Ok(service.schema_version())),
+            handle.schema_version(),
             Err(SettingsError::NotReady)
         );
         assert!(path.exists());
@@ -2084,12 +2086,12 @@ mod tests {
             let next = serde_json::json!({"settings_version": 12, "value": index});
             revision = repository.commit(revision, &next).expect("update commit");
         }
-        let names: Vec<String> = fs::read_dir(&directory)
+        let listing: Vec<String> = fs::read_dir(&directory)
             .expect("list")
             .filter_map(Result::ok)
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
-        let rolling = names.iter().filter(|name| name.starts_with("settings.json.backup-")).count();
+        let rolling = listing.iter().filter(|name| name.starts_with("settings.json.backup-")).count();
         assert!(rolling <= SETTINGS_BACKUP_RETENTION, "retained {rolling} rolling backups");
         let premigration = path.with_file_name(format!(
             "settings.json.pre-migration-v11-{old_revision:016x}"

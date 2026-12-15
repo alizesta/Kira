@@ -1,3 +1,4 @@
+use kira_host::chat::ChatStore;
 use kira_host::bootstrap::{Host, HostConfig};
 use kira_host::sqlite_store::SqliteChatStore;
 use serde_json::{json, Value};

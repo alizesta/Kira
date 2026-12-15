@@ -450,6 +450,7 @@ where
             String::from_utf8(bytes.to_vec()).ok()
         })
         .ok()
+        .and_then(|state| state.ok())
         .flatten()?;
     if api_key.trim().is_empty() {
         return None;

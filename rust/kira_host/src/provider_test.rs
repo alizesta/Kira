@@ -61,6 +61,8 @@ where
         Err(_) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
         Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
+        // `Readable` is never returned for a missing read; treat any other state as an unavailable vault.
+        Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
         Ok(Ok(Err(SecretBufferError::TooLarge))) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Ok(Ok(lease))) => Ok(lease),
