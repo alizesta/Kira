@@ -568,10 +568,10 @@ mod bounded_fetch_tests {
 
     #[test]
     fn conditional_cache_respects_entry_and_byte_limits() {
-        for index in 0..(MAX_CACHE_ENTRIES + 4) {
+        for index in 0..10 {
             cache_feed(
                 &format!("test://bounded-cache/{index}"),
-                vec![index as u8; 1024],
+                vec![index as u8; 1_000_000],
                 FetchValidators { etag: Some(format!("\"{index}\"")), last_modified: None },
             );
         }
