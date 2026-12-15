@@ -383,7 +383,7 @@ pub fn collect_sources(sources: &[Source], guard: Guard) -> (Vec<NewItem>, Vec<S
     for source in sources {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_secs_f64()).unwrap_or(0.0);
-        let (mut loaded, _, error) = load(source, guard, now);
+        let (mut loaded, _, error) = load(source, guard, now, &CancellationToken::default());
         items.append(&mut loaded);
         if let Some(error) = error { errors.push(error); }
     }
@@ -504,6 +504,28 @@ mod bounded_fetch_tests {
         assert_eq!(active.load(Ordering::SeqCst), 0);
     }
 
+
+    #[test]
+    fn cancellation_interrupts_waiting_for_a_global_fetch_permit() {
+        let held: Vec<_> = (0..MAX_GLOBAL_FETCHES)
+            .map(|_| FetchPermit::acquire(
+                Instant::now() + Duration::from_secs(2),
+                &CancellationToken::default(),
+            ).expect("reserve global fetch slot"))
+            .collect();
+        let cancellation = CancellationToken::default();
+        let worker_token = cancellation.clone();
+        let worker = std::thread::spawn(move || {
+            FetchPermit::acquire(
+                Instant::now() + Duration::from_secs(2),
+                &worker_token,
+            ).map(|_| ())
+        });
+        std::thread::sleep(Duration::from_millis(30));
+        cancellation.cancel();
+        assert_eq!(worker.join().expect("cancelled waiter"), Err("cancelled".to_owned()));
+        drop(held);
+    }
 
     #[test]
     fn conditional_cache_is_bounded_to_responses_with_validators() {
