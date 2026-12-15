@@ -37,7 +37,7 @@ pub fn same_story(lt: &str, lu: &str, lp: &str, rt: &str, ru: &str, rp: &str) ->
     let common = left.intersection(&right).count();
     let union = left.union(&right).count();
     let anchors = left.intersection(&right).filter(|token| token.chars().count() >= 4).count();
-    if common < 3 || anchors == 0 || common as f64 / union as f64 < 0.80 { return false; }
+    if common < 3 || anchors == 0 || (common as f64 / union as f64) < 0.80 { return false; }
     match (published_epoch(lp), published_epoch(rp)) {
         (Some(a), Some(b)) => (a-b).abs() <= 36.0*3600.0,
         _ => normalize_story_title(lt) == normalize_story_title(rt),
@@ -55,9 +55,11 @@ fn root_domain(host: &str) -> String {
 
 /// Resolve Google News wrappers to their publisher label, not news.google.com.
 pub fn publisher_key(label: &str, url: &str) -> String {
-    if let Some(name) = label.trim().strip_suffix(" (Google News)") {
-        let key = normalize_story_title(name);
-        if !key.is_empty() { return format!("publisher:{key}"); }
+    let normalized_label = normalize_story_title(
+        label.trim().strip_suffix(" (Google News)").unwrap_or(label)
+    );
+    if !normalized_label.is_empty() {
+        return format!("publisher:{normalized_label}");
     }
     let (_, host) = canonical_url(url);
     let root = root_domain(&host);
