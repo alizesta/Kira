@@ -1615,3 +1615,23 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - الگوهای توکن‌های شناخته‌شده و PEM/JWT نیز در خروجی‌های خارجی پوشش داده شوند، بدون حذف بی‌دلیل متن عادی.
 - تست برای JSON quoted multiword, escaped quotes, multiline values, Bearer, JWT, PEM, `sk-`, `ghp_`, Google keys و متن فارسی/انگلیسی اضافه شود.
 - تست ثابت کند Secret نه در متن Tool Result و نه در Audit Journal باقی نمی‌ماند.
+
+### BUG-069 — Race در CancelToken::child می‌تواند Child Token را از Cancel والد جا بیندازد
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از ترتیب هم‌زمانی**
+
+**مکان‌ها**
+- `rust/kira_app/src/cancel.rs:25-31` — `CancelToken::child`
+- `rust/kira_app/src/cancel.rs:34-40` — `CancelToken::cancel`
+
+**Root Cause**
+- `child()` ابتدا Flag والد را بدون قفل بررسی می‌کند و سپس جداگانه قفل `children` را می‌گیرد و Child را اضافه می‌کند.
+- اگر Thread اول بین این دو مرحله متوقف شود، Thread دوم می‌تواند Flag والد را Set کند و لیست Childها را درحالی‌که هنوز خالی است Clone کند؛ سپس Thread اول Child را به لیست اضافه می‌کند، بدون اینکه Cancel شود.
+- Child تازه‌ساخته‌شده درحالی زنده می‌ماند که والدش Cancel شده است؛ این نقض قرارداد cancellation tree است.
+
+**اثر**
+- عملیات فرزند (Tool/Worker/Reflection) ممکن است پس از Cancel درخواست والد همچنان اجرا شود؛ در عملیات غیرقابل‌قطع یا دارای Side Effect، Cancel دیگر مرز قابل‌اعتماد نیست.
+
+**اصلاح و پذیرش**
+- بررسی Flag والد و ثبت Child باید زیر همان قفل `children` انجام شود؛ `cancel()` نیز باید ترتیب Lock/Flag را طوری حفظ کند که یا Child در Snapshot لغو قرار بگیرد یا هنگام ثبت، وضعیت Cancel شده را ببیند.
+- از Lock Ordering ثابت استفاده شود و هیچ مسیر بازگشتی/Deadlock ایجاد نشود.
+- تست هم‌زمانی deterministic با Barrier برای هر دو ترتیب race اضافه شود: Cancel پیش از ثبت Child و Cancel پس از بررسی اولیه اما پیش از ثبت؛ در هر حالت Child باید Cancel شده باشد.
