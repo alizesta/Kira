@@ -1,7 +1,7 @@
 # Kira Architecture
 
 **As-built architecture:** [Current Rust/Tauri implementation](docs/ARCHITECTURE.md)  
-**Approved target:** [Platform rebuild architecture](docs/PLATFORM_REBUILD_ARCHITECTURE.md) · [Unified Harness architecture](docs/KIRA_HARNESS_ARCHITECTURE.md)  
+**Approved target:** [Platform rebuild](docs/PLATFORM_REBUILD_ARCHITECTURE.md) · [Unified Harness](docs/KIRA_HARNESS_ARCHITECTURE.md)  
 **Active implementation and verification plan:** [PROJECT_TRACKER.md](PROJECT_TRACKER.md)  
 **Branch:** `new-main` · **Documentation review:** 2026-12-15
 
