@@ -114,6 +114,18 @@ pub trait ChatStore: Send + Sync {
     ) -> Result<Vec<u64>, String> {
         Ok(Vec::new())
     }
+    /// Atomically rewind a turn and return the exact IDs removed by that same operation.
+    /// Adapters with transactional storage should override this; the default preserves legacy stores.
+    fn rewind_turn_with_deleted_ids(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+    ) -> Result<(Option<String>, Vec<u64>), String> {
+        let deleted_ids = self.rewind_message_ids(character, conversation, turn)?;
+        let original = self.rewind_turn(character, conversation, turn)?;
+        Ok((original, deleted_ids))
+    }
     /// Atomically rewind the chosen turn and append its replacement user message.
     /// Stores should override this with a transaction; the default preserves compatibility.
     fn replace_turn(
@@ -135,6 +147,28 @@ pub trait ChatStore: Send + Sync {
         };
         let id = self.append_turn(character, conversation, "user", &text, new_turn_id)?;
         Ok((text, id))
+    }
+    /// Replace a turn and return the exact IDs removed by the same transaction.
+    /// SQLite and other transactional adapters should override this method.
+    fn replace_turn_with_deleted_ids(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+        new_text: &str,
+        new_turn_id: &str,
+        allow_empty: bool,
+    ) -> Result<(String, u64, Vec<u64>), String> {
+        let deleted_ids = self.rewind_message_ids(character, conversation, turn)?;
+        let (replacement, id) = self.replace_turn(
+            character,
+            conversation,
+            turn,
+            new_text,
+            new_turn_id,
+            allow_empty,
+        )?;
+        Ok((replacement, id, deleted_ids))
     }
 }
 
