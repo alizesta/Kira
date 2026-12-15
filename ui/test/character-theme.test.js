@@ -31,7 +31,8 @@ test("active character accents reach chat controls and conversation surfaces", a
     ".kira-composer",
     ".kira-send-button",
     ".kira-message--user .kira-message__bubble",
-    ".avatar-slot"
+    ".avatar-slot",
+    ".kira-companion-window[data-kira-character] .kira-companion-card"
   ]) assert.ok(theme.includes(selector), `missing theme selector: ${selector}`);
   assert.match(theme, /--violet:\s*var\(--kira-accent\)/);
   assert.match(theme, /--cyan:\s*var\(--kira-secondary\)/);
@@ -43,4 +44,5 @@ test("the app shell publishes the selected character on the theme root", async (
   const companion = await read("src/components/CompanionWindow.jsx");
   assert.match(app, /className="app kira-app"[^>]*data-kira-character=\{activeCharacterId\}/);
   assert.match(chat, /onActiveCharacterChange\?\.\(activeCharacterId\)/);
+  assert.match(companion, /className="kira-companion-window"[^>]*data-kira-character=\{character.id \|\| "kira"\}/);
 });
