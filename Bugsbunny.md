@@ -1777,3 +1777,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - UI باید فیلد `transcript` را مستقیماً Copy کند و وضعیت `truncated` را نیز به کاربر اطلاع دهد؛ یا قرارداد IPC به‌صورت هماهنگ به آرایهٔ پیام‌ها تغییر کند.
 - تست با Transcript کامل و truncated اضافه شود.
+
+### BUG-077 — News Fetch فقط Read Timeout دارد و پاسخ قطره‌ای می‌تواند Refresh را برای مدت نامحدود نگه دارد
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از semantics timeout**
+
+**مکان‌ها**
+- `rust/kira_news/src/fetch.rs:118-174` — `fetch` و `AgentBuilder::timeout_read`
+- `rust/kira_news/src/collect.rs:63-78` — Fetch هر Feed بدون Deadline کلی
+- `rust/kira_news/src/service.rs:112-178` — Worker Refresh تا پایان Collect در حالت refreshing می‌ماند.
+
+**Root Cause**
+- `timeout_read(timeout)` مهلت هر عملیات Read را محدود می‌کند، نه مدت کل Fetch را.
+- سرور می‌تواند هر بار پیش از پایان Read Timeout مقدار بسیار کمی داده بفرستد؛ در این حالت `read_to_end` تا رسیدن به EOF یا سقف بایت‌ها ادامه می‌دهد و Deadline کلی وجود ندارد.
+- Refresh Worker در این مدت در `collect_character` می‌ماند؛ وضعیت refreshing برای Character آزاد نمی‌شود و Refresh بعدی رد می‌شود.
+
+**اثر**
+- یک Feed کند یا مخرب می‌تواند Refresh یک Character را عملاً برای مدت نامحدود معلق کند؛ چون News generation بین Characterها نیز Serialize شده، در صورت رسیدن Worker به مرحلهٔ مدل می‌تواند صف سایر Refreshها را هم عقب بیندازد.
+
+**اصلاح و پذیرش**
+- برای هر Fetch یک Deadline monotonic کلی مستقل از Read Timeout تعریف کنید و در طول دریافت، با Readهای chunked و قابل‌قطع آن را بررسی کنید.
+- سقف تعداد بایت، تعداد Redirect و سقف زمان کلی هر چرخهٔ Collect نیز مستقل و قابل‌آزمون باشند.
+- تست سرور آهسته‌ای که هر چند ثانیه یک بایت می‌فرستد: Fetch باید در Deadline کلی قطع شود و وضعیت Refresh آزاد بماند.
