@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   MAX_STREAM_DISPLAY_BYTES,
   appendUtf8WithinLimit,
-  takeUtf8Prefix
+  takeUtf8Prefix,
+  flushPendingStreamText
 } from "./stream-buffer.js";
 
 test("keeps UTF-8 prefixes within an exact byte budget", () => {
@@ -42,4 +43,29 @@ test("rejects invalid byte budgets instead of silently disabling the cap", () =>
   assert.throws(() => takeUtf8Prefix("x", -1), /non-negative/);
   assert.throws(() => takeUtf8Prefix("x", 1.5), /non-negative/);
   assert.throws(() => appendUtf8WithinLimit(-1, "x"), /Current UTF-8 byte count/);
+});
+
+test("flushes the pending final chunk before cancelling its animation frame", () => {
+  const cancelled = [];
+  const appended = [];
+  const flushed = flushPendingStreamText(
+    "final response fragment",
+    42,
+    frameId => cancelled.push(frameId),
+    text => appended.push(text)
+  );
+
+  assert.equal(flushed, true);
+  assert.deepEqual(cancelled, [42]);
+  assert.deepEqual(appended, ["final response fragment"]);
+});
+
+test("a terminal flush cancels an empty frame without appending empty text", () => {
+  const cancelled = [];
+  const appended = [];
+  const flushed = flushPendingStreamText("", 7, frameId => cancelled.push(frameId), text => appended.push(text));
+
+  assert.equal(flushed, false);
+  assert.deepEqual(cancelled, [7]);
+  assert.deepEqual(appended, []);
 });
