@@ -1332,3 +1332,53 @@ mod tests {
     }
 
 }
+
+
+#[cfg(test)]
+mod recent_log_reader_tests {
+    use super::*;
+    use std::fs::OpenOptions;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
+
+    fn event(operation: &str) -> RuntimeEvent {
+        RuntimeEvent {
+            component: "chat".to_owned(),
+            operation: operation.to_owned(),
+            status: "ok".to_owned(),
+            duration_ms: Some(3.0),
+            trace_id: Some("trace-test".to_owned()),
+            details: vec![("result".to_owned(), "bounded".to_owned())],
+        }
+    }
+
+    #[test]
+    fn telemetry_reader_returns_the_requested_chronological_tail() {
+        let path = std::env::temp_dir().join(format!(
+            "kira-telemetry-reader-{}-{}.jsonl",
+            std::process::id(),
+            NEXT_FILE.fetch_add(1, Ordering::Relaxed),
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .append(true)
+            .open(&path)
+            .expect("create telemetry reader fixture");
+        let sink = JsonlTelemetryFileSink::new(file, MAX_TELEMETRY_FILE_BYTES)
+            .expect("create telemetry file sink");
+
+        sink.record(event("first")).expect("write first event");
+        sink.record(event("second")).expect("write second event");
+        sink.record(event("third")).expect("write third event");
+
+        let tail = sink.recent(2).expect("read telemetry tail");
+        assert_eq!(tail.len(), 2);
+        assert_eq!(tail[0]["operation"], "second");
+        assert_eq!(tail[1]["operation"], "third");
+
+        drop(sink);
+        std::fs::remove_file(path).expect("remove telemetry reader fixture");
+    }
+}
