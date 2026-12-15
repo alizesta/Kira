@@ -46,12 +46,13 @@ test("subscribes to the scoped Host event channel and releases the native listen
     const stop = await subscribeEvents(value => seen.push(JSON.parse(value)));
     receive({ payload: {
       protocol_version: 1, event_id: "evt-42", event_type: "stream_chunk_received",
-      character_id: "mika", session_id: "s-mika", payload: { request_id: "r1", chunk: "hi" }
+      character_id: "mika", session_id: "s-mika", payload: { request_id: "r1", chunk: "hi", truncated: true }
     } });
     assert.equal(seen[0].kind, "stream");
     assert.equal(seen[0].stream.character_id, "mika");
     assert.equal(seen[0].stream.session_id, "s-mika");
     assert.equal(seen[0].stream.sequence, 42);
+    assert.equal(seen[0].stream.truncated, true);
     stop();
     assert.equal(released, true);
   });
