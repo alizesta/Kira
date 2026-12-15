@@ -338,3 +338,10 @@
   border-style: dashed;
   border-color: var(--kira-accent, currentColor);
 }
+
+.kira-aiwu-badge--sentiment-positive {
+  border-color: var(--kira-success, var(--kira-accent, currentColor));
+}
+.kira-aiwu-badge--sentiment-negative {
+  border-color: var(--kira-danger, var(--kira-accent, currentColor));
+}
