@@ -2108,3 +2108,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - در شروع عملیات، `characterId` و generation ثابت ثبت شود؛ تمام IPCها از همان شناسه استفاده کنند.
 - پس از هر await، فقط اگر Character/generation هنوز فعال است، news/status/error/busy state به‌روزرسانی شود؛ تغییر Character باید درخواست قبلی را بی‌اثر کند.
 - تست با Refresh کنترل‌شدهٔ A و تغییر سریع به B: هیچ نتیجه یا status متعلق به A نباید در B نمایش داده شود و B نباید تا پایان A در حالت Busy قفل بماند.
+
+### BUG-093 — Settings Repository برای settings.json سقف اندازه ندارد و کل فایل را بدون Bound می‌خواند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از مسیر Read**
+
+**مکان‌ها**
+- `rust/kira_host/src/settings_runtime.rs:167-175` — `JsonFileSettingsRepository::read_bytes`
+- `rust/kira_host/src/settings_runtime.rs:369-415` — Load/Recovery مسیرهای مبتنی بر همان Read
+- `rust/kira_app/src/character_profile_bootstrap.rs:76-94, 202-210` — چند Reader مستقل دیگر برای همان `settings.json`
+
+**Root Cause**
+- Repository با `fs::read` کل فایل را در حافظه می‌خواند و قبل از تخصیص حافظه، `metadata.len()` یا سقف مشخصی را بررسی نمی‌کند.
+- مقدار `SETTINGS_BACKUP_MAX_BYTES` فقط در مسیر Backup اعمال می‌شود و محدودیتی برای فایل Live نیست.
+- Bootstrap پروفایل نیز همان فایل را جداگانه و بدون سقف می‌خواند؛ بنابراین یک فایل خراب/بسیار بزرگ می‌تواند در چند مسیر startup دوباره تخصیص داده شود.
+
+**اثر**
+- settings.json بسیار بزرگ یا خراب می‌تواند Startup را کند کند یا مصرف حافظه را به‌شدت بالا ببرد؛ چند Reader موازی/متوالی فشار اضافی ایجاد می‌کنند.
+
+**اصلاح و پذیرش**
+- یک سقف صریح و سازگار با حداکثر دادهٔ معتبر Settings تعریف شود؛ پیش از Read با metadata و حین Read با محدودیت واقعی اعمال شود.
+- تمام Readerها از یک API bounded مشترک استفاده کنند؛ فایل بزرگ باید با خطای قابل‌تشخیص fail-closed شود و هیچ Migration/Rewrite روی آن انجام نشود.
+- تست فایل بزرگ‌تر از حد: حافظهٔ نامحدود تخصیص داده نشود، فایل Live حفظ شود و Startup خطای مشخص بدهد.
