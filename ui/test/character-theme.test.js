@@ -54,3 +54,15 @@ test("the app shell publishes the selected character on the theme root", async (
   assert.match(chat, /onActiveCharacterChange\?\.\(activeCharacterId\)/);
   assert.match(companion, /className="kira-companion-window"[^>]*data-kira-character=\{character.id \|\| "kira"\}/);
 });
+
+test("Ren news sentiment uses semantic burgundy and chalkboard-green styling", async () => {
+  const page = await read("src/pages/AIWUPage.jsx");
+  const theme = await read("src/character-theme.css");
+  const helper = await read("src/news/news-presentation.js");
+  assert.match(page, /data-news-sentiment=\{characterId === "ren" \? getNewsSentiment\(post\) : undefined\}/);
+  assert.match(helper, /حس\\s\*خبر/);
+  assert.match(theme, /data-news-sentiment="positive"[\\s\\S]*?oklch\(43% \.09 155\)/);
+  assert.match(theme, /data-news-sentiment="negative"[\\s\\S]*?oklch\(40% \.13 8\)/);
+  assert.match(theme, /data-news-sentiment="positive"[\\s\\S]*?border-inline-start/);
+  assert.match(theme, /data-news-sentiment="negative"[\\s\\S]*?border-inline-start/);
+});
