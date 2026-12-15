@@ -1031,6 +1031,13 @@ Do not fill this section until OPT-040 passes.
 - Added tests for URL variants, title variants/date windows, unrelated and cross-category stories, deterministic grouping, syndicated-vs-independent publishers, evidence persistence/restart, legacy-schema migration and duplicate suppression.
 - **Verification pending:** Cargo/rustc are unavailable in this execution environment. Rust compilation and the added Rust tests have not run. Keep OPT-052 `[~]` until the local Rust workspace tests pass and migration behavior is verified against a copy of the user's existing News database.
 
+### 2026-12-15 — OPT-054 implementation (in progress)
+- Added an optional character-profile provider to the existing NewsService; the Host wires it to the canonical CharacterProfileHandle rather than creating a second profile store.
+- Each refresh resolves the requested character's own profile and projects bounded name, description, editorial notes, character prompt and traits into the authorship context. Profile read failures fall back to built-in character guidance and are reported in the refresh result.
+- Profile context is JSON-encoded, explicitly marked as untrusted style data, and prohibited from acting as news evidence or overriding safety rules.
+- Added Rust tests for bounded/injection-safe profile context, Kira/Ren profile isolation and safe fallback when profile reading fails.
+- **Verification pending:** Rust compilation and tests have not been executed in this environment. Keep OPT-054 [~] until the focused News/Host tests and full local build gate pass.
+
 ## Phase 10 — News Intelligence and AIWU editorial quality (OPT-051–OPT-059)
 
 **Scope:** Upgrade the existing Rust News Core into a reliable, evidence-bound editorial pipeline for Kira, Ren and Mika. Preserve the current modular-monolith ownership, per-character feeds and SQLite store. Do not create a second news runtime, scheduler, database or UI-owned news policy. Raw feed items remain internal evidence and must never be shown as published character posts.
