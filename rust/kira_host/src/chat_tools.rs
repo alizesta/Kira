@@ -664,6 +664,31 @@ mod runtime_diagnostics_tool_tests {
     }
 
     #[test]
+    fn preflight_reads_crash_evidence_for_worker_panic_requests() {
+        let service = DiagnosticsRuntimeService::new();
+        let diagnostics = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("build diagnostics runtime");
+        runtime.start().expect("start diagnostics runtime");
+
+        let factory = RuntimeDiagnosticsTools::new(
+            Arc::new(ConsoleLog::default()),
+            diagnostics,
+            Arc::new(DiagnosticsFileAccess::default()),
+        );
+        let observations = factory.preflight_observation(
+            &tool_context("Show Kira worker panic evidence")
+        ).expect("worker panic request must produce a preflight observation");
+
+        assert!(observations.contains("kira_crash_evidence [OK]"));
+        assert!(observations.contains("\"available\":false"));
+
+        runtime.shutdown();
+    }
+
+    #[test]
     fn preflight_reports_capability_inventory_for_persian_harness_questions() {
         let service = DiagnosticsRuntimeService::new();
         let diagnostics = service.handle();
