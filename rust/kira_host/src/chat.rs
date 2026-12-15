@@ -1054,7 +1054,7 @@ impl ChatService {
         if let Some(guidance) = tool_factory.as_ref()
             .and_then(|factory| factory.system_guidance(&tool_context))
         {
-            system_prompt.push_str("\\n\\n");
+            system_prompt.push_str("\n\n");
             system_prompt.push_str(&guidance);
         }
         self.emit("request_started", job, json!({"request_id": rid}));
