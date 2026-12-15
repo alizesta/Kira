@@ -213,7 +213,7 @@ pub fn fetch_conditional(
         }
         let response_validators = FetchValidators {
             etag: resp.header("etag")
-                .filter(|value| value.len() <= 256 && !value.contains(['\\r', '\\n']))
+                .filter(|value| value.len() <= 256 && !value.chars().any(|c| matches!(c, '\\r' | '\\n')))
                 .map(str::to_owned),
             last_modified: resp.header("last-modified")
                 .filter(|value| value.len() <= 256 && !value.contains(['\\r', '\\n']))
@@ -246,5 +246,44 @@ mod redirect_resolution_tests {
         assert_eq!(resolve_location(base, "?page=2"), "https://example.com/feeds/a/index.xml?page=2");
         assert_eq!(resolve_location(base, "//cdn.example.com/f.xml"), "https://cdn.example.com/f.xml");
         assert_eq!(resolve_location(base, ""), "");
+    }
+}
+
+
+#[cfg(test)]
+mod conditional_fetch_tests {
+    use super::{fetch_conditional, FetchOutcome, FetchValidators, Guard, MAX_FEED_FETCH_BYTES};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    #[test]
+    fn sends_cached_validators_and_accepts_not_modified_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("local test listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("conditional request");
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).expect("read request");
+            let request = String::from_utf8_lossy(&request[..read]).to_ascii_lowercase();
+            assert!(request.contains("if-none-match: \"v1\""));
+            stream.write_all(
+                b"HTTP/1.1 304 Not Modified\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n",
+            ).expect("write not-modified response");
+        });
+
+        let validators = FetchValidators {
+            etag: Some("\"v1\"".to_owned()),
+            last_modified: None,
+        };
+        let outcome = fetch_conditional(
+            &format!("http://{address}/feed.xml"),
+            Guard::permissive_for_tests(),
+            MAX_FEED_FETCH_BYTES,
+            Duration::from_secs(2),
+            Some(&validators),
+        ).expect("conditional feed fetch");
+        assert!(matches!(outcome, FetchOutcome::NotModified));
+        server.join().expect("conditional server");
     }
 }
