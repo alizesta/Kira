@@ -79,10 +79,10 @@ fn materiality(character: &str, item: &NewItem) -> u8 {
     else { 35 }
 }
 
-fn update_signal(_item: &NewItem) -> u8 {
-    // OPT-056 adds an explicit revision lifecycle. Until then, do not infer an update
-    // merely from the presence of multiple publishers; keep this component neutral.
-    50
+fn update_signal(item: &NewItem) -> u8 {
+    // A previously reviewed but unpublished story receiving fresh evidence is a
+    // candidate update. Materiality/revision decisions remain in OPT-056.
+    if item.is_update { 80 } else { 50 }
 }
 
 fn score(parts: &RankBreakdown) -> u8 {
