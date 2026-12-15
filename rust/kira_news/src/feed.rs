@@ -162,7 +162,12 @@ pub fn parse_feed_detailed(
             Err(_) => return Err("malformed_xml"),
         };
         match event {
-            Event::Eof => break,
+            Event::Eof => {
+                if !stack.is_empty() || current.is_some() {
+                    return Err("malformed_xml");
+                }
+                break;
+            },
             Event::Start(e) => {
                 let tag = local(e.name().as_ref());
                 if tag == "item" || tag == "entry" {
@@ -320,4 +325,19 @@ fn finish(
         published_at: c.published.trim().to_owned(),
         publisher,
     })
+}
+
+
+#[cfg(test)]
+mod detailed_parse_tests {
+    use super::parse_feed_detailed;
+
+    #[test]
+    fn distinguishes_valid_empty_feed_from_malformed_and_unsafe_xml() {
+        let empty = br#"<rss><channel></channel></rss>"#;
+        assert!(parse_feed_detailed(empty, 6, false, None).unwrap().is_empty());
+        assert_eq!(parse_feed_detailed(b"<rss><channel>", 6, false, None), Err("malformed_xml"));
+        assert_eq!(parse_feed_detailed(b"<!DOCTYPE rss><rss/>", 6, false, None), Err("unsafe_xml_declaration"));
+        assert_eq!(parse_feed_detailed(b"", 6, false, None), Err("empty_document"));
+    }
 }
