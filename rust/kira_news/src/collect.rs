@@ -4,7 +4,7 @@ use crate::fetch::{fetch, Guard, MAX_FEED_FETCH_BYTES};
 use crate::sources::{for_character, is_health_text, Source};
 use crate::store::{NewItem, SourceEvidence, SourceHealth};
 use crate::identity::{compatible_categories, publisher_key, same_story};
-use crate::store::published_epoch;
+use crate::store::{canonical_url, published_epoch};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -98,7 +98,15 @@ fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHea
 }
 
 /// Collapse repeated observations into one candidate while retaining every source record.
-pub fn deduplicate_story_items(items: Vec<NewItem>) -> Vec<NewItem> {
+pub fn deduplicate_story_items(mut items: Vec<NewItem>) -> Vec<NewItem> {
+    // Worker completion order is nondeterministic; normalize the candidate order before grouping.
+    items.sort_by(|a, b| {
+        a.category.cmp(&b.category)
+            .then_with(|| published_epoch(&a.published_at).unwrap_or(0.0)
+                .total_cmp(&published_epoch(&b.published_at).unwrap_or(0.0)))
+            .then_with(|| canonical_url(&a.url).0.cmp(&canonical_url(&b.url).0))
+            .then_with(|| a.title.cmp(&b.title))
+    });
     let mut grouped: Vec<NewItem> = Vec::new();
     for mut item in items {
         if item.supporting_sources.is_empty() {
