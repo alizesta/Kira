@@ -1,7 +1,7 @@
 # Kira Platform Rebuild Architecture
 
 **Owner direction:** 2026-12-08  
-**Status:** Approved target architecture; implementation and acceptance are tracked separately.  
+**Status:** Approved target architecture; implementation and acceptance are tracked separately. Current source composition is summarized in [As-Built Architecture](ARCHITECTURE.md). Section 2 is a dated 2026-12-08 baseline, not a claim about today's file tree.  
 **Active tracker:** [Kira Optimization Tracker](../PROJECT_TRACKER.md)  
 **Architecture decision record:** [KRP-003 — Platform Architecture Decision Record](PLATFORM_ARCHITECTURE_DECISION_RECORD_2026-12-08.md)  
 **Harness history:** [Archived Harness implementation tracker](HARNESS_IMPLEMENTATION_TRACKER_ARCHIVE_2026-12-08.md)
