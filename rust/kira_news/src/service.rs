@@ -284,8 +284,10 @@ impl NewsService {
                 Err(std::sync::TryLockError::WouldBlock) => {
                     thread::sleep(std::time::Duration::from_millis(10));
                 }
-                Err(std::sync::TryLockError::Poisoned(_)) => {
-                    return Err("busy".to_owned());
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                    // The protected value is only a unit guard. A model panic must not
+                    // permanently disable all future character generations.
+                    break poisoned.into_inner();
                 }
             }
         };
