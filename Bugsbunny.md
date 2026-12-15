@@ -1296,3 +1296,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - در Planner مقدار `manual_route_id` و `failover_enabled` را در هر نوبت از همان Registry بخوانید و به `PolicySettings` بدهید؛ رفتار Default Route را از Manual Route جدا نگه دارید.
 - تست Integration در سطح Host: Failover روشن → مسیر جایگزین اجرا شود؛ Failover خاموش + Manual Route معتبر → فقط همان Route در Plan بماند؛ Manual Route غیرمجاز → انتخاب fail-closed و بدون دور زدن Network Policy.
 - تغییر Settings باید در نوبت بعدی Chat اعمال شود، بدون نیاز به Restart.
+
+### BUG-054 — Custom Provider URL می‌تواند Secret را به‌صورت Plaintext در Registry ذخیره کند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
+
+**مکان‌ها**
+- `rust/kira_host/src/providers.rs:32-40` — `clean_url`
+- `rust/kira_host/src/providers.rs:294-305` — ذخیرهٔ `base_url` در `providers_user.json`
+- `rust/kira_providers/src/common.rs:115-145` — ردکردن Queryهای حساس فقط هنگام ساخت HTTP Agent
+
+**Root Cause**
+- `clean_url` فقط scheme، بخش host و وجود `@` را بررسی می‌کند؛ Query و Fragment را parse یا رد نمی‌کند.
+- بنابراین URLهایی مثل `https://api.example.com/v1?api_key=SECRET` یا `?token=...` از اعتبارسنجی عبور کرده و همان‌طور در فایل Registry ذخیره می‌شوند.
+- `guarded_agent` بعداً Query حساس را رد می‌کند؛ اما در آن زمان Secret قبلاً به‌صورت Plaintext روی دیسک نوشته شده و Provider هم قابل استفاده نیست.
+
+**اثر**
+- افشای API Key/Token از طریق فایل Registry، Backupها یا ابزارهای پشتیبان‌گیری؛ برخلاف قرارداد ذخیره‌سازی امن اعتبارنامه‌ها.
+- Provider با چنین URLای پس از ذخیره هم در زمان اجرا رد می‌شود.
+
+**اصلاح و پذیرش**
+- `clean_url` را با `url::Url` پیاده‌سازی کنید؛ userinfo، تمام Queryها و Fragmentها را رد کنید و فقط URL پاک‌شده را ذخیره کنید.
+- برای URLهای HTTP غیر-loopback، پیش از ذخیره خطای واضح بدهید؛ HTTP فقط برای loopback مجاز باشد.
+- تست برای `api_key`, `token`, `access_token`, `password`, userinfo، fragment، query بی‌خطر و HTTP remote اضافه شود.
+- تست ثابت کند هیچ Secret از ورودی نامعتبر وارد فایل Registry نمی‌شود.
