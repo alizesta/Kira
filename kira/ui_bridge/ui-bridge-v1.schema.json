@@ -724,6 +724,25 @@
       ],
       "additionalProperties": false
     },
+    "memory.backfill_history": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
     "memory.add_note": {
       "type": "object",
       "properties": {
