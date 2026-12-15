@@ -31,5 +31,34 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/target/**"] }
   },
   preview: { host: "127.0.0.1", strictPort: true, port: 4173 },
-  build: { target: "chrome120", sourcemap: false }
+  build: {
+    target: "chrome120",
+    sourcemap: false,
+    // Keep framework and rendering-engine code independently cacheable.
+    // Route-level lazy imports already split rarely used pages; these groups
+    // prevent React and Glisse from inflating the application entry chunk.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "react-vendor",
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30
+            },
+            {
+              name: "glisse-vendor",
+              test: /node_modules[\\/]glisse[\\/]/,
+              priority: 20
+            },
+            {
+              name: "vendor",
+              test: /node_modules[\\/]/,
+              priority: 10
+            }
+          ]
+        }
+      }
+    }
+  }
 });
