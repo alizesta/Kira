@@ -364,12 +364,12 @@ impl NewsStore {
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| e.to_string())?;
         drop(db);
-        if version >= 3 { return Ok(()); }
-        let mut backup = self.path.with_extension("sqlite3.pre-opt058.bak");
+        if version >= 4 { return Ok(()); }
+        let mut backup = self.path.with_extension("sqlite3.pre-opt056.bak");
         if backup.exists() {
             let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .map_err(|e| e.to_string())?.as_millis();
-            backup = self.path.with_extension(format!("sqlite3.pre-opt058-{stamp}.bak"));
+            backup = self.path.with_extension(format!("sqlite3.pre-opt056-{stamp}.bak"));
         }
         std::fs::copy(&self.path, backup).map_err(|e| format!("news migration backup failed: {e}"))?;
         Ok(())
@@ -386,7 +386,7 @@ impl NewsStore {
         let mut db = self.db()?;
         let current_version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0))
             .map_err(|e| e.to_string())?;
-        if current_version > 2 { return Err(format!("news database schema version {current_version} is newer than supported version 2")); }
+        if current_version > 4 { return Err(format!("news database schema version {current_version} is newer than supported version 4")); }
         let tx = db.transaction().map_err(|e| e.to_string())?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS news_items (
@@ -455,7 +455,7 @@ impl NewsStore {
                     .map_err(|e| e.to_string())?;
             }
         }
-        tx.pragma_update(None, "user_version", 3).map_err(|e| e.to_string())?;
+        tx.pragma_update(None, "user_version", 4).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1726,7 +1726,7 @@ mod revision_migration_tests {
         let store = NewsStore::open(directory.path()).unwrap();
         let db = Connection::open(&path).unwrap();
         let version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0)).unwrap();
-        assert_eq!(version,2);
+        assert_eq!(version,4);
         assert!(path.with_extension("sqlite3.pre-opt056.bak").is_file());
         let revisions: i64 = db.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='news_post_revisions'",
